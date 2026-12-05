@@ -774,7 +774,7 @@ fi
 # on. Emit a line AS the agent under ai-tools-chown's tag, then check both directions -- it must appear
 # under the sandbox uid (the forgery does reach the trail, so the uid is load-bearing rather than ceremony) and must NOT
 # appear under _UID=0 (the documented form excludes it). The probe line names itself as a test so a later reader
-# of the real trail is not misled by it. A host with no journald skips: absence of the line is evidence either way.
+# of the real trail is not misled by it. A host with no journald skips: absence of the line is not evidence either way.
 if ! command -v logger >/dev/null || ! command -v journalctl >/dev/null; then
     skip "journald _UID attribution" "logger or journalctl not available"
 else

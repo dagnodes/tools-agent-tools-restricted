@@ -373,7 +373,7 @@ export AI_TOOLS_LOG_DIR="${_test_logdir}"
 extract_function() { sed -n "/^$2() {/,/^}/p" -- "$1"; }
 
 # mktestdir: create THE dedicated /tmp boundary for this test (named by the fixture rule, with the file's stem as its
-# thing) and register it for teardown. Mode 0755 so an `sudo -u ai-tools` boundary check can traverse in to a fixture
+# thing) and register it for teardown. Mode 0755 so a `runuser -u ai-tools` boundary check can traverse in to a fixture
 # (the fixture's own mode is what the check exercises). Sets the global TESTDIR.
 mktestdir() {
     local unprotected

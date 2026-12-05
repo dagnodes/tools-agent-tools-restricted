@@ -100,6 +100,9 @@ tests/
   lib/residue.sh   the pre-run sweep: finds and removes what an earlier run left, by that name rule
   lib/cli-spelling.sh  the one table that spells an ai-tools command or option for a test
   lib/cli-stubs.sh     the `sudo` shim and stub root helpers that record what the CLI asks for
+  lib/asset-signing.sh  the signing recipe the asset tests share: a throwaway key, a set signed in the run
+  lib/layout-fixture.sh the layout tests' fixture: the layout library substituted, a tree built from the table
+  lib/pipefail-readers.py  the scanner `unit/pipefail-readers.sh` runs over the shell files of a checkout
   run.sh           dispatcher; sweeps residue first, then aggregates by exit status
   unit/            hermetic helper-logic tests
   integration/     full-install checks (needs a deployed, running system)
@@ -114,10 +117,11 @@ lockdown and unclaim completing end to end, `atr status` read from the vantage p
 handback chain** — hook, socket, daemon, `ai-tools-chown` — driven as the sandbox account against a fixture inside
 the project that run claimed, since the daemon reads the operator's real allowlist and no automated file may write it),
 and it is bounded by two rules that keep a convenience script from becoming a hazard: it works only inside a workspace
-`mktemp -d` created for that run — never adopting an existing path, and refusing to remove one outside it — and it
-**leaves every installed file untouched**, so a check that would need to write shared runtime state (the updater's
-last-run stamp) reads it and asserts agreement instead. A state the host is not already in is skipped rather than
-manufactured; the unit suites drive those against fixtures they own.
+`mktemp -d` created for that run, and its `--for` drill tree in the clone area under the fixture name rule — never
+adopting an existing path, and refusing to remove one outside it — and it **leaves every installed file untouched**,
+so a check that would need to write shared runtime state (the updater's last-run stamp) reads it and asserts agreement
+instead. A state the host is not already in is skipped rather than manufactured; the unit suites drive those
+against fixtures they own.
 
 The SELinux AVC bring-up tooling is **not** part of this suite: it lives with the policy it supports,
 under `selinux/avc/` (`run.sh` does not dispatch it). `unit/avc-denials.sh` is the exception for the readers
@@ -245,11 +249,14 @@ linger record (what keeps its `--user manager` up with no login) and fails when 
 linger is skipped, with the start command named, and the test does not start it.
 
 Nor does a test mutate **global system state** to exercise a helper — the host's local SELinux policy
-(`semanage fcontext`) most of all. A helper whose real work *is* to add and then remove a policy entry is therefore
-covered only on the branch where it leaves the policy unchanged: the alternative is a teardown that can strand an entry
-in the policy store on a failed run, which costs more than the coverage buys. Where that trades away an assertion,
-the gap is named at the point it is declined — `integration/selinux.sh` does this
-for `ai_tools_relabel__unlabel_project`'s revert path — so a reader meets it as a decision rather than as an absence.
+(`semanage fcontext`) most of all. `integration/selinux.sh`'s walk rows are the exception: the walker labels each entry
+from the file-context database, so each row adds a rule for a fixture tree it made under the name rule, registers
+the rule's removal as a teardown before the add, and runs in the serial pass. A helper whose real work *is* to add
+and then remove a policy entry is therefore covered only on the branch where it leaves the policy unchanged:
+the alternative is a teardown that can strand an entry in the policy store on a failed run, which costs more than
+the coverage buys. Where that trades away an assertion, the gap is named at the point it is declined —
+`integration/selinux.sh` does this for `ai_tools_relabel__unlabel_project`'s revert path — so a reader meets it
+as a decision rather than as an absence.
 
 ### A fixture root writes by path or executes <a id="ref-section-j9n3"></a>
 
@@ -270,10 +277,11 @@ against that state, and a step that fails is a failure with no write there, and 
 - The file then creates each entry under `umask 077` and sets its mode after, so no account but the creator opens
   an entry for writing between its creation and its `chmod` and keeps that descriptor.
 
-A file takes the three together over the directory it writes, the testdir or the one it falls back to, where root
-executes what it writes there: `unit/startup-path.sh`, which first drives the two predicates over fixtures each must
-decide, and the planted-`PATH` row of `integration/ai-tools-run.sh`. The other files that take `agent-installs.sh`'s
-fallback beside the projects user's home do not run the chain check over it.
+A file takes the three together over a directory it writes whose content root or the sandbox account then executes:
+`unit/startup-path.sh`, which first drives the two predicates over fixtures each must decide, over the testdir
+or the one it falls back to, where root executes what it writes, and the planted-`PATH` row
+of `integration/ai-tools-run.sh`, over a fixture inside `/opt/ai-tools` the sandbox account executes from. The other
+files that take `agent-installs.sh`'s fallback beside the projects user's home do not run the chain check over it.
 
 ### Root-only test hooks <a id="ref-section-b4y9"></a>
 
@@ -330,20 +338,22 @@ drives the gate through it against fixture manifests and links. In `launch-wrapp
 launcher resolution reads the stable symlink, and `unit/launch-wrapper.sh` drives that resolution and the CWD gates
 through it against fixture links; a value there moves which link is read and not what it may resolve to, since
 the versioned-shape check and `ai-tools-run`'s re-validation both stand. In `relabel.lib.sh` it redirects
-where the entrypoint reconciliation looks for an agent's stable launcher symlink — a use no automated test consumes —
-which is what lets the `stale` verdict be driven **end to end on a live host** — point it at a directory whose `claude`
-link resolves to a real file the declared pattern does not cover, and `ai-tools-relabel-agent` must print the stale
-warning and exit non-zero:
+where the entrypoint reconciliation looks for an agent's stable launcher symlink, which `integration/entrypoint-pin.sh`
+drives over fixture manifests with the labelling switched off, and which is what lets the `stale` verdict be driven
+**end to end on a live host** — point it at a directory whose `claude` link resolves to a real file the declared pattern
+does not cover, and `ai-tools-relabel-agent` must print the stale warning and exit non-zero:
 
 ```
 sudo bash -c 'n=$(find /opt/ai-tools/.nvm/versions/node/*/lib/node_modules/@anthropic-ai/claude-code/node_modules -name claude -type f | head -1); d=$(mktemp -d); ln -s "$n" "$d/claude"; env AI_TOOLS_LAUNCHER_DIR="$d" /usr/local/libexec/ai-tools/ai-tools-relabel-agent; echo "exit=$?"; rm -rf "$d"'
 ```
 
-That live-host command is not in the suite because the full function registers a `semanage fcontext` rule, and this
-suite does not mutate the host's SELinux policy to test a helper — the same line `integration/selinux.sh` draws
-for `ai_tools_relabel__unlabel_project`. That check is safe *because* it re-asserts the rule that is already registered,
-leaving the policy store unchanged; a fixture manifest would not, which is why the hook redirects the **launcher**
-rather than the manifest directory. The pure decision behind the verdict is covered hermetically in `unit/relabel.sh`,
+That live-host command is not in the suite because the full function registers a `semanage fcontext` rule, and, outside
+the walk rows' per-run rules, this suite does not mutate the host's SELinux policy to test a helper — the same line
+`integration/selinux.sh` draws for `ai_tools_relabel__unlabel_project`. That check is safe *because* it re-asserts
+the rule that is already registered, leaving the policy store unchanged; a fixture manifest would not, which is
+why the live-host command redirects the **launcher** rather than the manifest directory. `integration/entrypoint-pin.sh`
+redirects the manifest directory as well, and a `getenforce` stub answering `Disabled` keeps the labelling, and its
+rule, off the policy store. The pure decision behind the verdict is covered hermetically in `unit/relabel.sh`,
 and the live agreement between declaration and installation in `integration/selinux.sh`; what this exercises is
 the wiring between them and the renderer's exit status.
 
@@ -364,10 +374,10 @@ removal's refusal rows at a fixture root the same way; both skip on an installed
 a destructive verb is never aimed at the real clone area even to assert a refusal.
 
 `AI_TOOLS_CACHE_CLEANUP_STATE` (`ai-tools.sh`, `ai-tools-admin.sh`) moves the cache cleanup state the two status reports
-read, so `unit/cli-agent-set.sh` and `unit/admin-status.sh` drive the Caches section over fixtures. It sits
-with `AI_TOOLS_LAUNCHER_DIR`: it moves a report and no access decision, and the state's writers -- the updater
-and `ai-tools-run`, as the sandbox account -- take its path from a constant in `cache-cleanup.lib.sh` that no variable
-moves.
+read, so `unit/cli-agent-set.sh` drives the Caches section over fixture state through it, and `unit/admin-status.sh`
+passes the fixture state to `status_caches` directly. It sits with `AI_TOOLS_LAUNCHER_DIR`: it moves a report and no
+access decision, and the state's writers -- the updater and `ai-tools-run`, as the sandbox account -- take its path
+from a constant in `cache-cleanup.lib.sh` that no variable moves.
 
 `AI_TOOLS_JOURNAL_SOCKET` (`ai-tools-handback`) moves where the daemon sends its journal datagram, so `unit/handback.sh`
 binds a throwaway socket in its testdir instead of writing the host's journal; what it moves is where an **attribution
@@ -1512,63 +1522,63 @@ and the one in `system layout reconcile`'s deadline loop, once each, which is th
 for the shape, and no other. A walk or a scan that did not complete fails the file.
 
 **`integration`** — checks that need a completed install and the running system (`perms.sh`, `wrapper.sh`, `hooks.sh`,
-`symlink-helper.sh`, `entrypoint-pin.sh`, `handback.sh`, `cli.sh`, `cli-flags.sh`, `ai-tools-run.sh`, `systemd.sh`,
-`selinux.sh`, `typesafe.sh`): installed-artifact ownership/modes, sudoers syntax, the wrapper launched end-to-end (its
-allowlist gate, `!`-exclusion refusal, fail-closed load of the gate library and, through it, of `safe-paths.lib.sh`,
-and consultation of the protected-paths backstop on the launch CWD), the handback `socket → daemon → helper` chain
-(including its negative paths — unknown verb, wrong/empty/non-absolute/control-character args, an out-of-allowlist
-CHOWN, and a `SYMLINK_REMOVE` of an enabled agent's link all refused), the launcher symlink helper's repoint and removal
-forms (`symlink-helper.sh`: the removal accepts only a launcher an installed, not enabled manifest claims, driven
-on a fixture launcher's link in the live launcher directory), the CLI principal guard (refuses root and the sandbox
-account), `ai-tools-run`'s `AI_TOOLS_AGENT_EXEC` / `AI_TOOLS_PROJECT_DIR` re-validation and its entrypoint gates (a bad
-value — or an entrypoint that does not match its pin — is refused before any session launches — including a real sibling
-binary in the same versioned `bin` directory, which is refused because no enabled agent manifest claims that launcher,
-and a non-semver version directory) plus its pinned session-confinement properties
-(`RestrictNamespaces`/`NoNewPrivileges`/`UMask`) and its refusal of a launch from inside a user namespace the sandbox
-account creates, every enabled agent's session pins (read through the deployed resolver, so no agent is named,
-and asserted by **sourcing** each pins file into the two arrays it is contracted to append to, so a file that stops
-appending or appends to a renamed array fails rather than silently costing every session that agent's environment;
-claude-code's three by name, with its fragment asserted to carry none of them), the shim's sourcing order read as source
-(the integrations, then every enabled agent's pins, then the launching agent's fragment — no refusal the shim can be
-driven to reveals it), the `settings.json` hook, deny-rule and ask-rule declarations, and SELinux labels (the
-`claude.exe` entrypoint — the one the stable launcher resolves to first, then every copy a kept version directory holds
-— and the handback daemon binary). Every assertion about the shim lives in `ai-tools-run.sh` beside it — its input
-validation, the unit properties it pins, and the session env it sources — so a change to the shim has one file to answer
-to; `handback.sh` keeps the bridge and the entrypoint label. `selinux.sh` asserts the confinement layer is enforcing:
-when the `ai_tools` module is loaded the system is `Enforcing` and neither `ai_tools_t` nor `ai_tools_handback_t` is
-marked permissive; it skips when the module is absent (the layer is optional). It also holds the entrypoint assertions
-that need a labelled host — that each agent's declared file-context rule still covers what its package installed,
-that the relabel's names read does not report a finding for an installed entrypoint inode and the file-context database,
-read apart from the library, maps each of its names to `ai_tools_exec_t`, with a `setfiles -n` dry run over the package
-reporting neither a conflicting specification nor a change to one of those names, that the entry type sits on the names
-a manifest declares alone, that no link in the exec chain carries a type the confined domain may manage,
-and that the loaded core module audits an in-session exec of the entrypoint, read with `sesearch` and skipped without
-it, beside the handback domain's grant to open the agent's temp type and its holding no `relabelfrom` on any type —
-and, where the `ai_tools_dotnet` layout module is loaded, the build-output labelling that only libselinux can answer:
-a path under one of the module's directories resolves to `ai_tools_project_build_t` and every other clone path
-to `ai_tools_project_t` (the rule precedence the narrowing rests on, read with `matchpathcon`), and a `bin/` directory
-created in the sandbox area by `unconfined_t` is born on the build type with no `restorecon`. It closes by reading
-the live type of **every** enrolled operator's `~/.config/ai-tools`: the rule is per account, and a subtree without it
-denies the root helpers the read that resolves a path's owner, so that operator's projects stop being handed back while
-every DAC assertion stays green. The `ai_tools_t` transition and the `buildexec` execute grant need a session,
-and `selinux/avc/avc-testsuite.sh` probes them. `systemd.sh` is the single home for unit checks:
-`systemd-analyze verify` on each shipped unit, plus enablement in the correct instance — the `nvm-update` timer
-in the sandbox account's own `--user instance`, the relabel watcher and handback socket in the system instance.
-The handback chain cannot use the `AI_TOOLS_ALLOWLIST` override — the live daemon execs helpers with its own
-environment, so the helper reads the **real** allowlist — and the automated suite may not write that allowlist,
-so `hooks.sh` asserts only what the deployed `settings.json` **declares** (the hook entries, the deny rules, and the ask
-rule for the typesafe command where it is installed) and the hooks themselves run in the manual script, inside
-the project it claims. The same file reads codex's `requirements.toml` as codex parses it (a TOML parser, so a bare key
-that landed inside a table is not read as set) and pins the sandbox-mode pin, managed hooks only from the root-owned
-directory, and the four hook declarations against the installed bodies. That file is `%config(noreplace)`, so the copy
-this reads is the one that drifts: the approval policy, the login method and each hook's own timeout are therefore read
-here as well as in unit, and the two states are told apart — a key the file does not declare at all is a file predating
-it and fails with the pristine copy named, while a value that differs is the operator's tuning and is noted;
-`wrapper.sh` asserts each installed launcher is a symlink to `ai-tools-launch`, and closes with the codex launcher
-in whichever enablement state the host is in, holding the stable launcher symlink and the resolver's enabled set
-to agreement ([agent-codex](agent-codex.rule.md)). The wrapper test stays hermetic by pointing `HOME` at a `/tmp`
-testdir (the wrapper keys its allowlist off `${HOME}`) and runs the wrapper under `setsid`, so it never touches the real
-allowlist or fires a claim prompt. Run as root.
+`symlink-helper.sh`, `entrypoint-pin.sh`, `handback.sh`, `cli.sh`, `cli-flags.sh`, `cli-state-machine.sh`,
+`ai-tools-run.sh`, `stop.sh`, `systemd.sh`, `selinux.sh`, `typesafe.sh`): installed-artifact ownership/modes, sudoers
+syntax, the wrapper launched end-to-end (its allowlist gate, `!`-exclusion refusal, fail-closed load of the gate library
+and, through it, of `safe-paths.lib.sh`, and consultation of the protected-paths backstop on the launch CWD),
+the handback `socket → daemon → helper` chain (including its negative paths — unknown verb,
+wrong/empty/non-absolute/control-character args, an out-of-allowlist CHOWN, and a `SYMLINK_REMOVE` of an enabled agent's
+link all refused), the launcher symlink helper's repoint and removal forms (`symlink-helper.sh`: the removal accepts
+only a launcher an installed, not enabled manifest claims, driven on a fixture launcher's link in the live launcher
+directory), the CLI principal guard (refuses root and the sandbox account), `ai-tools-run`'s `AI_TOOLS_AGENT_EXEC` /
+`AI_TOOLS_PROJECT_DIR` re-validation and its entrypoint gates (a bad value — or an entrypoint that does not match its
+pin — is refused before any session launches — including a real sibling binary in the same versioned `bin` directory,
+which is refused because no enabled agent manifest claims that launcher, and a non-semver version directory) plus its
+pinned session-confinement properties (`RestrictNamespaces`/`NoNewPrivileges`/`UMask`) and its refusal of a launch
+from inside a user namespace the sandbox account creates, every enabled agent's session pins (read through the deployed
+resolver, so no agent is named, and asserted by **sourcing** each pins file into the two arrays it is contracted
+to append to, so a file that stops appending or appends to a renamed array fails rather than silently costing every
+session that agent's environment; claude-code's three by name, with its fragment asserted to carry none of them),
+the shim's sourcing order read as source (the integrations, then every enabled agent's pins, then the launching agent's
+fragment — no refusal the shim can be driven to reveals it), the `settings.json` hook, deny-rule and ask-rule
+declarations, and SELinux labels (the `claude.exe` entrypoint — the one the stable launcher resolves to first, then
+every copy a kept version directory holds — and the handback daemon binary). Every assertion about the shim lives
+in `ai-tools-run.sh` beside it — its input validation, the unit properties it pins, and the session env it sources —
+so a change to the shim has one file to answer to; `handback.sh` keeps the bridge and the entrypoint label. `selinux.sh`
+asserts the confinement layer is enforcing: when the `ai_tools` module is loaded the system is `Enforcing` and neither
+`ai_tools_t` nor `ai_tools_handback_t` is marked permissive; it skips when the module is absent (the layer is optional).
+It also holds the entrypoint assertions that need a labelled host — that each agent's declared file-context rule still
+covers what its package installed, that the relabel's names read does not report a finding for an installed entrypoint
+inode and the file-context database, read apart from the library, maps each of its names to `ai_tools_exec_t`,
+with a `setfiles -n` dry run over the package reporting neither a conflicting specification nor a change to one of those
+names, that the entry type sits on the names a manifest declares alone, that no link in the exec chain carries a type
+the confined domain may manage, and that the loaded core module audits an in-session exec of the entrypoint, read
+with `sesearch` and skipped without it, beside the handback domain's grant to open the agent's temp type and its holding
+no `relabelfrom` on any type — and, where the `ai_tools_dotnet` layout module is loaded, the build-output labelling
+that only libselinux can answer: a path under one of the module's directories resolves to `ai_tools_project_build_t`
+and every other clone path to `ai_tools_project_t` (the rule precedence the narrowing rests on, read
+with `matchpathcon`), and a `bin/` directory created in the sandbox area by `unconfined_t` is born on the build type
+with no `restorecon`. It closes by reading the live type of **every** enrolled operator's `~/.config/ai-tools`: the rule
+is per account, and a subtree without it denies the root helpers the read that resolves a path's owner,
+so that operator's projects stop being handed back while every DAC assertion stays green. The `ai_tools_t` transition
+and the `buildexec` execute grant need a session, and `selinux/avc/avc-testsuite.sh` probes them. `systemd.sh` is
+the single home for unit checks: `systemd-analyze verify` on each shipped unit, plus enablement in the correct instance
+— the `nvm-update` timer in the sandbox account's own `--user instance`, the relabel watcher and handback socket
+in the system instance. The handback chain cannot use the `AI_TOOLS_ALLOWLIST` override — the live daemon execs helpers
+with its own environment, so the helper reads the **real** allowlist — and the automated suite may not write
+that allowlist, so `hooks.sh` asserts only what the deployed `settings.json` **declares** (the hook entries, the deny
+rules, and the ask rule for the typesafe command where it is installed) and the hooks themselves run in the manual
+script, inside the project it claims. The same file reads codex's `requirements.toml` as codex parses it (a TOML parser,
+so a bare key that landed inside a table is not read as set) and pins the sandbox-mode pin, managed hooks only
+from the root-owned directory, and the four hook declarations against the installed bodies. That file is
+`%config(noreplace)`, so the copy this reads is the one that drifts: the approval policy, the login method and each
+hook's own timeout are therefore read here as well as in unit, and the two states are told apart — a key the file does
+not declare at all is a file predating it and fails with the pristine copy named, while a value that differs is
+the operator's tuning and is noted; `wrapper.sh` asserts each installed launcher is a symlink to `ai-tools-launch`,
+and closes with the codex launcher in whichever enablement state the host is in, holding the stable launcher symlink
+and the resolver's enabled set to agreement ([agent-codex](agent-codex.rule.md)). The wrapper test stays hermetic
+by pointing `HOME` at a `/tmp` testdir (the wrapper keys its allowlist off `${HOME}`) and runs the wrapper
+under `setsid`, so it never touches the real allowlist or fires a claim prompt. Run as root.
 
 `cli-flags.sh` holds every `ai-tools` command and every option `ai-tools(1)` documents to what it **achieves**, and its
 rows do not read message text, so the command surface can be respelled with the file unchanged
@@ -1643,58 +1653,59 @@ means editing its row in `layout.lib.sh`, nowhere else; the blocks that are not 
 the codex skills link, each agent's links into the shared asset roots — stay in the file, and `check_file` stays
 in the harness for them and for the other suites that assert a fixed path.
 
-**`boundary`** — confinement assertions executed **as the agent** (`sudo -u SANDBOX_USER`) (`access.sh`, `providers.sh`,
-`filters.sh`, `assets.sh`, `typesafe.sh`, `sudo.sh`): the agent cannot write the secret-pattern library or the control
-plane, cannot reach the operator's credential stores (`~/.ssh`, `~/.gnupg`, …), and does not hold any sudo rights —
-`sudo -l` reports it is not allowed to run sudo at all (both NOPASSWD rules belong to the projects user and drop
-privilege), plus the account hygiene that invariant leans on (nologin shell, locked password, non-membership
-in `ai-ops`). It also asserts the agent cannot write the **pin**, the pin directory, the shipped signing key,
-or the verifier library — the inputs that decide what a verified checksum is — so it can neither record nor authorise
-a checksum for a binary it modified. Those are root-owned files, so they are DAC facts and this vantage sees them.
-The same holds for where a root helper starts ([ref-section-g7c8](cli.rule.md#ref-section-g7c8)): `access.sh` reads
-the `PATH` line from the installed stop helper and asserts the agent writes none of the directories it names, neither
-interpreter, and no ancestor of either, behind a control that the probe reports `/tmp` writable. It then tests every
-entry in those directories in one shell run as the agent, a link as the file it resolves to, since a command can be
-writable through its own mode or an ACL entry where its directory is not; that shell prints its own control
-and the count of entries it tested, and the row fails without both. Its one assertion that is not a permission check is
-the journald one: it *writes* a line as the agent under a root helper's syslog tag and asserts journald files it
-under the sandbox uid and not under `_UID=0`. That is the boundary half of the documented query form (see
-[logging](logging.rule.md)) — the forgery is reachable, and what makes it separable is the uid the sender cannot set,
-not the tag. A host with no journald skips: an absent line is not evidence. Two readings there are **positive** and are
-asserted as such, because each records a decision: the agent package's `package.json` under the toolchain **is**
-account-writable, which is why the declared version is not a trust input and the observed pin tier states a limit rather
-than a guarantee (the type layout is what closes it, asserted in `integration/selinux.sh`), and each agent's config
-directory **is** agent-writable, since the hooks that write `.sweep-marker` and `.session-active` run as the agent
-and those files carry cadence rather than a guarantee. A third records the reach this vantage has and a session does
-not: the account's own `--user manager` answers it over its bus, which is why the route by which an environment variable
-would reach `nvm-update.service` is closed by the domain rather than by any permission — the unit *files* being
-root-owned is the half asserted here, and `selinux/avc/avc-testsuite.sh` asks the bus from inside a session, the one
-vantage whose answer is about the domain. The probe is read-only in both places, since no automated file writes live
-runtime state. `providers.sh` asserts the deployed half of "the sandbox cannot widen its own surface": none
-of `operator.conf`, `conf.lib.sh`, `providers.lib.sh`, the four provider directories, the manifests, fragments
-and contributed commands in them, codex's `/etc/codex` and the two managed files in it, or the `ai-tools-run` shim
-and the `bin` directory holding it is agent-writable — nor the launch wrapper, the launcher links, the launch hooks
-and `launch.d`, and the libraries the wrapper loads (`launch-wrapper`, `safe-paths`, `msg`), which is the one
-cross-principal escalation in the chain, code running **as the operator** before any drop to the sandbox account — while
-the NuGet restore cache the dotnet integration needs **is** — both directions matter, since a read-only cache breaks
-the integration as surely as a writable tools dir breaks the boundary. `admin-commands.d` and the `dotnet` command in it
-are the highest-privilege pair in that list: what a writable one would buy is not a wider session but a command
-`ai-tools-admin` runs as root. It is the counterpart to `unit/providers.sh` and `unit/admin-commands.sh`, which assert
-the runtime refusals; this one asserts the agent cannot reach the state those refusals exist to catch. `filters.sh` is
-the same pair for the command filters: the engine, `filters.d` and the rule sets in it, `operator.conf`,
-and the agent-side hook body are all asserted non-agent-writable — the engine because it is sourced as the agent
-on every Bash call, the rule sets because they decide what every command in a session becomes. `assets.sh` is the pair
-for the set verifier: the library, the shipped package-signing key and the keyring written from it, the bindings
-directory and each binding in it are asserted non-agent-writable and at the modes they ship with, since a writable one
-would let the agent name its own key as a set's signer; and the resolver's inputs and outputs -- `assets.lib.sh`,
-`operator.conf`, the three roots and the sets under them, the view, the lock, and each enabled agent's kind directories
--- are asserted out of the agent's reach, with `atr admin assets reconcile` refused as that account. These probe **DAC
-and account state** from the sandbox account's vantage — they run as the sandbox *user*, not inside the `ai_tools_t`
-SELinux domain (a launched session), so they assert the filesystem/credential boundary; the SELinux enforcing posture is
-asserted separately in `integration/selinux.sh`. A property the **type layout alone** enforces is therefore not
-assertable here, and reads as its DAC answer: the agent's inability to write its own entrypoint is one (DAC permits it —
-the account owns that tree), so it is asserted in `integration/selinux.sh` as the layout the policy rests on, one check
-per swap vector.
+**`boundary`** — confinement assertions executed **as the agent** (`runuser -u SANDBOX_USER`), and from root
+for `sudo.sh`, which reads the account's grants with `sudo -n -l -U` (`access.sh`, `providers.sh`, `filters.sh`,
+`assets.sh`, `typesafe.sh`, `sudo.sh`): the agent cannot write the secret-pattern library or the control plane, cannot
+reach the operator's credential stores (`~/.ssh`, `~/.gnupg`, …), and does not hold any sudo rights — `sudo -l` reports
+it is not allowed to run sudo at all (both NOPASSWD rules are `%ai-ops` group rules held by the operators, one dropping
+privilege to the sandbox account and one running the fixed-path stop helper as root), plus the account hygiene
+that invariant leans on (nologin shell, locked password, non-membership in `ai-ops`). It also asserts the agent cannot
+write the **pin**, the pin directory, the shipped signing key, or the verifier library — the inputs that decide
+what a verified checksum is — so it can neither record nor authorise a checksum for a binary it modified. Those are
+root-owned files, so they are DAC facts and this vantage sees them. The same holds for where a root helper starts
+([ref-section-g7c8](cli.rule.md#ref-section-g7c8)): `access.sh` reads the `PATH` line from the installed stop helper
+and asserts the agent writes none of the directories it names, neither interpreter, and no ancestor of either, behind
+a control that the probe reports `/tmp` writable. It then tests every entry in those directories in one shell run
+as the agent, a link as the file it resolves to, since a command can be writable through its own mode or an ACL entry
+where its directory is not; that shell prints its own control and the count of entries it tested, and the row fails
+without both. Its one assertion that is not a permission check is the journald one: it *writes* a line as the agent
+under a root helper's syslog tag and asserts journald files it under the sandbox uid and not under `_UID=0`. That is
+the boundary half of the documented query form (see [logging](logging.rule.md)) — the forgery is reachable,
+and what makes it separable is the uid the sender cannot set, not the tag. A host with no journald skips: an absent line
+is not evidence. Two readings there are **positive** and are asserted as such, because each records a decision:
+the agent package's `package.json` under the toolchain **is** account-writable, which is why the declared version is not
+a trust input and the observed pin tier states a limit rather than a guarantee (the type layout is what closes it,
+asserted in `integration/selinux.sh`), and each agent's config directory **is** agent-writable, since the hooks
+that write `.sweep-marker` and `.session-active` run as the agent and those files carry cadence rather than a guarantee.
+A third records the reach this vantage has and a session does not: the account's own `--user manager` answers it
+over its bus, which is why the route by which an environment variable would reach `nvm-update.service` is closed
+by the domain rather than by any permission — the unit *files* being root-owned is the half asserted here,
+and `selinux/avc/avc-testsuite.sh` asks the bus from inside a session, the one vantage whose answer is about the domain.
+The probe is read-only in both places, since no automated file writes live runtime state. `providers.sh` asserts
+the deployed half of "the sandbox cannot widen its own surface": none of `operator.conf`, `conf.lib.sh`,
+`providers.lib.sh`, the four provider directories, the manifests, fragments and contributed commands in them, codex's
+`/etc/codex` and the two managed files in it, or the `ai-tools-run` shim and the `bin` directory holding it is
+agent-writable — nor the launch wrapper, the launcher links, the launch hooks and `launch.d`, and the libraries
+the wrapper loads (`launch-wrapper`, `safe-paths`, `msg`), which is the one cross-principal escalation in the chain,
+code running **as the operator** before any drop to the sandbox account — while the NuGet restore cache the dotnet
+integration needs **is** — both directions matter, since a read-only cache breaks the integration as surely
+as a writable tools dir breaks the boundary. `admin-commands.d` and the `dotnet` command in it are the highest-privilege
+pair in that list: what a writable one would buy is not a wider session but a command `ai-tools-admin` runs as root. It
+is the counterpart to `unit/providers.sh` and `unit/admin-commands.sh`, which assert the runtime refusals; this one
+asserts the agent cannot reach the state those refusals exist to catch. `filters.sh` is the same pair for the command
+filters: the engine, `filters.d` and the rule sets in it, `operator.conf`, and the agent-side hook body are all asserted
+non-agent-writable — the engine because it is sourced as the agent on every Bash call, the rule sets because they decide
+what every command in a session becomes. `assets.sh` is the pair for the set verifier: the library, the shipped
+package-signing key and the keyring written from it, the bindings directory and each binding in it are asserted
+non-agent-writable and at the modes they ship with, since a writable one would let the agent name its own key as a set's
+signer; and the resolver's inputs and outputs -- `assets.lib.sh`, `operator.conf`, the three roots and the sets
+under them, the view, the lock, and each enabled agent's kind directories -- are asserted out of the agent's reach,
+with `atr admin assets reconcile` refused as that account. These probe **DAC and account state** from the sandbox
+account's vantage — they run as the sandbox *user*, not inside the `ai_tools_t` SELinux domain (a launched session),
+so they assert the filesystem/credential boundary; the SELinux enforcing posture is asserted separately
+in `integration/selinux.sh`. A property the **type layout alone** enforces is therefore not assertable here, and reads
+as its DAC answer: the agent's inability to write its own entrypoint is one (DAC permits it — the account owns
+that tree), so it is asserted in `integration/selinux.sh` as the layout the policy rests on, one check per swap vector.
 
 ## Quirks
 
@@ -1718,7 +1729,7 @@ per swap vector.
 - **Strict mode fails without a lint warning** in the shapes the shellcheck rule lists
   [ref-section-c3u9](shellcheck.rule.md#ref-section-c3u9), and a test runs under the same mode as the code it drives.
 - **A reader that stops early fails the pipeline**, the shape the shellcheck rule states
-  [ref-section-d9x2](shellcheck.rule.md#ref-section-d9x2), and every test file runs `set -euo pipefail`.
+  [ref-section-d9x2](shellcheck.rule.md#ref-section-d9x2), and every file `run.sh` dispatches runs `set -euo pipefail`.
   `unit/pipefail-readers.sh` holds `tests/` to that rule.
 - **A stub reads the caller's locals.** Bash scopes variables dynamically, so a stub function that reads a variable
   the case set (`getenforce() { printf '%s' "${selinux_mode}"; }`) sees the `local` of the same name in the function
