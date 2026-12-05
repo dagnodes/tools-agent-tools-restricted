@@ -133,6 +133,17 @@ Every helper outside the `%ai-ops` NOPASSWD rules ([launch](launch.rule.md) hold
 by a plain `sudo`, which assumes the operator also holds a general grant. An account in `ai-ops` and in no sudoers rule
 is a supported shape — it is what `--for` exists for — and it is distinct from having no password.
 
+<a id="ref-list-t3g6"></a>**The commands that need a general sudo grant**
+
+- a plain `projects claim`, `create`, `unclaim`, `clone`, `lockdown` and `handback`;
+- `projects remove` of an in-place project;
+- `audit`;
+- `stop` with any option, which falls outside its helper's NOPASSWD rule;
+- every `--for` run, whose registry snapshot goes through `ai-tools-allowlist`.
+
+A plain `projects push`, `enable`, `disable` and `list`, `status`, `providers` and the bare `stop` do not need it,
+and neither does `projects remove` of a clone, whose one `sudo` call reports a failure as a warning.
+
 `sudo` authenticates before it decides whether a rule matches. `require_sudo_access` answers that question ahead of it,
 before the run's first `sudo` — the same ordering `require_for_target` follows — so a caller holding a password is never
 asked for it on a verb no rule lets them run. Each verb is probed on the **first** helper it reaches (a `--for` run
@@ -149,14 +160,15 @@ The probe could not have reported that either: it asks about a helper, not about
 The probe is `sudo -n -l <helper>`, which cannot prompt. An operator holding a general grant gets exit 0 and the command
 echoed back, whether or not a credential is cached — listing an allowed command is not itself password-gated on a stock
 sudoers. **The refusal is silent:** for a command no rule matches, `sudo -l` exits non-zero with empty output,
-and the *"Sorry, user … is not allowed to execute"* line an operator sees comes from the attempt to **run** the command,
-not from the listing. So silence with a non-zero status is the answer this reads as a missing grant.
+and the *"Sorry, user … is not allowed to execute"* line an operator sees comes from the attempt to **run** the command.
+So silence with a non-zero status, and sudo's own *not allowed to execute* or *may not run sudo* text, are the answers
+this reads as a missing grant.
 
 Silence is conclusive only while sudo is answering, so it is confirmed against a bare `sudo -n -l`, which lists
 the caller's whole rule set — an `ai-ops` member always has one. That separates "sudo knows this caller and has no rule
 for that command" from a sudo that failed for its own reasons, and only the first refuses. A *password is required*
 answer means listing is itself password-gated (sudoers `listpw`), so the grant may exist and that caller is left
-to the ordinary prompt; `LC_ALL=C` pins the wording of that one match.
+to the ordinary prompt; `LC_ALL=C` pins the wording of each text it matches.
 
 **The gate reports; it does not decide, and so it fails open.** The project's fail-closed rule governs the predicates
 that decide what a principal may do: each resolves, on any failure, to *less* access
@@ -214,10 +226,10 @@ being the authoritative one.
   creates in the area is born that account's, and the owner rule refuses it. Any other reading is refused
   under `MSG-Z7U6`, naming which read failed ("remove it by hand"). `projects clone` scopes its own destination
   (`<name>` with no `/`, under `SANDBOX_ROOT`), so it does not need that guard.
-- `projects lockdown [path]` — wrapper over `ai-tools-lockdown`, which takes the project as its argument
-  (see [secret-handling](secret-handling.rule.md)).
-  Refuses, before the sudo prompt, every path a session cannot reach (`require_reachable_target`), the same front-line
-  the helper's own `_is_allowed` enforces; without a path it discovers the project ([Discovery](#discovery)).
+- `projects lockdown [path]` — wrapper over `ai-tools-lockdown`, which takes the project as its argument (see
+  [secret-handling](secret-handling.rule.md)). Refuses, before the helper's sudo prompt, every path a session cannot
+  reach (`require_reachable_target`), the same front-line the helper's own `_is_allowed` enforces; without a path it
+  discovers the project ([Discovery](#discovery)).
 - `projects handback [--full] [path]` — hand agent-written files under the project back to the operator
   via `ai-tools-reclaim` (which walks the tree and delegates per-path to `ai-tools-chown`, the same boundary
   the handback uses). Refuses every path a session cannot reach up front (`require_reachable_target`), so it never runs
@@ -551,7 +563,8 @@ for `stop`, an option that has no effect beside another, and an unknown command,
 command for the deepest part of the path the help holds (`MSG-S2H5`). Each refusal carries its own message code,
 so a script tells a rejected command line from an operation that failed (exit 1) by the status alone. A `--for` run
 follows the same order, since each verb takes the target's registry snapshot — the run's first `sudo` — after its own
-checks ([Acting for another operator](#acting-for-another-operator---for)); a help request exits ahead of the snapshot.
+command-line checks ([Acting for another operator](#acting-for-another-operator---for)); a help request exits ahead
+of the snapshot.
 
 **`--relabel` prints the new command and exits 2.** The entrypoint reconcile is `atr admin system entrypoints relabel`
 ([updater](updater.rule.md) owns what it does, [cli-grammar](cli-grammar.rule.md) why it is spelled that way): it runs
@@ -686,12 +699,15 @@ so `ai-tools-unclaim` cannot resolve an owner from an entry and binds the walk t
 the guard that stops one operator rewriting another's files. Honouring `--for` there would have the CLI name one
 operator while the helper acted as another.
 
-**Every refusal precedes the snapshot**, which is a `--for` run's first `sudo`: a command that is going to be refused
-must not first prompt for a password. The gate's refusals run ahead of the dispatch, and each verb takes the snapshot
-after its own checks, so a command line or a path the verb refuses is refused before the prompt, and the `--force` check
-sits with the verb that parses it. The target's group is likewise resolved only *after* enrollment is confirmed,
-so a name that is neither an operator nor a user on this host is refused with the enrolment command rather
-than a `getent` failure naming the wrong problem.
+**A refusal that does not read the target's registry precedes the snapshot**, which is a `--for` run's first `sudo`:
+a command that is going to be refused must not first prompt for a password. The gate's refusals run ahead
+of the dispatch, and each verb takes the snapshot after its own command-line checks, and after its path checks
+where they do not read the registry, so a command line, and a path the verb refuses without reading the registry, are
+refused before the prompt. `projects lockdown` and `projects handback` are the exception: both take the snapshot ahead
+of their path checks whatever path they get, since discovery reads the registry, so on a `--for` run a path either verb
+refuses is refused after the prompt. The `--force` check sits with the verb that parses it. The target's group is
+likewise resolved only *after* enrollment is confirmed, so a name that is neither an operator nor a user on this host is
+refused with the enrolment command rather than a `getent` failure naming the wrong problem.
 
 Sandbox clones stay invoker-only: `projects clone` clones as the invoking user with that user's git credentials,
 so pointing it at another owner is more than a registry redirect and is not attempted here.
@@ -940,7 +956,10 @@ decision:
    access-granting step applied and carries the ✓ only when the report state is clean.
 
 Which answer each question takes is stated once here; the doctrine behind the defaults — a question that widens access
-defaults to no and takes an explicit per-invocation flag alone — is [messaging](messaging.rule.md)'s:
+defaults to no and takes an explicit per-invocation flag alone — is [messaging](messaging.rule.md)'s. Normalizing `.git`
+is the one question a claim asks that widens access and defaults to yes, and `AI_TOOLS_ASSUME_YES` answers it: the agent
+commits into the claimed repository beside the operator, and a project whose history should stay out of the agent's
+reach takes the sandbox clone instead ([Sandbox clone](#sandbox-clone)).
 
 <a id="ref-table-s7c5"></a>**What answers each question a claim asks**
 
@@ -950,7 +969,7 @@ defaults to no and takes an explicit per-invocation flag alone — is [messaging
 | relabel drifted paths | no | answers yes | does not answer | relabels only with `-y` |
 | repair a drifted group and ACL | no | does not answer | does not answer | declines |
 | grant traverse on ancestors | no | does not answer | does not answer | declines, prints the `setfacl` lines |
-| lock secret-named paths (the gate) | yes | does not answer | does not answer | locks |
+| lock secret-named paths (the gate) | yes | does not answer | answers yes | locks |
 | normalize `.git` | yes | does not answer | answers yes | normalizes |
 | re-enable a disabled entry | no | does not answer | does not answer | declines |
 

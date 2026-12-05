@@ -41,13 +41,14 @@ a tree the agent keeps working in ([Project lifecycle](index.md)).
 
 ## What it refuses
 
-A path outside every claimed project is refused before the `sudo` prompt,
-so the command does not run as a silent no-op; without a directory, a current
-directory in no project exits 2. A disabled project is declined for the reason
-on [Disable](disable.md): enable it, then run the handback. So is a path a `%`,
-`!` or glob line covers, since the handback does not act under one: the refusal
-shows the line, and the walk from the current directory stops at the first
-directory such a line covers.
+A path outside every claimed project is refused before the handback's own
+`sudo` prompt, so the command does not run as a silent no-op. With `--for`, it
+is refused after the prompt that reads the other operator's registry. Without
+a directory, a current directory in no project exits 2. A disabled project is
+declined for the reason on [Disable](disable.md): enable it, then run
+the handback. So is a path a `%`, `!` or glob line covers, since the handback
+does not act under one: the refusal shows the line, and the walk
+from the current directory stops at the first directory such a line covers.
 
 ## For another operator
 
