@@ -112,8 +112,10 @@ out of the sessions' reach.
 
 ## The usage log
 
-`/opt/ai-tools/integrations/typesafe/usage.log` gets one line per call: counts,
-the model that answered, tokens, elapsed time and the outcome. It does not hold
-task text, a listing line, or the key, and the sandbox account writes it, so it
-is cost accounting rather than an audit trail; the vendor's console is
-the authoritative record.
+`/opt/ai-tools/integrations/typesafe/usage.log` gets one line per call
+that passes the input and configuration checks, a call that does not reach
+the provider included: counts, the model that answered, input tokens, elapsed
+time and the outcome, or for a call that failed, the item count, the outcome
+and the elapsed time. It does not hold task text, a listing line, or the key,
+and the sandbox account writes it, so it is cost accounting rather than
+an audit trail; the vendor's console is the authoritative record.
