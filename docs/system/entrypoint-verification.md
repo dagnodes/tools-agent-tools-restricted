@@ -256,7 +256,9 @@ across sessions and across operators indefinitely.
 
 ## See also
 
-- `ai-tools-operator.conf(5)` — `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY`
-  and the other switches
-- `docs/projects/index.md` — claiming projects and running sessions
-- `.claude/rules/updater.rule.md` — the mechanism, for contributors
+- [`ai-tools-operator.conf(5)`](../../src/usr/local/share/man/man5/ai-tools-operator.conf.5)
+  — `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY` and the other switches
+- [Project lifecycle](../projects/index.md) — claiming projects and running
+  sessions
+- [updater](../../.claude/rules/updater.rule.md) — the mechanism,
+  for contributors
