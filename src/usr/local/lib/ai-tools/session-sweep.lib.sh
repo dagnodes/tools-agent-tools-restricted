@@ -19,7 +19,7 @@
 #   stop          (default) -- Stop hook, fires at each turn's end. Bounded by a
 #                 timestamp marker: only paths whose status changed since the previous sweep
 #                 are processed, so the turn-end pass stays cheap. It is a turn-end
-#                 net, NOT a per-tool action -- handing a file back changes its owner to
+#                 net, NOT a per-tool action -- handing an ordinary file back changes its owner to
 #                 <you>:@SANDBOX_GROUP@ and strips its world bits, which would break
 #                 an in-progress Bash sequence editing a file in place. Running at
 #                 Stop avoids that: the agent keeps ownership mid-turn, handback

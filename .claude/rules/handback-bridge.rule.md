@@ -14,9 +14,9 @@ The session runs under `PR_SET_NO_NEW_PRIVS` (the session unit's own `NoNewPrivi
 The `PostToolUse`, `Stop`, `SessionStart` and `SessionEnd` hooks (see
 [ownership-and-hooks](ownership-and-hooks.rule.md)) and `nvm-update.sh` (see [updater](updater.rule.md)) therefore reach
 root operations through an `AF_UNIX SOCK_STREAM` socket (`/run/ai-tools/handback.sock`, `0660 root:SANDBOX_GROUP`)
-served by a systemd `Accept=yes` socket unit started at boot. `ai-tools-run`'s session-end sweep runs after the session
-unit has exited and reaches root through the same socket, since the sandbox account does not hold any sudo rule. This is
-the session's only privilege path; `sudo` is never exec'd from inside the session.
+served by a systemd `Accept=yes` socket unit started at boot. `ai-tools-run`'s session-end sweep runs from the shim's
+`EXIT` trap, outside the session unit, and reaches root through the same socket, since the sandbox account does not hold
+any sudo rule. This is the session's only privilege path; `sudo` is never exec'd from inside the session.
 
 The socket unit is **enabled by a shipped preset**, `85-ai-tools.preset` (`enable ai-tools-handback.socket`, read
 before the distro's `90-default.preset`), so a package install brings the handback up by itself. A bare
