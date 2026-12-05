@@ -361,7 +361,7 @@ resolve_cgroup_layout() {
     # helper's own `sudo -u` children: those share the account's uid but live in the INVOKING user's slice.
     readonly SANDBOX_SLICE="${CGROUP2_MOUNT}/user.slice/user-${SANDBOX_UID}.slice"
     # The manager unit, named exactly rather than by basename. It is descended into, and emitted as a session only
-    # where it holds a task directly; every cgroup in the slice is swept. See find_session_cgroups.
+    # where has_own_tasks holds for it; every cgroup in the slice is swept. See find_session_cgroups.
     readonly MANAGER_SERVICE="${SANDBOX_SLICE}/user@${SANDBOX_UID}.service"
 }
 
@@ -403,9 +403,8 @@ find_session_cgroups() {
             #                         contents, init.scope among them, are emitted -- so
             #                         everything under it is still stopped, and the operator's
             #                         confirmation lists real units rather than one opaque row.
-            #                         It is emitted itself only where it holds a task directly,
-            #                         and its cgroup.kill then ends the whole manager subtree
-            #                         in one write.
+            #                         It is emitted itself only where has_own_tasks holds for it,
+            #                         and ending it ends the whole manager subtree.
             if [[ "${child}" == "${MANAGER_SERVICE}" ]]; then
                 has_own_tasks "${child}" && printf '%s\n' "${child}"
                 stack+=("${child}")

@@ -178,10 +178,10 @@ by root to a cgroup, and no process inside the cgroup takes part in it.
 **No name buys anything, because no name is spared.** One cgroup is matched by name at all — the manager unit,
 `user@<uid>.service`, by exact path — and it is not an exemption: it is descended into, so its contents (`init.scope`
 among them) are listed as rows of their own instead of the whole manager subtree being swallowed as one opaque row,
-and each is killed on its own. Where the manager unit holds a task directly it is emitted as well, and its `cgroup.kill`
-then ends the whole manager subtree in one write, so the rows after it report stopped. A nested cgroup that names itself
-`init.scope`, or `user@0.service`, is enumerated like any other, because every name inside a delegated subtree is
-the delegatee's to choose. Dot-named cgroups are enumerated for the same reason.
+and each is ended on its own. Where the manager unit holds a task directly, or its task list cannot be read, it is
+emitted as well, and ending it ends the whole manager subtree, so the rows after it report stopped. A nested cgroup
+that names itself `init.scope`, or `user@0.service`, is enumerated like any other, because every name inside a delegated
+subtree is the delegatee's to choose. Dot-named cgroups are enumerated for the same reason.
 
 ## Implementation
 

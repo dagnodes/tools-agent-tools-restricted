@@ -54,7 +54,7 @@ ai_tools_sessions__read_cgroup2_mount() {
 
 # _ai_tools_sessions__list_session_cgroups <slice-dir> <manager-service-dir>: print one cgroup directory per unit
 #   under the slice, and each slice holding tasks directly; the manager unit is descended into, and printed only
-#   where it holds a task directly.
+#   where _ai_tools_sessions__has_own_tasks holds for it.
 #   A unit is printed whether or not it holds a task, so a caller tests each with _ai_tools_sessions__is_cgroup_live.
 #   Needs dotglob and nullglob in the calling shell, as the helper sets them at file scope: without dotglob
 #   a dot-named cgroup drops out of the walk. Twin of ai-tools-stop's find_session_cgroups.
