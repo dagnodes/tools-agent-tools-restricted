@@ -129,22 +129,24 @@ against the allowlist, so it reclaims agent files to `<you>:SANDBOX_GROUP` and n
 
 ### `.git` reclaim
 
-Every sweep skips the project's own `.git` directory, by its path whatever the skip list holds, so `SANDBOX_USER`-owned
-objects the agent writes there via `git commit` (a `Bash`-tool action with no `file_path`, so no `PostToolUse` handback)
-stay agent-owned; a worktree's or a submodule's `.git` pointer file is swept like any other file. **Access** to those
-objects is carried by the `user:<operator>` ACL (`ai-tools-setfacl --with-git`): a `<you>` out of `SANDBOX_GROUP` reads
-and repacks those objects through the named entry regardless of who owns them, timing-independently. The reclaim is
-the **ownership** companion to that ACL: it descends the otherwise-skipped `.git` of `.cwd` and hands each
-`SANDBOX_USER`-owned path to `ai-tools-chown` (same allowlist + exclusion + secret re-validation as any sweep),
-so `.git` ownership converges to `<you>:SANDBOX_GROUP` — consistent with the work tree, and so the operator's access
-survives an ACL-unaware copy (an `rsync`/`tar` that drops ACLs preserves owner). It runs on the once-per-session
-`session-start` pass (which also covers a killed prior session's leftovers) and the `session-end` pass (graceful-exit
-convergence), never the per-turn `Stop` sweep, so it never flips ownership mid-turn under a live `git` command.
-The other skipped trees (`node_modules`, `.venv`, …) stay agent-owned, which is safe as an ownership outcome — the files
-are world-readable, so the owner field does not decide access to them, and the tree is regenerable. That is a claim
-about ownership alone: no sweep inspects what a tree holds. The operator's on-demand counterpart is
-`atr projects handback [--full]` (the `ai-tools-reclaim` helper, which walks a project and delegates to the same
-`ai-tools-chown`; see [cli](cli.rule.md)) — e.g. before a backup, with `--full` to include the skipped heavy trees.
+Every hook sweep skips the project's own `.git` directory, by its path whatever the skip list holds,
+so `SANDBOX_USER`-owned objects the agent writes there via `git commit` (a `Bash`-tool action with no `file_path`, so no
+`PostToolUse` handback) stay agent-owned; a worktree's or a submodule's `.git` pointer file is swept like any other
+file. `ai-tools-run`'s session-end sweep, which runs after the session has exited, and `atr projects handback` walk it.
+**Access** to those objects is carried by the `user:<operator>` ACL (`ai-tools-setfacl --with-git`): a `<you>`
+out of `SANDBOX_GROUP` reads and repacks those objects through the named entry regardless of who owns them,
+timing-independently. The reclaim is the **ownership** companion to that ACL: it descends the otherwise-skipped `.git`
+of `.cwd` and hands each `SANDBOX_USER`-owned path to `ai-tools-chown` (same allowlist + exclusion + secret
+re-validation as any sweep), so `.git` ownership converges to `<you>:SANDBOX_GROUP` — consistent with the work tree,
+and so the operator's access survives an ACL-unaware copy (an `rsync`/`tar` that drops ACLs preserves owner). It runs
+on the once-per-session `session-start` pass (which also covers a killed prior session's leftovers)
+and the `session-end` pass (graceful-exit convergence), never the per-turn `Stop` sweep, so it never flips ownership
+mid-turn under a live `git` command. The other skipped trees (`node_modules`, `.venv`, …) stay agent-owned, which is
+safe as an ownership outcome — the files are world-readable, so the owner field does not decide access to them,
+and the tree is regenerable. That is a claim about ownership alone: no sweep inspects what a tree holds. The operator's
+on-demand counterpart is `atr projects handback [--full]` (the `ai-tools-reclaim` helper, which walks a project
+and delegates to the same `ai-tools-chown`; see [cli](cli.rule.md)) — e.g. before a backup, with `--full` to include
+the skipped heavy trees.
 
 ### Clean-exit marker
 
@@ -186,7 +188,7 @@ the handbacks rather than folded into them. A down socket makes each pass skip i
 and the `session-start` pass also counts the stranded `.git` paths. A call that fails on a walk that ran is logged
 and does not hold the marker, since a path the helper refuses for good would pin it; the path stays `SANDBOX_USER`-owned
 for the next `session-start` pass. The `session-start` pass — the one the operator reads — surfaces a distinct
-`SessionStart` NOTICE naming the fix (`systemctl enable --now ai-tools-handback.socket`, then
+`SessionStart` NOTICE naming the fix (`sudo systemctl enable --now ai-tools-handback.socket`, then
 `atr projects handback <project>`) whenever agent-owned `.git` paths are stranded, instead of the "reclaimed N" wording.
 `ai-tools-run`'s launch-time preflight is the front-line detector for the same condition (see [launch](launch.rule.md),
 [handback-bridge](handback-bridge.rule.md)).

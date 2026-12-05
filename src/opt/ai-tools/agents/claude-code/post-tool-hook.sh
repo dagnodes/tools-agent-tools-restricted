@@ -31,7 +31,8 @@
 set -euo pipefail
 
 # Shared leveled logger -- journald only (this hook runs as the agent and cannot write the root-only /var/log/ai-tools
-# files; the sudo helper it calls records the actual file mutation there). Best-effort no-op fallback if the lib is
+# files; the root helper it reaches through the handback socket records the actual file mutation there). Best-effort
+# no-op fallback if the lib is
 # missing.
 AI_TOOLS_LOG_TAG="ai-tools-hook"
 readonly LOG_LIB="/usr/local/lib/ai-tools/log.lib.sh"

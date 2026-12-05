@@ -19,8 +19,8 @@
 #   stop          (default) -- Stop hook, fires at each turn's end. Bounded by a
 #                 timestamp marker: only paths whose status changed since the previous sweep
 #                 are processed, so the turn-end pass stays cheap. It is a turn-end
-#                 net, NOT a per-tool action -- handing a file back makes it
-#                 <you>:@SANDBOX_GROUP@ 640 (group @SANDBOX_GROUP@ loses write), which would break
+#                 net, NOT a per-tool action -- handing a file back changes its owner to
+#                 <you>:@SANDBOX_GROUP@ and strips its world bits, which would break
 #                 an in-progress Bash sequence editing a file in place. Running at
 #                 Stop avoids that: the agent keeps ownership mid-turn, handback
 #                 happens once control returns.
@@ -112,8 +112,9 @@ if ! source "${BASH_SOURCE[0]%/*}/msg.lib.sh" 2>/dev/null; then
     ai_tools_msg__wrap() { shift; printf '%s\n' "$*"; }
 fi
 
-# Directory-skip selector from the shared library (single source of truth, shared with ai-tools-setgid /
-# ai-tools-lockdown). A missing lib leaves a stub that descends everywhere.
+# Directory-skip selector from the shared library (single source of truth, shared with ai-tools-run's session-end sweep,
+# ai-tools-{setgid,setfacl,unclaim,reclaim} and the CLI; ai-tools-lockdown does not read it). A missing lib leaves
+# a stub that descends everywhere.
 # shellcheck source=SCRIPTDIR/skip-dirs.lib.sh
 source "${BASH_SOURCE[0]%/*}/skip-dirs.lib.sh" 2>/dev/null \
     || ai_tools_skip_dirs__build_find_expression() { AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION=(); return 0; }
