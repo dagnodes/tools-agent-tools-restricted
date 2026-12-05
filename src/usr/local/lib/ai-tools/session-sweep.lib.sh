@@ -19,8 +19,8 @@
 #   stop          (default) -- Stop hook, fires at each turn's end. Bounded by a
 #                 timestamp marker: only paths whose status changed since the previous sweep
 #                 are processed, so the turn-end pass stays cheap. It is a turn-end
-#                 net, NOT a per-tool action -- handing a file back makes it
-#                 <you>:@SANDBOX_GROUP@ 640 (group @SANDBOX_GROUP@ loses write), which would break
+#                 net, NOT a per-tool action -- handing an ordinary file back changes its owner to
+#                 <you>:@SANDBOX_GROUP@ and strips its world bits, which would break
 #                 an in-progress Bash sequence editing a file in place. Running at
 #                 Stop avoids that: the agent keeps ownership mid-turn, handback
 #                 happens once control returns.
@@ -101,19 +101,21 @@ if ! source "${BASH_SOURCE[0]%/*}/log.lib.sh" 2>/dev/null; then
     ai_tools_log__sanitize() { local LC_ALL=C; printf '%s' "${1//[^[:print:]]/?}"; }
 fi
 
-# Shared message formatter -- frames the SessionStart NOTICE in the paste-safe '#' box, wrapped within 80 columns.
-# The one msg.lib consumer that keeps a fallback: every other consumer requires the lib (it carries their yes/no
-# decisions and their runs may fail closed), but this library only EMITS, and its sweep is itself the safety action --
-# the handback must run even on an install broken enough to lose the formatter, so a missing lib degrades the notice
-# to plain text instead of stopping the sweep (see messaging.rule.md).
+# Shared message formatter -- frames the SessionStart NOTICE in the paste-safe '#' box, wrapped within 80 columns. One
+# of the msg.lib consumers that keep a fallback, which messaging.rule.md names: the remaining consumers that prompt
+# or refuse require the lib (it carries their yes/no decisions and their runs may fail closed), but this library only
+# EMITS, and its sweep is itself the safety action -- the handback must run even on an install broken enough to lose
+# the formatter, so a missing lib degrades the notice to plain text instead of stopping the sweep (see
+# messaging.rule.md).
 # shellcheck source=SCRIPTDIR/msg.lib.sh
 if ! source "${BASH_SOURCE[0]%/*}/msg.lib.sh" 2>/dev/null; then
     ai_tools_msg__alert() { shift 2; printf '%s\n' "$@"; }
     ai_tools_msg__wrap() { shift; printf '%s\n' "$*"; }
 fi
 
-# Directory-skip selector from the shared library (single source of truth, shared with ai-tools-setgid /
-# ai-tools-lockdown). A missing lib leaves a stub that descends everywhere.
+# Directory-skip selector from the shared library (single source of truth, shared with ai-tools-run's session-end sweep,
+# ai-tools-{setgid,setfacl,unclaim,reclaim} and the CLI; ai-tools-lockdown does not read it). A missing lib leaves
+# a stub that descends everywhere.
 # shellcheck source=SCRIPTDIR/skip-dirs.lib.sh
 source "${BASH_SOURCE[0]%/*}/skip-dirs.lib.sh" 2>/dev/null \
     || ai_tools_skip_dirs__build_find_expression() { AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION=(); return 0; }

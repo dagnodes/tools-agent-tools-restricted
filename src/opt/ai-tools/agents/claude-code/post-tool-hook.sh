@@ -21,9 +21,9 @@
 #
 # Ownership handback is delegated to the socket privilege bridge (/usr/local/bin/ai-tools-handback-client),
 # which connects to ai-tools-handback.socket (a root daemon) and sends a CHOWN request. A `sudo ai-tools-chown` call
-# cannot serve here: the session runs under NNP (PR_SET_NO_NEW_PRIVS, forced by RestrictNamespaces=yes in the session
-# service unit), which drops sudo's SUID bit before it can switch uid, so the call fails
-# silently.
+# cannot serve here: the session runs under NNP (PR_SET_NO_NEW_PRIVS: the session service unit sets NoNewPrivileges=yes,
+# and its RestrictNamespaces=yes implies it in a user manager), which drops sudo's SUID bit before it can switch uid,
+# so the call fails silently.
 #
 # Installed 750 root:ai-tools: the session executes it through the group and cannot rewrite it, which is what keeps
 # the handback it performs out of the agent's control (see ownership-and-hooks.rule.md).
@@ -31,7 +31,8 @@
 set -euo pipefail
 
 # Shared leveled logger -- journald only (this hook runs as the agent and cannot write the root-only /var/log/ai-tools
-# files; the sudo helper it calls records the actual file mutation there). Best-effort no-op fallback if the lib is
+# files; the root helper it reaches through the handback socket records the actual file mutation there). Best-effort
+# no-op fallback if the lib is
 # missing.
 AI_TOOLS_LOG_TAG="ai-tools-hook"
 readonly LOG_LIB="/usr/local/lib/ai-tools/log.lib.sh"

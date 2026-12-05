@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/operator.lib.sh
 # Shared operator-identity resolver for the ai-tools sandbox. This file is *sourced* (never executed) by every component
-# that resolves an operator -- the root helpers that act on a project path or on the toolchain, ai-tools-admin, the CLI,
-# and the agent hooks (session-hook.sh) -- so each reads the SAME operator list from the SAME source and the matcher
-# cannot drift between them.
+# that resolves an operator -- the root helpers that act on a project path or on the toolchain, ai-tools-admin
+# and the CLI -- so each reads the SAME operator list from the SAME source and the matcher cannot drift between them.
 #
 # The operators -- the login users (a human plus rootless service accounts) whose projects the sandbox works on -- are
 # resolved at runtime from /etc/ai-tools/operator.conf, written by ai-tools-admin, not substituted into file contents

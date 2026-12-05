@@ -38,6 +38,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | f2p3 | [ref-section-f2p3](rules/launch.rule.md#ref-section-f2p3) | An agent entrypoint started from inside a session | .claude/rules/launch.rule.md | .claude/rules/cli.rule.md |  |
 | p3k8 | [ref-section-p3k8](rules/launch.rule.md#ref-section-p3k8) | The ordering is read, not assumed | .claude/rules/launch.rule.md | .claude/rules/cli.rule.md, src/usr/local/lib/ai-tools/path-order.lib.sh |  |
 | f6z3 | MSG-F6Z3 | example | .claude/rules/messaging.rule.md |  |  |
+| k3m9 | [ref-section-k3m9](rules/messaging.rule.md#ref-section-k3m9) | The library is required — one implementation, no per-consumer fallback | .claude/rules/messaging.rule.md | .claude/rules/shellcheck.rule.md |  |
 | y9z4 | [ref-section-y9z4](rules/ownership-and-hooks.rule.md#ref-section-y9z4) | Setgid normalization | .claude/rules/ownership-and-hooks.rule.md | .claude/rules/cli.rule.md, CLAUDE.md, src/usr/local/libexec/ai-tools/ai-tools-setgid.sh |  |
 | b5v7 | [ref-table-b5v7](rules/ownership-and-hooks.rule.md#ref-table-b5v7) | A path's mode before, during and after a claim | .claude/rules/ownership-and-hooks.rule.md | .claude/rules/cli.rule.md, docs/projects/permissions.md |  |
 | d2n3 | [ref-section-d2n3](rules/providers.rule.md#ref-section-d2n3) | The gate-side read of the project registry | .claude/rules/providers.rule.md | .claude/rules/launch.rule.md, src/usr/local/lib/ai-tools/conf.lib.sh |  |

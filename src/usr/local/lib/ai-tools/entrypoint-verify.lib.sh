@@ -504,11 +504,13 @@ PY
 #   disagree about what version an entrypoint is.
 #
 #   The value comes from a file the SANDBOX account owns and reaches the operator's terminal, the journal and a pin
-#   record, so it is accepted only in a clamped shape: `MAJOR.MINOR.PATCH`, optionally with a `-`/`+` suffix
-#   of alphanumerics, dots and hyphens, never containing `..`, and within the length a pin field accepts
-#   (_ai_tools_entrypoint_verify__is_field_valid). That accepts a platform package's own spelling
-#   (`0.154.0-linux-x64`) while excluding every character an escape sequence or a path traversal needs -- the suffix
-#   matters because the version also fills the `{version}` slot of a release-manifest URL.
+#   record, so it is accepted only in a clamped shape: `MAJOR.MINOR.PATCH`, optionally with a leading `v` and
+#   a `-`/`+` suffix of alphanumerics, dots and hyphens, never containing `..`, and within the length a pin field
+#   accepts (_ai_tools_entrypoint_verify__is_field_valid). That accepts a platform package's own spelling
+#   (`0.154.0-linux-x64`) while excluding every character an escape sequence or a path traversal needs. The `{version}`
+#   slot of a release-manifest URL takes the plain `MAJOR.MINOR.PATCH` alone, which
+#   ai_tools_entrypoint_verify__get_release_manifest_url checks again, so a version with a prefix or a suffix reads
+#   there as unable to verify.
 ai_tools_entrypoint_verify__read_installed_version() {
     local entrypoint="${1:-}" expected_name="${2:-}" package_root fields declared_name declared_version
     [[ -n "${entrypoint}" ]] || return 0

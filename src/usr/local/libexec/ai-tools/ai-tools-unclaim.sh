@@ -49,8 +49,9 @@
 # that predate the claim included -- and group write comes off, so a path the claim opened lands on 640 (750 when
 # the owner has execute) under the target group. The world bits are not put back: the claim's ACL walk set other::---
 # on every path it touched, so 644 and 664 both arrive here as 660 and leave as 640. An owner-only path (0600/0700)
-# passes through unchanged at both ends, the claim having skipped it. No prior state is recorded anywhere, so no pass
-# can restore it; the CLI says so before it asks and tells the operator to back up first.
+# keeps its mode bits at both ends: the claim skipped it, and this walk clears its ACL, regroups it and drops group
+# write and a directory's setgid bit as it does for any other path. No prior state is recorded anywhere, so no pass can
+# restore it; the CLI says so before it asks and tells the operator to back up first.
 #
 # Idempotent: a re-run finds no ACL to clear, regroups to the same group, and removes an absent write bit.
 #

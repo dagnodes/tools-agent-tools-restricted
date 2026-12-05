@@ -8,6 +8,7 @@ paths:
   - "src/usr/local/libexec/ai-tools/ai-tools-unclaim.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-lockdown.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-relabel.sh"
+  - "src/usr/local/libexec/ai-tools/ai-tools-allowlist.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-stop.sh"
 ---
 
@@ -35,9 +36,9 @@ only on agent- or operator-owned paths and never the root-owned files that fill 
 The list (`AI_TOOLS_SAFE_PATHS__PROTECTED_PATHS`) covers the FHS system roots — `/`, the usrmerge symlinks and `/usr`
 tree, `/etc`, `/var`, `/boot`, `/root`, `/home` (with each home root matched by the home-root rule; projects inside
 a home pass), `/srv`, `/opt` and `/opt/ai-tools` (the control plane), the `/dev`/`/proc`/`/sys`/`/run`
-pseudo-filesystems, the `/mnt`/`/media` mount points, and `/tmp`/`/lost+found`. The sandbox's own working areas —
-`/opt/ai-tools` and `/var/opt/ai-tools/sandbox-projects` — are reached as *descendants* of listed entries, so they work
-without a carve-out.
+pseudo-filesystems, the `/mnt`/`/media` mount points, and `/tmp`/`/lost+found`. The paths under the sandbox's own
+working areas — `/opt/ai-tools`, itself a listed entry, and `/var/opt/ai-tools/sandbox-projects` — are reached
+as *descendants* of listed entries, so they work without a carve-out.
 
 ## Two functions, plus a narrower third
 
@@ -110,12 +111,14 @@ Two layers, both fail-closed:
   `require_sandbox_clone_shape` calls the backstop **and** requires a direct child of `SANDBOX_ROOT` held by the acting
   owner or the invoker, with a `.git` directory holding a `HEAD` file, so the shared clone-area root — a *descendant*
   of the protected `/var`, hence not caught by the backstop alone — is never a removal target.
-- **Last line** — `ai-tools-{chown,reclaim,setgid,setfacl,unclaim,lockdown,relabel}` each call the guard right
+- **Last line** — `ai-tools-{chown,reclaim,setgid,setfacl,unclaim,lockdown,relabel,allowlist}` each call the guard right
   after resolving their canonical target, before any mutation. The walkers (`reclaim`, `setgid`, `setfacl`, `unclaim`)
   refuse the whole pass at the project root, before descending.
 
 Refusal exits `3` in the helpers (distinct from usage `2` and the silent skips) and `1` in the launch wrapper (matching
-its `die`); a load failure uses the same codes.
+its `die`), and a load failure in the launch wrapper takes the same `1`. In a root helper a library that loads without
+the guard takes the `3` at the call site, apart from `ai-tools-allowlist`, which exits `1` under `MSG-E8H6`; a library
+that does not load ends the helper at the failed `source`'s status, `1`.
 
 **`ai-tools-stop` is not a consumer, and the reason is instructive.** It does not take a path at all: what it terminates
 is decided by cgroup-slice membership, so there is no caller-supplied path to vet and the library is not loaded
@@ -138,7 +141,8 @@ operation. Two forms:
   ([launch](launch.rule.md)), so the chain fails closed at whichever link is missing.
 - **Root helpers** bare-`source` the library under `set -e`: an unreadable lib aborts the helper, with bash writing
   the path and reason to stderr (journald captures it for a daemon-invoked helper), and a lib that loads without
-  defining the guard is refused at the call site (`ai_tools_safe_paths__assert_safe_target … || exit 3`).
+  defining the guard is refused at the call site (`ai_tools_safe_paths__assert_safe_target … || exit 3`),
+  or in `ai-tools-allowlist` by a `declare -F` check after the `source` (`MSG-E8H6`, exit `1`).
 
 The load-or-die check is inline at each entry point because the guard against a missing library cannot itself live
 in a shared library — loading that library has the same failure mode. The rationale is single-sourced here, and each

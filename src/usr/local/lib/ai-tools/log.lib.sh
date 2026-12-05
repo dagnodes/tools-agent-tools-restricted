@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/log.lib.sh
-# Shared leveled logger for the ai-tools sandbox components. Sourced (not executed) by the sudo root helpers
-# (`ai-tools-{chown,setgid,launcher-symlink,lockdown}`), the lifecycle hooks (post-tool-hook.sh, session-hook.sh),
+# Shared leveled logger for the ai-tools sandbox components. Sourced (not executed) by the root helpers (each that sets
+# AI_TOOLS_LOG_FILE), the lifecycle hooks (post-tool-hook.sh, session-hook.sh), the libraries that log beside them,
 # and the ai-tools project CLI, so every component records DEBUG / INFO / WARNING / ERROR lines in one format to two
 # sinks:
 #
@@ -126,7 +126,7 @@ ai_tools_log__sanitize() {
 # as a tab-separated wire format, and a tab moves the cursor without starting an escape sequence. For a stream a caller
 # passes through rather than holds -- `npm install` and its packages' install scripts, which a toolchain step runs
 # in front of an operator's terminal or into the journal, and whatever a command run as the sandbox account prints
-# (toolchain.lib.sh's ai_tools_sandbox_exec__run_as_sandbox).
+# (sandbox-exec.lib.sh's ai_tools_sandbox_exec__run_as_sandbox).
 ai_tools_log__sanitize_stream() {
     LC_ALL=C tr -c '\n\t\040-\176' '?'
 }

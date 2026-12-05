@@ -41,8 +41,9 @@
 #                                       labels -- run while its manifest still exists (rpm %preun
 #                                       of the agent package)
 #
-# Runs as root (a domain that holds relabel), never the sandbox account. Three callers drive the default form:
-# ai-tools-bootstrap at provision time, the ai-tools-relabel.path watcher after an upgrade,
+# Runs as root (a domain that holds relabel), never the sandbox account. Its callers drive the default form:
+# ai-tools-bootstrap at provision time; after an upgrade the ai-tools-relabel.path watcher's service, each agent
+# package's %post, the ai-tools-selinux %post and `atr admin system post-upgrade` once it rewrites AI_TOOLS_AGENTS;
 # and `atr admin system entrypoints relabel` on demand. Every one of them is already root, so this helper carries no
 # %ai-ops sudoers rule and its 750 root:root mode is the whole gate. The domain story -- the watcher, the ai-tools-run
 # fail-closed backstop, and why the relabel privilege stays off the agent-reachable handback domain -- is

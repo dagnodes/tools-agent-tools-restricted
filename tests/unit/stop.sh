@@ -186,7 +186,7 @@ assert_emitted() {
 assert_not_emitted() {
     if grep -qxF "$2" <<< "${actual}"; then fail "$1 (unexpectedly emitted: $2)"; else pass "$1"; fi
 }
-assert_not_emitted "the manager service is descended into, never emitted" "user@4242.service"
+assert_not_emitted "the manager service holding no task of its own is descended into, not emitted" "user@4242.service"
 assert_not_emitted "a parent slice is never offered as a stoppable thing" "user@4242.service/app.slice"
 assert_emitted "the manager's OWN init.scope is enumerated -- NOTHING is exempt, because an exemption is a cgroup a session can move into" \
     "user@4242.service/init.scope"

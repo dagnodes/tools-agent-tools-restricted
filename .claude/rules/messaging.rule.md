@@ -9,6 +9,8 @@ paths:
   - src/usr/local/lib/ai-tools/session-sweep.lib.sh
   - src/usr/local/libexec/ai-tools/ai-tools-bootstrap.sh
   - src/usr/local/libexec/ai-tools/ai-tools-stop.sh
+  - src/usr/local/libexec/ai-tools/ai-tools-admin.sh
+  - src/usr/local/lib/ai-tools/settings-merge.lib.sh
   - install.sh
   - selinux/install-selinux.sh
   - src/usr/local/share/man/man7/ai-tools-messages.7
@@ -108,8 +110,8 @@ and a document cites it once as a `URI-` reftag instead. `bash tools/generators/
 string that carries one, and `check` runs it over the tree, so the rule is held from the repository side rather than
 by review: the shipped prose checker skips a quoted span by design and never reads the string this is about (see
 [tests](tests.rule.md)). `ai_tools_msg__is_code` is the one predicate a leading code is detected with, so a component's
-local `die()`/`warn()` that routes to the emitters (`launch-wrapper.lib.sh`, `ai-tools.sh`, `ai-tools-run`,
-`ai-tools-stop`) recognises a code exactly as the library does.
+local `die()`/`warn()` that routes to the emitters (`launch-wrapper.lib.sh`, `ai-tools.sh`, `ai-tools-run`) recognises
+a code exactly as the library does.
 
 The components that report without the library — the root helpers, the two installers, and each agent's
 `session-hook.sh`, which reports a sweep library it could not load, each with a `printf` `die()`/`warn()` of its own —
@@ -173,12 +175,12 @@ read. One code for the whole family would send a reader searching it to unrelate
 from full-scope provisioning, so its `emit_coded` takes a prefix as well and the warning still names the integration
 the refusal is about.
 
-**A value that is a clause rather than a message takes no code, and its consuming site takes one.** `conf.lib.sh`'s
-`ai_tools_settings_merge__reason` is that shape: each branch sets a fragment (`the deployed file is not valid JSON`)
-that every caller interpolates into a sentence of its own — `install.sh` and `ai-tools-admin` each say what the merge
-did not do, and there is no line the code could lead. The situation a reader searches is the outcome the caller reports,
-so the code is defined there. The test is where the value reaches a terminal: whole, and the factory defines it;
-mid-sentence, and the caller does.
+**A value that is a clause rather than a message takes no code, and its consuming site takes one.**
+`settings-merge.lib.sh`'s `ai_tools_settings_merge__reason` is that shape: each branch sets a fragment
+(`the deployed file is not valid JSON`) that every caller interpolates into a sentence of its own — `install.sh`
+and `ai-tools-admin` each say what the merge did not do, and there is no line the code could lead. The situation
+a reader searches is the outcome the caller reports, so the code is defined there. The test is where the value reaches
+a terminal: whole, and the factory defines it; mid-sentence, and the caller does.
 
 ## Three renderers: alert, headline, block
 
@@ -269,7 +271,7 @@ Pre-answering is two distinct mechanisms, by direction:
 `msg.lib.sh` all proceed, and only a deliberate `n` declines. The principle is unchanged — *give it the default that is
 the safe outcome* — and it is **which outcome is safe** that flips: for the one control whose job is to end a session
 already running, declining is the failure. `--dry-run` is how that command is looked at without acting,
-and `AI_TOOLS_ASSUME_YES=1` fast-tracks it like any other default-yes question.
+and `AI_TOOLS_ASSUME_YES=1` fast-tracks it like any other default-yes question where `msg.lib.sh` loaded.
 
 The inversion is bounded to the *confirmation*, not to argument handling. The same command **refuses** an unexpected
 positional argument (a path) rather than proceeding: defaulting toward action covers a known intent with something
@@ -336,27 +338,32 @@ the package version `ai-tools --version` reports). The launch banner shows three
 from **`ai-tools-run`**, which runs as the sandbox account so it can read each from the toolchain, and logs them
 (`logger -t ai-tools-run`) as a record of which versions a session ran.
 
-## The library is required — one implementation, no per-consumer fallback
+## The library is required — one implementation, no per-consumer fallback <a id="ref-section-k3m9"></a>
 
-`msg.lib.sh` carries the project's yes/no decisions, not just formatting, so every consumer **requires** it the way they
-require `safe-paths.lib.sh`: a valid install ships the lib (`tests/integration/perms.sh` is the single test asserting
-every deployed library's presence, owner, and mode), and a broken one fails closed rather than running through a private
-re-implementation. Root helpers bare-`source` it under `set -e`; the user-facing entry points (`launch-wrapper.lib.sh`
-for every agent's wrapper, `ai-tools`, `ai-tools-run`) refuse with a reinstall hint; the installers source it
-from the source tree and abort if the checkout is broken. Consumers call the lib's functions directly — no `declare -F`
-probing, no stub branches.
+`msg.lib.sh` carries the project's yes/no decisions, not just formatting, so every consumer but the exceptions this
+section names **requires** it the way they require `safe-paths.lib.sh`: a valid install ships the lib
+(`tests/integration/perms.sh` is the single test asserting every deployed library's presence, owner, and mode),
+and a broken one fails closed rather than running through a private re-implementation. Root helpers bare-`source` it
+under `set -e`, directly or through `safe-paths.lib.sh`, `ai-tools-stop` excepted; the user-facing entry points
+(`launch-wrapper.lib.sh` for every agent's wrapper, `ai-tools`, `ai-tools-run`) refuse with a reinstall hint;
+the installers source it from the source tree and abort if the checkout is broken. Those consumers call the lib's
+functions directly — no `declare -F` probing, no stub branches.
 
 The library carries an **include guard** (`_AI_TOOLS_MSG__LOADED`), so a consumer that sources it directly *and*
 receives it transitively (`safe-paths.lib.sh` requires it too) re-sources a no-op; without the guard the `readonly`
 constants would abort the second source under `set -e`.
 
-One deliberate exception: `session-sweep.lib.sh`, the body of every agent's `session-hook.sh`, keeps a plain-text
-fallback, because it only *emits* (never prompts) and its sweep is itself the safety action — the handback must run even
-on an install broken enough to lose the formatter, so fail-closing there would skip a security sweep. Every consumer
-that *prompts or refuses* fails closed instead — including `ai-tools-bootstrap`, whose git-identity prompt is gated
-on the control plane already being present (the gitconfig exists), where `msg.lib` is deployed too, so it requires
-the lib past that gate rather than carrying a fallback. The emitters still only format: they never change the exit
-status of the operation whose outcome they report.
+The exceptions load it best-effort. `session-sweep.lib.sh`, the body of every agent's `session-hook.sh`, keeps
+a plain-text fallback, because it only *emits* (never prompts) and its sweep is itself the safety action — the handback
+must run even on an install broken enough to lose the formatter, so fail-closing there would skip a security sweep.
+`ai-tools-stop` probes each library function with `declare -F` and renders through its own inline emitters and prompt
+where the library did not load, since its confirmation defaults yes and a stop has to run on an install broken enough
+to lose the library ([ref-section-e8k5](stop.rule.md#ref-section-e8k5)). The claude-code `claude-prompt`
+and `claude-endpoint` libraries only warn, and fall back to a plain stderr line. Every other consumer that *prompts
+or refuses* fails closed instead — including `ai-tools-bootstrap`, whose git-identity prompt is gated on the control
+plane already being present (the gitconfig exists), where `msg.lib` is deployed too, so it requires the lib past
+that gate rather than carrying a fallback. The emitters still only format: they never change the exit status
+of the operation whose outcome they report.
 
 ## Where it is wired
 

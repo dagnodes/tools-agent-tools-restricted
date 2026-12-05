@@ -262,9 +262,9 @@ as an `EXIT` trap before the launch, so it also runs on an interrupted shim.
 session-end sweep alike — runs over `/run/ai-tools/handback.sock`. If it is down, every `CHOWN` fails and the tree
 silently rots into "dubious ownership". Before launch (when a project directory is set — a bare `--version`/`--help` run
 writes to no project), the shim checks the socket and, if absent, emits a framed NOTICE naming the fix
-(`systemctl enable --now ai-tools-handback.socket`, then `atr projects handback <project>`) and **proceeds**. This is
-not a confinement boundary — DAC, `ai_tools_t`, and the project `user:<operator>` ACL keep the operator's access intact
-regardless — so a down socket warns rather than refusing the launch (refusing would trade availability
+(`sudo systemctl enable --now ai-tools-handback.socket`, then `atr projects handback <project>`) and **proceeds**. This
+is not a confinement boundary — DAC, `ai_tools_t`, and the project `user:<operator>` ACL keep the operator's access
+intact regardless — so a down socket warns rather than refusing the launch (refusing would trade availability
 for a non-security convenience). The session-end sweep re-checks the socket and, when it is down, skips the walk
 and logs one journal line saying the project's files stay `SANDBOX_USER`-owned and naming the reclaim command, rather
 than a tally of failed calls (see [handback-bridge](handback-bridge.rule.md),

@@ -558,10 +558,10 @@ else
     fi
 
     # No package code runs before the signature verdict: every install of a run holds the install scripts back
-    # (npm_config_ignore_scripts, set ahead of the Node install so nvm's own installs are covered), and `npm rebuild`
-    # runs them after verify_toolchain_signatures, ahead of the re-link, which the rebuild's bin links would otherwise
-    # undo, and of the entrypoint verifier, which hashes what a script put in place. The bootstrap keeps the same order
-    # around its verifier.
+    # (npm_config_ignore_scripts, set ahead of the Node install so nvm's own installs are covered),
+    # and run_install_scripts runs each managed package's own through `npm run` after verify_toolchain_signatures, ahead
+    # of the re-link, which needs the executable a script puts in place, and of the entrypoint verifier, which hashes
+    # what a script put in place. The bootstrap keeps the same order around its verifier.
     ignore_line="$(grep -n -m1 -E '^[[:space:]]+export npm_config_ignore_scripts=true$' "${updater}" | cut -d: -f1)"
     verify_line="$(grep -n -m1 -E '^[[:space:]]+verify_toolchain_signatures$' "${updater}" | cut -d: -f1)"
     unset_line="$(grep -n -m1 -E '^[[:space:]]+unset npm_config_ignore_scripts$' "${updater}" | cut -d: -f1)"

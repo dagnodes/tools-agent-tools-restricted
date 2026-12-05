@@ -3,6 +3,7 @@ paths:
   - "src/usr/local/lib/ai-tools/records-base.lib.sh"
   - "src/usr/local/lib/ai-tools/records-tsv.lib.sh"
   - "tests/unit/records.sh"
+  - "src/usr/local/share/man/man5/ai-tools-records.5"
 ---
 
 # Record streams
@@ -47,10 +48,10 @@ counts, and which it leaves at 0, are in [cli](cli.rule.md).
 
 ## Rules for a report calling the libraries <a id="ref-section-u5t7"></a>
 
-- **State changes run in the report's own shell.** Every `ai_tools_records_base__*` call that changes state —
-  `begin_report`, `accumulate_severity`, `write_record` — is made in the report's own shell, never inside `$(...)`,
-  a pipeline stage or the producer side of `< <(...)`, where it would update a subshell's copy that the exit status
-  never reads.
+- **State changes run in the report's own shell.** Every call that changes the report state —
+  `ai_tools_records_base__begin_report`, `ai_tools_records_base__accumulate_severity`,
+  `ai_tools_records_tsv__write_record` — is made in the report's own shell, never inside `$(...)`, a pipeline stage
+  or the producer side of `< <(...)`, where it would update a subshell's copy that the exit status never reads.
 - **A collector is read through `ai_tools_records_base__read_collector`**, which runs it in a process substitution,
   writes its lines into the caller's array and its exit status into the caller's variable. The consumer loops
   over the array after the call, in the report's own shell, and writes a non-zero status as an `error` row. A `wait`

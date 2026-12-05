@@ -746,8 +746,8 @@ main() {
     # either. A launcher missing from the new version (an agent whose install failed, or one an operator dropped
     # from AI_TOOLS_AGENTS) is skipped rather than failing the run. /opt/ai-tools/bin is locked 0551 (root:ai-tools)
     # so this process -- running as ai-tools -- cannot write it directly; delegate each repoint to the root helper
-    # via the handback socket bridge (sudo fails under NNP, which the session service always runs under due to
-    # RestrictNamespaces=yes forcing PR_SET_NO_NEW_PRIVS).
+    # via the handback socket bridge (sudo fails under NNP, which nvm-update.service always runs under: it sets
+    # NoNewPrivileges=yes, and its RestrictNamespaces=yes implies PR_SET_NO_NEW_PRIVS in a user manager).
     local launcher versioned_launcher
     for launcher in "${agent_launchers[@]}"; do
         versioned_launcher="${nvm_dir}/versions/node/${target_version}/bin/${launcher}"

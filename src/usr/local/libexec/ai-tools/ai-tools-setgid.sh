@@ -72,8 +72,8 @@ if ! source "${LOG_LIB}" 2>/dev/null; then
 fi
 
 # Directory-skip selector from the shared library (single source of truth, also used by session-hook.sh
-# and ai-tools-lockdown). A missing lib (broken install) leaves a stub that descends everywhere -- a slower but correct
-# walk.
+# through session-sweep.lib.sh; ai-tools-lockdown does not read it). A missing lib (broken install) leaves a stub
+# that descends everywhere -- a slower but correct walk.
 readonly SKIP_DIRS_LIB="/usr/local/lib/ai-tools/skip-dirs.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/skip-dirs.lib.sh
 source "${SKIP_DIRS_LIB}" 2>/dev/null \
