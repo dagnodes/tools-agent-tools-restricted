@@ -10,11 +10,11 @@
 # on ERR/error.
 #
 # This is how the agent process tree reaches ai-tools-{chown,setgid,launcher-symlink}. A `sudo` call cannot serve there:
-# under NNP (PR_SET_NO_NEW_PRIVS, forced by
-# RestrictNamespaces=yes in the session service unit) sudo loses its SUID bit and
-# keeps running as @SANDBOX_USER@ -- unable to read /etc/sudoers or switch uid -- so the call fails silently.  This
-# client uses no SUID at all: it connects a socket only root and @SANDBOX_GROUP@ members can reach (0660
-# SocketGroup=@SANDBOX_GROUP@), and the daemon authenticates the connection via SO_PEERCRED.
+# under NNP (PR_SET_NO_NEW_PRIVS: the session service unit sets NoNewPrivileges=yes, and its RestrictNamespaces=yes
+# implies it in a user manager) sudo loses its SUID bit and keeps running as @SANDBOX_USER@ -- unable to read
+# /etc/sudoers or switch uid -- so the call fails silently.  This client uses no SUID at all: it connects a socket only
+# root and @SANDBOX_GROUP@ members can reach (0660 SocketGroup=@SANDBOX_GROUP@), and the daemon authenticates
+# the connection via SO_PEERCRED.
 #
 # Installed 750 root:@SANDBOX_GROUP@ as ai-tools-handback-client, with @SANDBOX_GROUP@ substituted at install: the group
 # execute bit is what lets a session run it, and root ownership is what stops the session rewriting it. Its domain rule

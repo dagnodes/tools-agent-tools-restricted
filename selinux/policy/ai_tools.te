@@ -54,8 +54,8 @@ require {
     type init_t;
 
     # process2 carries the NNP bounded-transition permission (RHEL/Rocky 9+). Required because the session always runs
-    # under NO_NEW_PRIVS (forced by the RestrictNamespaces seccomp filter ai-tools-run sets); see the domain-entry
-    # block.
+    # under NO_NEW_PRIVS (ai-tools-run sets NoNewPrivileges=yes on the session unit, and the RestrictNamespaces seccomp
+    # filter it sets implies it); see the domain-entry block.
     class process2 nnp_transition;
 }
 

@@ -23,8 +23,9 @@
 #
 # Ownership handback is delegated to the socket privilege bridge (/usr/local/bin/ai-tools-handback-client),
 # which connects to ai-tools-handback.socket (a root daemon) and sends a CHOWN request. A `sudo ai-tools-chown` call
-# cannot serve here: the session runs under NNP (PR_SET_NO_NEW_PRIVS, forced by RestrictNamespaces=yes in the session
-# service unit), which drops sudo's SUID bit before it can switch uid, so the call fails silently.
+# cannot serve here: the session runs under NNP (PR_SET_NO_NEW_PRIVS: the session service unit sets NoNewPrivileges=yes,
+# and its RestrictNamespaces=yes implies it in a user manager), which drops sudo's SUID bit before it can switch uid,
+# so the call fails silently.
 #
 # Installed 750 root:ai-tools: the session executes it through the group and cannot rewrite it, which is what keeps
 # the handback it performs out of the agent's control (see ownership-and-hooks.rule.md). Sourced by its unit test
