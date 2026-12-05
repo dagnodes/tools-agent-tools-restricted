@@ -41,19 +41,20 @@ boundary.
 <a id="ref-definition-e3h3"></a>**Owner-only seal**
 
 A path whose mode grants neither group nor other bits (`0600`, `0700`) is the operator's standing seal. The claim-side
-walks (`ai-tools-setfacl`, `ai-tools-setgid`), the unclaim and the re-claim scans leave such a path as it is — no ACL
-entry, no default ACL, no mask recalculation, mode bits untouched — and a sealed directory takes its subtree with it;
-the skip count is reported, and a project root at such a mode is refused by the claim before its first write
+walks (`ai-tools-setfacl`, `ai-tools-setgid`) and the re-claim scans leave such a path as it is — no ACL entry, no
+default ACL, no mask recalculation, mode bits untouched — and a sealed directory takes its subtree with it; the skip
+count is reported, and a project root at such a mode is refused by the claim before its first write
 ([cli](cli.rule.md)): the claim does not add a grant under the seal, and no session starts in an owner-only directory,
-whichever account owns it. Widening the mode and re-claiming is how a path opts in — a manual step by design, since
-a standing denial is not put to a single keypress. Granting it would not keep it protective: `setfacl -m` recalculates
-the mask to cover the entries it adds, so a `700` directory would come back `0770`, with write on it and the ability
-to unlink the secrets inside. Every walk also **strips** the sandbox residue such a path inherited at creation —
-the project group, the setgid bit and the default ACL — rather than merely skipping it, since a later `chmod 700` masks
-that residue and does not remove it, and widening the mode later would re-activate the grant over everything already
-inside. `owner-only.lib.sh` is the reference for which paths are sealed, what the strip removes, and why a numeric
-`chmod` and a default ACL leave the residue in place. A `!`-exclusion is the stronger form: an excluded subtree is
-skipped by every walk whatever its mode.
+whichever account owns it. The unclaim walks a sealed path like any other, clearing its ACL, regrouping it and removing
+group write and a directory's setgid bit, which leaves its mode bits owner-only. Widening the mode and re-claiming is
+how a path opts in — a manual step by design, since a standing denial is not put to a single keypress. Granting it would
+not keep it protective: `setfacl -m` recalculates the mask to cover the entries it adds, so a `700` directory would come
+back `0770`, with write on it and the ability to unlink the secrets inside. Every walk also **strips** the sandbox
+residue such a path inherited at creation — the project group, the setgid bit and the default ACL — rather than merely
+skipping it, since a later `chmod 700` masks that residue and does not remove it, and widening the mode later would
+re-activate the grant over everything already inside. `owner-only.lib.sh` is the reference for which paths are sealed,
+what the strip removes, and why a numeric `chmod` and a default ACL leave the residue in place. A `!`-exclusion is
+the stronger form: an excluded subtree is skipped by every walk whatever its mode.
 
 ## Shared secret-pattern set (one source, one matcher) <a id="ref-section-h4j6"></a>
 
