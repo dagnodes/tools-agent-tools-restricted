@@ -101,11 +101,11 @@ if ! source "${BASH_SOURCE[0]%/*}/log.lib.sh" 2>/dev/null; then
     ai_tools_log__sanitize() { local LC_ALL=C; printf '%s' "${1//[^[:print:]]/?}"; }
 fi
 
-# Shared message formatter -- frames the SessionStart NOTICE in the paste-safe '#' box, wrapped within 80 columns.
-# The one msg.lib consumer that keeps a fallback: every other consumer requires the lib (it carries their yes/no
-# decisions and their runs may fail closed), but this library only EMITS, and its sweep is itself the safety action --
-# the handback must run even on an install broken enough to lose the formatter, so a missing lib degrades the notice
-# to plain text instead of stopping the sweep (see messaging.rule.md).
+# Shared message formatter -- frames the SessionStart NOTICE in the paste-safe '#' box, wrapped within 80 columns. One
+# of the msg.lib consumers that keep a fallback, which messaging.rule.md names: the others that prompt or refuse require
+# the lib (it carries their yes/no decisions and their runs may fail closed), but this library only EMITS, and its sweep
+# is itself the safety action -- the handback must run even on an install broken enough to lose the formatter,
+# so a missing lib degrades the notice to plain text instead of stopping the sweep (see messaging.rule.md).
 # shellcheck source=SCRIPTDIR/msg.lib.sh
 if ! source "${BASH_SOURCE[0]%/*}/msg.lib.sh" 2>/dev/null; then
     ai_tools_msg__alert() { shift 2; printf '%s\n' "$@"; }
