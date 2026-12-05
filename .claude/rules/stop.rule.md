@@ -31,7 +31,7 @@ or disarm it? Every decision in this rule follows from that.
 | I4 | The kernel answers "is anything alive here" itself: `cgroup.events`' `populated` field is 1 while the cgroup **or any descendant** holds a live process. | cgroup v2 interface files | a threaded subtree, where `cgroup.procs` reads fail — handled by reading `cgroup.threads` beside it |
 | I5 | Only root may signal across accounts and write `cgroup.kill`. The sandbox account does not hold a `sudo` rule, and the session runs under `PR_SET_NO_NEW_PRIVS`, which drops `sudo`'s SUID bit outright. | the sudoers drop-in; `ai-tools-run`'s unit properties | an operator adding a rule for the sandbox account |
 | I6 | The set of sessions terminated is decided by cgroup-slice membership alone — no input the account can write reaches that decision, because the command accepts neither a target nor an authorization argument, and the sweep does not exempt any cgroup in the slice. | this command's own grammar; the sweep's enumeration in `ai-tools-stop` | adding a per-project form scoped by anything the account reports |
-| I7 | `/proc` and `/sys` reads plus bash builtins need no external binary. The kill path calls `sleep` alone. | the helper's own construction | — |
+| I7 | `/proc` and `/sys` reads plus bash builtins need no external binary. The kill path requires `sleep` alone; the log lines it writes call `logger` and `date` best-effort. | the helper's own construction | — |
 
 Two of these carry the whole design. **I1 is why discovery is by cgroup**: a process group is broken by `setsid(2)`
 and a ppid walk is broken by the double fork, so neither can enumerate what a session spawned. **I3 is why the kill is
@@ -156,7 +156,8 @@ Stated so the guarantee is bounded rather than overstated.
   a bootstrap or an uninstall runs as the account, and the account's own user manager. The updater is fail-closed
   on interruption and leaves the previous, trusted version active ([updater](updater.rule.md)), a bootstrap whose step
   was ended fails and is re-run, and the manager is restarted afterwards. Such a step is listed as a step run
-  as the account with an `unknown` project: the account's user manager does not know a system-manager scope.
+  as the account, its project `-` in the table and `unknown` on its result line: the account's user manager does not
+  know a system-manager scope.
 - **The manager does not come back.** The restart is best-effort and reported separately. Until it succeeds no *new*
   session starts, since `ai-tools-run` launches each one as a transient unit of that manager, which is nearer
   to the point of this command than against it; the message names the command that fixes it.
@@ -175,11 +176,12 @@ in `tests/boundary/access.sh`. The command does not take an authorization input 
 by root to a cgroup, and no process inside the cgroup takes part in it.
 
 **No name buys anything, because no name is spared.** One cgroup is matched by name at all — the manager unit,
-`user@<uid>.service`, by exact path — and it is not an exemption: it is descended into rather than emitted, so its
-contents (`init.scope` among them) are listed and killed individually instead of the whole manager subtree being
-swallowed as one opaque row. A nested cgroup that names itself `init.scope`, or `user@0.service`, is enumerated like any
-other, because every name inside a delegated subtree is the delegatee's to choose. Dot-named cgroups are enumerated
-for the same reason.
+`user@<uid>.service`, by exact path — and it is not an exemption: it is descended into, so its contents (`init.scope`
+among them) are listed as rows of their own instead of the whole manager subtree being swallowed as one opaque row,
+and each is killed on its own. Where the manager unit holds a task directly it is emitted as well, and its `cgroup.kill`
+then ends the whole manager subtree in one write, so the rows after it report stopped. A nested cgroup that names itself
+`init.scope`, or `user@0.service`, is enumerated like any other, because every name inside a delegated subtree is
+the delegatee's to choose. Dot-named cgroups are enumerated for the same reason.
 
 ## Implementation
 
@@ -200,7 +202,7 @@ confirm_stop → end_session → terminate_gracefully → kill_outright → rest
   ┌ 2. enumerate ──────────────────────────────────────────────────────────────┐
   │  walk  /sys/fs/cgroup/user.slice/user-<uid>.slice                          │
   │        descend slices → stop at the first .service/.scope = ONE SESSION    │
-  │        the manager service is descended into, never emitted                │
+  │        the manager service is descended into, emitted only with own tasks  │
   │        NOTHING is exempt -- init.scope is enumerated like anything else    │
   │  attribute each unit via WorkingDirectory  (best-effort, DISPLAY ONLY:     │
   │        it selects nothing, so `unknown` costs a label, not a target)       │
@@ -316,10 +318,10 @@ the guarantee its row names.
   an absent machine transport and "already stopped" are one exit status, so the helper never lets systemd decide
   liveness and verifies against `cgroup.procs` and `/proc`, where the kernel wins when the two views disagree. It is
   unavailable exactly when it is needed, since an incident is when the user manager is most likely to be wedged,
-  which is why the kill path depends on no project library, no `set -e`, and no external binary but `sleep` (I7). And it
-  stops one named unit, where the command has to *find* the sessions first, across a delegated subtree whose names
-  the delegatee chooses, and say what it did. Almost none of the code is the turning off: it is discovery, consent,
-  verification, restoration, and the record.
+  which is why the kill path depends on no project library, no `set -e`, and no external binary but `sleep`, its log
+  lines calling `logger` and `date` best-effort (I7). And it stops one named unit, where the command has to *find*
+  the sessions first, across a delegated subtree whose names the delegatee chooses, and say what it did. Almost none
+  of the code is the turning off: it is discovery, consent, verification, restoration, and the record.
 - **A dedicated slice for agent sessions.** Launching into an `ai-tools.slice` would let the sweep spare the user
   manager structurally instead of restarting it. It would also put every cgroup *outside* that slice out of reach,
   and on a DAC-only host a session can create a unit there by asking its own user manager, so the slice would buy

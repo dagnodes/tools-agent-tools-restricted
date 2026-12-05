@@ -360,13 +360,13 @@ resolve_cgroup_layout() {
     # It stays scoped to the ACCOUNT's slice rather than widening to uid alone, which is what keeps the scan off this
     # helper's own `sudo -u` children: those share the account's uid but live in the INVOKING user's slice.
     readonly SANDBOX_SLICE="${CGROUP2_MOUNT}/user.slice/user-${SANDBOX_UID}.slice"
-    # The manager unit, named exactly rather than by basename. It is descended into but never emitted as a session;
-    # every cgroup in the slice is swept. See find_session_cgroups.
+    # The manager unit, named exactly rather than by basename. It is descended into, and emitted as a session only
+    # where it holds a task directly; every cgroup in the slice is swept. See find_session_cgroups.
     readonly MANAGER_SERVICE="${SANDBOX_SLICE}/user@${SANDBOX_UID}.service"
 }
 
 # find_session_cgroups -- PRINT one absolute cgroup directory per live session, deepest first. Every directory
-# under the account's manager slice is a candidate except init.scope, which holds `systemd --user` and its (sd-pam)
+# under the account's manager slice is a candidate, init.scope included, which holds `systemd --user` and its (sd-pam)
 # helper. Recursion is a bash glob walk, so no `find` is needed and a sandbox that forbids external binaries cannot
 # disarm this.
 find_session_cgroups() {
@@ -396,13 +396,16 @@ find_session_cgroups() {
             # `--user instance` -- is repaired afterwards by restore_user_manager rather than bought with an exemption.
             #
             # ONE cgroup is still special-cased, and it is not an exemption:
-            #   user@<uid>.service -- the manager unit. DESCENDED INTO but never emitted, because
-            #                         its name ends in `.service`, so the stop-at-first-unit rule
-            #                         would otherwise swallow the whole manager subtree as a
-            #                         single "session" and never reach the real units inside it.
-            #                         Its contents, init.scope among them, are emitted instead --
-            #                         so everything under it is still stopped, and the operator's
+            #   user@<uid>.service -- the manager unit. DESCENDED INTO, because its name ends
+            #                         in `.service`, so the stop-at-first-unit rule would
+            #                         otherwise swallow the whole manager subtree as a single
+            #                         "session" and never reach the real units inside it. Its
+            #                         contents, init.scope among them, are emitted -- so
+            #                         everything under it is still stopped, and the operator's
             #                         confirmation lists real units rather than one opaque row.
+            #                         It is emitted itself only where it holds a task directly,
+            #                         and its cgroup.kill then ends the whole manager subtree
+            #                         in one write.
             if [[ "${child}" == "${MANAGER_SERVICE}" ]]; then
                 has_own_tasks "${child}" && printf '%s\n' "${child}"
                 stack+=("${child}")
