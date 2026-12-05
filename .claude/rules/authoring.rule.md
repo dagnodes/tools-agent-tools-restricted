@@ -43,20 +43,22 @@ from how the code is organised; they are not a fixed taxonomy and not a one-file
 
 ## Frontmatter
 
-- Give each rule a `paths:` list of globs over the `src/**` (and `selinux/**`) files it describes, so it loads only
-  when one of those files is open. Paths match the source files, not the rule filename.
-- A rule with **no** `paths:` loads at launch every session and costs context unconditionally. Use that only
-  for a guideline scoped to `**/*.rule.md` like this one.
+- Give each rule a `paths:` list of globs over the files it describes — source under `src/` and `selinux/`, `install.sh`
+  and `packaging/`, and the docs, tests, tools and configuration a domain covers — so it loads only when one of those
+  files is open. Paths match the described files, not the rule filename.
+- A rule with **no** `paths:` loads at launch every session and costs context unconditionally, so every rule carries
+  one; a guideline about rules themselves, like this one, takes `**/*.rule.md`.
 
 ## Content
 
 - **What goes where (three tiers).** Root `CLAUDE.md` holds global invariants + the router. A rule holds the principles
   common to its whole domain (those not already in `CLAUDE.md`) plus the cross-component overview. The source file's
   header holds that file's local mechanism.
-- **Register: reference-docs — the same skill as `CLAUDE.md` and source file/module headers.** Present-tense spec
-  of current behaviour; no history ("removed", "now", "used to"). The register is applied independently of where content
-  is split — always write to it, whatever tier you are editing. (Method/function/class doc-comments use
-  the `doc-comments` skill instead; a file/module *header block* is reference-docs.)
+- **Register: reference prose of the `ai-tools-technical-writing` skill (the asset set `core`) — the same register
+  as `CLAUDE.md` and source file/module headers.** Present-tense spec of current behaviour; no history ("removed",
+  "now", "used to"). The register is applied independently of where content is split — always write to it, whatever tier
+  you are editing. (A method, function or class doc comment takes that skill's doc-comment rules instead; a file/module
+  *header block* is reference prose.)
 - **Rule and source header are bidirectionally coupled — reconcile at write time.** A rule and its header are paired
   by the rule's `paths:` frontmatter. When you touch either and the other disagrees, resolve it then and there
   against the actual code behaviour and make both sides match: do not write a known inconsistency, do not default to one
