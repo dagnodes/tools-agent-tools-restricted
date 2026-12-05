@@ -879,7 +879,7 @@ fi
 . "${NVM_DIR}/nvm.sh"
 # No install script runs in this step: npm reads the variable from the environment, so every install here -- nvm's
 # of its default packages included -- lands the package and holds its scripts back until the signature check (2a)
-# has passed, and `npm rebuild` runs them (2b). The same order nvm-update keeps.
+# has passed, and step 2b runs each agent package's own through `npm run`. The same order nvm-update keeps.
 export npm_config_ignore_scripts=true
 nvm install "${NODE_MAJOR}"
 nvm alias default "${NODE_MAJOR}"
@@ -986,8 +986,8 @@ fi
 #     (launcher_target, ai-tools-providers(5)): npm links bin/<launcher> at the package's entry
 #     file, which for a shim-started agent is not the binary the session runs. Runs as
 #     ${SANDBOX_USER}, the owner of that tree, through the library the resolver came from, after
-#     the rebuild (2b), which rewrites npm's links, and before the stable symlink (3), so each
-#     reads the chain in its final shape. The library reports a refusal and leaves npm's link in
+#     the install scripts (2b), which put the executable it names in place, and before the stable
+#     symlink (3), so each reads the chain in its final shape. The library reports a refusal and leaves npm's link in
 #     place: that agent's launch then fails closed at the label preflight until its manifest and
 #     its package agree. The active Node version is read once here and reused by step 3, as data:
 #     nvm's default alias and the installed version directories

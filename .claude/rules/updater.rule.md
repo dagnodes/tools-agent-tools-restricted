@@ -7,6 +7,7 @@ paths:
   - "src/usr/local/lib/ai-tools/npm-verify.lib.sh"
   - "src/usr/local/lib/ai-tools/entrypoint-verify.lib.sh"
   - "src/usr/local/lib/ai-tools/openpgp.lib.sh"
+  - "src/usr/local/lib/ai-tools/relabel.lib.sh"
   - "src/usr/local/lib/ai-tools/keys/**"
   - "src/usr/local/libexec/ai-tools/ai-tools-bootstrap.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-launcher-symlink.sh"
@@ -90,7 +91,7 @@ which the relabel ahead of the step writes: offered without one, it would refuse
 ([confinement](confinement.rule.md)). The warning carries the refusal's code and its remedies, and leaves the exit
 status alone, since the host is provisioned and the remedy is the operator's choice.
 
-Starting the timer **pre-seeds its `Persistent=` run-stamp** (`$XDG_DATA_HOME/systemd/timers/ stamp-nvm-update.timer`
+Starting the timer **pre-seeds its `Persistent=` run-stamp** (`$XDG_DATA_HOME/systemd/timers/stamp-nvm-update.timer`
 under `/opt/ai-tools`, written as `SANDBOX_USER`) so it begins on its next scheduled window rather than an **immediate
 catch-up run**. The timer's daily `OnCalendar` has usually already passed when the toolchain is provisioned, and with no
 prior stamp `Persistent=true` would run `nvm-update.service` at once — which reinstalls the agent package, reminting
@@ -408,11 +409,12 @@ from the manifests, with no agent name in its code:
   directory, since codex stages symlinks to its own entrypoint inside its package and execs them per edit), which leaves
   it for the next run. It **refuses an enabled agent's package** under `MSG-X7Z9` — a provisioning run must never remove
   what it maintains, so the direction is less access only — unless called with `erase`, the form an agent package's own
-  erase takes while its manifest still names the package; a name outside npm's charset and an uninstall that left
-  the directory refuse under `MSG-X8F9`. A removal says what it leaves (`MSG-G4M8`): the agent's state directory,
-  `config_dir` from its manifest, stays under the sandbox home, readable by every session of every enabled agent until
-  the operator moves it out of the account's reach. `ai_tools_toolchain__erase_agent_package <nvm-dir> <agent>` is
-  the erase form over every version directory holding the agent's package.
+  erase takes while its manifest still names the package; a name outside npm's charset refuses under `MSG-J5W4`,
+  and an uninstall that left the directory under `MSG-X8F9`. A removal says what it leaves (`MSG-G4M8`): the agent's
+  state directory, `config_dir` from its manifest, stays under the sandbox home, readable by every session of every
+  enabled agent until the operator moves it out of the account's reach.
+  `ai_tools_toolchain__erase_agent_package <nvm-dir> <agent>` is the erase form over every version directory holding
+  the agent's package.
 - **Every path that writes the toolchain calls it**, each as `SANDBOX_USER`, the tree's owner: `ai-tools-bootstrap`
   ahead of its network step, `nvm-update` ahead of `install_packages` (so npm's allow-scripts rescan sees the smaller
   tree), and the erase paths — the agent package's `%preun` and `install.sh uninstall` — through the erase form, while
@@ -475,10 +477,10 @@ whose install left an agent unlaunchable does not read `toolchain ready` and exi
 cache (`prune_npm_cache`) after its last install: the cache is content-addressed with no eviction, so every tarball
 a nightly run downloaded would otherwise stay until the volume holding the toolchain is full, which is the one condition
 observed to leave a package incomplete, and the next run's reinstall then has the space it needs. `ai-tools-bootstrap`
-empties it before its installs for the same reason, and for a second: an install that ran out of space leaves an index
-entry whose content was never written, which the next fetch through the cache reports as `ENOENT`, so the repair run
-that command is would otherwise fail on the cache the failed install left. Both remove it through the cache remover
-([Removing a cache under the sandbox home](#removing-a-cache-under-the-sandbox-home)).
+empties it before its npm installs for the same reason, and for a second: an install that ran out of space leaves
+an index entry whose content was never written, which the next fetch through the cache reports as `ENOENT`,
+so the repair run that command is would otherwise fail on the cache the failed install left. Both remove it
+through the cache remover ([Removing a cache under the sandbox home](#removing-a-cache-under-the-sandbox-home)).
 
 The read is taken against the version directory the run installs **into**, which covers both ways a hole arrives: one
 an earlier run left in the active version, and one carried into a version directory this run created — a Node bump
@@ -488,11 +490,11 @@ without its platform dependency is repaired by the same run that made it.
 **Both provisioners take the same read again after their install**, and that second read is what keeps the remedy
 from looping: the install reports success, so without it the next thing to mention the state is the relabel,
 whose remedy is the provisioning command the operator has just run. `ai-tools-bootstrap` reports it before the steps
-that fail because of it (the re-link, then the relabel); `nvm-update` reports it after its install. Neither fails
-the run: the rest of the toolchain is installed, every other agent is repointed, and the relabel and the launch
-preflight each fail closed for that one agent on their own. What each report establishes is the **absence**, so it says
-that and names npm's output for the run as where the reason is, rather than a cause the read did not establish —
-the same rule the two relabel remedies follow.
+that fail because of it (the re-link, then the relabel); `nvm-update` reports it after its install. Neither ends the run
+at that read: the rest of the toolchain is installed, every other agent is repointed, and the relabel and the launch
+preflight each fail closed for that one agent on their own; the run then ends as the `MSG-U5N2` fault this section
+states. What each report establishes is the **absence**, so it says that and names npm's output for the run
+as where the reason is, rather than a cause the read did not establish — the same rule the two relabel remedies follow.
 
 **The condition is the observable, not an account of how npm got there.** A declared entrypoint that is absent means
 a broken package whatever produced it, and the repair is the same either way; keying the branch on an npm behaviour
@@ -522,12 +524,12 @@ the library declares (the path comes from the declaration, never from an argumen
 a component between the home and the removed directory. A group on another filesystem than the home is refused. Each
 refusal leaves the tree as it was and is reported under `MSG-G5U7`; with a bound, a walk cut short is `partial timeout`,
 which the next run continues, and a `partial` by any other error counts as failed in both status reports, since
-the error repeats. Each removal is journalled under the caller's tag, a DEBUG line before it and an INFO line or a coded
-warning after.
+the error repeats. Each removal is journalled under the caller's tag, a DEBUG line before it and an INFO line, a coded
+error or a coded warning after.
 
 **Two timings, decided by whether a live session uses the cache.** The declaration names each group's timing. npm's
 content cache holds tarballs that a session does not execute, so `nvm-update` empties it after its last install
-and `ai-tools-bootstrap` before its first, whatever is running. npx's packages and node's compile cache are used
+and `ai-tools-bootstrap` before its npm installs, whatever is running. npx's packages and node's compile cache are used
 by a running session, so a session launch empties them ([launch](launch.rule.md)), at most once in the library's
 interval and only as the **cleaner**: the launch that takes the admission lock
 (`/var/opt/ai-tools/state/cache-cleanup.lock`, `0440 root:SANDBOX_GROUP`, created like the state file) exclusive,
@@ -595,21 +597,21 @@ and names bootstrap as the repair instead of writing the launcher links over the
 
 `<version-dir>/bin/<launcher>` is npm's symlink into the package, and for an agent whose manifest declares
 `launcher_target` (see [providers](providers.rule.md) for the key, its checks, and the refusal directions) it is
-re-linked at the executable that key names — by `nvm-update` (`relink_agent_launchers`) right after `install_packages`,
-and by `ai-tools-bootstrap` as `SANDBOX_USER` right after its npm install step. The position is load-bearing in each
-caller: npm rewrites the link on every install, so the re-link follows every install; the entrypoint verifier hashes
-what the versioned launcher resolves to, so it runs before that gate; and the stable-symlink repoint is what fires
-`ai-tools-relabel.path`, so the chain has its final shape before the watcher reads it. The write is the same
-temporary-name-then-`mv -T` shape `ai-tools-launcher-symlink` takes, and it does not take a lock of its own: the updater
-is one `--user` unit, so two of its runs do not overlap, and a bootstrap overlapping the timer races npm's own unlocked
-write into the version directory in the same way, so the step does not add an exposure that install does not already
-have. A refusal — the target invalid, outside the version directory, not executable, not covered by the declared
-pattern, or the launcher path not a symlink — is reported by the library under its code, the caller logs
-the consequence, and the run continues with npm's link in place: the stable repoint still lands, and that agent's launch
-fails closed at the label preflight until its manifest and its package agree. That half state — the versioned launcher
-on npm's entry file, which no file-context rule labels — is the one a package whose layout changed under an unchanged
-manifest leaves, so a refused re-link does not add a failure shape the preflight and the relabel reconciliation
-(`stale`) do not already report.
+re-linked at the executable that key names — by `nvm-update` (`relink_agent_launchers`) and by `ai-tools-bootstrap`
+as `SANDBOX_USER`, each after its install, its signature check and the install scripts that complete a package.
+The position is load-bearing in each caller: npm rewrites the link on every install, so the re-link follows every
+install; the entrypoint verifier hashes what the versioned launcher resolves to, so it runs before that gate;
+and the stable-symlink repoint is what fires `ai-tools-relabel.path`, so the chain has its final shape
+before the watcher reads it. The write is the same temporary-name-then-`mv -T` shape `ai-tools-launcher-symlink` takes,
+and it does not take a lock of its own: the updater is one `--user` unit, so two of its runs do not overlap,
+and a bootstrap overlapping the timer races npm's own unlocked write into the version directory in the same way,
+so the step does not add an exposure that install does not already have. A refusal — the target invalid, outside
+the version directory, not executable, not covered by the declared pattern, or the launcher path not a symlink — is
+reported by the library under its code, the caller logs the consequence, and the run continues with npm's link in place:
+the stable repoint still lands, and that agent's launch fails closed at the label preflight until its manifest and its
+package agree. That half state — the versioned launcher on npm's entry file, which no file-context rule labels — is
+the one a package whose layout changed under an unchanged manifest leaves, so a refused re-link does not add a failure
+shape the preflight and the relabel reconciliation (`stale`) do not already report.
 
 ## Launcher symlink repoint root helper (`ai-tools-launcher-symlink`)
 
@@ -728,10 +730,11 @@ on anything but `ok`, and on an `ok` whose entrypoint has a name the file-contex
 `ai-tools status` reports it under that agent's verification line (see [cli](cli.rule.md)).
 
 It exists because **the operator can observe neither the label nor the run that applies it**. The entrypoint is
-in a toolchain they cannot traverse, `matchpathcon` computes only what a label should be, and two of the three callers —
-an rpm `%post` and `atr admin system entrypoints relabel` — are not units, so no systemd record covers them. A run
-that fails leaves its account in a journal the operator does not read; the pin, written earlier in the same run, is left
-standing and green.
+in a toolchain they cannot traverse, `matchpathcon` computes only what a label should be, and every caller
+but the watcher's unit — the bootstrap, the package scriptlets, `system post-upgrade`
+and `atr admin system entrypoints relabel` — is not a unit, so no systemd record covers them. A run that fails leaves
+its account in a journal the operator does not read; the pin, written earlier in the same run, is left standing
+and green.
 
 The record is written by `ai-tools-relabel-agent` from a per-agent verdict the labelling library closes each agent's
 report with (`agent <name> <verdict>`, the verdicts in `relabel.lib.sh`), so one place decides an agent's outcome
@@ -820,8 +823,10 @@ repairs a host nobody looked at. A toolchain still holding an older Node version
 on that copy's match — the declared entrypoint *is* installed, and it is the launcher that resolves elsewhere.
 
 `ai-tools-bootstrap` runs the helper directly at provision time (see [Toolchain
-provisioning](#toolchain-provisioning-system-bootstrap)). Two further paths run it after an upgrade, both as root, never
-`SANDBOX_USER`:
+provisioning](#toolchain-provisioning-system-bootstrap)). Further paths run it after an upgrade, each as root, never
+`SANDBOX_USER`. The package scriptlets run it — each agent package's `%post`, and the `ai-tools-selinux` `%post` once
+its modules are loaded — and so does `system post-upgrade` after it rewrites `AI_TOOLS_AGENTS`
+([providers](providers.rule.md)); the watcher and the on-demand command are these:
 
 - **Automatically**, through the `ai-tools-relabel.path` watcher. The `.path` watches the `/opt/ai-tools/bin`
   **directory** — whose entries are the stable launcher symlinks the updater repoints, atomically (`mv -T` over the old
@@ -992,15 +997,18 @@ package's or the toolchain root's, and a caller that names the package it asked 
 where the manifest's `name` matches. The host's `python3` reads the file, never the tree's `node`: it opens the path
 without following a symlink, checks the opened descriptor to be a regular file of at most 64 KiB, parses the bytes it
 read from that descriptor as JSON, and takes the top-level `version` alone, so a symlink, a fifo, a swapped file
-or a nested `version` field does not yield a version. The value accepts `MAJOR.MINOR.PATCH` with an optional `-`/`+`
-suffix of alphanumerics, dots and hyphens, never containing `..` — the clamp matters because that value reaches
-a terminal, a journal line, a pin record and the `{version}` slot of a release-manifest URL, from a file the sandbox
-account owns. The boundary is deeper than one agent's layout: Claude Code's entrypoint sits at `<pkg>/bin/claude.exe`,
-codex's vendored binary at `<pkg>/vendor/<target-triple>/bin/codex`, and the platform package spells its version
-`0.154.0-linux-x64`. The launch banner reads the same function, so the pin and the banner cannot disagree
-about what version a binary is. An unreadable version is recorded as `unknown`, and the observing caller substitutes
-that same token before comparing, so the two sides stay like for like: left empty it would never equal a recorded
-`unknown`, every run would read as a new version, and a changed binary would be re-recorded rather than refused.
+or a nested `version` field does not yield a version. The value accepts `MAJOR.MINOR.PATCH`, with an optional leading
+`v` and an optional `-`/`+` suffix of alphanumerics, dots and hyphens, never containing `..` — the clamp matters because
+that value reaches a terminal, a journal line and a pin record, from a file the sandbox account owns. The `{version}`
+slot of a release-manifest URL takes the plain `MAJOR.MINOR.PATCH` alone,
+which `ai_tools_entrypoint_verify__get_release_manifest_url` checks again, so a version with a prefix or a suffix,
+for an agent that declares a manifest URL, reads as unable to verify. The boundary is deeper than one agent's layout:
+Claude Code's entrypoint sits at `<pkg>/bin/claude.exe`, codex's vendored binary
+at `<pkg>/vendor/<target-triple>/bin/codex`, and the platform package spells its version `0.154.0-linux-x64`. The launch
+banner reads the same function, so the pin and the banner cannot disagree about what version a binary is. An unreadable
+version is recorded as `unknown`, and the observing caller substitutes that same token before comparing, so the two
+sides stay like for like: left empty it would never equal a recorded `unknown`, every run would read as a new version,
+and a changed binary would be re-recorded rather than refused.
 
 **What guards the weaker tier is the refusal to re-record.** `ai_tools_entrypoint_verify__evaluate_observed_pin` is pure
 and unit-tested over its table: no pin, or a different installed version, yields `pin` (a release the updater installed
@@ -1082,11 +1090,11 @@ in the file, so a signature added to the file does not turn a mismatch into a `2
 - **Mismatch** refuses, everywhere and unconditionally: the relabel fails, the updater declines to activate, the launch
   refuses. No configuration turns it off.
 - **Unable to verify** — offline, no manifest published for that release (they are per-release and not guaranteed), no
-  `gpgv`, an agent declaring no provenance, or a **vendor key rotation**, a key the shipped keyring holds as expired
-  or revoked included — warns and proceeds, leaving any previous pin standing, and reports the installed bytes against
-  it as [A refusal leaves a mark too](#a-refusal-leaves-a-mark-too) states. A rotation reporting as tamper would
-  fail every host closed on an untouched binary, so the agent package ships old and new keys in one keyring
-  and declares both fingerprints for the overlap.
+  `gpgv`, or a **vendor key rotation**, a key the shipped keyring holds as expired or revoked included — warns
+  and proceeds, leaving any previous pin standing, and reports the installed bytes against it as [A refusal leaves
+  a mark too](#a-refusal-leaves-a-mark-too) states. A rotation reporting as tamper would fail every host closed
+  on an untouched binary, so the agent package ships old and new keys in one keyring and declares both fingerprints
+  for the overlap.
 
 `openpgp.lib.sh` holds the reader both signature verifiers use, `ai_tools_openpgp__evaluate_gpgv_status`, whose doc
 comment holds the order its rows decide in, beside the armor-to-keyring conversion and the fingerprint predicate,
