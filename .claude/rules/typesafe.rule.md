@@ -57,13 +57,13 @@ in lockstep. The model that answered is on every summary line and in the usage l
 is visible in both.
 
 The one path a call writes is the file `--usage-log` names, `usage.log` in the state root: one JSON line per invocation
-that passes the input and configuration checks, a call that does not reach the provider among them, with no task text,
-no listing line, and no key. A call that succeeds writes the counts, template version, the model, input tokens, elapsed
-time, outcome class and request ids; one that fails writes the template version, the item count, the outcome class
-and the elapsed time; without the flag the command does not write a file. The root is `2770 root:ai-tools`,
-agent-writable, so the log is cost accounting and not an audit trail; a log the session cannot write costs the line
-and not the result. The exit statuses and the refusal classes are declared in `decide.mjs`'s header and frozen
-by the client repository's suite.
+that passes the checks of its arguments and configuration and the parse and size checks of the listing, a call
+that fails after them or does not reach the provider among them, with no task text, no listing line, and no key. A call
+that succeeds writes the counts, template version, the model, input tokens, elapsed time, outcome class and request ids;
+one that fails writes the template version, the item count, the outcome class and the elapsed time; without the flag
+the command does not write a file. The root is `2770 root:ai-tools`, agent-writable, so the log is cost accounting
+and not an audit trail; a log the session cannot write costs the line and not the result. The exit statuses
+and the refusal classes are declared in `decide.mjs`'s header and frozen by the client repository's suite.
 
 ## What a call discloses, and what it does not change
 
@@ -171,11 +171,12 @@ that judgment: for a noul they are what the model answers against, so a criterio
 answers that notion whatever the task says, and the shipped pair defers to the task instead. `TEMPLATE_VERSION` is
 recorded with every usage line, so a criteria edit is visible beside the model that answered.
 
-Every request bound but the length of the task and of an item id sits in one frozen `LIMITS` block at the top
-of `core.mjs`, with the reason for each beside it: what stdin may hold, what one item and one request may carry,
-the longest line a pattern runs over, and the total deadline. The task's bound is `MAX_TASK_CHARS` in `templates.mjs`,
-and an item id's is the id pattern beside `LIMITS`. They are chosen against each other and change with a client release,
-not with an edit here, which `stale` refuses; the values an operator tunes per host are the credential file's keys.
+Every bound on the listing and on what a request carries, but the length of the task and of an item id, sits in one
+frozen `LIMITS` block at the top of `core.mjs`, with the reason for each beside it: what stdin may hold, what one item
+and one request may carry, the longest line a pattern runs over, and the total deadline. The task's bound is
+`MAX_TASK_CHARS` in `templates.mjs`, and an item id's is the id pattern beside `LIMITS`. They are chosen against each
+other and change with a client release, not with an edit here, which `stale` refuses; the values an operator tunes
+per host are the credential file's keys.
 
 Three input formats. `lines` makes an item of each non-empty line, taking a `path:line` prefix as the id
 where that prefix is an id `core.mts` would accept, so a log line carrying a clock time falls back to `L<n>` rather than
