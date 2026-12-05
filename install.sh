@@ -1718,7 +1718,8 @@ do_install() {
     # /usr/local/libexec is untouched by the Fedora bin/sbin merge, so one layout serves EL and Fedora, and FHS-correct
     # for programs invoked by other programs (the handback socket, the sudo relabel-agent rule, sibling helpers), never
     # typed. `install` does not create parents, so make it first. 750 root:root -- no world bit, preventing non-root
-    # users from listing the helper names. The helpers run in ai_tools_t via sudo with no domain transition; bin_t is
+    # users from listing the helper names. The helpers the handback daemon starts run in its domain,
+    # ai_tools_handback_t, and one the CLI runs over sudo stays in the caller's, with no domain transition; bin_t is
     # the correct context for the tree. Enforce on re-install even when the dir pre-exists.
     log "/usr/local/libexec/ai-tools/"
     ensure_dir 750 root root /usr/local/libexec/ai-tools

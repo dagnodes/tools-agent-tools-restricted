@@ -2,6 +2,8 @@
 paths:
   - "src/usr/local/lib/ai-tools/log.lib.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-stop.sh"
+  - "src/usr/local/libexec/ai-tools/ai-tools-handback.py"
+  - "src/opt/ai-tools/agents/*/post-tool-hook.sh"
 ---
 
 # Operation logging
@@ -12,24 +14,28 @@ and `ai_tools_log__{debug,info,warn,error}`, writing to two sinks:
 
 - **journald** — always, via `logger` with a per-component `SyslogIdentifier` (`AI_TOOLS_LOG_TAG`) and a syslog priority
   matching the level. This is the universal sink: the non-root components write here because they cannot write
-  the root-only files. Query with the tag **and** the writer's uid — `journalctl -t ai-tools-chown _UID=0`, and likewise
-  `_UID=0` for `-setgid`, `-setfacl`, `-unclaim`, `-safedir`, `-reclaim`, `-allowlist`, `-launcher-symlink`,
-  `-lockdown`, `-relabel`, `-relabel-agent`, `-dotnet`, `-assets`, `-handback` and `ai-tools-install`; the sandbox
-  account's uid for `ai-tools-run` and `-hook`; the operator's for `ai-tools`. Add `-p warning` to filter by level.
-  The uid is not decoration — see [A tag is not an identity, `_UID` is](#a-tag-is-not-an-identity-_uid-is).
+  the root-only files. Query with the tag **and** the writer's uid — `journalctl -t ai-tools-chown _UID=0`. The tag is
+  each writer's own (`AI_TOOLS_LOG_TAG`, or the `-t` a writer hands `logger`), and the uid is the account the line was
+  written as: `0` for every root writer — the root helpers, `ai-tools-admin` and the commands it runs
+  (`ai-tools-assets`, `ai-tools-dotnet`, the layout reconcile's `ai-tools-layout`), the handback daemon, `ai-tools-stop`
+  and `ai-tools-install`; the sandbox account's for `ai-tools-run`, the hooks (`ai-tools-hook`), `nvm-update`
+  (`nvm-update-ai`, and its unit's output under `nvm-update`) and a step `ai-tools-bootstrap` runs as that account;
+  the operator's for `ai-tools`, `ai-tools-launch`, and each agent's launcher name and `<launcher>-wrapper`,
+  which the launch wrapper and a launch hook write under. Add `-p warning` to filter by level. The uid is not decoration
+  — see [A tag is not an identity, `_UID` is](#a-tag-is-not-an-identity-_uid-is).
 - **`/var/log/ai-tools/<component>.log`** — only when the caller sets `AI_TOOLS_LOG_FILE`, which only the root writers
   do. The directory is `700 root:root`, each file `600 root:root`: the root helpers append as root, while `SANDBOX_USER`
   — neither the dir owner nor able to traverse a `700` dir — can neither read nor tamper with the trail. That keeps
   the secret filenames `ai-tools-chown` records out of the agent's reach. The files are `chown.log`, `setgid.log`,
   `setfacl.log`, `unclaim.log`, `safedir.log`, `allowlist.log`, `symlink.log`, `lockdown.log`, `relabel.log`,
-  `dotnet.log`, `assets.log`, `stop.log`, `handback.log`, and `install.log`. Most are written through this library
-  by the root helpers; `handback.log` is the exception — the socket daemon (`ai-tools-handback`, root, Python) writes it
-  directly (not through this library, which it does not source), recording the bridge's own events (rejected peers,
-  malformed/refused requests, helper timeouts, one line per served request) in the same `<ts> <LEVEL> [<pid>] <msg>`
-  format. The agent-side client does not write a file (DAC), only journald. The directory path defaults
-  to `/var/log/ai-tools` but honors an `AI_TOOLS_LOG_DIR` override — a root-only test hook (sudo strips it, the handback
-  daemon execs with its own environment), so the test suite points a run's file logs at a throwaway dir instead
-  of the production trail (see [tests](tests.rule.md)); no production principal can redirect it.
+  `dotnet.log`, `assets.log`, `layout.log`, `stop.log`, `handback.log`, and `install.log`. Most are written through this
+  library by the root helpers; `handback.log` is the exception — the socket daemon (`ai-tools-handback`, root, Python)
+  writes it directly (not through this library, which it does not source), recording the bridge's own events (rejected
+  peers, malformed/refused requests, helper timeouts, one line per served request) in the same
+  `<ts> <LEVEL> [<pid>] <msg>` format. The agent-side client does not write a file (DAC), only journald. The directory
+  path defaults to `/var/log/ai-tools` but honors an `AI_TOOLS_LOG_DIR` override — a root-only test hook (sudo strips
+  it, the handback daemon execs with its own environment), so the test suite points a run's file logs at a throwaway dir
+  instead of the production trail (see [tests](tests.rule.md)); no production principal can redirect it.
 
 ## A tag is not an identity, `_UID` is
 
@@ -101,17 +107,19 @@ values and still loads the logger **best-effort**, behind an inline sanitizer by
 and an inline `logger(1)`-plus-append fallback: there a missing library would mean a stop that did not happen,
 so the reduction is preserved rather than the load being made fatal ([ref-section-e8k5](stop.rule.md#ref-section-e8k5)).
 The values it reduces are a unit name and a session's `WorkingDirectory`, both read from the sandbox account's own user
-manager; that helper additionally refuses any working directory that is not an absolute path, so a value it cannot
-interpret degrades to `unknown` instead of reaching the operator inside a `projects handback` command it is invited
-to run.
+manager, a step's `argv[0]` and an unexpected cgroup's path, which that account writes as well, and the account name
+the `BY` column reads from `/etc/passwd`; that helper additionally refuses any working directory that is not an absolute
+path, so a value it cannot interpret degrades to `unknown` instead of reaching the operator inside a `projects handback`
+command it is invited to run.
 
 **What the sandbox toolchain prints is untrusted in the same way.** npm, nvm and the install scripts of the packages npm
 installs run from a tree the sandbox account owns, and their output reaches an operator's terminal
 (`ai-tools-bootstrap`) or the journal (`nvm-update`). A stream passes `ai_tools_log__sanitize_stream`, the same
-allowlist over stdin with the line feed kept; a single line quoted in a report (`npm-verify.lib.sh`'s npm error,
-`toolchain.lib.sh`'s failed uninstall) passes `ai_tools_log__sanitize`, bounded to 200 characters; and the package names
-in the signature verdict pass the same allowlist inside its `node` parser. Each loads `log.lib.sh` best-effort,
-and where the sanitizer did not load the tool's text is withheld with a line saying so rather than printed raw.
+allowlist over stdin with the line feed and the tab kept; a single line quoted in a report (`npm-verify.lib.sh`'s npm
+error, `toolchain.lib.sh`'s failed uninstall) passes `ai_tools_log__sanitize`, bounded to 200 characters;
+and the package names in the signature verdict pass the same allowlist inside its `node` parser. Each loads `log.lib.sh`
+best-effort, and where the sanitizer did not load the tool's text is withheld with a line saying so rather than printed
+raw.
 
 The test harness applies the same allowlist to every `pass`/`fail`/`skip`/`section` line (`_san`), so a suite run —
 which executes as root via `sudo`, often on a live host — cannot print a crafted byte a fixture carried into a result
@@ -268,7 +276,7 @@ as authoritative is read from the root-only file sink, never from here.
   presence is a signal worth **quarantine-logging** (who, which path, which code points) rather than silently reducing.
   Wire the retained functions into a quarantine sink when that detector is built.
 
-The directory is labelled `ai_tools_log_t` (`selinux/policy/ai_tools.fc`); the helpers that run in `ai_tools_t`
-(`ai-tools-chown`, `ai-tools-setgid`, and `ai-tools-launcher-symlink` under the updater) are granted append/create
-on that type (`selinux/policy/ai_tools.te`), so file writes succeed under enforcing. `ai-tools-lockdown` and the CLI run
-unconfined; the hooks reach journald over the already-granted `/dev/log` path.
+The directory is labelled `ai_tools_log_t` (`selinux/policy/ai_tools.fc`); the helpers the handback daemon runs
+(`ai-tools-chown`, `ai-tools-setgid`, and `ai-tools-launcher-symlink` under the updater) run in `ai_tools_handback_t`,
+which is granted append/create on that type (`selinux/policy/ai_tools.te`), so file writes succeed under enforcing.
+`ai-tools-lockdown` and the CLI run unconfined; the hooks reach journald over the already-granted `/dev/log` path.
