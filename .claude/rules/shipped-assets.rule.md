@@ -287,9 +287,8 @@ and `name:`. The prefix is a distinct namespace, so a shipped asset never collid
 authored. The orientation text is the one exception, and does not need the namespace: its name is fixed on both ends —
 the seeder knows the source filename and the manifest supplies the destination one — so there is no set for it
 to collide within, and the managed marker still decides what may be claimed. Shipped assets are self-contained —
-a cross-reference names a sibling by its `ai-tools-` id (the docs skills and the agent reference each other this way),
-so every reference resolves on a host that has only the shipped copies. A shipped asset carries **no** reference
-to a skill the project does not ship.
+a cross-reference names a sibling by its `ai-tools-` id, so every reference resolves on a host that has only the shipped
+copies. A shipped asset carries **no** reference to a skill the project does not ship.
 
 ## Versioning (RFC-draft)
 
@@ -399,13 +398,15 @@ seeds each kind into its shared root, then runs the assets reconcile) and `ai-to
 (`seed_managed_assets_step`, gated on the control plane being present) reuse the lib directly and offer the interactive
 version update; in the RPM **base**'s `%post` seeds each shared root and then reconciles, and the **agent package**'s
 `%post` reconciles, which links the shared roots into the directories each enabled agent reads. The scriptlets reuse
-the same lib under an explicit `bash` (a scriptlet is `/bin/sh`) and, being non-interactive, place only what is absent.
-A **provider package that ships a skill** seeds the shared root in its own `%post` and reconciles, because on a first
-install base's and the agents' scriptlets run before that package's files are on disk; its `%postun` on final erase
-withdraws the live copy with `ai_tools_managed_assets__withdraw_asset_locked`, the per-asset step the retired-list pass
-is built from, and reconciles so each agent's link to the gone target is dropped. This mirrors
-the `.gitignore`/`.gitconfig` reseed (see [ownership-and-hooks](ownership-and-hooks.rule.md) for the control-plane
-ownership model).
+the same lib under an explicit `bash` (a scriptlet is `/bin/sh`) and, being non-interactive, take the update confirm's
+default: a scriptlet run places an absent asset, replaces a managed copy older than the shipped version whole, without
+a sidecar (the update case of the list states why), restores owner and modes on a kept managed copy, and withdraws
+an asset bound to an integration that is not installed. A **provider package that ships a skill** seeds the shared root
+in its own `%post` and reconciles, because on a first install base's and the agents' scriptlets run
+before that package's files are on disk; its `%postun` on final erase withdraws the live copy
+with `ai_tools_managed_assets__withdraw_asset_locked`, the per-asset step the retired-list pass is built
+from, and reconciles so each agent's link to the gone target is dropped. This mirrors the `.gitignore`/`.gitconfig`
+reseed (see [ownership-and-hooks](ownership-and-hooks.rule.md) for the control-plane ownership model).
 
 ### An asset bound to an integration <a id="ref-section-k4q2"></a>
 
