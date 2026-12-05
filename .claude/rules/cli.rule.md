@@ -815,7 +815,9 @@ report steps that did not run.
 **The exit rule:** 0 when the verb did what it was asked, and also when the path's own entry is already in the state it
 asks for (`already enabled`, `already disabled`); 1 for a refusal, and a path without an entry of its own is a refusal
 naming the entry that governs it; 2 for a rejected command line. Every refusal is a `die` or `die_usage` with its code
-first, and every one precedes the verb's first write and its first `sudo`.
+first, and every one precedes the verb's first write. On a run without `--for` every one precedes its first `sudo`
+as well; a `--for` run reads the path's state from the registry snapshot, its first `sudo`, so a refusal of that state
+follows it ([Acting for another operator](#acting-for-another-operator---for)).
 
 ### Discovery
 
