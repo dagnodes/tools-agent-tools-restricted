@@ -344,10 +344,10 @@ from **`ai-tools-run`**, which runs as the sandbox account so it can read each f
 section names **requires** it the way they require `safe-paths.lib.sh`: a valid install ships the lib
 (`tests/integration/perms.sh` is the single test asserting every deployed library's presence, owner, and mode),
 and a broken one fails closed rather than running through a private re-implementation. Root helpers bare-`source` it
-under `set -e`, `ai-tools-stop` excepted; the user-facing entry points (`launch-wrapper.lib.sh` for every agent's
-wrapper, `ai-tools`, `ai-tools-run`) refuse with a reinstall hint; the installers source it from the source tree
-and abort if the checkout is broken. Those consumers call the lib's functions directly — no `declare -F` probing, no
-stub branches.
+under `set -e`, directly or through `safe-paths.lib.sh`, `ai-tools-stop` excepted; the user-facing entry points
+(`launch-wrapper.lib.sh` for every agent's wrapper, `ai-tools`, `ai-tools-run`) refuse with a reinstall hint;
+the installers source it from the source tree and abort if the checkout is broken. Those consumers call the lib's
+functions directly — no `declare -F` probing, no stub branches.
 
 The library carries an **include guard** (`_AI_TOOLS_MSG__LOADED`), so a consumer that sources it directly *and*
 receives it transitively (`safe-paths.lib.sh` requires it too) re-sources a no-op; without the guard the `readonly`
