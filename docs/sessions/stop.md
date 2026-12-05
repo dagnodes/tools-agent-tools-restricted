@@ -236,7 +236,7 @@ account can neither read nor append to.
 ```
 sudo cat /var/log/ai-tools/stop.log
 sudo journalctl -t ai-tools-stop _UID=0 -n 50
-journalctl -t ai-tools-stop -o json | jq 'select(.AI_TOOLS_RESULT)'
+journalctl -t ai-tools-stop _UID=0 -o json | jq 'select(.AI_TOOLS_RESULT)'
 ```
 
 Recorded: the request and who made it, which path gave consent (`flag`,

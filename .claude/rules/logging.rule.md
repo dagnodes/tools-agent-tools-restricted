@@ -29,13 +29,15 @@ and `ai_tools_log__{debug,info,warn,error}`, writing to two sinks:
   the secret filenames `ai-tools-chown` records out of the agent's reach. The files are `chown.log`, `setgid.log`,
   `setfacl.log`, `unclaim.log`, `safedir.log`, `allowlist.log`, `symlink.log`, `lockdown.log`, `relabel.log`,
   `dotnet.log`, `assets.log`, `layout.log`, `stop.log`, `handback.log`, and `install.log`. Most are written through this
-  library by the root helpers; `handback.log` is the exception — the socket daemon (`ai-tools-handback`, root, Python)
-  writes it directly (not through this library, which it does not source), recording the bridge's own events (rejected
-  peers, malformed/refused requests, helper timeouts, one line per served request) in the same
-  `<ts> <LEVEL> [<pid>] <msg>` format. The agent-side client does not write a file (DAC), only journald. The directory
-  path defaults to `/var/log/ai-tools` but honors an `AI_TOOLS_LOG_DIR` override — a root-only test hook (sudo strips
-  it, the handback daemon execs with its own environment), so the test suite points a run's file logs at a throwaway dir
-  instead of the production trail (see [tests](tests.rule.md)); no production principal can redirect it.
+  library by the root helpers, and three are appended to without it: the socket daemon (`ai-tools-handback`, root,
+  Python) writes `handback.log` directly (not through this library, which it does not source), recording the bridge's
+  own events (rejected peers, malformed/refused requests, helper timeouts, one line per served request) in the same
+  `<ts> <LEVEL> [<pid>] <msg>` format; `install.sh` appends its transcript to `install.log` through `tee`;
+  and `ai-tools-stop` appends to `stop.log` in the same format where the library did not load. The agent-side client
+  does not write a file (DAC), only journald. The directory path defaults to `/var/log/ai-tools` but honors
+  an `AI_TOOLS_LOG_DIR` override — a root-only test hook (sudo strips it, the handback daemon execs with its own
+  environment), so the test suite points a run's file logs at a throwaway dir instead of the production trail (see
+  [tests](tests.rule.md)); no production principal can redirect it.
 
 ## A tag is not an identity, `_UID` is
 
@@ -192,8 +194,8 @@ tool=Write cwd=/home/<you>/project  path=/home/<you>/project/src/main.c
 ```
 
 **Each record is written twice over, in one journal entry.** The rendered line is the `MESSAGE`, for an operator reading
-`journalctl -t ai-tools-hook`; the same facts are also carried as **native journald fields**, for a machine consumer
-(`journalctl -o json`, or an ingester such as Seq or Vector reading the journal):
+`journalctl -t ai-tools-hook _UID=<sandbox uid>`; the same facts are also carried as **native journald fields**,
+for a machine consumer (`journalctl -o json`, or an ingester such as Seq or Vector reading the journal):
 
 | field | holds |
 |---|---|
@@ -257,7 +259,7 @@ tool-call rate, so an `INFO` per call does not need a drop-in or a lowered level
 **Concurrent sessions separate without trusting the agent.** All sessions run as one account, so the uid does not
 distinguish them, and the harness's session id is agent-supplied and therefore not recorded. `_SYSTEMD_USER_UNIT` does
 distinguish them: journald stamps it from the sender's cgroup, and each session is its own transient unit
-(`journalctl -t ai-tools-hook _SYSTEMD_USER_UNIT=<unit>`).
+(`journalctl -t ai-tools-hook _UID=<sandbox uid> _SYSTEMD_USER_UNIT=<unit>`).
 
 **This trail is the agent's own account of what it did, not proof of it.** The sandbox account is `ai-tools-hook`'s
 legitimate writer, so — as with every line a session writes — a forged line under that tag is indistinguishable

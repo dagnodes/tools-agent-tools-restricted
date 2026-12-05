@@ -64,15 +64,15 @@ dispatches without adding trust of its own.
 The daemon keeps its own operation trail (`_audit`), the socket-layer counterpart to the helpers'
 `chown.log`/`setgid.log`/`symlink.log`. Because it is Python it does not source `log.lib.sh`; it writes two sinks:
 journald, as one native datagram carrying the record's fields, or over stderr (`StandardError=journal`,
-with an sd-daemon `<N>` priority prefix so `journalctl -t ai-tools-handback -p warning` filters) when the datagram
-cannot be sent, and the root-only `/var/log/ai-tools/handback.log` in the helpers' `<ts> <LEVEL> [<pid>] <msg>` format.
-It runs as root (and `ai_tools_handback_t` holds `create`/`append` on `ai_tools_log_t`, so the write succeeds
-under enforcing), so it is the file's only writer; the agent-side client cannot write the `700` dir (DAC) and stays
-journald-only. Recorded events: rejected peers (`SO_PEERCRED` mismatch, `WARNING`), malformed or refused requests
-(`WARNING`), helper timeouts/exec failures (`ERROR`), and one `INFO` line per served request (`verb`, peer pid, arg,
-helper result) — a non-zero helper exit stays `INFO`, since it is often a routine skip (a path outside the allowlist).
-Both sinks are wrapped in `try`/`except OSError`, so a failed write never blocks or fails a handback. See
-[logging](logging.rule.md).
+with an sd-daemon `<N>` priority prefix so `journalctl -t ai-tools-handback _UID=0 -p warning` filters)
+when the datagram cannot be sent, and the root-only `/var/log/ai-tools/handback.log` in the helpers'
+`<ts> <LEVEL> [<pid>] <msg>` format. It runs as root (and `ai_tools_handback_t` holds `create`/`append`
+on `ai_tools_log_t`, so the write succeeds under enforcing), so it is the file's only writer; the agent-side client
+cannot write the `700` dir (DAC) and stays journald-only. Recorded events: rejected peers (`SO_PEERCRED` mismatch,
+`WARNING`), malformed or refused requests (`WARNING`), helper timeouts/exec failures (`ERROR`), and one `INFO` line
+per served request (`verb`, peer pid, arg, helper result) — a non-zero helper exit stays `INFO`, since it is often
+a routine skip (a path outside the allowlist). Both sinks are wrapped in `try`/`except OSError`, so a failed write never
+blocks or fails a handback. See [logging](logging.rule.md).
 
 ### The session a root operation was performed for
 
@@ -126,8 +126,8 @@ and a `logger --journald` subprocess would fork and exec a root process holding 
 
 **The fail direction is a missing field, never a delayed handback.** A send that fails — a full journald buffer,
 an absent socket — falls through to the stderr write, so the `MESSAGE` still lands and only the fields are lost;
-`PRIORITY` and `SYSLOG_IDENTIFIER` ride in the datagram, so `journalctl -t ai-tools-handback -p warning` selects this
-daemon's warnings whichever sink wrote them. `Accept=yes` spawns one process per connection, which share no state,
+`PRIORITY` and `SYSLOG_IDENTIFIER` ride in the datagram, so `journalctl -t ai-tools-handback _UID=0 -p warning` selects
+this daemon's warnings whichever sink wrote them. `Accept=yes` spawns one process per connection, which share no state,
 and a datagram is atomic per message, so the daemon does not take a lock.
 
 ## Files
