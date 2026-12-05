@@ -8,11 +8,12 @@ paths:
 
 Every path this project installs or creates on a host is one row of a table `layout.lib.sh` declares, with the owner,
 the mode and the ACL the row carries; the SELinux type is derived at read time from the policy. The library reads
-what each row carries now and repairs a drifted row under the preconditions this rule states. Three consumers read it:
+what each row carries now and repairs a drifted row under the preconditions this rule states. Its consumers read it:
 `atr admin system layout` (the human table and the `--check` record stream, [cli-grammar](cli-grammar.rule.md)
-for the spelling, `ai-tools-admin(8)` for the contract), `atr admin system layout reconcile`,
-and `tests/integration/perms.sh`, whose first section is the table's loop. [Where it runs](#where-it-runs) names
-the callers of the reconcile.
+for the spelling, `ai-tools-admin(8)` for the contract), `atr admin system layout reconcile`, `atr admin dotnet`,
+which reads the directories it provisions back against their rows, `install.sh`'s check of a kept `settings.json`,
+`tests/integration/perms.sh`, whose first section is the table's loop, and `tests/boundary/access.sh`, which probes
+the boundary rows as the sandbox account. [Where it runs](#where-it-runs) names the callers of the reconcile.
 
 **The trusted-bootstrap assumption.** The admin executable and the libraries beside it are the ones the package
 installed before a repair starts: the reconcile reads its own table from a root-owned file and writes as root, so a host
