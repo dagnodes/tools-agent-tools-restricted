@@ -4,8 +4,8 @@
 # The installed layout as one table: every path this project installs or creates on a host, with the owner, mode and ACL
 # each is expected to carry, the reader that says what each carries now, and the record stream
 # `ai-tools-admin system layout --check` writes from it. Sourced (never executed), as root, by ai-tools-admin,
-# the dotnet admin command, install.sh, tests/integration/perms.sh and tests/boundary/access.sh. The entry grammar,
-# the reading per field, and the guarantees the reconcile rests on are layout.rule.md's.
+# the dotnet admin command, install.sh, tests/integration/perms.sh and tests/boundary/access.sh, and by the layout unit
+# tests. The entry grammar, the reading per field, and the guarantees the reconcile rests on are layout.rule.md's.
 #
 # A declared entry is one line of _AI_TOOLS_LAYOUT__STATIC_ENTRIES, seven TAB-separated fields:
 #

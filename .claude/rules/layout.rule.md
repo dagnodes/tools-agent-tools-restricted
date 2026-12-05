@@ -12,8 +12,9 @@ what each row carries now and repairs a drifted row under the preconditions this
 `atr admin system layout` (the human table and the `--check` record stream, [cli-grammar](cli-grammar.rule.md)
 for the spelling, `ai-tools-admin(8)` for the contract), `atr admin system layout reconcile`, `atr admin dotnet`,
 which reads the directories it provisions back against their rows, `install.sh`'s check of a kept `settings.json`,
-`tests/integration/perms.sh`, whose first section is the table's loop, and `tests/boundary/access.sh`, which probes
-the boundary rows as the sandbox account. [Where it runs](#where-it-runs) names the callers of the reconcile.
+`tests/integration/perms.sh`, whose first section is the table's loop, `tests/boundary/access.sh`, which probes
+the boundary rows as the sandbox account, and the layout unit tests. [Where it runs](#where-it-runs) names the callers
+of the reconcile.
 
 **The trusted-bootstrap assumption.** The admin executable and the libraries beside it are the ones the package
 installed before a repair starts: the reconcile reads its own table from a root-owned file and writes as root, so a host
