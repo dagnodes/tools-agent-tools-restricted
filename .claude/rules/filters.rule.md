@@ -72,9 +72,10 @@ words into a command the engine has not fully parsed could change what runs.
 
 ### Which rule wins
 
-The applying rule with the most matched words, and on a tie the one loaded **last**. `base.rules` loads first,
-so a provider's set overrides a base rule by matching the same words — the seam a wrapper-style tool uses to take
-a command over from the native rule.
+The applying rule with the most matched words, and on a tie the one loaded **last**. Where every installed set loads
+(the key absent, or `operator.conf` untrusted or unreadable), `base.rules` loads first, so a provider's set overrides
+a base rule by matching the same words — the seam a wrapper-style tool uses to take a command over from the native rule.
+A named list loads in the order it is written.
 
 ## The two hook events
 
@@ -113,7 +114,9 @@ path the agent can reach, and they are deferred until one exists.
   byte-identical to what the tool produced. A named list narrows which rule sets load, never the strip. A list
   the reader refuses — one the grammar refuses, or one holding an item without its `filter-` prefix — reads as empty
   and so as the switch, and its report is dropped here, since the hook runs on every Bash call; the launch gate
-  and `system post-upgrade` report it.
+  and `system post-upgrade` report it. An item without its prefix refuses every launch at both tiers (`MSG-V3Q5`) until
+  `system post-upgrade` rewrites it, and an item the rewrite cannot map onto an installed set stays as written and keeps
+  refusing until the operator edits the line.
 - **untrusted or unreadable `operator.conf`** → the installed sets, which can only ever be root-owned rules.
 
 Rule sets are **not** gated on provider enablement. A rule is inert unless the agent runs the command it matches,

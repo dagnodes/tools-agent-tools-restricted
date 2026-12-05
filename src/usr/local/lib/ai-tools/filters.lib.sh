@@ -40,9 +40,10 @@
 # verbatim.
 #
 # ── Which rule wins ──────────────────────────────────────────────────────────────────────────
-# The applying rule with the most matched words, and on a tie the one loaded last. The base's own set (base.rules) loads
-# first, so a provider's set can deliberately override a base rule -- how a wrapper like rtk takes over `git log`
-# from the native rule.
+# The applying rule with the most matched words, and on a tie the one loaded last. Where every installed set loads (the
+# key absent, or operator.conf untrusted or unreadable), the base's own set (base.rules) loads first, so a provider's
+# set can deliberately override a base rule -- how a wrapper like rtk takes over `git log` from the native rule. A named
+# list loads in the order it is written.
 #
 # ── Enablement ───────────────────────────────────────────────────────────────────────────────
 # operator.conf AI_TOOLS_FILTERS, in the shared grammar (conf.lib.sh):

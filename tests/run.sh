@@ -4,7 +4,7 @@
 # and aggregates pass/fail by exit status. On any failure it reprints the failing files' FAIL lines as an end-of-run
 # summary, so a long run does not need scrolling; an all-green run omits the summary. Run via sudo: every category needs
 # root (unit/integration set arbitrary ownership and run the deployed helpers; boundary drops to the agent
-# via `sudo -u`).
+# via `runuser -u`).
 #
 # Categories (see .claude/rules/tests.rule.md):
 #   unit         hermetic helper-logic tests (/tmp testdir + dummy allowlist; no live daemon)

@@ -14,9 +14,10 @@
 # and invokes them through the group, which the mode does not give a write. Every run brings a managed asset it keeps
 # back to those, so a copy of the tree that changed an owner or a mode does not leave one the group read is refused on.
 # `x-ai-tools-version` is a monotonic integer bumped once per release, and a newer shipped version is what drives
-# the update offer, and `x-ai-tools-integration` ties an asset to an integration's manifest. Sourced (never executed)
-# by install.sh, ai-tools-bootstrap and base's %post, all root, after msg.lib.sh and conf.lib.sh. The placement chain,
-# the versioning scheme, the integration binding and withdrawal are in shipped-assets.rule.md.
+# the update offer, and `x-ai-tools-integration` ties an asset to an integration's manifest. Sourced (never executed),
+# all as root, by install.sh, ai-tools-bootstrap, ai-tools-admin, assets.lib.sh, and the package scriptlets that seed,
+# link or withdraw an asset, after msg.lib.sh, and after conf.lib.sh where the caller seeds or withdraws. The placement
+# chain, the versioning scheme, the integration binding and withdrawal are in shipped-assets.rule.md.
 
 # Every writer of the shared roots -- this seeder and the retired-list pass, the assets reconcile (assets.lib.sh),
 # and the `atr admin assets` verbs -- runs under one lock, the pair ai_tools_managed_assets__lock /
@@ -317,9 +318,11 @@ _ai_tools_managed_assets__place_asset() {
 # and a host that answered "keep" by default stayed on its first-seeded version forever). A link at the name -> skipped,
 # its target's marker unread: a set's asset the reconcile linked, or the host's. Present + unmanaged (no marker) -> left
 # untouched and logged: it is the operator's own file. An empty directory at a directory asset's name -> seeded,
-# as absent. Present + same-or-older version -> no-op. A WITHDRAWN name -> skipped outright, whatever the source root
-# holds; ai_tools_managed_assets__remove_retired_assets_locked is the only pass that acts on one. The caller holds
-# the assets lock (ai_tools_managed_assets__lock).
+# as absent. Present + managed + same-or-older version -> the content is kept, and the owner and modes are restored
+# where they drifted, as on a kept older version. An asset bound to an integration whose manifest is not installed ->
+# skipped, and a live managed copy withdrawn (ai_tools_managed_assets__withdraw_asset_locked). A WITHDRAWN name ->
+# skipped outright, whatever the source root holds; ai_tools_managed_assets__remove_retired_assets_locked is the only
+# pass that acts on one. The caller holds the assets lock (ai_tools_managed_assets__lock).
 # $1 src_root  $2 live_root (resolved by the caller)  $3 group  $4.. kinds, each one of
 # AI_TOOLS_MANAGED_ASSETS__KINDS; an empty list or an unknown kind is refused with a reason.
 ai_tools_managed_assets__seed_assets_locked() {

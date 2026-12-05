@@ -3,6 +3,7 @@ paths:
   - "README.md"
   - "docs/**/*.md"
   - "tools/generators/diagrams.py"
+  - "packaging/rewrite-doc-links.py"
 ---
 
 # Operator pages: `README.md` and `docs/**`
@@ -83,6 +84,8 @@ docs/
 ├── naming-conventions.md        the glossary every category reaches
 ├── option-spellings.md          generated
 ├── rpm-packaging.md             the package set
+├── linux-permissions-*.txt      plain-text references on Unix permissions and git
+├── static/diagrams/             the SVG pairs the pages embed
 ├── about/                       why an agent is sandboxed at all, and what this is not
 ├── install/                     requirements, the dnf install, from source, upgrade, uninstall
 ├── operators/                   enrolling an operator; service accounts and --for
@@ -105,7 +108,8 @@ Naming follows the command surface, so a reader who knows `ai-tools projects cla
 - **A name is a noun or a bare verb, never a gerund**: `install/` rather than `installing/`, `stop.md` rather than
   `stopping.md`. The path is what a search engine prints.
 - **Under `projects/`, a page is named for the command it documents**, so `/docs/projects/remove` maps
-  onto `atr projects remove`. A new verb is a new page rather than a new heading in a long one.
+  onto `atr projects remove`. A new verb is a new page rather than a new heading in a long one. A page about a property
+  several verbs share is named for the property (`permissions.md`).
 - **A page name may not match a secret pattern.** `ai-tools-chown` quarantines a secret-named file the agent writes (see
   [secret-handling](secret-handling.rule.md)), and a page named for the topic matches the same globs a credential does:
   `secrets.md` matches `secrets.*` and is chowned to `<you>:<you> 600` the moment a session writes it, which leaves
@@ -119,8 +123,8 @@ A reader who stops at the index still learns something.
 
 ## Navigation
 
-Every page under `docs/` opens with one line under its `H1`, naming its category and every sibling page that exists,
-with the current page in bold and not a link:
+Every page in a category under `docs/` opens with one line under its `H1`, naming its category and every sibling page
+that exists, with the current page in bold and not a link:
 
 ```markdown
 # Claim a project
@@ -129,10 +133,10 @@ with the current page in bold and not a link:
 ```
 
 A category's own `index.md` carries the same line without the self-reference, leading with the category name in bold.
-`docs/index.md` carries none, since it is what the line points back to. This is the only navigation furniture a page
-carries: a `## See also` tail is removed where the breadcrumb and the inline links already reach the destinations.
-`docs/index.md` ends with a feedback footer pointing at the issue tracker, which stays as written and which a leaf page
-does not repeat.
+`docs/index.md` carries none, since it is what the line points back to, and a page at the root of `docs/` carries
+`[All docs](index.md)` alone. This is the only navigation furniture a page carries: a `## See also` tail is removed
+where the breadcrumb and the inline links already reach the destinations. `docs/index.md` ends with a feedback footer
+pointing at the issue tracker, which stays as written and which a leaf page does not repeat.
 
 The three link forms are not interchangeable:
 

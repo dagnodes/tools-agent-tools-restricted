@@ -7,11 +7,11 @@
 # instead.
 #
 # What it finds is decided by the name rule in harness.sh: every path a test creates outside its testdir is
-# `.ai-tools-test-<group>-<thing>-XXXXXX`, so one pattern over the directories fixtures are born
-# in (AI_TEST_RESIDUE_SITES, scanned one level deep, never recursively) is the whole search. The one path that cannot
-# carry the rule is listed by name: ai-tools-run accepts an entrypoint only at a bare semver version directory,
-# so integration/ai-tools-run.sh probes it in `v0.0.1` and integration/symlink-helper.sh in `v0.0.2`, inside the live
-# toolchain tree (versions Node never shipped).
+# `.ai-tools-test-<group>-<thing>-XXXXXX`, so one pattern over the directories fixtures are born in (the directories
+# ai_test_residue_sites prints, scanned one level deep, never recursively) is the whole search. The paths that cannot
+# carry the rule are listed by name in AI_TEST_RESIDUE_FIXED: ai-tools-run accepts an entrypoint only at a bare semver
+# version directory, so integration/ai-tools-run.sh probes it in `v0.0.1` and integration/symlink-helper.sh in `v0.0.2`,
+# inside the live toolchain tree (versions Node never shipped).
 #
 # Removal is `rm -rf` for a file or directory, and for a fixture cgroup (integration/stop.sh makes one at the cgroup v2
 # root) a cgroup.kill over the subtree and then rmdir, deepest first. A path that survives removal is reported and fails

@@ -78,8 +78,9 @@ Defaults to the vendor's public endpoint when unset.
 The host the key may be sent to.
 Defaults to the vendor's public host.
 The base URL's host must equal it, or the command refuses the call before
-any request is made: a key is sent only to a host this file names twice, so
-a base URL edited to another host does not carry the key there on its own.
+any request is made: a key is sent only to a host this file names twice, or
+to the vendor's public host, so a base URL edited to another host does not
+carry the key there on its own.
 .TP
 .BI TYPESAFE_THRESHOLD= P
 The least probability, from 0 to 1, that a listing line satisfies the task

@@ -16,6 +16,6 @@ external-sources=true
 # is quoted and matches literally, the unquoted side is the operator/root-owned glob.
 # SC2010/SC2012 (`ls -Z`/`ls | grep`) fire on the SELinux context reads, each a single
 # quoted path, so the non-alphanumeric-filename concern does not apply. All three are
-# correct as written across six files; see .claude/rules/shellcheck.rule.md's "Accepted
+# correct as written; see .claude/rules/shellcheck.rule.md's "Accepted
 # findings" for the full rationale.
 disable=SC2317,SC2053,SC2010,SC2012

@@ -667,21 +667,22 @@ root_helper_reachable() { [[ "${INVOKING_USER}" == "root" ]] || command -v sudo 
 # sudo_grant_missing <bin> -- true only when sudo will refuse <bin> for this caller OUTRIGHT, without a password ever
 # being able to help.
 #
-# `sudo -n -l <bin>` asks sudo the question directly and, with -n, cannot prompt. Four answers, and the second is
-# the one this reads:
+# `sudo -n -l <bin>` asks sudo the question directly and, with -n, cannot prompt. Five answers, and the second
+# and the fourth are the ones this reads as a missing grant:
 #
 #   exit 0                             the rule exists; sudo echoes the command it would run. This is
 #                                      what a general-grant operator gets whether or not a credential is
 #                                      cached -- LISTING an allowed command is not itself password-gated
 #                                      on a stock sudoers.
-#   exit != 0, NO OUTPUT               sudo's answer for "no rule matches this command". It is silent,
-#                                      so there is no message to match on: the refusal that reaches the
-#                                      terminal ("Sorry, user op is not allowed to execute ...") comes
-#                                      from the attempt to RUN the command, never from -l. This is the
-#                                      ai-ops-only account the gate exists for.
+#   exit != 0, NO OUTPUT               an answer sudo can give for "no rule matches this command", where
+#                                      the refusal that reaches the terminal ("Sorry, user op is not
+#                                      allowed to execute ...") comes from the attempt to RUN the command.
+#                                      This is the ai-ops-only account the gate exists for.
 #   exit != 0, "password is required"  listing is password-gated here (sudoers `listpw`). The
 #                                      grant may well exist, so that caller is left to the ordinary
 #                                      prompt.
+#   exit != 0, "not allowed to         sudo's own refusal text, read as the silent answer is.
+#     execute" or "may not run sudo"
 #   exit != 0, any other text          not understood -- fall through and let sudo answer at the call
 #                                      site, this probe's fail-open direction.
 #
@@ -689,7 +690,7 @@ root_helper_reachable() { [[ "${INVOKING_USER}" == "root" ]] || command -v sudo 
 # the caller's whole rule set (an ai-ops member always has one), and its success is what separates "sudo knows this
 # caller and has no rule for that command" from a sudo that failed for its own reasons -- an unreachable sudoers
 # backend, a host that refuses -l outright. Only the first is read as a missing grant; the second falls open like any
-# other answer that cannot be read. LC_ALL=C pins the wording of the one text match. An optional <runas> asks the same
+# other answer that cannot be read. LC_ALL=C pins the wording of each text it matches. An optional <runas> asks the same
 # question about `sudo -u <runas> <bin>` -- the form run_as_owner uses -- so a host whose sudoers restricts Runas
 # to root is read here rather than at the call site, where it would abort a create half-way through a tree.
 sudo_grant_missing() {

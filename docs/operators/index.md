@@ -13,12 +13,14 @@ from which each path's owner is resolved. An account holding the group
 and the entry runs sessions on the projects claimed for it. `operators list`
 reports who is enrolled, and `operators remove` reverses the enrolment.
 
-Claiming is a separate authority. Claim, unclaim, lockdown, reclaim,
-and sandbox-create reach root helpers that carry no passwordless rule, so each
-also needs a general `sudo` grant — a third axis this project does not install,
-does not record, and cannot infer from the other two. **A host needs at least
-one operator holding that grant**, because without one no project can be
-claimed on it by anyone, root included: every mutating command refuses root,
+Claiming is a separate authority. `atr projects claim`, `create`, `unclaim`,
+`clone`, `lockdown` and `handback`, the removal of a claimed project,
+`atr audit`, `atr stop` with an option it passes to its helper, and every
+command run with `--for` reach root helpers that carry no passwordless rule,
+so each also needs a general `sudo` grant — a third axis this project does not
+install, does not record, and cannot infer from the other two. **A host needs
+at least one operator holding that grant**, because without one no project can
+be claimed on it by anyone, root included: every mutating command refuses root,
 to keep an operator's registries out of root's ownership. That operator
 provisions, and the others run sessions on what it claimed for them.
 
