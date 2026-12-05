@@ -491,10 +491,11 @@ without its platform dependency is repaired by the same run that made it.
 from looping: the install reports success, so without it the next thing to mention the state is the relabel,
 whose remedy is the provisioning command the operator has just run. `ai-tools-bootstrap` reports it before the steps
 that fail because of it (the re-link, then the relabel); `nvm-update` reports it after its install. Neither ends the run
-at that read: the rest of the toolchain is installed, every other agent is repointed, and the relabel and the launch
-preflight each fail closed for that one agent on their own; the run then ends as the `MSG-U5N2` fault this section
-states. What each report establishes is the **absence**, so it says that and names npm's output for the run
-as where the reason is, rather than a cause the read did not establish — the same rule the two relabel remedies follow.
+at that read: the rest of the toolchain is installed, the incomplete package does not hold back the other agents'
+repoint, and the relabel and the launch preflight each fail closed for that one agent on their own; the run then ends
+as the `MSG-U5N2` fault this section states. What each report establishes is the **absence**, so it says that and names
+npm's output for the run as where the reason is, rather than a cause the read did not establish — the same rule the two
+relabel remedies follow.
 
 **The condition is the observable, not an account of how npm got there.** A declared entrypoint that is absent means
 a broken package whatever produced it, and the repair is the same either way; keying the branch on an npm behaviour
