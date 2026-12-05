@@ -674,10 +674,10 @@ root_helper_reachable() { [[ "${INVOKING_USER}" == "root" ]] || command -v sudo 
 #                                      what a general-grant operator gets whether or not a credential is
 #                                      cached -- LISTING an allowed command is not itself password-gated
 #                                      on a stock sudoers.
-#   exit != 0, NO OUTPUT               sudo's answer for "no rule matches this command". The refusal that
-#                                      reaches the terminal ("Sorry, user op is not allowed to execute
-#                                      ...") comes from the attempt to RUN the command. This is the
-#                                      ai-ops-only account the gate exists for.
+#   exit != 0, NO OUTPUT               an answer sudo can give for "no rule matches this command", where
+#                                      the refusal that reaches the terminal ("Sorry, user op is not
+#                                      allowed to execute ...") comes from the attempt to RUN the command.
+#                                      This is the ai-ops-only account the gate exists for.
 #   exit != 0, "password is required"  listing is password-gated here (sudoers `listpw`). The
 #                                      grant may well exist, so that caller is left to the ordinary
 #                                      prompt.

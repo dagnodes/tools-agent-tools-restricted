@@ -104,12 +104,11 @@ states its default in the prompt
 .RB ( "[Y/n] (default: Yes)" );
 plain Enter \(em and any run without a terminal \(em takes the default, which
 falls on the safe side of the question.
-The one exception is the question a claim asks before it shares the
-repository's
-.BR .git :
-it defaults to yes, since the agent commits into the claimed repository beside
-you, and a project whose history should stay out of the agent's reach is
-cloned into the sandbox area instead
+The one question that widens the agent's access and defaults to yes is the one
+a claim asks before it shares the repository's
+.BR .git ;
+a project whose history should stay out of the agent's reach is cloned into
+the sandbox area instead
 .RB ( "projects clone" ).
 .SS Operators and the sudo grant
 Being an operator is two facts, both written by
@@ -129,11 +128,11 @@ An operator holding only the two launches agent sessions and reads the reports.
 The commands that reach a root helper need the grant as well: every
 .B projects
 command other than
-.BR "projects list" ,
 .BR "projects push" ,
 the removal of a sandbox clone, whose one
 .B sudo
 call reports a failure as a warning, and the plain form of
+.BR "projects list" ,
 .B "projects enable"
 and
 .BR "projects disable" ,
