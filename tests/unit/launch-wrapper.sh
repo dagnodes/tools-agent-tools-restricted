@@ -811,7 +811,7 @@ else
     ln -s "${libdir}" "${wdir}/lib-link"
     # launch_libdir <dir> : rewrite the copy to read <dir> as its library directory and run it as the projects user.
     launch_libdir() {
-        sed "s#^readonly AI_TOOLS_LAUNCH__LIB_DIR=.*#readonly AI_TOOLS_LAUNCH__LIB_DIR=\"$1\"#" \
+        sed "s#^readonly _AI_TOOLS_LAUNCH__LIB_DIR=.*#readonly _AI_TOOLS_LAUNCH__LIB_DIR=\"$1\"#" \
             "${launcher_src}" > "${wdir}/ai-tools-launch"
         launch_env -p
     }
@@ -823,10 +823,10 @@ else
         fail "the library-directory fixture is ${got}, not $1 $2, so the case would prove nothing"
         return 1
     }
-    if ! grep -qF "readonly AI_TOOLS_LAUNCH__LIB_DIR=\"${libdir}\"" \
-            <(sed "s#^readonly AI_TOOLS_LAUNCH__LIB_DIR=.*#readonly AI_TOOLS_LAUNCH__LIB_DIR=\"${libdir}\"#" \
+    if ! grep -qF "readonly _AI_TOOLS_LAUNCH__LIB_DIR=\"${libdir}\"" \
+            <(sed "s#^readonly _AI_TOOLS_LAUNCH__LIB_DIR=.*#readonly _AI_TOOLS_LAUNCH__LIB_DIR=\"${libdir}\"#" \
                 "${launcher_src}"); then
-        fail "the launcher at ${launcher_src} does not name its library directory in AI_TOOLS_LAUNCH__LIB_DIR"
+        fail "the launcher at ${launcher_src} does not name its library directory in _AI_TOOLS_LAUNCH__LIB_DIR"
     else
         if libdir_is 0 755; then
             launch_libdir "${libdir}"

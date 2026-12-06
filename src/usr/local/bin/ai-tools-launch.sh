@@ -25,8 +25,8 @@ export PATH
 # test sources the gate library itself and sets them there.
 unset AI_TOOLS_AGENTS_DIR AI_TOOLS_INTEGRATIONS_DIR AI_TOOLS_OPERATOR_CONF
 
-readonly AI_TOOLS_LAUNCH__LIB_DIR="/usr/local/lib/ai-tools"
-readonly LAUNCH_LIB="${AI_TOOLS_LAUNCH__LIB_DIR}/launch-wrapper.lib.sh"
+readonly _AI_TOOLS_LAUNCH__LIB_DIR="/usr/local/lib/ai-tools"
+readonly LAUNCH_LIB="${_AI_TOOLS_LAUNCH__LIB_DIR}/launch-wrapper.lib.sh"
 
 # refuse_early <code> <line>... -- the refusal for a state reached before any library is loaded: the library directory
 # is not root's alone, or the gate library will not load. The code on its own line, then the message, the shape
@@ -39,17 +39,17 @@ refuse_early() {
     exit 1
 }
 
-# ai_tools_launch__check_lib_dir -- refuse unless the library directory is root-owned, not a symlink, and writable
-# by neither group nor other: the test ai_tools_conf__is_trusted makes, written out here because conf.lib.sh is one
-# of the files the directory holds. A non-root writer of the directory could replace any library this script
-# and the gate library source, and every gate would then run that writer's code as the operator. ai-tools-run makes
-# the same check as the sandbox account. The refusal states what was read, as ai_tools_conf__read_untrusted_reason
+# _ai_tools_launch__require_trusted_lib_dir -- refuse unless the library directory is root-owned, not a symlink,
+# and writable by neither group nor other: the test ai_tools_conf__is_trusted makes, written out here because
+# conf.lib.sh is one of the files the directory holds. A non-root writer of the directory could replace any library this
+# script and the gate library source, and every gate would then run that writer's code as the operator. ai-tools-run
+# makes the same check as the sandbox account. The refusal states what was read, as ai_tools_conf__read_untrusted_reason
 # does.
-ai_tools_launch__check_lib_dir() {
+_ai_tools_launch__require_trusted_lib_dir() {
     local metadata="" owner mode reason
-    if [[ -L "${AI_TOOLS_LAUNCH__LIB_DIR}" ]]; then
+    if [[ -L "${_AI_TOOLS_LAUNCH__LIB_DIR}" ]]; then
         reason="is a symlink"
-    elif ! metadata="$(stat -c '%u %a' -- "${AI_TOOLS_LAUNCH__LIB_DIR}" 2>/dev/null)"; then
+    elif ! metadata="$(stat -c '%u %a' -- "${_AI_TOOLS_LAUNCH__LIB_DIR}" 2>/dev/null)"; then
         reason="could not be stat-ed"
     else
         owner="${metadata%% *}"; mode="${metadata##* }"
@@ -60,13 +60,13 @@ ai_tools_launch__check_lib_dir() {
     fi
     command -v logger >/dev/null 2>&1 \
         && logger -t ai-tools-launch -p user.err \
-            "library directory ${AI_TOOLS_LAUNCH__LIB_DIR} ${reason} for $(id -un 2>/dev/null) -- launch refused (fail closed)"
+            "library directory ${_AI_TOOLS_LAUNCH__LIB_DIR} ${reason} for $(id -un 2>/dev/null) -- launch refused (fail closed)"
     refuse_early MSG-T9H5 "the launch library directory is not root's alone -- refusing to start" \
-        "       ${AI_TOOLS_LAUNCH__LIB_DIR} ${reason}" \
+        "       ${_AI_TOOLS_LAUNCH__LIB_DIR} ${reason}" \
         "       an administrator restores the installed layout with:" \
         "         atr admin system layout reconcile"
 }
-ai_tools_launch__check_lib_dir
+_ai_tools_launch__require_trusted_lib_dir
 
 # Load the launch gates and FAIL CLOSED if they are unreachable: the library carries every gate and the exec,
 # and a launch that ran on without it would start with every gate off. The functions verified are the ones this file

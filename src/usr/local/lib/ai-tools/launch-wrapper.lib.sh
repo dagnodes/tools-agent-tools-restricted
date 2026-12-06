@@ -809,24 +809,26 @@ _ai_tools_launch_wrapper__print_notices() {
 # the operator configured and launching without it would run a session they did not set up.
 ai_tools_launch_wrapper__append_agent_args() {
     local array_name="$1"; shift
-    local agent="${AI_TOOLS_LAUNCH_WRAPPER__AGENT}" declared="" read_status=0 hook reason=""
+    local agent="${AI_TOOLS_LAUNCH_WRAPPER__AGENT}" launch_hook_declaration="" manifest_read_status=0 hook reason=""
     # No agent means the gates did not run; ai_tools_launch_wrapper__launch_session refuses that state under its own
     # code.
     [[ -n "${agent}" ]] || return 0
     # The reader's status 1 is a key the manifest does not carry, which reads as no hook. Any other non-zero status is
     # a manifest it could not read as trusted data: the launcher gate accepted that manifest, so the declaration is
     # unknown rather than absent, and the launch refuses.
-    declared="$(ai_tools_providers__read_agent_manifest_field "${agent}" launch_hook 2>/dev/null)" || read_status=$?
-    if (( read_status == 1 )) || { (( read_status == 0 )) && [[ "${declared}" == no ]]; }; then
+    launch_hook_declaration="$(ai_tools_providers__read_agent_manifest_field "${agent}" launch_hook 2>/dev/null)" \
+        || manifest_read_status=$?
+    if (( manifest_read_status == 1 )) \
+            || { (( manifest_read_status == 0 )) && [[ "${launch_hook_declaration}" == no ]]; }; then
         return 0
     fi
     hook="${LAUNCH_HOOK_DIR}/${agent}.sh"
-    if (( read_status != 0 )); then
+    if (( manifest_read_status != 0 )); then
         reason="its manifest cannot be read as trusted data, so whether it declares a hook is unknown"
-    elif [[ -z "${declared}" ]]; then
+    elif [[ -z "${launch_hook_declaration}" ]]; then
         reason="the manifest declares an empty launch_hook, and the key takes yes or no"
-    elif [[ "${declared}" != yes ]]; then
-        reason="the manifest declares launch_hook=${declared}, and the key takes yes or no"
+    elif [[ "${launch_hook_declaration}" != yes ]]; then
+        reason="the manifest declares launch_hook=${launch_hook_declaration}, and the key takes yes or no"
     elif ! _ai_tools_launch_wrapper__is_name_valid "${agent}"; then
         reason="the agent name is not one a file can carry"
     elif [[ ! -f "${hook}" ]]; then
