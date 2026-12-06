@@ -685,12 +685,12 @@ with the variable unset, empty and set, behind a control that the capture run af
 as an override, and reads as source that the capture precedes the library's first load and that no library the shim
 sources ahead of it loads the verifier. It holds the `launch:` line the same way: the line at the shim's top level, run
 after the shim's initialisations in the state that reads no SELinux mode with the requirement off, prints its labels
-`unread`, behind a control that runs the label assignment first and prints the label read and `none` for an empty one.
-It reads as source that the `systemd-run` call carries the session-context property array, built where the verdict's
-predicate holds, that the verdict's `case` refuses `session-context` under its code, and that the manager is read
-from `user@<uid>.service`'s `MainPID`; it runs the early-exit warning's context lines with the label reader stubbed,
-behind a control with no property set; and, as root, it holds the sandbox account's own `systemctl show` of that pid
-to root's, a process of the account whose context the account reads.
+`unread`, behind a control in which both label reads complete and print each type; a read that completes without a type
+prints `none`, and one that fails `unread`. It reads as source that the `systemd-run` call carries the session-context
+property array, built where the verdict's predicate holds, that the verdict's `case` refuses `session-context` under its
+code, and that the manager is read from `user@<uid>.service`'s `MainPID`; it runs the early-exit warning's context lines
+with the label reader stubbed, behind a control with no property set; and, as root, it holds the sandbox account's own
+`systemctl show` of that pid to root's, a process of the account whose context the account reads.
 
 `atr.sh` drives the short command over a copy of the wrapper whose two program paths are rewritten to recorders, its
 help library path to the checkout's and its domain and manifest directories to fixtures, with a recording `sudo` first

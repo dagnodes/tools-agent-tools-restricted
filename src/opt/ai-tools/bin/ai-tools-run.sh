@@ -351,8 +351,8 @@ fi
 entrypoint_path="${session_exec_path}"
 expected_label="" actual_label="" manager_domain="" manager_context="" module_present="" policy_shipped=""
 domain_permissive="" current_boolean_values="" required_boolean_values=""
-# The launch line's two label fields print `unread` until matchpathcon runs, so a label the launch did not read does not
-# print as the `none` a read without a label prints; its session context prints `unset` until the kernel answers.
+# The launch line's two label fields print `unread` until their read completes, so a label the launch did not read does
+# not print as the `none` a read without a type prints; its session context prints `unset` until the kernel answers.
 exec_label_field=unread expected_label_field=unread session_context_field=unset
 session_context="" session_context_reason="" session_context_expected=no
 declare -a session_context_property=()
@@ -363,9 +363,16 @@ confinement_inputs_probed=no
 if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
     confinement_inputs_probed=yes
     if command -v matchpathcon >/dev/null 2>&1; then
-        expected_label="$(matchpathcon -n "${entrypoint_path}" 2>/dev/null | awk -F: '{print $3}' || true)"
-        actual_label="$(stat -c '%C' -- "${entrypoint_path}" 2>/dev/null | awk -F: '{print $3}' || true)"
-        exec_label_field="${actual_label:-none}" expected_label_field="${expected_label:-none}"
+        # A read that completes sets its field, `none` where the context it printed does not carry a type; one
+        # that fails leaves the field `unread`. The verdict reads an empty label either way.
+        if expected_context="$(matchpathcon -n "${entrypoint_path}" 2>/dev/null)"; then
+            expected_label="$(awk -F: '{print $3}' <<< "${expected_context}")"
+            expected_label_field="${expected_label:-none}"
+        fi
+        if actual_context="$(stat -c '%C' -- "${entrypoint_path}" 2>/dev/null)"; then
+            actual_label="$(awk -F: '{print $3}' <<< "${actual_context}")"
+            exec_label_field="${actual_label:-none}"
+        fi
         # Module presence for the verdict, probed from a CORE-owned path rather than read from the root-only module
         # store, which this account cannot read. The reader's contract (confinement.lib.sh) states what the probe means;
         # why the store read would fail OPEN here is in confinement.rule.md. A lookup that failed leaves the input

@@ -1163,10 +1163,12 @@ if [[ "${mode}" != Enforcing ]] || ! module_loaded; then
     skip "a session unit under a named context" "SELinux is ${mode} or the ai_tools module is not loaded"
 elif [[ "${ctx_capability}" != 1 ]]; then
     skip "a session unit under a named context" "nnp_nosuid_transition reads '${ctx_capability:-unread}', not 1"
+elif [[ -z "${ctx_manager_domain}" ]]; then
+    skip_required "a session unit under a named context" "the sandbox account's user manager (pid '${ctx_manager_pid}') has no readable domain"
 elif [[ "${ctx_manager_domain}" != unconfined_t && "${ctx_manager_domain}" != init_t ]]; then
-    skip "a session unit under a named context" "the sandbox account's user manager (pid '${ctx_manager_pid}') runs in '${ctx_manager_domain:-an unread domain}', which the policy does not cover"
+    skip "a session unit under a named context" "the sandbox account's user manager (pid '${ctx_manager_pid}') runs in '${ctx_manager_domain}', which the policy does not cover"
 elif ! grep -q '^ai_tools_confinement__read_session_context()' /usr/local/lib/ai-tools/confinement.lib.sh 2>/dev/null; then
-    skip "a session unit under a named context" "the installed confinement.lib.sh predates the session-context reader"
+    skip_required "a session unit under a named context" "the installed confinement.lib.sh predates the session-context reader"
 elif ! ctx_as_account systemctl --user show-environment >/dev/null 2>&1; then
     skip "a session unit under a named context" "the sandbox account's user bus refuses a process root switched into it"
 else
@@ -1203,7 +1205,7 @@ else
     ctx_nosuid_rows=yes
     if [[ ",$(ctx_mount_options "${ctx_nosuid_dir}")," != *,nosuid,* ]]; then
         ctx_nosuid_rows=no
-        skip "N1 and N2: the nosuid rows" "${ctx_nosuid_dir} is not on a nosuid mount here"
+        skip_required "N1 and N2: the nosuid rows" "${ctx_nosuid_dir} is not on a nosuid mount here"
     fi
     if (( ${#ctx_setup_faults[@]} > 0 )); then
         fail "the session-context fixtures are not in the state the rows read: $(IFS=';'; printf '%s' "${ctx_setup_faults[*]}")"

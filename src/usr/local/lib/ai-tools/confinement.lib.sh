@@ -289,9 +289,8 @@ ai_tools_confinement__read_file_context() {
 # transaction: one descriptor opened read-write on <selinuxfs-root>/create, the request
 # `<manager-context> <entrypoint-context> <class number>` written, and the NUL-terminated answer read back from the same
 # descriptor, since a second open reads an empty answer. The kernel checks security:compute_create against the calling
-# domain, so ai-tools-run calls this before the transition; ai_tools_t is refused the open. The answer is a computation,
-# not proof the exec succeeds: setexeccon, the NNP and nosuid check, `transition` and `entrypoint` decide at the exec
-# against the policy of that moment. Runs bash builtins and secon, and does not run an interpreter.
+# domain, so ai-tools-run calls this before the transition; ai_tools_t is refused the open. What the exec then checks
+# against the answer is in confinement.rule.md. Runs bash builtins and secon, and does not run an interpreter.
 ai_tools_confinement__read_session_context() {
     local manager_context="$1" entrypoint_path="$2" selinuxfs_root="${3:-/sys/fs/selinux}"
     local process_class_index="" entrypoint_context="" create_descriptor="" kernel_answer=""

@@ -62,8 +62,9 @@ as `SELinuxContext=` on the session unit ([SELinux domain transition](#selinux-d
 `typebounds` — fails the exec with status 203, and so does an entrypoint the `entrypoint` check refuses. The label
 preflight stays: a **mislabelled** entrypoint does not compute a transition, `new_sid == old_sid` returns 0
 on `check_nnp_nosuid()`'s "no change in credentials" path, and the preflight refuses it before a launch, naming
-the relabel. On a launch that does not carry the property — an unread manager domain without the requirement — both
-cases start the session in the manager's domain.
+the relabel, whatever the manager's domain reads. A launch that does not carry the property — an unread manager domain
+without the requirement — starts the session in the manager's domain where `check_nnp_nosuid()` refuses the transition,
+and where the entrypoint is relabelled after the launch's last check.
 
 The capability is turned on by an explicit `policycap nnp_nosuid_transition;` statement, which stock EL policy carries.
 It was introduced to repair systemd-hardening breakage without lowering security: applying `NoNewPrivileges` to a unit
@@ -120,8 +121,9 @@ a domain enter `ai_tools_t` by executing the entrypoint. The pre-transition laun
 `systemd-run --user`, the `systemctl show` and `/proc` reads of the manager, the selinuxfs reads and the `create`
 transaction) is measured under `unconfined_t` only, so a launch from a confined login is unvalidated: a read denied
 there refuses the launch rather than running the session unconfined, and a login domain refused
-`security:compute_create` refuses every confined launch. **Deferred:** `atr admin selinux operator-domains`, which loads
-the CIL statement for a declared domain, and the measurement of that path for a confined member.
+`security:compute_create` refuses every launch that names the session's context. **Deferred:**
+`atr admin selinux operator-domains`, which loads the CIL statement for a declared domain, and the measurement
+of that path for a confined member.
 
 ### The operator config subtree is mode-gated, not policy-gated
 
@@ -176,14 +178,14 @@ that reads no SELinux mode with the requirement off skips the probes, since the 
 read, and still writes the line; a label the launch did not read is logged as `unread`, apart from the `none` of a read
 that found no label.
 
-That last one is probed with `matchpathcon` on a core-owned path (`/opt/ai-tools/.config` resolves to `ai_tools_home_t`
-only when the module is loaded) rather than read from the module store with `semodule -l`, and the reason is
-the account: `ai-tools-run` runs as the sandbox account, which cannot read the root-only store, so that read returns
-a systematic false "no" — which on the unresolved-label branch would fail *open*, launching DAC-only where the module is
-loaded. The `matchpathcon` probe does not need any privilege — it reads the world-readable file-contexts — and the agent
-cannot influence it, file-contexts and the shim both being root-owned. A lookup that fails is an unread input:
-under the requirement it refuses as unattested, and is not read as the absent module, whose refusal names the policy
-install.
+Whether the file-contexts are live is probed with `matchpathcon` on a core-owned path (`/opt/ai-tools/.config` resolves
+to `ai_tools_home_t` only when the module is loaded) rather than read from the module store with `semodule -l`,
+and the reason is the account: `ai-tools-run` runs as the sandbox account, which cannot read the root-only store,
+so that read returns a systematic false "no" — which on the unresolved-label branch would fail *open*, launching
+DAC-only where the module is loaded. The `matchpathcon` probe does not need any privilege — it reads the world-readable
+file-contexts — and the agent cannot influence it, file-contexts and the shim both being root-owned. A lookup that fails
+is an unread input: under the requirement it refuses as unattested, and is not read as the absent module, whose refusal
+names the policy install.
 
 `ai-tools-run` performs that probing and I/O; the launch-vs-refuse decision is the pure `ai_tools_confinement__evaluate`
 (`confinement.lib.sh`), which carries its inputs and the verdict token for each combination as its contract, and is

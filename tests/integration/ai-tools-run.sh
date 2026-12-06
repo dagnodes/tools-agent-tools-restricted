@@ -803,32 +803,46 @@ section "ai-tools-run: every launch writes its launch line"
 # that read no SELinux mode with the requirement off -- a declared DAC-only container without getenforce -- writes it
 # too. Driving a launch would leave the line in the host's journal, so the shim's own lines are read
 # out of the installed file and run in a shell of their own with `audit` printing its message: the top-level
-# initialisations, then the line, as that state leaves them. The control runs the same lines after the assignment
-# the matchpathcon branch makes, a state that read its inputs, and must print the labels it read and `none` for the one
-# it found empty.
+# initialisations, then the line, as that state leaves them. The label reads run before the line with matchpathcon
+# and stat as shell functions: the control is a read that completes and prints each type, then one that completes
+# without a type prints `none`, and one that fails prints `unread`.
 # shellcheck disable=SC2016  # grep patterns over the shim's own text
 crun_launch_inits="$(grep -E '^(expected_label|domain_permissive|exec_label_field)=' "${CRUN}" || true)"
 crun_launch_audit="$(grep -E '^audit info "launch: ' "${CRUN}" || true)"
 # shellcheck disable=SC2016
-crun_label_read="$(grep -E '^ +exec_label_field="\$\{actual_label:-none\}" expected_label_field=' "${CRUN}" \
-    | sed 's/^ *//' || true)"
+crun_label_read="$(awk '/^        if (expected|actual)_context="\$\(/ { inside = 1 } inside { print } inside && /^        fi$/ { inside = 0 }' "${CRUN}")"
 if [[ "$(wc -l <<< "${crun_launch_inits}")" != 3 || "$(wc -l <<< "${crun_launch_audit}")" != 1 \
-        || -z "${crun_launch_audit}" || "$(wc -l <<< "${crun_label_read}")" != 1 || -z "${crun_label_read}" ]]; then
-    fail "the launch line is not written at the shim's top level, or its initialisations or the label assignment are not where this reads them (inits '${crun_launch_inits//$'\n'/; }', line '${crun_launch_audit:0:60}', label read '${crun_label_read}') -- an installed shim older than this checkout reads this way until a reinstall"
+        || -z "${crun_launch_audit}" || "$(grep -c '^        fi$' <<< "${crun_label_read}")" != 2 ]]; then
+    fail "the launch line is not written at the shim's top level, or its initialisations or the two label reads are not where this reads them (inits '${crun_launch_inits//$'\n'/; }', line '${crun_launch_audit:0:60}', label reads '${crun_label_read//$'\n'/; }') -- an installed shim older than this checkout reads this way until a reinstall"
 else
     # launch_line <reads> : the message the launch line prints after the initialisations and <reads>.
     launch_line() {
         env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail
             audit() { printf "%s\n" "$2"; }
-            agent_name=acme selinux_mode="" require_selinux=no
+            agent_name=acme selinux_mode="" require_selinux=no entrypoint_path=/opt/ai-tools/acme
             eval "$1"; eval "$2"; eval "$3"' _ "${crun_launch_inits}" "$1" "${crun_launch_audit}" 2>&1 || true
     }
-    crun_read_line="$(launch_line "actual_label=ai_tools_exec_t expected_label=''; ${crun_label_read}")"
-    if [[ "${crun_read_line}" != *' exec_label=ai_tools_exec_t expected=none '* ]]; then
-        fail "control: the launch line after the label read did not print the label it read and none for the empty one ('${crun_read_line}'), so the row shows nothing"
+    # label_reads <matchpathcon body> <stat body> : the two reads, after the stubs.
+    label_reads() { printf 'matchpathcon() { %s; }; stat() { %s; }\n%s\n' "$1" "$2" "${crun_label_read}"; }
+    crun_read_line="$(launch_line "$(label_reads 'printf "system_u:object_r:usr_t:s0\n"' \
+        'printf "system_u:object_r:ai_tools_exec_t:s0\n"')")"
+    if [[ "${crun_read_line}" != *' exec_label=ai_tools_exec_t expected=usr_t '* ]]; then
+        fail "control: the launch line after reads that complete did not print each type read ('${crun_read_line}'), so the rows show nothing"
     else
-        pass "control: the launch line after the label read prints the label it read, and none for the one it found empty"
+        pass "control: the launch line after reads that complete prints each type read"
+        crun_typeless_line="$(launch_line "$(label_reads 'printf "<<none>>\n"' 'printf "?\n"')")"
+        crun_failed_line="$(launch_line "$(label_reads 'return 1' 'return 1')")"
         crun_unread_line="$(launch_line :)"
+        if [[ "${crun_typeless_line}" == *' exec_label=none expected=none '* ]]; then
+            pass "a label read that completes without a type prints none"
+        else
+            fail "a label read that completed without a type printed '${crun_typeless_line}'"
+        fi
+        if [[ "${crun_failed_line}" == *' exec_label=unread expected=unread '* ]]; then
+            pass "a label read that fails prints unread, not none"
+        else
+            fail "a label read that failed printed '${crun_failed_line}'"
+        fi
         if [[ "${crun_unread_line}" == 'launch: agent=acme selinux=unknown '*' exec_label=unread expected=unread '*' require=no '* ]]; then
             pass "a launch that read no SELinux mode with the requirement off writes one launch line, its labels marked unread"
         else

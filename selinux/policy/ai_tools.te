@@ -177,7 +177,8 @@ domtrans_pattern(unconfined_t, ai_tools_exec_t, ai_tools_t)
 # came from: for a context the policy computes from the file's type it keeps the caller's SID, and the exec continues
 # as an execute_no_trans in init_t/unconfined_t; for a context the caller names with setexeccon -- which SELinuxContext=
 # on the session unit is -- it returns the error, so the execve fails and the unit does not start.  ai-tools-run names
-# the context on every confined launch, so without these two grants a confined launch does not start.
+# the context on a confined launch whose manager domain it read, so without these two grants such a launch does not
+# start.
 #
 # A mislabelled entrypoint does not compute a transition, so new_sid == old_sid and check_nnp_nosuid() returns 0 on its
 # "no change in credentials" path.  With the named context the entrypoint check then refuses the exec; without it
