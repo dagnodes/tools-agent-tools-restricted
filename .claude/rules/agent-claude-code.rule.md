@@ -201,10 +201,11 @@ so the file cannot inject unrecognised environment.
 - **Fail closed on a present-but-invalid option** — malformed URL, a model label with whitespace, a token with control
   bytes, options with no anchoring `ANTHROPIC_BASE_URL`, a missing/untrusted pointer file or a directory on the way
   to it that is not root's alone, an untrusted `operator.conf` holding the pointer, which the resolver reads first
-  as the prompt resolver does, or an `operator.conf` the sandbox account cannot read (`MSG-U3X7`), where whether
-  a pointer is set is unknown — the fragment `exit`s the launch, which is clean because it is sourced before the unit is
-  created and before the sweep trap is installed. A fully inert file (the shipped default) is applied as-is; a non-local
-  endpoint with no token warns but still applies.
+  as the prompt resolver does, an `operator.conf` the sandbox account cannot read (`MSG-U3X7`), where whether a pointer
+  is set is unknown, or an endpoint file it cannot read (`MSG-Z5R6`), which would otherwise read as inert — the fragment
+  `exit`s the launch, which is clean because it is sourced before the unit is created and before the sweep trap is
+  installed. A fully inert file (the shipped default) is applied as-is; a non-local endpoint with no token warns
+  but still applies.
 - **Precedence.** These are process environment variables, so a Claude Code settings `env` block (authoritatively
   `/etc/claude-code/managed-settings.json`) setting the same name wins. The shipped settings set no `ANTHROPIC_*` key,
   so the endpoint file governs by default and `managed-settings.json` stays the un-overridable host lock.

@@ -64,7 +64,7 @@ _ai_tools_claude_endpoint__is_local() {
 #   CLAUDE_BASE_URL_FILE points at. Returns:
 #     0  applied (out holds the valid options) or no option to apply (not configured / inert file).
 #     1  a configured option is invalid, the pointer names a missing/untrusted file, operator.conf holding
-#        the pointer is not root's alone, or this account could not read operator.conf. The caller
+#        the pointer is not root's alone, or this account could not read operator.conf or the endpoint file. The caller
 #        must REFUSE the launch rather than route the session with a partial or wrong endpoint.
 #   As a deliberate side effect it EXPORTS ANTHROPIC_AUTH_TOKEN into the caller's environment when a
 #   valid token is present, so the paired name-only `--setenv=ANTHROPIC_AUTH_TOKEN` imports the value
@@ -139,12 +139,25 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
         return 1
     fi
 
-    # Read ONLY the recognised keys, so an unknown key in the file is not consulted.
-    local base_url="" auth_token="" model="" haiku=""
-    ai_tools_conf__read "${file_canon}" ANTHROPIC_BASE_URL 2>/dev/null && base_url="${ai_tools_conf__value}"
-    ai_tools_conf__read "${file_canon}" ANTHROPIC_AUTH_TOKEN 2>/dev/null && auth_token="${ai_tools_conf__value}"
-    ai_tools_conf__read "${file_canon}" ANTHROPIC_MODEL 2>/dev/null && model="${ai_tools_conf__value}"
-    ai_tools_conf__read "${file_canon}" ANTHROPIC_DEFAULT_HAIKU_MODEL 2>/dev/null && haiku="${ai_tools_conf__value}"
+    # Read ONLY the recognised keys, so an unknown key in the file is not consulted. The reader's status 1 alone is
+    # an absent key: any other status is a file this account could not read whole, which read as inert would start
+    # the session at the default endpoint, so it refuses.
+    local -A _ai_tools_claude_endpoint__options=()
+    local endpoint_key endpoint_read_status
+    for endpoint_key in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL; do
+        endpoint_read_status=0
+        ai_tools_conf__read "${file_canon}" "${endpoint_key}" 2>/dev/null || endpoint_read_status=$?
+        if (( endpoint_read_status == 0 )); then
+            _ai_tools_claude_endpoint__options["${endpoint_key}"]="${ai_tools_conf__value}"
+        elif (( endpoint_read_status != 1 )); then
+            _ai_tools_claude_endpoint__warn MSG-Z5R6 "custom endpoint: ${endpoint_file} cannot be read -- $(ai_tools_conf__read_unreadable_reason "${file_canon}")"
+            return 1
+        fi
+    done
+    local base_url="${_ai_tools_claude_endpoint__options[ANTHROPIC_BASE_URL]-}"
+    local auth_token="${_ai_tools_claude_endpoint__options[ANTHROPIC_AUTH_TOKEN]-}"
+    local model="${_ai_tools_claude_endpoint__options[ANTHROPIC_MODEL]-}"
+    local haiku="${_ai_tools_claude_endpoint__options[ANTHROPIC_DEFAULT_HAIKU_MODEL]-}"
 
     # A fully inert file (no option uncommented) is the shipped default: no endpoint, launch normally.
     if [[ -z "${base_url}" && -z "${auth_token}" && -z "${model}" && -z "${haiku}" ]]; then

@@ -6,8 +6,8 @@
 # What it pins:
 #   * only valid, present options are injected; a configured-but-invalid option (malformed URL,
 #     model with whitespace, token with control bytes, options with no base URL, a missing/untrusted
-#     file, an untrusted operator.conf holding the pointer, an operator.conf the account cannot read) REFUSES
-#     the launch (return 1), never a partial or wrong endpoint;
+#     file, an untrusted operator.conf holding the pointer, an operator.conf or an endpoint file the account
+#     cannot read) REFUSES the launch (return 1), never a partial or wrong endpoint;
 #   * only the four recognised keys are read -- an arbitrary key in the file never becomes session
 #     environment;
 #   * the auth token is imported BY NAME (`--setenv=ANTHROPIC_AUTH_TOKEN`, value not on the command
@@ -203,6 +203,20 @@ else
         pass "control: the same operator.conf at 0644 resolves the endpoint for that account"
     else
         fail "control: a readable operator.conf did not resolve (rc ${RET}): ${OUT}"
+    fi
+
+    # 17) An endpoint file the reading account cannot read -> refuse under MSG-Z5R6, where a read taken as an inert
+    #     file would start the session at the default endpoint. The 0644 file of the control above is the control.
+    chmod 600 "${epfile}"
+    if [[ "$(stat -c '%u %a' "${epfile}")" != "0 600" ]]; then
+        fail "fixture: the endpoint file is not root-owned 600 ($(stat -c '%u %a' "${epfile}"))"
+    else
+        _resolve_as_user
+        if [[ "${RET}" -eq 1 ]]; then
+            assert_msg MSG-Z5R6 "${OUT}" "an endpoint file the account cannot read refuses the endpoint"
+        else
+            fail "an endpoint file the account cannot read did not refuse (rc ${RET}): ${OUT}"
+        fi
     fi
 fi
 
