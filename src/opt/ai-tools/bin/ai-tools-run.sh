@@ -328,11 +328,12 @@ ai_tools_confinement__is_selinux_required "${operator_conf}" && require_selinux=
 # Each probe that could not run is named here, so a require-unattested refusal says which reading is missing and prints
 # the remedy for its kind.
 unread_confinement_inputs=""
-unread_tool=no unread_filecontexts=no unread_selinuxfs=no unread_boolean=no declaration_malformed=no
-note_unread_input() {  # <kind: tool|filecontexts|selinuxfs|boolean|declaration> <description>
+unread_tool=no unread_manager=no unread_filecontexts=no unread_selinuxfs=no unread_boolean=no declaration_malformed=no
+note_unread_input() {  # <kind: tool|manager|filecontexts|selinuxfs|boolean|declaration> <description>
     unread_confinement_inputs+="${unread_confinement_inputs:+, }$2"
     case "$1" in
         tool)         unread_tool=yes ;;
+        manager)      unread_manager=yes ;;
         filecontexts) unread_filecontexts=yes ;;
         selinuxfs)    unread_selinuxfs=yes ;;
         boolean)      unread_boolean=yes ;;
@@ -348,11 +349,13 @@ fi
 # The already-resolved and contained entrypoint -- the same inode this shim hands systemd as ExecStart, so the label
 # checked here is the label the transitioning execve reads.
 entrypoint_path="${session_exec_path}"
-expected_label="" actual_label="" manager_domain="" module_present="" policy_shipped=""
+expected_label="" actual_label="" manager_domain="" manager_context="" module_present="" policy_shipped=""
 domain_permissive="" current_boolean_values="" required_boolean_values=""
 # The launch line's two label fields print `unread` until matchpathcon runs, so a label the launch did not read does not
-# print as the `none` a read without a label prints.
-exec_label_field=unread expected_label_field=unread
+# print as the `none` a read without a label prints; its session context prints `unset` until the kernel answers.
+exec_label_field=unread expected_label_field=unread session_context_field=unset
+session_context="" session_context_reason="" session_context_expected=no
+declare -a session_context_property=()
 
 # The probes run where the verdict depends on them. With no SELinux mode read and the requirement off, the verdict is
 # a launch whatever they would read, so they do not run; the `launch:` line is written either way.
@@ -375,11 +378,18 @@ if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
     # Whether the compiled core module is on the host at all, which under the requirement tells a host that never
     # installed the policy from one whose module is installed and not loaded, so each refusal names its own remedy.
     policy_shipped="$(ai_tools_confinement__read_policy_shipped "${AI_TOOLS_CONFINEMENT__CORE_MODULE_FILE}")"
-    # The manager is the `systemd --user process` that execs the entrypoint; same uid, so its domain is readable.
-    manager_pid="$(pgrep -u "${UID}" -f 'systemd --user' 2>/dev/null || true)"
-    manager_pid="${manager_pid%%$'\n'*}"
-    [[ -n "${manager_pid}" ]] && manager_domain="$(tr -d '\000' < "/proc/${manager_pid}/attr/current" 2>/dev/null | awk -F: '{print $3}' || true)"
-    [[ -n "${manager_domain}" ]] || note_unread_input tool "the user manager's domain (pgrep)"
+    # The manager is the `systemd --user` process that execs the entrypoint, read as the MainPID PID 1 records
+    # for user@<uid>.service, which no process of this account can set. Same uid, so its context is readable. The raw
+    # context is kept whole for the session-context query, and the domain the verdict reads is its third field.
+    manager_pid="$(systemctl show --property=MainPID --value "user@${UID}.service" 2>/dev/null || true)"
+    if [[ "${manager_pid}" =~ ^[1-9][0-9]*$ ]]; then
+        manager_context="$(tr -d '\000' 2>/dev/null < "/proc/${manager_pid}/attr/current" || true)"
+        IFS=: read -r _ _ manager_domain _ <<< "${manager_context}" || true
+        [[ -n "${manager_domain}" ]] \
+            || note_unread_input manager "the user manager's domain (/proc/${manager_pid}/attr/current)"
+    else
+        note_unread_input manager "the user manager's process (systemctl show user@${UID}.service)"
+    fi
 
     # The per-domain mode and the Booleans are read only where they decide anything: under require.
     if [[ "${require_selinux}" == yes ]]; then
@@ -390,18 +400,49 @@ if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
         done < <(ai_tools_confinement__list_unread_inputs "${required_boolean_values}" "${current_boolean_values}" \
                                                            "${domain_permissive}")
     fi
+
+    # A confined launch names the session's SELinux context on its unit, as the kernel computes it before the transition
+    # (confinement.rule.md). The predicate is the verdict's, so the query runs, and the property is set, in exactly
+    # the states where the verdict requires an accepted answer.
+    if ai_tools_confinement__is_session_context_expected "${selinux_mode}" "${expected_label}" "${actual_label}" \
+            "${manager_domain}"; then
+        session_context_expected=yes
+        if session_context_reading="$(ai_tools_confinement__read_session_context "${manager_context}" \
+                "${entrypoint_path}" 2>&1)"; then
+            session_context="${session_context_reading}"
+            session_context_field="${session_context//[^A-Za-z0-9_.,:-]/?}"
+        else
+            session_context_reason="${session_context_reading//[^a-z-]/}"
+        fi
+    fi
 fi
 
-audit info "launch: agent=${agent_name} selinux=${selinux_mode:-unknown} module=${module_present:-unknown} policy=${policy_shipped:-unknown} exec_label=${exec_label_field} expected=${expected_label_field} manager_domain=${manager_domain:-unknown} require=${require_selinux} permissive=${domain_permissive:-unread} booleans=${current_boolean_values:-unread} required=${required_boolean_values:-none}"
+audit info "launch: agent=${agent_name} selinux=${selinux_mode:-unknown} module=${module_present:-unknown} policy=${policy_shipped:-unknown} exec_label=${exec_label_field} expected=${expected_label_field} manager_domain=${manager_domain:-unknown} require=${require_selinux} permissive=${domain_permissive:-unread} booleans=${current_boolean_values:-unread} required=${required_boolean_values:-none} session_context=${session_context_field}"
 
 if [[ "${confinement_inputs_probed}" == yes ]]; then
     confinement_verdict="$(ai_tools_confinement__evaluate "${selinux_mode}" "${module_present}" \
                                "${expected_label}" "${actual_label}" "${manager_domain}" \
                                "${require_selinux}" "${domain_permissive}" "${current_boolean_values}" \
-                               "${required_boolean_values}" "${policy_shipped}")" || true
+                               "${required_boolean_values}" "${policy_shipped}" "${session_context}")" || true
     case "${confinement_verdict}" in
         ok)
             ;;
+        session-context)
+            entrypoint_context="$(ai_tools_confinement__read_file_context "${entrypoint_path}" || true)"
+            if [[ -n "${session_context}" ]]; then
+                session_context_outcome="the kernel answered ${session_context_field}, which is not an ai_tools_t context"
+            else
+                session_context_outcome="the query did not answer (${session_context_reason:-read-failed})"
+            fi
+            audit warning "REFUSED: the session's SELinux context could not be named (manager=${manager_context:-unread} entrypoint=${entrypoint_context:-unread}): ${session_context_outcome}"
+            refuse MSG-R4K2 "refusing to launch -- this launch could not name the SELinux context the session starts in, so it cannot show the session would run in ai_tools_t." \
+                   "The user manager runs in ${manager_context:-an unread context}, the entrypoint is labelled ${entrypoint_context:-with an unread context}, and ${session_context_outcome}." \
+                   "Read the launch line and the denials:" \
+                   "  sudo journalctl -t ai-tools-run _UID=${UID} -n 5 --no-pager" \
+                   "  sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent" \
+                   "The policy does not audit a refused open of /sys/fs/selinux/create. This shows it, until the second command:" \
+                   "  sudo semodule -DB" \
+                   "  sudo semodule -B" ;;
         mislabel)
             audit warning "REFUSED: entrypoint mislabelled (${actual_label:-none}, want ai_tools_exec_t)"
             refuse "refusing to launch -- ${entrypoint_path} is mislabelled \"${actual_label:-none}\"" \
@@ -453,6 +494,8 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
             unattested_remedies=()
             [[ "${unread_tool}" == yes ]] \
                 && unattested_remedies+=( "Install what reads it:  sudo dnf install libselinux-utils procps-ng" )
+            [[ "${unread_manager}" == yes ]] \
+                && unattested_remedies+=( "Read the user manager's process:  systemctl show --property=MainPID --value user@${UID}.service   (0 means it is not running; keep it running:  loginctl enable-linger @SANDBOX_USER@)" )
             [[ "${unread_filecontexts}" == yes ]] \
                 && unattested_remedies+=( "Read the error matchpathcon prints for the probe path:  matchpathcon -n ${AI_TOOLS_CONFINEMENT__MODULE_PROBE_PATH}" )
             [[ "${unread_selinuxfs}" == yes ]] \
@@ -491,6 +534,11 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
             refuse MSG-A3K3 "refusing to launch -- the confinement check did not recognize this host's SELinux state as one that launches, so it cannot show the session would run confined." \
                    "Report it to the ai-tools maintainers with the launch line:  sudo journalctl -t ai-tools-run -n 5 --no-pager" ;;
     esac
+    # Reached on `ok` alone. No `-` prefix, so where setting the context fails systemd fails the unit (229) rather than
+    # starting it in the manager's domain.
+    if [[ "${session_context_expected}" == yes ]]; then
+        session_context_property=( "--property=SELinuxContext=${session_context}" )
+    fi
 fi
 
 # The podman policy group grants the SELinux access rootless containers need, but the session's
@@ -890,6 +938,7 @@ systemd-run --user --pty --quiet --wait \
     --property=MemoryMax=8G \
     --property=MemorySwapMax=0 \
     --property=TasksMax=1024 \
+    "${session_context_property[@]}" \
     -- "${session_exec_path}" "$@" || session_exit_status=$?
 
 if (( session_exit_status != 0 && SECONDS - session_start_seconds < 5 )); then
@@ -916,10 +965,42 @@ if (( session_exit_status != 0 && SECONDS - session_start_seconds < 5 )); then
             "'EACCES' or 'permission denied' on a path is a refused access: the path's mode or ACL, or SELinux, where an optional policy group may grant it -- list the groups:"
             '  atr admin selinux groups' )
     fi
+    # Where the unit named the session's context, systemd fails a start it cannot make with 229 (the context not set)
+    # or 203 (the exec refused, which a label changed after the launch's last check causes). The agent's own exit status
+    # can be either, since `--wait` passes it through, so each line says what systemd MAY have failed at.
+    early_exit_context_lines=()
+    if (( ${#session_context_property[@]} > 0 )); then
+        case "${session_exit_status}" in
+            229)
+                early_exit_context_lines=(
+                    "Status 229 may be systemd's for a SELinux context it could not set on the session (${session_context_field}). The unit's failure names the step:"
+                    "  sudo journalctl _UID=${UID} USER_UNIT=${session_unit_name} --no-pager" ) ;;
+            203)
+                early_exit_label="$(ai_tools_confinement__read_file_context "${session_exec_path}" || true)"
+                early_exit_label_type=""
+                IFS=: read -r _ _ early_exit_label_type _ <<< "${early_exit_label}" || true
+                if [[ -z "${early_exit_label}" ]]; then
+                    early_exit_context_lines=(
+                        "Status 203 may be systemd's for an exec it could not perform; the entrypoint's label could not be read to tell why. The unit's failure, and the denials:"
+                        "  sudo journalctl _UID=${UID} USER_UNIT=${session_unit_name} --no-pager"
+                        '  sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent' )
+                elif [[ "${early_exit_label_type}" != ai_tools_exec_t ]]; then
+                    early_exit_context_lines=(
+                        "Status 203 may be systemd's for an exec the policy refused: the entrypoint is now labelled ${early_exit_label}, not ai_tools_exec_t. Restore it, then relaunch:"
+                        '  atr admin system entrypoints relabel' )
+                else
+                    early_exit_context_lines=(
+                        "Status 203 may be systemd's for an exec it could not perform: a missing file, a noexec or nosuid mount, or a refused domain transition. The unit's failure, and the denials:"
+                        "  sudo journalctl _UID=${UID} USER_UNIT=${session_unit_name} --no-pager"
+                        '  sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent' )
+                fi ;;
+        esac
+    fi
     ai_tools_msg__warn \
         "ai-tools-run: the session exited with status ${session_exit_status} almost immediately." \
         "${early_exit_login_lines[@]}" \
         "${early_exit_policy_lines[@]}" \
+        "${early_exit_context_lines[@]}" \
         "If it ended with no output, the sandbox toolchain may be incompletely installed -- reprovision it as root, then relaunch:" \
         '  atr admin system bootstrap'
 fi

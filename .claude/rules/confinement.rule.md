@@ -45,19 +45,25 @@ every sysctl alone, so other workloads are unaffected. One trade-off: `=yes` is 
 The unit sets `NoNewPrivileges=yes` for clarity, and the session runs under `PR_SET_NO_NEW_PRIVS` regardless:
 `RestrictNamespaces=yes` installs its seccomp filter via that flag, and NNP is a precondition for seccomp, not a setting
 the unit can opt out of. The `ai_tools_t` transition completes under NNP because the policy grants
-`process2:nnp_transition` to the authorised source domains (`ai_tools.te`); without that grant, setting NNP (explicitly
-or via the filter) sends the session unconfined.
+`process2:nnp_transition` to the authorised source domains (`ai_tools.te`).
 
-Under NNP the kernel runs `check_nnp_nosuid()` on the computed transition: it tries `process2:nnp_transition`
-where the **`nnp_nosuid_transition` policy capability** is enabled, falls back to `security_bounded_transition()` —
-a `typebounds` rule, which this module does not declare — and returns `-EPERM` when both fail.
-`selinux_bprm_creds_for_exec()` propagates that, so a missing grant **fails the `execve`** and the unit does not start.
+Under NNP, and for an entrypoint on a `nosuid` mount, the kernel runs `check_nnp_nosuid()` on the new context: it tries
+`process2:nnp_transition` (and `nosuid_transition` for the mount) where the **`nnp_nosuid_transition` policy
+capability** is enabled, falls back to `security_bounded_transition()` — a `typebounds` rule, which this module does not
+declare — and refuses where the grant and the fallback both fail. What `selinux_bprm_creds_for_exec()` does
+with that refusal depends on where the new context came from. For a context the policy **computes** from the file's
+type, it keeps the caller's SID and the exec continues as an `execute_no_trans` in the manager's domain: the session
+starts unconfined. For a context the caller **names** (`setexeccon`, which `SELinuxContext=` on a unit sets), it returns
+the error, so the `execve` fails and the unit does not start.
 
-**That failure direction is what makes the preflight's shape correct.** A denied transition costs the launch, not
-the confinement, so it does not need a probe. The dangerous case is the opposite one: a **mislabelled** entrypoint does
-not compute any transition, `new_sid == old_sid` returns 0 on `check_nnp_nosuid()`'s "no change in credentials" path,
-and the exec succeeds in the manager's domain. Silent, and unconfined — which is the state the label probe refuses
-on, and why the preflight probes the label rather than the transition.
+**A confined launch names its context, so each refusal fails the start.** `ai-tools-run` passes the kernel's answer
+as `SELinuxContext=` on the session unit ([SELinux domain transition](#selinux-domain-transition)), so a transition
+`check_nnp_nosuid()` refuses — an entrypoint on a `nosuid` mount, a base policy with the capability off and no
+`typebounds` — fails the exec with status 203, and so does an entrypoint the `entrypoint` check refuses. The label
+preflight stays: a **mislabelled** entrypoint does not compute a transition, `new_sid == old_sid` returns 0
+on `check_nnp_nosuid()`'s "no change in credentials" path, and the preflight refuses it before a launch, naming
+the relabel. On a launch that does not carry the property — an unread manager domain without the requirement — both
+cases start the session in the manager's domain.
 
 The capability is turned on by an explicit `policycap nnp_nosuid_transition;` statement, which stock EL policy carries.
 It was introduced to repair systemd-hardening breakage without lowering security: applying `NoNewPrivileges` to a unit
@@ -70,12 +76,37 @@ NNP drops `sudo`'s SUID bit, so the hooks reach root operations through the hand
 
 ## SELinux domain transition
 
-In `--pty` service mode the user manager performs the `exec`, so the SELinux transition is keyed on the manager's domain
-— `init_t` on RHEL/Rocky 9 targeted — via `domtrans_pattern(init_t, ai_tools_exec_t, ai_tools_t)` in `ai_tools.te` (an
-`unconfined_t` rule is retained for a direct exec). The live manager domain and its role are verifiable on the box
-(`ps -eZ | grep 'systemd --user'`); the policy authorises both `unconfined_r` and `system_r` for `ai_tools_t`,
-so the transition fires regardless of which role the manager holds. The manager's domain also needs `search`
-on `ai_tools_project_t` for the `WorkingDirectory` chdir.
+In `--pty` service mode the user manager performs the `exec`, so the SELinux transition is keyed on the manager's
+domain. On EL 9, EL 10 and Fedora 44 the sandbox account's manager runs in `unconfined_t` with `unconfined_r`,
+which `domtrans_pattern(unconfined_t, ai_tools_exec_t, ai_tools_t)` in `ai_tools.te` covers; the `init_t` rule beside it
+covers a manager in `init_t`, which no probed host runs. `ai-tools-run` reads the manager's domain on every launch
+and refuses one neither rule covers (`manager-domain`). The policy authorises both `unconfined_r` and `system_r`
+for `ai_tools_t`, so the transition is allowed whichever role the manager holds. The manager's domain also needs
+`search` on `ai_tools_project_t` for the `WorkingDirectory` chdir.
+
+**A confined launch names the session's context on its unit.** Where SELinux is `Enforcing`, the entrypoint maps
+to and carries `ai_tools_exec_t`, and a rule covers the manager's domain
+(`ai_tools_confinement__is_session_context_expected`), `ai-tools-run` asks the kernel which context a process
+the manager starts from the entrypoint gets, and passes the answer as `--property=SELinuxContext=` on `systemd-run`.
+The question is selinuxfs' `create` transaction over the manager's raw context and the entrypoint's raw `secon -R`
+context (`ai_tools_confinement__read_session_context`), so role transitions, range transitions and class defaults
+in the host's policy are in the answer, and a host's context translation is not. The kernel checks
+`security:compute_create` against the caller's domain, so the shim asks before the transition; `ai_tools_t` is refused
+the open, under a `dontaudit`. The answer is a computation, not the exec's outcome: at the exec, the manager's
+`setexeccon` and the kernel's NNP and `nosuid` check, `transition` and `entrypoint` decide against the policy
+of that moment. So on an enforcing host whose systemd applies the property, a launch carrying it starts in the kernel's
+answer or does not start: systemd reports 229 where setting the context fails, and 203 for an exec the kernel refuses
+([`NoNewPrivileges`](#nonewprivileges--explicit-and-always-in-effect)).
+
+A confined launch without an accepted answer refuses as `session-context` (`MSG-R4K2`), at either setting
+of `AI_TOOLS_REQUIRE_SELINUX`: a query that did not answer, an answer outside the context shape, or an answer whose type
+is not `ai_tools_t` (`ai_tools_confinement__evaluate_session_context`). The shape does not accept a systemd specifier
+or a variable. A readable domain no rule covers still refuses as `manager-domain`, whatever the query gave. The one
+confined state that launches without the property is an unread manager domain under `AI_TOOLS_REQUIRE_SELINUX=no`:
+the computed transition decides there, and that launch does not get this guarantee. The property does not show
+that `ai_tools_t` is enforcing, which the requirement's attestation does. The shipped launchers resolve to native
+executables; a script entrypoint would also need its interpreter reachable from the resulting domain, which the property
+does not establish.
 
 The operator's access to the project types is granted to the `ai_tools_operator_domain` attribute in `ai_tools.te`,
 whose shipped member is `unconfined_t`, EL's default login mapping; the account's home and systemd-data types stay
@@ -86,10 +117,11 @@ and `install-selinux.sh build` both install on the policy devel include path, si
 an interface — or a CIL `typeattributeset` statement, and the member gains that file access alone:
 the `domtrans_pattern` and `nnp_transition` grants stay on `unconfined_t` and `init_t`, so membership does not let
 a domain enter `ai_tools_t` by executing the entrypoint. The pre-transition launch path (the sudo drop,
-`systemd-run --user`, the `/proc` read of the manager, the selinuxfs reads) is measured under `unconfined_t` only,
-so a launch from a confined login is unvalidated: a read denied there refuses the launch rather than running the session
-unconfined. **Deferred:** `atr admin selinux operator-domains`, which loads the CIL statement for a declared domain,
-and the measurement of that path for a confined member.
+`systemd-run --user`, the `systemctl show` and `/proc` reads of the manager, the selinuxfs reads and the `create`
+transaction) is measured under `unconfined_t` only, so a launch from a confined login is unvalidated: a read denied
+there refuses the launch rather than running the session unconfined, and a login domain refused
+`security:compute_create` refuses every confined launch. **Deferred:** `atr admin selinux operator-domains`, which loads
+the CIL statement for a declared domain, and the measurement of that path for a confined member.
 
 ### The operator config subtree is mode-gated, not policy-gated
 
@@ -137,10 +169,12 @@ A session that fails to transition into `ai_tools_t` runs *unconfined*, and beca
 the module cannot forbid that (the ESC-001 base-policy floor; `user_u` was rejected because it breaks
 the `ai-tools`→root sudo). A wrapper cannot observe its successor's post-`exec` domain, so `ai-tools-run` probes
 the transition's inputs *before* launch and logs them on every launch (journald, `ai-tools-run` tag): the entrypoint's
-label (`matchpathcon` vs `stat -c %C`), the `systemd --user manager`'s domain (`/proc/<pid>/attr/current`), and whether
-the core module's **file-contexts are live**. A launch that reads no SELinux mode with the requirement off skips
-the probes, since the verdict launches there whatever they read, and still writes the line; a label the launch did not
-read is logged as `unread`, apart from the `none` of a read that found no label.
+label (`matchpathcon` vs `stat -c %C`), the `systemd --user manager`'s domain (`/proc/<pid>/attr/current`
+of the `MainPID` PID 1 records for `user@<uid>.service`, which no process of the account can set), whether the core
+module's **file-contexts are live**, and the session context a confined launch names (`session_context=`). A launch
+that reads no SELinux mode with the requirement off skips the probes, since the verdict launches there whatever they
+read, and still writes the line; a label the launch did not read is logged as `unread`, apart from the `none` of a read
+that found no label.
 
 That last one is probed with `matchpathcon` on a core-owned path (`/opt/ai-tools/.config` resolves to `ai_tools_home_t`
 only when the module is loaded) rather than read from the module store with `semodule -l`, and the reason is
@@ -164,14 +198,15 @@ The policy that table implements is **fail-closed once confinement is expected**
 and `matchpathcon` resolves the entrypoint to `ai_tools_exec_t`, a live label that is anything else refuses (`mislabel`,
 → `relabel`), as does a manager domain no `domtrans_pattern` in `ai_tools.te` covers (`manager-domain`, a policy change
 the shipped module does not carry, so the refusal asks for a report and names the source-checkout edit; an unreadable
-domain does not block without `AI_TOOLS_REQUIRE_SELINUX`). Where the label does **not** resolve, the verdict splits
-on module presence: **present** means confinement is installed yet the transition is unverifiable, so it refuses
-(`unverifiable`, → `atr admin system entrypoints relabel`, or the policy package reinstalled) rather than launch
-DAC-only and silently drop confinement; **absent** means the SELinux layer was never installed here, which launches
-while `AI_TOOLS_REQUIRE_SELINUX` is `no`, the operator's declaration that the host is DAC-only, and refuses
-under the requirement (`require-policy-absent`). A module state that could not be read launches the same way under `no`,
-and refuses under the requirement (`require-unattested`). Under `no` the check is a no-op where SELinux is not
-enforcing, so DAC-only and permissive hosts launch.
+domain does not block without `AI_TOOLS_REQUIRE_SELINUX`), and a covered one refuses where the session's context cannot
+be named (`session-context`, [SELinux domain transition](#selinux-domain-transition)). Where the label does **not**
+resolve, the verdict splits on module presence: **present** means confinement is installed yet the transition is
+unverifiable, so it refuses (`unverifiable`, → `atr admin system entrypoints relabel`, or the policy package
+reinstalled) rather than launch DAC-only and silently drop confinement; **absent** means the SELinux layer was never
+installed here, which launches while `AI_TOOLS_REQUIRE_SELINUX` is `no`, the operator's declaration that the host is
+DAC-only, and refuses under the requirement (`require-policy-absent`). A module state that could not be read launches
+the same way under `no`, and refuses under the requirement (`require-unattested`). Under `no` the check is a no-op
+where SELinux is not enforcing, so DAC-only and permissive hosts launch.
 
 One residual the `matchpathcon` probe cannot see: a module **staged in the store but with its file-contexts never
 loaded** into the running policy reads as "absent" (the core-owned path resolves to its default type), so that narrow
@@ -265,15 +300,16 @@ which then refuses every launch that does not show the session will run confined
   or a gating Boolean unread. The refusal names each input it lacked.
 
 A definite fault outranks an unread input, so a refusal names what to change where one is known,
-and `require-unattested` prints one remedy per kind of input it lacked: a tool to install, the selinuxfs read, a Boolean
-the loaded policy does not declare, or the line to fix. The operator's declaration is what closes the "thinks-enforcing"
-family without a store read, and the module file's presence is what closes the staged-but-not-active residual:
-the package and a source install both stage `ai_tools.pp` in the shipped policy directory, so a host holding the file
-with the file-contexts not live refuses as `require-inactive` (`ai_tools_confinement__read_policy_shipped`).
-The per-domain mode and the Booleans are read from selinuxfs by `ai_tools_confinement__read_attestation_records`,
-which does not run an interpreter or a library in the shim's unconfined window before the transition; the shim and both
-status reports take every attestation input through `ai_tools_confinement__read_attestation_inputs`, so they cannot read
-a different set, and module presence through `ai_tools_confinement__read_module_present`.
+and `require-unattested` prints one remedy per kind of input it lacked: a tool to install, the user manager's process,
+the selinuxfs read, a Boolean the loaded policy does not declare, or the line to fix. The operator's declaration is
+what closes the "thinks-enforcing" family without a store read, and the module file's presence is what closes
+the staged-but-not-active residual: the package and a source install both stage `ai_tools.pp` in the shipped policy
+directory, so a host holding the file with the file-contexts not live refuses as `require-inactive`
+(`ai_tools_confinement__read_policy_shipped`). The per-domain mode and the Booleans are read from selinuxfs
+by `ai_tools_confinement__read_attestation_records`, which does not run an interpreter or a library in the shim's
+unconfined window before the transition; the shim and both status reports take every attestation input
+through `ai_tools_confinement__read_attestation_inputs`, so they cannot read a different set, and module presence
+through `ai_tools_confinement__read_module_present`.
 
 **A host without SELinux confinement by its own configuration refuses under the requirement** (`MSG-W2G6`): SELinux
 `Disabled`, and a host whose core module is neither live nor on disk (`ai_tools_confinement__evaluate_dac_only_state`,
@@ -289,8 +325,9 @@ The requirement is in force unless `operator.conf` sets the key to a no value (`
 a yes value, and a value in neither set — reported under `MSG-H7N5` and read as yes — each leave it standing, so a host
 runs DAC-only by its operator writing `no`, and the per-domain mode and the Booleans are read under every other value.
 `require` turns launches into refusals and does not turn any refusal into a launch: `mislabel` and `unverifiable` refuse
-at either setting, and `manager-domain` refuses a domain no `domtrans_pattern` covers at either setting, while
-an unreadable manager domain launches without `require` and refuses with it. The `no` is read only while
+at either setting, `manager-domain` refuses a domain no `domtrans_pattern` covers at either setting, while an unreadable
+manager domain launches without `require` and refuses with it, and `session-context` refuses at either setting, ahead
+of `require-permissive`, `require-boolean` and `require-unattested`. The `no` is read only while
 `ai_tools_conf__is_trusted` holds for `operator.conf` (root-owned, non-group/other-writable, not a symlink),
 so the agent cannot clear the requirement; the Boolean files under selinuxfs and the policy store are root's to write
 (`tests/boundary/access.sh`).

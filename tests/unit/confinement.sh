@@ -3,8 +3,8 @@
 # tests/unit/confinement.sh
 # Unit test for the SELinux launch-gate decision (confinement.lib.sh): the pure ai_tools_confinement__evaluate
 # that ai-tools-run's fail-closed preflight dispatches on. Drives the truth table over the probed inputs -- getenforce,
-# module presence, the matchpathcon-expected label, the live label, the manager domain, the per-domain mode
-# and the gating Booleans -- and the operator's AI_TOOLS_REQUIRE_SELINUX switch, with no SELinux host required,
+# module presence, the matchpathcon-expected label, the live label, the manager domain, the per-domain mode, the gating
+# Booleans and the session context -- and the operator's AI_TOOLS_REQUIRE_SELINUX switch, with no SELinux host required,
 # so a regression in the gate (an inverted condition, a swallowed refusal, an unread input read as a clean one) fails
 # here rather than reaching production as an UNCONFINED launch. The attestation reader's record parser is driven too;
 # the live libselinux query is not, since the confined domain is denied it. Sources the deployed library; does not need
@@ -24,9 +24,16 @@ if ! source "${LIB}" || ! declare -F ai_tools_confinement__evaluate >/dev/null 2
     fail "could not source ${LIB} or it does not define ai_tools_confinement__evaluate"; finish; exit
 fi
 
+# A confined launch names the session's context, so a row in the confined state passes an answer the kernel gives
+# on the probed hosts as the eleventh input. A row passing it passes the ninth explicitly, where "" requires no Boolean,
+# so a row under the requirement passes the built-in requirement.
+readonly ACCEPTED_CONTEXT="unconfined_u:unconfined_r:ai_tools_t:s0-s0:c0.c1023"
+DEFAULT_REQUIRED="$(ai_tools_confinement__resolve_required_boolean_values "")"
+readonly DEFAULT_REQUIRED
+
 # expect_verdict <token> <rc> <selinux-mode> <module-present> <expected-label> <actual-label> <manager-domain>
 #                [require-selinux] [domain-permissive] [current-boolean-values] [required-boolean-values]
-#                [policy-shipped]
+#                [policy-shipped] [session-context]
 # Drive the verdict and assert BOTH the echoed token and the 0=launch/1=refuse return. The '|| verdict_status=$?' keeps
 # a refusal (rc 1) non-fatal under `set -e` and captures the status. Each optional input is passed only when given,
 # so a 5-argument call exercises the default a caller without the switch gets.
@@ -36,6 +43,7 @@ expect_verdict() {
     verdict_token="$(ai_tools_confinement__evaluate "$@")" && verdict_status=0 || verdict_status=$?
     local case_description="mode=${1:-∅} module=${2:-∅} expected=${3:-∅} actual=${4:-∅} manager=${5:-∅}"
     case_description+=" require=${6-unset} permissive=${7-unset} booleans=${8-unset} policy=${10-unset}"
+    case_description+=" context=${11-unset}"
     if [[ "${verdict_token}" == "${expected_token}" && "${verdict_status}" -eq "${expected_status}" ]]; then
         pass "${case_description} -> ${verdict_token} (rc ${verdict_status})"
     else
@@ -45,8 +53,8 @@ expect_verdict() {
 
 # ── Gate ENGAGED: enforcing AND the module's file-contexts are active (want=ai_tools_exec_t) ── Happy path: correctly
 # labelled entrypoint, a covered manager domain -> launch confined.
-expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t
-expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t unconfined_t
+expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t no "" "" "" "" "${ACCEPTED_CONTEXT}"
+expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t unconfined_t no "" "" "" "" "${ACCEPTED_CONTEXT}"
 # The regression this test exists to catch: entrypoint mislabelled -> no transition -> refuse.
 expect_verdict mislabel 1 Enforcing yes ai_tools_exec_t lib_t init_t
 # An unreadable live label ("") is not ai_tools_exec_t -> refuse (fail closed, not skip).
@@ -102,7 +110,7 @@ readonly CLEAN_BOOLEANS="nis_enabled=off domain_can_mmap_files=off domain_can_wr
 # the attestation inputs: a permissive domain or an enabled Boolean launches there, as global permissive does.
 expect_verdict ok 0 Permissive yes ai_tools_exec_t lib_t init_t no
 expect_verdict ok 0 Enforcing no "" lib_t init_t no
-expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t no yes "nis_enabled=on"
+expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t no yes "nis_enabled=on" "" "" "${ACCEPTED_CONTEXT}"
 # A degraded host becomes a refusal under require=yes: permissive with the module present, or its file contexts unread;
 # a module installed on the host and not loaded; a module not live whose file was not read.
 expect_verdict require-not-enforcing 1 Permissive yes ai_tools_exec_t lib_t init_t yes                 # not enforcing
@@ -129,31 +137,31 @@ expect_verdict mislabel       1 Enforcing yes ai_tools_exec_t lib_t           in
 expect_verdict unverifiable   1 Enforcing yes ""              lib_t           init_t       yes no "${CLEAN_BOOLEANS}"
 expect_verdict manager-domain 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t some_other_t yes no "${CLEAN_BOOLEANS}"
 # A verified transition with an enforced domain and the gating Booleans off launches.
-expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t       yes no "${CLEAN_BOOLEANS}"
+expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t       yes no "${CLEAN_BOOLEANS}" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"
 expect_verdict ok 0 Enforcing yes ai_tools_exec_t ai_tools_exec_t unconfined_t yes no \
-    "${CLEAN_BOOLEANS} kerberos_enabled=on fips_mode=on"   # an advisory Boolean does not gate
+    "${CLEAN_BOOLEANS} kerberos_enabled=on fips_mode=on" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"  # an advisory Boolean does not gate
 
 section "confinement: attestation under AI_TOOLS_REQUIRE_SELINUX (unit)"
 # A definite fault: a permissive domain, or a gating Boolean on.
-expect_verdict require-permissive 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes yes "${CLEAN_BOOLEANS}"
+expect_verdict require-permissive 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes yes "${CLEAN_BOOLEANS}" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"
 expect_verdict require-boolean    1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
-    "nis_enabled=on domain_can_mmap_files=off"
+    "nis_enabled=on domain_can_mmap_files=off" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"
 expect_verdict require-boolean    1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
-    "nis_enabled=off domain_can_mmap_files=on"
+    "nis_enabled=off domain_can_mmap_files=on" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"
 # A definite fault outranks an unread input, so the refusal names what to turn off.
 expect_verdict require-permissive 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t ""     yes yes ""
-expect_verdict require-boolean    1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes ""  "nis_enabled=on"
+expect_verdict require-boolean    1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes ""  "nis_enabled=on" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"
 # Every input that could not be read refuses: the unread is never read as the clean answer.
 expect_verdict require-unattested 1 ""        yes ai_tools_exec_t ai_tools_exec_t init_t yes no "${CLEAN_BOOLEANS}"  # no getenforce
 expect_verdict require-unattested 1 Enforcing ""  ""              lib_t           init_t yes no "${CLEAN_BOOLEANS}"  # no matchpathcon
 expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t ""     yes no "${CLEAN_BOOLEANS}"  # manager domain
-expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes "" "${CLEAN_BOOLEANS}"  # domain mode
-expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no "nis_enabled=off"    # one Boolean
-expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no ""                   # no Boolean
+expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes "" "${CLEAN_BOOLEANS}" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"  # domain mode
+expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no "nis_enabled=off" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"  # one Boolean
+expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no "" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"  # no Boolean
 expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
-    "nis_enabled=maybe domain_can_mmap_files=off"                                                                    # bad value
-expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes unknown "${CLEAN_BOOLEANS}"
-expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes   # a 6-argument caller
+    "nis_enabled=maybe domain_can_mmap_files=off" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"  # bad value
+expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes unknown "${CLEAN_BOOLEANS}" "${DEFAULT_REQUIRED}" "" "${ACCEPTED_CONTEXT}"
+expect_verdict session-context    1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes   # a 6-argument caller, no context
 # Without require, an absent getenforce or matchpathcon keeps today's launch.
 expect_verdict ok 0 ""        yes ai_tools_exec_t ai_tools_exec_t init_t no
 expect_verdict ok 0 Enforcing ""  ""              lib_t           init_t no
@@ -445,18 +453,18 @@ fi
 section "confinement: the Boolean values a launch requires (unit)"
 # A required value refuses at the other value, whichever way that runs: deny_ptrace declared on refuses while off.
 expect_verdict require-boolean 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
-    "${CLEAN_BOOLEANS} deny_ptrace=off" "nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off deny_ptrace=on"
+    "${CLEAN_BOOLEANS} deny_ptrace=off" "nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off deny_ptrace=on" "" "${ACCEPTED_CONTEXT}"
 expect_verdict ok              0 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
-    "${CLEAN_BOOLEANS} deny_ptrace=on"  "nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off deny_ptrace=on"
+    "${CLEAN_BOOLEANS} deny_ptrace=on"  "nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off deny_ptrace=on" "" "${ACCEPTED_CONTEXT}"
 # A host that declares nis_enabled on launches while it is on, and refuses once it drifts off.
 expect_verdict ok              0 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
     "nis_enabled=on domain_can_mmap_files=off domain_can_write_kmsg=off" \
-    "nis_enabled=on domain_can_mmap_files=off domain_can_write_kmsg=off"
+    "nis_enabled=on domain_can_mmap_files=off domain_can_write_kmsg=off" "" "${ACCEPTED_CONTEXT}"
 expect_verdict require-boolean 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
-    "${CLEAN_BOOLEANS}" "nis_enabled=on domain_can_mmap_files=off domain_can_write_kmsg=off"
+    "${CLEAN_BOOLEANS}" "nis_enabled=on domain_can_mmap_files=off domain_can_write_kmsg=off" "" "${ACCEPTED_CONTEXT}"
 # A declared Boolean the kernel does not have reads as unread.
 expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
-    "${CLEAN_BOOLEANS}" "nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off no_such_boolean=on"
+    "${CLEAN_BOOLEANS}" "nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off no_such_boolean=on" "" "${ACCEPTED_CONTEXT}"
 
 # The required set: absent is the built-in requirement, a present declaration is exactly its pairs, as every list
 # in operator.conf replaces its default, and a malformed one keeps the built-in pairs, adds those it read, and carries
@@ -483,7 +491,7 @@ fi
 # The marker refuses as an input that could not be read, whatever the Booleans read.
 expect_verdict require-unattested 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
     "${CLEAN_BOOLEANS} deny_ptrace=on" \
-    "nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off deny_ptrace=on AI_TOOLS_SELINUX_BOOLEANS=malformed"
+    "nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off deny_ptrace=on AI_TOOLS_SELINUX_BOOLEANS=malformed" "" "${ACCEPTED_CONTEXT}"
 
 section "confinement: unread inputs and report rows (unit)"
 # Each unread input is listed with its kind, so the shim prints the remedy that kind takes and not a package install
