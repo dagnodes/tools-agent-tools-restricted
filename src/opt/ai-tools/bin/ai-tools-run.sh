@@ -493,7 +493,7 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
             # One remedy line per kind of unread input, so a misspelled Boolean is not answered with a package install.
             unattested_remedies=()
             [[ "${unread_tool}" == yes ]] \
-                && unattested_remedies+=( "Install what reads it:  sudo dnf install libselinux-utils procps-ng" )
+                && unattested_remedies+=( "Install what reads it:  sudo dnf install libselinux-utils" )
             [[ "${unread_manager}" == yes ]] \
                 && unattested_remedies+=( "Read the user manager's process:  systemctl show --property=MainPID --value user@${UID}.service   (0 means it is not running; keep it running:  loginctl enable-linger @SANDBOX_USER@)" )
             [[ "${unread_filecontexts}" == yes ]] \
