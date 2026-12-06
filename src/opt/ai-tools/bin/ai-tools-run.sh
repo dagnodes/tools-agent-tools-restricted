@@ -570,11 +570,12 @@ fi
 # Every agent's ownership handback reaches ai-tools-chown as root over this socket. If it is down, every CHOWN fails
 # and files this session writes stay @SANDBOX_USER@-owned, surfacing later as git "dubious ownership" -- an availability
 # cost rather than a confinement one, so a down socket WARNS and proceeds (launch.rule.md carries that trade). Skipped
-# for a diagnostic run with no project directory. The reconcile commands are printed plain, under the frame, so they
-# stay
-# paste-safe.
+# for a run that writes to no project: no project directory, or the sandbox home a print-and-exit run (`--version`,
+# `--help`) takes as its working directory, the directory the session-end sweep leaves alone too. The reconcile commands
+# are printed plain, under the frame, so they stay paste-safe.
 readonly HANDBACK_SOCKET="/run/ai-tools/handback.sock"
-if [[ -n "${session_working_directory}" && ! -S "${HANDBACK_SOCKET}" ]]; then
+if [[ -n "${session_working_directory}" && "${session_working_directory}" != "${SANDBOX_HOME}" \
+        && ! -S "${HANDBACK_SOCKET}" ]]; then
     audit warning "handback socket ${HANDBACK_SOCKET} absent at launch -- ownership handback will not run this session"
     ai_tools_msg__notice \
         "ai-tools-run: the ownership handback socket is down (${HANDBACK_SOCKET}), so files this session writes stay ai-tools-owned until it is restored -- git may then report \"dubious ownership\".  Bring it up, then reclaim the tree:"

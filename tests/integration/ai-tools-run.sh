@@ -215,6 +215,37 @@ else
     fi
 fi
 
+# A down handback socket prints a NOTICE naming a handback of the project, except for a run that writes to no project:
+# a print-and-exit run takes the sandbox home as its working directory, which the session-end sweep leaves alone too.
+# The preflight is read out of the installed shim with its socket constant pointed at a path no socket holds, and run
+# with each working directory; a project directory is the control, which prints the notice.
+# shellcheck disable=SC2016  # the shim's own text
+crun_socket_block="$(awk '/^readonly HANDBACK_SOCKET=/ { inside = 1 } inside { print } inside && /^fi$/ { exit }' "${CRUN}" \
+    | sed 's#^readonly HANDBACK_SOCKET=.*#readonly HANDBACK_SOCKET="/nonexistent/ai-tools-test/handback.sock"#')"
+if [[ "$(grep -c '^readonly HANDBACK_SOCKET="/nonexistent/' <<< "${crun_socket_block}")" != 1 ]]; then
+    fail "ai-tools-run's socket preflight is not where this reads it -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    # crun_socket_notice <working-directory> : what the preflight prints with the socket down.
+    crun_socket_notice() {
+        # shellcheck disable=SC2016  # the inner shell expands these
+        env -i PATH=/usr/bin:/bin AI_TOOLS_MSG_PLAIN=1 /usr/bin/bash -c 'set -euo pipefail
+            source /usr/local/lib/ai-tools/msg.lib.sh
+            audit() { :; }
+            SANDBOX_HOME=/opt/ai-tools session_working_directory="$1"
+            eval "$2"' _ "$1" "${crun_socket_block}" 2>&1 || true
+    }
+    crun_project_notice="$(crun_socket_notice "${TESTDIR}")"
+    if [[ "${crun_project_notice}" != *"atr projects handback ${TESTDIR}"* ]]; then
+        fail "control: a project directory with the socket down printed '${crun_project_notice}'"
+    else
+        pass "control: a project directory with the socket down prints the notice naming its handback"
+        crun_home_notice="$(crun_socket_notice /opt/ai-tools)"
+        [[ -z "${crun_home_notice}" ]] \
+            && pass "a print-and-exit run in the sandbox home prints no handback notice" \
+            || fail "a run in the sandbox home printed '${crun_home_notice}'"
+    fi
+fi
+
 # ai-tools-run pins the session's kernel-confinement properties on the transient unit:
 # RestrictNamespaces=yes (the seccomp filter that blocks clone(CLONE_NEWUSER) and forces
 # PR_SET_NO_NEW_PRIVS) and NoNewPrivileges=yes. These are trust-chain step 4; a revert here would launch sessions
