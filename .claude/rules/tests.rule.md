@@ -1105,7 +1105,9 @@ dependencies stubbed as shell functions, which is also how the publishing contra
 under `set -u`. The per-operator report is pinned with them, in both directions: a shadowed account is named with its
 launcher and the binary that wins the PATH search, and an account in any other state — one whose reading could not be
 taken included — is named by no line, so the report names an account only where typing the launcher starts an agent
-outside the wrapper.
+outside the wrapper. Its last section holds `ai-tools-run`'s session `PATH` to the fragment's Tier 1, both read
+from the checkout, and notes each name the order resolves to `/usr/local/bin` over another file in `/usr/sbin`
+on the host it runs on.
 
 `agent-installs.sh` pins which agents a host carries besides the sandbox's (`agent-installs.lib.sh`), the reading
 `install.sh` and the `ai-tools-base` `%post` report from. What it holds is the shape of a host: on a usr-merged host

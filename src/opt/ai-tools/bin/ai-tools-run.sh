@@ -622,11 +622,13 @@ session_environment_options+=( "--setenv=HOME=${SANDBOX_HOME}" )
 session_environment_options+=( "--setenv=SHELL=/usr/bin/bash" )
 
 # PATH is assembled now and emitted after the session-env fragments run, so a fragment can extend its tail. The base
-# tiers mirror path-order.sh's ordering -- root-owned, least-writable directories first so they win first-match --
-# with the versioned Node bin LAST. That directory is dirname(AI_TOOLS_AGENT_EXEC), the same validated path the launcher
-# symlink resolved to, which keeps node/npm on the same trusted resolution chain as the entrypoint and follows Node
-# upgrades without routing through the agent-writable "default" symlink in the .nvm tree.
-session_path="/usr/local/sbin:/usr/sbin:/usr/local/bin:/usr/bin:${agent_executable_path%/*}"
+# tiers are path-order.sh's Tier 1, in its order -- root-owned, least-writable directories first so they win
+# first-match, the /usr/local pair ahead of the system pair, so a launcher wrapper under /usr/local/bin resolves ahead
+# of a distribution binary of the same name where /usr/sbin is merged into /usr/bin -- with the versioned Node bin LAST.
+# That directory is dirname(AI_TOOLS_AGENT_EXEC), the same validated path the launcher symlink resolved to, which keeps
+# node/npm on the same trusted resolution chain as the entrypoint and follows Node upgrades without routing
+# through the agent-writable "default" symlink in the .nvm tree. tests/unit/path-order.sh holds the two to one order.
+session_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:${agent_executable_path%/*}"
 declare -a session_path_entries=()
 
 # ── Session-env fragments ────────────────────────────────────────────────────────────────────

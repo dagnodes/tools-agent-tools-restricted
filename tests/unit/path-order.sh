@@ -320,4 +320,37 @@ if [[ -z "$(ai_tools_path_order__find_shadowed_operators)" ]]; then
     pass "a host with no operators reports nothing"
 fi
 
+# ── (Z) The session PATH and the fragment's Tier 1 are one order ─────────────────────────────── ai-tools-run pins
+# a session's PATH as a unit property, and path-order.sh orders an operator's; both lead with the same four directories
+# in the same order, so a launcher name resolves to the wrapper under /usr/local/bin in a session as in a wired shell.
+# Read from the checkout, since the installed shim is 0550 root:SANDBOX_GROUP. The names the order decides on this host
+# -- one under /usr/local/bin that /usr/sbin holds as another file -- are noted, so a run on each distribution shows
+# which commands the order resolves to /usr/local.
+section "path-order: the session PATH and the fragment's Tier 1 are one order"
+crun_source="${REPO_ROOT}/src/opt/ai-tools/bin/ai-tools-run.sh"
+fragment_source="${REPO_ROOT}/src/usr/local/lib/ai-tools/path-order.sh"
+if [[ ! -r "${crun_source}" || ! -r "${fragment_source}" ]]; then
+    skip "the session PATH order" "not a source checkout"
+else
+    # shellcheck disable=SC2016  # the shim's own text
+    session_base="$(sed -n 's/^session_path="\(.*\):\${agent_executable_path%\/\*}"$/\1/p' "${crun_source}")"
+    tier_one="$(sed -n 's/^    local candidate="\(.*\)"$/\1/p' "${fragment_source}")"
+    tier_one_header="$(sed -n 's/^#   1  \([^ ]*\) .*always$/\1/p' "${fragment_source}")"
+    if [[ -z "${session_base}" || -z "${tier_one}" ]]; then
+        fail "the session PATH ('${session_base}') or the fragment's Tier 1 ('${tier_one}') is not where this reads it"
+    elif [[ "${session_base}" == "${tier_one}" && "${tier_one_header}" == "${tier_one}" ]]; then
+        pass "ai-tools-run's session PATH leads with path-order.sh's Tier 1, in its order (${tier_one})"
+    else
+        fail "the session PATH '${session_base}', the fragment's Tier 1 '${tier_one}' and its header '${tier_one_header}' differ"
+    fi
+    decided=""
+    for local_entry in /usr/local/bin/*; do
+        [[ -e "${local_entry}" ]] || continue
+        system_entry="/usr/sbin/${local_entry##*/}"
+        [[ -e "${system_entry}" && ! "${system_entry}" -ef "${local_entry}" ]] \
+            && decided+="${decided:+, }${local_entry##*/} (${local_entry} over ${system_entry})"
+    done
+    note "names the session PATH resolves to /usr/local/bin over another file in /usr/sbin" "${decided:-none on this host}"
+fi
+
 finish
