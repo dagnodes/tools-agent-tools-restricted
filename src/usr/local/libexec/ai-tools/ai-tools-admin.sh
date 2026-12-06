@@ -1911,6 +1911,7 @@ _pu_write_finding() {
         asset-unlinked)     _pu_attention MSG-N9S4 "asset-unlinked" ;;
         list-unmigrated)    _pu_attention MSG-P5K4 "list-unmigrated" ;;
         list-unmigratable)  _pu_attention MSG-S3D8 "list-unmigratable" ;;
+        list-invalid)       _pu_attention MSG-K3R7 "list-invalid" ;;
         registry-unmigrated) _pu_attention MSG-C2H5 "registry-unmigrated" ;;
         registry-invalid)   _pu_attention MSG-G6H4 "registry-invalid" ;;
         error)              _pu_unreadable MSG-Y3J5 "error" ;;
@@ -2082,13 +2083,15 @@ _pu_settings_findings() {
 
 # _pu_kind_findings <root>: the provider list items operator.conf holds in an earlier release's bare form, read
 # through the plan the rewrite follows (ai_tools_providers__plan_kind_migration, providers.lib.sh): list-unmigrated
-# for a key the run would rewrite, list-unmigratable for an item no run can map, one row per item. A detection with no
+# for a key the run would rewrite, list-unmigratable for an item no run can map, one row per item; then list-invalid
+# for a provider list the grammar refuses (ai_tools_providers__is_list_invalid), one row per key. A detection with no
 # plan to read -- providers.lib.sh did not load -- is a check that could not run.
 _pu_kind_findings() {
     local file="$1/etc/ai-tools/operator.conf" verdict key old new plan_line
     local -a plan_lines=()
     [[ -f "${file}" ]] || return 0
-    if ! declare -F ai_tools_providers__plan_kind_migration >/dev/null 2>&1; then
+    if ! declare -F ai_tools_providers__plan_kind_migration >/dev/null 2>&1 \
+            || ! declare -F ai_tools_providers__is_list_invalid >/dev/null 2>&1; then
         declare -F ai_tools_conf__find_unmigrated_items >/dev/null 2>&1 && [[ -n "$(ai_tools_conf__find_unmigrated_items "${file}")" ]] \
             && _pu_write_finding error file "${file}" "provider names not checked: ${PROVIDERS_LIB} did not load" \
                 provider-names
@@ -2101,6 +2104,14 @@ _pu_kind_findings() {
             migrate) _pu_write_finding list-unmigrated file "${file}" "${key}: [${old// /, }] -> [${new// /, }]" "${key}" ;;
             blocked) _pu_write_finding list-unmigratable file "${file}" "${key}: ${old}" "${key}" "${old}" ;;
         esac
+    done
+    # A list the grammar refuses reads as the empty list, which no launch reports for AI_TOOLS_FILTERS: filtering is
+    # then off. The predicate is the one the launch tiers refuse a malformed integration list by.
+    for key in AI_TOOLS_AGENTS AI_TOOLS_INTEGRATIONS AI_TOOLS_FILTERS; do
+        if ai_tools_providers__is_list_invalid "${key}" "${file}"; then
+            _pu_write_finding list-invalid file "${file}" \
+                "${key}: not a valid list, so it reads as the empty list -- write it as [<kind>-<name>, <kind>-<name>]" "${key}"
+        fi
     done
 }
 

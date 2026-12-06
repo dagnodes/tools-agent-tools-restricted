@@ -177,6 +177,11 @@ if [[ "${EUID}" -eq 0 ]]; then
     else
         fail "the refusal line or its warning is missing: ${admin}"
     fi
+    if [[ "$(cat "${TESTDIR}/warning")" == *"${fixture}/weak: it is not root's alone (owner=0 mode=770"* ]]; then
+        pass "and the warning states the owner and the mode it read"
+    else
+        fail "the fragment warning does not state what it read: $(cat "${TESTDIR}/warning")"
+    fi
     unset MANIFESTS
 else
     skip "the admin help over a fixture domain directory" "the trust predicate accepts root-owned files alone; run as root"

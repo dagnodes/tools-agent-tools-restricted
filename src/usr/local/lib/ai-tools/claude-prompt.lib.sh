@@ -39,12 +39,14 @@ if ! declare -F ai_tools_msg__warn >/dev/null 2>&1; then
     source "${BASH_SOURCE[0]%/*}/msg.lib.sh" 2>/dev/null || true
 fi
 
-# _ai_tools_claude_prompt__warn <line...>: warn through msg.lib when present, else a plain stderr line, so a resolution
-# refusal is visible whether or not the formatter loaded.
+# _ai_tools_claude_prompt__warn [code] <line...>: warn through msg.lib when present, else a plain stderr line,
+# so a resolution refusal is visible whether or not the formatter loaded; a leading message code goes on its own line
+# ahead of it, the shape msg.lib.sh's plain mode takes.
 _ai_tools_claude_prompt__warn() {
     if declare -F ai_tools_msg__warn >/dev/null 2>&1; then
         ai_tools_msg__warn "$@"
     else
+        if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then printf '%s\n' "$1" >&2; shift; fi
         printf 'claude: %s\n' "$*" >&2
     fi
 }
@@ -93,8 +95,9 @@ ai_tools_claude_prompt__is_content_text() {
 #     0  the array holds the outcome to launch with. EMPTY means either no prompt is configured
 #        (the baseline) or the operator passed a system-prompt flag for this invocation (they steer
 #        it by hand); NON-EMPTY means a configured prompt validated. Either way, launch.
-#     1  a prompt IS configured but could not be honoured. The caller must REFUSE the launch rather
-#        than fall back to the default prompt. The reason is warned.
+#     1  a prompt IS configured but could not be honoured, or operator.conf could not be read, so whether
+#        one is configured is unknown. The caller must REFUSE the launch rather than fall back to the default
+#        prompt. The reason is warned.
 #   AI_TOOLS_PROMPT_BASE_DIR overrides the required parent directory; it is a ROOT-ONLY test hook of
 #   the AI_TOOLS_ALLOWLIST family (sudo strips it, it is not in env_keep, and this resolves as the
 #   operator before the drop to the sandbox account), unset in production where the base is the fixed
@@ -109,7 +112,10 @@ ai_tools_claude_prompt__resolve_args() {
     # safe -- fail closed. In production conf.lib is a hard, verified dependency of the launch wrapper loaded
     # before this lib, so this only fires on a broken install.
     if ! declare -F ai_tools_conf__read >/dev/null 2>&1 \
-            || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1; then
+            || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__read_unreadable_reason >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__find_untrusted_directory >/dev/null 2>&1; then
         _ai_tools_claude_prompt__warn "the config library is unavailable, so a custom system prompt cannot be resolved"
         return 1
     fi
@@ -123,10 +129,16 @@ ai_tools_claude_prompt__resolve_args() {
     fi
 
     # Is a prompt configured at all? Read it first; an absent or empty key is the baseline, and the trust
-    # of operator.conf only has to be established once a value is in play.
-    local prompt_file=""
-    if ai_tools_conf__read "${operator_conf}" CLAUDE_SYSTEM_PROMPT_FILE 2>/dev/null; then
+    # of operator.conf only has to be established once a value is in play. The reader's status 1 alone is an absent key:
+    # any other status is a file this account could not read whole, so whether a prompt is configured is unknown,
+    # and the launch refuses.
+    local prompt_file="" prompt_read_status=0
+    ai_tools_conf__read "${operator_conf}" CLAUDE_SYSTEM_PROMPT_FILE 2>/dev/null || prompt_read_status=$?
+    if (( prompt_read_status == 0 )); then
         prompt_file="${ai_tools_conf__value}"
+    elif (( prompt_read_status != 1 )); then
+        _ai_tools_claude_prompt__warn MSG-H2R7 "whether ${operator_conf} sets CLAUDE_SYSTEM_PROMPT_FILE is unknown -- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")"
+        return 1
     fi
     [[ -n "${prompt_file}" ]] || return 0            # not configured: launch with the default prompt
 
@@ -151,6 +163,21 @@ ai_tools_claude_prompt__resolve_args() {
         return 1
     fi
 
+    # Every directory from the base down to the file, as CLAUDE_SYSTEM_PROMPT_FILE names it, must be trusted too:
+    # a group-writable directory anywhere on the way lets a non-root writer replace the root-owned file the trust check
+    # approved. The chain is read before canonicalization, so a symlinked base or a link inside an untrusted directory
+    # is a component the predicate refuses rather than a name realpath removes.
+    local untrusted_directory="" untrusted_directory_status=0
+    untrusted_directory="$(ai_tools_conf__find_untrusted_directory "${base_dir}" "${prompt_file}")" \
+        || untrusted_directory_status=$?
+    if (( untrusted_directory_status == 0 )); then
+        _ai_tools_claude_prompt__warn "${untrusted_directory}, on the way from the prompt base ${base_dir} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone ($(ai_tools_conf__read_untrusted_reason "${untrusted_directory}"))"
+        return 1
+    elif (( untrusted_directory_status != 1 )); then
+        _ai_tools_claude_prompt__warn "CLAUDE_SYSTEM_PROMPT_FILE (${prompt_file}) is not under ${base_dir} as written, or carries a ., .. or empty component"
+        return 1
+    fi
+
     # Canonicalize the base and the file, then require the file to sit under the base. realpath collapses any '..'
     # so the containment check cannot be smuggled past.
     local base_canon file_canon
@@ -164,19 +191,6 @@ ai_tools_claude_prompt__resolve_args() {
     }
     if [[ "${file_canon}" != "${base_canon}/"* ]]; then
         _ai_tools_claude_prompt__warn "CLAUDE_SYSTEM_PROMPT_FILE (${prompt_file}) is not under ${base_dir}; the confined session can only read prompts there"
-        return 1
-    fi
-
-    # The base and the file's own directory must be trusted too: a group-writable directory anywhere on the way lets
-    # a non-root writer replace the root-owned file the trust check approved.
-    if ! ai_tools_conf__is_trusted "${base_canon}"; then
-        _ai_tools_claude_prompt__warn "the prompt base ${base_dir} is not root-owned or is group/other-writable"
-        return 1
-    fi
-    local file_dir
-    file_dir="$(dirname -- "${file_canon}")"
-    if [[ "${file_dir}" != "${base_canon}" ]] && ! ai_tools_conf__is_trusted "${file_dir}"; then
-        _ai_tools_claude_prompt__warn "the directory holding the custom prompt is not root-owned or is group/other-writable"
         return 1
     fi
 

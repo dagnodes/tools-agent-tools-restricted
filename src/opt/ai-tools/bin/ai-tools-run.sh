@@ -65,12 +65,22 @@ readonly SANDBOX_HOME="/opt/ai-tools"
 # in the directory this gate protects. The owner test also refuses a launch from inside an unprivileged user namespace:
 # its map does not carry host root, so this directory reads as owned by the overflow uid 65534 (providers.rule.md,
 # ref-section-x4z9).
-lib_dir_metadata="$(stat -c '%u %a' "${AI_TOOLS_RUN__LIB_DIR}" 2>/dev/null || true)"
-if [[ -L "${AI_TOOLS_RUN__LIB_DIR}" || "${lib_dir_metadata%% *}" != 0 \
-      || ! "${lib_dir_metadata##* }" =~ ^[0-7]+$ ]] \
-   || (( (0${lib_dir_metadata##* } & 022) != 0 )); then
-    printf 'ai-tools-run: %s is not root-owned or is writable by group/other -- refusing to launch\n' \
-        "${AI_TOOLS_RUN__LIB_DIR}" >&2
+# A stat that exits non-zero refuses whatever it printed, as the wrapper's gate does: its output is not a reading.
+# The code is the wrapper's (MSG-T9H5), printed on its own line ahead of the message, since msg.lib.sh is not loaded
+# yet.
+lib_dir_metadata="" lib_dir_reason=""
+if [[ -L "${AI_TOOLS_RUN__LIB_DIR}" ]]; then
+    lib_dir_reason="is a symlink"
+elif ! lib_dir_metadata="$(stat -c '%u %a' -- "${AI_TOOLS_RUN__LIB_DIR}" 2>/dev/null)"; then
+    lib_dir_reason="could not be stat-ed"
+elif [[ "${lib_dir_metadata%% *}" != 0 || ! "${lib_dir_metadata##* }" =~ ^[0-7]+$ ]] \
+        || (( (0${lib_dir_metadata##* } & 022) != 0 )); then
+    lib_dir_reason="owner=${lib_dir_metadata%% *} mode=${lib_dir_metadata##* }, expected owner=0 with no group/other write"
+fi
+if [[ -n "${lib_dir_reason}" ]]; then
+    printf '%s\n' MSG-T9H5 >&2
+    printf 'ai-tools-run: %s is not root'"'"'s alone (%s) -- refusing to launch\n' \
+        "${AI_TOOLS_RUN__LIB_DIR}" "${lib_dir_reason}" >&2
     exit 1
 fi
 
@@ -172,6 +182,24 @@ if [[ -n "${unmigrated_items}" ]]; then
     refuse "no session starts while operator.conf names a provider without its kind prefix: ${unmigrated_items}" \
            'an earlier release wrote these names bare; rewrite them with:' \
            '  atr admin system post-upgrade'
+fi
+# An AI_TOOLS_INTEGRATIONS list the grammar refuses reads as empty too (ai_tools_providers__is_list_invalid),
+# and the session would start without the integrations the operator listed, with the parser's report on a stderr
+# the loop that reads the list discards. So it refuses here, before any fragment is sourced, and writes the journal
+# line; the wrapper refused under the same code first.
+if ai_tools_providers__is_list_invalid AI_TOOLS_INTEGRATIONS; then
+    audit warning "REFUSED: AI_TOOLS_INTEGRATIONS in ${AI_TOOLS_OPERATOR_CONF} is not a valid list"
+    # The code is the wrapper's, cited here so both tiers of one situation carry one token (messaging.rule.md).
+    printf '%s\n' MSG-V4Z6 >&2
+    refuse "no session starts while AI_TOOLS_INTEGRATIONS in ${AI_TOOLS_OPERATOR_CONF} is not a valid list" \
+           'the list would read as empty and the session would start without its integrations; write it as' \
+           "  [integration-<name>, integration-<name>] in ${AI_TOOLS_OPERATOR_CONF}"
+fi
+# An AI_TOOLS_FILTERS list the grammar refuses reads as empty as well, which turns command filtering
+# off for the session. The filters trade tokens and do not decide access, so the launch goes on, and the journal holds
+# one warning per launch; `system post-upgrade` names the list (list-invalid).
+if ai_tools_providers__is_list_invalid AI_TOOLS_FILTERS; then
+    audit warning "AI_TOOLS_FILTERS in ${AI_TOOLS_OPERATOR_CONF} is not a valid list, so command filtering is off for this session -- write it as [filter-<name>, filter-<name>]"
 fi
 
 # ── Agent resolution and executable validation ───────────────────────────────────────────────
@@ -539,7 +567,7 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
             # a state nobody listed as a launch, so it refuses.
             audit warning "REFUSED: the confinement verdict did not name a launch state (selinux=${selinux_mode:-unknown} module=${module_present:-unknown} require=${require_selinux})"
             refuse MSG-A3K3 "refusing to launch -- the confinement check did not recognize this host's SELinux state as one that launches, so it cannot show the session would run confined." \
-                   "Report it to the ai-tools maintainers with the launch line:  sudo journalctl -t ai-tools-run -n 5 --no-pager" ;;
+                   "Report it to the ai-tools maintainers with the launch line:  sudo journalctl -t ai-tools-run _UID=${UID} -n 5 --no-pager" ;;
     esac
     # Reached on `ok` alone. No `-` prefix, so where setting the context fails systemd fails the unit (229) rather than
     # starting it in the manager's domain.
@@ -548,27 +576,16 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
     fi
 fi
 
-# The podman policy group grants the SELinux access rootless containers need, but the session's
-# RestrictNamespaces=yes still blocks the user namespace they create. Surface that pairing as an
-# actionable notice rather than a cryptic EPERM inside a later build. Best-effort probe.
-if command -v semodule >/dev/null 2>&1; then
-    # Captured ahead of the search (ref-section-d9x2).
-    loaded_modules="$(semodule -l 2>/dev/null || true)"
-    if grep -qx ai_tools_podman <<<"${loaded_modules}"; then
-        ai_tools_msg__notice \
-            "ai-tools-run: the \"podman\" SELinux group is enabled, but RestrictNamespaces=yes blocks the user namespace rootless podman/buildah require -- they will fail with EPERM on clone(CLONE_NEWUSER).  To allow containers, relax RestrictNamespaces in ${0} -- note that permitting the user namespace reopens ESC-001."
-    fi
-fi
-
 # ── Handback socket preflight (warn, do not block) ───────────────────────────────────────────
 # Every agent's ownership handback reaches ai-tools-chown as root over this socket. If it is down, every CHOWN fails
 # and files this session writes stay @SANDBOX_USER@-owned, surfacing later as git "dubious ownership" -- an availability
 # cost rather than a confinement one, so a down socket WARNS and proceeds (launch.rule.md carries that trade). Skipped
-# for a diagnostic run with no project directory. The reconcile commands are printed plain, under the frame, so they
-# stay
-# paste-safe.
+# for a run that writes to no project: no project directory, or the sandbox home a print-and-exit run (`--version`,
+# `--help`) takes as its working directory, the directory the session-end sweep leaves alone too. The reconcile commands
+# are printed plain, under the frame, so they stay paste-safe.
 readonly HANDBACK_SOCKET="/run/ai-tools/handback.sock"
-if [[ -n "${session_working_directory}" && ! -S "${HANDBACK_SOCKET}" ]]; then
+if [[ -n "${session_working_directory}" && "${session_working_directory}" != "${SANDBOX_HOME}" \
+        && ! -S "${HANDBACK_SOCKET}" ]]; then
     audit warning "handback socket ${HANDBACK_SOCKET} absent at launch -- ownership handback will not run this session"
     ai_tools_msg__notice \
         "ai-tools-run: the ownership handback socket is down (${HANDBACK_SOCKET}), so files this session writes stay ai-tools-owned until it is restored -- git may then report \"dubious ownership\".  Bring it up, then reclaim the tree:"
@@ -604,11 +621,13 @@ session_environment_options+=( "--setenv=HOME=${SANDBOX_HOME}" )
 session_environment_options+=( "--setenv=SHELL=/usr/bin/bash" )
 
 # PATH is assembled now and emitted after the session-env fragments run, so a fragment can extend its tail. The base
-# tiers mirror path-order.sh's ordering -- root-owned, least-writable directories first so they win first-match --
-# with the versioned Node bin LAST. That directory is dirname(AI_TOOLS_AGENT_EXEC), the same validated path the launcher
-# symlink resolved to, which keeps node/npm on the same trusted resolution chain as the entrypoint and follows Node
-# upgrades without routing through the agent-writable "default" symlink in the .nvm tree.
-session_path="/usr/local/sbin:/usr/sbin:/usr/local/bin:/usr/bin:${agent_executable_path%/*}"
+# tiers are path-order.sh's Tier 1, in its order -- root-owned, least-writable directories first so they win
+# first-match, the /usr/local pair ahead of the system pair, so a launcher wrapper under /usr/local/bin resolves ahead
+# of a distribution binary of the same name where /usr/sbin is merged into /usr/bin -- with the versioned Node bin LAST.
+# That directory is dirname(AI_TOOLS_AGENT_EXEC), the same validated path the launcher symlink resolved to, which keeps
+# node/npm on the same trusted resolution chain as the entrypoint and follows Node upgrades without routing
+# through the agent-writable "default" symlink in the .nvm tree. tests/unit/path-order.sh holds the two to one order.
+session_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:${agent_executable_path%/*}"
 declare -a session_path_entries=()
 
 # ── Session-env fragments ────────────────────────────────────────────────────────────────────
@@ -624,20 +643,49 @@ declare -a session_path_entries=()
 #
 # This runs as @SANDBOX_USER@ and decides what the agent's own session gets, so every file -- and the directory holding
 # it, since a group-writable directory lets a non-root writer replace a root-owned file inside it -- must pass
-# ai_tools_conf__is_trusted; where a file fails it, the file is skipped and logged, never sourced. Fragments and pins
-# are additive, so skipping one costs the session that provider's environment and leaves every other property intact.
+# ai_tools_conf__is_trusted; where the directory or a file fails it, the launch is refused before that file is sourced,
+# naming what the predicate read. A fragment carries what the operator configured for that provider -- for claude-code
+# the custom endpoint and the system prompt's content check -- so a session started without it would run
+# with a configuration the operator did not set up. A symlink is refused like any other untrusted entry, a dangling one
+# included, rather than read as an absent file.
 source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or <provider>.pins.env.sh
-    local provider_name="$1" fragment_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
-    [[ -e "${fragment_path}" ]] || return 0
-    if ! ai_tools_conf__is_trusted "${fragment_path}"; then
-        ai_tools_msg__warn "ai-tools-run: skipping session env for ${provider_name} -- ${fragment_path} is not root-owned or is writable by group/other"
-        audit warning "session-env fragment skipped: ${fragment_path}"
-        return 0
-    fi
+    local fragment_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
+    [[ -e "${fragment_path}" || -L "${fragment_path}" ]] || return 0
+    ai_tools_conf__is_trusted "${fragment_path}" || _ai_tools_run__refuse_untrusted_session_env "${fragment_path}"
+    [[ -r "${fragment_path}" ]] || _ai_tools_run__refuse_unreadable_session_env "${fragment_path}"
     # shellcheck source=/dev/null
     source "${fragment_path}"
 }
-if ai_tools_conf__is_trusted "${SESSION_ENV_DIR}"; then
+# _ai_tools_run__refuse_untrusted_session_env <path> : the refusal for a session-env directory or file the trust
+# predicate refused, with the owner and mode it read.
+_ai_tools_run__refuse_untrusted_session_env() {
+    local untrusted_reason
+    untrusted_reason="$(ai_tools_conf__read_untrusted_reason "$1")"
+    audit warning "REFUSED: session-env input ${1} is not root's alone (${untrusted_reason})"
+    refuse MSG-A5Z2 "a session-env input is not root's alone -- refusing to launch" \
+           "${1}: ${untrusted_reason}" \
+           'an administrator restores the installed layout with:' \
+           '  atr admin system layout reconcile'
+}
+# _ai_tools_run__refuse_unreadable_session_env <path> : the refusal for a session-env directory this account cannot
+# search, or a fragment it cannot read, that the trust predicate accepted: the predicate reads owner and mode alone,
+# so a root-owned 0700 directory passes it, and each fragment in it then reads as an absent file.
+_ai_tools_run__refuse_unreadable_session_env() {
+    local unreadable_reason
+    unreadable_reason="$(ai_tools_conf__read_unreadable_reason "$1")"
+    audit warning "REFUSED: session-env input ${1} is not readable by this account (${unreadable_reason})"
+    refuse MSG-B9Y2 "a session-env input this account cannot read -- refusing to launch" \
+           "${1}: ${unreadable_reason}"
+}
+# _ai_tools_run__source_session_env : source the session env in the order this section states. A host without
+# the directory has no fragment to source; a directory this account cannot search refuses, since every fragment in it
+# would read as absent.
+_ai_tools_run__source_session_env() {
+    if [[ -e "${SESSION_ENV_DIR}" || -L "${SESSION_ENV_DIR}" ]] && ! ai_tools_conf__is_trusted "${SESSION_ENV_DIR}"; then
+        _ai_tools_run__refuse_untrusted_session_env "${SESSION_ENV_DIR}"
+    fi
+    [[ -d "${SESSION_ENV_DIR}" ]] || return 0
+    [[ -x "${SESSION_ENV_DIR}" ]] || _ai_tools_run__refuse_unreadable_session_env "${SESSION_ENV_DIR}"
     while IFS= read -r enabled_integration_name; do
         [[ -n "${enabled_integration_name}" ]] && source_session_env_fragment "${enabled_integration_name}"
     done < <(ai_tools_providers__list_enabled_integrations 2>/dev/null)
@@ -645,10 +693,8 @@ if ai_tools_conf__is_trusted "${SESSION_ENV_DIR}"; then
         source_session_env_fragment "${enabled_agent_name}" pins
     done
     source_session_env_fragment "${agent_name}"
-elif [[ -e "${SESSION_ENV_DIR}" ]]; then
-    ai_tools_msg__warn "ai-tools-run: skipping all session env -- ${SESSION_ENV_DIR} is not root-owned or is writable by group/other"
-    audit warning "session-env directory untrusted: ${SESSION_ENV_DIR}"
-fi
+}
+_ai_tools_run__source_session_env
 
 (( ${#session_path_entries[@]} > 0 )) && session_path+=":$(IFS=:; printf '%s' "${session_path_entries[*]}")"
 session_environment_options+=( "--setenv=PATH=${session_path}" )

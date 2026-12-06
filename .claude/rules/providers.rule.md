@@ -544,7 +544,9 @@ grammar](#the-shared-config-grammar-conflibsh)) gates each kind:
 - **key absent** → enabled = installed providers with `default_enable=yes` (the baseline). Both keys ship commented
   in the template, so a fresh or upgraded host (whose `%config(noreplace)` file may predate them) runs the baseline.
 - **config untrusted** → treated as absent (the baseline; never "enable all"); **a list the grammar refuses** →
-  the empty set.
+  the empty set, and the launch refuses: an empty `AI_TOOLS_AGENTS` does not leave an agent to launch, and both launch
+  tiers refuse an `AI_TOOLS_INTEGRATIONS` list the grammar refuses (`MSG-V4Z6`, `ai_tools_providers__is_list_invalid`)
+  ([launch](launch.rule.md)).
 - **config present, trusted, and unreadable to the reader** → its own gate state, `unreadable`: the trust predicate
   reads the file with `stat` alone, so a `0600 root:root` file passes it while the sandbox account's read of the content
   fails. The enabled set is the baseline, as for an untrusted file, and the state is reported under `MSG-V2R5`
@@ -590,7 +592,7 @@ and an integration refusal the shim reads is reported in the journal:
 | `operator.conf` trusted and unreadable to the reader | the baseline, reported; the declared set is unknown, so no package is residue |
 | a manifest directory | that whole provider kind is refused |
 | one manifest | that one provider is skipped |
-| `session-env.d` or a fragment | that fragment is not sourced |
+| `session-env.d`, a pins file or a fragment | the launch is refused |
 | `launch.d` or a declared launch hook | the launch is refused |
 | `admin-commands.d` | no contributed command dispatches at all |
 | one command fragment | that one domain does not dispatch |
@@ -611,9 +613,10 @@ what a confined session receives but what **root executes**, since `ai-tools-adm
 there is root, so the check does not protect a confined reader: the file it would run sits in a directory the sandbox
 account can reach, and a planted or replaced fragment would be a root command of the agent's choosing.
 
-The `launch.d` row is the one refusal that stops a launch rather than dropping an addition: a declared hook carries
-an input the operator configured, so launching without it would run a session they did not set up. Its reader is
-the operator's own process, so what the check keeps out is sandbox-planted code running with the operator's identity.
+The `session-env.d` and `launch.d` rows are the refusals that stop a launch rather than dropping an addition: a fragment
+and a declared hook each carry an input the operator configured — for claude-code the custom endpoint and the system
+prompt — so launching without one would run a session they did not set up. The hook's reader is the operator's own
+process, so what that check keeps out is sandbox-planted code running with the operator's identity.
 
 This is enforced from both ends, and both halves are required: `tests/unit/providers.sh`, `tests/unit/admin-commands.sh`
 and `tests/unit/launch-wrapper.sh` drive each untrusted state through the resolver and the dispatch and assert each
@@ -753,11 +756,12 @@ refuses by construction. So a pin is a `--setenv=NAME=value` whose value is a pa
 and `tests/unit/session-env.sh` holds every shipped pins file to that allowlist. An agent whose every variable is a pin
 does not ship a fragment (codex), and the shim's existence check makes the absent file a no-op.
 
-The seam is **best-effort**, not the fail-closed tier `msg.lib`/`confinement.lib` hold: a missing or untrusted lib,
-directory, or fragment leaves the integration env empty and the confined launch unaffected, because the integration env
-is additive, not load-bearing — "fail closed" here means *no integration*. Everything it sources is gated by the trust
-rules in [The sandbox cannot widen its own surface](#the-sandbox-cannot-widen-its-own-surface); a fragment self-gates
-on its host tool, so it is inert on a host without the toolchain even when enabled.
+The seam refuses the launch where trust fails: `ai-tools-run` refuses (`MSG-A5Z2`) while `session-env.d`, a pins file
+or a fragment it would source fails the trust predicate, naming the owner and mode the predicate read, under the rules
+in [The sandbox cannot widen its own surface](#the-sandbox-cannot-widen-its-own-surface), and refuses (`MSG-B9Y2`)
+a directory the predicate passes that the sandbox account cannot search, or a file it cannot read, since the predicate
+reads owner and mode alone. A provider that does not ship a file, and a host without the directory, contribute no
+environment. A fragment self-gates on its host tool, so it is inert on a host without the toolchain even when enabled.
 
 A fragment runs in `ai-tools-run`'s own scope, so it appends to the two arrays and stops there: it must not exec,
 prompt, read stdin (the loop feeding it is on a process substitution), or depend on the caller's environment, and it

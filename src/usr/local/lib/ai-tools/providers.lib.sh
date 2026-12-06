@@ -124,6 +124,26 @@ ai_tools_providers__read_gate() {
     return 0
 }
 
+# ai_tools_providers__is_list_invalid <conf_key> [<operator-conf>] : succeed when <operator-conf>
+#   (AI_TOOLS_OPERATOR_CONF by default) holds <conf_key> as the list the enabled set is decided from -- the file exists
+#   and passes the trust predicate, and the key reads whole from it, the state ai_tools_providers__read_gate reads
+#   as `allowlist` -- and the grammar refuses the list, which the resolvers then read as the empty set. A list holding
+#   an item without its kind prefix is ai_tools_conf__find_unmigrated_items' to report, so it does not satisfy this.
+#   Return 1 for a valid list and for every other state of the file, and 2 for a key outside the kind table. Read-only;
+#   the grammar's own report is discarded, since the caller reports the state. The file is an argument for a caller
+#   that reads another root's operator.conf (system post-upgrade), where AI_TOOLS_OPERATOR_CONF is readonly.
+ai_tools_providers__is_list_invalid() {
+    local conf_key="$1" conf_file="${2:-${AI_TOOLS_OPERATOR_CONF}}" kind_list_status=0
+    local -a _ai_tools_providers__refused_names=()
+    ai_tools_conf__get_kind_prefix "${conf_key}" >/dev/null || return 2
+    if [[ ! -e "${conf_file}" ]] || ! ai_tools_conf__is_trusted "${conf_file}"; then
+        return 1
+    fi
+    ai_tools_conf__read_kind_list _ai_tools_providers__refused_names "${conf_file}" "${conf_key}" 2>/dev/null \
+        || kind_list_status=$?
+    (( kind_list_status == 0 && ai_tools_conf__list_invalid && ! ai_tools_conf__list_unprefixed ))
+}
+
 # _ai_tools_providers__read_requested <conf_key> : set requested_active (yes|no) and requested_list from operator.conf
 #   for the given gating key. "yes" means the key was present (its value, possibly empty, is the allowlist); "no" means
 #   absent, unreadable, or UNTRUSTED -- all of which fall back to the baseline, so a config the agent could have written

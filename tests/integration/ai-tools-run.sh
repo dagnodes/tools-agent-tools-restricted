@@ -134,6 +134,182 @@ else
     fail "ai-tools-run sources the session env out of order (integrations line ${crun_integrations_line}, pins line ${crun_pins_line}, agent line ${crun_agent_line})"
 fi
 
+# Every journal query the shim prints carries the writer's _UID, so a query by tag reads the shim's own lines and not
+# a line another account wrote under the same tag (logging.rule.md). Read as source: the shim prints each query
+# on a refusal or a warning a test does not reach without a launch.
+crun_queries="$(grep -n 'journalctl' "${CRUN}" || true)"
+crun_queries_without_uid="$(grep -v '_UID=' <<< "${crun_queries}" || true)"
+if [[ -z "${crun_queries}" ]]; then
+    fail "ai-tools-run prints no journal query -- this reads none"
+elif [[ -z "${crun_queries_without_uid}" ]]; then
+    pass "every journal query ai-tools-run prints carries _UID ($(grep -c . <<< "${crun_queries}") queries)"
+else
+    fail "a journal query in ai-tools-run lacks _UID: ${crun_queries_without_uid}"
+fi
+
+# An untrusted session-env directory, pins file or fragment refuses the launch under MSG-A5Z2, naming the owner and mode
+# the predicate read: a fragment carries what the operator configured for its provider, so a launch without it would run
+# a session the operator did not set up. Driving the shim would need a valid launch, so the sourcing functions
+# and `refuse` are read out of the installed shim and run over a root-owned fixture directory, with the integration list
+# stubbed. The control is the trusted tree, which sources the integration, the pins and the fragment in order; each
+# untrusted fixture's mode is read back before its run. The boundary half is boundary/providers.sh's session-env.d rows.
+[[ -n "${TESTDIR:-}" ]] || mktestdir
+crun_session_env_functions="$(extract_function "${CRUN}" refuse; extract_function "${CRUN}" source_session_env_fragment
+    extract_function "${CRUN}" _ai_tools_run__refuse_untrusted_session_env
+    extract_function "${CRUN}" _ai_tools_run__refuse_unreadable_session_env
+    extract_function "${CRUN}" _ai_tools_run__source_session_env)"
+if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 5 ]]; then
+    fail "ai-tools-run's session-env functions are not where this reads them -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    crun_env_dir="${TESTDIR}/session-env.d"
+    install -d -o root -g root -m 0755 "${crun_env_dir}"
+    # crun_env_file <name> <setenv> : a root-owned 0644 file appending one --setenv= entry.
+    crun_env_file() {
+        printf 'session_environment_options+=( "--setenv=%s" )\n' "$2" > "${crun_env_dir}/$1"
+        chown root:root "${crun_env_dir}/$1"; chmod 0644 "${crun_env_dir}/$1"
+    }
+    crun_env_file widget.env.sh WIDGET=1; crun_env_file acme.pins.env.sh ACME_PIN=1; crun_env_file acme.env.sh ACME=1
+    # crun_session_env_run : the sourcing over the fixture, leaving $crun_env_status and $crun_env_out.
+    crun_session_env_run() {
+        crun_env_status=0
+        # shellcheck disable=SC2016  # the inner shell expands these
+        crun_env_out="$(env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail
+            source /usr/local/lib/ai-tools/msg.lib.sh; source /usr/local/lib/ai-tools/conf.lib.sh
+            audit() { :; }
+            ai_tools_providers__list_enabled_integrations() { printf "widget\n"; }
+            SESSION_ENV_DIR="$1" agent_name=acme
+            declare -a enabled_agent_names=( acme ) session_environment_options=() session_path_entries=()
+            eval "$2"
+            _ai_tools_run__source_session_env
+            printf "OPTIONS=%s\n" "${session_environment_options[*]}"' \
+            _ "${crun_env_dir}" "${crun_session_env_functions}" 2>&1)" || crun_env_status=$?
+    }
+    crun_session_env_run
+    if [[ "${crun_env_status}" -eq 0 \
+            && "${crun_env_out}" == *"OPTIONS=--setenv=WIDGET=1 --setenv=ACME_PIN=1 --setenv=ACME=1"* ]]; then
+        pass "control: a trusted session-env tree sources the integration, the pins and the fragment in order"
+        # crun_env_refused <what> <path> <mode-read-back> : the last run refused under MSG-A5Z2, naming <path>
+        # with the mode it read.
+        crun_env_refused() {
+            if [[ "$(stat -c '%u %a' "$2")" != "0 $3" ]]; then
+                fail "fixture: $2 is not root-owned $3 ($(stat -c '%u %a' "$2"))"
+            elif [[ "${crun_env_status}" -eq 0 ]]; then
+                fail "$1: the launch went on: ${crun_env_out}"
+            else
+                assert_msg MSG-A5Z2 "${crun_env_out}" "$1"
+                [[ "${crun_env_out}" == *"$2: owner=0 mode=$3,"* ]] \
+                    && pass "and the refusal names $(basename -- "$2") with the owner and mode it read" \
+                    || fail "the refusal does not name $2 with what it read: ${crun_env_out}"
+            fi
+        }
+        chmod 0775 "${crun_env_dir}"; crun_session_env_run
+        crun_env_refused "a group-writable session-env directory refuses the launch" "${crun_env_dir}" 775
+        chmod 0755 "${crun_env_dir}"
+        for crun_env_name in widget.env.sh acme.pins.env.sh acme.env.sh; do
+            chmod 0664 "${crun_env_dir}/${crun_env_name}"; crun_session_env_run
+            crun_env_refused "a group-writable ${crun_env_name} refuses the launch" "${crun_env_dir}/${crun_env_name}" 664
+            chmod 0644 "${crun_env_dir}/${crun_env_name}"
+        done
+        mv "${crun_env_dir}/acme.env.sh" "${TESTDIR}/acme.env.sh"
+        ln -s "${TESTDIR}/acme.env.sh" "${crun_env_dir}/acme.env.sh"; crun_session_env_run
+        if [[ "${crun_env_status}" -ne 0 ]]; then
+            assert_msg MSG-A5Z2 "${crun_env_out}" "a symlinked fragment refuses the launch"
+        else
+            fail "a symlinked fragment was sourced: ${crun_env_out}"
+        fi
+        rm -f "${crun_env_dir}/acme.env.sh"; ln -s "${TESTDIR}/absent.env.sh" "${crun_env_dir}/acme.env.sh"
+        crun_session_env_run
+        if [[ "${crun_env_status}" -ne 0 ]]; then
+            assert_msg MSG-A5Z2 "${crun_env_out}" "a dangling fragment symlink refuses the launch, not read as an absent file"
+        else
+            fail "a dangling fragment symlink read as an absent fragment: ${crun_env_out}"
+        fi
+        rm -f "${crun_env_dir}/acme.env.sh"; crun_env_file acme.env.sh ACME=1
+        # The trust predicate reads owner and mode alone, so a root-owned directory the sandbox account cannot search,
+        # or a fragment it cannot read, passes it; each refuses under MSG-B9Y2, where a fragment in an unsearchable
+        # directory would read as absent. Root reads past every mode, so these run as the sandbox account (as_sandbox),
+        # with the same tree searchable and readable as the control. crun_session_env_as_sandbox : the sourcing
+        # as the sandbox account, leaving $crun_env_status and $crun_env_out.
+        crun_session_env_as_sandbox() {
+            crun_env_status=0
+            # shellcheck disable=SC2016  # the inner shell expands these
+            crun_env_out="$(as_sandbox /usr/bin/bash -c 'set -euo pipefail
+                source /usr/local/lib/ai-tools/msg.lib.sh; source /usr/local/lib/ai-tools/conf.lib.sh
+                audit() { :; }
+                ai_tools_providers__list_enabled_integrations() { printf "widget\n"; }
+                SESSION_ENV_DIR="$1" agent_name=acme
+                declare -a enabled_agent_names=( acme ) session_environment_options=() session_path_entries=()
+                eval "$2"
+                _ai_tools_run__source_session_env
+                printf "OPTIONS=%s\n" "${session_environment_options[*]}"' \
+                _ "${crun_env_dir}" "${crun_session_env_functions}" 2>&1)" || crun_env_status=$?
+        }
+        crun_session_env_as_sandbox
+        if [[ "${crun_env_status}" -ne 0 \
+                || "${crun_env_out}" != *"OPTIONS=--setenv=WIDGET=1 --setenv=ACME_PIN=1 --setenv=ACME=1"* ]]; then
+            fail "control: the sandbox account did not source the readable tree in order (status ${crun_env_status}): ${crun_env_out}"
+        else
+            pass "control: the sandbox account sources a searchable, readable session-env tree in order"
+            chmod 0700 "${crun_env_dir}"
+            if [[ "$(stat -c '%u %a' "${crun_env_dir}")" != "0 700" ]]; then
+                fail "fixture: ${crun_env_dir} is not root-owned 700 ($(stat -c '%u %a' "${crun_env_dir}"))"
+            else
+                crun_session_env_as_sandbox
+                if [[ "${crun_env_status}" -ne 0 ]]; then
+                    assert_msg MSG-B9Y2 "${crun_env_out}" "a session-env directory the sandbox account cannot search refuses the launch"
+                else
+                    fail "a session-env directory the sandbox account cannot search launched without its fragments: ${crun_env_out}"
+                fi
+            fi
+            chmod 0755 "${crun_env_dir}"; chmod 0600 "${crun_env_dir}/acme.env.sh"
+            if [[ "$(stat -c '%u %a' "${crun_env_dir}/acme.env.sh")" != "0 600" ]]; then
+                fail "fixture: acme.env.sh is not root-owned 600 ($(stat -c '%u %a' "${crun_env_dir}/acme.env.sh"))"
+            else
+                crun_session_env_as_sandbox
+                if [[ "${crun_env_status}" -ne 0 ]]; then
+                    assert_msg MSG-B9Y2 "${crun_env_out}" "a fragment the sandbox account cannot read refuses the launch"
+                else
+                    fail "a fragment the sandbox account cannot read was passed over: ${crun_env_out}"
+                fi
+            fi
+            chmod 0644 "${crun_env_dir}/acme.env.sh"
+        fi
+    else
+        fail "control: the trusted session-env tree did not source in order (status ${crun_env_status}): ${crun_env_out}"
+    fi
+fi
+
+# A down handback socket prints a NOTICE naming a handback of the project, except for a run that writes to no project:
+# a print-and-exit run takes the sandbox home as its working directory, which the session-end sweep leaves alone too.
+# The preflight is read out of the installed shim with its socket constant pointed at a path no socket holds, and run
+# with each working directory; a project directory is the control, which prints the notice.
+# shellcheck disable=SC2016  # the shim's own text
+crun_socket_block="$(awk '/^readonly HANDBACK_SOCKET=/ { inside = 1 } inside { print } inside && /^fi$/ { exit }' "${CRUN}" \
+    | sed 's#^readonly HANDBACK_SOCKET=.*#readonly HANDBACK_SOCKET="/nonexistent/ai-tools-test/handback.sock"#')"
+if [[ "$(grep -c '^readonly HANDBACK_SOCKET="/nonexistent/' <<< "${crun_socket_block}")" != 1 ]]; then
+    fail "ai-tools-run's socket preflight is not where this reads it -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    # crun_socket_notice <working-directory> : what the preflight prints with the socket down.
+    crun_socket_notice() {
+        # shellcheck disable=SC2016  # the inner shell expands these
+        env -i PATH=/usr/bin:/bin AI_TOOLS_MSG_PLAIN=1 /usr/bin/bash -c 'set -euo pipefail
+            source /usr/local/lib/ai-tools/msg.lib.sh
+            audit() { :; }
+            SANDBOX_HOME=/opt/ai-tools session_working_directory="$1"
+            eval "$2"' _ "$1" "${crun_socket_block}" 2>&1 || true
+    }
+    crun_project_notice="$(crun_socket_notice "${TESTDIR}")"
+    if [[ "${crun_project_notice}" != *"atr projects handback ${TESTDIR}"* ]]; then
+        fail "control: a project directory with the socket down printed '${crun_project_notice}'"
+    else
+        pass "control: a project directory with the socket down prints the notice naming its handback"
+        crun_home_notice="$(crun_socket_notice /opt/ai-tools)"
+        [[ -z "${crun_home_notice}" ]] \
+            && pass "a print-and-exit run in the sandbox home prints no handback notice" \
+            || fail "a run in the sandbox home printed '${crun_home_notice}'"
+    fi
+fi
+
 # ai-tools-run pins the session's kernel-confinement properties on the transient unit:
 # RestrictNamespaces=yes (the seccomp filter that blocks clone(CLONE_NEWUSER) and forces
 # PR_SET_NO_NEW_PRIVS) and NoNewPrivileges=yes. These are trust-chain step 4; a revert here would launch sessions
@@ -156,10 +332,40 @@ if ! as_sandbox /usr/bin/unshare -Ur true >/dev/null 2>&1; then
     skip "ai-tools-run refuses a launch from inside a user namespace" "unshare -Ur is not permitted for ${SANDBOX_USER}"
 else
     ns_out="$(as_sandbox /usr/bin/unshare -Ur "${CRUN}" 2>&1 || true)"
-    if [[ "${ns_out}" == *"is not root-owned"* || "${ns_out}" == *"must run as"* ]]; then
+    if [[ "${ns_out}" == *"is not root's alone"* || "${ns_out}" == *"must run as"* ]]; then
         pass "ai-tools-run refuses a launch from inside a user namespace, before any trust read"
     else
         fail "ai-tools-run did not refuse inside a user namespace: ${ns_out//$'\n'/; }"
+    fi
+fi
+# The library-directory gate refuses on every non-zero stat status, whatever stat printed: output reading `0 755`
+# from a stat that failed is not a reading. The gate is read out of the installed shim and run with stat a shell
+# function; the same output at exit 0 is the control, which passes.
+crun_lib_gate="$(awk '/^lib_dir_metadata="" lib_dir_reason=""$/ { inside = 1 } inside { print } inside && /^fi$/ && ++closed == 2 { exit }' "${CRUN}")"
+if [[ "$(grep -c '^fi$' <<< "${crun_lib_gate}")" != 2 ]]; then
+    fail "ai-tools-run's library-directory gate is not where this reads it -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    # crun_lib_gate_run <stat-status> : the gate over a stat printing `0 755` and exiting <stat-status>.
+    crun_lib_gate_run() {
+        # shellcheck disable=SC2016  # the inner shell expands these
+        env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail
+            fixture_stat_status="$1"
+            stat() { printf "0 755\n"; return "${fixture_stat_status}"; }
+            AI_TOOLS_RUN__LIB_DIR=/usr/local/lib/ai-tools
+            eval "$2"
+            printf "passed\n"' _ "$1" "${crun_lib_gate}" 2>&1 || true
+    }
+    crun_lib_passing="$(crun_lib_gate_run 0)"
+    if [[ "${crun_lib_passing}" != passed ]]; then
+        fail "control: a stat printing 0 755 at exit 0 did not pass the gate: ${crun_lib_passing}"
+    else
+        pass "control: a stat printing 0 755 at exit 0 passes the library-directory gate"
+        crun_lib_failing="$(crun_lib_gate_run 1)"
+        if [[ "${crun_lib_failing}" != *passed* ]]; then
+            assert_msg MSG-T9H5 "${crun_lib_failing}" "a stat that exits non-zero refuses, whatever it printed"
+        else
+            fail "a stat that exited 1 after printing 0 755 passed the gate"
+        fi
     fi
 fi
 # UMask=0007 keeps agent-written files 660/770 (world stripped, operator+agent co-writers).
@@ -560,7 +766,7 @@ section "ai-tools-run: a disabled agent's package in the toolchain refuses every
 if [[ -e "${fake_version_dir:-/opt/ai-tools/.nvm/versions/node/v0.0.1}" ]]; then
     fail "/opt/ai-tools/.nvm/versions/node/v0.0.1 already exists -- residue of an earlier case; run \`tests/run.sh residue\` and rerun"
 else
-    mktestdir
+    [[ -n "${TESTDIR:-}" ]] || mktestdir
     residue_agents="${TESTDIR}/agents.d"
     mkdir -m 0755 "${residue_agents}"
     cp /usr/local/lib/ai-tools/agents.d/*.conf "${residue_agents}/" 2>/dev/null || true
@@ -622,6 +828,41 @@ else
     printf 'AI_TOOLS_AGENTS=[%s]\n' "${enabled_items}" > "${lists_conf}"
     out="$(run_crun AI_TOOLS_OPERATOR_CONF="${lists_conf}" AI_TOOLS_AGENT_EXEC=/bin/sh)" && rc=0 || rc=$?
     refused "with the list migrated the same launch reaches the executable check instead" MSG-Z2J9 "${rc}" "${out}"
+    # An AI_TOOLS_INTEGRATIONS list the grammar refuses refuses the launch under the wrapper's MSG-V4Z6, ahead
+    # of the same executable check; the migrated file above, which carries no integration list, is the control.
+    printf 'AI_TOOLS_AGENTS=[%s]\nAI_TOOLS_INTEGRATIONS=[integration-widget\n' "${enabled_items}" > "${lists_conf}"
+    out="$(run_crun AI_TOOLS_OPERATOR_CONF="${lists_conf}" AI_TOOLS_AGENT_EXEC=/bin/sh)" && rc=0 || rc=$?
+    refused "ai-tools-run refuses every launch while AI_TOOLS_INTEGRATIONS is a list the grammar refuses" MSG-V4Z6 \
+        "${rc}" "${out}"
+fi
+
+# An AI_TOOLS_FILTERS list the grammar refuses does not refuse the launch: filtering is off for the session,
+# and the shim writes one journal warning. Driving a launch would leave the line in the host's journal, so the shim's
+# block is read out of the installed file and run with `audit` printing its message, over a fixture operator.conf;
+# a valid list is the control, which prints nothing.
+crun_filters_block="$(awk '/^if ai_tools_providers__is_list_invalid AI_TOOLS_FILTERS; then$/ { inside = 1 } inside { print } inside && /^fi$/ { exit }' "${CRUN}")"
+if [[ -z "${crun_filters_block}" ]]; then
+    fail "ai-tools-run's filter-list warning is not where this reads it -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    # crun_filters_warning <list> : what the block writes for an operator.conf holding AI_TOOLS_FILTERS=<list>.
+    crun_filters_warning() {
+        printf 'AI_TOOLS_FILTERS=%s\n' "$1" > "${lists_conf}"; chmod 0644 "${lists_conf}"
+        # shellcheck disable=SC2016  # the inner shell expands these
+        env -i PATH=/usr/bin:/bin AI_TOOLS_OPERATOR_CONF="${lists_conf}" /usr/bin/bash -c 'set -euo pipefail
+            source /usr/local/lib/ai-tools/providers.lib.sh
+            audit() { printf "%s: %s\n" "$1" "$2"; }
+            eval "$1"' _ "${crun_filters_block}" 2>&1 || true
+    }
+    crun_filters_valid="$(crun_filters_warning '[filter-base]')"
+    if [[ -n "${crun_filters_valid}" ]]; then
+        fail "control: a valid AI_TOOLS_FILTERS list wrote '${crun_filters_valid}'"
+    else
+        pass "control: a valid AI_TOOLS_FILTERS list writes no warning"
+        crun_filters_refused="$(crun_filters_warning '[filter-base')"
+        [[ "${crun_filters_refused}" == "warning: AI_TOOLS_FILTERS in ${lists_conf} is not a valid list, so command filtering is off for this session"* ]] \
+            && pass "an AI_TOOLS_FILTERS list the grammar refuses writes one journal warning, and the launch goes on" \
+            || fail "a refused AI_TOOLS_FILTERS list wrote '${crun_filters_refused}'"
+    fi
 fi
 
 fi  # provisioned agent

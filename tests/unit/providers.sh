@@ -400,6 +400,37 @@ assert_ints "integrations bracketed list"                     "baseline dotnet "
 printf 'AI_TOOLS_INTEGRATIONS=[integration-dotnet\n' > "${conf}"
 assert_ints "integrations invalid list -> none, not the baseline" "" "${conf}"
 
+# ai_tools_providers__is_list_invalid is the predicate both launch tiers refuse a malformed integration list by: status
+# 0 for a list the grammar refuses where the key is the allowlist, 1 for a valid list, a list holding an unprefixed item
+# (ai_tools_conf__find_unmigrated_items reports that one), an untrusted file and an absent key, and 2 for a key outside
+# the kind table. list_invalid <what> <want-status> <key> : the predicate over ${conf}.
+list_invalid() {
+    local got=0
+    AI_TOOLS_OPERATOR_CONF="${conf}" ai_tools_providers__is_list_invalid "$3" || got=$?
+    if [[ "${got}" == "$2" ]]; then pass "$1"; else fail "$1: status ${got}, expected $2"; fi
+}
+printf 'AI_TOOLS_INTEGRATIONS=[integration-dotnet\n' > "${conf}"
+list_invalid "is_list_invalid: a list the grammar refuses -> 0" 0 AI_TOOLS_INTEGRATIONS
+printf 'AI_TOOLS_INTEGRATIONS=[integration-dotnet, integration-baseline]\n' > "${conf}"
+list_invalid "is_list_invalid: control, a valid list -> 1" 1 AI_TOOLS_INTEGRATIONS
+printf 'AI_TOOLS_INTEGRATIONS=[dotnet]\n' > "${conf}"
+list_invalid "is_list_invalid: an item without its kind prefix is the migration's -> 1" 1 AI_TOOLS_INTEGRATIONS
+printf 'OPERATORS="x"\n' > "${conf}"
+list_invalid "is_list_invalid: an absent key -> 1" 1 AI_TOOLS_INTEGRATIONS
+printf 'AI_TOOLS_FILTERS=[filter-base\n' > "${conf}"
+list_invalid "is_list_invalid: a refused AI_TOOLS_FILTERS -> 0" 0 AI_TOOLS_FILTERS
+list_invalid "is_list_invalid: a key outside the kind table -> 2" 2 OPERATORS
+# The file as an argument, the form system post-upgrade calls under a readonly AI_TOOLS_OPERATOR_CONF: the variable
+# names a file without the key, and the argument the refused list.
+explicit_rc=0
+AI_TOOLS_OPERATOR_CONF=/nonexistent ai_tools_providers__is_list_invalid AI_TOOLS_FILTERS "${conf}" || explicit_rc=$?
+[[ "${explicit_rc}" == 0 ]] && pass "is_list_invalid: the file given as an argument is the one read" \
+    || fail "is_list_invalid: the file given as an argument was not the one read (status ${explicit_rc})"
+printf 'AI_TOOLS_INTEGRATIONS=[integration-dotnet\n' > "${conf}"; chmod 0666 "${conf}"
+list_invalid "is_list_invalid: the same list in an untrusted file, which the resolver does not read -> 1" 1 \
+    AI_TOOLS_INTEGRATIONS
+chmod 0644 "${conf}"
+
 # The surface-widening case that matters most: an untrusted operator.conf must not be able to turn dotnet
 # (default_enable=no) on.
 printf 'AI_TOOLS_INTEGRATIONS="integration-dotnet"\n' > "${conf}"; chmod 0666 "${conf}"

@@ -33,10 +33,13 @@ if ! declare -F ai_tools_msg__warn >/dev/null 2>&1; then
     source "${BASH_SOURCE[0]%/*}/msg.lib.sh" 2>/dev/null || true
 fi
 
+# _ai_tools_claude_endpoint__warn [code] <line...>: warn through msg.lib when present, else a plain stderr line,
+# a leading message code on its own line ahead of it, the shape msg.lib.sh's plain mode takes.
 _ai_tools_claude_endpoint__warn() {
     if declare -F ai_tools_msg__warn >/dev/null 2>&1; then
         ai_tools_msg__warn "$@"
     else
+        if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then printf '%s\n' "$1" >&2; shift; fi
         printf 'claude: %s\n' "$*" >&2
     fi
 }
@@ -60,7 +63,8 @@ _ai_tools_claude_endpoint__is_local() {
 #   that route this session at a custom endpoint to the named array, reading the endpoint file operator.conf's
 #   CLAUDE_BASE_URL_FILE points at. Returns:
 #     0  applied (out holds the valid options) or no option to apply (not configured / inert file).
-#     1  a configured option is invalid, or the pointer names a missing/untrusted file. The caller
+#     1  a configured option is invalid, the pointer names a missing/untrusted file, operator.conf holding
+#        the pointer is not root's alone, or this account could not read operator.conf or the endpoint file. The caller
 #        must REFUSE the launch rather than route the session with a partial or wrong endpoint.
 #   As a deliberate side effect it EXPORTS ANTHROPIC_AUTH_TOKEN into the caller's environment when a
 #   valid token is present, so the paired name-only `--setenv=ANTHROPIC_AUTH_TOKEN` imports the value
@@ -75,25 +79,36 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
     # what the operator wants -- fail closed. In production conf.lib is loaded by ai-tools-run before any fragment,
     # so this only fires on a broken install.
     if ! declare -F ai_tools_conf__read >/dev/null 2>&1 \
-            || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1; then
+            || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__read_unreadable_reason >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__find_untrusted_directory >/dev/null 2>&1; then
         _ai_tools_claude_endpoint__warn "custom endpoint: the config library is unavailable -- cannot resolve the endpoint"
         return 1
     fi
 
     local base_dir="${AI_TOOLS_ENDPOINT_BASE_DIR:-/etc/ai-tools/endpoints}"
 
-    # The pointer comes from operator.conf, so operator.conf must be trustworthy before it is read. An untrusted
-    # operator.conf is treated as "not configured" (the baseline), matching how the provider gating downgrades
-    # an untrusted operator.conf rather than failing a launch on it.
-    ai_tools_conf__is_trusted "${operator_conf}" || return 0
-
-    local endpoint_file=""
-    if ai_tools_conf__read "${operator_conf}" CLAUDE_BASE_URL_FILE 2>/dev/null; then
+    # Is an endpoint configured at all? Read the pointer first, in the order the prompt resolver takes: an absent
+    # or empty key is the baseline, and the trust of operator.conf only has to be established once a value is in play.
+    # The reader's status 1 alone is an absent key. Any other status is a file this account could not read whole,
+    # so whether an endpoint is configured is unknown, and the launch refuses.
+    local endpoint_file="" pointer_read_status=0
+    ai_tools_conf__read "${operator_conf}" CLAUDE_BASE_URL_FILE 2>/dev/null || pointer_read_status=$?
+    if (( pointer_read_status == 0 )); then
         endpoint_file="${ai_tools_conf__value}"
+    elif (( pointer_read_status != 1 )); then
+        _ai_tools_claude_endpoint__warn MSG-U3X7 "custom endpoint: whether ${operator_conf} sets CLAUDE_BASE_URL_FILE is unknown -- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")"
+        return 1
     fi
     [[ -n "${endpoint_file}" ]] || return 0          # not configured: default Anthropic endpoint
 
-    # From here an endpoint IS configured, so a broken pointer is a refusal, never a silent default.
+    # From here an endpoint IS configured, so a broken pointer is a refusal, never a silent default. The pointer came
+    # FROM operator.conf, so operator.conf must itself be root's alone before its value is honoured.
+    if ! ai_tools_conf__is_trusted "${operator_conf}"; then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${operator_conf} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${operator_conf}")) -- refusing to apply the configured endpoint"
+        return 1
+    fi
     if [[ "${endpoint_file}" != /* ]]; then
         _ai_tools_claude_endpoint__warn "custom endpoint: CLAUDE_BASE_URL_FILE must be an absolute path under ${base_dir} -- got '${endpoint_file}'"
         return 1
@@ -102,23 +117,49 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
         _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is missing, a symlink, not root-owned, or group/other-writable"
         return 1
     fi
+    # Every directory from the base down to the file, as CLAUDE_BASE_URL_FILE names it, must be root's alone too:
+    # a non-root writer of any of them can rename a directory inside it and put its own file at the path the trust check
+    # approved. The chain is read before canonicalization, so a symlinked base or a link inside an untrusted directory
+    # is a component the predicate refuses rather than a name realpath removes.
+    local untrusted_directory="" untrusted_directory_status=0
+    untrusted_directory="$(ai_tools_conf__find_untrusted_directory "${base_dir}" "${endpoint_file}")" \
+        || untrusted_directory_status=$?
+    if (( untrusted_directory_status == 0 )); then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${untrusted_directory}, on the way from ${base_dir} to ${endpoint_file}, is not root's alone ($(ai_tools_conf__read_untrusted_reason "${untrusted_directory}"))"
+        return 1
+    elif (( untrusted_directory_status != 1 )); then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is not under ${base_dir} as written, or carries a ., .. or empty component"
+        return 1
+    fi
     local base_canon file_canon
     base_canon="$(realpath -m -- "${base_dir}" 2>/dev/null)" || return 1
     file_canon="$(realpath -e -- "${endpoint_file}" 2>/dev/null)" || {
         _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} cannot be resolved"
         return 1
     }
-    if [[ "${file_canon}" != "${base_canon}/"* ]] || ! ai_tools_conf__is_trusted "${base_canon}"; then
-        _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is not under a trusted ${base_dir}; the confined session can only read endpoints there"
+    if [[ "${file_canon}" != "${base_canon}/"* ]]; then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is not under ${base_dir}; the confined session can only read endpoints there"
         return 1
     fi
-
-    # Read ONLY the recognised keys, so an unknown key in the file is not consulted.
-    local base_url="" auth_token="" model="" haiku=""
-    ai_tools_conf__read "${file_canon}" ANTHROPIC_BASE_URL 2>/dev/null && base_url="${ai_tools_conf__value}"
-    ai_tools_conf__read "${file_canon}" ANTHROPIC_AUTH_TOKEN 2>/dev/null && auth_token="${ai_tools_conf__value}"
-    ai_tools_conf__read "${file_canon}" ANTHROPIC_MODEL 2>/dev/null && model="${ai_tools_conf__value}"
-    ai_tools_conf__read "${file_canon}" ANTHROPIC_DEFAULT_HAIKU_MODEL 2>/dev/null && haiku="${ai_tools_conf__value}"
+    # Read ONLY the recognised keys, so an unknown key in the file is not consulted. The reader's status 1 alone is
+    # an absent key: any other status is a file this account could not read whole, which read as inert would start
+    # the session at the default endpoint, so it refuses.
+    local -A _ai_tools_claude_endpoint__options=()
+    local endpoint_key endpoint_read_status
+    for endpoint_key in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL; do
+        endpoint_read_status=0
+        ai_tools_conf__read "${file_canon}" "${endpoint_key}" 2>/dev/null || endpoint_read_status=$?
+        if (( endpoint_read_status == 0 )); then
+            _ai_tools_claude_endpoint__options["${endpoint_key}"]="${ai_tools_conf__value}"
+        elif (( endpoint_read_status != 1 )); then
+            _ai_tools_claude_endpoint__warn MSG-Z5R6 "custom endpoint: ${endpoint_file} cannot be read -- $(ai_tools_conf__read_unreadable_reason "${file_canon}")"
+            return 1
+        fi
+    done
+    local base_url="${_ai_tools_claude_endpoint__options[ANTHROPIC_BASE_URL]-}"
+    local auth_token="${_ai_tools_claude_endpoint__options[ANTHROPIC_AUTH_TOKEN]-}"
+    local model="${_ai_tools_claude_endpoint__options[ANTHROPIC_MODEL]-}"
+    local haiku="${_ai_tools_claude_endpoint__options[ANTHROPIC_DEFAULT_HAIKU_MODEL]-}"
 
     # A fully inert file (no option uncommented) is the shipped default: no endpoint, launch normally.
     if [[ -z "${base_url}" && -z "${auth_token}" && -z "${model}" && -z "${haiku}" ]]; then

@@ -306,6 +306,17 @@ printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_FILTERS=[filter-base, filter-dotn
 FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
     run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
 passed "prefixed provider lists pass the gate"
+# An AI_TOOLS_INTEGRATIONS list the grammar refuses reads as empty as well, and the session would start without its
+# integrations: the gate refuses under MSG-V4Z6 naming the file, with a valid integration list as the control.
+printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_INTEGRATIONS=[integration-widget, integration-gadget]\n' > "${fixture_conf}"
+FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
+    run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
+passed "control: a valid integration list passes the gate"
+printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_INTEGRATIONS=[integration-widget\n' > "${fixture_conf}"
+FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
+    run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
+refused "an integration list the grammar refuses refuses the launch" MSG-V4Z6
+says "and the refusal names the key and the file" "AI_TOOLS_INTEGRATIONS in ${fixture_conf} is not a valid list"
 printf 'AI_TOOLS_AGENTS="agent-acme"\n' > "${fixture_conf}"
 
 # ── (1d) The launcher gate: the name must be an enabled agent's launcher ──────── Every launcher is one program, so
@@ -688,9 +699,11 @@ refused "a declared hook whose file is missing refuses the launch" MSG-G9H2
 hook_file "${appends}"; chmod 0664 "${hooks}/acme.sh"
 hook_run
 refused "a group-writable hook file refuses the launch" MSG-G9H2
+says "and the refusal states the owner and the mode it read" "it is not root's alone (owner=0 mode=664"
 chmod 0644 "${hooks}/acme.sh"; chmod 0775 "${hooks}"
 hook_run
 refused "a group-writable hook directory refuses the launch" MSG-G9H2
+says "and the refusal names the directory with the owner and the mode it read" "its directory ${hooks} is not root's alone (owner=0 mode="
 chmod 0755 "${hooks}"
 hook_file '# defines no hook function'
 hook_run

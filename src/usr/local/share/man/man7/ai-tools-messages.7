@@ -721,6 +721,10 @@ the reconcile did not run: ${layout_fields[3]}
 WARNING.
 could not remove ${user} from ${OPERATORS_GROUP}
 .TP
+.B MSG-K3R7
+WARNING.
+list\-invalid
+.TP
 .B MSG-K5H2
 WARNING.
 key\-missing
@@ -1805,9 +1809,17 @@ refusing to launch \-\- the confinement check did not recognize this host's SELi
 ERROR.
 AI_TOOLS_PROJECT_DIR contains parent\-directory references
 .TP
+.B MSG-A5Z2
+ERROR.
+a session\-env input is not root's alone \-\- refusing to launch
+.TP
 .B MSG-A7E7
 ERROR.
 refusing to launch \-\- AI_TOOLS_REQUIRE_SELINUX is set in operator.conf, but this launch could not read ${unread_confinement_inputs:\-an input of the confinement check}, so it cannot show the session would run confined.
+.TP
+.B MSG-B9Y2
+ERROR.
+a session\-env input this account cannot read \-\- refusing to launch
 .TP
 .B MSG-D2A4
 ERROR.
@@ -2099,6 +2111,20 @@ a custom system prompt is configured but cannot be applied \-\- refusing to laun
 .B MSG-U9G5
 ERROR.
 a custom system prompt is configured but its resolver library is unavailable
+.SS claude-endpoint.lib.sh
+.TP
+.B MSG-U3X7
+WARNING.
+custom endpoint: whether ${operator_conf} sets CLAUDE_BASE_URL_FILE is unknown \-\- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")
+.TP
+.B MSG-Z5R6
+WARNING.
+custom endpoint: ${endpoint_file} cannot be read \-\- $(ai_tools_conf__read_unreadable_reason "${file_canon}")
+.SS claude-prompt.lib.sh
+.TP
+.B MSG-H2R7
+WARNING.
+whether ${operator_conf} sets CLAUDE_SYSTEM_PROMPT_FILE is unknown \-\- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")
 .SS conf.lib.sh
 .TP
 .B MSG-B8U2
@@ -2167,7 +2193,7 @@ could not chown ${path} to ${owner}
 .TP
 .B MSG-D3P6
 WARNING.
-refusing ${fragment}: it is a symlink, is not root\-owned, or is writable by group/other, so what it runs is not root's decision alone
+refusing ${fragment}: it is not root's alone ($(ai_tools_conf__read_untrusted_reason "${fragment}")), so what it runs is not root's decision alone
 .TP
 .B MSG-H6J9
 WARNING.
@@ -2179,7 +2205,7 @@ refusing ${fragment}: '${domain}' is a command ai\-tools\-admin owns and no pack
 .TP
 .B MSG-V5S5
 WARNING.
-ignoring every contributed command: ${dir} is a symlink, is not root\-owned, or is writable by group/other
+ignoring every contributed command: ${dir} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${dir}"))
 .SS install-selinux.sh
 .TP
 .B MSG-A3F7
@@ -2711,6 +2737,10 @@ no session starts while operator.conf names a provider without its kind prefix: 
 .B MSG-V4U4
 ERROR.
 the enabled agents could not be resolved \-\- refusing to start
+.TP
+.B MSG-V4Z6
+ERROR.
+no session starts while AI_TOOLS_INTEGRATIONS in ${conf} is not a valid list
 .TP
 .B MSG-W2P3
 ERROR.

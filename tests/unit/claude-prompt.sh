@@ -123,6 +123,43 @@ else
     chmod 644 "${prompt}"
 fi
 
+# 9c) An operator.conf the reading account cannot read -> refuse under MSG-H2R7: whether a prompt is configured is
+#     unknown. Root reads every file, so the resolver runs as the projects user, the account the trust predicate passes
+#     the file for and the read refuses; the same file at 0644 is the control.
+if ! command -v runuser >/dev/null 2>&1; then
+    skip "unreadable operator.conf" "runuser unavailable"
+else
+    # _resolve_as_user : the resolver as the projects user, leaving $rc and $out (stdout and stderr together).
+    _resolve_as_user() {
+        rc=0
+        # shellcheck disable=SC2016  # $1..$3 are the inner shell's positionals, passed after `_`
+        out="$(runuser -u "${PROJECTS_USER}" -- bash -c '
+            source "$1" || exit 9
+            export AI_TOOLS_PROMPT_BASE_DIR="$2"
+            OUT=()
+            ai_tools_claude_prompt__resolve_args OUT "$3" || exit $?
+            printf "ARGS=%s\n" "${OUT[*]}"' _ "${LIB}" "${base}" "${conf}" 2>&1)" || rc=$?
+    }
+    _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt}"; chmod 600 "${conf}"
+    if [[ "$(stat -c '%u %a' "${conf}")" != "0 600" ]]; then
+        fail "fixture: operator.conf is not root-owned 600 ($(stat -c '%u %a' "${conf}"))"
+    else
+        _resolve_as_user
+        if [[ "${rc}" -eq 1 ]]; then
+            assert_msg MSG-H2R7 "${out}" "an operator.conf the account cannot read refuses the prompt"
+        else
+            fail "an operator.conf the account cannot read did not refuse (rc ${rc}): ${out}"
+        fi
+    fi
+    chmod 644 "${conf}"
+    _resolve_as_user
+    if [[ "${rc}" -eq 0 && "${out}" == *"ARGS=--append-system-prompt-file ${prompt}"* ]]; then
+        pass "control: the same operator.conf at 0644 resolves the prompt for that account"
+    else
+        fail "control: a readable operator.conf did not resolve (rc ${rc}): ${out}"
+    fi
+fi
+
 # 10) Flag smuggling via the path value: the value is a single argument to realpath, so it does not name a
 #     file and is refused -- it can never split into a second CLI flag.
 _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt} --dangerous-flag"; _resolve
@@ -141,6 +178,56 @@ expect "symlink file -> refuse" 1 ""
 _reset; chmod 777 "${base}"; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt}"; _resolve
 expect "world-writable base -> refuse" 1 ""
 chmod 755 "${base}"
+
+# 13b) Every directory from the base down to the prompt file must be root's alone, not only the base and the file's
+#     own directory: a group-writable directory between them refuses naming it, with the same nested file under a 0755
+#     chain as the control. Each mode is read back before the run.
+_reset; install -d -o root -g root -m 755 "${base}/mid" "${base}/mid/leaf"
+nested_prompt="${base}/mid/leaf/nested.md"
+printf 'You are a sandboxed agent.\n' > "${nested_prompt}"; chown root:root "${nested_prompt}"; chmod 644 "${nested_prompt}"
+_cfg "CLAUDE_SYSTEM_PROMPT_FILE=${nested_prompt}"; _resolve
+expect "control: a nested prompt under a 0755 chain resolves" 0 "--append-system-prompt-file ${nested_prompt}"
+chmod 775 "${base}/mid"
+if [[ "$(stat -c '%u %a' "${base}/mid")" != "0 775" ]]; then
+    fail "fixture: ${base}/mid is not root-owned 775 ($(stat -c '%u %a' "${base}/mid"))"
+else
+    _resolve
+    expect "a group-writable directory between the base and the prompt's own directory -> refuse" 1 "" \
+        "${base}/mid, on the way from the prompt base ${base} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone (owner=0 mode=775"
+fi
+rm -rf "${base}/mid"
+
+# 13c) The chain is the path as CLAUDE_SYSTEM_PROMPT_FILE writes it, read before canonicalization: an untrusted
+#     directory holding a link back into the base, a trusted directory holding that link, and a base reached through
+#     a symlink each refuse, naming the component, where realpath alone would resolve to a trusted chain. The same file
+#     named directly under the base is the control.
+_reset; install -d -o root -g root -m 755 "${base}/safe" "${base}/bad"
+printf 'You are a sandboxed agent.\n' > "${base}/safe/nested.md"; chown root:root "${base}/safe/nested.md"
+chmod 644 "${base}/safe/nested.md"; ln -s ../safe "${base}/bad/link"
+_cfg "CLAUDE_SYSTEM_PROMPT_FILE=${base}/safe/nested.md"; _resolve
+expect "control: the file named directly under the base resolves" 0 "--append-system-prompt-file ${base}/safe/nested.md"
+chmod 777 "${base}/bad"
+if [[ "$(stat -c '%u %a' "${base}/bad")" != "0 777" ]]; then
+    fail "fixture: ${base}/bad is not root-owned 777 ($(stat -c '%u %a' "${base}/bad"))"
+else
+    _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${base}/bad/link/nested.md"; _resolve
+    expect "an untrusted directory holding a link back into the base -> refuse, naming it" 1 "" \
+        "${base}/bad, on the way from the prompt base ${base} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone (owner=0 mode=777"
+fi
+chmod 755 "${base}/bad"; _resolve
+expect "a link inside a trusted directory -> refuse, naming the link" 1 "" \
+    "${base}/bad/link, on the way from the prompt base ${base} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone (is a symlink)"
+rm -rf "${base}/safe" "${base}/bad"
+ln -s "${base}" "${TESTDIR}/prompts-link"
+if [[ ! -L "${TESTDIR}/prompts-link" ]]; then
+    fail "fixture: ${TESTDIR}/prompts-link is not a symlink"
+else
+    _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${TESTDIR}/prompts-link/claude-system-prompt.md"
+    AI_TOOLS_PROMPT_BASE_DIR="${TESTDIR}/prompts-link" _resolve
+    expect "a base reached through a symlink -> refuse, naming the base" 1 "" \
+        "${TESTDIR}/prompts-link, on the way from the prompt base ${TESTDIR}/prompts-link to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone (is a symlink)"
+fi
+rm -f "${TESTDIR}/prompts-link"
 
 # 14) A group/other-writable operator.conf -> refuse (its pointer is no longer trustworthy).
 _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt}"; chmod 646 "${conf}"; _resolve

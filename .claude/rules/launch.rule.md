@@ -41,11 +41,12 @@ launch inputs](#operator-configured-launch-inputs)); and `ai_tools_launch_wrappe
 the pre-launch notices and the `exec`. A new agent therefore ships a manifest and a symlink, and a launch hook only
 for launch-time arguments of its own; a change to a gate lands for every agent at once. The wrapper's own inline checks
 are the guards the library cannot carry: it refuses (`MSG-T9H5`) while `/usr/local/lib/ai-tools` is a symlink, is not
-root-owned, or is writable by group or other, the check `ai-tools-run` makes before its own first source, and refuses
-(`MSG-R3Q4`) when the library will not load or lacks the functions it calls, each in the plain form, since the message
-library is loaded by the library they come before. `ai_tools_launch_wrapper__launch_session` refuses (`MSG-B6G2`)
-when it is reached without the gates' two results, so the wrapper cannot skip to the `exec`. These gates are
-what the security model rests on, and every one of them refuses toward *less* access:
+root-owned, or is writable by group or other, or cannot be read by a `stat` that completes, the check `ai-tools-run`
+makes before its own first source under the same code, and refuses (`MSG-R3Q4`) when the library will not load or lacks
+the functions it calls, each in the plain form, since the message library is loaded by the library they come before.
+`ai_tools_launch_wrapper__launch_session` refuses (`MSG-B6G2`) when it is reached without the gates' two results,
+so the wrapper cannot skip to the `exec`. These gates are what the security model rests on, and every one of them
+refuses toward *less* access:
 
 1. **Operator gate first** — a caller not in the `ai-ops` operators group is refused before anything else happens,
    with a framed `msg.lib` message naming the fix for its case — `atr admin operators add` for a non-member, a fresh
@@ -56,8 +57,10 @@ what the security model rests on, and every one of them refuses toward *less* ac
    [providers](providers.rule.md)). The list reader reads such a list as empty, so without the gate an unmigrated
    `AI_TOOLS_AGENTS` would be refused with the wrong remedy and an unmigrated `AI_TOOLS_INTEGRATIONS`
    or `AI_TOOLS_FILTERS` would start a session without them; the refusal names each item and `system post-upgrade`,
-   which rewrites them. `ai-tools-run` refuses under the same code, the shim the boundary and this gate
-   the diagnostician.
+   which rewrites them. It then refuses (`MSG-V4Z6`) an `AI_TOOLS_INTEGRATIONS` list the grammar refuses
+   (`ai_tools_providers__is_list_invalid`), which reads as empty for the same reason, naming the file and the list form,
+   and writes the refusal to the journal. `ai-tools-run` refuses each under the same code, the shim the boundary
+   and this gate the diagnostician.
 3. **Launcher gate** — the invoked name must be the launcher of an enabled agent manifest, read
    through `ai_tools_providers__list_enabled_agents` ([providers](providers.rule.md)), and the gate records that agent;
    any other name, `ai-tools-launch` itself included, is refused (`MSG-F8N3`), and a provider library that will not load
@@ -240,9 +243,11 @@ in [providers](providers.rule.md).
 Two launch-side consequences: PATH is **assembled and emitted once**, after the fragments run, so the base tiers
 (root-owned, least-writable first) always precede any addition; and the fragments and pins are sourced **as
 `SANDBOX_USER`, before the unit is created**, which is why each file — and the directory holding it, and the libraries
-doing the sourcing — must be root-owned and non-group-writable. A failing check skips that file and logs it;
-an installed-but-disabled provider contributes neither a fragment nor pins. Fragments and pins are additive,
-so a skipped one costs the session that provider's environment and leaves every property in this section intact.
+doing the sourcing — must be root-owned and non-group-writable. A failing check refuses the launch (`MSG-A5Z2`), naming
+the owner and mode the predicate read, since a fragment carries what the operator configured for its provider.
+The predicate reads owner and mode alone, so the shim also refuses (`MSG-B9Y2`) a directory it cannot search and a file
+it cannot read, where every fragment would otherwise read as absent; an installed-but-disabled provider contributes
+neither a fragment nor pins.
 
 **A session launch empties the caches a running session uses, when they are due.** Before the last-moment re-check,
 `ai-tools-run` loads `cache-cleanup.lib.sh` and calls `ai_tools_cache_cleanup__remove_due_groups` in its own process,
@@ -397,7 +402,8 @@ with no environment override, so no caller redirects which code the wrapper sour
 These inputs are **not confinement**, so they take a distinct fail-closed tier from the confinement libraries
 (`safe-paths`/`conf`/`msg`, which fail *every* launch closed): an unconfigured host launches untouched, while
 a configured-but-unhonourable input **refuses the launch** rather than silently reverting to the default the operator
-did not ask for. Whatever the input, the enforced property is that its sources are root-owned and pass
+did not ask for, as does a configuration file the resolver cannot read, which leaves whether the input is configured
+unknown. Whatever the input, the enforced property is that its sources are root-owned and pass
 `ai_tools_conf__is_trusted`, so the sandbox can neither set one nor plant a file a resolver would honour.
 
 Claude Code's two — a custom system prompt (its launch hook) and a custom API endpoint (resolved sandbox-side in its

@@ -70,6 +70,33 @@ ai_tools_conf__is_trusted() {
     (( (0${mode} & 022) == 0 ))
 }
 
+# ai_tools_conf__find_untrusted_directory <base> <path> : print the first directory, from <base> down to the directory
+#   holding <path>, that fails ai_tools_conf__is_trusted, and return 0. Return 1, printing nothing, when every one
+#   of them passes; return 2, printing nothing, when <base> or <path> is not an absolute path free of `.`, `..`
+#   and empty components, or <path> does not sit under <base>. A caller reads status 1 alone as a trusted chain,
+#   so a path it did not canonicalize, or one outside the base, refuses rather than skipping a directory. A non-root
+#   writer of any directory on the chain can rename a directory inside it and put its own tree in that name,
+#   so a root-owned file is root's decision alone only while every directory from the trusted base down to it is.
+ai_tools_conf__find_untrusted_directory() {
+    local base="${1:-}" path="${2:-}" directory current rest
+    for current in "${base}" "${path}"; do
+        [[ "${current}" == /* ]] || return 2
+        [[ "${current}/" != *//* && "${current}/" != */./* && "${current}/" != */../* ]] || return 2
+    done
+    directory="${path%/*}"
+    [[ "${directory}" == "${base}" || "${directory}" == "${base}/"* ]] || return 2
+    current="${base}"
+    ai_tools_conf__is_trusted "${current}" || { printf '%s' "${current}"; return 0; }
+    rest="${directory#"${base}"}"
+    while [[ -n "${rest}" ]]; do
+        rest="${rest#/}"
+        current+="/${rest%%/*}"
+        if [[ "${rest}" == */* ]]; then rest="/${rest#*/}"; else rest=""; fi
+        ai_tools_conf__is_trusted "${current}" || { printf '%s' "${current}"; return 0; }
+    done
+    return 1
+}
+
 # ai_tools_conf__is_uid_map_identity [map-file] : succeed when this process's uid map is exactly one identity range
 #   over the whole uid space -- the initial user namespace's map, and the one under which an owner uid read off disk
 #   means what it says. Any other content, an empty map included, means uids are translated and fails closed

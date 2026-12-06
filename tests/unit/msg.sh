@@ -508,6 +508,8 @@ inline_matchers=(
     src/opt/ai-tools/agents/codex/session-hook.sh
     src/usr/local/bin/ai-tools.sh
     src/usr/local/lib/ai-tools/admin-commands.d/dotnet.sh
+    src/usr/local/lib/ai-tools/claude-endpoint.lib.sh
+    src/usr/local/lib/ai-tools/claude-prompt.lib.sh
     src/usr/local/lib/ai-tools/conf.lib.sh
     src/usr/local/lib/ai-tools/log.lib.sh
     src/usr/local/lib/ai-tools/providers.lib.sh

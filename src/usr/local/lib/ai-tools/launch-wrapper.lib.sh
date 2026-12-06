@@ -179,7 +179,7 @@ ai_tools_launch_wrapper__init() {
     local -a conf_functions=(
         ai_tools_conf__parse_path_entry ai_tools_conf__find_unmigrated_items ai_tools_conf__find_paths_ahead_of_clock
         ai_tools_conf__resolve_registry ai_tools_conf__load_allowlist ai_tools_conf__find_covering_path
-        ai_tools_conf__has_allowlist_entry ai_tools_conf__is_trusted
+        ai_tools_conf__has_allowlist_entry ai_tools_conf__is_trusted ai_tools_conf__read_untrusted_reason
     )
     local conf_function conf_loaded=no
     # shellcheck source=SCRIPTDIR/conf.lib.sh
@@ -233,6 +233,26 @@ ai_tools_launch_wrapper__gate_operator() {
     fi
 }
 
+# _ai_tools_launch_wrapper__require_providers -- load providers.lib.sh, requiring each function the gates call. Without
+# it the enabled agents cannot be read, so no launcher can be matched to one, and the provider lists cannot be read
+# either; refusing names the missing component. The library carries an include guard, so the gates that call this each
+# load it once.
+_ai_tools_launch_wrapper__require_providers() {
+    local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}"
+    # shellcheck source=SCRIPTDIR/providers.lib.sh
+    if ! source "${PROVIDERS_LIB}" 2>/dev/null \
+            || ! declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 \
+            || ! declare -F ai_tools_providers__read_agent_manifest_field >/dev/null 2>&1 \
+            || ! declare -F ai_tools_providers__is_list_invalid >/dev/null 2>&1; then
+        command -v logger >/dev/null 2>&1 \
+            && logger -t "${name}" -p user.err \
+                "required provider library ${PROVIDERS_LIB} unavailable for $(id -un 2>/dev/null) -- launch refused (fail closed)"
+        ai_tools_launch_wrapper__die MSG-C2C9 "cannot load the provider library -- refusing to start" \
+            "${name}: without it the enabled agents cannot be read, so no launcher can be matched to one. Check that /usr/local/lib/ai-tools is traversable and its libraries are present, then reinstall the package if needed. The library is:" \
+            "       ${PROVIDERS_LIB}"
+    fi
+}
+
 # ai_tools_launch_wrapper__gate_launcher -- refuse a launcher name that no enabled agent manifest claims, and record
 # the agent that claims it in AI_TOOLS_LAUNCH_WRAPPER__AGENT. Every /usr/local/bin/<launcher> is the one
 # ai-tools-launch, so the name decides which agent this launch is for; ai-tools-run re-derives the agent
@@ -246,17 +266,7 @@ ai_tools_launch_wrapper__gate_operator() {
 ai_tools_launch_wrapper__gate_launcher() {
     local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}" agent launcher
     local -a enabled=()
-    # shellcheck source=SCRIPTDIR/providers.lib.sh
-    if ! source "${PROVIDERS_LIB}" 2>/dev/null \
-            || ! declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 \
-            || ! declare -F ai_tools_providers__read_agent_manifest_field >/dev/null 2>&1; then
-        command -v logger >/dev/null 2>&1 \
-            && logger -t "${name}" -p user.err \
-                "required provider library ${PROVIDERS_LIB} unavailable for $(id -un 2>/dev/null) -- launch refused (fail closed)"
-        ai_tools_launch_wrapper__die MSG-C2C9 "cannot load the provider library -- refusing to start" \
-            "${name}: without it the enabled agents cannot be read, so no launcher can be matched to one. Check that /usr/local/lib/ai-tools is traversable and its libraries are present, then reinstall the package if needed. The library is:" \
-            "       ${PROVIDERS_LIB}"
-    fi
+    _ai_tools_launch_wrapper__require_providers
     while IFS=$'\t' read -r agent _ launcher; do
         [[ -n "${agent}" ]] || continue
         if [[ "${launcher}" == "${name}" ]]; then
@@ -289,17 +299,28 @@ ai_tools_launch_wrapper__gate_launcher() {
 # release wrote without its kind prefix (ai_tools_conf__find_unmigrated_items, conf.lib.sh). The list reader reads such
 # a list as empty, so an unmigrated AI_TOOLS_AGENTS would reach the launch as "no agent is enabled", which names
 # the wrong remedy, and an unmigrated AI_TOOLS_INTEGRATIONS or AI_TOOLS_FILTERS would start the session without its
-# integrations or its filters. ai-tools-run refuses under the same code, and this gate is the diagnostician that answers
-# before sudo, naming each item and the command that rewrites it.
+# integrations or its filters. It then refuses an AI_TOOLS_INTEGRATIONS list the grammar refuses
+# (ai_tools_providers__is_list_invalid), which reads as empty for the same reason, and writes that refusal
+# to the journal, since the shim's record of it is not reached. ai-tools-run refuses each under the same code, and this
+# gate is the diagnostician that answers before sudo, naming each item and the command or the form that repairs it.
 ai_tools_launch_wrapper__gate_lists() {
     local conf="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}" key item joined=""
     while IFS=$'\t' read -r key item; do
         [[ -n "${key}" ]] && joined+="${joined:+, }${key} ${item}"
     done < <(ai_tools_conf__find_unmigrated_items "${conf}")
-    [[ -n "${joined}" ]] || return 0
-    ai_tools_launch_wrapper__die MSG-V3Q5 "no session starts while operator.conf names a provider without its kind prefix: ${joined}" \
-        "${AI_TOOLS_LAUNCH_WRAPPER__NAME}: an earlier release wrote these names bare; rewrite them with:" \
-        "         atr admin system post-upgrade"
+    if [[ -n "${joined}" ]]; then
+        ai_tools_launch_wrapper__die MSG-V3Q5 "no session starts while operator.conf names a provider without its kind prefix: ${joined}" \
+            "${AI_TOOLS_LAUNCH_WRAPPER__NAME}: an earlier release wrote these names bare; rewrite them with:" \
+            "         atr admin system post-upgrade"
+    fi
+    _ai_tools_launch_wrapper__require_providers
+    ai_tools_providers__is_list_invalid AI_TOOLS_INTEGRATIONS || return 0
+    command -v logger >/dev/null 2>&1 \
+        && logger -t "${AI_TOOLS_LAUNCH_WRAPPER__NAME}" -p user.err \
+            "AI_TOOLS_INTEGRATIONS in ${conf} is not a valid list for $(id -un 2>/dev/null) -- launch refused (fail closed)"
+    ai_tools_launch_wrapper__die MSG-V4Z6 "no session starts while AI_TOOLS_INTEGRATIONS in ${conf} is not a valid list" \
+        "${AI_TOOLS_LAUNCH_WRAPPER__NAME}: the list would read as empty and the session would start without its integrations; write it as [integration-<name>, integration-<name>] in:" \
+        "       ${conf}"
 }
 
 # ai_tools_launch_wrapper__gate_residue -- refuse every launch while an agent the host installed but did not enable
@@ -833,8 +854,10 @@ ai_tools_launch_wrapper__append_agent_args() {
         reason="the agent name is not one a file can carry"
     elif [[ ! -f "${hook}" ]]; then
         reason="the manifest declares it, and the file is missing"
-    elif ! ai_tools_conf__is_trusted "${LAUNCH_HOOK_DIR}" || ! ai_tools_conf__is_trusted "${hook}"; then
-        reason="it or its directory is not root-owned, or is writable by group or other"
+    elif ! ai_tools_conf__is_trusted "${LAUNCH_HOOK_DIR}"; then
+        reason="its directory ${LAUNCH_HOOK_DIR} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${LAUNCH_HOOK_DIR}"))"
+    elif ! ai_tools_conf__is_trusted "${hook}"; then
+        reason="it is not root's alone ($(ai_tools_conf__read_untrusted_reason "${hook}"))"
     else
         # shellcheck source=/dev/null
         source "${hook}" 2>/dev/null || true

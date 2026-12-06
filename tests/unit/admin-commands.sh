@@ -202,6 +202,11 @@ else
     fail "a group-writable fragment ran"
 fi
 assert_msg MSG-D3P6 "${out}" "the untrusted fragment is reported, not silently dropped"
+if [[ "${out}" == *"it is not root's alone (owner=0 mode=770"* ]]; then
+    pass "and the refusal states the owner and the mode it read"
+else
+    fail "the fragment refusal does not state what it read: ${out}"
+fi
 if [[ "${STATUS}" -eq 2 ]]; then
     pass "an untrusted domain is an unknown command (exit 2)"
 else
@@ -271,6 +276,11 @@ else
     fail "a fragment in a group-writable directory was dispatched (exit ${STATUS})"
 fi
 assert_msg MSG-V5S5 "${out}" "the untrusted directory is reported"
+if [[ "${out}" == *"${CMD_DIR} is not root's alone (owner=0 mode="*"775, expected"* ]]; then
+    pass "and the refusal states the owner and the mode it read"
+else
+    fail "the directory refusal does not state what it read: ${out}"
+fi
 chmod 755 "${CMD_DIR}"
 
 # ── a fragment must declare itself a command of this seam ───────────────────────────────────

@@ -391,7 +391,7 @@ of the operation whose outcome they report.
   `projects clone` flows from `ai_tools_msg__headline` blocks, in the run order
   [ref-list-g6f5](cli.rule.md#ref-list-g6f5) states. The flows carry **no sudo-password notices**: the first sudo prompt
   (the secret scan) lands directly under the Secret-lockdown headline, and sudo's own prompt is self-explanatory.
-- **`ai-tools-run.sh`** routes its pre-launch refusals and the podman NOTICE.
+- **`ai-tools-run.sh`** routes its pre-launch refusals and its handback-socket NOTICE.
 - **`session-sweep.lib.sh`**, the body of every agent's `session-hook.sh`, frames the interrupted-session `SessionStart`
   NOTICE (see [ownership-and-hooks](ownership-and-hooks.rule.md)).
 - **`ai-tools-bootstrap.sh`** frames three screens with `ai_tools_msg__block`. Two sit over an `ai_tools_msg__pick`

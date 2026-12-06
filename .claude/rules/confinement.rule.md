@@ -428,8 +428,7 @@ The keys are in `ai-tools-providers(5)`; the one layout module and the groups it
 Enabling an optional policy group widens what SELinux permits but does not lift the seccomp filter. Of the optional
 groups only `podman` creates namespaces (rootless containers need user+mnt+pid+ipc+net+uts), so `RestrictNamespaces=yes`
 blocks it even with the podman group loaded — the SELinux grant is necessary but not sufficient. Supporting rootless
-podman means re-allowing the user namespace, which *is* ESC-001, so it is not a clean partial relaxation. `ai-tools-run`
-emits an actionable NOTICE at launch when the podman group is loaded while the filter is active.
+podman means re-allowing the user namespace, which *is* ESC-001, so it is not a clean partial relaxation.
 
 After editing policy source, rebuild and reload the loaded module with `sudo selinux/install-selinux.sh rebuild`.
 
