@@ -163,6 +163,21 @@ ai_tools_claude_prompt__resolve_args() {
         return 1
     fi
 
+    # Every directory from the base down to the file, as CLAUDE_SYSTEM_PROMPT_FILE names it, must be trusted too:
+    # a group-writable directory anywhere on the way lets a non-root writer replace the root-owned file the trust check
+    # approved. The chain is read before canonicalization, so a symlinked base or a link inside an untrusted directory
+    # is a component the predicate refuses rather than a name realpath removes.
+    local untrusted_directory="" untrusted_directory_status=0
+    untrusted_directory="$(ai_tools_conf__find_untrusted_directory "${base_dir}" "${prompt_file}")" \
+        || untrusted_directory_status=$?
+    if (( untrusted_directory_status == 0 )); then
+        _ai_tools_claude_prompt__warn "${untrusted_directory}, on the way from the prompt base ${base_dir} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone ($(ai_tools_conf__read_untrusted_reason "${untrusted_directory}"))"
+        return 1
+    elif (( untrusted_directory_status != 1 )); then
+        _ai_tools_claude_prompt__warn "CLAUDE_SYSTEM_PROMPT_FILE (${prompt_file}) is not under ${base_dir} as written, or carries a ., .. or empty component"
+        return 1
+    fi
+
     # Canonicalize the base and the file, then require the file to sit under the base. realpath collapses any '..'
     # so the containment check cannot be smuggled past.
     local base_canon file_canon
@@ -176,18 +191,6 @@ ai_tools_claude_prompt__resolve_args() {
     }
     if [[ "${file_canon}" != "${base_canon}/"* ]]; then
         _ai_tools_claude_prompt__warn "CLAUDE_SYSTEM_PROMPT_FILE (${prompt_file}) is not under ${base_dir}; the confined session can only read prompts there"
-        return 1
-    fi
-
-    # Every directory from the base down to the file must be trusted too: a group-writable directory anywhere on the way
-    # lets a non-root writer replace the root-owned file the trust check approved.
-    local untrusted_directory="" chain_status=0
-    untrusted_directory="$(ai_tools_conf__find_untrusted_directory "${base_canon}" "${file_canon}")" || chain_status=$?
-    if (( chain_status == 0 )); then
-        _ai_tools_claude_prompt__warn "${untrusted_directory}, on the way from the prompt base ${base_dir} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone ($(ai_tools_conf__read_untrusted_reason "${untrusted_directory}"))"
-        return 1
-    elif (( chain_status != 1 )); then
-        _ai_tools_claude_prompt__warn "the directories from the prompt base ${base_dir} down to CLAUDE_SYSTEM_PROMPT_FILE could not be checked"
         return 1
     fi
 

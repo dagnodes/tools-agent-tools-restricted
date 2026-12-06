@@ -197,6 +197,38 @@ else
 fi
 rm -rf "${base}/mid"
 
+# 13c) The chain is the path as CLAUDE_SYSTEM_PROMPT_FILE writes it, read before canonicalization: an untrusted
+#     directory holding a link back into the base, a trusted directory holding that link, and a base reached through
+#     a symlink each refuse, naming the component, where realpath alone would resolve to a trusted chain. The same file
+#     named directly under the base is the control.
+_reset; install -d -o root -g root -m 755 "${base}/safe" "${base}/bad"
+printf 'You are a sandboxed agent.\n' > "${base}/safe/nested.md"; chown root:root "${base}/safe/nested.md"
+chmod 644 "${base}/safe/nested.md"; ln -s ../safe "${base}/bad/link"
+_cfg "CLAUDE_SYSTEM_PROMPT_FILE=${base}/safe/nested.md"; _resolve
+expect "control: the file named directly under the base resolves" 0 "--append-system-prompt-file ${base}/safe/nested.md"
+chmod 777 "${base}/bad"
+if [[ "$(stat -c '%u %a' "${base}/bad")" != "0 777" ]]; then
+    fail "fixture: ${base}/bad is not root-owned 777 ($(stat -c '%u %a' "${base}/bad"))"
+else
+    _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${base}/bad/link/nested.md"; _resolve
+    expect "an untrusted directory holding a link back into the base -> refuse, naming it" 1 "" \
+        "${base}/bad, on the way from the prompt base ${base} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone (owner=0 mode=777"
+fi
+chmod 755 "${base}/bad"; _resolve
+expect "a link inside a trusted directory -> refuse, naming the link" 1 "" \
+    "${base}/bad/link, on the way from the prompt base ${base} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone (is a symlink)"
+rm -rf "${base}/safe" "${base}/bad"
+ln -s "${base}" "${TESTDIR}/prompts-link"
+if [[ ! -L "${TESTDIR}/prompts-link" ]]; then
+    fail "fixture: ${TESTDIR}/prompts-link is not a symlink"
+else
+    _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${TESTDIR}/prompts-link/claude-system-prompt.md"
+    AI_TOOLS_PROMPT_BASE_DIR="${TESTDIR}/prompts-link" _resolve
+    expect "a base reached through a symlink -> refuse, naming the base" 1 "" \
+        "${TESTDIR}/prompts-link, on the way from the prompt base ${TESTDIR}/prompts-link to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone (is a symlink)"
+fi
+rm -f "${TESTDIR}/prompts-link"
+
 # 14) A group/other-writable operator.conf -> refuse (its pointer is no longer trustworthy).
 _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt}"; chmod 646 "${conf}"; _resolve
 expect "world-writable operator.conf -> refuse" 1 ""

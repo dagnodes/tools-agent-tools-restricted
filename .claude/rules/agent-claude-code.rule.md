@@ -160,7 +160,8 @@ guidance) or `--system-prompt-file <path>` (mode `replace`).
   a root-owned `etc_t` directory the confined `ai_tools_t` domain reads (via `files_read_etc_files`, which covers every
   `etc_t` file). A root-owned file under a type the domain is not granted passes the DAC trust check yet is unreadable
   to the session, so a mis-set path would become a failed launch rather than a refused one. The file, each directory
-  from the prompts base down to it (`ai_tools_conf__find_untrusted_directory`, which the endpoint resolver shares),
+  from the prompts base down to it as `CLAUDE_SYSTEM_PROMPT_FILE` names it, read before `realpath` so a symlink
+  among them refuses (`ai_tools_conf__find_untrusted_directory`, which the endpoint resolver shares),
   and `operator.conf` each pass `ai_tools_conf__is_trusted`, and the file must be a regular file holding plain text.
   The launch hook's checks are all `stat`s: it runs as the operator, who by design is not in `SANDBOX_GROUP` and cannot
   read the `0640` file (an operator holds `sudo` for editing it). The text check (`ai_tools_conf__is_text_file`,
@@ -186,11 +187,11 @@ guidance) or `--system-prompt-file <path>` (mode `replace`).
 
 The session-env counterpart, resolved **sandbox-side in the fragment** rather than in the launch hook. `operator.conf`
 `CLAUDE_BASE_URL_FILE` points at a dedicated file under `/etc/ai-tools/endpoints/` (`etc_t`, which the confined domain
-reads, as for the prompts base; the file, each directory from the endpoints base down to it, and the `operator.conf`
-holding the pointer each pass `ai_tools_conf__is_trusted`), from which the resolver reads exactly four recognised keys —
-`ANTHROPIC_BASE_URL` (required, a validated http(s) URL), `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`,
-`ANTHROPIC_DEFAULT_HAIKU_MODEL` — and turns each valid one into a `--setenv=` entry. An arbitrary key is never read,
-so the file cannot inject unrecognised environment.
+reads, as for the prompts base; the file, each directory from the endpoints base down to it as `CLAUDE_BASE_URL_FILE`
+names it, and the `operator.conf` holding the pointer each pass `ai_tools_conf__is_trusted`), from which the resolver
+reads exactly four recognised keys — `ANTHROPIC_BASE_URL` (required, a validated http(s) URL), `ANTHROPIC_AUTH_TOKEN`,
+`ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` — and turns each valid one into a `--setenv=` entry. An arbitrary key
+is never read, so the file cannot inject unrecognised environment.
 
 - **A dedicated `640 root:ai-tools` file, not `operator.conf`.** `ANTHROPIC_AUTH_TOKEN` is a credential
   and `operator.conf` is `644`; the endpoint file is readable by root and the sandbox account (which needs the token)

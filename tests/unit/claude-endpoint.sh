@@ -172,6 +172,40 @@ for chain_dir in "${base}" "${base}/mid"; do
 done
 rm -rf "${base}/mid"
 
+# 16b) The chain is the path as CLAUDE_BASE_URL_FILE writes it, read before canonicalization: an untrusted directory
+#     holding a link back into the base, a trusted directory holding that link, and a base reached through a symlink
+#     each refuse, naming the component, where realpath alone would resolve to a trusted chain. The same file named
+#     directly under the base is the control.
+_reset; install -d -o root -g root -m 755 "${base}/safe" "${base}/bad"
+safe_ep="${base}/safe/nested.conf"
+printf 'ANTHROPIC_BASE_URL=http://localhost:8080\n' > "${safe_ep}"; chown root:root "${safe_ep}"; chmod 640 "${safe_ep}"
+ln -s ../safe "${base}/bad/link"
+printf 'CLAUDE_BASE_URL_FILE=%s\n' "${safe_ep}" > "${conf}"; _resolve
+expect "control: the endpoint named directly under the base resolves" 0 "--setenv=ANTHROPIC_BASE_URL=http://localhost:8080"
+chmod 777 "${base}/bad"
+if [[ "$(stat -c '%u %a' "${base}/bad")" != "0 777" ]]; then
+    fail "fixture: ${base}/bad is not root-owned 777 ($(stat -c '%u %a' "${base}/bad"))"
+else
+    printf 'CLAUDE_BASE_URL_FILE=%s\n' "${base}/bad/link/nested.conf" > "${conf}"; _resolve
+    expect "an untrusted directory holding a link back into the base -> refuse, naming it" 1 "" \
+        "${base}/bad, on the way from ${base} to ${base}/bad/link/nested.conf, is not root's alone (owner=0 mode=777"
+fi
+chmod 755 "${base}/bad"; _resolve
+expect "a link inside a trusted directory -> refuse, naming the link" 1 "" \
+    "${base}/bad/link, on the way from ${base} to ${base}/bad/link/nested.conf, is not root's alone (is a symlink)"
+rm -rf "${base}/safe" "${base}/bad"
+ln -s "${base}" "${TESTDIR}/endpoints-link"
+if [[ ! -L "${TESTDIR}/endpoints-link" ]]; then
+    fail "fixture: ${TESTDIR}/endpoints-link is not a symlink"
+else
+    _reset; _ep 'ANTHROPIC_BASE_URL=http://localhost:8080'
+    printf 'CLAUDE_BASE_URL_FILE=%s\n' "${TESTDIR}/endpoints-link/${epfile##*/}" > "${conf}"
+    AI_TOOLS_ENDPOINT_BASE_DIR="${TESTDIR}/endpoints-link" _resolve
+    expect "a base reached through a symlink -> refuse, naming the base" 1 "" \
+        "${TESTDIR}/endpoints-link, on the way from ${TESTDIR}/endpoints-link to ${TESTDIR}/endpoints-link/${epfile##*/}, is not root's alone (is a symlink)"
+fi
+rm -f "${TESTDIR}/endpoints-link"
+
 if ! command -v runuser >/dev/null 2>&1; then
     skip "unreadable operator.conf" "runuser unavailable"
 else

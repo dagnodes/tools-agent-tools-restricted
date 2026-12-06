@@ -117,6 +117,20 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
         _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is missing, a symlink, not root-owned, or group/other-writable"
         return 1
     fi
+    # Every directory from the base down to the file, as CLAUDE_BASE_URL_FILE names it, must be root's alone too:
+    # a non-root writer of any of them can rename a directory inside it and put its own file at the path the trust check
+    # approved. The chain is read before canonicalization, so a symlinked base or a link inside an untrusted directory
+    # is a component the predicate refuses rather than a name realpath removes.
+    local untrusted_directory="" untrusted_directory_status=0
+    untrusted_directory="$(ai_tools_conf__find_untrusted_directory "${base_dir}" "${endpoint_file}")" \
+        || untrusted_directory_status=$?
+    if (( untrusted_directory_status == 0 )); then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${untrusted_directory}, on the way from ${base_dir} to ${endpoint_file}, is not root's alone ($(ai_tools_conf__read_untrusted_reason "${untrusted_directory}"))"
+        return 1
+    elif (( untrusted_directory_status != 1 )); then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is not under ${base_dir} as written, or carries a ., .. or empty component"
+        return 1
+    fi
     local base_canon file_canon
     base_canon="$(realpath -m -- "${base_dir}" 2>/dev/null)" || return 1
     file_canon="$(realpath -e -- "${endpoint_file}" 2>/dev/null)" || {
@@ -127,18 +141,6 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
         _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is not under ${base_dir}; the confined session can only read endpoints there"
         return 1
     fi
-    # Every directory from the base down to the file must be root's alone too: a non-root writer of any of them can
-    # rename a directory inside it and put its own file at the path the trust check approved.
-    local untrusted_directory="" chain_status=0
-    untrusted_directory="$(ai_tools_conf__find_untrusted_directory "${base_canon}" "${file_canon}")" || chain_status=$?
-    if (( chain_status == 0 )); then
-        _ai_tools_claude_endpoint__warn "custom endpoint: ${untrusted_directory}, on the way from ${base_dir} to ${endpoint_file}, is not root's alone ($(ai_tools_conf__read_untrusted_reason "${untrusted_directory}"))"
-        return 1
-    elif (( chain_status != 1 )); then
-        _ai_tools_claude_endpoint__warn "custom endpoint: the directories from ${base_dir} down to ${endpoint_file} could not be checked"
-        return 1
-    fi
-
     # Read ONLY the recognised keys, so an unknown key in the file is not consulted. The reader's status 1 alone is
     # an absent key: any other status is a file this account could not read whole, which read as inert would start
     # the session at the default endpoint, so it refuses.
