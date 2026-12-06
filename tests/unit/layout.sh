@@ -1210,6 +1210,7 @@ declare -A boundary_map=(
     [/usr/local/lib/ai-tools/keys/dagnodes-package-signing.gpg]="predicate|ai_tools_assets_verify__read_binding|unit/assets-verify.sh:read_binding|boundary/assets.sh:dagnodes-package-signing.gpg"
     [/usr/local/lib/ai-tools/assets-bindings.d/core.conf]="predicate|ai_tools_assets_verify__read_binding|unit/assets-verify.sh:assets-bindings.d|boundary/assets.sh:assets-bindings.d"
     [/usr/local/lib/ai-tools/assets-bindings.d/ai-tools.conf]="predicate|ai_tools_assets_verify__read_binding|unit/assets-verify.sh:assets-bindings.d|boundary/assets.sh:assets-bindings.d"
+    [/usr/local/lib/ai-tools]="predicate|_ai_tools_launch__require_trusted_lib_dir and ai-tools-run's gate, MSG-T9H5|unit/launch-wrapper.sh:_AI_TOOLS_LAUNCH__LIB_DIR|boundary/providers.sh:not_writable /usr/local/lib/ai-tools "
     [/usr/local/lib/ai-tools/agents.d]="predicate|_ai_tools_providers__is_dir_trusted|unit/providers.sh:agents.d|boundary/providers.sh:/usr/local/lib/ai-tools/agents.d"
     [/usr/local/lib/ai-tools/integrations.d]="predicate|_ai_tools_providers__is_dir_trusted|unit/providers.sh:integrations.d|boundary/providers.sh:/usr/local/lib/ai-tools/integrations.d"
     [/usr/local/lib/ai-tools/session-env.d]="predicate|ai_tools_conf__is_trusted|integration/ai-tools-run.sh:session-env.d|boundary/providers.sh:/usr/local/lib/ai-tools/session-env.d"

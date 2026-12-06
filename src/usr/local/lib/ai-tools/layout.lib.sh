@@ -140,8 +140,10 @@ _ai_tools_layout__populate_static_entries() {
     _ai_tools_layout__append_static_entry "${bash_completions}/ai-tools-admin" link root:root 0777 - "${base}" files
     # The library directory: world-execute lets an operator outside the sandbox group source a library by path without
     # listing the directory. Every library is 0644: shipped logic, so read is open and root-only write is the boundary.
+    # Both launch tiers refuse while the directory is not root's alone, ahead of their first source, so it is a boundary
+    # row.
     _ai_tools_layout__append_static_entry "${lib}"                     directory root:"${sandbox_group}" 0751 - \
-        "${base}" files
+        "${base}" files,boundary
     for library in log msg skip-dirs session-sweep owner-only project-permissions relabel secret-patterns operator \
             control-plane managed-assets safe-paths launch-wrapper confinement npm-verify openpgp entrypoint-verify \
             assets-verify assets conf settings-merge providers ancestor-config sandbox-exec sessions toolchain \

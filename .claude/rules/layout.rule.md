@@ -265,5 +265,5 @@ as the sandbox account; which file does which is [tests](tests.rule.md)'.
   as drift, and the same directory as the seam a third-party package adds rows through.
 - The label field is driven on a packaged host: every fixture of the layout tests is under `/tmp`, where the policy does
   not declare a label expectation, so the `label-drift` repair has no unit case.
-- Two runtime gates without a test driving them, which the boundary-pair map records as notes: `ai-tools-run`'s skip
-  of an untrusted session-env fragment, and the `claude-prompt`/`claude-endpoint` loader refusal.
+- The runtime gates without a test driving them, which the boundary-pair map records as notes: a boundary row whose map
+  entry does not name a runtime file.
