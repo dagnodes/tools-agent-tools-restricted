@@ -134,6 +134,19 @@ else
     fail "ai-tools-run sources the session env out of order (integrations line ${crun_integrations_line}, pins line ${crun_pins_line}, agent line ${crun_agent_line})"
 fi
 
+# Every journal query the shim prints carries the writer's _UID, so a query by tag reads the shim's own lines and not
+# a line another account wrote under the same tag (logging.rule.md). Read as source: the shim prints each query
+# on a refusal or a warning a test does not reach without a launch.
+crun_queries="$(grep -n 'journalctl' "${CRUN}" || true)"
+crun_queries_without_uid="$(grep -v '_UID=' <<< "${crun_queries}" || true)"
+if [[ -z "${crun_queries}" ]]; then
+    fail "ai-tools-run prints no journal query -- this reads none"
+elif [[ -z "${crun_queries_without_uid}" ]]; then
+    pass "every journal query ai-tools-run prints carries _UID ($(grep -c . <<< "${crun_queries}") queries)"
+else
+    fail "a journal query in ai-tools-run lacks _UID: ${crun_queries_without_uid}"
+fi
+
 # An untrusted session-env directory, pins file or fragment refuses the launch under MSG-A5Z2, naming the owner and mode
 # the predicate read: a fragment carries what the operator configured for its provider, so a launch without it would run
 # a session the operator did not set up. Driving the shim would need a valid launch, so the sourcing functions

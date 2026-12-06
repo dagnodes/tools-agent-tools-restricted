@@ -557,7 +557,7 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
             # a state nobody listed as a launch, so it refuses.
             audit warning "REFUSED: the confinement verdict did not name a launch state (selinux=${selinux_mode:-unknown} module=${module_present:-unknown} require=${require_selinux})"
             refuse MSG-A3K3 "refusing to launch -- the confinement check did not recognize this host's SELinux state as one that launches, so it cannot show the session would run confined." \
-                   "Report it to the ai-tools maintainers with the launch line:  sudo journalctl -t ai-tools-run -n 5 --no-pager" ;;
+                   "Report it to the ai-tools maintainers with the launch line:  sudo journalctl -t ai-tools-run _UID=${UID} -n 5 --no-pager" ;;
     esac
     # Reached on `ok` alone. No `-` prefix, so where setting the context fails systemd fails the unit (229) rather than
     # starting it in the manager's domain.
