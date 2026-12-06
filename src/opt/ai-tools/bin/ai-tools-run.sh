@@ -345,14 +345,24 @@ if command -v getenforce >/dev/null 2>&1; then
 fi
 [[ -n "${selinux_mode}" ]] || note_unread_input tool "the SELinux mode (getenforce)"
 
+# The already-resolved and contained entrypoint -- the same inode this shim hands systemd as ExecStart, so the label
+# checked here is the label the transitioning execve reads.
+entrypoint_path="${session_exec_path}"
+expected_label="" actual_label="" manager_domain="" module_present="" policy_shipped=""
+domain_permissive="" current_boolean_values="" required_boolean_values=""
+# The launch line's two label fields print `unread` until matchpathcon runs, so a label the launch did not read does not
+# print as the `none` a read without a label prints.
+exec_label_field=unread expected_label_field=unread
+
+# The probes run where the verdict depends on them. With no SELinux mode read and the requirement off, the verdict is
+# a launch whatever they would read, so they do not run; the `launch:` line is written either way.
+confinement_inputs_probed=no
 if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
-    # The already-resolved and contained entrypoint -- the same inode this shim hands systemd as ExecStart, so the label
-    # checked here is the label the transitioning execve reads.
-    entrypoint_path="${session_exec_path}"
-    expected_label="" actual_label="" manager_domain="" module_present="" policy_shipped=""
+    confinement_inputs_probed=yes
     if command -v matchpathcon >/dev/null 2>&1; then
         expected_label="$(matchpathcon -n "${entrypoint_path}" 2>/dev/null | awk -F: '{print $3}' || true)"
         actual_label="$(stat -c '%C' -- "${entrypoint_path}" 2>/dev/null | awk -F: '{print $3}' || true)"
+        exec_label_field="${actual_label:-none}" expected_label_field="${expected_label:-none}"
         # Module presence for the verdict, probed from a CORE-owned path rather than read from the root-only module
         # store, which this account cannot read. The reader's contract (confinement.lib.sh) states what the probe means;
         # why the store read would fail OPEN here is in confinement.rule.md. A lookup that failed leaves the input
@@ -372,7 +382,6 @@ if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
     [[ -n "${manager_domain}" ]] || note_unread_input tool "the user manager's domain (pgrep)"
 
     # The per-domain mode and the Booleans are read only where they decide anything: under require.
-    domain_permissive="" current_boolean_values="" required_boolean_values=""
     if [[ "${require_selinux}" == yes ]]; then
         IFS='|' read -r _ required_boolean_values _ domain_permissive current_boolean_values \
             < <(ai_tools_confinement__read_attestation_inputs "${operator_conf}" /sys/fs/selinux) || true
@@ -381,9 +390,11 @@ if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
         done < <(ai_tools_confinement__list_unread_inputs "${required_boolean_values}" "${current_boolean_values}" \
                                                            "${domain_permissive}")
     fi
+fi
 
-    audit info "launch: agent=${agent_name} selinux=${selinux_mode:-unknown} module=${module_present:-unknown} policy=${policy_shipped:-unknown} exec_label=${actual_label:-none} expected=${expected_label:-none} manager_domain=${manager_domain:-unknown} require=${require_selinux} permissive=${domain_permissive:-unread} booleans=${current_boolean_values:-unread} required=${required_boolean_values:-none}"
+audit info "launch: agent=${agent_name} selinux=${selinux_mode:-unknown} module=${module_present:-unknown} policy=${policy_shipped:-unknown} exec_label=${exec_label_field} expected=${expected_label_field} manager_domain=${manager_domain:-unknown} require=${require_selinux} permissive=${domain_permissive:-unread} booleans=${current_boolean_values:-unread} required=${required_boolean_values:-none}"
 
+if [[ "${confinement_inputs_probed}" == yes ]]; then
     confinement_verdict="$(ai_tools_confinement__evaluate "${selinux_mode}" "${module_present}" \
                                "${expected_label}" "${actual_label}" "${manager_domain}" \
                                "${require_selinux}" "${domain_permissive}" "${current_boolean_values}" \

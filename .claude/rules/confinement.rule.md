@@ -138,7 +138,9 @@ the module cannot forbid that (the ESC-001 base-policy floor; `user_u` was rejec
 the `ai-tools`→root sudo). A wrapper cannot observe its successor's post-`exec` domain, so `ai-tools-run` probes
 the transition's inputs *before* launch and logs them on every launch (journald, `ai-tools-run` tag): the entrypoint's
 label (`matchpathcon` vs `stat -c %C`), the `systemd --user manager`'s domain (`/proc/<pid>/attr/current`), and whether
-the core module's **file-contexts are live**.
+the core module's **file-contexts are live**. A launch that reads no SELinux mode with the requirement off skips
+the probes, since the verdict launches there whatever they read, and still writes the line; a label the launch did not
+read is logged as `unread`, apart from the `none` of a read that found no label.
 
 That last one is probed with `matchpathcon` on a core-owned path (`/opt/ai-tools/.config` resolves to `ai_tools_home_t`
 only when the module is loaded) rather than read from the module store with `semodule -l`, and the reason is
