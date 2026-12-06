@@ -620,29 +620,29 @@ with one load path broken refuses at init; the sandbox account and a non-operato
 with its own code; a missing launcher symlink, a target outside the versioned shape, one naming another launcher,
 and one carrying a parent-directory component are each refused, while the versioned shape resolves one hop
 with the target left unresolved; the provider-list gate refuses a name written without its kind prefix, naming it
-and `system post-upgrade`, with a migrated file as the control; the CWD gate refuses a missing allowlist, an unapproved
-directory, a sibling sharing a name prefix, an excluded subdirectory and a path under it, a disabled project,
-and an allowlisted protected directory, and passes an approved directory reached directly or through a symlink
-with the canonical path published; the CWD gate refuses a listed directory at an owner-only mode ahead
-of the finish-setup screen, and an unlisted one reaches the setup menu offering the clone without the claim and stating
-the mode and what the clone needs, beside a `750` control offering both and stating neither, each fixture's mode
-and owner read back first; the claim guard refuses an approved directory the sandbox group does not own when no terminal
-can answer its confirm; the session exec refuses without the gates' results; and the gate runner answers the sandbox
-account before it reads the allowlist. Every launcher is one program, so the name is an input: init refuses one outside
-a launcher's charset, a non-ASCII letter included under a UTF-8 locale where a bracket range matches it,
-and the launcher gate refuses a name no enabled manifest claims, the launcher program's own among them, while an empty
-enabled set is refused naming its cause, telling an input the resolver refused or could not read from a configuration
-that asks for no agent ([launch](launch.rule.md) states the split). The hook loader is driven through a copy
-of the library with its hook directory repointed: an undeclared hook is not read though present, and every other state
-refuses. The launcher's startup hardening is measured against a control: the same run without `-p` takes a `BASH_ENV`
-file and an exported function, so their absence with `-p` is evidence rather than an untaken branch. A copy
-of the launcher with its library directory repointed at a fixture without a gate library refuses at the load while
-the fixture is root-owned `0755`, the control, and at the directory, ahead of the load, while it is group-writable,
-owned by the projects user or a symlink, each fixture's owner and mode read back first. The launcher run with the three
-provider test hooks naming a fixture that enables an agent no host does refuses that agent's name at the launcher gate,
-beside a copy without the line that unsets them, whose gate takes the fixture and stops at the missing link.
-The installed wrapper's own test is `integration/wrapper.sh`, which proves the deployed wrapper reaches those gates
-in that order through its launcher symlinks.
+and `system post-upgrade`, with a migrated file as the control, and an integration list the grammar refuses,
+with a valid one as the control; the CWD gate refuses a missing allowlist, an unapproved directory, a sibling sharing
+a name prefix, an excluded subdirectory and a path under it, a disabled project, and an allowlisted protected directory,
+and passes an approved directory reached directly or through a symlink with the canonical path published; the CWD gate
+refuses a listed directory at an owner-only mode ahead of the finish-setup screen, and an unlisted one reaches the setup
+menu offering the clone without the claim and stating the mode and what the clone needs, beside a `750` control offering
+both and stating neither, each fixture's mode and owner read back first; the claim guard refuses an approved directory
+the sandbox group does not own when no terminal can answer its confirm; the session exec refuses without the gates'
+results; and the gate runner answers the sandbox account before it reads the allowlist. Every launcher is one program,
+so the name is an input: init refuses one outside a launcher's charset, a non-ASCII letter included under a UTF-8 locale
+where a bracket range matches it, and the launcher gate refuses a name no enabled manifest claims, the launcher
+program's own among them, while an empty enabled set is refused naming its cause, telling an input the resolver refused
+or could not read from a configuration that asks for no agent ([launch](launch.rule.md) states the split). The hook
+loader is driven through a copy of the library with its hook directory repointed: an undeclared hook is not read though
+present, and every other state refuses. The launcher's startup hardening is measured against a control: the same run
+without `-p` takes a `BASH_ENV` file and an exported function, so their absence with `-p` is evidence rather than
+an untaken branch. A copy of the launcher with its library directory repointed at a fixture without a gate library
+refuses at the load while the fixture is root-owned `0755`, the control, and at the directory, ahead of the load, while
+it is group-writable, owned by the projects user or a symlink, each fixture's owner and mode read back first.
+The launcher run with the three provider test hooks naming a fixture that enables an agent no host does refuses
+that agent's name at the launcher gate, beside a copy without the line that unsets them, whose gate takes the fixture
+and stops at the missing link. The installed wrapper's own test is `integration/wrapper.sh`, which proves the deployed
+wrapper reaches those gates in that order through its launcher symlinks.
 
 `startup-path.sh` is the runtime half of the start every root helper shares
 ([ref-section-g7c8](cli.rule.md#ref-section-g7c8)), which the confinement shim and the updater take as well

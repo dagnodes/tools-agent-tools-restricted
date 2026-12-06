@@ -306,6 +306,17 @@ printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_FILTERS=[filter-base, filter-dotn
 FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
     run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
 passed "prefixed provider lists pass the gate"
+# An AI_TOOLS_INTEGRATIONS list the grammar refuses reads as empty as well, and the session would start without its
+# integrations: the gate refuses under MSG-V4Z6 naming the file, with a valid integration list as the control.
+printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_INTEGRATIONS=[integration-widget, integration-gadget]\n' > "${fixture_conf}"
+FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
+    run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
+passed "control: a valid integration list passes the gate"
+printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_INTEGRATIONS=[integration-widget\n' > "${fixture_conf}"
+FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
+    run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
+refused "an integration list the grammar refuses refuses the launch" MSG-V4Z6
+says "and the refusal names the key and the file" "AI_TOOLS_INTEGRATIONS in ${fixture_conf} is not a valid list"
 printf 'AI_TOOLS_AGENTS="agent-acme"\n' > "${fixture_conf}"
 
 # ── (1d) The launcher gate: the name must be an enabled agent's launcher ──────── Every launcher is one program, so

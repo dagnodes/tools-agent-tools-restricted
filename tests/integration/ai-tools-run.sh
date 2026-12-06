@@ -703,6 +703,12 @@ else
     printf 'AI_TOOLS_AGENTS=[%s]\n' "${enabled_items}" > "${lists_conf}"
     out="$(run_crun AI_TOOLS_OPERATOR_CONF="${lists_conf}" AI_TOOLS_AGENT_EXEC=/bin/sh)" && rc=0 || rc=$?
     refused "with the list migrated the same launch reaches the executable check instead" MSG-Z2J9 "${rc}" "${out}"
+    # An AI_TOOLS_INTEGRATIONS list the grammar refuses refuses the launch under the wrapper's MSG-V4Z6, ahead
+    # of the same executable check; the migrated file above, which carries no integration list, is the control.
+    printf 'AI_TOOLS_AGENTS=[%s]\nAI_TOOLS_INTEGRATIONS=[integration-widget\n' "${enabled_items}" > "${lists_conf}"
+    out="$(run_crun AI_TOOLS_OPERATOR_CONF="${lists_conf}" AI_TOOLS_AGENT_EXEC=/bin/sh)" && rc=0 || rc=$?
+    refused "ai-tools-run refuses every launch while AI_TOOLS_INTEGRATIONS is a list the grammar refuses" MSG-V4Z6 \
+        "${rc}" "${out}"
 fi
 
 fi  # provisioned agent

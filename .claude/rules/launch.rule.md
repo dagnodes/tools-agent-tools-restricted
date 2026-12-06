@@ -56,8 +56,10 @@ what the security model rests on, and every one of them refuses toward *less* ac
    [providers](providers.rule.md)). The list reader reads such a list as empty, so without the gate an unmigrated
    `AI_TOOLS_AGENTS` would be refused with the wrong remedy and an unmigrated `AI_TOOLS_INTEGRATIONS`
    or `AI_TOOLS_FILTERS` would start a session without them; the refusal names each item and `system post-upgrade`,
-   which rewrites them. `ai-tools-run` refuses under the same code, the shim the boundary and this gate
-   the diagnostician.
+   which rewrites them. It then refuses (`MSG-V4Z6`) an `AI_TOOLS_INTEGRATIONS` list the grammar refuses
+   (`ai_tools_providers__is_list_refused`), which reads as empty for the same reason, naming the file and the list form,
+   and writes the refusal to the journal. `ai-tools-run` refuses each under the same code, the shim the boundary
+   and this gate the diagnostician.
 3. **Launcher gate** — the invoked name must be the launcher of an enabled agent manifest, read
    through `ai_tools_providers__list_enabled_agents` ([providers](providers.rule.md)), and the gate records that agent;
    any other name, `ai-tools-launch` itself included, is refused (`MSG-F8N3`), and a provider library that will not load
