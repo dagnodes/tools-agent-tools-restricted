@@ -165,7 +165,9 @@ That re-check **narrows** the window a concurrent same-uid process would have to
 to the `systemd-run` round trip; it does not close it. Only an exec root the agent cannot write does —
 which under SELinux already holds, so there is no swap to observe there (see
 [ref-section-w4z6](confinement.rule.md#ref-section-w4z6)). The re-check is for the **DAC-only** deployment, where it is
-the only observer of one.
+the only observer of one. On an enforcing host a launch that names the session's context on its unit
+([confinement](confinement.rule.md)) fails the exec of an entrypoint relabelled after the re-check, and the unit does
+not start; a launch whose manager domain was not read, without the requirement, does not name it.
 
 It then wraps the session in a transient systemd *service* unit (`systemd-run --user --pty`) before exec'ing
 the versioned binary. The service runs in `SANDBOX_USER`'s systemd user instance, kept alive by `loginctl enable-linger`

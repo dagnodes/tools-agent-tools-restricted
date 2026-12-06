@@ -683,7 +683,14 @@ beside a control that a command run under that `PATH` reaches one. The same file
 capture of `AI_TOOLS_ENTRYPOINT_PIN_DIR`, the library's default and the audit line, read out of the installed files,
 with the variable unset, empty and set, behind a control that the capture run after the default reads an unset variable
 as an override, and reads as source that the capture precedes the library's first load and that no library the shim
-sources ahead of it loads the verifier.
+sources ahead of it loads the verifier. It holds the `launch:` line the same way: the line at the shim's top level, run
+after the shim's initialisations in the state that reads no SELinux mode with the requirement off, prints its labels
+`unread`, behind a control in which both label reads complete and print each type; a read that completes without a type
+prints `none`, and one that fails `unread`. It reads as source that the `systemd-run` call carries the session-context
+property array, built where the verdict's predicate holds, that the verdict's `case` refuses `session-context` under its
+code, and that the manager is read from `user@<uid>.service`'s `MainPID`; it runs the early-exit warning's context lines
+with the label reader stubbed, behind a control with no property set; and, as root, it holds the sandbox account's own
+`systemctl show` of that pid to root's, a process of the account whose context the account reads.
 
 `atr.sh` drives the short command over a copy of the wrapper whose two program paths are rewritten to recorders, its
 help library path to the checkout's and its domain and manifest directories to fixtures, with a recording `sudo` first
@@ -1560,17 +1567,24 @@ and every other clone path to `ai_tools_project_t` (the rule precedence the narr
 with `matchpathcon`), and a `bin/` directory created in the sandbox area by `unconfined_t` is born on the build type
 with no `restorecon`. It closes by reading the live type of **every** enrolled operator's `~/.config/ai-tools`: the rule
 is per account, and a subtree without it denies the root helpers the read that resolves a path's owner,
-so that operator's projects stop being handed back while every DAC assertion stays green. The `ai_tools_t` transition
-and the `buildexec` execute grant need a session, and `selinux/avc/avc-testsuite.sh` probes them. `systemd.sh` is
-the single home for unit checks: `systemd-analyze verify` on each shipped unit, plus enablement in the correct instance
-— the `nvm-update` timer in the sandbox account's own `--user instance`, the relabel watcher and handback socket
-in the system instance. The handback chain cannot use the `AI_TOOLS_ALLOWLIST` override — the live daemon execs helpers
-with its own environment, so the helper reads the **real** allowlist — and the automated suite may not write
-that allowlist, so `hooks.sh` asserts only what the deployed `settings.json` **declares** (the hook entries, the deny
-rules, and the ask rule for the typesafe command where it is installed) and the hooks themselves run in the manual
-script, inside the project it claims. The same file reads codex's `requirements.toml` as codex parses it (a TOML parser,
-so a bare key that landed inside a table is not read as set) and pins the sandbox-mode pin, managed hooks only
-from the root-owned directory, and the four hook declarations against the installed bodies. That file is
+so that operator's projects stop being handed back while every DAC assertion stays green. Its session-context rows start
+transient units of the sandbox account's manager from root-owned copies of `sleep`, as the shim starts a session:
+the context the account's own query answers is an `ai_tools_t` one, an entry copy runs in it with and without
+the property, and a `lib_t` copy, a type the policy does not define and an entry copy on a `nosuid` mount each fail
+the start under the property (203, 229, 203) while the last without it runs in the manager's domain. A unit started
+from an entry copy of `bash` reads the boundary from inside `ai_tools_t`: the open of `/sys/fs/selinux/create`
+and a relabel of an entry-typed file the account owns are each refused, beside the same uid opening the `0666` file
+outside the domain and relabelling its own control copy there, since the boundary file's `runuser` vantage keeps root's
+domain and reads DAC alone. The `buildexec` execute grant needs a session, and `selinux/avc/avc-testsuite.sh` probes it.
+`systemd.sh` is the single home for unit checks: `systemd-analyze verify` on each shipped unit, plus enablement
+in the correct instance — the `nvm-update` timer in the sandbox account's own `--user instance`, the relabel watcher
+and handback socket in the system instance. The handback chain cannot use the `AI_TOOLS_ALLOWLIST` override — the live
+daemon execs helpers with its own environment, so the helper reads the **real** allowlist — and the automated suite may
+not write that allowlist, so `hooks.sh` asserts only what the deployed `settings.json` **declares** (the hook entries,
+the deny rules, and the ask rule for the typesafe command where it is installed) and the hooks themselves run
+in the manual script, inside the project it claims. The same file reads codex's `requirements.toml` as codex parses it
+(a TOML parser, so a bare key that landed inside a table is not read as set) and pins the sandbox-mode pin, managed
+hooks only from the root-owned directory, and the four hook declarations against the installed bodies. That file is
 `%config(noreplace)`, so the copy this reads is the one that drifts: the approval policy, the login method and each
 hook's own timeout are therefore read here as well as in unit, and the two states are told apart — a key the file does
 not declare at all is a file predating it and fails with the pristine copy named, while a value that differs is

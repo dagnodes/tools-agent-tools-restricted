@@ -25,8 +25,9 @@ readonly AI_TEST_RESIDUE_FIXED=(/opt/ai-tools/.nvm/versions/node/v0.0.1
 # ai_test_residue_sites <projects-home>: PRINT the directories fixtures are born in, one per line, existing ones only.
 # The operator's home holds the noexec-/tmp fallback dirs and the manual suite's workspace fixtures; the clone area
 # holds the manual `--for` drill's tree beside the label probes; the launcher directory holds the link
-# integration/symlink-helper.sh gives a fixture launcher to drive the removal form. The cgroup v2 root is read
-# from /proc/mounts, the way the stop helper reads it.
+# integration/symlink-helper.sh gives a fixture launcher to drive the removal form. /opt and /run hold
+# integration/selinux.sh's session-context fixtures, one on a mount without nosuid and one on a nosuid mount. The cgroup
+# v2 root is read from /proc/mounts, the way the stop helper reads it.
 ai_test_residue_sites() {
     local home="$1" d mount_point fstype
     local -a sites=(
@@ -40,6 +41,8 @@ ai_test_residue_sites() {
         /opt/ai-tools/.config/systemd/user
         /opt/ai-tools/.config/systemd/user/timers.target.wants
         /var/log/journal
+        /opt
+        /run
     )
     while read -r _ mount_point fstype _; do
         [[ "${fstype}" == "cgroup2" ]] && { sites+=("${mount_point}"); break; }

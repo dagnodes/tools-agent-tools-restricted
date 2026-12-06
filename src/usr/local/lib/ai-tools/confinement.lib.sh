@@ -7,7 +7,8 @@
 # the decision is free of I/O, so it is unit-tested apart from the probing (tests/unit/confinement.sh, no SELinux host
 # needed). The functions that read -- the operator.conf readers and the selinuxfs reader -- are shared by the shim
 # and the status reports through ai_tools_confinement__read_attestation_inputs, so every consumer reads one set
-# of inputs one way. See confinement.rule.md.
+# of inputs one way. The session-context reader, which names the context the session unit is started in, is the shim's
+# alone. See confinement.rule.md.
 #
 # Sourced, not executed. Deployed 644 root:root -- no secrets; sourced by ai-tools-run (as the sandbox account),
 # the status reports, and the unit test (as root).
@@ -245,6 +246,74 @@ ai_tools_confinement__parse_attestation_records() {
     printf '%s|%s\n' "${domain_permissive}" "${current_boolean_values}"
 }
 
+# ai_tools_confinement__read_file_context <path> [selinuxfs-root] -- print <path>'s raw SELinux context
+# as `<user>:<role>:<type>[:<range>]` and return 0; print nothing and return 1 where it cannot be read whole.
+# The context is composed from `secon -R`'s labelled lines, matched by label, so a host's context translation does not
+# reach the result, and each field is accepted only in the context field shape. The range is required
+# where <selinuxfs-root>/mls reads 1 and refused otherwise. <selinuxfs-root> defaults to /sys/fs/selinux; a test passes
+# a fixture tree.
+ai_tools_confinement__read_file_context() {
+    local LC_ALL=C   # the field shapes are ASCII ranges, which a UTF-8 locale widens to other letters
+    local file_path="$1" selinuxfs_root="${2:-/sys/fs/selinux}" policy_mls="" secon_output="" label_line
+    local context_user="" context_role="" context_type="" context_range="" range_required=no
+    local field_shape='^[A-Za-z0-9_]+$' range_shape='^[A-Za-z0-9_.,:-]+$'
+    { read -r policy_mls < "${selinuxfs_root}/mls"; } 2>/dev/null || true
+    [[ "${policy_mls}" == 1 ]] && range_required=yes
+    secon_output="$(secon -R -f "${file_path}" -u -r -t -m 2>/dev/null)" || return 1
+    while IFS= read -r label_line; do
+        case "${label_line}" in
+            'user: '*)      [[ -z "${context_user}" ]]  || return 1; context_user="${label_line#user: }" ;;
+            'role: '*)      [[ -z "${context_role}" ]]  || return 1; context_role="${label_line#role: }" ;;
+            'type: '*)      [[ -z "${context_type}" ]]  || return 1; context_type="${label_line#type: }" ;;
+            'mls-range: '*) [[ -z "${context_range}" ]] || return 1; context_range="${label_line#mls-range: }" ;;
+            '') ;;
+            *) return 1 ;;
+        esac
+    done <<< "${secon_output}"
+    [[ "${context_user}" =~ ${field_shape} && "${context_role}" =~ ${field_shape} \
+       && "${context_type}" =~ ${field_shape} ]] || return 1
+    if [[ "${range_required}" == yes ]]; then
+        [[ "${context_range}" =~ ${range_shape} ]] || return 1
+        printf '%s:%s:%s:%s\n' "${context_user}" "${context_role}" "${context_type}" "${context_range}"
+    else
+        [[ -z "${context_range}" ]] || return 1
+        printf '%s:%s:%s\n' "${context_user}" "${context_role}" "${context_type}"
+    fi
+}
+
+# ai_tools_confinement__read_session_context <manager-context> <entrypoint-path> [selinuxfs-root] -- print the context
+# the kernel computes for a process a manager in <manager-context> starts from <entrypoint-path>, and return 0; print
+# one reason word on stderr and return 1 where it did not answer: `class-unread` (the process class number),
+# `entrypoint-unread` (ai_tools_confinement__read_file_context), `open-refused`, `write-failed`, `read-failed`.
+# <manager-context> is the manager's raw /proc/<pid>/attr/current, passed verbatim. The answer is selinuxfs' create
+# transaction: one descriptor opened read-write on <selinuxfs-root>/create, the request
+# `<manager-context> <entrypoint-context> <class number>` written, and the NUL-terminated answer read back from the same
+# descriptor, since a second open reads an empty answer. The kernel checks security:compute_create against the calling
+# domain, so ai-tools-run calls this before the transition; ai_tools_t is refused the open. What the exec then checks
+# against the answer is in confinement.rule.md. Runs bash builtins and secon, and does not run an interpreter.
+ai_tools_confinement__read_session_context() {
+    local manager_context="$1" entrypoint_path="$2" selinuxfs_root="${3:-/sys/fs/selinux}"
+    local process_class_index="" entrypoint_context="" create_descriptor="" kernel_answer=""
+    { read -r process_class_index < "${selinuxfs_root}/class/process/index"; } 2>/dev/null || true
+    [[ "${process_class_index}" =~ ^[0-9]+$ ]] || { printf 'class-unread\n' >&2; return 1; }
+    entrypoint_context="$(ai_tools_confinement__read_file_context "${entrypoint_path}" "${selinuxfs_root}")" \
+        || { printf 'entrypoint-unread\n' >&2; return 1; }
+    # The open on a path that is not there would create a file outside selinuxfs, so an absent one is refused first.
+    if [[ ! -e "${selinuxfs_root}/create" ]] || ! { exec {create_descriptor}<>"${selinuxfs_root}/create"; } 2>/dev/null
+    then
+        printf 'open-refused\n' >&2; return 1
+    fi
+    if ! { printf '%s %s %s' "${manager_context}" "${entrypoint_context}" "${process_class_index}" \
+               >&"${create_descriptor}"; } 2>/dev/null; then
+        exec {create_descriptor}>&-
+        printf 'write-failed\n' >&2; return 1
+    fi
+    IFS= read -r -d '' kernel_answer <&"${create_descriptor}" 2>/dev/null || kernel_answer=""
+    exec {create_descriptor}>&-
+    [[ -n "${kernel_answer}" ]] || { printf 'read-failed\n' >&2; return 1; }
+    printf '%s\n' "${kernel_answer}"
+}
+
 # ai_tools_confinement__is_selinux_required <operator-conf> -- return 1 when <operator-conf> passes
 # ai_tools_conf__is_trusted and sets AI_TOOLS_REQUIRE_SELINUX to a no value (ai_tools_conf__is_no), 0 otherwise:
 # the requirement is the default, so an absent key, a yes value, a value in neither set (reported), an untrusted
@@ -399,7 +468,7 @@ ai_tools_confinement__classify_boolean_row() {
 
 # ai_tools_confinement__evaluate <selinux-mode> <module-present> <expected-label> <actual-label> <manager-domain>
 #                              [require-selinux] [domain-permissive] [current-boolean-values]
-#                              [required-boolean-values] [policy-shipped]
+#                              [required-boolean-values] [policy-shipped] [session-context]
 # Echo a verdict token and return 0 (launch) or 1 (refuse) from the probed inputs and one operator-declared switch:
 #   selinux-mode            getenforce output ("Enforcing" when type enforcement is active; "" when getenforce did
 #                           not run)
@@ -418,40 +487,51 @@ ai_tools_confinement__classify_boolean_row() {
 #                           takes it; the table's defaults when absent
 #   policy-shipped          "yes" when the compiled core module is on the host, "no" when it is not, as
 #                           ai_tools_confinement__read_policy_shipped reads it; "" when not read
+#   session-context         the context the kernel computes for the session
+#                           (ai_tools_confinement__read_session_context); "" or absent when not read. Decided only
+#                           where ai_tools_confinement__is_session_context_expected holds,
+#                           by ai_tools_confinement__evaluate_session_context.
 #
-#     mode   | module | expected | actual  |    manager     | req | pp  | attestation |        verdict        | result
-#   ---------+--------+----------+---------+----------------+-----+-----+-------------+-----------------------+---------
-#   !Enf     |   -    |    -     |    -    |       -        | no  |  -  |      -      | ok                    | LAUNCH
-#   Enf      |   -    |  exec_t  | exec_t  | init/unconf/"" | no  |  -  |      -      | ok                    | LAUNCH
-#   Enf      | no/""  | !exec_t  |    -    |       -        | no  |  -  |      -      | ok                    | LAUNCH
-#   Enf      |   -    |  exec_t  | exec_t  | init/unconf    | yes |  -  | ok          | ok                    | LAUNCH
-#   Enf/Perm |   no   | !exec_t  |    -    |       -        | yes | no  |      -      | require-policy-absent | refuse
-#   Dis      |   -    |    -     |    -    |       -        | yes |  -  |      -      | require-not-enforcing | refuse
-#   ""       |   -    |    -     |    -    |       -        | yes |  -  |      -      | require-unattested    | refuse
-#   !Enf""   |   -    |    -     |    -    |       -        | yes |  -  |      -      | require-not-enforcing | refuse
-#   Enf      |   -    |  exec_t  | !exec_t |       -        |  -  |  -  |      -      | mislabel              | refuse
-#   Enf      |   -    |  exec_t  | exec_t  | other          |  -  |  -  |      -      | manager-domain        | refuse
-#   Enf      |   -    |  exec_t  | exec_t  | init/unconf/"" | yes |  -  | permissive  | require-permissive    | refuse
-#   Enf      |   -    |  exec_t  | exec_t  | init/unconf/"" | yes |  -  | boolean     | require-boolean       | refuse
-#   Enf      |   -    |  exec_t  | exec_t  | init/unconf    | yes |  -  | unknown     | require-unattested    | refuse
-#   Enf      |   -    |  exec_t  | exec_t  | ""             | yes |  -  | ok/unknown  | require-unattested    | refuse
-#   Enf      |  yes   | !exec_t  |    -    |       -        |  -  |  -  |      -      | unverifiable          | refuse
-#   Enf      |   no   | !exec_t  |    -    |       -        | yes | yes |      -      | require-inactive      | refuse
-#   Enf      |   no   | !exec_t  |    -    |       -        | yes | ""  |      -      | require-unattested    | refuse
-#   Enf      |   ""   | !exec_t  |    -    |       -        | yes |  -  |      -      | require-unattested    | refuse
+#   mode     | module | expected |  actual |   manager   | req |  pp |   attest   | ctx | verdict               | result
+#   ---------+--------+----------+---------+-------------+-----+-----+------------+-----+-----------------------+-------
+#   !Enf     |   -    |    -     |    -    |      -      |  no |  -  |     -      |  -  | ok                    | LAUNCH
+#   Enf      |   -    |  exec_t  |  exec_t | init/unconf |  no |  -  |     -      |  ok | ok                    | LAUNCH
+#   Enf      |   -    |  exec_t  |  exec_t |      ""     |  no |  -  |     -      |  -  | ok                    | LAUNCH
+#   Enf      | no/""  | !exec_t  |    -    |      -      |  no |  -  |     -      |  -  | ok                    | LAUNCH
+#   Enf      |   -    |  exec_t  |  exec_t | init/unconf | yes |  -  |     ok     |  ok | ok                    | LAUNCH
+#   Enf/Perm |   no   | !exec_t  |    -    |      -      | yes |  no |     -      |  -  | require-policy-absent | refuse
+#   Dis      |   -    |    -     |    -    |      -      | yes |  -  |     -      |  -  | require-not-enforcing | refuse
+#   ""       |   -    |    -     |    -    |      -      | yes |  -  |     -      |  -  | require-unattested    | refuse
+#   !Enf""   |   -    |    -     |    -    |      -      | yes |  -  |     -      |  -  | require-not-enforcing | refuse
+#   Enf      |   -    |  exec_t  | !exec_t |      -      |  -  |  -  |     -      |  -  | mislabel              | refuse
+#   Enf      |   -    |  exec_t  |  exec_t |    other    |  -  |  -  |     -      |  -  | manager-domain        | refuse
+#   Enf      |   -    |  exec_t  |  exec_t | init/unconf |  -  |  -  |     -      | !ok | session-context       | refuse
+#   Enf      |   -    |  exec_t  |  exec_t | init/unconf | yes |  -  | permissive |  ok | require-permissive    | refuse
+#   Enf      |   -    |  exec_t  |  exec_t |      ""     | yes |  -  | permissive |  -  | require-permissive    | refuse
+#   Enf      |   -    |  exec_t  |  exec_t | init/unconf | yes |  -  |  boolean   |  ok | require-boolean       | refuse
+#   Enf      |   -    |  exec_t  |  exec_t |      ""     | yes |  -  |  boolean   |  -  | require-boolean       | refuse
+#   Enf      |   -    |  exec_t  |  exec_t | init/unconf | yes |  -  |  unknown   |  ok | require-unattested    | refuse
+#   Enf      |   -    |  exec_t  |  exec_t |      ""     | yes |  -  | ok/unknown |  -  | require-unattested    | refuse
+#   Enf      |  yes   | !exec_t  |    -    |      -      |  -  |  -  |     -      |  -  | unverifiable          | refuse
+#   Enf      |   no   | !exec_t  |    -    |      -      | yes | yes |     -      |  -  | require-inactive      | refuse
+#   Enf      |   no   | !exec_t  |    -    |      -      | yes |  "" |     -      |  -  | require-unattested    | refuse
+#   Enf      |   ""   | !exec_t  |    -    |      -      | yes |  -  |     -      |  -  | require-unattested    | refuse
 #   (Enf is "Enforcing", Perm "Permissive", Dis "Disabled"; !Enf any other value, "" included; !Enf"" any other
 #   non-empty value. A "-" cell is don't-care; "" is empty/unreadable; req "no" is any value other than "yes";
-#   pp is policy-shipped; attestation is ai_tools_confinement__evaluate_attestation's token over the required
-#   Boolean values)
+#   pp is policy-shipped; attest is ai_tools_confinement__evaluate_attestation's token over the required
+#   Boolean values; ctx is ai_tools_confinement__evaluate_session_context's token, "!ok" any other)
 #
 # The LAUNCH rows are the only states that launch, each checked whole before any refusal is classified, so a state
 # the table does not list refuses as unclassified rather than launching. Fail-closed once confinement is EXPECTED
 # (enforcing with the module installed). The `require-policy-absent` row and the `Dis` row are the states
 # ai_tools_confinement__evaluate_dac_only_state names, where the host runs without SELinux confinement by its own
 # configuration: under the requirement both refuse, and `no` is the one way a host declares it runs DAC-only. What each
-# refusal means, and the remedy each one prints, are in confinement.rule.md and in ai-tools-run's refusal text. Two
+# refusal means, and the remedy each one prints, are in confinement.rule.md and in ai-tools-run's refusal text. Three
 # properties of the table are easy to miss reading it: manager-domain is ADVISORY without require, so an unreadable ("")
-# domain does not block there; and every require-* token replaces a launch the same inputs take without require.
+# domain does not block there, and that launch does not carry a session context; session-context refuses at either
+# setting of require, ahead of every require-* token; and every require-* token replaces a launch the same inputs take
+# without
+# require.
 #
 # ai_tools_confinement__evaluate_module_present <matchpathcon-type> Classify the `module-present` verdict input
 # from a probe of a CORE-module-owned path (e.g. `matchpathcon /opt/ai-tools/.config` -> ai_tools_home_t): print "yes"
@@ -529,18 +609,52 @@ ai_tools_confinement__read_required_dac_only_state() {
         "$(ai_tools_confinement__read_policy_shipped "${module_file}")"
 }
 
+# _ai_tools_confinement__is_manager_domain_covered <manager-domain> -- return 0 for a manager domain a domtrans_pattern
+# in ai_tools.te covers, 1 otherwise, "" included.
+_ai_tools_confinement__is_manager_domain_covered() {
+    [[ "$1" == init_t || "$1" == unconfined_t ]]
+}
+
+# ai_tools_confinement__is_session_context_expected <selinux-mode> <expected-label> <actual-label> <manager-domain>
+# Return 0 where a launch names its session's SELinux context on the unit: SELinux Enforcing, the entrypoint mapped
+# to and labelled ai_tools_exec_t, and a manager domain ai_tools.te covers; 1 otherwise, an unread manager domain
+# among them. Pure. The verdict requires an accepted context exactly where this holds, and ai-tools-run queries
+# the context and sets the property by it, so the two cannot disagree about which launch carries the property.
+ai_tools_confinement__is_session_context_expected() {
+    [[ "$1" == Enforcing && "$2" == ai_tools_exec_t && "$3" == ai_tools_exec_t ]] \
+        && _ai_tools_confinement__is_manager_domain_covered "$4"
+}
+
+# ai_tools_confinement__evaluate_session_context <answer> -- print `ok` and return 0 when <answer> is one SELinux
+# context whose type is exactly ai_tools_t; print `absent`, `malformed` or `other-type` and return 1 otherwise.
+# A context is `<user>:<role>:<type>[:<level>]`, each of user, role and type [A-Za-z0-9_]+ and the level
+# [A-Za-z0-9_.,:-]+, matched in the C locale. The shape does not accept `%`, `$`, whitespace or a newline, so no systemd
+# specifier or variable expansion applies to the value ai-tools-run passes as SELinuxContext=. Pure.
+ai_tools_confinement__evaluate_session_context() {
+    local LC_ALL=C   # the shape is ASCII ranges, which a UTF-8 locale widens to other letters
+    local context_shape='^[A-Za-z0-9_]+:[A-Za-z0-9_]+:([A-Za-z0-9_]+)(:[A-Za-z0-9_.,:-]+)?$'
+    [[ -n "$1" ]] || { printf 'absent'; return 1; }
+    [[ "$1" =~ ${context_shape} ]] || { printf 'malformed'; return 1; }
+    [[ "${BASH_REMATCH[1]}" == ai_tools_t ]] || { printf 'other-type'; return 1; }
+    printf 'ok'
+}
+
 ai_tools_confinement__evaluate() {
     local selinux_mode="$1" module_present="$2" expected_label="$3" actual_label="$4" manager_domain="$5"
     local require_selinux="${6:-no}" domain_permissive="${7:-}" current_boolean_values="${8:-}" required_boolean_values
-    local policy_shipped="${10:-}"
+    local policy_shipped="${10:-}" session_context="${11:-}"
     if [[ $# -ge 9 ]]; then
         required_boolean_values="$9"
     else
         required_boolean_values="$(ai_tools_confinement__resolve_required_boolean_values "")"
     fi
     local manager_domain_covered=no entrypoint_labelled=no attestation_verdict dac_only_state=""
-    [[ "${manager_domain}" == "init_t" || "${manager_domain}" == "unconfined_t" ]] && manager_domain_covered=yes
+    local session_context_expected=no session_context_accepted=no
+    _ai_tools_confinement__is_manager_domain_covered "${manager_domain}" && manager_domain_covered=yes
     [[ "${expected_label}" == "ai_tools_exec_t" && "${actual_label}" == "ai_tools_exec_t" ]] && entrypoint_labelled=yes
+    ai_tools_confinement__is_session_context_expected "${selinux_mode}" "${expected_label}" "${actual_label}" \
+        "${manager_domain}" && session_context_expected=yes
+    ai_tools_confinement__evaluate_session_context "${session_context}" >/dev/null && session_context_accepted=yes
     attestation_verdict="$(ai_tools_confinement__evaluate_attestation "${domain_permissive}" "${current_boolean_values}" \
                                "${required_boolean_values}")" || true
     dac_only_state="$(ai_tools_confinement__evaluate_dac_only_state "${selinux_mode}" "${module_present}" "${policy_shipped}")" \
@@ -552,8 +666,12 @@ ai_tools_confinement__evaluate() {
         if [[ "${selinux_mode}" != "Enforcing" ]]; then
             printf 'ok'; return 0
         fi
-        # Confined: the transition's inputs verified; an unreadable manager domain is advisory here.
-        if [[ "${entrypoint_labelled}" == yes && ( "${manager_domain_covered}" == yes || -z "${manager_domain}" ) ]]; then
+        # Confined: the transition's inputs verified, and the session's context named.
+        if [[ "${session_context_expected}" == yes && "${session_context_accepted}" == yes ]]; then
+            printf 'ok'; return 0
+        fi
+        # An unreadable manager domain is advisory here, and the launch does not carry a session context.
+        if [[ "${entrypoint_labelled}" == yes && -z "${manager_domain}" ]]; then
             printf 'ok'; return 0
         fi
         # The SELinux layer was never installed on this host: an intentional DAC-only deployment.
@@ -561,9 +679,9 @@ ai_tools_confinement__evaluate() {
         then
             printf 'ok'; return 0
         fi
-    elif [[ "${selinux_mode}" == "Enforcing" && "${entrypoint_labelled}" == yes \
-            && "${manager_domain_covered}" == yes && "${attestation_verdict}" == ok ]]; then
-        # Confined and attested.
+    elif [[ "${session_context_expected}" == yes && "${session_context_accepted}" == yes \
+            && "${attestation_verdict}" == ok ]]; then
+        # Confined, the session's context named, and attested.
         printf 'ok'; return 0
     fi
 
@@ -579,6 +697,9 @@ ai_tools_confinement__evaluate() {
     if [[ "${expected_label}" == "ai_tools_exec_t" ]]; then
         [[ "${actual_label}" != "ai_tools_exec_t" ]] && { printf 'mislabel'; return 1; }
         [[ -n "${manager_domain}" && "${manager_domain_covered}" == no ]] && { printf 'manager-domain'; return 1; }
+        if [[ "${session_context_expected}" == yes && "${session_context_accepted}" == no ]]; then
+            printf 'session-context'; return 1
+        fi
         [[ "${attestation_verdict}" == permissive ]] && { printf 'require-permissive'; return 1; }
         [[ "${attestation_verdict}" == boolean ]] && { printf 'require-boolean'; return 1; }
         if [[ -z "${manager_domain}" || "${attestation_verdict}" == unknown ]]; then

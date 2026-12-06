@@ -797,4 +797,164 @@ else
     fi
 fi
 
+section "ai-tools-run: every launch writes its launch line"
+
+# The `launch:` line is the journal's record of a session, so it is written outside the conditional probes: a launch
+# that read no SELinux mode with the requirement off -- a declared DAC-only container without getenforce -- writes it
+# too. Driving a launch would leave the line in the host's journal, so the shim's own lines are read
+# out of the installed file and run in a shell of their own with `audit` printing its message: the top-level
+# initialisations, then the line, as that state leaves them. The label reads run before the line with matchpathcon
+# and stat as shell functions: the control is a read that completes and prints each type, then one that completes
+# without a type prints `none`, and one that fails prints `unread`.
+# shellcheck disable=SC2016  # grep patterns over the shim's own text
+crun_launch_inits="$(grep -E '^(expected_entrypoint_type|domain_permissive|exec_label_log_field)=' "${CRUN}" || true)"
+crun_launch_audit="$(grep -E '^audit info "launch: ' "${CRUN}" || true)"
+# shellcheck disable=SC2016
+crun_label_read="$(awk '/^        if (expected|actual)_entrypoint_context="\$\(/ { inside = 1 } inside { print } inside && /^        fi$/ { inside = 0 }' "${CRUN}")"
+if [[ "$(wc -l <<< "${crun_launch_inits}")" != 3 || "$(wc -l <<< "${crun_launch_audit}")" != 1 \
+        || -z "${crun_launch_audit}" || "$(grep -c '^        fi$' <<< "${crun_label_read}")" != 2 ]]; then
+    fail "the launch line is not written at the shim's top level, or its initialisations or the two label reads are not where this reads them (inits '${crun_launch_inits//$'\n'/; }', line '${crun_launch_audit:0:60}', label reads '${crun_label_read//$'\n'/; }') -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    # launch_line <reads> : the message the launch line prints after the initialisations and <reads>.
+    launch_line() {
+        env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail
+            audit() { printf "%s\n" "$2"; }
+            agent_name=acme selinux_mode="" require_selinux=no entrypoint_path=/opt/ai-tools/acme
+            eval "$1"; eval "$2"; eval "$3"' _ "${crun_launch_inits}" "$1" "${crun_launch_audit}" 2>&1 || true
+    }
+    # label_reads <matchpathcon body> <stat body> : the two reads, after the stubs.
+    label_reads() { printf 'matchpathcon() { %s; }; stat() { %s; }\n%s\n' "$1" "$2" "${crun_label_read}"; }
+    crun_read_line="$(launch_line "$(label_reads 'printf "system_u:object_r:usr_t:s0\n"' \
+        'printf "system_u:object_r:ai_tools_exec_t:s0\n"')")"
+    if [[ "${crun_read_line}" != *' exec_label=ai_tools_exec_t expected=usr_t '* ]]; then
+        fail "control: the launch line after reads that complete did not print each type read ('${crun_read_line}'), so the rows show nothing"
+    else
+        pass "control: the launch line after reads that complete prints each type read"
+        crun_typeless_line="$(launch_line "$(label_reads 'printf "<<none>>\n"' 'printf "?\n"')")"
+        crun_failed_line="$(launch_line "$(label_reads 'return 1' 'return 1')")"
+        crun_unread_line="$(launch_line :)"
+        if [[ "${crun_typeless_line}" == *' exec_label=none expected=none '* ]]; then
+            pass "a label read that completes without a type prints none"
+        else
+            fail "a label read that completed without a type printed '${crun_typeless_line}'"
+        fi
+        if [[ "${crun_failed_line}" == *' exec_label=unread expected=unread '* ]]; then
+            pass "a label read that fails prints unread, not none"
+        else
+            fail "a label read that failed printed '${crun_failed_line}'"
+        fi
+        if [[ "${crun_unread_line}" == 'launch: agent=acme selinux=unknown '*' exec_label=unread expected=unread '*' require=no '* ]]; then
+            pass "a launch that read no SELinux mode with the requirement off writes one launch line, its labels marked unread"
+        else
+            fail "the launch line in the state the probes skip read '${crun_unread_line}'"
+        fi
+    fi
+fi
+
+section "ai-tools-run: a confined launch names the session's SELinux context"
+
+# Read as source: a launch that reached systemd-run would start a session. The property array is on the systemd-run
+# call, built in one place from the verdict's own predicate, with no `-` prefix, so a context systemd cannot set fails
+# the unit; the verdict's session-context token has an arm refusing under its code; the manager is read
+# from user@<uid>.service's MainPID and no longer through pgrep.
+# shellcheck disable=SC2016  # grep patterns over the shim's own text
+crun_launch_call="$(awk '/^systemd-run --user --pty --quiet/ { inside = 1 } inside { print } inside && /-- "\$\{session_exec_path\}"/ { exit }' "${CRUN}")"
+if grep -qF '"${session_context_property[@]}"' <<< "${crun_launch_call}"; then
+    pass "the systemd-run call carries the session-context property array"
+else
+    fail "the systemd-run call does not carry \"\${session_context_property[@]}\""
+fi
+# shellcheck disable=SC2016
+crun_property_lines="$(grep -cE '^[[:space:]]*session_context_property=\( "--property=SELinuxContext=\$\{session_context\}" \)$' "${CRUN}" || true)"
+# shellcheck disable=SC2016
+crun_property_gate="$(grep -B1 -E '^[[:space:]]*session_context_property=\( "--property=' "${CRUN}" || true)"
+crun_property_gate="${crun_property_gate%%$'\n'*}"
+# shellcheck disable=SC2016
+crun_expected_set="$(grep -A2 -E '^[[:space:]]*if ai_tools_confinement__is_session_context_expected ' "${CRUN}" | grep -cE '^[[:space:]]*session_context_expected=yes$' || true)"
+crun_expected_assignments="$(grep -cE '^[[:space:]]*session_context_expected=yes$' "${CRUN}" || true)"
+if [[ "${crun_property_lines}" == 1 && "${crun_property_gate}" == *'"${session_context_expected}" == yes'* \
+        && "${crun_expected_set}" == 1 && "${crun_expected_assignments}" == 1 ]]; then
+    pass "the property is SELinuxContext= without a dash prefix, set where the verdict's predicate holds"
+else
+    fail "the property assignment (${crun_property_lines}), its gate ('${crun_property_gate}'), the predicate call (${crun_expected_set}) or the one assignment it sets (${crun_expected_assignments}) is not where this reads it"
+fi
+crun_context_arm="$(awk '/^        session-context\)$/ { inside = 1 } inside { print } inside && /;;$/ { exit }' "${CRUN}")"
+if grep -q 'refuse MSG-R4K2 ' <<< "${crun_context_arm}"; then
+    pass "the verdict's case refuses session-context under MSG-R4K2"
+else
+    fail "the verdict's case has no session-context arm refusing under MSG-R4K2"
+fi
+# shellcheck disable=SC2016
+if grep -qE 'systemctl show --property=MainPID --value "user@\$\{UID\}\.service"' "${CRUN}" \
+        && ! grep -qE '^[^#]*\bpgrep\b' "${CRUN}"; then
+    pass "the shim reads the user manager from user@<uid>.service's MainPID and does not run pgrep"
+else
+    fail "the shim does not read the manager from user@<uid>.service's MainPID, or still runs pgrep"
+fi
+
+# The early-exit warning's lines where the unit named the context, read out of the installed shim and run with the label
+# reader stubbed: the 229 line, and after a 203 the relabel only where the label now differs, the label unknown
+# where the read fails, and the other causes where it is unchanged. The control runs the block with no property set.
+crun_context_block="$(awk '/^    early_exit_context_lines=\(\)$/ { inside = 1 } inside { print } inside && /^    fi$/ { exit }' "${CRUN}")"
+if [[ -z "${crun_context_block}" ]]; then
+    fail "ai-tools-run's early-exit context lines are not where this reads them -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    # early_exit_lines <status> <label|unread> <property|none> : the lines the block builds, one per line.
+    early_exit_lines() {
+        env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail
+            ai_tools_confinement__read_file_context() { [[ "${fixture_label}" != unread ]] || return 1
+                                                       printf "%s\n" "${fixture_label}"; }
+            session_exit_status="$1" fixture_label="$2" session_unit_name=ai-tools-acme-1.service
+            session_exec_path=/opt/ai-tools/.nvm/versions/node/v1.2.3/bin/acme session_context_log_field=u:r:ai_tools_t:s0
+            declare -a session_context_property=()
+            [[ "$3" == none ]] || session_context_property=( "--property=SELinuxContext=u:r:ai_tools_t:s0" )
+            eval "$4"
+            printf "%s\n" "${early_exit_context_lines[@]+"${early_exit_context_lines[@]}"}"' \
+            _ "$1" "$2" "$3" "${crun_context_block}" 2>&1 || true
+    }
+    crun_control="$(early_exit_lines 203 bin_t none)"
+    if [[ -n "${crun_control}" ]]; then
+        fail "control: with no property set the block still printed lines ('${crun_control}'), so the rows show nothing"
+    else
+        pass "control: with no property set the early-exit warning gains no context line"
+        crun_229="$(early_exit_lines 229 system_u:object_r:ai_tools_exec_t:s0 set)"
+        crun_moved="$(early_exit_lines 203 system_u:object_r:bin_t:s0 set)"
+        crun_kept="$(early_exit_lines 203 system_u:object_r:ai_tools_exec_t:s0 set)"
+        crun_unread="$(early_exit_lines 203 unread set)"
+        [[ "${crun_229}" == *"Status 229 may be systemd's for a SELinux context it could not set"* ]] \
+            && pass "a 229 names the context systemd may have failed to set" \
+            || fail "a 229 printed: ${crun_229}"
+        [[ "${crun_moved}" == *"now labelled system_u:object_r:bin_t:s0"* && "${crun_moved}" == *"entrypoints relabel"* ]] \
+            && pass "a 203 over a label that now differs names it and the relabel" \
+            || fail "a 203 over a changed label printed: ${crun_moved}"
+        [[ "${crun_kept}" == *"noexec or nosuid mount"* && "${crun_kept}" != *"entrypoints relabel"* ]] \
+            && pass "a 203 over an unchanged label names the other causes and not the relabel" \
+            || fail "a 203 over an unchanged label printed: ${crun_kept}"
+        [[ "${crun_unread}" == *"could not be read"* && "${crun_unread}" != *"entrypoints relabel"* ]] \
+            && pass "a 203 whose label read fails says the label is unknown" \
+            || fail "a 203 with an unread label printed: ${crun_unread}"
+    fi
+fi
+
+# The shim runs this read as the sandbox account, so the account's own systemctl show is what answers, not root's: it
+# must name the pid root reads for the same unit, a process of that account whose context the account can read.
+crun_manager_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null || true)"
+crun_root_pid="$(systemctl show --property=MainPID --value "user@${crun_manager_uid}.service" 2>/dev/null || true)"
+if [[ -z "${crun_manager_uid}" || ! "${crun_root_pid}" =~ ^[1-9][0-9]*$ ]]; then
+    skip "the sandbox account's read of its user manager" "user@${crun_manager_uid:-?}.service has no main process (linger off, or the manager down)"
+else
+    crun_account_pid="$(timeout 10 runuser -u "${SANDBOX_USER}" -- \
+        systemctl show --property=MainPID --value "user@${crun_manager_uid}.service" < /dev/null 2>&1 || true)"
+    # The account opens the file itself: a redirection here would be root's open.
+    crun_account_context="$(timeout 10 runuser -u "${SANDBOX_USER}" -- \
+        cat "/proc/${crun_root_pid}/attr/current" < /dev/null 2>/dev/null | tr -d '\000' || true)"
+    crun_manager_owner="$(stat -c '%u' "/proc/${crun_root_pid}" 2>/dev/null || true)"
+    if [[ "${crun_account_pid}" == "${crun_root_pid}" && "${crun_manager_owner}" == "${crun_manager_uid}" \
+            && -n "${crun_account_context}" ]]; then
+        pass "the sandbox account's systemctl show names its manager (pid ${crun_root_pid}), whose context it reads (${crun_account_context})"
+    else
+        fail "the sandbox account's read gave pid '${crun_account_pid}' against root's '${crun_root_pid}' (owner uid '${crun_manager_owner}'), context '${crun_account_context}'"
+    fi
+fi
+
 finish
