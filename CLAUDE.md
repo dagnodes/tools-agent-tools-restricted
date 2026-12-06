@@ -92,8 +92,10 @@ Each step's mechanism is in the rule files the [Component map](#component-map) n
 
 1. An agent's command (`claude`) resolves to the one launch wrapper (`/usr/local/bin/ai-tools-launch`,
    through the `/usr/local/bin/claude` symlink the agent's package ships), running as the non-root operator who invoked
-   it; it refuses a caller not in the `ai-ops` operators group before doing anything else, and a command name no enabled
-   agent manifest claims.
+   it. Its first gate refuses a caller not in the `ai-ops` operators group, before it reads the caller's configuration
+   or working directory; the refusals that answer ahead of that gate are decided by the install and the invoked name
+   alone — a library directory that is not root's alone, a gate library that does not load, a name outside a launcher's
+   form. It also refuses a command name no enabled agent manifest claims.
 2. The wrapper launches only inside a project the operator's registry lists, and refuses a CWD a disabled or excluded
    line covers.
 3. It resolves the versioned binary via a single `readlink` hop, validates it, and execs the shared confinement shim
