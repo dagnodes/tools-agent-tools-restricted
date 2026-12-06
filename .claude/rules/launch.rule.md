@@ -244,8 +244,10 @@ Two launch-side consequences: PATH is **assembled and emitted once**, after the 
 (root-owned, least-writable first) always precede any addition; and the fragments and pins are sourced **as
 `SANDBOX_USER`, before the unit is created**, which is why each file — and the directory holding it, and the libraries
 doing the sourcing — must be root-owned and non-group-writable. A failing check refuses the launch (`MSG-A5Z2`), naming
-the owner and mode the predicate read, since a fragment carries what the operator configured for its provider;
-an installed-but-disabled provider contributes neither a fragment nor pins.
+the owner and mode the predicate read, since a fragment carries what the operator configured for its provider.
+The predicate reads owner and mode alone, so the shim also refuses (`MSG-B9Y2`) a directory it cannot search and a file
+it cannot read, where every fragment would otherwise read as absent; an installed-but-disabled provider contributes
+neither a fragment nor pins.
 
 **A session launch empties the caches a running session uses, when they are due.** Before the last-moment re-check,
 `ai-tools-run` loads `cache-cleanup.lib.sh` and calls `ai_tools_cache_cleanup__remove_due_groups` in its own process,

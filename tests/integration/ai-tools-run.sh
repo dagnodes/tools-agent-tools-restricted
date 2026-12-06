@@ -223,6 +223,56 @@ else
         else
             fail "a dangling fragment symlink read as an absent fragment: ${crun_env_out}"
         fi
+        rm -f "${crun_env_dir}/acme.env.sh"; crun_env_file acme.env.sh ACME=1
+        # The trust predicate reads owner and mode alone, so a root-owned directory the sandbox account cannot search,
+        # or a fragment it cannot read, passes it; each refuses under MSG-B9Y2, where a fragment in an unsearchable
+        # directory would read as absent. Root reads past every mode, so these run as the sandbox account (as_sandbox),
+        # with the same tree searchable and readable as the control. crun_session_env_as_sandbox : the sourcing
+        # as the sandbox account, leaving $crun_env_status and $crun_env_out.
+        crun_session_env_as_sandbox() {
+            crun_env_status=0
+            # shellcheck disable=SC2016  # the inner shell expands these
+            crun_env_out="$(as_sandbox /usr/bin/bash -c 'set -euo pipefail
+                source /usr/local/lib/ai-tools/msg.lib.sh; source /usr/local/lib/ai-tools/conf.lib.sh
+                audit() { :; }
+                ai_tools_providers__list_enabled_integrations() { printf "widget\n"; }
+                SESSION_ENV_DIR="$1" agent_name=acme
+                declare -a enabled_agent_names=( acme ) session_environment_options=() session_path_entries=()
+                eval "$2"
+                _ai_tools_run__source_session_env
+                printf "OPTIONS=%s\n" "${session_environment_options[*]}"' \
+                _ "${crun_env_dir}" "${crun_session_env_functions}" 2>&1)" || crun_env_status=$?
+        }
+        crun_session_env_as_sandbox
+        if [[ "${crun_env_status}" -ne 0 \
+                || "${crun_env_out}" != *"OPTIONS=--setenv=WIDGET=1 --setenv=ACME_PIN=1 --setenv=ACME=1"* ]]; then
+            fail "control: the sandbox account did not source the readable tree in order (status ${crun_env_status}): ${crun_env_out}"
+        else
+            pass "control: the sandbox account sources a searchable, readable session-env tree in order"
+            chmod 0700 "${crun_env_dir}"
+            if [[ "$(stat -c '%u %a' "${crun_env_dir}")" != "0 700" ]]; then
+                fail "fixture: ${crun_env_dir} is not root-owned 700 ($(stat -c '%u %a' "${crun_env_dir}"))"
+            else
+                crun_session_env_as_sandbox
+                if [[ "${crun_env_status}" -ne 0 ]]; then
+                    assert_msg MSG-B9Y2 "${crun_env_out}" "a session-env directory the sandbox account cannot search refuses the launch"
+                else
+                    fail "a session-env directory the sandbox account cannot search launched without its fragments: ${crun_env_out}"
+                fi
+            fi
+            chmod 0755 "${crun_env_dir}"; chmod 0600 "${crun_env_dir}/acme.env.sh"
+            if [[ "$(stat -c '%u %a' "${crun_env_dir}/acme.env.sh")" != "0 600" ]]; then
+                fail "fixture: acme.env.sh is not root-owned 600 ($(stat -c '%u %a' "${crun_env_dir}/acme.env.sh"))"
+            else
+                crun_session_env_as_sandbox
+                if [[ "${crun_env_status}" -ne 0 ]]; then
+                    assert_msg MSG-B9Y2 "${crun_env_out}" "a fragment the sandbox account cannot read refuses the launch"
+                else
+                    fail "a fragment the sandbox account cannot read was passed over: ${crun_env_out}"
+                fi
+            fi
+            chmod 0644 "${crun_env_dir}/acme.env.sh"
+        fi
     else
         fail "control: the trusted session-env tree did not source in order (status ${crun_env_status}): ${crun_env_out}"
     fi

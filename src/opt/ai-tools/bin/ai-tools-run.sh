@@ -652,6 +652,7 @@ source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or 
     local fragment_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
     [[ -e "${fragment_path}" || -L "${fragment_path}" ]] || return 0
     ai_tools_conf__is_trusted "${fragment_path}" || _ai_tools_run__refuse_untrusted_session_env "${fragment_path}"
+    [[ -r "${fragment_path}" ]] || _ai_tools_run__refuse_unreadable_session_env "${fragment_path}"
     # shellcheck source=/dev/null
     source "${fragment_path}"
 }
@@ -666,13 +667,25 @@ _ai_tools_run__refuse_untrusted_session_env() {
            'an administrator restores the installed layout with:' \
            '  atr admin system layout reconcile'
 }
+# _ai_tools_run__refuse_unreadable_session_env <path> : the refusal for a session-env directory this account cannot
+# search, or a fragment it cannot read, that the trust predicate accepted: the predicate reads owner and mode alone,
+# so a root-owned 0700 directory passes it, and each fragment in it then reads as an absent file.
+_ai_tools_run__refuse_unreadable_session_env() {
+    local unreadable_reason
+    unreadable_reason="$(ai_tools_conf__read_unreadable_reason "$1")"
+    audit warning "REFUSED: session-env input ${1} is not readable by this account (${unreadable_reason})"
+    refuse MSG-B9Y2 "a session-env input this account cannot read -- refusing to launch" \
+           "${1}: ${unreadable_reason}"
+}
 # _ai_tools_run__source_session_env : source the session env in the order this section states. A host without
-# the directory has no fragment to source.
+# the directory has no fragment to source; a directory this account cannot search refuses, since every fragment in it
+# would read as absent.
 _ai_tools_run__source_session_env() {
     if [[ -e "${SESSION_ENV_DIR}" || -L "${SESSION_ENV_DIR}" ]] && ! ai_tools_conf__is_trusted "${SESSION_ENV_DIR}"; then
         _ai_tools_run__refuse_untrusted_session_env "${SESSION_ENV_DIR}"
     fi
     [[ -d "${SESSION_ENV_DIR}" ]] || return 0
+    [[ -x "${SESSION_ENV_DIR}" ]] || _ai_tools_run__refuse_unreadable_session_env "${SESSION_ENV_DIR}"
     while IFS= read -r enabled_integration_name; do
         [[ -n "${enabled_integration_name}" ]] && source_session_env_fragment "${enabled_integration_name}"
     done < <(ai_tools_providers__list_enabled_integrations 2>/dev/null)
