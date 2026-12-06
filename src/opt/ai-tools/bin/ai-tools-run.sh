@@ -624,20 +624,36 @@ declare -a session_path_entries=()
 #
 # This runs as @SANDBOX_USER@ and decides what the agent's own session gets, so every file -- and the directory holding
 # it, since a group-writable directory lets a non-root writer replace a root-owned file inside it -- must pass
-# ai_tools_conf__is_trusted; where a file fails it, the file is skipped and logged, never sourced. Fragments and pins
-# are additive, so skipping one costs the session that provider's environment and leaves every other property intact.
+# ai_tools_conf__is_trusted; where the directory or a file fails it, the launch is refused before that file is sourced,
+# naming what the predicate read. A fragment carries what the operator configured for that provider -- for claude-code
+# the custom endpoint and the system prompt's content check -- so a session started without it would run
+# with a configuration the operator did not set up. A symlink is refused like any other untrusted entry, a dangling one
+# included, rather than read as an absent file.
 source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or <provider>.pins.env.sh
-    local provider_name="$1" fragment_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
-    [[ -e "${fragment_path}" ]] || return 0
-    if ! ai_tools_conf__is_trusted "${fragment_path}"; then
-        ai_tools_msg__warn "ai-tools-run: skipping session env for ${provider_name} -- ${fragment_path} is not root-owned or is writable by group/other"
-        audit warning "session-env fragment skipped: ${fragment_path}"
-        return 0
-    fi
+    local fragment_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
+    [[ -e "${fragment_path}" || -L "${fragment_path}" ]] || return 0
+    ai_tools_conf__is_trusted "${fragment_path}" || _ai_tools_run__refuse_untrusted_session_env "${fragment_path}"
     # shellcheck source=/dev/null
     source "${fragment_path}"
 }
-if ai_tools_conf__is_trusted "${SESSION_ENV_DIR}"; then
+# _ai_tools_run__refuse_untrusted_session_env <path> : the refusal for a session-env directory or file the trust
+# predicate refused, with the owner and mode it read.
+_ai_tools_run__refuse_untrusted_session_env() {
+    local untrusted_reason
+    untrusted_reason="$(ai_tools_conf__read_untrusted_reason "$1")"
+    audit warning "REFUSED: session-env input ${1} is not root's alone (${untrusted_reason})"
+    refuse MSG-A5Z2 "a session-env input is not root's alone -- refusing to launch" \
+           "${1}: ${untrusted_reason}" \
+           'an administrator restores the installed layout with:' \
+           '  atr admin system layout reconcile'
+}
+# _ai_tools_run__source_session_env : source the session env in the order this section states. A host without
+# the directory has no fragment to source.
+_ai_tools_run__source_session_env() {
+    if [[ -e "${SESSION_ENV_DIR}" || -L "${SESSION_ENV_DIR}" ]] && ! ai_tools_conf__is_trusted "${SESSION_ENV_DIR}"; then
+        _ai_tools_run__refuse_untrusted_session_env "${SESSION_ENV_DIR}"
+    fi
+    [[ -d "${SESSION_ENV_DIR}" ]] || return 0
     while IFS= read -r enabled_integration_name; do
         [[ -n "${enabled_integration_name}" ]] && source_session_env_fragment "${enabled_integration_name}"
     done < <(ai_tools_providers__list_enabled_integrations 2>/dev/null)
@@ -645,10 +661,8 @@ if ai_tools_conf__is_trusted "${SESSION_ENV_DIR}"; then
         source_session_env_fragment "${enabled_agent_name}" pins
     done
     source_session_env_fragment "${agent_name}"
-elif [[ -e "${SESSION_ENV_DIR}" ]]; then
-    ai_tools_msg__warn "ai-tools-run: skipping all session env -- ${SESSION_ENV_DIR} is not root-owned or is writable by group/other"
-    audit warning "session-env directory untrusted: ${SESSION_ENV_DIR}"
-fi
+}
+_ai_tools_run__source_session_env
 
 (( ${#session_path_entries[@]} > 0 )) && session_path+=":$(IFS=:; printf '%s' "${session_path_entries[*]}")"
 session_environment_options+=( "--setenv=PATH=${session_path}" )

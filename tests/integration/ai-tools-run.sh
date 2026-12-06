@@ -134,6 +134,87 @@ else
     fail "ai-tools-run sources the session env out of order (integrations line ${crun_integrations_line}, pins line ${crun_pins_line}, agent line ${crun_agent_line})"
 fi
 
+# An untrusted session-env directory, pins file or fragment refuses the launch under MSG-A5Z2, naming the owner and mode
+# the predicate read: a fragment carries what the operator configured for its provider, so a launch without it would run
+# a session the operator did not set up. Driving the shim would need a valid launch, so the sourcing functions
+# and `refuse` are read out of the installed shim and run over a root-owned fixture directory, with the integration list
+# stubbed. The control is the trusted tree, which sources the integration, the pins and the fragment in order; each
+# untrusted fixture's mode is read back before its run. The boundary half is boundary/providers.sh's session-env.d rows.
+[[ -n "${TESTDIR:-}" ]] || mktestdir
+crun_session_env_functions="$(extract_function "${CRUN}" refuse; extract_function "${CRUN}" source_session_env_fragment
+    extract_function "${CRUN}" _ai_tools_run__refuse_untrusted_session_env
+    extract_function "${CRUN}" _ai_tools_run__source_session_env)"
+if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 4 ]]; then
+    fail "ai-tools-run's session-env functions are not where this reads them -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    crun_env_dir="${TESTDIR}/session-env.d"
+    install -d -o root -g root -m 0755 "${crun_env_dir}"
+    # crun_env_file <name> <setenv> : a root-owned 0644 file appending one --setenv= entry.
+    crun_env_file() {
+        printf 'session_environment_options+=( "--setenv=%s" )\n' "$2" > "${crun_env_dir}/$1"
+        chown root:root "${crun_env_dir}/$1"; chmod 0644 "${crun_env_dir}/$1"
+    }
+    crun_env_file widget.env.sh WIDGET=1; crun_env_file acme.pins.env.sh ACME_PIN=1; crun_env_file acme.env.sh ACME=1
+    # crun_session_env_run : the sourcing over the fixture, leaving $crun_env_status and $crun_env_out.
+    crun_session_env_run() {
+        crun_env_status=0
+        # shellcheck disable=SC2016  # the inner shell expands these
+        crun_env_out="$(env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail
+            source /usr/local/lib/ai-tools/msg.lib.sh; source /usr/local/lib/ai-tools/conf.lib.sh
+            audit() { :; }
+            ai_tools_providers__list_enabled_integrations() { printf "widget\n"; }
+            SESSION_ENV_DIR="$1" agent_name=acme
+            declare -a enabled_agent_names=( acme ) session_environment_options=() session_path_entries=()
+            eval "$2"
+            _ai_tools_run__source_session_env
+            printf "OPTIONS=%s\n" "${session_environment_options[*]}"' \
+            _ "${crun_env_dir}" "${crun_session_env_functions}" 2>&1)" || crun_env_status=$?
+    }
+    crun_session_env_run
+    if [[ "${crun_env_status}" -eq 0 \
+            && "${crun_env_out}" == *"OPTIONS=--setenv=WIDGET=1 --setenv=ACME_PIN=1 --setenv=ACME=1"* ]]; then
+        pass "control: a trusted session-env tree sources the integration, the pins and the fragment in order"
+        # crun_env_refused <what> <path> <mode-read-back> : the last run refused under MSG-A5Z2, naming <path>
+        # with the mode it read.
+        crun_env_refused() {
+            if [[ "$(stat -c '%u %a' "$2")" != "0 $3" ]]; then
+                fail "fixture: $2 is not root-owned $3 ($(stat -c '%u %a' "$2"))"
+            elif [[ "${crun_env_status}" -eq 0 ]]; then
+                fail "$1: the launch went on: ${crun_env_out}"
+            else
+                assert_msg MSG-A5Z2 "${crun_env_out}" "$1"
+                [[ "${crun_env_out}" == *"$2: owner=0 mode=$3,"* ]] \
+                    && pass "and the refusal names $(basename -- "$2") with the owner and mode it read" \
+                    || fail "the refusal does not name $2 with what it read: ${crun_env_out}"
+            fi
+        }
+        chmod 0775 "${crun_env_dir}"; crun_session_env_run
+        crun_env_refused "a group-writable session-env directory refuses the launch" "${crun_env_dir}" 775
+        chmod 0755 "${crun_env_dir}"
+        for crun_env_name in widget.env.sh acme.pins.env.sh acme.env.sh; do
+            chmod 0664 "${crun_env_dir}/${crun_env_name}"; crun_session_env_run
+            crun_env_refused "a group-writable ${crun_env_name} refuses the launch" "${crun_env_dir}/${crun_env_name}" 664
+            chmod 0644 "${crun_env_dir}/${crun_env_name}"
+        done
+        mv "${crun_env_dir}/acme.env.sh" "${TESTDIR}/acme.env.sh"
+        ln -s "${TESTDIR}/acme.env.sh" "${crun_env_dir}/acme.env.sh"; crun_session_env_run
+        if [[ "${crun_env_status}" -ne 0 ]]; then
+            assert_msg MSG-A5Z2 "${crun_env_out}" "a symlinked fragment refuses the launch"
+        else
+            fail "a symlinked fragment was sourced: ${crun_env_out}"
+        fi
+        rm -f "${crun_env_dir}/acme.env.sh"; ln -s "${TESTDIR}/absent.env.sh" "${crun_env_dir}/acme.env.sh"
+        crun_session_env_run
+        if [[ "${crun_env_status}" -ne 0 ]]; then
+            assert_msg MSG-A5Z2 "${crun_env_out}" "a dangling fragment symlink refuses the launch, not read as an absent file"
+        else
+            fail "a dangling fragment symlink read as an absent fragment: ${crun_env_out}"
+        fi
+    else
+        fail "control: the trusted session-env tree did not source in order (status ${crun_env_status}): ${crun_env_out}"
+    fi
+fi
+
 # ai-tools-run pins the session's kernel-confinement properties on the transient unit:
 # RestrictNamespaces=yes (the seccomp filter that blocks clone(CLONE_NEWUSER) and forces
 # PR_SET_NO_NEW_PRIVS) and NoNewPrivileges=yes. These are trust-chain step 4; a revert here would launch sessions
@@ -560,7 +641,7 @@ section "ai-tools-run: a disabled agent's package in the toolchain refuses every
 if [[ -e "${fake_version_dir:-/opt/ai-tools/.nvm/versions/node/v0.0.1}" ]]; then
     fail "/opt/ai-tools/.nvm/versions/node/v0.0.1 already exists -- residue of an earlier case; run \`tests/run.sh residue\` and rerun"
 else
-    mktestdir
+    [[ -n "${TESTDIR:-}" ]] || mktestdir
     residue_agents="${TESTDIR}/agents.d"
     mkdir -m 0755 "${residue_agents}"
     cp /usr/local/lib/ai-tools/agents.d/*.conf "${residue_agents}/" 2>/dev/null || true
