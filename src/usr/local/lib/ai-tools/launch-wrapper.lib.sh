@@ -179,7 +179,7 @@ ai_tools_launch_wrapper__init() {
     local -a conf_functions=(
         ai_tools_conf__parse_path_entry ai_tools_conf__find_unmigrated_items ai_tools_conf__find_paths_ahead_of_clock
         ai_tools_conf__resolve_registry ai_tools_conf__load_allowlist ai_tools_conf__find_covering_path
-        ai_tools_conf__has_allowlist_entry ai_tools_conf__is_trusted
+        ai_tools_conf__has_allowlist_entry ai_tools_conf__is_trusted ai_tools_conf__read_untrusted_reason
     )
     local conf_function conf_loaded=no
     # shellcheck source=SCRIPTDIR/conf.lib.sh
@@ -833,8 +833,10 @@ ai_tools_launch_wrapper__append_agent_args() {
         reason="the agent name is not one a file can carry"
     elif [[ ! -f "${hook}" ]]; then
         reason="the manifest declares it, and the file is missing"
-    elif ! ai_tools_conf__is_trusted "${LAUNCH_HOOK_DIR}" || ! ai_tools_conf__is_trusted "${hook}"; then
-        reason="it or its directory is not root-owned, or is writable by group or other"
+    elif ! ai_tools_conf__is_trusted "${LAUNCH_HOOK_DIR}"; then
+        reason="its directory ${LAUNCH_HOOK_DIR} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${LAUNCH_HOOK_DIR}"))"
+    elif ! ai_tools_conf__is_trusted "${hook}"; then
+        reason="it is not root's alone ($(ai_tools_conf__read_untrusted_reason "${hook}"))"
     else
         # shellcheck source=/dev/null
         source "${hook}" 2>/dev/null || true

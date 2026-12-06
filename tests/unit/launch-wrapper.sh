@@ -688,9 +688,11 @@ refused "a declared hook whose file is missing refuses the launch" MSG-G9H2
 hook_file "${appends}"; chmod 0664 "${hooks}/acme.sh"
 hook_run
 refused "a group-writable hook file refuses the launch" MSG-G9H2
+says "and the refusal states the owner and the mode it read" "it is not root's alone (owner=0 mode=664"
 chmod 0644 "${hooks}/acme.sh"; chmod 0775 "${hooks}"
 hook_run
 refused "a group-writable hook directory refuses the launch" MSG-G9H2
+says "and the refusal names the directory with the owner and the mode it read" "its directory ${hooks} is not root's alone (owner=0 mode="
 chmod 0755 "${hooks}"
 hook_file '# defines no hook function'
 hook_run

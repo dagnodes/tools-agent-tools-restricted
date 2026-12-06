@@ -16,9 +16,10 @@
 # expansion and never by `read`. The list readers print `-` for an empty field for the same reason. Every split pins IFS
 # locally, since ai-tools runs under IFS=$'\n\t'.
 #
-# conf.lib.sh is REQUIRED (ai_tools_conf__is_trusted decides which contributed domain is listed and dispatched),
-# so a failed load returns non-zero with no function defined, the posture providers.lib.sh takes. providers.lib.sh is
-# optional: it supplies each domain's admin_summary, and without it a domain is listed without its summary.
+# conf.lib.sh is REQUIRED (ai_tools_conf__is_trusted decides which contributed domain is listed and dispatched,
+# and ai_tools_conf__read_untrusted_reason states what a refusal read), so a failed load returns non-zero with no
+# function defined, the posture providers.lib.sh takes. providers.lib.sh is optional: it supplies each domain's
+# admin_summary, and without it a domain is listed without its summary.
 
 # Include guard: the rows are readonly, so a second source would abort under `set -e`. An if-statement, not
 # `[[ ]] && return`, which returns 1 for an unset guard.
@@ -28,7 +29,8 @@ fi
 
 # shellcheck source=SCRIPTDIR/conf.lib.sh
 if ! source "${BASH_SOURCE[0]%/*}/conf.lib.sh" 2>/dev/null \
-        || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1; then
+        || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
+        || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1; then
     return 1
 fi
 if ! declare -F ai_tools_providers__read_provider_manifest_field >/dev/null 2>&1; then
@@ -248,7 +250,7 @@ ai_tools_help__read_admin_domains() {
     AI_TOOLS_HELP__ADMIN_COMMANDS_TAMPERED=0
     [[ -d "${dir}" ]] || return 0
     if ! ai_tools_conf__is_trusted "${dir}"; then
-        _ai_tools_help__warn MSG-V5S5 "ignoring every contributed command: ${dir} is a symlink, is not root-owned, or is writable by group/other"
+        _ai_tools_help__warn MSG-V5S5 "ignoring every contributed command: ${dir} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${dir}"))"
         AI_TOOLS_HELP__ADMIN_COMMANDS_TAMPERED=1
         return 0
     fi
@@ -264,7 +266,7 @@ ai_tools_help__read_admin_domains() {
             continue
         fi
         if ! ai_tools_conf__is_trusted "${fragment}"; then
-            _ai_tools_help__warn MSG-D3P6 "refusing ${fragment}: it is a symlink, is not root-owned, or is writable by group/other, so what it runs is not root's decision alone"
+            _ai_tools_help__warn MSG-D3P6 "refusing ${fragment}: it is not root's alone ($(ai_tools_conf__read_untrusted_reason "${fragment}")), so what it runs is not root's decision alone"
             AI_TOOLS_HELP__ADMIN_COMMANDS_TAMPERED=1
             continue
         fi

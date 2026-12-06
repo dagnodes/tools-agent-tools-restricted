@@ -2167,7 +2167,7 @@ could not chown ${path} to ${owner}
 .TP
 .B MSG-D3P6
 WARNING.
-refusing ${fragment}: it is a symlink, is not root\-owned, or is writable by group/other, so what it runs is not root's decision alone
+refusing ${fragment}: it is not root's alone ($(ai_tools_conf__read_untrusted_reason "${fragment}")), so what it runs is not root's decision alone
 .TP
 .B MSG-H6J9
 WARNING.
@@ -2179,7 +2179,7 @@ refusing ${fragment}: '${domain}' is a command ai\-tools\-admin owns and no pack
 .TP
 .B MSG-V5S5
 WARNING.
-ignoring every contributed command: ${dir} is a symlink, is not root\-owned, or is writable by group/other
+ignoring every contributed command: ${dir} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${dir}"))
 .SS install-selinux.sh
 .TP
 .B MSG-A3F7
