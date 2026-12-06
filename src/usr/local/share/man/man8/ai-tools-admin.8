@@ -660,6 +660,14 @@ entry the file lacks),
 .B list\-unmigratable
 (a name in a provider list that does not match any installed manifest or rule
 set, to edit by hand),
+.B list\-invalid
+(a provider list the grammar refuses, which reads as the empty list: an
+.B AI_TOOLS_FILTERS
+list turns filtering off, and an
+.B AI_TOOLS_AGENTS
+or
+.B AI_TOOLS_INTEGRATIONS
+list refuses every launch),
 .B registry\-unmigrated
 (an operator's
 .I ~/.config/ai\-tools/allowed\-projects

@@ -113,10 +113,11 @@ path the agent can reach, and they are deferred until one exists.
   on the same verdict (`ai_tools_filters__is_enabled`), so a switched-off session's output reaches the model
   byte-identical to what the tool produced. A named list narrows which rule sets load, never the strip. A list
   the reader refuses — one the grammar refuses, or one holding an item without its `filter-` prefix — reads as empty
-  and so as the switch, and its report is dropped here, since the hook runs on every Bash call; the launch gate
-  and `system post-upgrade` report it. An item without its prefix refuses every launch at both tiers (`MSG-V3Q5`) until
-  `system post-upgrade` rewrites it, and an item the rewrite cannot map onto an installed set stays as written and keeps
-  refusing until the operator edits the line.
+  and so as the switch, and its report is dropped here, since the hook runs on every Bash call. A list the grammar
+  refuses does not refuse a launch, since filtering trades tokens and does not decide access: `ai-tools-run` writes one
+  journal warning per launch and `system post-upgrade` names it (`list-invalid`). An item without its prefix refuses
+  every launch at both tiers (`MSG-V3Q5`) until `system post-upgrade` rewrites it, and an item the rewrite cannot map
+  onto an installed set stays as written and keeps refusing until the operator edits the line.
 - **untrusted or unreadable `operator.conf`** → the installed sets, which can only ever be root-owned rules.
 
 Rule sets are **not** gated on provider enablement. A rule is inert unless the agent runs the command it matches,

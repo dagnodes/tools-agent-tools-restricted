@@ -711,6 +711,35 @@ else
         "${rc}" "${out}"
 fi
 
+# An AI_TOOLS_FILTERS list the grammar refuses does not refuse the launch: filtering is off for the session,
+# and the shim writes one journal warning. Driving a launch would leave the line in the host's journal, so the shim's
+# block is read out of the installed file and run with `audit` printing its message, over a fixture operator.conf;
+# a valid list is the control, which prints nothing.
+crun_filters_block="$(awk '/^if ai_tools_providers__is_list_refused AI_TOOLS_FILTERS; then$/ { inside = 1 } inside { print } inside && /^fi$/ { exit }' "${CRUN}")"
+if [[ -z "${crun_filters_block}" ]]; then
+    fail "ai-tools-run's filter-list warning is not where this reads it -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    # crun_filters_warning <list> : what the block writes for an operator.conf holding AI_TOOLS_FILTERS=<list>.
+    crun_filters_warning() {
+        printf 'AI_TOOLS_FILTERS=%s\n' "$1" > "${lists_conf}"; chmod 0644 "${lists_conf}"
+        # shellcheck disable=SC2016  # the inner shell expands these
+        env -i PATH=/usr/bin:/bin AI_TOOLS_OPERATOR_CONF="${lists_conf}" /usr/bin/bash -c 'set -euo pipefail
+            source /usr/local/lib/ai-tools/providers.lib.sh
+            audit() { printf "%s: %s\n" "$1" "$2"; }
+            eval "$1"' _ "${crun_filters_block}" 2>&1 || true
+    }
+    crun_filters_valid="$(crun_filters_warning '[filter-base]')"
+    if [[ -n "${crun_filters_valid}" ]]; then
+        fail "control: a valid AI_TOOLS_FILTERS list wrote '${crun_filters_valid}'"
+    else
+        pass "control: a valid AI_TOOLS_FILTERS list writes no warning"
+        crun_filters_refused="$(crun_filters_warning '[filter-base')"
+        [[ "${crun_filters_refused}" == "warning: AI_TOOLS_FILTERS in ${lists_conf} is not a valid list, so command filtering is off for this session"* ]] \
+            && pass "an AI_TOOLS_FILTERS list the grammar refuses writes one journal warning, and the launch goes on" \
+            || fail "a refused AI_TOOLS_FILTERS list wrote '${crun_filters_refused}'"
+    fi
+fi
+
 fi  # provisioned agent
 
 section "ai-tools-run: the verified entrypoint is the one exec'd"

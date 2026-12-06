@@ -185,6 +185,12 @@ if ai_tools_providers__is_list_refused AI_TOOLS_INTEGRATIONS; then
            'the list would read as empty and the session would start without its integrations; write it as' \
            "  [integration-<name>, integration-<name>] in ${AI_TOOLS_OPERATOR_CONF}"
 fi
+# An AI_TOOLS_FILTERS list the grammar refuses reads as empty as well, which turns command filtering
+# off for the session. The filters trade tokens and do not decide access, so the launch goes on, and the journal holds
+# one warning per launch; `system post-upgrade` names the list (list-invalid).
+if ai_tools_providers__is_list_refused AI_TOOLS_FILTERS; then
+    audit warning "AI_TOOLS_FILTERS in ${AI_TOOLS_OPERATOR_CONF} is not a valid list, so command filtering is off for this session -- write it as [filter-<name>, filter-<name>]"
+fi
 
 # ── Agent resolution and executable validation ───────────────────────────────────────────────
 # The executable is accepted only when it is the launcher of an ENABLED, installed agent, at a semver-shaped version

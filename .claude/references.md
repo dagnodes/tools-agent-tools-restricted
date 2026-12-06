@@ -545,6 +545,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | n9s4 | [MSG-N9S4](../src/usr/local/libexec/ai-tools/ai-tools-admin.sh) | asset-unlinked | src/usr/local/libexec/ai-tools/ai-tools-admin.sh | tests/unit/postupgrade.sh | _pu_attention |
 | p5k4 | [MSG-P5K4](../src/usr/local/libexec/ai-tools/ai-tools-admin.sh) | list-unmigrated | src/usr/local/libexec/ai-tools/ai-tools-admin.sh | tests/unit/postupgrade.sh | _pu_attention |
 | s3d8 | [MSG-S3D8](../src/usr/local/libexec/ai-tools/ai-tools-admin.sh) | list-unmigratable | src/usr/local/libexec/ai-tools/ai-tools-admin.sh | src/usr/local/libexec/ai-tools/ai-tools-bootstrap.sh, tests/unit/bootstrap.sh, tests/unit/postupgrade.sh | _pu_attention |
+| k3r7 | [MSG-K3R7](../src/usr/local/libexec/ai-tools/ai-tools-admin.sh) | list-invalid | src/usr/local/libexec/ai-tools/ai-tools-admin.sh | tests/unit/postupgrade.sh | _pu_attention |
 | c2h5 | [MSG-C2H5](../src/usr/local/libexec/ai-tools/ai-tools-admin.sh) | registry-unmigrated | src/usr/local/libexec/ai-tools/ai-tools-admin.sh | tests/unit/postupgrade.sh | _pu_attention |
 | g6h4 | [MSG-G6H4](../src/usr/local/libexec/ai-tools/ai-tools-admin.sh) | registry-invalid | src/usr/local/libexec/ai-tools/ai-tools-admin.sh | tests/unit/postupgrade.sh | _pu_attention |
 | y3j5 | [MSG-Y3J5](../src/usr/local/libexec/ai-tools/ai-tools-admin.sh) | error | src/usr/local/libexec/ai-tools/ai-tools-admin.sh | tests/unit/postupgrade.sh | _pu_unreadable |

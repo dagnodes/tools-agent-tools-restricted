@@ -898,6 +898,32 @@ else
     fail "--check after the run (exit ${check_rc}): ${out}"
 fi
 
+# ── (H2) A provider list the grammar refuses is named: AI_TOOLS_FILTERS turns filtering off ────
+# A list the grammar refuses reads as the empty list, and for AI_TOOLS_FILTERS no launch refuses on it, so `--check`
+# names it under MSG-K3R7 by key and exits 4; the same file with the list written whole is the control, with no finding.
+reset_root
+printf '%s\n' '# host options' 'OPERATORS=[]' 'AI_TOOLS_FILTERS=[filter-base, filter-dotnet' > "${CONF}"
+chmod 0644 "${CONF}"
+check_rc=0
+out="$(setsid env "${kinds_env[@]}" AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" "${HELPER}" system post-upgrade --check \
+    < /dev/null 2>&1)" || check_rc=$?
+if [[ "${check_rc}" == 4 ]] && has_finding MSG-K3R7 "${CONF}" list-invalid \
+        'AI_TOOLS_FILTERS: not a valid list, so it reads as the empty list -- write it as [<kind>-<name>, <kind>-<name>]' \
+        AI_TOOLS_FILTERS; then
+    pass "--check names a provider list the grammar refuses by key, and exits 4"
+else
+    fail "--check over a refused AI_TOOLS_FILTERS list (exit ${check_rc}): ${out}"
+fi
+printf '%s\n' '# host options' 'OPERATORS=[]' 'AI_TOOLS_FILTERS=[filter-base, filter-dotnet]' > "${CONF}"
+check_rc=0
+out="$(setsid env "${kinds_env[@]}" AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" "${HELPER}" system post-upgrade --check \
+    < /dev/null 2>&1)" || check_rc=$?
+if grep -q 'list-invalid' <<< "${out}"; then
+    fail "control: a valid AI_TOOLS_FILTERS list was named list-invalid: ${out}"
+else
+    pass "control: the same list written whole is not named"
+fi
+
 # ── (I) `--check`: a collector that fails is an error row, and the run exits 5 ───────────────
 # The check reads each collector through the records reader (records.rule.md), so a collector's exit is what says
 # the reading was complete. `cut` is the last stage of the copies collector and the only step on the check's path
