@@ -6,7 +6,8 @@
 # What it pins:
 #   * only valid, present options are injected; a configured-but-invalid option (malformed URL,
 #     model with whitespace, token with control bytes, options with no base URL, a missing/untrusted
-#     file) REFUSES the launch (return 1), never a partial or wrong endpoint;
+#     file, an untrusted operator.conf holding the pointer) REFUSES the launch (return 1), never a partial
+#     or wrong endpoint;
 #   * only the four recognised keys are read -- an arbitrary key in the file never becomes session
 #     environment;
 #   * the auth token is imported BY NAME (`--setenv=ANTHROPIC_AUTH_TOKEN`, value not on the command
@@ -128,5 +129,20 @@ expect "missing endpoint file -> refuse" 1 ""
 # 12) Group/other-writable endpoint file -> refuse (untrusted; the token could be swapped).
 _reset; _ep 'ANTHROPIC_BASE_URL=https://x.tld' 'ANTHROPIC_AUTH_TOKEN=sk-x'; chmod 660 "${epfile}"; _resolve
 expect "group-writable endpoint file -> refuse" 1 ""
+
+# 13) A group/other-writable operator.conf holding the pointer -> refuse, naming what the predicate read: the pointer is
+#     no longer root's decision alone. The mode is read back before the run, and case 2 is the trusted control.
+_reset; _ep 'ANTHROPIC_BASE_URL=https://x.tld' 'ANTHROPIC_AUTH_TOKEN=sk-x'; chmod 646 "${conf}"
+if [[ "$(stat -c '%u %a' "${conf}")" != "0 646" ]]; then
+    fail "fixture: operator.conf is not root-owned 646 ($(stat -c '%u %a' "${conf}"))"
+else
+    _resolve
+    expect "world-writable operator.conf with a pointer -> refuse" 1 "" "is not root's alone (owner=0 mode=646"
+fi
+
+# 14) The same operator.conf without the key -> no endpoint, no refusal: an absent pointer is the baseline whatever
+#     the file's trust, the order the prompt resolver takes.
+_reset; : > "${conf}"; chmod 646 "${conf}"; _resolve
+expect "world-writable operator.conf without a pointer -> no args" 0 ""
 
 finish

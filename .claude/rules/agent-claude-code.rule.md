@@ -196,7 +196,8 @@ entry. An arbitrary key is never read, so the file cannot inject unrecognised en
   `--setenv=ANTHROPIC_AUTH_TOKEN`, so its value never lands on a command line. This `export` is one of the two
   sanctioned fragment exceptions ([providers](providers.rule.md)).
 - **Fail closed on a present-but-invalid option** — malformed URL, a model label with whitespace, a token with control
-  bytes, options with no anchoring `ANTHROPIC_BASE_URL`, or a missing/untrusted pointer file — the fragment `exit`s
+  bytes, options with no anchoring `ANTHROPIC_BASE_URL`, a missing/untrusted pointer file, or an untrusted
+  `operator.conf` holding the pointer, which the resolver reads first as the prompt resolver does — the fragment `exit`s
   the launch, which is clean because it is sourced before the unit is created and before the sweep trap is installed.
   A fully inert file (the shipped default) is applied as-is; a non-local endpoint with no token warns but still applies.
 - **Precedence.** These are process environment variables, so a Claude Code settings `env` block (authoritatively

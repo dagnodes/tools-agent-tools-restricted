@@ -60,7 +60,8 @@ _ai_tools_claude_endpoint__is_local() {
 #   that route this session at a custom endpoint to the named array, reading the endpoint file operator.conf's
 #   CLAUDE_BASE_URL_FILE points at. Returns:
 #     0  applied (out holds the valid options) or no option to apply (not configured / inert file).
-#     1  a configured option is invalid, or the pointer names a missing/untrusted file. The caller
+#     1  a configured option is invalid, the pointer names a missing/untrusted file, or operator.conf holding
+#        the pointer is not root's alone. The caller
 #        must REFUSE the launch rather than route the session with a partial or wrong endpoint.
 #   As a deliberate side effect it EXPORTS ANTHROPIC_AUTH_TOKEN into the caller's environment when a
 #   valid token is present, so the paired name-only `--setenv=ANTHROPIC_AUTH_TOKEN` imports the value
@@ -75,25 +76,28 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
     # what the operator wants -- fail closed. In production conf.lib is loaded by ai-tools-run before any fragment,
     # so this only fires on a broken install.
     if ! declare -F ai_tools_conf__read >/dev/null 2>&1 \
-            || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1; then
+            || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1; then
         _ai_tools_claude_endpoint__warn "custom endpoint: the config library is unavailable -- cannot resolve the endpoint"
         return 1
     fi
 
     local base_dir="${AI_TOOLS_ENDPOINT_BASE_DIR:-/etc/ai-tools/endpoints}"
 
-    # The pointer comes from operator.conf, so operator.conf must be trustworthy before it is read. An untrusted
-    # operator.conf is treated as "not configured" (the baseline), matching how the provider gating downgrades
-    # an untrusted operator.conf rather than failing a launch on it.
-    ai_tools_conf__is_trusted "${operator_conf}" || return 0
-
+    # Is an endpoint configured at all? Read the pointer first, in the order the prompt resolver takes: an absent
+    # or empty key is the baseline, and the trust of operator.conf only has to be established once a value is in play.
     local endpoint_file=""
     if ai_tools_conf__read "${operator_conf}" CLAUDE_BASE_URL_FILE 2>/dev/null; then
         endpoint_file="${ai_tools_conf__value}"
     fi
     [[ -n "${endpoint_file}" ]] || return 0          # not configured: default Anthropic endpoint
 
-    # From here an endpoint IS configured, so a broken pointer is a refusal, never a silent default.
+    # From here an endpoint IS configured, so a broken pointer is a refusal, never a silent default. The pointer came
+    # FROM operator.conf, so operator.conf must itself be root's alone before its value is honoured.
+    if ! ai_tools_conf__is_trusted "${operator_conf}"; then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${operator_conf} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${operator_conf}")) -- refusing to apply the configured endpoint"
+        return 1
+    fi
     if [[ "${endpoint_file}" != /* ]]; then
         _ai_tools_claude_endpoint__warn "custom endpoint: CLAUDE_BASE_URL_FILE must be an absolute path under ${base_dir} -- got '${endpoint_file}'"
         return 1
