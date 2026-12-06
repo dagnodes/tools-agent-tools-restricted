@@ -33,10 +33,13 @@ if ! declare -F ai_tools_msg__warn >/dev/null 2>&1; then
     source "${BASH_SOURCE[0]%/*}/msg.lib.sh" 2>/dev/null || true
 fi
 
+# _ai_tools_claude_endpoint__warn [code] <line...>: warn through msg.lib when present, else a plain stderr line,
+# a leading message code on its own line ahead of it, the shape msg.lib.sh's plain mode takes.
 _ai_tools_claude_endpoint__warn() {
     if declare -F ai_tools_msg__warn >/dev/null 2>&1; then
         ai_tools_msg__warn "$@"
     else
+        if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then printf '%s\n' "$1" >&2; shift; fi
         printf 'claude: %s\n' "$*" >&2
     fi
 }
@@ -60,8 +63,8 @@ _ai_tools_claude_endpoint__is_local() {
 #   that route this session at a custom endpoint to the named array, reading the endpoint file operator.conf's
 #   CLAUDE_BASE_URL_FILE points at. Returns:
 #     0  applied (out holds the valid options) or no option to apply (not configured / inert file).
-#     1  a configured option is invalid, the pointer names a missing/untrusted file, or operator.conf holding
-#        the pointer is not root's alone. The caller
+#     1  a configured option is invalid, the pointer names a missing/untrusted file, operator.conf holding
+#        the pointer is not root's alone, or this account could not read operator.conf. The caller
 #        must REFUSE the launch rather than route the session with a partial or wrong endpoint.
 #   As a deliberate side effect it EXPORTS ANTHROPIC_AUTH_TOKEN into the caller's environment when a
 #   valid token is present, so the paired name-only `--setenv=ANTHROPIC_AUTH_TOKEN` imports the value
@@ -77,7 +80,8 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
     # so this only fires on a broken install.
     if ! declare -F ai_tools_conf__read >/dev/null 2>&1 \
             || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
-            || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1; then
+            || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__read_unreadable_reason >/dev/null 2>&1; then
         _ai_tools_claude_endpoint__warn "custom endpoint: the config library is unavailable -- cannot resolve the endpoint"
         return 1
     fi
@@ -86,9 +90,15 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
 
     # Is an endpoint configured at all? Read the pointer first, in the order the prompt resolver takes: an absent
     # or empty key is the baseline, and the trust of operator.conf only has to be established once a value is in play.
-    local endpoint_file=""
-    if ai_tools_conf__read "${operator_conf}" CLAUDE_BASE_URL_FILE 2>/dev/null; then
+    # The reader's status 1 alone is an absent key. Any other status is a file this account could not read whole,
+    # so whether an endpoint is configured is unknown, and the launch refuses.
+    local endpoint_file="" pointer_read_status=0
+    ai_tools_conf__read "${operator_conf}" CLAUDE_BASE_URL_FILE 2>/dev/null || pointer_read_status=$?
+    if (( pointer_read_status == 0 )); then
         endpoint_file="${ai_tools_conf__value}"
+    elif (( pointer_read_status != 1 )); then
+        _ai_tools_claude_endpoint__warn MSG-U3X7 "custom endpoint: whether ${operator_conf} sets CLAUDE_BASE_URL_FILE is unknown -- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")"
+        return 1
     fi
     [[ -n "${endpoint_file}" ]] || return 0          # not configured: default Anthropic endpoint
 

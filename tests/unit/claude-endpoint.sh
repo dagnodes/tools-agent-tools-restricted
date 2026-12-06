@@ -6,8 +6,8 @@
 # What it pins:
 #   * only valid, present options are injected; a configured-but-invalid option (malformed URL,
 #     model with whitespace, token with control bytes, options with no base URL, a missing/untrusted
-#     file, an untrusted operator.conf holding the pointer) REFUSES the launch (return 1), never a partial
-#     or wrong endpoint;
+#     file, an untrusted operator.conf holding the pointer, an operator.conf the account cannot read) REFUSES
+#     the launch (return 1), never a partial or wrong endpoint;
 #   * only the four recognised keys are read -- an arbitrary key in the file never becomes session
 #     environment;
 #   * the auth token is imported BY NAME (`--setenv=ANTHROPIC_AUTH_TOKEN`, value not on the command
@@ -144,5 +144,44 @@ fi
 #     the file's trust, the order the prompt resolver takes.
 _reset; : > "${conf}"; chmod 646 "${conf}"; _resolve
 expect "world-writable operator.conf without a pointer -> no args" 0 ""
+
+# 15) An operator.conf the reading account cannot read -> refuse under MSG-U3X7: whether a pointer is configured is
+#     unknown, and starting at the default endpoint could run a session the operator did not set up. Root reads every
+#     file, so the resolver runs as the projects user, the account the trust predicate passes the file for and the read
+#     refuses, the state the sandbox account meets at a 0600 root-owned operator.conf. The same file at 0644 is
+#     the control, with the endpoint file readable to that account.
+if ! command -v runuser >/dev/null 2>&1; then
+    skip "unreadable operator.conf" "runuser unavailable"
+else
+    # _resolve_as_user : the resolver as the projects user, leaving $RET and $OUT (stdout and stderr together).
+    _resolve_as_user() {
+        RET=0
+        # shellcheck disable=SC2016  # $1..$3 are the inner shell's positionals, passed after `_`
+        OUT="$(runuser -u "${PROJECTS_USER}" -- bash -c '
+            source "$1" || exit 9
+            export AI_TOOLS_ENDPOINT_BASE_DIR="$2"
+            RESULT=()
+            ai_tools_claude_endpoint__resolve_setenv_args RESULT "$3" || exit $?
+            printf "ARGS=%s\n" "${RESULT[*]-}"' _ "${LIB}" "${base}" "${conf}" 2>&1)" || RET=$?
+    }
+    _reset; _ep 'ANTHROPIC_BASE_URL=http://localhost:8080'; chmod 644 "${epfile}"; chmod 600 "${conf}"
+    if [[ "$(stat -c '%u %a' "${conf}")" != "0 600" ]]; then
+        fail "fixture: operator.conf is not root-owned 600 ($(stat -c '%u %a' "${conf}"))"
+    else
+        _resolve_as_user
+        if [[ "${RET}" -eq 1 ]]; then
+            assert_msg MSG-U3X7 "${OUT}" "an operator.conf the account cannot read refuses the endpoint"
+        else
+            fail "an operator.conf the account cannot read did not refuse (rc ${RET}): ${OUT}"
+        fi
+    fi
+    chmod 644 "${conf}"
+    _resolve_as_user
+    if [[ "${RET}" -eq 0 && "${OUT}" == *"ARGS=--setenv=ANTHROPIC_BASE_URL=http://localhost:8080"* ]]; then
+        pass "control: the same operator.conf at 0644 resolves the endpoint for that account"
+    else
+        fail "control: a readable operator.conf did not resolve (rc ${RET}): ${OUT}"
+    fi
+fi
 
 finish

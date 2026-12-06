@@ -2099,6 +2099,16 @@ a custom system prompt is configured but cannot be applied \-\- refusing to laun
 .B MSG-U9G5
 ERROR.
 a custom system prompt is configured but its resolver library is unavailable
+.SS claude-endpoint.lib.sh
+.TP
+.B MSG-U3X7
+WARNING.
+custom endpoint: whether ${operator_conf} sets CLAUDE_BASE_URL_FILE is unknown \-\- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")
+.SS claude-prompt.lib.sh
+.TP
+.B MSG-H2R7
+WARNING.
+whether ${operator_conf} sets CLAUDE_SYSTEM_PROMPT_FILE is unknown \-\- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")
 .SS conf.lib.sh
 .TP
 .B MSG-B8U2

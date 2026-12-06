@@ -397,7 +397,8 @@ with no environment override, so no caller redirects which code the wrapper sour
 These inputs are **not confinement**, so they take a distinct fail-closed tier from the confinement libraries
 (`safe-paths`/`conf`/`msg`, which fail *every* launch closed): an unconfigured host launches untouched, while
 a configured-but-unhonourable input **refuses the launch** rather than silently reverting to the default the operator
-did not ask for. Whatever the input, the enforced property is that its sources are root-owned and pass
+did not ask for, as does a configuration file the resolver cannot read, which leaves whether the input is configured
+unknown. Whatever the input, the enforced property is that its sources are root-owned and pass
 `ai_tools_conf__is_trusted`, so the sandbox can neither set one nor plant a file a resolver would honour.
 
 Claude Code's two — a custom system prompt (its launch hook) and a custom API endpoint (resolved sandbox-side in its

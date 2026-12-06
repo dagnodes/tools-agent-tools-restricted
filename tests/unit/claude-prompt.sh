@@ -123,6 +123,43 @@ else
     chmod 644 "${prompt}"
 fi
 
+# 9c) An operator.conf the reading account cannot read -> refuse under MSG-H2R7: whether a prompt is configured is
+#     unknown. Root reads every file, so the resolver runs as the projects user, the account the trust predicate passes
+#     the file for and the read refuses; the same file at 0644 is the control.
+if ! command -v runuser >/dev/null 2>&1; then
+    skip "unreadable operator.conf" "runuser unavailable"
+else
+    # _resolve_as_user : the resolver as the projects user, leaving $rc and $out (stdout and stderr together).
+    _resolve_as_user() {
+        rc=0
+        # shellcheck disable=SC2016  # $1..$3 are the inner shell's positionals, passed after `_`
+        out="$(runuser -u "${PROJECTS_USER}" -- bash -c '
+            source "$1" || exit 9
+            export AI_TOOLS_PROMPT_BASE_DIR="$2"
+            OUT=()
+            ai_tools_claude_prompt__resolve_args OUT "$3" || exit $?
+            printf "ARGS=%s\n" "${OUT[*]}"' _ "${LIB}" "${base}" "${conf}" 2>&1)" || rc=$?
+    }
+    _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt}"; chmod 600 "${conf}"
+    if [[ "$(stat -c '%u %a' "${conf}")" != "0 600" ]]; then
+        fail "fixture: operator.conf is not root-owned 600 ($(stat -c '%u %a' "${conf}"))"
+    else
+        _resolve_as_user
+        if [[ "${rc}" -eq 1 ]]; then
+            assert_msg MSG-H2R7 "${out}" "an operator.conf the account cannot read refuses the prompt"
+        else
+            fail "an operator.conf the account cannot read did not refuse (rc ${rc}): ${out}"
+        fi
+    fi
+    chmod 644 "${conf}"
+    _resolve_as_user
+    if [[ "${rc}" -eq 0 && "${out}" == *"ARGS=--append-system-prompt-file ${prompt}"* ]]; then
+        pass "control: the same operator.conf at 0644 resolves the prompt for that account"
+    else
+        fail "control: a readable operator.conf did not resolve (rc ${rc}): ${out}"
+    fi
+fi
+
 # 10) Flag smuggling via the path value: the value is a single argument to realpath, so it does not name a
 #     file and is refused -- it can never split into a second CLI flag.
 _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt} --dangerous-flag"; _resolve
