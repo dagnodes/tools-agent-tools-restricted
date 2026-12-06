@@ -25,7 +25,7 @@ if source /usr/local/lib/ai-tools/claude-endpoint.lib.sh 2>/dev/null \
         && declare -F ai_tools_claude_endpoint__resolve_setenv_args >/dev/null 2>&1; then
     if ! ai_tools_claude_endpoint__resolve_setenv_args session_environment_options /etc/ai-tools/operator.conf; then
         ai_tools_msg__error \
-            "ai-tools-run: a custom Claude Code endpoint is configured but has an invalid option --" \
+            "ai-tools-run: the custom Claude Code endpoint cannot be applied --" \
             "refusing to launch (see the warning above). Fix the file named by CLAUDE_BASE_URL_FILE" \
             "in /etc/ai-tools/operator.conf, or comment CLAUDE_BASE_URL_FILE out to use the default."
         exit 1
@@ -51,7 +51,7 @@ if source /usr/local/lib/ai-tools/claude-prompt.lib.sh 2>/dev/null \
         && declare -F ai_tools_claude_prompt__is_content_text >/dev/null 2>&1; then
     if ! ai_tools_claude_prompt__is_content_text /etc/ai-tools/operator.conf; then
         ai_tools_msg__error \
-            "ai-tools-run: a custom Claude Code system prompt is configured but is not plain text --" \
+            "ai-tools-run: the custom Claude Code system prompt does not pass its plain-text check --" \
             "refusing to launch (see the warning above). Fix the file named by" \
             "CLAUDE_SYSTEM_PROMPT_FILE in /etc/ai-tools/operator.conf, or comment the key out."
         exit 1
