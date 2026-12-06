@@ -389,9 +389,10 @@ An agent that needs launch-time arguments of its own declares `launch_hook=yes` 
 the seam's contract is [providers](providers.rule.md)'s. `ai_tools_launch_wrapper__append_agent_args` runs it
 after the gates and appends what it returns ahead of the operator's `"$@"`. The hook is sourced into the operator's own
 process, so only a declared hook is read, and only while the file and `launch.d` pass `ai_tools_conf__is_trusted`;
-a declaration other than `yes` or `no`, a hook that is missing, untrusted or does not define the function refuses
-(`MSG-G9H2`), and a hook that returns non-zero refuses (`MSG-G5V4`). The directory is a constant with no environment
-override, so no caller redirects which code the wrapper sources.
+a manifest without the key reads as no hook, while a declaration other than `yes` or `no`, the empty one included,
+a manifest the field read cannot take as trusted data, and a hook that is missing, untrusted or does not define
+the function refuse (`MSG-G9H2`), and a hook that returns non-zero refuses (`MSG-G5V4`). The directory is a constant
+with no environment override, so no caller redirects which code the wrapper sources.
 
 These inputs are **not confinement**, so they take a distinct fail-closed tier from the confinement libraries
 (`safe-paths`/`conf`/`msg`, which fail *every* launch closed): an unconfigured host launches untouched, while

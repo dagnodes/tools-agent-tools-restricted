@@ -415,8 +415,9 @@ ai_tools_providers__migrate_kinds() {
 #   does not read as trusted data -- a name outside the identifier charset, a manifest absent or untrusted, or one
 #   ai_tools_conf__read reports as not a regular file or not read whole -- printing an empty value for either,
 #   so a caller whose fail direction turns on it tells an absent key from a read that failed (the assets resolver reads
-#   the second as receivers it cannot know); every other caller reads a non-zero status as no value. Shared by the two
-#   public readers so both allowlist the name the same way and both apply the trust predicate before reading.
+#   the second as receivers it cannot know, and the launch wrapper's hook loader refuses the launch on it); every other
+#   caller reads a non-zero status as no value. Shared by the two public readers so both allowlist the name the same way
+#   and both apply the trust predicate before reading.
 _ai_tools_providers__read_manifest_field() {
     local manifest_dir="$1" provider_name="$2" wanted_key="$3"
     # Allowlist the name before it becomes a path: manifest basenames are plain identifiers, so anything else --

@@ -698,6 +698,44 @@ refused "a hook that does not define ai_tools_launch_hook__append_args refuses t
 hook_file 'ai_tools_launch_hook__append_args() { return 1; }'
 hook_run
 refused "a hook that returns non-zero refuses the launch" MSG-G5V4
+hook_file "${appends}"
+manifest_hook ''
+if grep -qx 'launch_hook=' "${fixture_agents}/acme.conf"; then
+    hook_run
+    refused "a present, empty launch_hook refuses the launch" MSG-G9H2
+    says "and the refusal names the empty declaration" "an empty launch_hook"
+else
+    fail "the fixture manifest does not carry an empty launch_hook line, so the case would prove nothing"
+fi
+# A manifest the field read cannot take as trusted data, once the launcher gate has accepted it: the probe points
+# the resolver at a second manifest directory after the gate, whose copy of the manifest declares the hook. Root-owned
+# 0644 there, the hook runs, the control; group-writable, the read fails and the launch refuses.
+swapped_agents="${TESTDIR}/agents-swapped.d"
+mkdir -m 0755 "${swapped_agents}"
+printf 'npm_package=@acme/experimental\nlauncher=claude\ndefault_enable=no\nlaunch_hook=yes\n' \
+    > "${swapped_agents}/acme.conf"
+manifest_hook -
+readonly swapped_probe="ai_tools_launch_wrapper__gate_launcher; AI_TOOLS_AGENTS_DIR='${swapped_agents}'; declare -a probe=(); ai_tools_launch_wrapper__append_agent_args probe --typed; printf 'ARGS=%s\n' \"\${probe[*]-}\""
+swapped_run() {
+    FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
+        run "${hook_lib}" "${PROJECTS_USER}" "${approved}" eval "${swapped_probe}"
+}
+chmod 0644 "${swapped_agents}/acme.conf"
+if [[ "$(stat -c '%u %a' "${swapped_agents}/acme.conf")" == "0 644" ]]; then
+    swapped_run
+    passed "control: a trusted manifest read after the gate declares the hook, and the hook runs"
+    says "control: and its arguments reach the launch" "--hooked"
+else
+    fail "the swapped manifest is not root-owned 0644, so the control would prove nothing"
+fi
+chmod 0664 "${swapped_agents}/acme.conf"
+if [[ "$(stat -c '%u %a' "${swapped_agents}/acme.conf")" == "0 664" ]]; then
+    swapped_run
+    refused "a manifest the field read cannot take as trusted data refuses the launch" MSG-G9H2
+    says "and the refusal says the declaration is unknown" "cannot be read as trusted data"
+else
+    fail "the swapped manifest is not root-owned 0664, so the case would prove nothing"
+fi
 manifest_hook -
 
 # ── (6) Order: the operator gate answers before the allowlist is read ───────────
