@@ -66,7 +66,8 @@ source "${BASH_SOURCE[0]%/*}/log.lib.sh" 2>/dev/null || true
 _AI_TOOLS_PROVIDERS__LOADED=1
 
 # Deployed paths; all overridable as root-only test hooks (mirrors AI_TOOLS_OPERATOR_CONF in skip-dirs.lib.sh), so tests
-# point them at a fixture tree without touching the real host.
+# point them at a fixture tree without touching the real host. ai-tools-launch, which runs as the operator, unsets
+# the first three before it sources a library.
 : "${AI_TOOLS_AGENTS_DIR:=/usr/local/lib/ai-tools/agents.d}"
 : "${AI_TOOLS_INTEGRATIONS_DIR:=/usr/local/lib/ai-tools/integrations.d}"
 : "${AI_TOOLS_OPERATOR_CONF:=/etc/ai-tools/operator.conf}"
@@ -414,8 +415,9 @@ ai_tools_providers__migrate_kinds() {
 #   does not read as trusted data -- a name outside the identifier charset, a manifest absent or untrusted, or one
 #   ai_tools_conf__read reports as not a regular file or not read whole -- printing an empty value for either,
 #   so a caller whose fail direction turns on it tells an absent key from a read that failed (the assets resolver reads
-#   the second as receivers it cannot know); every other caller reads a non-zero status as no value. Shared by the two
-#   public readers so both allowlist the name the same way and both apply the trust predicate before reading.
+#   the second as receivers it cannot know, and the launch wrapper's hook loader refuses the launch on it); every other
+#   caller reads a non-zero status as no value. Shared by the two public readers so both allowlist the name the same way
+#   and both apply the trust predicate before reading.
 _ai_tools_providers__read_manifest_field() {
     local manifest_dir="$1" provider_name="$2" wanted_key="$3"
     # Allowlist the name before it becomes a path: manifest basenames are plain identifiers, so anything else --

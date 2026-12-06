@@ -245,8 +245,15 @@ states the identifier and each reason.
 SELinux strictness.
 Where SELinux is enforcing and the
 .B ai_tools
-policy module is loaded, a session is confined at either setting, and an
-entrypoint carrying the wrong label refuses the launch at either setting.
+policy module is loaded, an entrypoint carrying the wrong label refuses
+the launch at either setting, and so does a launch that cannot name the
+SELinux context the session starts in
+.RB ( session-context ).
+A session is then confined at either setting, apart from a launch under
+.B no
+that could not read the user manager's domain: that launch starts in the
+context the policy computes, without the check that it is
+.BR ai_tools_t .
 This key governs the states in which the launch preflight cannot show the
 session will run confined.
 .B Default

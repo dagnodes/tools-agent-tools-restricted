@@ -93,6 +93,27 @@ To inspect a denial:
 sudo ausearch -m avc -ts recent | audit2why
 ```
 
+## A launch refused over the session's context
+
+```bash
+sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent   # the denials behind the refusal
+```
+
+On an enforcing host with the policy loaded, a launch asks the kernel
+which SELinux context the session starts in, and starts the session
+in that context. When the launch does not get an answer, or the answer is not
+the session's domain, it refuses
+([MSG-R4K2](../../src/opt/ai-tools/bin/ai-tools-run.sh)) and no session starts.
+The refusal holds whatever `AI_TOOLS_REQUIRE_SELINUX` says. It names the user
+manager's context and the entrypoint's label, and prints the commands that read
+the launch line and the denials. The policy does not audit one of those
+denials, the open the question takes, so the refusal also prints the pair
+of `semodule` commands that audits it from the first command to the second.
+
+A login domain the policy does not let ask the question refuses every launch
+this way. That is the confined login of [What a launch
+requires](#what-a-launch-requires), whose launch path is not validated yet.
+
 ## Denials a healthy session raises <a id="ref-section-g7c5"></a>
 
 A session logs a few refusals that do not need any action. Each is a probe

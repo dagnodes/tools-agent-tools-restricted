@@ -799,24 +799,36 @@ _ai_tools_launch_wrapper__print_notices() {
 }
 
 # ai_tools_launch_wrapper__append_agent_args <array> <arg>... -- append the launching agent's own launch arguments
-# to the array named <array>, from the launch hook its manifest declares. An agent that does not declare
-# `launch_hook=yes` takes none, and its launch.d file is not read even where one exists, so a hook is code an agent
-# package ships and its root-owned manifest asks for. A declared hook is sourced only while the file and the directory
-# holding it pass ai_tools_conf__is_trusted, and must define ai_tools_launch_hook__append_args, which appends
-# to the array or refuses through ai_tools_launch_wrapper__die; every other state -- the file missing or untrusted,
-# the function absent, a declaration other than yes or no, the hook returning non-zero -- refuses the launch, since
-# a hook carries an input the operator configured and launching without it would run a session they did not set up.
+# to the array named <array>, from the launch hook its manifest declares. A manifest that does not carry the key,
+# or declares `launch_hook=no`, takes none, and its launch.d file is not read even where one exists, so a hook is code
+# an agent package ships and its root-owned manifest asks for. A declared hook is sourced only while the file
+# and the directory holding it pass ai_tools_conf__is_trusted, and must define ai_tools_launch_hook__append_args,
+# which appends to the array or refuses through ai_tools_launch_wrapper__die; every other state -- a declaration other
+# than yes or no, the empty one included, a manifest the field read cannot take as trusted data, the file missing
+# or untrusted, the function absent, the hook returning non-zero -- refuses the launch, since a hook carries an input
+# the operator configured and launching without it would run a session they did not set up.
 ai_tools_launch_wrapper__append_agent_args() {
     local array_name="$1"; shift
-    local agent="${AI_TOOLS_LAUNCH_WRAPPER__AGENT}" declared hook reason=""
+    local agent="${AI_TOOLS_LAUNCH_WRAPPER__AGENT}" launch_hook_declaration="" manifest_read_status=0 hook reason=""
     # No agent means the gates did not run; ai_tools_launch_wrapper__launch_session refuses that state under its own
     # code.
     [[ -n "${agent}" ]] || return 0
-    declared="$(ai_tools_providers__read_agent_manifest_field "${agent}" launch_hook 2>/dev/null)" || declared=""
-    [[ -z "${declared}" || "${declared}" == no ]] && return 0
+    # The reader's status 1 is a key the manifest does not carry, which reads as no hook. Any other non-zero status is
+    # a manifest it could not read as trusted data: the launcher gate accepted that manifest, so the declaration is
+    # unknown rather than absent, and the launch refuses.
+    launch_hook_declaration="$(ai_tools_providers__read_agent_manifest_field "${agent}" launch_hook 2>/dev/null)" \
+        || manifest_read_status=$?
+    if (( manifest_read_status == 1 )) \
+            || { (( manifest_read_status == 0 )) && [[ "${launch_hook_declaration}" == no ]]; }; then
+        return 0
+    fi
     hook="${LAUNCH_HOOK_DIR}/${agent}.sh"
-    if [[ "${declared}" != yes ]]; then
-        reason="the manifest declares launch_hook=${declared}, and the key takes yes or no"
+    if (( manifest_read_status != 0 )); then
+        reason="its manifest cannot be read as trusted data, so whether it declares a hook is unknown"
+    elif [[ -z "${launch_hook_declaration}" ]]; then
+        reason="the manifest declares an empty launch_hook, and the key takes yes or no"
+    elif [[ "${launch_hook_declaration}" != yes ]]; then
+        reason="the manifest declares launch_hook=${launch_hook_declaration}, and the key takes yes or no"
     elif ! _ai_tools_launch_wrapper__is_name_valid "${agent}"; then
         reason="the agent name is not one a file can carry"
     elif [[ ! -f "${hook}" ]]; then

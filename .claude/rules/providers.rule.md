@@ -594,16 +594,17 @@ and an integration refusal the shim reads is reported in the journal:
 | `launch.d` or a declared launch hook | the launch is refused |
 | `admin-commands.d` | no contributed command dispatches at all |
 | one command fragment | that one domain does not dispatch |
-| `/usr/local/lib/ai-tools` itself | the launch is refused (`ai-tools-run`'s bootstrap check) |
+| `/usr/local/lib/ai-tools` itself | the launch is refused (the launch wrapper's and `ai-tools-run`'s bootstrap checks) |
 
 A refusal reports the owner uid and the mode the predicate read, against what it requires
 (`ai_tools_conf__read_untrusted_reason`). What that uid means under the reader's uid map, and where every reader runs,
 is [The uid a trust predicate reads is the reader's uid
 map's](#the-uid-a-trust-predicate-reads-is-the-readers-uid-maps).
 
-Trust bootstraps on the lib directory, which `ai-tools-run` checks inline before sourcing anything from it —
-the predicate that checks everything else lives inside it. `0751 root:SANDBOX_GROUP` on that directory is therefore
-load-bearing, not housekeeping, and `tests/integration/perms.sh` asserts it along with the provider directories.
+Trust bootstraps on the lib directory, which the launch wrapper and `ai-tools-run` each check inline before sourcing
+anything from it — the predicate that checks everything else lives inside it. `0751 root:SANDBOX_GROUP`
+on that directory is therefore load-bearing, not housekeeping, and `tests/integration/perms.sh` asserts it
+along with the provider directories.
 
 The last two rows carry the predicate one step further out than the rest of this table: what they gate is not
 what a confined session receives but what **root executes**, since `ai-tools-admin` execs a fragment as root. The reader
@@ -676,9 +677,10 @@ the shim from inside such a namespace.
 - `ai_tools_providers__read_agent_manifest_field <name> <key>` — one further field of a trusted manifest, for a caller
   that has already resolved which agent it has. The name is allowlisted to a plain identifier before it becomes a path,
   so it cannot address a file outside the manifest directory. Its status tells a key the manifest does not carry (1)
-  from a manifest it cannot read as trusted data (2), for the one caller whose fail direction turns on the difference:
-  the assets resolver reads the second as receivers it cannot know, where an absent key reads as a default. Every other
-  caller reads either as no value.
+  from a manifest it cannot read as trusted data (2), for the callers whose fail direction turns on the difference:
+  the assets resolver reads the second as receivers it cannot know, and the launch wrapper's hook loader
+  as a declaration it cannot know and refuses the launch, where an absent key reads as a default. Every other caller
+  reads either as no value.
 - `ai_tools_providers__read_provider_manifest_field <name> <key>` — the same read across both manifest kinds,
   for a caller holding a provider name without knowing which kind carries it (`ai-tools-admin` reads `admin_summary`
   this way). The namespace is flat, so at most one kind holds the name; integrations are tried first.
@@ -718,7 +720,8 @@ the shim from inside such a namespace.
 
 Data-only stdout (safe in `$(...)`); enabled-but-uninstalled names and every trust refusal go to stderr, and to journald
 when `log.lib.sh` is loadable. `AI_TOOLS_{AGENTS,INTEGRATIONS}_DIR` and `AI_TOOLS_OPERATOR_CONF` are root-only test
-hooks.
+hooks: `sudo` strips them from the root consumers, and the launch wrapper's entry script, which runs as the operator,
+unsets them before its first source.
 
 `conf.lib.sh` is a **required** dependency: without it `providers.lib.sh` can neither parse a manifest nor tell
 a trusted input from a planted one, and guessing either is the fail-open this seam exists to prevent. It therefore

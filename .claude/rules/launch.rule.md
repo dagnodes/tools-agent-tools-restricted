@@ -39,12 +39,13 @@ as the sandbox account under `MSG-Z9C8`, so the boundary does not rest on the wr
 residue and CWD gates; `ai_tools_launch_wrapper__append_agent_args`, the agent's launch hook ([Operator-configured
 launch inputs](#operator-configured-launch-inputs)); and `ai_tools_launch_wrapper__launch_session <arg>...`,
 the pre-launch notices and the `exec`. A new agent therefore ships a manifest and a symlink, and a launch hook only
-for launch-time arguments of its own; a change to a gate lands for every agent at once. The wrapper's own inline check
-is the one guard the library cannot carry: it refuses (`MSG-R3Q4`) when the library will not load or lacks the functions
-it calls, in the plain form, since the message library is loaded by the library it could not load.
-`ai_tools_launch_wrapper__launch_session` refuses (`MSG-B6G2`) when it is reached without the gates' two results,
-so the wrapper cannot skip to the `exec`. These gates are what the security model rests on, and every one of them
-refuses toward *less* access:
+for launch-time arguments of its own; a change to a gate lands for every agent at once. The wrapper's own inline checks
+are the guards the library cannot carry: it refuses (`MSG-T9H5`) while `/usr/local/lib/ai-tools` is a symlink, is not
+root-owned, or is writable by group or other, the check `ai-tools-run` makes before its own first source, and refuses
+(`MSG-R3Q4`) when the library will not load or lacks the functions it calls, each in the plain form, since the message
+library is loaded by the library they come before. `ai_tools_launch_wrapper__launch_session` refuses (`MSG-B6G2`)
+when it is reached without the gates' two results, so the wrapper cannot skip to the `exec`. These gates are
+what the security model rests on, and every one of them refuses toward *less* access:
 
 1. **Operator gate first** — a caller not in the `ai-ops` operators group is refused before anything else happens,
    with a framed `msg.lib` message naming the fix for its case — `atr admin operators add` for a non-member, a fresh
@@ -388,9 +389,10 @@ An agent that needs launch-time arguments of its own declares `launch_hook=yes` 
 the seam's contract is [providers](providers.rule.md)'s. `ai_tools_launch_wrapper__append_agent_args` runs it
 after the gates and appends what it returns ahead of the operator's `"$@"`. The hook is sourced into the operator's own
 process, so only a declared hook is read, and only while the file and `launch.d` pass `ai_tools_conf__is_trusted`;
-a declaration other than `yes` or `no`, a hook that is missing, untrusted or does not define the function refuses
-(`MSG-G9H2`), and a hook that returns non-zero refuses (`MSG-G5V4`). The directory is a constant with no environment
-override, so no caller redirects which code the wrapper sources.
+a manifest without the key reads as no hook, while a declaration other than `yes` or `no`, the empty one included,
+a manifest the field read cannot take as trusted data, and a hook that is missing, untrusted or does not define
+the function refuse (`MSG-G9H2`), and a hook that returns non-zero refuses (`MSG-G5V4`). The directory is a constant
+with no environment override, so no caller redirects which code the wrapper sources.
 
 These inputs are **not confinement**, so they take a distinct fail-closed tier from the confinement libraries
 (`safe-paths`/`conf`/`msg`, which fail *every* launch closed): an unconfigured host launches untouched, while
