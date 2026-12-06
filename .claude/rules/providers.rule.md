@@ -719,7 +719,8 @@ the shim from inside such a namespace.
 
 Data-only stdout (safe in `$(...)`); enabled-but-uninstalled names and every trust refusal go to stderr, and to journald
 when `log.lib.sh` is loadable. `AI_TOOLS_{AGENTS,INTEGRATIONS}_DIR` and `AI_TOOLS_OPERATOR_CONF` are root-only test
-hooks.
+hooks: `sudo` strips them from the root consumers, and the launch wrapper's entry script, which runs as the operator,
+unsets them before its first source.
 
 `conf.lib.sh` is a **required** dependency: without it `providers.lib.sh` can neither parse a manifest nor tell
 a trusted input from a planted one, and guessing either is the fail-open this seam exists to prevent. It therefore

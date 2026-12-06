@@ -638,9 +638,11 @@ refuses. The launcher's startup hardening is measured against a control: the sam
 file and an exported function, so their absence with `-p` is evidence rather than an untaken branch. A copy
 of the launcher with its library directory repointed at a fixture without a gate library refuses at the load while
 the fixture is root-owned `0755`, the control, and at the directory, ahead of the load, while it is group-writable,
-owned by the projects user or a symlink, each fixture's owner and mode read back first. The installed wrapper's own test
-is `integration/wrapper.sh`, which proves the deployed wrapper reaches those gates in that order through its launcher
-symlinks.
+owned by the projects user or a symlink, each fixture's owner and mode read back first. The launcher run with the three
+provider test hooks naming a fixture that enables an agent no host does refuses that agent's name at the launcher gate,
+beside a copy without the line that unsets them, whose gate takes the fixture and stops at the missing link.
+The installed wrapper's own test is `integration/wrapper.sh`, which proves the deployed wrapper reaches those gates
+in that order through its launcher symlinks.
 
 `startup-path.sh` is the runtime half of the start every root helper shares
 ([ref-section-g7c8](cli.rule.md#ref-section-g7c8)), which the confinement shim and the updater take as well

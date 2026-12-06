@@ -19,6 +19,12 @@ IFS=$'\n\t'
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 export PATH
 
+# providers.lib.sh takes the manifest directories and operator.conf from these names, root-only test hooks that sudo's
+# env_reset keeps from every root consumer. This script runs in the operator's environment, so it clears them before its
+# first source and the launcher gate reads the shipped manifests and operator.conf whatever the caller set. The unit
+# test sources the gate library itself and sets them there.
+unset AI_TOOLS_AGENTS_DIR AI_TOOLS_INTEGRATIONS_DIR AI_TOOLS_OPERATOR_CONF
+
 readonly AI_TOOLS_LAUNCH__LIB_DIR="/usr/local/lib/ai-tools"
 readonly LAUNCH_LIB="${AI_TOOLS_LAUNCH__LIB_DIR}/launch-wrapper.lib.sh"
 

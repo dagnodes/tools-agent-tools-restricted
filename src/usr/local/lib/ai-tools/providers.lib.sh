@@ -66,7 +66,8 @@ source "${BASH_SOURCE[0]%/*}/log.lib.sh" 2>/dev/null || true
 _AI_TOOLS_PROVIDERS__LOADED=1
 
 # Deployed paths; all overridable as root-only test hooks (mirrors AI_TOOLS_OPERATOR_CONF in skip-dirs.lib.sh), so tests
-# point them at a fixture tree without touching the real host.
+# point them at a fixture tree without touching the real host. ai-tools-launch, which runs as the operator, unsets
+# the first three before it sources a library.
 : "${AI_TOOLS_AGENTS_DIR:=/usr/local/lib/ai-tools/agents.d}"
 : "${AI_TOOLS_INTEGRATIONS_DIR:=/usr/local/lib/ai-tools/integrations.d}"
 : "${AI_TOOLS_OPERATOR_CONF:=/etc/ai-tools/operator.conf}"

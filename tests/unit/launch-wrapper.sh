@@ -815,6 +815,51 @@ else
             says "and the refusal says it is a symlink" "is a symlink"
         fi
     fi
+
+    # ── (7c) The provider test hooks are cleared before the first source ───────────
+    # The launcher runs through a link named for a fixture agent no host enables, with the three hook names pointing
+    # at a manifest directory and an operator.conf that enable it. The launcher as shipped clears them, so the launcher
+    # gate reads the host's own and refuses the name (MSG-F8N3, or MSG-V4U4 where the host's set is empty). The control
+    # is the same launcher with its unset line removed: the gate takes the fixture and passes, and the launch stops
+    # at the executable resolution, where no stable link carries the fixture's name (MSG-S4B3).
+    readonly unset_line='unset AI_TOOLS_AGENTS_DIR AI_TOOLS_INTEGRATIONS_DIR AI_TOOLS_OPERATOR_CONF'
+    probe_agents="${wdir}/agents.d"
+    probe_conf="${wdir}/operator.conf"
+    mkdir -m 0755 "${probe_agents}"
+    printf 'npm_package=@acme/probe\nlauncher=acme-probe\ndefault_enable=no\n' > "${probe_agents}/acme-probe.conf"
+    printf 'AI_TOOLS_AGENTS=[agent-acme-probe]\n' > "${probe_conf}"
+    chmod 0644 "${probe_agents}/acme-probe.conf" "${probe_conf}"
+    # launch_hooked <copy> : run <copy> through a link named acme-probe as the projects user with the three hooks set.
+    launch_hooked() {
+        ln -sfn "$1" "${wdir}/acme-probe"
+        RC=0
+        OUT="$(setsid runuser -u "${PROJECTS_USER}" -- env AI_TOOLS_AGENTS_DIR="${probe_agents}" \
+            AI_TOOLS_INTEGRATIONS_DIR="${probe_agents}" AI_TOOLS_OPERATOR_CONF="${probe_conf}" AI_TOOLS_MSG_PLAIN=1 \
+            /usr/bin/bash -p "${wdir}/acme-probe" < /dev/null 2>&1)" || RC=$?
+    }
+    if ! grep -qxF "${unset_line}" "${launcher_src}"; then
+        fail "the launcher at ${launcher_src} does not clear the provider test hooks before its first source"
+    elif [[ "$(stat -c '%u %a' "${probe_agents}" "${probe_agents}/acme-probe.conf" "${probe_conf}" | tr '\n' ' ')" \
+            != "0 755 0 644 0 644 " ]]; then
+        fail "the probe fixtures are not root-owned 0755/0644, so the resolver would refuse them and prove nothing"
+    else
+        grep -vxF "${unset_line}" "${launcher_src}" > "${wdir}/launch-hooks-kept"
+        chmod 0644 "${wdir}/launch-hooks-kept"
+        launch_hooked "${wdir}/launch-hooks-kept"
+        if [[ "${RC}" -ne 0 ]] && grep -qxF 'MSG-S4B3' <<<"${OUT}"; then
+            pass "control: with the hooks kept, the launcher gate takes the fixture and the launch stops at its missing link"
+            cp "${launcher_src}" "${wdir}/launch-hooks-cleared"
+            chmod 0644 "${wdir}/launch-hooks-cleared"
+            launch_hooked "${wdir}/launch-hooks-cleared"
+            if [[ "${RC}" -ne 0 ]] && grep -qxE 'MSG-F8N3|MSG-V4U4' <<<"${OUT}"; then
+                pass "the launcher clears the hooks: the gate reads the host's manifests and refuses the fixture's name"
+            else
+                fail "the launcher gate took the fixture the hooks name: rc ${RC}: $(head -c 300 <<<"${OUT}" | tr '\n' '|')"
+            fi
+        else
+            fail "control: the launcher gate did not take the fixture, so the cleared run would prove nothing: rc ${RC}: $(head -c 300 <<<"${OUT}" | tr '\n' '|')"
+        fi
+    fi
 fi
 
 finish
