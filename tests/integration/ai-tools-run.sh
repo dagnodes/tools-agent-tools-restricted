@@ -807,10 +807,10 @@ section "ai-tools-run: every launch writes its launch line"
 # and stat as shell functions: the control is a read that completes and prints each type, then one that completes
 # without a type prints `none`, and one that fails prints `unread`.
 # shellcheck disable=SC2016  # grep patterns over the shim's own text
-crun_launch_inits="$(grep -E '^(expected_label|domain_permissive|exec_label_field)=' "${CRUN}" || true)"
+crun_launch_inits="$(grep -E '^(expected_entrypoint_type|domain_permissive|exec_label_log_field)=' "${CRUN}" || true)"
 crun_launch_audit="$(grep -E '^audit info "launch: ' "${CRUN}" || true)"
 # shellcheck disable=SC2016
-crun_label_read="$(awk '/^        if (expected|actual)_context="\$\(/ { inside = 1 } inside { print } inside && /^        fi$/ { inside = 0 }' "${CRUN}")"
+crun_label_read="$(awk '/^        if (expected|actual)_entrypoint_context="\$\(/ { inside = 1 } inside { print } inside && /^        fi$/ { inside = 0 }' "${CRUN}")"
 if [[ "$(wc -l <<< "${crun_launch_inits}")" != 3 || "$(wc -l <<< "${crun_launch_audit}")" != 1 \
         || -z "${crun_launch_audit}" || "$(grep -c '^        fi$' <<< "${crun_label_read}")" != 2 ]]; then
     fail "the launch line is not written at the shim's top level, or its initialisations or the two label reads are not where this reads them (inits '${crun_launch_inits//$'\n'/; }', line '${crun_launch_audit:0:60}', label reads '${crun_label_read//$'\n'/; }') -- an installed shim older than this checkout reads this way until a reinstall"
@@ -905,7 +905,7 @@ else
             ai_tools_confinement__read_file_context() { [[ "${fixture_label}" != unread ]] || return 1
                                                        printf "%s\n" "${fixture_label}"; }
             session_exit_status="$1" fixture_label="$2" session_unit_name=ai-tools-acme-1.service
-            session_exec_path=/opt/ai-tools/.nvm/versions/node/v1.2.3/bin/acme session_context_field=u:r:ai_tools_t:s0
+            session_exec_path=/opt/ai-tools/.nvm/versions/node/v1.2.3/bin/acme session_context_log_field=u:r:ai_tools_t:s0
             declare -a session_context_property=()
             [[ "$3" == none ]] || session_context_property=( "--property=SELinuxContext=u:r:ai_tools_t:s0" )
             eval "$4"

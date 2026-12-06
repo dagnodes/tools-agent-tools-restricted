@@ -1223,9 +1223,9 @@ else
         else
             fail "Q1: the sandbox account's query exited ${ctx_answer_status} with '${ctx_answer}'"
         fi
-        # ctx_start <label> <file> [context]: start one unit as the account, and read its main process's context and its
-        # ExecMainStatus once it has had a second to start or fail.
-        ctx_start() {
+        # start_context_test_unit <label> <file> [context]: start one unit as the account, and read its main process's
+        # context and its ExecMainStatus once it has had a second to start or fail.
+        start_context_test_unit() {
             local unit="ai-tools-test-ctx-$1-$$" pid
             local -a context_option=()
             [[ -n "${3:-}" ]] && context_option=( "--property=SELinuxContext=$3" )
@@ -1241,18 +1241,19 @@ else
             [[ "${pid}" =~ ^[1-9][0-9]*$ ]] \
                 && ctx_row_context="$(tr -d '\000' 2>/dev/null < "/proc/${pid}/attr/current" || echo unread)"
         }
-        # ctx_wait <label> <file> <context>: the status `systemd-run --wait` returns, as the shim's own call does.
-        ctx_wait() {
+        # read_context_test_unit_exit_status <label> <file> <context>: the status `systemd-run --wait` returns,
+        # as the shim's own call does.
+        read_context_test_unit_exit_status() {
             local unit="ai-tools-test-ctx-$1-$$"
             on_teardown ctx_as_account systemctl --user reset-failed "${unit}"
-            ctx_wait_status=0
+            ctx_unit_exit_status=0
             timeout 10 runuser -u "${SANDBOX_USER}" -- env -i PATH=/usr/bin:/bin XDG_RUNTIME_DIR="${ctx_runtime}" \
                 systemd-run --user --quiet --wait --unit="${unit}" --property=NoNewPrivileges=yes \
                 --property=RestrictNamespaces=yes "--property=SELinuxContext=$3" -- "$2" 1 \
-                >/dev/null 2>&1 || ctx_wait_status=$?
+                >/dev/null 2>&1 || ctx_unit_exit_status=$?
         }
-        ctx_start A "${ctx_dir}/entry";                 ctx_context_a="${ctx_row_context}"
-        ctx_start C "${ctx_dir}/entry" "${ctx_answer}"; ctx_context_c="${ctx_row_context}"
+        start_context_test_unit A "${ctx_dir}/entry";                 ctx_context_a="${ctx_row_context}"
+        start_context_test_unit C "${ctx_dir}/entry" "${ctx_answer}"; ctx_context_c="${ctx_row_context}"
         if ai_tools_confinement__evaluate_session_context "${ctx_context_a}" >/dev/null \
                 && [[ "${ctx_context_c}" == "${ctx_context_a}" \
                 && "${ctx_context_a}" == "${ctx_answer}" ]]; then
@@ -1260,25 +1261,25 @@ else
         else
             fail "A ran in '${ctx_context_a}', C in '${ctx_context_c}', and Q1 named '${ctx_answer}'"
         fi
-        ctx_start D "${ctx_dir}/plain" "${ctx_answer}"
+        start_context_test_unit D "${ctx_dir}/plain" "${ctx_answer}"
         [[ "${ctx_row_context}" == none && "${ctx_row_status}" == 203 ]] \
             && pass "D: a lib_t copy under the named context does not start a process and fails 203" \
             || fail "D: context '${ctx_row_context}', ExecMainStatus '${ctx_row_status}'"
-        ctx_wait E "${ctx_dir}/plain" "${ctx_answer}"
-        [[ "${ctx_wait_status}" == 203 ]] && pass "E: systemd-run --wait returns 203 over D" \
-            || fail "E: systemd-run --wait returned ${ctx_wait_status}"
+        read_context_test_unit_exit_status E "${ctx_dir}/plain" "${ctx_answer}"
+        [[ "${ctx_unit_exit_status}" == 203 ]] && pass "E: systemd-run --wait returns 203 over D" \
+            || fail "E: systemd-run --wait returned ${ctx_unit_exit_status}"
         IFS=: read -r ctx_q_user ctx_q_role _ ctx_q_level <<< "${ctx_answer}" || true
-        ctx_wait F "${ctx_dir}/entry" "${ctx_q_user}:${ctx_q_role}:ai_tools_test_undefined_t${ctx_q_level:+:${ctx_q_level}}"
-        [[ "${ctx_wait_status}" == 229 ]] && pass "F: a context naming an undefined type returns 229" \
-            || fail "F: systemd-run --wait returned ${ctx_wait_status}"
+        read_context_test_unit_exit_status F "${ctx_dir}/entry" "${ctx_q_user}:${ctx_q_role}:ai_tools_test_undefined_t${ctx_q_level:+:${ctx_q_level}}"
+        [[ "${ctx_unit_exit_status}" == 229 ]] && pass "F: a context naming an undefined type returns 229" \
+            || fail "F: systemd-run --wait returned ${ctx_unit_exit_status}"
         if [[ "${ctx_nosuid_rows}" == yes ]]; then
             # N1 is the fallback the property closes; a kernel that refuses it instead fails the row, which is a finding
             # for the rule's sentence on the computed transition, not a row to soften.
-            ctx_start N1 "${ctx_nosuid_dir}/entry"
+            start_context_test_unit N1 "${ctx_nosuid_dir}/entry"
             [[ "${ctx_row_context}" == "${ctx_manager_context}" ]] \
                 && pass "N1: an entry copy on a nosuid mount without the property runs in the manager's domain" \
                 || fail "N1: context '${ctx_row_context}', the manager's '${ctx_manager_context}'"
-            ctx_start N2 "${ctx_nosuid_dir}/entry" "${ctx_answer}"
+            start_context_test_unit N2 "${ctx_nosuid_dir}/entry" "${ctx_answer}"
             [[ "${ctx_row_context}" == none && "${ctx_row_status}" == 203 ]] \
                 && pass "N2: the same copy under the named context does not start a process and fails 203" \
                 || fail "N2: context '${ctx_row_context}', ExecMainStatus '${ctx_row_status}'"

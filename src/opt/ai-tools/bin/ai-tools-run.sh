@@ -349,11 +349,11 @@ fi
 # The already-resolved and contained entrypoint -- the same inode this shim hands systemd as ExecStart, so the label
 # checked here is the label the transitioning execve reads.
 entrypoint_path="${session_exec_path}"
-expected_label="" actual_label="" manager_domain="" manager_context="" module_present="" policy_shipped=""
+expected_entrypoint_type="" actual_entrypoint_type="" manager_domain="" manager_context="" module_present="" policy_shipped=""
 domain_permissive="" current_boolean_values="" required_boolean_values=""
 # The launch line's two label fields print `unread` until their read completes, so a label the launch did not read does
 # not print as the `none` a read without a type prints; its session context prints `unset` until the kernel answers.
-exec_label_field=unread expected_label_field=unread session_context_field=unset
+exec_label_log_field=unread expected_label_log_field=unread session_context_log_field=unset
 session_context="" session_context_reason="" session_context_expected=no
 declare -a session_context_property=()
 
@@ -365,13 +365,13 @@ if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
     if command -v matchpathcon >/dev/null 2>&1; then
         # A read that completes sets its field, `none` where the context it printed does not carry a type; one
         # that fails leaves the field `unread`. The verdict reads an empty label either way.
-        if expected_context="$(matchpathcon -n "${entrypoint_path}" 2>/dev/null)"; then
-            expected_label="$(awk -F: '{print $3}' <<< "${expected_context}")"
-            expected_label_field="${expected_label:-none}"
+        if expected_entrypoint_context="$(matchpathcon -n "${entrypoint_path}" 2>/dev/null)"; then
+            expected_entrypoint_type="$(awk -F: '{print $3}' <<< "${expected_entrypoint_context}")"
+            expected_label_log_field="${expected_entrypoint_type:-none}"
         fi
-        if actual_context="$(stat -c '%C' -- "${entrypoint_path}" 2>/dev/null)"; then
-            actual_label="$(awk -F: '{print $3}' <<< "${actual_context}")"
-            exec_label_field="${actual_label:-none}"
+        if actual_entrypoint_context="$(stat -c '%C' -- "${entrypoint_path}" 2>/dev/null)"; then
+            actual_entrypoint_type="$(awk -F: '{print $3}' <<< "${actual_entrypoint_context}")"
+            exec_label_log_field="${actual_entrypoint_type:-none}"
         fi
         # Module presence for the verdict, probed from a CORE-owned path rather than read from the root-only module
         # store, which this account cannot read. The reader's contract (confinement.lib.sh) states what the probe means;
@@ -411,24 +411,24 @@ if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
     # A confined launch names the session's SELinux context on its unit, as the kernel computes it before the transition
     # (confinement.rule.md). The predicate is the verdict's, so the query runs, and the property is set, in exactly
     # the states where the verdict requires an accepted answer.
-    if ai_tools_confinement__is_session_context_expected "${selinux_mode}" "${expected_label}" "${actual_label}" \
+    if ai_tools_confinement__is_session_context_expected "${selinux_mode}" "${expected_entrypoint_type}" "${actual_entrypoint_type}" \
             "${manager_domain}"; then
         session_context_expected=yes
         if session_context_reading="$(ai_tools_confinement__read_session_context "${manager_context}" \
                 "${entrypoint_path}" 2>&1)"; then
             session_context="${session_context_reading}"
-            session_context_field="${session_context//[^A-Za-z0-9_.,:-]/?}"
+            session_context_log_field="${session_context//[^A-Za-z0-9_.,:-]/?}"
         else
             session_context_reason="${session_context_reading//[^a-z-]/}"
         fi
     fi
 fi
 
-audit info "launch: agent=${agent_name} selinux=${selinux_mode:-unknown} module=${module_present:-unknown} policy=${policy_shipped:-unknown} exec_label=${exec_label_field} expected=${expected_label_field} manager_domain=${manager_domain:-unknown} require=${require_selinux} permissive=${domain_permissive:-unread} booleans=${current_boolean_values:-unread} required=${required_boolean_values:-none} session_context=${session_context_field}"
+audit info "launch: agent=${agent_name} selinux=${selinux_mode:-unknown} module=${module_present:-unknown} policy=${policy_shipped:-unknown} exec_label=${exec_label_log_field} expected=${expected_label_log_field} manager_domain=${manager_domain:-unknown} require=${require_selinux} permissive=${domain_permissive:-unread} booleans=${current_boolean_values:-unread} required=${required_boolean_values:-none} session_context=${session_context_log_field}"
 
 if [[ "${confinement_inputs_probed}" == yes ]]; then
     confinement_verdict="$(ai_tools_confinement__evaluate "${selinux_mode}" "${module_present}" \
-                               "${expected_label}" "${actual_label}" "${manager_domain}" \
+                               "${expected_entrypoint_type}" "${actual_entrypoint_type}" "${manager_domain}" \
                                "${require_selinux}" "${domain_permissive}" "${current_boolean_values}" \
                                "${required_boolean_values}" "${policy_shipped}" "${session_context}")" || true
     case "${confinement_verdict}" in
@@ -437,7 +437,7 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
         session-context)
             entrypoint_context="$(ai_tools_confinement__read_file_context "${entrypoint_path}" || true)"
             if [[ -n "${session_context}" ]]; then
-                session_context_outcome="the kernel answered ${session_context_field}, which is not an ai_tools_t context"
+                session_context_outcome="the kernel answered ${session_context_log_field}, which is not an ai_tools_t context"
             else
                 session_context_outcome="the query did not answer (${session_context_reason:-read-failed})"
             fi
@@ -451,8 +451,8 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
                    "  sudo semodule -DB" \
                    "  sudo semodule -B" ;;
         mislabel)
-            audit warning "REFUSED: entrypoint mislabelled (${actual_label:-none}, want ai_tools_exec_t)"
-            refuse "refusing to launch -- ${entrypoint_path} is mislabelled \"${actual_label:-none}\"" \
+            audit warning "REFUSED: entrypoint mislabelled (${actual_entrypoint_type:-none}, want ai_tools_exec_t)"
+            refuse "refusing to launch -- ${entrypoint_path} is mislabelled \"${actual_entrypoint_type:-none}\"" \
                    "(expected ai_tools_exec_t), so no domain transition fires and the session would run UNCONFINED (relabel is required after upgrade)." \
                    "Fix:  atr admin system entrypoints relabel" ;;
         manager-domain)
@@ -463,7 +463,7 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
                    "  domtrans_pattern(${manager_domain}, ai_tools_exec_t, ai_tools_t)" \
                    "  sudo selinux/install-selinux.sh rebuild" ;;
         unverifiable)
-            audit warning "REFUSED: ai_tools module present but file-contexts inactive (expected=${expected_label:-none})"
+            audit warning "REFUSED: ai_tools module present but file-contexts inactive (expected=${expected_entrypoint_type:-none})"
             refuse "refusing to launch -- the ai_tools SELinux module is installed but no file-context maps ${entrypoint_path} to ai_tools_exec_t, so the transition cannot be verified and the session would run UNCONFINED (fail closed on a half-installed host)." \
                    "The agent's entrypoint rule comes from its own manifest; register it:  atr admin system entrypoints relabel" \
                    "Or reload the confinement policy package:  sudo dnf reinstall ai-tools-selinux" \
@@ -980,7 +980,7 @@ if (( session_exit_status != 0 && SECONDS - session_start_seconds < 5 )); then
         case "${session_exit_status}" in
             229)
                 early_exit_context_lines=(
-                    "Status 229 may be systemd's for a SELinux context it could not set on the session (${session_context_field}). The unit's failure names the step:"
+                    "Status 229 may be systemd's for a SELinux context it could not set on the session (${session_context_log_field}). The unit's failure names the step:"
                     "  sudo journalctl _UID=${UID} USER_UNIT=${session_unit_name} --no-pager" ) ;;
             203)
                 early_exit_label="$(ai_tools_confinement__read_file_context "${session_exec_path}" || true)"
