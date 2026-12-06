@@ -89,6 +89,9 @@ Requires:       acl
 Requires:       python3
 Requires:       coreutils
 Requires:       policycoreutils
+# procps-ng provides pgrep, which ai-tools-admin's layout reconcile reads the collector's children with before its
+# deadline signals them; without it those children run on past the deadline.
+Requires:       procps-ng
 # gnupg2 provides gpgv, the verify-only half assets-verify.lib.sh checks a set's SHA256SUMS.asc with; without it every
 # set is unverified and none links, the fail-closed direction, so the dependency is base's and not an agent package's.
 Requires:       gnupg2
