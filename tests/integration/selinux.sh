@@ -10,8 +10,9 @@
 # rule still covers what its package installed; no link in the exec chain carries a type the confined domain may write;
 # the domain entry type sits on the names an agent's manifest declares and each such name maps to it; every enrolled
 # operator's config subtree carries ai_tools_conf_t, the type the root helpers read that account's allowlist
-# through; and the descriptor-pinned walk labels a fixture tree as its rules give it, while a process of the sandbox
-# account runs.
+# through; the descriptor-pinned walk labels a fixture tree as its rules give it, while a process of the sandbox account
+# runs; and a session unit named with the context the sandbox account's query answers starts in it or does not start,
+# while a session can neither make that query nor relabel an entry-typed file it owns.
 #
 # The layer is OPTIONAL -- the policy is its own subpackage, and a host may run DAC-only -- so with the module absent
 # the whole file SKIPS instead of demanding SELinux on a host that does not ship it. Run as root.
@@ -1123,6 +1124,204 @@ if ${walk_ready}; then
         fi
         expect_types W5 "${revert_tree}:user_tmp_t" "${revert_tree}/file:user_tmp_t" \
             "${revert_tree}/sub/file:user_tmp_t" "${revert_tree}/linked:ai_tools_project_t"
+    fi
+fi
+
+# ── A session unit started under a named context ────────────────────────────────────────────
+# ai-tools-run names the session's context on its unit (confinement.rule.md, SELinux domain transition). These rows read
+# what that does on the loaded policy, launched as ai-tools-run launches: transient units of the sandbox account's user
+# manager, started as the account, with the two properties that change the kernel's transition check. (Q1) the context
+# ai_tools_confinement__read_session_context gives the sandbox account is an ai_tools_t context; (A) an entry copy
+# without the property and (C) with it run in that context; (D) a lib_t copy with it does not start a process and fails
+# 203, and (E) `systemd-run --wait` returns 203 over it; (F) a context naming a type the policy does not define returns
+# 229; (N1) an entry copy on a nosuid mount without the property runs in the manager's domain, the fallback the property
+# closes, and (N2) with it does not start a process and fails 203. The fixtures are root-owned copies of sleep,
+# under /opt, a mount without nosuid that pam_namespace does not give the manager an instance of, and under /run,
+# which is nosuid. Root reads /proc and the units' state and does not execute a copy. Each unit is stopped and reset
+# at teardown.
+section "SELinux: a session unit started under a named context"
+
+ctx_account_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null || true)"
+ctx_runtime="/run/user/${ctx_account_uid}"
+ctx_as_account() { runuser -u "${SANDBOX_USER}" -- env -i PATH=/usr/bin:/bin XDG_RUNTIME_DIR="${ctx_runtime}" "$@"; }
+ctx_manager_pid="$(systemctl show --property=MainPID --value "user@${ctx_account_uid}.service" 2>/dev/null || true)"
+ctx_manager_context=""
+[[ "${ctx_manager_pid}" =~ ^[1-9][0-9]*$ ]] \
+    && ctx_manager_context="$(tr -d '\000' 2>/dev/null < "/proc/${ctx_manager_pid}/attr/current" || true)"
+ctx_manager_domain=""
+IFS=: read -r _ _ ctx_manager_domain _ <<< "${ctx_manager_context}" || true
+ctx_capability="$(cat /sys/fs/selinux/policy_capabilities/nnp_nosuid_transition 2>/dev/null || true)"
+# ctx_mount_options <path>: the per-mount options /proc/self/mountinfo records for the mount holding <path>.
+ctx_mount_options() {
+    awk -v target="$1" '{ mount_point = $5; gsub(/\\040/, " ", mount_point)
+        if ((target == mount_point || index(target, mount_point == "/" ? "/" : mount_point "/") == 1) \
+                && length(mount_point) >= longest) { longest = length(mount_point); options = $6 } }
+        END { print options }' /proc/self/mountinfo
+}
+
+if [[ "${mode}" != Enforcing ]] || ! module_loaded; then
+    skip "a session unit under a named context" "SELinux is ${mode} or the ai_tools module is not loaded"
+elif [[ "${ctx_capability}" != 1 ]]; then
+    skip "a session unit under a named context" "nnp_nosuid_transition reads '${ctx_capability:-unread}', not 1"
+elif [[ "${ctx_manager_domain}" != unconfined_t && "${ctx_manager_domain}" != init_t ]]; then
+    skip "a session unit under a named context" "the sandbox account's user manager (pid '${ctx_manager_pid}') runs in '${ctx_manager_domain:-an unread domain}', which the policy does not cover"
+elif ! grep -q '^ai_tools_confinement__read_session_context()' /usr/local/lib/ai-tools/confinement.lib.sh 2>/dev/null; then
+    skip "a session unit under a named context" "the installed confinement.lib.sh predates the session-context reader"
+elif ! ctx_as_account systemctl --user show-environment >/dev/null 2>&1; then
+    skip "a session unit under a named context" "the sandbox account's user bus refuses a process root switched into it"
+else
+    pass "control: Enforcing, the module loaded, nnp_nosuid_transition 1, the manager in ${ctx_manager_domain}, and its bus answering the account"
+    ctx_dir=""; mk_fixture_dir ctx_dir /opt ctx
+    ctx_nosuid_dir=""; mk_fixture_dir ctx_nosuid_dir /run ctx-nosuid
+    chmod 0755 "${ctx_dir}" "${ctx_nosuid_dir}"
+    install -m 0755 /usr/bin/sleep "${ctx_dir}/entry"
+    install -m 0755 /usr/bin/sleep "${ctx_dir}/plain"
+    install -m 0755 /usr/bin/sleep "${ctx_nosuid_dir}/entry"
+    # The session-side rows: a bash entry copy a unit starts in ai_tools_t, and two account-owned entry copies, one it
+    # attempts to relabel from inside the domain and one the account relabels outside it as the control.
+    install -m 0755 /usr/bin/bash "${ctx_dir}/bash-entry"
+    install -m 0755 /usr/bin/sleep "${ctx_dir}/relabel-target"
+    install -m 0755 /usr/bin/sleep "${ctx_dir}/relabel-control"
+    chcon -t ai_tools_exec_t "${ctx_dir}/entry" "${ctx_nosuid_dir}/entry" "${ctx_dir}/bash-entry" \
+        "${ctx_dir}/relabel-target" "${ctx_dir}/relabel-control" 2>/dev/null || true
+    chcon -t lib_t "${ctx_dir}/plain" 2>/dev/null || true
+    chown "${SANDBOX_USER}" "${ctx_dir}/relabel-target" "${ctx_dir}/relabel-control"
+    # shellcheck source=/dev/null
+    source /usr/local/lib/ai-tools/confinement.lib.sh
+    ctx_setup_faults=()
+    for ctx_fixture in "${ctx_dir}/entry:ai_tools_exec_t" "${ctx_dir}/plain:lib_t" "${ctx_nosuid_dir}/entry:ai_tools_exec_t" \
+            "${ctx_dir}/bash-entry:ai_tools_exec_t" "${ctx_dir}/relabel-target:ai_tools_exec_t" \
+            "${ctx_dir}/relabel-control:ai_tools_exec_t"; do
+        ctx_fixture_type="$(ai_tools_confinement__read_file_context "${ctx_fixture%:*}" || true)"
+        IFS=: read -r _ _ ctx_fixture_type _ <<< "${ctx_fixture_type}" || true
+        [[ "${ctx_fixture_type}" == "${ctx_fixture##*:}" ]] \
+            || ctx_setup_faults+=( "${ctx_fixture%:*} reads raw type '${ctx_fixture_type:-unread}', not ${ctx_fixture##*:}" )
+        [[ -x "/proc/${ctx_manager_pid}/root${ctx_fixture%:*}" ]] \
+            || ctx_setup_faults+=( "the manager's mount namespace does not see ${ctx_fixture%:*}" )
+    done
+    [[ ",$(ctx_mount_options "${ctx_dir}")," != *,nosuid,* ]] || ctx_setup_faults+=( "${ctx_dir} sits on a nosuid mount" )
+    ctx_nosuid_rows=yes
+    if [[ ",$(ctx_mount_options "${ctx_nosuid_dir}")," != *,nosuid,* ]]; then
+        ctx_nosuid_rows=no
+        skip "N1 and N2: the nosuid rows" "${ctx_nosuid_dir} is not on a nosuid mount here"
+    fi
+    if (( ${#ctx_setup_faults[@]} > 0 )); then
+        fail "the session-context fixtures are not in the state the rows read: $(IFS=';'; printf '%s' "${ctx_setup_faults[*]}")"
+    else
+        pass "control: each fixture carries its raw type, the manager's mount namespace sees each, and ${ctx_dir} is not nosuid"
+        ctx_started="$(date '+%H:%M:%S')"
+        # Q1, as the sandbox account in the domain runuser gives it, as the shim makes the query.
+        # shellcheck disable=SC2016  # the inner shell expands these
+        ctx_answer="$(ctx_as_account bash -c 'source /usr/local/lib/ai-tools/confinement.lib.sh \
+            && ai_tools_confinement__read_session_context "$1" "$2"' _ "${ctx_manager_context}" "${ctx_dir}/entry" \
+            2>&1)" && ctx_answer_status=0 || ctx_answer_status=$?
+        if [[ "${ctx_answer_status}" == 0 ]] && ai_tools_confinement__evaluate_session_context "${ctx_answer}" >/dev/null
+        then
+            pass "Q1: the sandbox account's query answers an ai_tools_t context (${ctx_answer})"
+        else
+            fail "Q1: the sandbox account's query exited ${ctx_answer_status} with '${ctx_answer}'"
+        fi
+        # ctx_start <label> <file> [context]: start one unit as the account, and read its main process's context and its
+        # ExecMainStatus once it has had a second to start or fail.
+        ctx_start() {
+            local unit="ai-tools-test-ctx-$1-$$" pid
+            local -a context_option=()
+            [[ -n "${3:-}" ]] && context_option=( "--property=SELinuxContext=$3" )
+            on_teardown ctx_as_account systemctl --user stop "${unit}"
+            on_teardown ctx_as_account systemctl --user reset-failed "${unit}"
+            ctx_as_account systemd-run --user --quiet --unit="${unit}" --property=NoNewPrivileges=yes \
+                --property=RestrictNamespaces=yes "${context_option[@]}" -- "$2" 20 >/dev/null 2>&1 || true
+            sleep 1
+            pid="$(ctx_as_account systemctl --user show --property=MainPID --value "${unit}" 2>/dev/null || true)"
+            ctx_row_status="$(ctx_as_account systemctl --user show --property=ExecMainStatus --value "${unit}" \
+                2>/dev/null || true)"
+            ctx_row_context=none
+            [[ "${pid}" =~ ^[1-9][0-9]*$ ]] \
+                && ctx_row_context="$(tr -d '\000' 2>/dev/null < "/proc/${pid}/attr/current" || echo unread)"
+        }
+        # ctx_wait <label> <file> <context>: the status `systemd-run --wait` returns, as the shim's own call does.
+        ctx_wait() {
+            local unit="ai-tools-test-ctx-$1-$$"
+            on_teardown ctx_as_account systemctl --user reset-failed "${unit}"
+            ctx_wait_status=0
+            timeout 10 runuser -u "${SANDBOX_USER}" -- env -i PATH=/usr/bin:/bin XDG_RUNTIME_DIR="${ctx_runtime}" \
+                systemd-run --user --quiet --wait --unit="${unit}" --property=NoNewPrivileges=yes \
+                --property=RestrictNamespaces=yes "--property=SELinuxContext=$3" -- "$2" 1 \
+                >/dev/null 2>&1 || ctx_wait_status=$?
+        }
+        ctx_start A "${ctx_dir}/entry";                 ctx_context_a="${ctx_row_context}"
+        ctx_start C "${ctx_dir}/entry" "${ctx_answer}"; ctx_context_c="${ctx_row_context}"
+        if ai_tools_confinement__evaluate_session_context "${ctx_context_a}" >/dev/null \
+                && [[ "${ctx_context_c}" == "${ctx_context_a}" \
+                && "${ctx_context_a}" == "${ctx_answer}" ]]; then
+            pass "A and C run in ${ctx_context_a}, the context Q1 named"
+        else
+            fail "A ran in '${ctx_context_a}', C in '${ctx_context_c}', and Q1 named '${ctx_answer}'"
+        fi
+        ctx_start D "${ctx_dir}/plain" "${ctx_answer}"
+        [[ "${ctx_row_context}" == none && "${ctx_row_status}" == 203 ]] \
+            && pass "D: a lib_t copy under the named context does not start a process and fails 203" \
+            || fail "D: context '${ctx_row_context}', ExecMainStatus '${ctx_row_status}'"
+        ctx_wait E "${ctx_dir}/plain" "${ctx_answer}"
+        [[ "${ctx_wait_status}" == 203 ]] && pass "E: systemd-run --wait returns 203 over D" \
+            || fail "E: systemd-run --wait returned ${ctx_wait_status}"
+        IFS=: read -r ctx_q_user ctx_q_role _ ctx_q_level <<< "${ctx_answer}" || true
+        ctx_wait F "${ctx_dir}/entry" "${ctx_q_user}:${ctx_q_role}:ai_tools_test_undefined_t${ctx_q_level:+:${ctx_q_level}}"
+        [[ "${ctx_wait_status}" == 229 ]] && pass "F: a context naming an undefined type returns 229" \
+            || fail "F: systemd-run --wait returned ${ctx_wait_status}"
+        if [[ "${ctx_nosuid_rows}" == yes ]]; then
+            # N1 is the fallback the property closes; a kernel that refuses it instead fails the row, which is a finding
+            # for the rule's sentence on the computed transition, not a row to soften.
+            ctx_start N1 "${ctx_nosuid_dir}/entry"
+            [[ "${ctx_row_context}" == "${ctx_manager_context}" ]] \
+                && pass "N1: an entry copy on a nosuid mount without the property runs in the manager's domain" \
+                || fail "N1: context '${ctx_row_context}', the manager's '${ctx_manager_context}'"
+            ctx_start N2 "${ctx_nosuid_dir}/entry" "${ctx_answer}"
+            [[ "${ctx_row_context}" == none && "${ctx_row_status}" == 203 ]] \
+                && pass "N2: the same copy under the named context does not start a process and fails 203" \
+                || fail "N2: context '${ctx_row_context}', ExecMainStatus '${ctx_row_status}'"
+            if command -v ausearch >/dev/null 2>&1; then
+                ctx_records="$(ausearch -m AVC -ts "${ctx_started}" 2>/dev/null || true)"
+                grep -q 'nosuid_transition' <<< "${ctx_records}" \
+                    && pass "N2: the window holds a nosuid_transition record" \
+                    || fail "N2: no nosuid_transition record since ${ctx_started}"
+            fi
+        fi
+
+        # From inside ai_tools_t (Q2): the policy refuses a session the question the shim asks, and the relabel
+        # of an entry-typed file it owns. Each refusal is the policy's where DAC permits the same access: create is 0666
+        # and Q1, the same uid outside the domain, opened it; the account relabels the control copy outside the domain.
+        # systemd expands `$` in a unit's command line at exec, so the script carries none.
+        ctx_session_script="cat /proc/self/attr/current; echo
+            ( exec 3<>/sys/fs/selinux/create ) && echo create=opened || echo create=refused
+            chcon -t bin_t ${ctx_dir}/relabel-target && echo relabel=done || echo relabel=refused"
+        on_teardown ctx_as_account systemctl --user reset-failed "ai-tools-test-ctx-Q2-$$"
+        ctx_session_out="$(timeout 10 runuser -u "${SANDBOX_USER}" -- env -i PATH=/usr/bin:/bin \
+            XDG_RUNTIME_DIR="${ctx_runtime}" systemd-run --user --quiet --wait --pipe --unit="ai-tools-test-ctx-Q2-$$" \
+            --property=NoNewPrivileges=yes --property=RestrictNamespaces=yes \
+            -- "${ctx_dir}/bash-entry" -c "${ctx_session_script}" 2>&1 < /dev/null | tr -d '\000' || true)"
+        ctx_create_mode="$(stat -c '%a' /sys/fs/selinux/create 2>/dev/null || true)"
+        ctx_target_type="$(ai_tools_confinement__read_file_context "${ctx_dir}/relabel-target" || true)"
+        IFS=: read -r _ _ ctx_target_type _ <<< "${ctx_target_type}" || true
+        ctx_as_account chcon -t bin_t "${ctx_dir}/relabel-control" >/dev/null 2>&1 || true
+        ctx_control_type="$(ai_tools_confinement__read_file_context "${ctx_dir}/relabel-control" || true)"
+        IFS=: read -r _ _ ctx_control_type _ <<< "${ctx_control_type}" || true
+        if ! grep -qE ':ai_tools_t(:|$)' <<< "${ctx_session_out}"; then
+            fail "Q2: the session-side script did not run in ai_tools_t: ${ctx_session_out//$'\n'/; }"
+        elif [[ "${ctx_create_mode}" != 666 || "${ctx_answer_status}" != 0 ]]; then
+            fail "Q2 control: create is mode '${ctx_create_mode}' and Q1 exited ${ctx_answer_status}, so a refusal would not be the policy's alone"
+        else
+            [[ "${ctx_session_out}" == *create=refused* && "${ctx_session_out}" == *'Permission denied'* ]] \
+                && pass "Q2: ai_tools_t is refused the open of /sys/fs/selinux/create (EACCES), where the same uid outside it opens the 0666 file" \
+                || fail "Q2: the open of create from ai_tools_t was not refused with EACCES: ${ctx_session_out//$'\n'/; }"
+            if [[ "${ctx_control_type}" != bin_t ]]; then
+                fail "control: the account did not relabel its own copy outside the domain ('${ctx_control_type}'), so the session row shows nothing"
+            elif [[ "${ctx_session_out}" == *relabel=refused* && "${ctx_target_type}" == ai_tools_exec_t ]]; then
+                pass "ai_tools_t cannot relabel an entry-typed file the account owns, which the account relabels outside the domain"
+            else
+                fail "ai_tools_t relabelled its own entry-typed file: now '${ctx_target_type}', script said ${ctx_session_out//$'\n'/; }"
+            fi
+        fi
     fi
 fi
 

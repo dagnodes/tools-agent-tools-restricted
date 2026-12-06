@@ -600,4 +600,153 @@ expect_row_reading open    off    -   off     # a false-branch Boolean is open w
 expect_row_reading unread  unread off on
 expect_row_reading malformed unread malformed -   # the marker row of a malformed declaration
 
+section "confinement: the session's SELinux context (unit)"
+# The answer reaches systemd-run as SELinuxContext=, so the shape is what keeps a systemd specifier, a variable
+# or a second context out of it; only one context of type ai_tools_t is accepted.
+expect_context_token() {  # <description> <expected token> <answer>
+    local context_token; context_token="$(ai_tools_confinement__evaluate_session_context "$3" || true)"
+    if [[ "${context_token}" == "$2" ]]; then pass "session context, $1 -> ${context_token}"
+    else fail "session context, $1 -> ${context_token}; expected $2"; fi
+}
+expect_context_token "an MLS range with categories"  ok         "unconfined_u:unconfined_r:ai_tools_t:s0-s0:c0.c1023"
+expect_context_token "a bare s0"                      ok         "system_u:system_r:ai_tools_t:s0"
+expect_context_token "no level"                       ok         "system_u:system_r:ai_tools_t"
+expect_context_token "a type other than ai_tools_t"   other-type "unconfined_u:unconfined_r:unconfined_t:s0"
+expect_context_token "a type ending in ai_tools_t"    other-type "u:r:not_ai_tools_t:s0"
+expect_context_token "two fields"                     malformed  "unconfined_u:ai_tools_t"
+expect_context_token "an empty field"                 malformed  "unconfined_u::ai_tools_t:s0"
+expect_context_token "a space"                        malformed  "unconfined_u:unconfined_r:ai_tools_t:s0 x"
+expect_context_token "a newline"                      malformed  $'unconfined_u:unconfined_r:ai_tools_t:s0\nx'
+expect_context_token "a slash"                        malformed  "unconfined_u:unconfined_r:ai_tools_t:s0/x"
+expect_context_token "a percent sign"                 malformed  "unconfined_u:unconfined_r:ai_tools_t:%u"
+expect_context_token "a dollar sign"                  malformed  "unconfined_u:unconfined_r:ai_tools_t:\$HOME"
+expect_context_token "two contexts"                   malformed  "u:r:ai_tools_t:s0 u:r:ai_tools_t:s0"
+expect_context_token "a letter outside ASCII"         malformed  $'u:r:ai_tools_t:s\xc3\xa9'
+expect_context_token "nothing"                        absent     ""
+# Under a UTF-8 locale whose collation orders letters, a bracket range matches letters outside ASCII; the control finds
+# such a locale on this host first (C.UTF-8 orders by code point and does not). The shape is matched in the C locale,
+# so the same answer is still refused under it.
+widening_locale=""
+for candidate_locale in en_US.UTF-8 C.UTF-8; do
+    # shellcheck disable=SC2016  # the inner shell expands it
+    if LC_ALL="${candidate_locale}" bash -c '[[ "$1" =~ ^[A-Za-z]+$ ]]' _ $'\xc3\xa9' 2>/dev/null; then
+        widening_locale="${candidate_locale}"; break
+    fi
+done
+if [[ -n "${widening_locale}" ]]; then
+    # shellcheck disable=SC2016  # the inner shell expands these
+    context_utf8="$(LC_ALL="${widening_locale}" bash -c 'IFS=$'"'"'\n\t'"'"'; source "$1"
+        ai_tools_confinement__evaluate_session_context "$2" || true' _ "${LIB}" $'u:r:ai_tools_t:s\xc3\xa9' 2>&1)"
+    if [[ "${context_utf8}" == malformed ]]; then
+        pass "session context under ${widening_locale}, where a range matches a letter outside ASCII, still refuses one"
+    else
+        fail "session context under ${widening_locale} and ai-tools' IFS -> ${context_utf8}"
+    fi
+else
+    skip "session context under a widening locale" "no installed UTF-8 locale here matches a letter outside ASCII in a range"
+fi
+
+# The predicate the verdict and the shim share: each input on its own moves the launch off the confined state.
+expect_context_expected() {  # <description> <expected rc> <mode> <expected> <actual> <manager>
+    local expected_rc="$2" got_rc=0; shift 2
+    ai_tools_confinement__is_session_context_expected "$@" || got_rc=$?
+    if [[ "${got_rc}" == "${expected_rc}" ]]; then pass "context expected, $* -> ${got_rc}"
+    else fail "context expected, $* -> ${got_rc}; expected ${expected_rc}"; fi
+}
+expect_context_expected "init_t manager"         0 Enforcing  ai_tools_exec_t ai_tools_exec_t init_t
+expect_context_expected "unconfined_t manager"   0 Enforcing  ai_tools_exec_t ai_tools_exec_t unconfined_t
+expect_context_expected "Permissive"             1 Permissive ai_tools_exec_t ai_tools_exec_t unconfined_t
+expect_context_expected "no mode read"           1 ""         ai_tools_exec_t ai_tools_exec_t unconfined_t
+expect_context_expected "an unmapped entrypoint" 1 Enforcing  ""              ai_tools_exec_t unconfined_t
+expect_context_expected "a mislabel"             1 Enforcing  ai_tools_exec_t lib_t           unconfined_t
+expect_context_expected "an uncovered manager"   1 Enforcing  ai_tools_exec_t ai_tools_exec_t some_other_t
+expect_context_expected "an unread manager"      1 Enforcing  ai_tools_exec_t ai_tools_exec_t ""
+
+# The verdict: a confined launch without an accepted answer refuses at either setting, ahead of every require-* token,
+# while a readable uncovered domain still refuses as manager-domain and an unread one launches without the requirement.
+OTHER_CONTEXT="unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023"
+expect_verdict session-context 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t unconfined_t no "" "" "" "" ""
+expect_verdict session-context 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t unconfined_t yes no "${CLEAN_BOOLEANS}" \
+    "${DEFAULT_REQUIRED}" "" ""
+expect_verdict session-context 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t no "" "" "" "" "${OTHER_CONTEXT}"
+expect_verdict session-context 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no "${CLEAN_BOOLEANS}" \
+    "${DEFAULT_REQUIRED}" "" "${OTHER_CONTEXT}"
+expect_verdict manager-domain  1 Enforcing yes ai_tools_exec_t ai_tools_exec_t some_other_t no "" "" "" "" ""
+expect_verdict manager-domain  1 Enforcing yes ai_tools_exec_t ai_tools_exec_t some_other_t no "" "" "" "" \
+    "${ACCEPTED_CONTEXT}"
+expect_verdict ok              0 Enforcing yes ai_tools_exec_t ai_tools_exec_t "" no "" "" "" "" ""
+expect_verdict ok              0 Enforcing yes ai_tools_exec_t ai_tools_exec_t "" no "" "" "" "" "${OTHER_CONTEXT}"
+# The ordering: without the requirement the attestation inputs are not read and read as unknown, so a failed context
+# must name itself and not the unread attestation; under it, it outranks a permissive domain and a differing Boolean.
+expect_verdict session-context 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t no "" "" "" "" "malformed answer"
+expect_verdict session-context 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes yes "${CLEAN_BOOLEANS}" \
+    "${DEFAULT_REQUIRED}" "" ""
+expect_verdict session-context 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes no \
+    "nis_enabled=on domain_can_mmap_files=off domain_can_write_kmsg=off" "${DEFAULT_REQUIRED}" "" ""
+expect_verdict session-context 1 Enforcing yes ai_tools_exec_t ai_tools_exec_t init_t yes "" "" "${DEFAULT_REQUIRED}" "" ""
+# Every DAC-only and require-policy-absent row is the same with and without the input: no transition exists to name.
+for context_input in "" "${ACCEPTED_CONTEXT}"; do
+    expect_verdict ok                    0 Enforcing  no  "" lib_t init_t no  no "" "" no "${context_input}"
+    expect_verdict ok                    0 Permissive no  "" lib_t init_t no  no "" "" no "${context_input}"
+    expect_verdict ok                    0 Disabled   ""  "" ""    ""     no  no "" "" "" "${context_input}"
+    expect_verdict require-policy-absent 1 Enforcing  no  "" lib_t init_t yes no "" "" no "${context_input}"
+    expect_verdict require-policy-absent 1 Permissive no  "" lib_t init_t yes no "" "" no "${context_input}"
+    expect_verdict require-not-enforcing 1 Disabled   ""  "" ""    ""     yes no "" "" "" "${context_input}"
+done
+
+# The reader's refusals, against a fixture selinuxfs root: each reason word on stderr, an empty stdout, status 1.
+# The transaction itself needs the kernel's create file and is integration/selinux.sh's. secon is replaced by a shell
+# function in the subshell each case runs in, so no file is executed and the host's own labels are not read.
+selinuxfs_fixture="${TESTDIR}/selinuxfs-session-context"
+mkdir -p "${selinuxfs_fixture}/class/process"
+expect_context_reason() {  # <description> <expected reason> <secon body|real>
+    local reader_output reader_status=0
+    reader_output="$( (
+        [[ "$3" == real ]] || eval "secon() { $3; }"
+        ai_tools_confinement__read_session_context "${ACCEPTED_CONTEXT}" /usr/bin/bash "${selinuxfs_fixture}" \
+            2>"${TESTDIR}/reason" ) )" || reader_status=$?
+    local reader_reason; reader_reason="$(cat "${TESTDIR}/reason" 2>/dev/null || true)"
+    if [[ "${reader_status}" == 1 && -z "${reader_output}" && "${reader_reason}" == "$2" ]]; then
+        pass "session context reader, $1 -> $2"
+    else
+        fail "session context reader, $1 -> status ${reader_status}, stdout '${reader_output}', reason '${reader_reason}'; expected 1 and $2"
+    fi
+}
+labelled_lines="printf 'user: system_u\nrole: object_r\ntype: ai_tools_exec_t\nmls-range: s0\n'"
+expect_context_reason "the class index absent" class-unread "${labelled_lines}"
+printf 'process\n' > "${selinuxfs_fixture}/class/process/index"
+expect_context_reason "a class index that is not a number" class-unread "${labelled_lines}"
+printf '2\n' > "${selinuxfs_fixture}/class/process/index"
+printf '1\n' > "${selinuxfs_fixture}/mls"
+expect_context_reason "secon failing" entrypoint-unread "return 1"
+expect_context_reason "a range owed and absent" entrypoint-unread \
+    "printf 'user: system_u\nrole: object_r\ntype: ai_tools_exec_t\n'"
+expect_context_reason "a field outside the shape" entrypoint-unread \
+    "printf 'user: system_u\nrole: object_r\ntype: ai tools\nmls-range: s0\n'"
+expect_context_reason "a line secon does not print" entrypoint-unread "${labelled_lines}; printf 'sensitivity: s0\n'"
+printf '0\n' > "${selinuxfs_fixture}/mls"
+expect_context_reason "a range where the policy is not MLS" entrypoint-unread "${labelled_lines}"
+printf '1\n' > "${selinuxfs_fixture}/mls"
+expect_context_reason "create absent" open-refused "${labelled_lines}"
+if [[ ! -e "${selinuxfs_fixture}/create" ]]; then
+    pass "session context reader does not create an absent create file"
+else
+    fail "session context reader created ${selinuxfs_fixture}/create"
+fi
+mkdir "${selinuxfs_fixture}/create"
+expect_context_reason "a create the caller cannot open" open-refused "${labelled_lines}"
+rmdir "${selinuxfs_fixture}/create"
+: > "${selinuxfs_fixture}/create"
+# A regular file takes the write and reads back empty on the same descriptor, which is the empty answer.
+expect_context_reason "a create that answers nothing" read-failed "${labelled_lines}"
+
+# The raw reader matches secon's lines by label, so their order does not decide the composed context.
+file_context="$( secon() { printf 'mls-range: s0\ntype: ai_tools_exec_t\nrole: object_r\nuser: system_u\n'; }
+                 ai_tools_confinement__read_file_context /usr/bin/bash "${selinuxfs_fixture}" || true )"
+if [[ "${file_context}" == "system_u:object_r:ai_tools_exec_t:s0" ]]; then
+    pass "file context composed from secon's labelled lines in another order"
+else
+    fail "file context from reordered lines -> '${file_context}'"
+fi
+
 finish
