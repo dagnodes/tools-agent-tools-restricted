@@ -52,9 +52,9 @@ Under NNP, and for an entrypoint on a `nosuid` mount, the kernel runs `check_nnp
 capability** is enabled, falls back to `security_bounded_transition()` — a `typebounds` rule, which this module does not
 declare — and refuses where the grant and the fallback both fail. What `selinux_bprm_creds_for_exec()` does
 with that refusal depends on where the new context came from. For a context the policy **computes** from the file's
-type, it keeps the caller's SID and the exec continues as an `execute_no_trans` in the manager's domain: the session
-starts unconfined. For a context the caller **names** (`setexeccon`, which `SELinuxContext=` on a unit sets), it returns
-the error, so the `execve` fails and the unit does not start.
+type, it keeps the caller's SID, and the exec is then checked as an `execute_no_trans` from the manager's domain:
+where that domain may execute the file, the session starts unconfined. For a context the caller **names** (`setexeccon`,
+which `SELinuxContext=` on a unit sets), it returns the error, so the `execve` fails and the unit does not start.
 
 **A confined launch names its context, so each refusal fails the start.** `ai-tools-run` passes the kernel's answer
 as `SELinuxContext=` on the session unit ([SELinux domain transition](#selinux-domain-transition)), so a transition
@@ -63,8 +63,9 @@ as `SELinuxContext=` on the session unit ([SELinux domain transition](#selinux-d
 preflight stays: a **mislabelled** entrypoint does not compute a transition, `new_sid == old_sid` returns 0
 on `check_nnp_nosuid()`'s "no change in credentials" path, and the preflight refuses it before a launch, naming
 the relabel, whatever the manager's domain reads. A launch that does not carry the property — an unread manager domain
-without the requirement — starts the session in the manager's domain where `check_nnp_nosuid()` refuses the transition,
-and where the entrypoint is relabelled after the launch's last check.
+without the requirement — takes the transition the policy computes; where `check_nnp_nosuid()` refuses it,
+or an entrypoint relabelled after the launch's last check computes none, the kernel keeps the manager's domain,
+and the session starts there where that domain may execute the file.
 
 The capability is turned on by an explicit `policycap nnp_nosuid_transition;` statement, which stock EL policy carries.
 It was introduced to repair systemd-hardening breakage without lowering security: applying `NoNewPrivileges` to a unit

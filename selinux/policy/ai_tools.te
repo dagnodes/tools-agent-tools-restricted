@@ -163,7 +163,8 @@ init_daemon_domain(ai_tools_handback_t, ai_tools_handback_exec_t)
 # The transitioned process keeps the manager's role, so both unconfined_r and system_r are authorised; the association
 # a host does not use is inert. A confined launch names the session's context on its unit (SELinuxContext=),
 # so where the label or the role is wrong the exec fails and the unit does not start; a launch without it -- an unread
-# manager domain under AI_TOOLS_REQUIRE_SELINUX=no -- runs in the manager's domain instead (confinement.rule.md).
+# manager domain under AI_TOOLS_REQUIRE_SELINUX=no -- takes the computed transition, which keeps the manager's domain
+# where the label is wrong (confinement.rule.md).
 domtrans_pattern(init_t, ai_tools_exec_t, ai_tools_t)
 domtrans_pattern(unconfined_t, ai_tools_exec_t, ai_tools_t)
 
@@ -174,16 +175,17 @@ domtrans_pattern(unconfined_t, ai_tools_exec_t, ai_tools_t)
 # and new contexts where the base policy enables the nnp_nosuid_transition capability, then falls back
 # to security_bounded_transition() -- a typebounds rule, which this module does not declare.
 # What selinux_bprm_creds_for_exec() does when the grant and the fallback both fail depends on where the new context
-# came from: for a context the policy computes from the file's type it keeps the caller's SID, and the exec continues
-# as an execute_no_trans in init_t/unconfined_t; for a context the caller names with setexeccon -- which SELinuxContext=
-# on the session unit is -- it returns the error, so the execve fails and the unit does not start.  ai-tools-run names
-# the context on a confined launch whose manager domain it read, so without these two grants such a launch does not
+# came from: for a context the policy computes from the file's type it keeps the caller's SID, and the exec is then
+# checked as an execute_no_trans from init_t/unconfined_t; for a context the caller names with setexeccon --
+# which SELinuxContext= on the session unit is -- it returns the error, so the execve fails and the unit does not start.
+# ai-tools-run names the context on a confined launch whose manager domain it read, so without these two grants such
+# a launch does not
 # start.
 #
 # A mislabelled entrypoint does not compute a transition, so new_sid == old_sid and check_nnp_nosuid() returns 0 on its
 # "no change in credentials" path.  With the named context the entrypoint check then refuses the exec; without it
-# the exec succeeds in init_t/unconfined_t.  ai-tools-run's label preflight refuses that state before a launch and names
-# the relabel (confinement.rule.md).
+# the exec proceeds in init_t/unconfined_t where that domain may execute the file.  ai-tools-run's label preflight
+# refuses that state before a launch and names the relabel (confinement.rule.md).
 #
 # The capability is a property of the BASE policy, not of this module.  It is turned on by an explicit
 # `policycap nnp_nosuid_transition;` statement, which stock EL policy carries -- it is what lets a unit keep

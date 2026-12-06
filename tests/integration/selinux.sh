@@ -1162,7 +1162,7 @@ ctx_mount_options() {
 if [[ "${mode}" != Enforcing ]] || ! module_loaded; then
     skip "a session unit under a named context" "SELinux is ${mode} or the ai_tools module is not loaded"
 elif [[ "${ctx_capability}" != 1 ]]; then
-    skip "a session unit under a named context" "nnp_nosuid_transition reads '${ctx_capability:-unread}', not 1"
+    skip_required "a session unit under a named context" "nnp_nosuid_transition reads '${ctx_capability:-unread}', not 1"
 elif [[ -z "${ctx_manager_domain}" ]]; then
     skip_required "a session unit under a named context" "the sandbox account's user manager (pid '${ctx_manager_pid}') has no readable domain"
 elif [[ "${ctx_manager_domain}" != unconfined_t && "${ctx_manager_domain}" != init_t ]]; then
