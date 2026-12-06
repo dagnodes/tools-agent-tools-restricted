@@ -1238,8 +1238,9 @@ else
             ctx_row_status="$(ctx_as_account systemctl --user show --property=ExecMainStatus --value "${unit}" \
                 2>/dev/null || true)"
             ctx_row_context=none
-            [[ "${pid}" =~ ^[1-9][0-9]*$ ]] \
-                && ctx_row_context="$(tr -d '\000' 2>/dev/null < "/proc/${pid}/attr/current" || echo unread)"
+            if [[ "${pid}" =~ ^[1-9][0-9]*$ ]]; then
+                ctx_row_context="$(tr -d '\000' 2>/dev/null < "/proc/${pid}/attr/current" || echo unread)"
+            fi
         }
         # read_context_test_unit_exit_status <label> <file> <context>: the status `systemd-run --wait` returns,
         # as the shim's own call does.
