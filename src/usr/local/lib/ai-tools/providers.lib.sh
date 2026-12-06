@@ -124,7 +124,7 @@ ai_tools_providers__read_gate() {
     return 0
 }
 
-# ai_tools_providers__is_list_refused <conf_key> [<operator-conf>] : succeed when <operator-conf>
+# ai_tools_providers__is_list_invalid <conf_key> [<operator-conf>] : succeed when <operator-conf>
 #   (AI_TOOLS_OPERATOR_CONF by default) holds <conf_key> as the list the enabled set is decided from -- the file exists
 #   and passes the trust predicate, and the key reads whole from it, the state ai_tools_providers__read_gate reads
 #   as `allowlist` -- and the grammar refuses the list, which the resolvers then read as the empty set. A list holding
@@ -132,7 +132,7 @@ ai_tools_providers__read_gate() {
 #   Return 1 for a valid list and for every other state of the file, and 2 for a key outside the kind table. Read-only;
 #   the grammar's own report is discarded, since the caller reports the state. The file is an argument for a caller
 #   that reads another root's operator.conf (system post-upgrade), where AI_TOOLS_OPERATOR_CONF is readonly.
-ai_tools_providers__is_list_refused() {
+ai_tools_providers__is_list_invalid() {
     local conf_key="$1" conf_file="${2:-${AI_TOOLS_OPERATOR_CONF}}" kind_list_status=0
     local -a _ai_tools_providers__refused_names=()
     ai_tools_conf__get_kind_prefix "${conf_key}" >/dev/null || return 2

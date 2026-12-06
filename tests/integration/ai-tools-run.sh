@@ -839,7 +839,7 @@ fi
 # and the shim writes one journal warning. Driving a launch would leave the line in the host's journal, so the shim's
 # block is read out of the installed file and run with `audit` printing its message, over a fixture operator.conf;
 # a valid list is the control, which prints nothing.
-crun_filters_block="$(awk '/^if ai_tools_providers__is_list_refused AI_TOOLS_FILTERS; then$/ { inside = 1 } inside { print } inside && /^fi$/ { exit }' "${CRUN}")"
+crun_filters_block="$(awk '/^if ai_tools_providers__is_list_invalid AI_TOOLS_FILTERS; then$/ { inside = 1 } inside { print } inside && /^fi$/ { exit }' "${CRUN}")"
 if [[ -z "${crun_filters_block}" ]]; then
     fail "ai-tools-run's filter-list warning is not where this reads it -- an installed shim older than this checkout reads this way until a reinstall"
 else

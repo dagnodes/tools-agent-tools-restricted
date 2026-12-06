@@ -545,7 +545,7 @@ grammar](#the-shared-config-grammar-conflibsh)) gates each kind:
   in the template, so a fresh or upgraded host (whose `%config(noreplace)` file may predate them) runs the baseline.
 - **config untrusted** → treated as absent (the baseline; never "enable all"); **a list the grammar refuses** →
   the empty set, and the launch refuses: an empty `AI_TOOLS_AGENTS` does not leave an agent to launch, and both launch
-  tiers refuse an `AI_TOOLS_INTEGRATIONS` list the grammar refuses (`MSG-V4Z6`, `ai_tools_providers__is_list_refused`)
+  tiers refuse an `AI_TOOLS_INTEGRATIONS` list the grammar refuses (`MSG-V4Z6`, `ai_tools_providers__is_list_invalid`)
   ([launch](launch.rule.md)).
 - **config present, trusted, and unreadable to the reader** → its own gate state, `unreadable`: the trust predicate
   reads the file with `stat` alone, so a `0600 root:root` file passes it while the sandbox account's read of the content

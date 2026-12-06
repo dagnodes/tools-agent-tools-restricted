@@ -183,11 +183,11 @@ if [[ -n "${unmigrated_items}" ]]; then
            'an earlier release wrote these names bare; rewrite them with:' \
            '  atr admin system post-upgrade'
 fi
-# An AI_TOOLS_INTEGRATIONS list the grammar refuses reads as empty too (ai_tools_providers__is_list_refused),
+# An AI_TOOLS_INTEGRATIONS list the grammar refuses reads as empty too (ai_tools_providers__is_list_invalid),
 # and the session would start without the integrations the operator listed, with the parser's report on a stderr
 # the loop that reads the list discards. So it refuses here, before any fragment is sourced, and writes the journal
 # line; the wrapper refused under the same code first.
-if ai_tools_providers__is_list_refused AI_TOOLS_INTEGRATIONS; then
+if ai_tools_providers__is_list_invalid AI_TOOLS_INTEGRATIONS; then
     audit warning "REFUSED: AI_TOOLS_INTEGRATIONS in ${AI_TOOLS_OPERATOR_CONF} is not a valid list"
     # The code is the wrapper's, cited here so both tiers of one situation carry one token (messaging.rule.md).
     printf '%s\n' MSG-V4Z6 >&2
@@ -198,7 +198,7 @@ fi
 # An AI_TOOLS_FILTERS list the grammar refuses reads as empty as well, which turns command filtering
 # off for the session. The filters trade tokens and do not decide access, so the launch goes on, and the journal holds
 # one warning per launch; `system post-upgrade` names the list (list-invalid).
-if ai_tools_providers__is_list_refused AI_TOOLS_FILTERS; then
+if ai_tools_providers__is_list_invalid AI_TOOLS_FILTERS; then
     audit warning "AI_TOOLS_FILTERS in ${AI_TOOLS_OPERATOR_CONF} is not a valid list, so command filtering is off for this session -- write it as [filter-<name>, filter-<name>]"
 fi
 

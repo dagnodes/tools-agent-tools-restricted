@@ -243,7 +243,7 @@ _ai_tools_launch_wrapper__require_providers() {
     if ! source "${PROVIDERS_LIB}" 2>/dev/null \
             || ! declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 \
             || ! declare -F ai_tools_providers__read_agent_manifest_field >/dev/null 2>&1 \
-            || ! declare -F ai_tools_providers__is_list_refused >/dev/null 2>&1; then
+            || ! declare -F ai_tools_providers__is_list_invalid >/dev/null 2>&1; then
         command -v logger >/dev/null 2>&1 \
             && logger -t "${name}" -p user.err \
                 "required provider library ${PROVIDERS_LIB} unavailable for $(id -un 2>/dev/null) -- launch refused (fail closed)"
@@ -300,7 +300,7 @@ ai_tools_launch_wrapper__gate_launcher() {
 # a list as empty, so an unmigrated AI_TOOLS_AGENTS would reach the launch as "no agent is enabled", which names
 # the wrong remedy, and an unmigrated AI_TOOLS_INTEGRATIONS or AI_TOOLS_FILTERS would start the session without its
 # integrations or its filters. It then refuses an AI_TOOLS_INTEGRATIONS list the grammar refuses
-# (ai_tools_providers__is_list_refused), which reads as empty for the same reason, and writes that refusal
+# (ai_tools_providers__is_list_invalid), which reads as empty for the same reason, and writes that refusal
 # to the journal, since the shim's record of it is not reached. ai-tools-run refuses each under the same code, and this
 # gate is the diagnostician that answers before sudo, naming each item and the command or the form that repairs it.
 ai_tools_launch_wrapper__gate_lists() {
@@ -314,7 +314,7 @@ ai_tools_launch_wrapper__gate_lists() {
             "         atr admin system post-upgrade"
     fi
     _ai_tools_launch_wrapper__require_providers
-    ai_tools_providers__is_list_refused AI_TOOLS_INTEGRATIONS || return 0
+    ai_tools_providers__is_list_invalid AI_TOOLS_INTEGRATIONS || return 0
     command -v logger >/dev/null 2>&1 \
         && logger -t "${AI_TOOLS_LAUNCH_WRAPPER__NAME}" -p user.err \
             "AI_TOOLS_INTEGRATIONS in ${conf} is not a valid list for $(id -un 2>/dev/null) -- launch refused (fail closed)"
