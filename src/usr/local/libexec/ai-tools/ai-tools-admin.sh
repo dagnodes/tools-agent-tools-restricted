@@ -2108,7 +2108,7 @@ _pu_kind_findings() {
     # A list the grammar refuses reads as the empty list, which no launch reports for AI_TOOLS_FILTERS: filtering is
     # then off. The predicate is the one the launch tiers refuse a malformed integration list by.
     for key in AI_TOOLS_AGENTS AI_TOOLS_INTEGRATIONS AI_TOOLS_FILTERS; do
-        if AI_TOOLS_OPERATOR_CONF="${file}" ai_tools_providers__is_list_refused "${key}"; then
+        if ai_tools_providers__is_list_refused "${key}" "${file}"; then
             _pu_write_finding list-invalid file "${file}" \
                 "${key}: not a valid list, so it reads as the empty list -- write it as [<kind>-<name>, <kind>-<name>]" "${key}"
         fi

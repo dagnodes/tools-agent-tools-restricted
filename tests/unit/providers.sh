@@ -420,6 +420,12 @@ list_refused "is_list_refused: an absent key -> 1" 1 AI_TOOLS_INTEGRATIONS
 printf 'AI_TOOLS_FILTERS=[filter-base\n' > "${conf}"
 list_refused "is_list_refused: a refused AI_TOOLS_FILTERS -> 0" 0 AI_TOOLS_FILTERS
 list_refused "is_list_refused: a key outside the kind table -> 2" 2 OPERATORS
+# The file as an argument, the form system post-upgrade calls under a readonly AI_TOOLS_OPERATOR_CONF: the variable
+# names a file without the key, and the argument the refused list.
+explicit_rc=0
+AI_TOOLS_OPERATOR_CONF=/nonexistent ai_tools_providers__is_list_refused AI_TOOLS_FILTERS "${conf}" || explicit_rc=$?
+[[ "${explicit_rc}" == 0 ]] && pass "is_list_refused: the file given as an argument is the one read" \
+    || fail "is_list_refused: the file given as an argument was not the one read (status ${explicit_rc})"
 printf 'AI_TOOLS_INTEGRATIONS=[integration-dotnet\n' > "${conf}"; chmod 0666 "${conf}"
 list_refused "is_list_refused: the same list in an untrusted file, which the resolver does not read -> 1" 1 \
     AI_TOOLS_INTEGRATIONS
