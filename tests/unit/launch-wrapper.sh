@@ -190,8 +190,15 @@ FIXTURE_LAUNCHER='cl;id' run "${LIB}" "${PROJECTS_USER}" "${approved}" true
 refused "a launcher name carrying shell syntax is refused at init" MSG-Z6F8
 FIXTURE_LAUNCHER='../claude' run "${LIB}" "${PROJECTS_USER}" "${approved}" true
 refused "a launcher name carrying a path is refused at init" MSG-Z6F8
-utf8_locale="$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8|C\.utf-?8' | awk 'NR == 1' || true)"
-if [[ -n "${utf8_locale}" ]] && LC_ALL="${utf8_locale}" bash -c '[[ "é" =~ ^[A-Za-z]+$ ]]'; then
+# Each installed candidate is tried: glibc's C.utf8 keeps a bracket range to ASCII while en_US.utf8 does not, so taking
+# the first one listed skips the case on a host that installs C.utf8 ahead of en_US.utf8.
+utf8_locale=""
+utf8_candidates="$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8|C\.utf-?8')" || utf8_candidates=""
+while IFS= read -r utf8_candidate; do
+    [[ -n "${utf8_candidate}" ]] || continue
+    if LC_ALL="${utf8_candidate}" bash -c '[[ "é" =~ ^[A-Za-z]+$ ]]'; then utf8_locale="${utf8_candidate}"; break; fi
+done <<<"${utf8_candidates}"
+if [[ -n "${utf8_locale}" ]]; then
     FIXTURE_LAUNCHER='clé' FIXTURE_LC_ALL="${utf8_locale}" run "${LIB}" "${PROJECTS_USER}" "${approved}" true
     refused "a non-ASCII letter is refused under ${utf8_locale}, where a bracket range matches it" MSG-Z6F8
 else
