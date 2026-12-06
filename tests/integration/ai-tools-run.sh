@@ -156,8 +156,9 @@ fi
 [[ -n "${TESTDIR:-}" ]] || mktestdir
 crun_session_env_functions="$(extract_function "${CRUN}" refuse; extract_function "${CRUN}" source_session_env_fragment
     extract_function "${CRUN}" _ai_tools_run__refuse_untrusted_session_env
+    extract_function "${CRUN}" _ai_tools_run__refuse_unreadable_session_env
     extract_function "${CRUN}" _ai_tools_run__source_session_env)"
-if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 4 ]]; then
+if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 5 ]]; then
     fail "ai-tools-run's session-env functions are not where this reads them -- an installed shim older than this checkout reads this way until a reinstall"
 else
     crun_env_dir="${TESTDIR}/session-env.d"
