@@ -159,13 +159,14 @@ guidance) or `--system-prompt-file <path>` (mode `replace`).
 - **`CLAUDE_SYSTEM_PROMPT_FILE` must resolve under `/etc/ai-tools/prompts/`** — the one base the launch hook accepts,
   a root-owned `etc_t` directory the confined `ai_tools_t` domain reads (via `files_read_etc_files`, which covers every
   `etc_t` file). A root-owned file under a type the domain is not granted passes the DAC trust check yet is unreadable
-  to the session, so a mis-set path would become a failed launch rather than a refused one. The file, its directory,
-  the prompts base, and `operator.conf` each pass `ai_tools_conf__is_trusted`, and the file must be a regular file
-  holding plain text. The launch hook's checks are all `stat`s: it runs
-  as the operator, who by design is not in `SANDBOX_GROUP` and cannot read the `0640` file (an operator holds `sudo`
-  for editing it). The text check (`ai_tools_conf__is_text_file`, a shared predicate) therefore runs in the claude-code
-  session-env fragment as the sandbox account, before the unit exists, and a file that is not plain text refuses
-  the launch there — whether or not the launch overrides the prompt with a flag, which the fragment cannot see.
+  to the session, so a mis-set path would become a failed launch rather than a refused one. The file, each directory
+  from the prompts base down to it (`ai_tools_conf__find_untrusted_directory`, which the endpoint resolver shares),
+  and `operator.conf` each pass `ai_tools_conf__is_trusted`, and the file must be a regular file holding plain text.
+  The launch hook's checks are all `stat`s: it runs as the operator, who by design is not in `SANDBOX_GROUP` and cannot
+  read the `0640` file (an operator holds `sudo` for editing it). The text check (`ai_tools_conf__is_text_file`,
+  a shared predicate) therefore runs in the claude-code session-env fragment as the sandbox account, before the unit
+  exists, and a file that is not plain text refuses the launch there — whether or not the launch overrides the prompt
+  with a flag, which the fragment cannot see.
 - Claude Code reads the file **verbatim** — not processed, not comment-stripped — so it holds prompt text only.
   The shipped default is therefore **empty**, `0640 root:SANDBOX_GROUP` (a custom prompt may be proprietary, so not
   world-readable; the launch hook only `stat`s it as the operator, and the confined binary reads it as the sandbox
@@ -185,10 +186,11 @@ guidance) or `--system-prompt-file <path>` (mode `replace`).
 
 The session-env counterpart, resolved **sandbox-side in the fragment** rather than in the launch hook. `operator.conf`
 `CLAUDE_BASE_URL_FILE` points at a dedicated file under `/etc/ai-tools/endpoints/` (`etc_t`, which the confined domain
-reads, as for the prompts base; the file, its directory, and the pointer each pass `ai_tools_conf__is_trusted`),
-from which the resolver reads exactly four recognised keys — `ANTHROPIC_BASE_URL` (required, a validated http(s) URL),
-`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` — and turns each valid one into a `--setenv=`
-entry. An arbitrary key is never read, so the file cannot inject unrecognised environment.
+reads, as for the prompts base; the file, each directory from the endpoints base down to it, and the `operator.conf`
+holding the pointer each pass `ai_tools_conf__is_trusted`), from which the resolver reads exactly four recognised keys —
+`ANTHROPIC_BASE_URL` (required, a validated http(s) URL), `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`,
+`ANTHROPIC_DEFAULT_HAIKU_MODEL` — and turns each valid one into a `--setenv=` entry. An arbitrary key is never read,
+so the file cannot inject unrecognised environment.
 
 - **A dedicated `640 root:ai-tools` file, not `operator.conf`.** `ANTHROPIC_AUTH_TOKEN` is a credential
   and `operator.conf` is `644`; the endpoint file is readable by root and the sandbox account (which needs the token)
@@ -197,11 +199,12 @@ entry. An arbitrary key is never read, so the file cannot inject unrecognised en
   `--setenv=ANTHROPIC_AUTH_TOKEN`, so its value never lands on a command line. This `export` is one of the two
   sanctioned fragment exceptions ([providers](providers.rule.md)).
 - **Fail closed on a present-but-invalid option** — malformed URL, a model label with whitespace, a token with control
-  bytes, options with no anchoring `ANTHROPIC_BASE_URL`, a missing/untrusted pointer file, an untrusted `operator.conf`
-  holding the pointer, which the resolver reads first as the prompt resolver does, or an `operator.conf` the sandbox
-  account cannot read (`MSG-U3X7`), where whether a pointer is set is unknown — the fragment `exit`s the launch,
-  which is clean because it is sourced before the unit is created and before the sweep trap is installed. A fully inert
-  file (the shipped default) is applied as-is; a non-local endpoint with no token warns but still applies.
+  bytes, options with no anchoring `ANTHROPIC_BASE_URL`, a missing/untrusted pointer file or a directory on the way
+  to it that is not root's alone, an untrusted `operator.conf` holding the pointer, which the resolver reads first
+  as the prompt resolver does, or an `operator.conf` the sandbox account cannot read (`MSG-U3X7`), where whether
+  a pointer is set is unknown — the fragment `exit`s the launch, which is clean because it is sourced before the unit is
+  created and before the sweep trap is installed. A fully inert file (the shipped default) is applied as-is; a non-local
+  endpoint with no token warns but still applies.
 - **Precedence.** These are process environment variables, so a Claude Code settings `env` block (authoritatively
   `/etc/claude-code/managed-settings.json`) setting the same name wins. The shipped settings set no `ANTHROPIC_*` key,
   so the endpoint file governs by default and `managed-settings.json` stays the un-overridable host lock.

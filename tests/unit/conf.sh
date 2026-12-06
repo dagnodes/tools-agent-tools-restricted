@@ -38,7 +38,8 @@ if ! source "${LIB}" \
         || ! declare -F ai_tools_conf__split_list_value >/dev/null 2>&1 \
         || ! declare -F ai_tools_conf__set_list >/dev/null 2>&1 \
         || ! declare -F ai_tools_conf__has_allowlist_entry >/dev/null 2>&1 \
-        || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1; then
+        || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
+        || ! declare -F ai_tools_conf__find_untrusted_directory >/dev/null 2>&1; then
     fail "could not source ${LIB} or it does not define the parser functions"; finish; exit
 fi
 
@@ -463,6 +464,47 @@ tdir="${TESTDIR}/trusted.d"; mkdir -p "${tdir}"; chown root:root "${tdir}"; chmo
 check_trust "root-owned 0755 directory is trusted"   trusted "${tdir}"
 chmod 0775 "${tdir}"
 check_trust "group-writable directory is refused"    refused "${tdir}"
+
+# --- The directory chain: every directory from a trusted base down to a file ------------------
+# ai_tools_conf__find_untrusted_directory names the first directory on the chain the predicate refuses, and its status 1
+# alone means a trusted chain, so each case asserts the status and the directory printed. Every fixture directory is
+# root-owned 0755 and one is made group-writable per case, its mode read back before the call; the all-trusted chain is
+# the control.
+chain_base="${TESTDIR}/chain"
+mkdir -p "${chain_base}/mid/leaf"; chown -R root:root "${chain_base}"; chmod 0755 "${chain_base}" "${chain_base}/mid" "${chain_base}/mid/leaf"
+chain_file="${chain_base}/mid/leaf/file.conf"
+: > "${chain_file}"; chown root:root "${chain_file}"; chmod 0644 "${chain_file}"
+# check_chain <what> <want-status> <want-printed> <base> <path>
+check_chain() {
+    local got_status=0 got_printed
+    got_printed="$(ai_tools_conf__find_untrusted_directory "$4" "$5")" || got_status=$?
+    if [[ "${got_status}" == "$2" && "${got_printed}" == "$3" ]]; then
+        pass "$1"
+    else
+        fail "$1: status ${got_status} printed '${got_printed}', expected status $2 printed '$3'"
+    fi
+}
+check_chain "control: a root-owned 0755 chain reads as trusted" 1 "" "${chain_base}" "${chain_file}"
+check_chain "a file directly under the base reads its base alone" 1 "" "${chain_base}" "${chain_base}/direct.conf"
+for chain_dir in "${chain_base}" "${chain_base}/mid" "${chain_base}/mid/leaf"; do
+    chmod 0775 "${chain_dir}"
+    if [[ "$(stat -c '%u %a' "${chain_dir}")" != "0 775" ]]; then
+        fail "fixture: ${chain_dir} is not root-owned 775 ($(stat -c '%u %a' "${chain_dir}"))"
+    else
+        check_chain "a group-writable ${chain_dir#"${TESTDIR}/"} is the directory named" 0 "${chain_dir}" \
+            "${chain_base}" "${chain_file}"
+    fi
+    chmod 0755 "${chain_dir}"
+done
+chown "${PROJECTS_USER}" "${chain_base}/mid"
+check_chain "a directory another account owns is the directory named" 0 "${chain_base}/mid" "${chain_base}" "${chain_file}"
+chown root:root "${chain_base}/mid"
+for chain_bad in "${TESTDIR}/other/file.conf" "${chain_base}x/file.conf" "${chain_base}/mid/../file.conf" \
+        "${chain_base}/./file.conf" "${chain_base}//file.conf" "chain/file.conf"; do
+    check_chain "a path that is outside the base or not canonical ($(printf '%q' "${chain_bad#"${TESTDIR}/"}")) is status 2" \
+        2 "" "${chain_base}" "${chain_bad}"
+done
+check_chain "a relative base is status 2" 2 "" "chain" "${chain_file}"
 
 # --- The refusal names what the predicate read ------------------------------------------------
 # A refusal is investigated from its text, so the text carries the owner uid and the mode the predicate read

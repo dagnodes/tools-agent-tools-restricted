@@ -113,7 +113,9 @@ ai_tools_claude_prompt__resolve_args() {
     # before this lib, so this only fires on a broken install.
     if ! declare -F ai_tools_conf__read >/dev/null 2>&1 \
             || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
-            || ! declare -F ai_tools_conf__read_unreadable_reason >/dev/null 2>&1; then
+            || ! declare -F ai_tools_conf__read_unreadable_reason >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__find_untrusted_directory >/dev/null 2>&1; then
         _ai_tools_claude_prompt__warn "the config library is unavailable, so a custom system prompt cannot be resolved"
         return 1
     fi
@@ -177,16 +179,15 @@ ai_tools_claude_prompt__resolve_args() {
         return 1
     fi
 
-    # The base and the file's own directory must be trusted too: a group-writable directory anywhere on the way lets
-    # a non-root writer replace the root-owned file the trust check approved.
-    if ! ai_tools_conf__is_trusted "${base_canon}"; then
-        _ai_tools_claude_prompt__warn "the prompt base ${base_dir} is not root-owned or is group/other-writable"
+    # Every directory from the base down to the file must be trusted too: a group-writable directory anywhere on the way
+    # lets a non-root writer replace the root-owned file the trust check approved.
+    local untrusted_directory="" chain_status=0
+    untrusted_directory="$(ai_tools_conf__find_untrusted_directory "${base_canon}" "${file_canon}")" || chain_status=$?
+    if (( chain_status == 0 )); then
+        _ai_tools_claude_prompt__warn "${untrusted_directory}, on the way from the prompt base ${base_dir} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone ($(ai_tools_conf__read_untrusted_reason "${untrusted_directory}"))"
         return 1
-    fi
-    local file_dir
-    file_dir="$(dirname -- "${file_canon}")"
-    if [[ "${file_dir}" != "${base_canon}" ]] && ! ai_tools_conf__is_trusted "${file_dir}"; then
-        _ai_tools_claude_prompt__warn "the directory holding the custom prompt is not root-owned or is group/other-writable"
+    elif (( chain_status != 1 )); then
+        _ai_tools_claude_prompt__warn "the directories from the prompt base ${base_dir} down to CLAUDE_SYSTEM_PROMPT_FILE could not be checked"
         return 1
     fi
 

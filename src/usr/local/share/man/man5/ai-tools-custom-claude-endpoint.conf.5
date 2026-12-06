@@ -35,7 +35,7 @@ A file elsewhere is refused.
 The path must resolve under
 .IR /etc/ai-tools/endpoints/ ,
 the one directory the confined session is granted read on, and the file,
-that directory and
+each directory from that one down to it, and
 .BR ai-tools-operator.conf (5)
 must each be root-owned and not group- or other-writable.
 .PP

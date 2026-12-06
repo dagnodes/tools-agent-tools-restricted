@@ -150,6 +150,28 @@ expect "world-writable operator.conf without a pointer -> no args" 0 ""
 #     file, so the resolver runs as the projects user, the account the trust predicate passes the file for and the read
 #     refuses, the state the sandbox account meets at a 0600 root-owned operator.conf. The same file at 0644 is
 #     the control, with the endpoint file readable to that account.
+# 16) Every directory from the base down to the endpoint file must be root's alone: a group-writable base, and
+#     a group-writable directory between the base and the file's own directory, each refuse naming that directory, with
+#     the same nested file under a 0755 chain as the control. Each mode is read back before the run.
+_reset; nested_dir="${base}/mid/leaf"; install -d -o root -g root -m 755 "${base}/mid" "${nested_dir}"
+nested_ep="${nested_dir}/nested.conf"
+printf 'ANTHROPIC_BASE_URL=http://localhost:8080\n' > "${nested_ep}"; chown root:root "${nested_ep}"; chmod 640 "${nested_ep}"
+printf 'CLAUDE_BASE_URL_FILE=%s\n' "${nested_ep}" > "${conf}"
+_resolve
+expect "control: a nested endpoint under a 0755 chain resolves" 0 "--setenv=ANTHROPIC_BASE_URL=http://localhost:8080"
+for chain_dir in "${base}" "${base}/mid"; do
+    chmod 775 "${chain_dir}"
+    if [[ "$(stat -c '%u %a' "${chain_dir}")" != "0 775" ]]; then
+        fail "fixture: ${chain_dir} is not root-owned 775 ($(stat -c '%u %a' "${chain_dir}"))"
+    else
+        _resolve
+        expect "a group-writable ${chain_dir#"${TESTDIR}/"} on the way to the endpoint file -> refuse" 1 "" \
+            "${chain_dir}, on the way from ${base} to ${nested_ep}, is not root's alone (owner=0 mode=775"
+    fi
+    chmod 755 "${chain_dir}"
+done
+rm -rf "${base}/mid"
+
 if ! command -v runuser >/dev/null 2>&1; then
     skip "unreadable operator.conf" "runuser unavailable"
 else

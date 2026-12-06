@@ -835,43 +835,44 @@ name, another kind's prefix and the prefix alone each empty under their code, th
 predicate beside it) — plus two properties whose breakage is silent in production: the splitter must be
 **IFS-independent** (it is sourced into scripts that set `IFS=$'\n\t'`, where an inherited IFS collapses a multi-item
 value into one bogus item), and `ai_tools_conf__is_trusted` must refuse every state a non-root writer can create
-(non-root-owned, group- or other-writable, a symlink), for directories as well as files. The refusal's text is pinned
-with it: the owner uid and mode the predicate read, the map parser over fixture `uid_map` contents (the kernel's padded
-identity line, a translated map, a multi-range map, an empty one, and the identity line under the strict-mode IFS),
-and — inside a real user namespace where `unshare -Ur` is permitted, skipped otherwise — the clause naming a translated
-uid beside the `65534` it read, and — as the projects user, inside an unprivileged user namespace it creates —
-the acceptance path: its own file reading as owner 0 and accepted
-([ref-section-x4z9](providers.rule.md#ref-section-x4z9)). Whether the run's own reading carries the clause is held
-to the uid map the case reads apart from the library, matched as a regex so the IFS in force does not decide it: absent
-under the identity map, present under any other (a rootless container selftest, or a map not written yet), and a map
-that does not read fails the case. Its new-option report carries a third: a commented **default** (`#KEY=`, `# KEY=`) is
-a mention while an indented **example** in a header block is not, so a file seeded with `operator.conf`'s own grammar
-comments is not mistaken for one that already knows every option. Its portable-name section drives
-`ai_tools_conf__is_portable_name_valid` over a table of path components — a slash, whitespace, a backslash, a glob
-character, a byte outside ASCII and a leading hyphen each refused — then a non-ASCII letter under a UTF-8 locale,
-where a bracket range would otherwise match it, and the `NAME_MAX` edge. `providers.sh` drives the enablement truth
-table and then, for each untrusted input in turn — `operator.conf`, a manifest, a manifest directory — asserts
-the resolver moves to *less* access and says so, never more. It closes with the installed-manifest field reader
-(`ai_tools_providers__list_integrations_declaring`), which `relabel.lib.sh` reads `build_output_dirs` through: a key is
-read from an installed integration whether or not it is enabled, since a project's label is applied at claim time,
-and an untrusted manifest or directory does not yield any value, under the same trust rules as the resolver. It then
-drives the empty-set verdict the updater reads once the resolver printed an empty set: each refused input,
-and an allowlist none of whose names resolved, reads `fault` with the path and the owner and mode named on one line,
-while an empty allowlist, an empty manifest directory, and a set of `default_enable=no` manifests read `none` —
-the split that decides whether the updater exits `1` or maintains `npm` and exits `0`. An `operator.conf` the trust
-predicate accepts and the sandbox account cannot read is driven as that account through `as_sandbox`, since root reads
-any file: the gate reads `unreadable` under its code, the enabled set is the baseline, and the verdict is `fault`,
-beside the same file at `0644` as the control. Its last section pins the managed-file reading the two status reports
-share: the pure verdict over a byte-identical, an edited, an absent, a symlinked and a directory-shaped file (each way
-the comparison cannot be made reads `unknown`, never either answer), and the manifest reader that turns `managed_files`
-into (live, reference) pairs, refusing an entry that is not a plain name under `/etc/<agent>/` and a name already
-paired, since the reference is composed from that name. The write beside them is driven the same way, and every case
-there is about which file is destroyed: only one proven byte-identical to its reference is removed, an edit
-and an uncomparable file are moved aside under the dated `.retired` name, and a move that cannot be made leaves the file
-where it is — that last case as the **projects user**, since root ignores the directory mode the refusal turns on. Its
-last section drives the kind-prefix migration over a table of lines: a key is rewritten only when every item maps
-onto an installed name, one `.bak` precedes the first write, every other line survives byte for byte, and an untrusted
-file is not touched.
+(non-root-owned, group- or other-writable, a symlink), for directories as well as files,
+and `ai_tools_conf__find_untrusted_directory` must name the first such directory from a base down to a file, beside
+an all-trusted chain, and refuse a path outside the base or not canonical. The refusal's text is pinned with it:
+the owner uid and mode the predicate read, the map parser over fixture `uid_map` contents (the kernel's padded identity
+line, a translated map, a multi-range map, an empty one, and the identity line under the strict-mode IFS), and — inside
+a real user namespace where `unshare -Ur` is permitted, skipped otherwise — the clause naming a translated uid beside
+the `65534` it read, and — as the projects user, inside an unprivileged user namespace it creates — the acceptance path:
+its own file reading as owner 0 and accepted ([ref-section-x4z9](providers.rule.md#ref-section-x4z9)). Whether the run's
+own reading carries the clause is held to the uid map the case reads apart from the library, matched as a regex
+so the IFS in force does not decide it: absent under the identity map, present under any other (a rootless container
+selftest, or a map not written yet), and a map that does not read fails the case. Its new-option report carries a third:
+a commented **default** (`#KEY=`, `# KEY=`) is a mention while an indented **example** in a header block is not,
+so a file seeded with `operator.conf`'s own grammar comments is not mistaken for one that already knows every option.
+Its portable-name section drives `ai_tools_conf__is_portable_name_valid` over a table of path components — a slash,
+whitespace, a backslash, a glob character, a byte outside ASCII and a leading hyphen each refused — then a non-ASCII
+letter under a UTF-8 locale, where a bracket range would otherwise match it, and the `NAME_MAX` edge. `providers.sh`
+drives the enablement truth table and then, for each untrusted input in turn — `operator.conf`, a manifest, a manifest
+directory — asserts the resolver moves to *less* access and says so, never more. It closes with the installed-manifest
+field reader (`ai_tools_providers__list_integrations_declaring`), which `relabel.lib.sh` reads `build_output_dirs`
+through: a key is read from an installed integration whether or not it is enabled, since a project's label is applied
+at claim time, and an untrusted manifest or directory does not yield any value, under the same trust rules
+as the resolver. It then drives the empty-set verdict the updater reads once the resolver printed an empty set: each
+refused input, and an allowlist none of whose names resolved, reads `fault` with the path and the owner and mode named
+on one line, while an empty allowlist, an empty manifest directory, and a set of `default_enable=no` manifests read
+`none` — the split that decides whether the updater exits `1` or maintains `npm` and exits `0`. An `operator.conf`
+the trust predicate accepts and the sandbox account cannot read is driven as that account through `as_sandbox`, since
+root reads any file: the gate reads `unreadable` under its code, the enabled set is the baseline, and the verdict is
+`fault`, beside the same file at `0644` as the control. Its last section pins the managed-file reading the two status
+reports share: the pure verdict over a byte-identical, an edited, an absent, a symlinked and a directory-shaped file
+(each way the comparison cannot be made reads `unknown`, never either answer), and the manifest reader that turns
+`managed_files` into (live, reference) pairs, refusing an entry that is not a plain name under `/etc/<agent>/`
+and a name already paired, since the reference is composed from that name. The write beside them is driven the same way,
+and every case there is about which file is destroyed: only one proven byte-identical to its reference is removed,
+an edit and an uncomparable file are moved aside under the dated `.retired` name, and a move that cannot be made leaves
+the file where it is — that last case as the **projects user**, since root ignores the directory mode the refusal turns
+on. Its last section drives the kind-prefix migration over a table of lines: a key is rewritten only when every item
+maps onto an installed name, one `.bak` precedes the first write, every other line survives byte for byte,
+and an untrusted file is not touched.
 
 `claude-prompt.sh` and `claude-endpoint.sh` are the runtime half of the custom system prompt and custom API endpoint
 (see [launch](launch.rule.md) and [providers](providers.rule.md)). Each drives its resolver over a root-only base-dir

@@ -81,7 +81,8 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
     if ! declare -F ai_tools_conf__read >/dev/null 2>&1 \
             || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
             || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1 \
-            || ! declare -F ai_tools_conf__read_unreadable_reason >/dev/null 2>&1; then
+            || ! declare -F ai_tools_conf__read_unreadable_reason >/dev/null 2>&1 \
+            || ! declare -F ai_tools_conf__find_untrusted_directory >/dev/null 2>&1; then
         _ai_tools_claude_endpoint__warn "custom endpoint: the config library is unavailable -- cannot resolve the endpoint"
         return 1
     fi
@@ -122,8 +123,19 @@ ai_tools_claude_endpoint__resolve_setenv_args() {
         _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} cannot be resolved"
         return 1
     }
-    if [[ "${file_canon}" != "${base_canon}/"* ]] || ! ai_tools_conf__is_trusted "${base_canon}"; then
-        _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is not under a trusted ${base_dir}; the confined session can only read endpoints there"
+    if [[ "${file_canon}" != "${base_canon}/"* ]]; then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${endpoint_file} is not under ${base_dir}; the confined session can only read endpoints there"
+        return 1
+    fi
+    # Every directory from the base down to the file must be root's alone too: a non-root writer of any of them can
+    # rename a directory inside it and put its own file at the path the trust check approved.
+    local untrusted_directory="" chain_status=0
+    untrusted_directory="$(ai_tools_conf__find_untrusted_directory "${base_canon}" "${file_canon}")" || chain_status=$?
+    if (( chain_status == 0 )); then
+        _ai_tools_claude_endpoint__warn "custom endpoint: ${untrusted_directory}, on the way from ${base_dir} to ${endpoint_file}, is not root's alone ($(ai_tools_conf__read_untrusted_reason "${untrusted_directory}"))"
+        return 1
+    elif (( chain_status != 1 )); then
+        _ai_tools_claude_endpoint__warn "custom endpoint: the directories from ${base_dir} down to ${endpoint_file} could not be checked"
         return 1
     fi
 

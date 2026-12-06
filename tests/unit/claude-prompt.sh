@@ -179,6 +179,24 @@ _reset; chmod 777 "${base}"; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt}"; _resolv
 expect "world-writable base -> refuse" 1 ""
 chmod 755 "${base}"
 
+# 13b) Every directory from the base down to the prompt file must be root's alone, not only the base and the file's
+#     own directory: a group-writable directory between them refuses naming it, with the same nested file under a 0755
+#     chain as the control. Each mode is read back before the run.
+_reset; install -d -o root -g root -m 755 "${base}/mid" "${base}/mid/leaf"
+nested_prompt="${base}/mid/leaf/nested.md"
+printf 'You are a sandboxed agent.\n' > "${nested_prompt}"; chown root:root "${nested_prompt}"; chmod 644 "${nested_prompt}"
+_cfg "CLAUDE_SYSTEM_PROMPT_FILE=${nested_prompt}"; _resolve
+expect "control: a nested prompt under a 0755 chain resolves" 0 "--append-system-prompt-file ${nested_prompt}"
+chmod 775 "${base}/mid"
+if [[ "$(stat -c '%u %a' "${base}/mid")" != "0 775" ]]; then
+    fail "fixture: ${base}/mid is not root-owned 775 ($(stat -c '%u %a' "${base}/mid"))"
+else
+    _resolve
+    expect "a group-writable directory between the base and the prompt's own directory -> refuse" 1 "" \
+        "${base}/mid, on the way from the prompt base ${base} to CLAUDE_SYSTEM_PROMPT_FILE, is not root's alone (owner=0 mode=775"
+fi
+rm -rf "${base}/mid"
+
 # 14) A group/other-writable operator.conf -> refuse (its pointer is no longer trustworthy).
 _reset; _cfg "CLAUDE_SYSTEM_PROMPT_FILE=${prompt}"; chmod 646 "${conf}"; _resolve
 expect "world-writable operator.conf -> refuse" 1 ""
