@@ -281,10 +281,40 @@ if ! as_sandbox /usr/bin/unshare -Ur true >/dev/null 2>&1; then
     skip "ai-tools-run refuses a launch from inside a user namespace" "unshare -Ur is not permitted for ${SANDBOX_USER}"
 else
     ns_out="$(as_sandbox /usr/bin/unshare -Ur "${CRUN}" 2>&1 || true)"
-    if [[ "${ns_out}" == *"is not root-owned"* || "${ns_out}" == *"must run as"* ]]; then
+    if [[ "${ns_out}" == *"is not root's alone"* || "${ns_out}" == *"must run as"* ]]; then
         pass "ai-tools-run refuses a launch from inside a user namespace, before any trust read"
     else
         fail "ai-tools-run did not refuse inside a user namespace: ${ns_out//$'\n'/; }"
+    fi
+fi
+# The library-directory gate refuses on every non-zero stat status, whatever stat printed: output reading `0 755`
+# from a stat that failed is not a reading. The gate is read out of the installed shim and run with stat a shell
+# function; the same output at exit 0 is the control, which passes.
+crun_lib_gate="$(awk '/^lib_dir_metadata="" lib_dir_reason=""$/ { inside = 1 } inside { print } inside && /^fi$/ && ++closed == 2 { exit }' "${CRUN}")"
+if [[ "$(grep -c '^fi$' <<< "${crun_lib_gate}")" != 2 ]]; then
+    fail "ai-tools-run's library-directory gate is not where this reads it -- an installed shim older than this checkout reads this way until a reinstall"
+else
+    # crun_lib_gate_run <stat-status> : the gate over a stat printing `0 755` and exiting <stat-status>.
+    crun_lib_gate_run() {
+        # shellcheck disable=SC2016  # the inner shell expands these
+        env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail
+            fixture_stat_status="$1"
+            stat() { printf "0 755\n"; return "${fixture_stat_status}"; }
+            AI_TOOLS_RUN__LIB_DIR=/usr/local/lib/ai-tools
+            eval "$2"
+            printf "passed\n"' _ "$1" "${crun_lib_gate}" 2>&1 || true
+    }
+    crun_lib_passing="$(crun_lib_gate_run 0)"
+    if [[ "${crun_lib_passing}" != passed ]]; then
+        fail "control: a stat printing 0 755 at exit 0 did not pass the gate: ${crun_lib_passing}"
+    else
+        pass "control: a stat printing 0 755 at exit 0 passes the library-directory gate"
+        crun_lib_failing="$(crun_lib_gate_run 1)"
+        if [[ "${crun_lib_failing}" != *passed* ]]; then
+            assert_msg MSG-T9H5 "${crun_lib_failing}" "a stat that exits non-zero refuses, whatever it printed"
+        else
+            fail "a stat that exited 1 after printing 0 755 passed the gate"
+        fi
     fi
 fi
 # UMask=0007 keeps agent-written files 660/770 (world stripped, operator+agent co-writers).

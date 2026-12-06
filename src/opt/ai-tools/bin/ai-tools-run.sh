@@ -65,12 +65,22 @@ readonly SANDBOX_HOME="/opt/ai-tools"
 # in the directory this gate protects. The owner test also refuses a launch from inside an unprivileged user namespace:
 # its map does not carry host root, so this directory reads as owned by the overflow uid 65534 (providers.rule.md,
 # ref-section-x4z9).
-lib_dir_metadata="$(stat -c '%u %a' "${AI_TOOLS_RUN__LIB_DIR}" 2>/dev/null || true)"
-if [[ -L "${AI_TOOLS_RUN__LIB_DIR}" || "${lib_dir_metadata%% *}" != 0 \
-      || ! "${lib_dir_metadata##* }" =~ ^[0-7]+$ ]] \
-   || (( (0${lib_dir_metadata##* } & 022) != 0 )); then
-    printf 'ai-tools-run: %s is not root-owned or is writable by group/other -- refusing to launch\n' \
-        "${AI_TOOLS_RUN__LIB_DIR}" >&2
+# A stat that exits non-zero refuses whatever it printed, as the wrapper's gate does: its output is not a reading.
+# The code is the wrapper's (MSG-T9H5), printed on its own line ahead of the message, since msg.lib.sh is not loaded
+# yet.
+lib_dir_metadata="" lib_dir_reason=""
+if [[ -L "${AI_TOOLS_RUN__LIB_DIR}" ]]; then
+    lib_dir_reason="is a symlink"
+elif ! lib_dir_metadata="$(stat -c '%u %a' -- "${AI_TOOLS_RUN__LIB_DIR}" 2>/dev/null)"; then
+    lib_dir_reason="could not be stat-ed"
+elif [[ "${lib_dir_metadata%% *}" != 0 || ! "${lib_dir_metadata##* }" =~ ^[0-7]+$ ]] \
+        || (( (0${lib_dir_metadata##* } & 022) != 0 )); then
+    lib_dir_reason="owner=${lib_dir_metadata%% *} mode=${lib_dir_metadata##* }, expected owner=0 with no group/other write"
+fi
+if [[ -n "${lib_dir_reason}" ]]; then
+    printf '%s\n' MSG-T9H5 >&2
+    printf 'ai-tools-run: %s is not root'"'"'s alone (%s) -- refusing to launch\n' \
+        "${AI_TOOLS_RUN__LIB_DIR}" "${lib_dir_reason}" >&2
     exit 1
 fi
 
