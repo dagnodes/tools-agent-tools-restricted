@@ -594,16 +594,17 @@ and an integration refusal the shim reads is reported in the journal:
 | `launch.d` or a declared launch hook | the launch is refused |
 | `admin-commands.d` | no contributed command dispatches at all |
 | one command fragment | that one domain does not dispatch |
-| `/usr/local/lib/ai-tools` itself | the launch is refused (`ai-tools-run`'s bootstrap check) |
+| `/usr/local/lib/ai-tools` itself | the launch is refused (the launch wrapper's and `ai-tools-run`'s bootstrap checks) |
 
 A refusal reports the owner uid and the mode the predicate read, against what it requires
 (`ai_tools_conf__read_untrusted_reason`). What that uid means under the reader's uid map, and where every reader runs,
 is [The uid a trust predicate reads is the reader's uid
 map's](#the-uid-a-trust-predicate-reads-is-the-readers-uid-maps).
 
-Trust bootstraps on the lib directory, which `ai-tools-run` checks inline before sourcing anything from it —
-the predicate that checks everything else lives inside it. `0751 root:SANDBOX_GROUP` on that directory is therefore
-load-bearing, not housekeeping, and `tests/integration/perms.sh` asserts it along with the provider directories.
+Trust bootstraps on the lib directory, which the launch wrapper and `ai-tools-run` each check inline before sourcing
+anything from it — the predicate that checks everything else lives inside it. `0751 root:SANDBOX_GROUP`
+on that directory is therefore load-bearing, not housekeeping, and `tests/integration/perms.sh` asserts it
+along with the provider directories.
 
 The last two rows carry the predicate one step further out than the rest of this table: what they gate is not
 what a confined session receives but what **root executes**, since `ai-tools-admin` execs a fragment as root. The reader

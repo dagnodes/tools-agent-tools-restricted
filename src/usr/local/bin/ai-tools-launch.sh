@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/bin/ai-tools-launch
 # The launch wrapper every agent's command runs. Each agent package ships /usr/local/bin/<launcher> as a symlink to this
-# file, and the launcher name it was invoked as ($0) selects the agent. It runs as the invoking operator: it loads
-# the launch checks (launch-wrapper.lib.sh), refuses when they cannot be loaded, and hands them the name
-# and the arguments; they end by executing the confinement shim /opt/ai-tools/bin/ai-tools-run as the sandbox account
-# through sudo, which is where privilege changes. Shipped 0755 root:root by ai-tools-base. The launch sequence is
-# in launch.rule.md.
+# file, and the launcher name it was invoked as ($0) selects the agent. It runs as the invoking operator: it refuses
+# while the library directory is not root's alone, loads the launch checks (launch-wrapper.lib.sh) from it, refuses
+# when they cannot be loaded, and hands them the name and the arguments; they end by executing the confinement shim
+# /opt/ai-tools/bin/ai-tools-run as the sandbox account through sudo, which is where privilege changes. Shipped 0755
+# root:root by ai-tools-base. The launch sequence is in launch.rule.md.
 #
 # The script runs in the operator's own environment, so it takes none of that environment's code. It starts as a root
 # helper does (cli.rule.md, ref-section-g7c8 states what the interpreter line keeps out), with a PATH of its own:
-# the root-owned system directories, /usr/local's among them, so sudo, id, readlink and logger resolve there.
+# the root-owned system directories, /usr/local's among them, so sudo, id, readlink, stat and logger resolve there.
 # ai-tools-run pins the session's own PATH after the drop. The script writes no file, so it leaves the operator's umask
 # alone.
 
@@ -19,17 +19,48 @@ IFS=$'\n\t'
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 export PATH
 
-readonly LAUNCH_LIB="/usr/local/lib/ai-tools/launch-wrapper.lib.sh"
+readonly AI_TOOLS_LAUNCH__LIB_DIR="/usr/local/lib/ai-tools"
+readonly LAUNCH_LIB="${AI_TOOLS_LAUNCH__LIB_DIR}/launch-wrapper.lib.sh"
 
-# refuse_early <code> <line>... -- the refusal for the one state no library can report: the gate library itself will not
-# load. The code on its own line, then the message, the shape msg.lib.sh's plain mode takes. It names this program
-# rather than the launcher it was invoked as, since the name is validated by the library that did not load.
+# refuse_early <code> <line>... -- the refusal for a state reached before any library is loaded: the library directory
+# is not root's alone, or the gate library will not load. The code on its own line, then the message, the shape
+# msg.lib.sh's plain mode takes. It names this program rather than the launcher it was invoked as, since the name is
+# validated by the library that did not load.
 refuse_early() {
     printf '%s\n' "$1" >&2
     printf 'ai-tools-launch: %s\n' "$2" >&2
     printf '%s\n' "${@:3}" >&2
     exit 1
 }
+
+# ai_tools_launch__check_lib_dir -- refuse unless the library directory is root-owned, not a symlink, and writable
+# by neither group nor other: the test ai_tools_conf__is_trusted makes, written out here because conf.lib.sh is one
+# of the files the directory holds. A non-root writer of the directory could replace any library this script
+# and the gate library source, and every gate would then run that writer's code as the operator. ai-tools-run makes
+# the same check as the sandbox account. The refusal states what was read, as ai_tools_conf__read_untrusted_reason
+# does.
+ai_tools_launch__check_lib_dir() {
+    local metadata="" owner mode reason
+    if [[ -L "${AI_TOOLS_LAUNCH__LIB_DIR}" ]]; then
+        reason="is a symlink"
+    elif ! metadata="$(stat -c '%u %a' -- "${AI_TOOLS_LAUNCH__LIB_DIR}" 2>/dev/null)"; then
+        reason="could not be stat-ed"
+    else
+        owner="${metadata%% *}"; mode="${metadata##* }"
+        if [[ "${owner}" == 0 && "${mode}" =~ ^[0-7]+$ ]] && (( (0${mode} & 022) == 0 )); then
+            return 0
+        fi
+        reason="owner=${owner} mode=${mode}, expected owner=0 with no group/other write"
+    fi
+    command -v logger >/dev/null 2>&1 \
+        && logger -t ai-tools-launch -p user.err \
+            "library directory ${AI_TOOLS_LAUNCH__LIB_DIR} ${reason} for $(id -un 2>/dev/null) -- launch refused (fail closed)"
+    refuse_early MSG-T9H5 "the launch library directory is not root's alone -- refusing to start" \
+        "       ${AI_TOOLS_LAUNCH__LIB_DIR} ${reason}" \
+        "       an administrator restores the installed layout with:" \
+        "         atr admin system layout reconcile"
+}
+ai_tools_launch__check_lib_dir
 
 # Load the launch gates and FAIL CLOSED if they are unreachable: the library carries every gate and the exec,
 # and a launch that ran on without it would start with every gate off. The functions verified are the ones this file

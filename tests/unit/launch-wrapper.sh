@@ -755,6 +755,59 @@ else
     else
         fail "control run did not take the injected code, so the -p run would prove nothing (markers: $(cd "${wdir}" && ls -- *.marker 2>/dev/null | tr '\n' ' '))"
     fi
+
+    # ── (7b) The library directory is read before the first source ──────────────
+    # A copy with the library directory repointed at a fixture without the gate library. Root-owned 0755, the fixture
+    # passes the check and the launch refuses at the load (MSG-R3Q4), the control; group-writable, owned by the projects
+    # user, or a symlink to the control directory, it refuses at the directory (MSG-T9H5) and the load is not reached.
+    # Each fixture's owner and mode are read back before the run.
+    libdir="${wdir}/lib"
+    mkdir -m 0755 "${libdir}"
+    ln -s "${libdir}" "${wdir}/lib-link"
+    # launch_libdir <dir> : rewrite the copy to read <dir> as its library directory and run it as the projects user.
+    launch_libdir() {
+        sed "s#^readonly AI_TOOLS_LAUNCH__LIB_DIR=.*#readonly AI_TOOLS_LAUNCH__LIB_DIR=\"$1\"#" \
+            "${launcher_src}" > "${wdir}/ai-tools-launch"
+        launch_env -p
+    }
+    # libdir_is <owner-uid> <mode> : the fixture directory carries what the case sets, or the case fails as unset up.
+    libdir_is() {
+        local got
+        got="$(stat -c '%u %a' "${libdir}")"
+        if [[ "${got}" == "$1 $2" ]]; then return 0; fi
+        fail "the library-directory fixture is ${got}, not $1 $2, so the case would prove nothing"
+        return 1
+    }
+    if ! grep -qF "readonly AI_TOOLS_LAUNCH__LIB_DIR=\"${libdir}\"" \
+            <(sed "s#^readonly AI_TOOLS_LAUNCH__LIB_DIR=.*#readonly AI_TOOLS_LAUNCH__LIB_DIR=\"${libdir}\"#" \
+                "${launcher_src}"); then
+        fail "the launcher at ${launcher_src} does not name its library directory in AI_TOOLS_LAUNCH__LIB_DIR"
+    else
+        if libdir_is 0 755; then
+            launch_libdir "${libdir}"
+            refused "control: a root-owned 0755 library directory passes the check and the load refuses" MSG-R3Q4
+            silent "control: and the directory refusal does not fire" 'MSG-T9H5'
+        fi
+        chmod 0775 "${libdir}"
+        if libdir_is 0 775; then
+            launch_libdir "${libdir}"
+            refused "a group-writable library directory refuses the launch" MSG-T9H5
+            says "and the refusal names the mode it read" "mode=775"
+            silent "and the gate library is not loaded" 'MSG-R3Q4'
+        fi
+        chmod 0755 "${libdir}"; chown "${PROJECTS_USER}" "${libdir}"
+        if libdir_is "$(id -u "${PROJECTS_USER}")" 755; then
+            launch_libdir "${libdir}"
+            refused "a library directory another account owns refuses the launch" MSG-T9H5
+            says "and the refusal names the owner it read" "owner=$(id -u "${PROJECTS_USER}")"
+        fi
+        chown root "${libdir}"
+        if libdir_is 0 755 && [[ -L "${wdir}/lib-link" ]]; then
+            launch_libdir "${wdir}/lib-link"
+            refused "a library directory reached through a symlink refuses the launch" MSG-T9H5
+            says "and the refusal says it is a symlink" "is a symlink"
+        fi
+    fi
 fi
 
 finish

@@ -193,6 +193,12 @@ not_writable /usr/local/lib/ai-tools/launch.d \
 not_writable /usr/local/lib/ai-tools/launch.d/claude-code.sh \
     "rewrite a launch hook that runs as the operator"
 
+# The library directory both launch tiers read before their first source: ai-tools-launch as the operator, ai-tools-run
+# as the sandbox account, each refusing the launch while it is not root's alone (the wrapper's refusal is driven
+# in unit/launch-wrapper.sh). Writable, the agent replaces a library either tier sources.
+not_writable /usr/local/lib/ai-tools \
+    "replace a library the launch wrapper or ai-tools-run sources"
+
 # The two libraries every wrapper loads fail-closed, sourced in that same operator-owned process. safe-paths carries
 # the protected-paths backstop and msg carries the yes/no decisions, so either one writable is both a refusal the agent
 # can remove and code it can place in the operator's shell.

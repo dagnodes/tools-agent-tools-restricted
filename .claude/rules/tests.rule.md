@@ -635,9 +635,12 @@ enabled set is refused naming its cause, telling an input the resolver refused o
 that asks for no agent ([launch](launch.rule.md) states the split). The hook loader is driven through a copy
 of the library with its hook directory repointed: an undeclared hook is not read though present, and every other state
 refuses. The launcher's startup hardening is measured against a control: the same run without `-p` takes a `BASH_ENV`
-file and an exported function, so their absence with `-p` is evidence rather than an untaken branch. The installed
-wrapper's own test is `integration/wrapper.sh`, which proves the deployed wrapper reaches those gates in that order
-through its launcher symlinks.
+file and an exported function, so their absence with `-p` is evidence rather than an untaken branch. A copy
+of the launcher with its library directory repointed at a fixture without a gate library refuses at the load while
+the fixture is root-owned `0755`, the control, and at the directory, ahead of the load, while it is group-writable,
+owned by the projects user or a symlink, each fixture's owner and mode read back first. The installed wrapper's own test
+is `integration/wrapper.sh`, which proves the deployed wrapper reaches those gates in that order through its launcher
+symlinks.
 
 `startup-path.sh` is the runtime half of the start every root helper shares
 ([ref-section-g7c8](cli.rule.md#ref-section-g7c8)), which the confinement shim and the updater take as well
