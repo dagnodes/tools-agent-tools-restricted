@@ -370,20 +370,23 @@ else
         # since a source install over the packages leaves rpm naming the package of a file it replaced; a lookup
         # that does not answer one name reads as unknown. The shim runs the lookup as the sandbox account, so the owned
         # case runs there, against root's own reading of a shipped manifest's owner as the control; a PATH without rpm
-        # is the failed lookup. crun_remedy_lines <runner> <PATH> <manifest> : the remedy lines as the runner prints
-        # them.
-        crun_remedy_lines() {
+        # is the failed lookup. Each case requires the runner's status 0 beside its text. crun_remedy_run <runner>
+        # <PATH> <manifest> : the remedy as the runner prints it, leaving $crun_remedy and $crun_remedy_status.
+        crun_remedy_run() {
+            crun_remedy_status=0
             # shellcheck disable=SC2016  # the inner shell expands these
-            "$1" /usr/bin/bash -c 'set -euo pipefail; PATH="$2"; eval "$1"; _ai_tools_run__format_package_remedy "$3"' \
-                _ "${crun_session_env_functions}" "$2" "$3" 2>&1 || true
+            crun_remedy="$("$1" /usr/bin/bash -c 'set -euo pipefail; PATH="$2"; eval "$1"
+                _ai_tools_run__format_package_remedy "$3"' _ "${crun_session_env_functions}" "$2" "$3" 2>&1)" \
+                || crun_remedy_status=$?
         }
         crun_as_root() { env -i "$@"; }
-        crun_remedy="$(crun_remedy_lines crun_as_root /usr/sbin:/usr/bin "${crun_agents_dir}/acme.conf")"
-        if [[ "${crun_remedy}" == *"rpm did not name the manifest's package"*"sudo ./install.sh install"* \
+        crun_remedy_run crun_as_root /usr/sbin:/usr/bin "${crun_agents_dir}/acme.conf"
+        if [[ "${crun_remedy_status}" -eq 0 \
+                && "${crun_remedy}" == *"rpm did not name the manifest's package"*"rpm -qf ${crun_agents_dir}/acme.conf"*"sudo ./install.sh install"* \
                 && "${crun_remedy}" != *"dnf reinstall"* ]]; then
             pass "a manifest rpm names no package for reads as unknown, with the source install offered"
         else
-            fail "the remedy for a manifest rpm names no package for: ${crun_remedy}"
+            fail "the remedy for a manifest rpm names no package for (status ${crun_remedy_status}): ${crun_remedy}"
         fi
         crun_owned_manifest="" crun_owner=""
         for crun_candidate in /usr/local/lib/ai-tools/agents.d/*.conf /usr/local/lib/ai-tools/integrations.d/*.conf; do
@@ -394,19 +397,21 @@ else
         if [[ -z "${crun_owned_manifest}" ]]; then
             skip "the package a refusal names" "root's rpm names no package for a shipped manifest on this host"
         else
-            crun_remedy="$(crun_remedy_lines as_sandbox /usr/sbin:/usr/bin "${crun_owned_manifest}")"
-            if [[ "${crun_remedy}" == *"rpm names ${crun_owner} as the manifest's package"*"sudo dnf reinstall ${crun_owner}"*"sudo ./install.sh install"* ]]; then
+            crun_remedy_run as_sandbox /usr/sbin:/usr/bin "${crun_owned_manifest}"
+            if [[ "${crun_remedy_status}" -eq 0 \
+                    && "${crun_remedy}" == *"rpm names ${crun_owner} as the manifest's package"*"sudo dnf reinstall ${crun_owner}"*"sudo ./install.sh install"* ]]; then
                 pass "as the sandbox account, a manifest root's rpm reads as ${crun_owner}'s names it, beside the source install"
             else
-                fail "as the sandbox account, the remedy for ${crun_owned_manifest} does not name ${crun_owner}, root's reading, beside the source install: ${crun_remedy}"
+                fail "as the sandbox account, the remedy for ${crun_owned_manifest} does not name ${crun_owner}, root's reading, beside the source install (status ${crun_remedy_status}): ${crun_remedy}"
             fi
             crun_empty_path="${TESTDIR}/empty-path"; install -d -o root -g root -m 0755 "${crun_empty_path}"
-            crun_remedy="$(crun_remedy_lines as_sandbox "${crun_empty_path}" "${crun_owned_manifest}")"
-            if [[ "${crun_remedy}" == *"rpm did not name the manifest's package"*"sudo ./install.sh install"* \
+            crun_remedy_run as_sandbox "${crun_empty_path}" "${crun_owned_manifest}"
+            if [[ "${crun_remedy_status}" -eq 0 \
+                    && "${crun_remedy}" == *"rpm did not name the manifest's package"*"rpm -qf ${crun_owned_manifest}"*"sudo ./install.sh install"* \
                     && "${crun_remedy}" != *"dnf reinstall"* ]]; then
                 pass "a lookup with no rpm to run reads as unknown, not as a manifest no package owns"
             else
-                fail "a lookup with no rpm to run did not read as unknown: ${crun_remedy}"
+                fail "a lookup with no rpm to run did not read as unknown (status ${crun_remedy_status}): ${crun_remedy}"
             fi
         fi
         # The trust predicate reads owner and mode alone, so a root-owned directory the sandbox account cannot search,

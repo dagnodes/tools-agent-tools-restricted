@@ -664,9 +664,10 @@ source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or 
     # shellcheck source=/dev/null
     source "${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
 }
-# _ai_tools_run__prepare_session_env_file <provider> [pins] : read the file's declaration and the file, refuse
-# the launch on every state the section comment names, and set _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION to `source`
-# for a file the checks passed or `skip` for one the manifest does not declare and the directory does not hold.
+# _ai_tools_run__prepare_session_env_file <provider> [pins] : read the file's declaration and check the file's
+# existence, trust and readability, refuse the launch on every state the section comment names, and set
+# _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION to `source` for a file the checks passed or `skip` for one the manifest does
+# not declare and the directory does not hold.
 _ai_tools_run__prepare_session_env_file() {
     local file_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
     local declaration_key=session_env declaration_value="" declaration_read_status=0
@@ -709,8 +710,9 @@ _ai_tools_run__resolve_session_env_manifest_path() {
 # _ai_tools_run__format_package_remedy <manifest-path> : print the remedy lines of a refusal about a provider's
 # session-env file: the reinstall of the package rpm names as the manifest's owner where it names one, and the source
 # install in every case, since a source install over the packages leaves rpm naming the package of a file the install
-# replaced. A query that does not answer one package name reads as unknown, not as a manifest no package owns.
-# The manifest is the file asked about, since a missing session-env file has no owner to read.
+# replaced. A query that does not answer one package name reads as unknown, not as a manifest no package owns,
+# and the remedy prints the query for an administrator to run. The query names the manifest, the file the declaration is
+# read from.
 _ai_tools_run__format_package_remedy() {
     local package_name=""
     if command -v rpm >/dev/null 2>&1; then
@@ -722,8 +724,9 @@ _ai_tools_run__format_package_remedy() {
             "or, on a source install, runs from the checkout:" \
             "  sudo ./install.sh install"
     else
-        printf '%s\n' "rpm did not name the manifest's package; an administrator reinstalls the package that ships it," \
-            "or, on a source install, runs from the checkout:" \
+        printf '%s\n' "rpm did not name the manifest's package; an administrator finds it with:" \
+            "  rpm -qf ${1}" \
+            "and reinstalls it, or, on a source install, runs from the checkout:" \
             "  sudo ./install.sh install"
     fi
 }
