@@ -121,12 +121,10 @@ else
 fi
 
 # ── 3. Each session-env file is declared, and each declaration has its file ───────────────────
-# A provider's manifest declares the session-env files its package ships: session_env=yes for <name>.env.sh, read
-# from an agent's or an integration's manifest, and session_pins=yes for an agent's <name>.pins.env.sh. ai-tools-run
-# reads the declaration to tell a provider that does not ship a file from one whose file is gone, so a shipped file
-# without its declaration is never missed, and a declaration without its file refuses every launch that reads it.
-# The checker reads the manifests through the checkout's conf.lib.sh, the parser the shim reads them with, and is first
-# driven over a fixture tree carrying each mismatch beside a matched pair.
+# ai-tools-run reads a manifest's declaration to tell a provider that does not ship a file from one whose file is gone
+# (providers.rule.md), so a shipped file without its declaration is never missed, and a declaration without its file
+# refuses every launch that reads it. The checker reads the manifests through the checkout's conf.lib.sh, the parser
+# the shim reads them with, and is first driven over a fixture tree carrying each mismatch beside a matched pair.
 section "session env: the manifests' declarations and the session-env files agree (unit)"
 
 # manifest_value <manifest> <key> : print the key's value and return ai_tools_conf__read's status -- 0 present, 1 absent

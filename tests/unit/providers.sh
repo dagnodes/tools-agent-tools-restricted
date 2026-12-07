@@ -473,10 +473,8 @@ else
     skip "installed-manifest reader" "ai_tools_providers__list_integrations_declaring not defined"
 fi
 
-# The read across both manifest kinds answers with the statuses of the kind that holds the name: an integration manifest
-# read whole without the key is status 1, the absent key ai-tools-run reads as no session_env declaration, and not
-# the agents directory's status 2 for an agent manifest that does not exist. An agent's key is read
-# through the integrations' absent manifest, and a name neither kind holds stays status 2.
+# The read across both manifest kinds answers with the status of the kind that holds the name: ai-tools-run reads
+# an integration manifest's absent session_env from its status 1, not from the agents directory's 2.
 section "providers: the read across both manifest kinds"
 printf 'default_enable=no\nsession_env=yes\n' > "${integrations_dir}/widget.conf"
 printf 'npm_package=acme\nlauncher=acme\nsession_env=yes\n' > "${agents_dir}/acme.conf"

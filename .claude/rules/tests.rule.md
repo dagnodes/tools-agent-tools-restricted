@@ -870,25 +870,24 @@ directory — asserts the resolver moves to *less* access and says so, never mor
 field reader (`ai_tools_providers__list_integrations_declaring`), which `relabel.lib.sh` reads `build_output_dirs`
 through: a key is read from an installed integration whether or not it is enabled, since a project's label is applied
 at claim time, and an untrusted manifest or directory does not yield any value, under the same trust rules
-as the resolver. The read across both manifest kinds follows, over a table of a key each kind carries and does not carry
-and a name neither holds, since `ai-tools-run` reads an integration manifest's absent `session_env` as status 1
-through it. It then drives the empty-set verdict the updater reads once the resolver printed an empty set: each refused
-input, and an allowlist none of whose names resolved, reads `fault` with the path and the owner and mode named on one
-line, while an empty allowlist, an empty manifest directory, and a set of `default_enable=no` manifests read `none` —
-the split that decides whether the updater exits `1` or maintains `npm` and exits `0`. An `operator.conf` the trust
-predicate accepts and the sandbox account cannot read is driven as that account through `as_sandbox`, since root reads
-any file: the gate reads `unreadable` under its code, the enabled set is the baseline, and the verdict is `fault`,
-beside the same file at `0644` as the control. Its last section pins the managed-file reading the two status reports
-share: the pure verdict over a byte-identical, an edited, an absent, a symlinked and a directory-shaped file (each way
-the comparison cannot be made reads `unknown`, never either answer), and the manifest reader that turns `managed_files`
-into (live, reference) pairs, refusing an entry that is not a plain name under `/etc/<agent>/` and a name already
-paired, since the reference is composed from that name. The write beside them is driven the same way, and every case
-there is about which file is destroyed: only one proven byte-identical to its reference is removed, an edit
-and an uncomparable file are moved aside under the dated `.retired` name, and a move that cannot be made leaves the file
-where it is — that last case as the **projects user**, since root ignores the directory mode the refusal turns on. Its
-last section drives the kind-prefix migration over a table of lines: a key is rewritten only when every item maps
-onto an installed name, one `.bak` precedes the first write, every other line survives byte for byte, and an untrusted
-file is not touched.
+as the resolver. The read across both manifest kinds follows: its status for an absent key is what `ai-tools-run` reads
+an undeclared `session_env` from. It then drives the empty-set verdict the updater reads once the resolver printed
+an empty set: each refused input, and an allowlist none of whose names resolved, reads `fault` with the path
+and the owner and mode named on one line, while an empty allowlist, an empty manifest directory, and a set
+of `default_enable=no` manifests read `none` — the split that decides whether the updater exits `1` or maintains `npm`
+and exits `0`. An `operator.conf` the trust predicate accepts and the sandbox account cannot read is driven
+as that account through `as_sandbox`, since root reads any file: the gate reads `unreadable` under its code, the enabled
+set is the baseline, and the verdict is `fault`, beside the same file at `0644` as the control. Its last section pins
+the managed-file reading the two status reports share: the pure verdict over a byte-identical, an edited, an absent,
+a symlinked and a directory-shaped file (each way the comparison cannot be made reads `unknown`, never either answer),
+and the manifest reader that turns `managed_files` into (live, reference) pairs, refusing an entry that is not a plain
+name under `/etc/<agent>/` and a name already paired, since the reference is composed from that name. The write beside
+them is driven the same way, and every case there is about which file is destroyed: only one proven byte-identical
+to its reference is removed, an edit and an uncomparable file are moved aside under the dated `.retired` name,
+and a move that cannot be made leaves the file where it is — that last case as the **projects user**, since root ignores
+the directory mode the refusal turns on. Its last section drives the kind-prefix migration over a table of lines: a key
+is rewritten only when every item maps onto an installed name, one `.bak` precedes the first write, every other line
+survives byte for byte, and an untrusted file is not touched.
 
 `claude-prompt.sh` and `claude-endpoint.sh` are the runtime half of the custom system prompt and custom API endpoint
 (see [launch](launch.rule.md) and [providers](providers.rule.md)). Each drives its resolver over a root-only base-dir
@@ -1278,10 +1277,10 @@ session. Each names an installed agent manifest, sources clean into the array it
 `--setenv=NAME=value` lines alone, each value a path under `/opt/ai-tools` or a switch — the allowlist that keeps
 a credential, a name-only import and a PATH tail out of the file. The checker is driven on fixtures it must refuse (a
 name-only import, a token, a PATH tail), so a green run is evidence about the shipped files and not about a pattern
-that accepts everything. It holds the manifests' `session_env` and `session_pins` declarations to the files
-under `session-env.d` in both directions, through a checker first driven over a fixture tree carrying an undeclared
-fragment, a declared pins file not shipped and a value outside `yes` and `no` beside a matched pair. It reads
-the checkout and runs without root.
+that accepts everything. It also holds the manifests' `session_env` and `session_pins` declarations and the files
+under `session-env.d` to each other, so a package does not ship a file its manifest leaves undeclared or declare one it
+does not ship; that checker is driven on mismatching fixtures first, for the same reason. It reads the checkout and runs
+without root.
 
 `shared-root.sh` pins the shared-root link and its reverse (`ai_tools_managed_assets__link_shared_root`, see
 [shipped-assets](shipped-assets.rule.md)), the step that points codex's admin-scope skills path at the live shared root.

@@ -251,8 +251,7 @@ else
             fail "a dangling fragment symlink read as an absent fragment: ${crun_env_out}"
         fi
         rm -f "${crun_env_dir}/acme.env.sh"; crun_env_file acme.env.sh ACME=1
-        # A session-env directory that does not exist, and a name there that is not a directory, each refuse
-        # under MSG-M8Z9: ai-tools-base ships the directory, so every provider's file would otherwise read as absent.
+        # The directory itself: absent, then a name that is not a directory.
         mv "${crun_env_dir}" "${TESTDIR}/session-env.d.aside"
         if [[ -e "${crun_env_dir}" || -L "${crun_env_dir}" ]]; then
             fail "fixture: ${crun_env_dir} still exists after it was moved aside"
@@ -276,10 +275,8 @@ else
             fi
         fi
         rm -f "${crun_env_dir}"; mv "${TESTDIR}/session-env.d.aside" "${crun_env_dir}"
-        # A file its provider's manifest declares and the directory does not hold refuses under MSG-H3E6, naming
-        # the provider; a declaration that is empty, outside yes and no, or in a manifest the reader refuses as trusted
-        # data refuses under MSG-C8T4. A file present without a declaration is sourced, and a provider declaring neither
-        # file and shipping none starts. Each case reads its manifest line or the file's absence back before its run.
+        # The declarations (providers.rule.md). Each case reads its manifest line or the file's absence back before its
+        # run.
         # crun_env_refused_under <what> <code> <name> : the last run refused under <code>, naming
         # <name>.
         crun_env_refused_under() {
@@ -366,12 +363,10 @@ else
             fail "a variable the launching agent's fragment exports did not reach the caller (status ${crun_env_status}): ${crun_env_out}"
         fi
         crun_env_file acme.env.sh ACME=1
-        # The refusals name the package rpm reads as the manifest's owner and offer the source install in every case,
-        # since a source install over the packages leaves rpm naming the package of a file it replaced; a lookup
-        # that does not answer one name reads as unknown. The shim runs the lookup as the sandbox account, so the owned
-        # case runs there, against root's own reading of a shipped manifest's owner as the control; a PATH without rpm
-        # is the failed lookup. Each case requires the runner's status 0 beside its text. crun_remedy_run <runner>
-        # <PATH> <manifest> : the remedy as the runner prints it, leaving $crun_remedy and $crun_remedy_status.
+        # The remedy's package lookup. The shim runs it as the sandbox account, so the owned case runs there,
+        # against root's own reading of a shipped manifest's owner as the control; a PATH without rpm is the failed
+        # lookup. Each case requires the runner's status 0 beside its text. crun_remedy_run <runner> <PATH> <manifest> :
+        # the remedy as the runner prints it, leaving $crun_remedy and $crun_remedy_status.
         crun_remedy_run() {
             crun_remedy_status=0
             # shellcheck disable=SC2016  # the inner shell expands these
