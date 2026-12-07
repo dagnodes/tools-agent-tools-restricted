@@ -2785,7 +2785,6 @@ status_entrypoints() {
             || ! declare -F ai_tools_entrypoint_verify__read_pin_kind  >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__check          >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__is_required    >/dev/null 2>&1 \
-            || ! declare -F ai_tools_entrypoint_verify__is_pin_world_readable >/dev/null 2>&1 \
             || ! declare -F ai_tools_relabel__resolve_agent_entrypoint_path >/dev/null 2>&1 \
             || ! declare -F ai_tools_services__read_stamp_field   >/dev/null 2>&1 \
             || ! declare -F ai_tools_services__read_stamp_age     >/dev/null 2>&1 \
@@ -2796,7 +2795,7 @@ status_entrypoints() {
         return 0
     fi
 
-    local agent pin version age live strict=no seen=0
+    local agent pin version age live entry_access pin_access strict=no seen=0
     ai_tools_entrypoint_verify__is_required && strict=yes
     while IFS=$'\t' read -r agent _ _; do
         [[ -n "${agent}" ]] || continue
@@ -2807,7 +2806,13 @@ status_entrypoints() {
         pin="$(ai_tools_entrypoint_verify__get_pin_path "${agent}" 2>/dev/null || true)"
         if [[ -z "$(ai_tools_providers__read_agent_manifest_field "${agent}" release_manifest_url 2>/dev/null || true)" \
               && ! -e "${pin}" && ! -L "${pin}" ]]; then
-            st "n/a" "${agent}  its package declares no signed release manifest, and root has recorded no pin yet"
+            if [[ "${strict}" == yes ]]; then
+                st UNVERIFIED "${agent}  no pin is recorded, and this host requires verification, so its sessions will not launch"
+                detail "atr admin system entrypoints relabel   (records the entrypoint as installed)"
+                STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
+            else
+                st "n/a" "${agent}  its package declares no signed release manifest, and root has recorded no pin yet"
+            fi
             continue
         fi
         version="$(ai_tools_services__read_stamp_field "${pin}" VERSION)"
@@ -2816,15 +2821,22 @@ status_entrypoints() {
         # therefore named here even where no reconciliation has run over it yet -- the pin's own fields cannot say
         # so, and the operator's report can only read them.
         live="$(entrypoint_live_verdict "${agent}")"
+        # Root reads what the sandbox account may not, so a live `ok` is taken with that account's reading of the binary
+        # and of the pin, both as data.
+        entry_access="" pin_access=""
+        if [[ "${live}" == ok ]]; then
+            entry_access="$(ai_tools_admin__read_sandbox_read_access \
+                "$(ai_tools_relabel__resolve_agent_entrypoint_path "${agent}" 2>/dev/null || true)")"
+            pin_access="$(ai_tools_admin__read_sandbox_read_access "${pin}")"
+        fi
         if [[ "${live}" == mismatch ]]; then
             st MISMATCH "${agent}  the installed entrypoint does not match its pin${version:+ (${version})} -- its sessions refuse to start"
             detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
-        elif [[ "${live}" == pin-unreadable ]] \
-                || { [[ "${live}" == ok ]] && ! ai_tools_entrypoint_verify__is_pin_world_readable "${agent}"; }; then
+        elif [[ "${live}" == pin-unreadable || "${pin_access}" == no ]]; then
             # Ahead of every branch that reads the pin's VERSION: the launch reads the pin as the sandbox account,
-            # so a pin root reads and that account does not -- a link, a malformed checksum, a mode without the read bit
-            # for others -- refuses every session whatever its fields say.
+            # so a pin root reads and that account does not -- a link, a malformed checksum, a mode that keeps it out --
+            # refuses every session whatever its fields say.
             st "PIN UNREADABLE" "${agent}  its pin is present and the sandbox account cannot read it -- its sessions refuse to start"
             detail "atr admin system entrypoints relabel   (rewrites the pin)"
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
@@ -2835,18 +2847,20 @@ status_entrypoints() {
             detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
             entrypoint_stale_mark "${agent}" "${live}" "${strict}" || true
-        elif [[ "${live}" == ok ]] \
-                && [[ "$(ai_tools_admin__read_sandbox_read_access "$(ai_tools_relabel__resolve_agent_entrypoint_path \
-                         "${agent}" 2>/dev/null || true)")" == no ]]; then
+        elif [[ "${entry_access}" == no ]]; then
             # Root reads a file the sandbox account cannot, so a binary this report hashes as matching still refuses
             # at the launch, which hashes it as that account.
             st UNREADABLE "${agent}  the sandbox account cannot read the installed entrypoint, so its sessions refuse to start"
             detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
-        elif [[ "${live}" == ok ]] \
-                && [[ "$(ai_tools_admin__read_sandbox_read_access "$(ai_tools_relabel__resolve_agent_entrypoint_path \
-                         "${agent}" 2>/dev/null || true)")" == acl ]]; then
-            st "?" "${agent}  the installed entrypoint carries ACL entries, so this report did not read whether the sandbox account can hash it"
+        elif [[ "${entry_access}" == acl || "${entry_access}" == unread \
+                || "${pin_access}" == acl || "${pin_access}" == unread ]]; then
+            # A reading this report could not make, so the pin's fields do not render over it; a stale mark is a finding
+            # of its own, reported and counted beside it.
+            st "?" "${agent}  this report could not read whether the sandbox account can read the installed entrypoint (${entry_access}) and its pin (${pin_access})"
+            if entrypoint_stale_mark "${agent}" "${live}" "${strict}"; then
+                STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
+            fi
         elif entrypoint_stale_mark "${agent}" "${live}" "${strict}"; then
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
         elif [[ -z "${live}" && -n "${version}" ]]; then
@@ -2921,20 +2935,20 @@ entrypoint_live_verdict() {
 }
 
 # ai_tools_admin__read_sandbox_read_access <path> : print whether the sandbox account can read <path> -- `yes`, `no`,
-#   `acl` where the file carries an ACL entry, or `unknown` where <path> is not a regular file or a reading failed. Read
-#   as data, with one `getfacl` and one `stat`: a status report does not start a process of the account. Owner, group
-#   and mode decide for a file without an ACL entry, which the toolchain does not carry, and the owner's bits alone
-#   decide where the account owns the file, as the kernel decides.
+#   `acl` where the file carries an ACL entry, `unread` where a reading failed, or `unknown` where <path> is not
+#   a regular file. Read as data, with one `getfacl` and one `stat`: a status report does not start a process
+#   of the account. Owner, group and mode decide for a file without an ACL entry, which the toolchain does not carry,
+#   and the owner's bits alone decide where the account owns the file, as the kernel decides.
 ai_tools_admin__read_sandbox_read_access() {
     local path="${1:-}" acl uid gids owner group mode
     [[ -n "${path}" && -f "${path}" && ! -L "${path}" ]] || { printf 'unknown'; return 0; }
-    acl="$(getfacl -s -p -- "${path}" 2>/dev/null)" || { printf 'unknown'; return 0; }
+    acl="$(getfacl -s -p -- "${path}" 2>/dev/null)" || { printf 'unread'; return 0; }
     [[ -z "${acl}" ]] || { printf 'acl'; return 0; }
-    uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || { printf 'unknown'; return 0; }
-    gids="$(id -G "${SANDBOX_USER}" 2>/dev/null)" || { printf 'unknown'; return 0; }
+    uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || { printf 'unread'; return 0; }
+    gids="$(id -G "${SANDBOX_USER}" 2>/dev/null)" || { printf 'unread'; return 0; }
     IFS=' ' read -r owner group mode <<<"$(stat -c '%u %g %a' -- "${path}" 2>/dev/null || true)"
     [[ "${owner}" =~ ^[0-9]+$ && "${group}" =~ ^[0-9]+$ && "${mode}" =~ ^[0-7]{3,4}$ ]] \
-        || { printf 'unknown'; return 0; }
+        || { printf 'unread'; return 0; }
     if [[ "${owner}" == "${uid}" ]]; then
         (( 8#${mode} & 8#400 )) && { printf 'yes'; return 0; }
     elif [[ " ${gids} " == *" ${group} "* ]]; then

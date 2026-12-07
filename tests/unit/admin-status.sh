@@ -240,7 +240,6 @@ for section_fn in status_entrypoints status_agent_versions status_node_version s
 done
 for reader in ai_tools_entrypoint_verify__get_stale_path ai_tools_entrypoint_verify__read_pin_kind \
               ai_tools_entrypoint_verify__check ai_tools_entrypoint_verify__is_required \
-              ai_tools_entrypoint_verify__is_pin_world_readable \
               ai_tools_relabel__resolve_agent_entrypoint_path; do
     rc=0; out="$(call_section "unset -f ${reader}" status_entrypoints)" || rc=$?
     if [[ "${rc}" -eq 0 ]] && grep -qx 'unreadable=1' <<<"${out}" && grep -qF '[UNREADABLE]' <<<"${out}" \
@@ -325,7 +324,46 @@ if grep -qF '[PIN STALE]' <<<"${out}" && grep -qF 'matches its pin now, so its s
 else
     fail "a mark beside a matching binary (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
 fi
+# A reading of the sandbox account's access that this report could not make is a `?` line in place of VERIFIED:
+# a getfacl that fails, and an ACL entry on the pin. A stale mark beside it is still reported and counted.
+rc=0; out="$(call_section "${entry_pre}; getfacl() { return 1; }" status_entrypoints)" || rc=$?
+if grep -qF 'could not read whether the sandbox account can read' <<<"${out}" && ! grep -qF '[VERIFIED]' <<<"${out}" \
+        && grep -qx 'problems=0' <<<"${out}"; then
+    pass "a getfacl that fails reads as a reading this report could not make, never VERIFIED"
+else
+    fail "a getfacl that fails (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
+fi
+chmod 0755 "${TESTDIR}/entry"
+printf 'AGENT=alpha\nSTATE=stale\nVERSION=1.2.4\nREASON=signature-mismatch\nDETECTED=1970-01-01T00:00:00Z\n' \
+    > "${TESTDIR}/stale/alpha"
+chmod 0644 "${TESTDIR}/stale/alpha"
+if setfacl -m "u:${SANDBOX_USER}:---" "${TESTDIR}/pins/alpha" 2>/dev/null \
+        && [[ -n "$(getfacl -s -p -- "${TESTDIR}/pins/alpha" 2>/dev/null)" ]]; then
+    rc=0; out="$(call_section "${entry_pre}" status_entrypoints)" || rc=$?
+    if grep -qF '[?]' <<<"${out}" && grep -qF '[PIN STALE]' <<<"${out}" && grep -qx 'problems=1' <<<"${out}" \
+            && ! grep -qF '[VERIFIED]' <<<"${out}"; then
+        pass "a pin carrying an ACL entry is a ? line, and the stale mark beside it is reported and counted"
+    else
+        fail "a pin carrying an ACL entry beside a stale mark (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
+    fi
+    setfacl -b "${TESTDIR}/pins/alpha"
+else
+    fail "setup: no ACL entry could be set on ${TESTDIR}/pins/alpha"
+fi
+rm -f -- "${TESTDIR}/stale/alpha"
 rm -f -- "${TESTDIR}/pins/alpha" "${TESTDIR}/stale/alpha"
+rc=0; out="$(call_section "${stale_dir_pre}" status_entrypoints)" || rc=$?
+if grep -qF '[n/a]' <<<"${out}" && grep -qx 'problems=0' <<<"${out}"; then
+    pass "control: an agent with no release manifest and no pin reads n/a and is not counted"
+else
+    fail "control: no release manifest and no pin (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
+fi
+rc=0; out="$(call_section "${stale_dir_pre}; ai_tools_entrypoint_verify__is_required() { return 0; }" status_entrypoints)" || rc=$?
+if grep -qF '[UNVERIFIED]' <<<"${out}" && grep -qx 'problems=1' <<<"${out}" && ! grep -qF '[n/a]' <<<"${out}"; then
+    pass "under the requirement, an agent with no release manifest and no pin reads UNVERIFIED and is counted"
+else
+    fail "the requirement over no manifest and no pin (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
+fi
 
 # The live labels have a reader of their own, so a pin reader missing does not take them with it: a mislabelled
 # entrypoint is still named beside the UNREADABLE line. The same label report with every reader loaded is the control.

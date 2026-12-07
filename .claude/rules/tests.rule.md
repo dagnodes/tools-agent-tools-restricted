@@ -1100,8 +1100,10 @@ a mislabelled entrypoint from the live label reader, stubbed to report one, whil
 calls removed reads as an unreadable label reading and never as inactive SELinux. Each state the launch refuses
 as the sandbox account and root reads through — a pin root's check does not read, a matching pin at `0600`,
 an entrypoint root could not hash, a matching entrypoint the account cannot read — is a counted problem line that never
-renders `VERIFIED`, beside the readable control that does. Its Caches case pins the count this report keeps and the size
-it reads with `du` over a fixture home.
+renders `VERIFIED`, beside the readable control that does; a `getfacl` that fails and an ACL entry on the pin are `?`
+lines, the second with its stale mark counted; and an agent with no release manifest and no pin reads `n/a`,
+and `UNVERIFIED`, counted, under the requirement. Its Caches case pins the count this report keeps and the size it reads
+with `du` over a fixture home.
 
 `path-order.sh` pins where an operator's shell finds an agent launcher (`path-order.lib.sh`, see
 [launch](launch.rule.md)) — the reading `operators add` asks with, `atr status` re-checks
