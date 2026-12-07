@@ -943,6 +943,23 @@ case "${entrypoint_pin_verdict}" in
                '  atr admin system entrypoints relabel' \
                'Then replace the binary, so this account can read it again:' \
                "${entrypoint_remedy[@]}" ;;
+    pin-unreadable)
+        # A pin is present -- a symlink, a file this account cannot read, a malformed checksum -- or sits
+        # under a directory this account cannot search, so the launch cannot tell it from a pin that would read
+        # a mismatch. The reconcile rewrites the pin as root; the layout reconcile restores the state directory's modes.
+        audit warning "REFUSED: the entrypoint pin for ${agent_name} is present and could not be read"
+        entrypoint_pin_path="$(ai_tools_entrypoint_verify__get_pin_path "${agent_name}" 2>/dev/null || true)"
+        if [[ -n "$(ai_tools_providers__read_agent_manifest_field "${agent_name}" release_manifest_url 2>/dev/null || true)" ]]; then
+            entrypoint_pin_step='Rewrite it as root (this fetches the vendor'"'"'s signed release manifest, so the host must be online):'
+        else
+            entrypoint_pin_step='Rewrite it as root (this agent publishes no signed manifest, so root records the binary as installed):'
+        fi
+        refuse MSG-X8E4 'a pin is recorded for the agent entrypoint, and this account cannot read it -- refusing to start the session' \
+               "pin:  ${entrypoint_pin_path:-?}" \
+               "${entrypoint_pin_step}" \
+               '  atr admin system entrypoints relabel' \
+               'If the launch still refuses, restore the state directory'"'"'s modes:' \
+               '  atr admin system layout reconcile' ;;
     ok) # Either tier satisfies the switch: what it governs is an entrypoint carrying NO pin, and a pin recorded by
         # observation is one -- root hashed the installed binary, and this launch just matched it. Which tier a host
         # holds per agent is what the status reports name, so the operator sets the switch knowing that an agent

@@ -162,12 +162,13 @@ manifest for the installed release, and one that has not reconciled yet — unle
 declares otherwise, the same operator-asserts-intent shape as `AI_TOOLS_REQUIRE_SELINUX`. A match and `unpinned` are
 the verdicts that start a session, and every other verdict refuses at every setting: a pin standing over an entrypoint
 this account cannot hash (`MSG-G5R6`), which on a DAC-only host the account can bring about by setting its own binary
-unreadable, so the refusal names the root reconcile that reads the bytes and then the replacement; and a verdict
-the shim does not name (`MSG-U9Q8`). The verdict rides the per-launch audit line. That line also carries
-`pin_dir=override`, and not the path, for a launch whose caller set `AI_TOOLS_ENTRYPOINT_PIN_DIR` to a non-empty value,
-the root-only test hook that moves the directory the pin is read
-from ([ref-section-b4y9](tests.rule.md#ref-section-b4y9)); sudoers does not keep the name, so a launch through `sudo`
-does not carry the field.
+unreadable, so the refusal names the root reconcile that reads the bytes and then the replacement; a pin this account
+cannot read, or one under a directory it cannot search (`MSG-X8E4`), which the launch cannot tell from a pin that would
+read a mismatch, so the refusal names the reconcile that rewrites it and the layout reconcile; and a verdict the shim
+does not name (`MSG-U9Q8`). The verdict rides the per-launch audit line. That line also carries `pin_dir=override`,
+and not the path, for a launch whose caller set `AI_TOOLS_ENTRYPOINT_PIN_DIR` to a non-empty value, the root-only test
+hook that moves the directory the pin is read from ([ref-section-b4y9](tests.rule.md#ref-section-b4y9)); sudoers does
+not keep the name, so a launch through `sudo` does not carry the field.
 
 That re-check **narrows** the window a concurrent same-uid process would have to win, from the whole preflight
 to the `systemd-run` round trip; it does not close it. Only an exec root the agent cannot write does —

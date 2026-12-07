@@ -326,15 +326,16 @@ a VALID executable to reach, since every other refusal case exits before it. Its
 NOT be refused, or an air-gapped host stops launching) is deliberately left to the pure verdict: no other part
 of that run is invalid, so driving it would start a real session. The refusal of a pinned entrypoint the account cannot
 hash is driven through the deployed shim over a root-owned copy of `/usr/bin/true` at the agent's entrypoint path
-in `v0.0.1`, set `0111`, behind a control in which the readable fixture under a mismatching pin reaches `MSG-H7S2`;
-the arms of the pin gate's `case` are read from the installed shim as text, since no live run returns a verdict
-the library does not have. The shim marks a launch that carries a non-empty value under the name on its `entrypoint:`
-audit line ([launch](launch.rule.md)). Its sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`, which moves the labelling record
-written beside the pin, carries none of that weight — the record is reported without gating a launch —
-so `unit/entrypoint-verify.sh` redirects it at its testdir and writes real records through the library.
-`AI_TOOLS_ENTRYPOINT_STALE_DIR`, which moves the stale mark, carries the same weight as the label record's: the shim
-reads the mark to word a mismatch refusal it makes whatever the mark says, so `integration/ai-tools-run.sh` redirects it
-beside the pin directory, and the audit line does not mark it.
+in `v0.0.1`, set `0111`, behind a control in which the readable fixture under a mismatching pin reaches `MSG-H7S2`,
+and the refusal of a pin it cannot read over the same fixture, with the pin at `0600` and as a dangling link; the arms
+of the pin gate's `case` are read from the installed shim as text, since no live run returns a verdict the library does
+not have. The shim marks a launch that carries a non-empty value under the name on its `entrypoint:` audit line
+([launch](launch.rule.md)). Its sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`, which moves the labelling record written beside
+the pin, carries none of that weight — the record is reported without gating a launch — so `unit/entrypoint-verify.sh`
+redirects it at its testdir and writes real records through the library. `AI_TOOLS_ENTRYPOINT_STALE_DIR`, which moves
+the stale mark, carries the same weight as the label record's: the shim reads the mark to word a mismatch refusal it
+makes whatever the mark says, so `integration/ai-tools-run.sh` redirects it beside the pin directory, and the audit line
+does not mark it.
 
 `AI_TOOLS_LAUNCHER_DIR` is read by each consumer of the one directory the stable launcher symlinks live in.
 In `ai-tools.sh` it is where the bootstrap gate and `status` read the enabled agents' links, operator-settable there
@@ -1432,9 +1433,16 @@ a different report from the one it meant to make), a reason that is not a token 
 where the reader's charset clamp would silently lose it, and a round trip asserted through `services.lib.sh`'s **real**
 accessors, since a record and its reader are worth little unless they agree on the grammar. It closes with the one
 impure assertion that does not need a vendor: the library refuses a **non-root** pin write itself, rather than letting
-it fail on `EACCES`, so the caller can tell "not permitted" from "the directory is missing". The signed-manifest probe
-is not driven here — it needs the vendor's live endpoint, `gpgv`, and a 300 MB hash — and its boundary half (neither
-the pin, the pin directory, the shipped key, nor the library is agent-writable) is in `boundary/access.sh`.
+it fail on `EACCES`, so the caller can tell "not permitted" from "the directory is missing". Its check section drives
+`ai_tools_entrypoint_verify__check` over a fixture pin directory, where what must not happen is a launch verdict
+for a comparison not made: an entrypoint that is a symlink, a directory or unreadable reads `unreadable`, and a pin
+that is a symlink, a dangling link, malformed, unreadable or under a directory the runner cannot search reads
+`pin-unreadable`, beside a pin confirmed absent reading `unpinned` and a readable matching pair reading `ok`; the mode
+cases skip under root, which reads through them. The walk and mode predicates are driven over their states,
+and, as root, a pin write whose `chmod` fails returns non-zero and does not leave a record, beside the same write
+as the control. The signed-manifest probe is not driven here — it needs the vendor's live endpoint, `gpgv`, and a 300 MB
+hash — and its boundary half (neither the pin, the pin directory, the shipped key, nor the library is agent-writable) is
+in `boundary/access.sh`.
 
 `assets-verify.sh` is the runtime half of "a set links only under a signature the binding for its name pins"
 (`assets-verify.lib.sh`, see [shipped-assets](shipped-assets.rule.md)). It drives the installed library, as root,

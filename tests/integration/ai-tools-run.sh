@@ -801,7 +801,7 @@ else
     rm -rf "${residue_version_dir}"
 fi
 
-section "ai-tools-run: a pinned entrypoint the sandbox account cannot hash refuses at every setting"
+section "ai-tools-run: an entrypoint and a pin the sandbox account cannot compare refuse at every setting"
 
 # On a DAC-only host the sandbox account owns its toolchain, so it can rewrite an entrypoint and set it 0111: the launch
 # would then skip the comparison that reads a mismatch. The shim refuses `unreadable` under MSG-G5R6 whatever
@@ -882,6 +882,31 @@ else
                     MSG-G5R6 "${rc}" "${out}"
             done
         fi
+        # A pin present and not read by the account: the launch cannot tell it from a pin that would read a mismatch,
+        # so it refuses under MSG-X8E4 at every setting, where reading it as absent would start an unpinned session.
+        # The fixture entrypoint is readable again, so the pin alone decides.
+        chmod 0755 "${unhashable_entrypoint}"
+        unhashable_pin "${unhashable_sha}"
+        chmod 0600 "${unhashable_pins}/${unhashable_agent}"
+        if runuser -u "${SANDBOX_USER}" -- test -r "${unhashable_pins}/${unhashable_agent}"; then
+            fail "setup: the sandbox account reads the pin at $(stat -c '%a %U' -- "${unhashable_pins}/${unhashable_agent}")"
+        else
+            for setting in no yes; do
+                out="$(run_unhashable "${setting}")" && rc=0 || rc=$?
+                refused "ai-tools-run refuses a pin the account cannot read, requirement ${setting} (${unhashable_agent})" \
+                    MSG-X8E4 "${rc}" "${out}"
+            done
+        fi
+        rm -f -- "${unhashable_pins:?}/${unhashable_agent}"
+        ln -s "${unhashable_pins}/absent-target" "${unhashable_pins}/${unhashable_agent}"
+        if [[ -L "${unhashable_pins}/${unhashable_agent}" && ! -e "${unhashable_pins}/${unhashable_agent}" ]]; then
+            out="$(run_unhashable no)" && rc=0 || rc=$?
+            refused "ai-tools-run refuses a pin that is a dangling symlink, which is present and not absent (${unhashable_agent})" \
+                MSG-X8E4 "${rc}" "${out}"
+        else
+            fail "setup: ${unhashable_pins}/${unhashable_agent} is not a dangling symlink"
+        fi
+        rm -f -- "${unhashable_pins:?}/${unhashable_agent}"
     fi
     rm -rf "${unhashable_version_dir}"
 fi
@@ -893,8 +918,8 @@ unhashable_case="$(awk '/^case "\$\{entrypoint_pin_verdict\}" in$/ { inside = 1 
     "${CRUN}" 2>/dev/null || true)"
 unhashable_arms="$(grep -oE '^    [a-z*][a-z-]*\)' <<<"${unhashable_case}" | tr -d ' )' | tr '\n' ' ' || true)"
 unhashable_fallback="$(awk '/^    \*\)/ { inside = 1 } inside { print } inside && /;;/ { exit }' <<<"${unhashable_case}")"
-if [[ "${unhashable_arms}" != "mismatch unreadable ok unpinned * " ]]; then
-    fail "the installed shim's pin gate names the arms '${unhashable_arms}', not mismatch, unreadable, ok, unpinned and *"
+if [[ "${unhashable_arms}" != "mismatch unreadable pin-unreadable ok unpinned * " ]]; then
+    fail "the installed shim's pin gate names the arms '${unhashable_arms}', not mismatch, unreadable, pin-unreadable, ok, unpinned and *"
 elif ! grep -q 'refuse MSG-U9Q8' <<<"${unhashable_fallback}"; then
     fail "the installed shim's pin gate does not refuse a token it does not name under MSG-U9Q8"
 else

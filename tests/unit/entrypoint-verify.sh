@@ -963,6 +963,116 @@ else
 fi
 chmod 0755 "${check_entrypoint}"
 
+# A pin present and not read: `unpinned` is a pin confirmed absent alone, and every other pin `read_pin` does not return
+# reads `pin-unreadable`, which the launch refuses. Asserted where the deployed library carries the walk predicate
+# the verdict rests on; without it every case of this branch would read an older verdict.
+if ! declare -F ai_tools_entrypoint_verify__is_record_readable >/dev/null 2>&1 \
+        || ! declare -F ai_tools_entrypoint_verify__is_pin_world_readable >/dev/null 2>&1; then
+    skip "check: a pin that does not read" "the installed ${LIB} carries no record-readable predicate -- reinstall to cover it"
+else
+    pin_file="${AI_TOOLS_ENTRYPOINT_PIN_DIR}/acme"
+    pin_good="$(cat -- "${pin_file}")"
+    # restore_pin : the readable, matching pin the control reads.
+    restore_pin() { rm -f -- "${pin_file}"; printf '%s\n' "${pin_good}" > "${pin_file}"; chmod 0644 "${pin_file}"; }
+
+    rm -f -- "${pin_file}"
+    expect_check "control: a pin confirmed absent" "${check_entrypoint}" unpinned 2
+    printf '%s\n' "${pin_good}" > "${TESTDIR}/pin-target"
+    ln -s "${TESTDIR}/pin-target" "${pin_file}"
+    expect_check "a pin that is a symlink to a matching record" "${check_entrypoint}" pin-unreadable 2
+    rm -f -- "${pin_file}"
+    ln -s "${TESTDIR}/absent-target" "${pin_file}"
+    if [[ -L "${pin_file}" && ! -e "${pin_file}" ]]; then
+        expect_check "a pin that is a dangling symlink" "${check_entrypoint}" pin-unreadable 2
+    else
+        fail "setup: ${pin_file} is not a dangling symlink"
+    fi
+    rm -f -- "${pin_file}"
+    printf 'AGENT=acme\nVERSION=1.2.3\nSHA256=%s\n' "${check_sha:0:40}" > "${pin_file}"
+    expect_check "a pin whose SHA256 the field check refuses" "${check_entrypoint}" pin-unreadable 2
+    restore_pin
+    expect_check "control: the restored pin" "${check_entrypoint}" ok 0
+    if (( EUID == 0 )); then
+        skip "check: a pin at 0000 and a pin directory at 0000" "root reads and searches both -- run this file unprivileged to cover them"
+    else
+        chmod 0000 "${pin_file}"
+        if [[ ! -r "${pin_file}" ]]; then
+            expect_check "a pin at 0000, which this account cannot read" "${check_entrypoint}" pin-unreadable 2
+        else
+            fail "setup: this account still reads ${pin_file} at 0000"
+        fi
+        restore_pin
+        chmod 0000 "${AI_TOOLS_ENTRYPOINT_PIN_DIR}"
+        if [[ ! -x "${AI_TOOLS_ENTRYPOINT_PIN_DIR}" ]]; then
+            expect_check "a pin under a directory this account cannot search" "${check_entrypoint}" pin-unreadable 2
+        else
+            fail "setup: this account still searches ${AI_TOOLS_ENTRYPOINT_PIN_DIR} at 0000"
+        fi
+        chmod 0755 "${AI_TOOLS_ENTRYPOINT_PIN_DIR}"
+    fi
+
+    # The walk predicate over its states, each record under a directory this account searches unless the row says so.
+    # expect_readable <label> <path> <want-status>
+    expect_readable() {
+        local status=0
+        ai_tools_entrypoint_verify__is_record_readable "$2" || status=$?
+        if [[ "${status}" == "$3" ]]; then
+            pass "record readable: $1 -> ${3}"
+        else
+            fail "record readable: $1 -> got ${status}, want $3"
+        fi
+    }
+    expect_readable "a record confirmed absent" "${TESTDIR}/no-record" 0
+    expect_readable "a record under a missing directory, whose nearest ancestor is searchable" \
+        "${TESTDIR}/no-dir/no-record" 0
+    expect_readable "a readable record" "${pin_file}" 0
+    ln -s "${TESTDIR}/absent-target" "${TESTDIR}/dangling-record"
+    expect_readable "a dangling symlink, present and not readable" "${TESTDIR}/dangling-record" 1
+    expect_readable "an empty path" "" 1
+
+    # The mode predicate the reconcile rewrites a pin by: the writer's 0644 passes; 0600, which root reads
+    # and the launch does not, and a symlink do not. expect_world_readable <label> <want-status>
+    expect_world_readable() {
+        local status=0
+        ai_tools_entrypoint_verify__is_pin_world_readable acme || status=$?
+        if [[ "${status}" == "$2" ]]; then
+            pass "pin world-readable: $1 -> $2"
+        else
+            fail "pin world-readable: $1 -> got ${status}, want $2"
+        fi
+    }
+    expect_world_readable "control: the pin at 0644" 0
+    chmod 0600 "${pin_file}"
+    expect_world_readable "the pin at 0600" 1
+    restore_pin
+    rm -f -- "${pin_file}"
+    ln -s "${TESTDIR}/pin-target" "${pin_file}"
+    expect_world_readable "the pin as a symlink to a 0644 record" 1
+    restore_pin
+
+    # The writer: mktemp creates the file at 0600, so a chmod that fails leaves a record the launch cannot read,
+    # and the write reports it as not made. ROOT ONLY, since the writer refuses any other caller first.
+    if (( EUID != 0 )); then
+        skip "pin write with a failing chmod" "the writer refuses a non-root caller ahead of the chmod"
+    else
+        rm -f -- "${pin_file}"
+        write_status=0
+        ( chmod() { return 1; }
+          ai_tools_entrypoint_verify__write_pin acme 1.2.3 "${check_sha}" "" ) || write_status=$?
+        if (( write_status != 0 )) && [[ ! -e "${pin_file}" ]] \
+                && [[ -z "$(find "${AI_TOOLS_ENTRYPOINT_PIN_DIR}" -name 'acme.*' -print)" ]]; then
+            pass "a pin write whose chmod fails returns ${write_status} and leaves no record and no temporary file"
+        else
+            fail "a pin write whose chmod fails returned ${write_status}; record present: $([[ -e "${pin_file}" ]] && echo yes || echo no)"
+        fi
+        ai_tools_entrypoint_verify__write_pin acme 1.2.3 "${check_sha}" "" \
+            && [[ "$(stat -c '%a' -- "${pin_file}")" == 644 ]] \
+            && pass "control: the same write with chmod in place records the pin at 0644" \
+            || fail "control: the same write did not record the pin at 0644"
+        restore_pin
+    fi
+fi
+
 section "entrypoint-verify: the release manifest's signature (unit)"
 if ! declare -F _ai_tools_entrypoint_verify__verify_manifest_signature >/dev/null; then
     fail "${LIB} does not define _ai_tools_entrypoint_verify__verify_manifest_signature; reinstall from this checkout"

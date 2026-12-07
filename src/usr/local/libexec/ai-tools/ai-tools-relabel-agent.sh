@@ -259,6 +259,12 @@ observe_agent_entrypoint() {
     pinned_sha="$(ai_tools_entrypoint_verify__read_pin "${agent}" 2>/dev/null || true)"
     decision="$(ai_tools_entrypoint_verify__evaluate_observed_pin \
                     "${pinned_version}" "${pinned_sha}" "${version}" "${observed}" || true)"
+    # Root reads a pin the launch cannot, so a pin kept by its content is rewritten where the sandbox account could not
+    # read it: the launch refuses that pin, and this run is the remedy its refusal names.
+    if [[ "${decision}" == keep ]] && declare -F ai_tools_entrypoint_verify__is_pin_world_readable >/dev/null 2>&1 \
+            && ! ai_tools_entrypoint_verify__is_pin_world_readable "${agent}"; then
+        decision=pin
+    fi
     case "${decision}" in
         keep)   say "${agent}: entrypoint unchanged since its pin for ${version} -- no signature to check"
                 ai_tools_entrypoint_verify__clear_stale "${agent}" || true ;;

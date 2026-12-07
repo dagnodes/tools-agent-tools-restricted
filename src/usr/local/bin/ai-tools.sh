@@ -6196,19 +6196,6 @@ status_path_order() {
     return 0
 }
 
-# status_is_record_readable <record> -- whether this account can read <record>, or confirm it absent. `-e` is false
-# for an absent record and for one under a directory the caller cannot search, and ai-tools-records(5) keeps the two
-# apart: the first is a host with no record, the second a reading this vantage cannot make, `?`. The entrypoint records
-# sit under the state root, which a non-operator cannot traverse, so without this split a non-operator's `status` reads
-# every pin as absent. Walks from the record's directory to its nearest existing ancestor: when this account can search
-# that ancestor, every entry under it can be listed, so the record is present and readable or confirmed absent.
-status_is_record_readable() {
-    local dir="${1%/*}"
-    while [[ -n "${dir}" && ! -e "${dir}" ]]; do dir="${dir%/*}"; done
-    [[ -x "${dir:-/}" ]] || return 1
-    [[ ! -e "$1" || -r "$1" ]]
-}
-
 status_entrypoint_pins() {
     local providers_lib=/usr/local/lib/ai-tools/providers.lib.sh
     local verify_lib=/usr/local/lib/ai-tools/entrypoint-verify.lib.sh
@@ -6228,7 +6215,8 @@ status_entrypoint_pins() {
             || ! declare -F ai_tools_entrypoint_verify__get_stale_path >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__read_pin_kind >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1 \
-            || ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1; then
+            || ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1 \
+            || ! declare -F ai_tools_entrypoint_verify__is_record_readable >/dev/null 2>&1; then
         section "Entrypoint verification"
         warn MSG-E5C3 "the provider or entrypoint library (${providers_lib}, ${verify_lib}) did not load -- no entrypoint pin was read; reinstall the ai-tools package"
         return "${STATUS_UNREADABLE}"
@@ -6252,7 +6240,7 @@ status_entrypoint_pins() {
         pin="$(ai_tools_entrypoint_verify__get_pin_path "${agent}" 2>/dev/null || true)"
         unpinned=""
         pin_readable=yes
-        status_is_record_readable "${pin}" || pin_readable=""
+        ai_tools_entrypoint_verify__is_record_readable "${pin}" || pin_readable=""
         if [[ -z "$(ai_tools_providers__read_agent_manifest_field "${agent}" release_manifest_url 2>/dev/null || true)" \
               && -n "${pin_readable}" && ! -e "${pin}" ]]; then
             label_record="$(ai_tools_entrypoint_verify__get_label_path "${agent}" 2>/dev/null || true)"
@@ -6506,12 +6494,13 @@ status_entrypoint_stale() {
 # reader is not defined, a library base ships that did not load.
 status_entrypoint_label() {
     local agent="$1" record result reason age
-    if ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1; then
+    if ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1 \
+            || ! declare -F ai_tools_entrypoint_verify__is_record_readable >/dev/null 2>&1; then
         warn MSG-K8K4 "the entrypoint library did not load its label-record reader -- the labelling of ${agent} was not read; reinstall the ai-tools package"
         return "${STATUS_UNREADABLE}"
     fi
     record="$(ai_tools_entrypoint_verify__get_label_path "${agent}" 2>/dev/null || true)"
-    if ! status_is_record_readable "${record}"; then
+    if ! ai_tools_entrypoint_verify__is_record_readable "${record}"; then
         # Not a fault, as the pin's `?` is not: this vantage has no reading to give, and a record it cannot see
         # is not a reconciliation that did not run.
         printf '  %-28s %s? (label record not readable from this account)%s\n' "" "${C_DIM}" "${C_RST}"

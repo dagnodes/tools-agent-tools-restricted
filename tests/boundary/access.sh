@@ -665,17 +665,24 @@ for _ev_path in /var/opt/ai-tools/state/entrypoint-pin.d \
 done
 
 # The pin directory's contents, specifically: a directory the agent cannot write is only half the guarantee if
-# an existing pin inside it is writable (or is a symlink it can redirect).
-_ev_pin=/var/opt/ai-tools/state/entrypoint-pin.d/claude-code
-if [[ ! -e "${_ev_pin}" ]]; then
-    skip "entrypoint pin not agent-writable" "no pin recorded yet at ${_ev_pin}"
-elif [[ -L "${_ev_pin}" ]]; then
-    fail "${_ev_pin} is a symlink -- the pin reader refuses one, but its presence means something other than the root helper wrote there"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_ev_pin}" 2>/dev/null; then
-    fail "the agent can write ${_ev_pin} -- it could pin the checksum of a binary it tampered with"
-else
-    pass "the agent cannot write its own entrypoint pin"
-fi
+# an existing pin inside it is writable (or is a symlink it can redirect), and the launch refuses a pin it cannot read,
+# so an agent that could replace one could also stop its own launches. Every enabled agent's pin is probed.
+_ev_pins_seen=0
+while IFS=$'\t' read -r _ev_agent _; do
+    [[ -n "${_ev_agent}" ]] || continue
+    _ev_pins_seen=$(( _ev_pins_seen + 1 ))
+    _ev_pin="/var/opt/ai-tools/state/entrypoint-pin.d/${_ev_agent}"
+    if [[ ! -e "${_ev_pin}" && ! -L "${_ev_pin}" ]]; then
+        skip "entrypoint pin not agent-writable (${_ev_agent})" "no pin recorded yet at ${_ev_pin}"
+    elif [[ -L "${_ev_pin}" ]]; then
+        fail "${_ev_pin} is a symlink -- the launch refuses one, and its presence means something other than the root helper wrote there"
+    elif runuser -u "${SANDBOX_USER}" -- test -w "${_ev_pin}" 2>/dev/null; then
+        fail "the agent can write ${_ev_pin} -- it could pin the checksum of a binary it tampered with"
+    else
+        pass "the agent cannot write the ${_ev_agent} entrypoint pin"
+    fi
+done < <(provisioned_launchers)
+(( _ev_pins_seen > 0 )) || skip "entrypoint pin not agent-writable" "no enabled agent is provisioned"
 
 # The labelling record, for a different reason from the pin: it does not gate a launch, it is REPORTED. An agent
 # that could write it could tell ai-tools.status its labels were applied on a host where the relabel had failed --
