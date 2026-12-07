@@ -460,9 +460,13 @@ ai_tools_providers__read_agent_manifest_field() {
 # ai_tools_providers__read_provider_manifest_field <name> <key> : the same read across BOTH manifest kinds, for a caller
 #   holding a provider name with no reason to care which kind carries it -- ai-tools-admin reads admin_summary this way,
 #   a contributed command domain being either kind. The provider namespace is flat (providers.rule.md), so at most one
-#   kind holds the name; integrations are tried first because every contributed domain today is one.
+#   kind holds the name; integrations are tried first because every contributed domain today is one. The agents
+#   directory is read only where the integration read returned 2, so an integration manifest read whole without the key
+#   returns 1, the absent key, and is not answered from an agent manifest that does not exist.
 ai_tools_providers__read_provider_manifest_field() {
-    _ai_tools_providers__read_manifest_field "${AI_TOOLS_INTEGRATIONS_DIR}" "$@" && return 0
+    local integration_manifest_read_status=0
+    _ai_tools_providers__read_manifest_field "${AI_TOOLS_INTEGRATIONS_DIR}" "$@" || integration_manifest_read_status=$?
+    (( integration_manifest_read_status == 2 )) || return "${integration_manifest_read_status}"
     _ai_tools_providers__read_manifest_field "${AI_TOOLS_AGENTS_DIR}" "$@"
 }
 

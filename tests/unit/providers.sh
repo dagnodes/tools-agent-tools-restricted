@@ -473,6 +473,27 @@ else
     skip "installed-manifest reader" "ai_tools_providers__list_integrations_declaring not defined"
 fi
 
+# The read across both manifest kinds answers with the statuses of the kind that holds the name: an integration manifest
+# read whole without the key is status 1, the absent key ai-tools-run reads as no session_env declaration, and not
+# the agents directory's status 2 for an agent manifest that does not exist. An agent's key is read
+# through the integrations' absent manifest, and a name neither kind holds stays status 2.
+section "providers: the read across both manifest kinds"
+printf 'default_enable=no\nsession_env=yes\n' > "${integrations_dir}/widget.conf"
+printf 'npm_package=acme\nlauncher=acme\nsession_env=yes\n' > "${agents_dir}/acme.conf"
+for provider_case in 'widget session_env 0 yes' 'widget session_pins 1 ' 'acme session_env 0 yes' \
+        'acme session_pins 1 ' 'nonesuch session_env 2 '; do
+    read -r case_name case_key case_status case_value <<< "${provider_case}"
+    field_status=0
+    field_value="$(ai_tools_providers__read_provider_manifest_field "${case_name}" "${case_key}" 2>/dev/null)" \
+        || field_status=$?
+    if [[ "${field_status}" == "${case_status}" && "${field_value}" == "${case_value:-}" ]]; then
+        pass "read across both kinds: ${case_name} ${case_key} is status ${case_status} '${case_value:-}'"
+    else
+        fail "read across both kinds: ${case_name} ${case_key} is status ${field_status} '${field_value}', want ${case_status} '${case_value:-}'"
+    fi
+done
+rm -f "${integrations_dir}/widget.conf" "${agents_dir}/acme.conf"
+
 # --- Managed files: the state of a kept-across-upgrade file against its shipped copy ---------------------------------
 # The status reports say when an agent's managed file (codex's /etc/codex/*.toml) is not the shipped one. The verdict is
 # pure -- two paths in, one token out -- and every way the comparison cannot be made reads as `unknown` rather than

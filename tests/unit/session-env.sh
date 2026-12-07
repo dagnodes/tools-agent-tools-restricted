@@ -17,8 +17,10 @@
 #      agent's launch.
 #
 # The checker is driven on fixtures it must refuse -- a name-only import, a token value, a PATH tail -- so a green run
-# is not an allowlist that allows everything. Pure: the pins files are read from the checkout, the fixtures are files
-# this test writes in its testdir, and no host state is read. Run without root.
+# is not an allowlist that allows everything. The last section holds the manifests' session_env and session_pins
+# declarations to the files under session-env.d in both directions. Pure: the pins files and manifests are read
+# from the checkout, the fixtures are files this test writes in its testdir, and no host state is read. Run without
+# root.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -116,6 +118,102 @@ if grep -q '^PATH:/' <<<"${effect}" && grep -qvE "${PIN_RE}|^PATH:\$" <<<"${effe
     pass "a PATH tail is outside the allowlist"
 else
     fail "a PATH tail passed the allowlist: $(tr '\n' '|' <<<"${effect}")"
+fi
+
+# ── 3. Each session-env file is declared, and each declaration has its file ───────────────────
+# A provider's manifest declares the session-env files its package ships: session_env=yes for <name>.env.sh, read
+# from an agent's or an integration's manifest, and session_pins=yes for an agent's <name>.pins.env.sh. ai-tools-run
+# reads the declaration to tell a provider that does not ship a file from one whose file is gone, so a shipped file
+# without its declaration is never missed, and a declaration without its file refuses every launch that reads it.
+# The checker reads the manifests through the checkout's conf.lib.sh, the parser the shim reads them with, and is first
+# driven over a fixture tree carrying each mismatch beside a matched pair.
+section "session env: the manifests' declarations and the session-env files agree (unit)"
+
+# manifest_value <manifest> <key> : print the key's value and return ai_tools_conf__read's status -- 0 present, 1 absent
+# from a file read whole, 2 unread.
+manifest_value() {
+    bash -c 'source "$1" || exit 3; status=0; ai_tools_conf__read "$2" "$3" || status=$?
+        printf "%s" "${ai_tools_conf__value}"; exit "${status}"' _ "${LIB_DIR}/conf.lib.sh" "$1" "$2"
+}
+
+# declaration_mismatches <lib-dir> : print one line per disagreement between the manifests under <lib-dir> and the files
+# under its session-env.d, in both directions.
+declaration_mismatches() {
+    local lib_dir="$1" file name provider manifest key kind value status
+    for file in "${lib_dir}"/session-env.d/*.env.sh; do
+        [[ -e "${file}" ]] || continue
+        name="${file##*/}"
+        if [[ "${name}" == *.pins.env.sh ]]; then
+            provider="${name%.pins.env.sh}" key=session_pins
+            manifest="${lib_dir}/agents.d/${provider}.conf"
+        else
+            provider="${name%.env.sh}" key=session_env
+            manifest="${lib_dir}/integrations.d/${provider}.conf"
+            [[ -f "${manifest}" ]] || manifest="${lib_dir}/agents.d/${provider}.conf"
+        fi
+        if [[ ! -f "${manifest}" ]]; then
+            printf '%s ships without a manifest for %s\n' "${name}" "${provider}"
+            continue
+        fi
+        status=0; value="$(manifest_value "${manifest}" "${key}")" || status=$?
+        [[ "${status}" -eq 0 && "${value}" == yes ]] \
+            || printf '%s ships without %s=yes in %s (read %s, status %s)\n' "${name}" "${key}" "${manifest##*/}" \
+                "${value:-<empty>}" "${status}"
+    done
+    for manifest in "${lib_dir}"/agents.d/*.conf "${lib_dir}"/integrations.d/*.conf; do
+        [[ -e "${manifest}" ]] || continue
+        provider="${manifest##*/}"; provider="${provider%.conf}"
+        kind="${manifest%/*}"; kind="${kind##*/}"
+        for key in session_env session_pins; do
+            status=0; value="$(manifest_value "${manifest}" "${key}")" || status=$?
+            case "${status}:${value}" in
+                1:|0:no) continue ;;
+                0:yes) ;;
+                *) printf '%s/%s declares %s=%s (status %s), and the key takes yes or no\n' "${kind}" "${manifest##*/}" \
+                       "${key}" "${value:-<empty>}" "${status}"; continue ;;
+            esac
+            if [[ "${key}" == session_pins && "${kind}" != agents.d ]]; then
+                printf '%s/%s declares session_pins, which an agent manifest alone takes\n' "${kind}" "${manifest##*/}"
+            elif [[ "${key}" == session_pins && ! -f "${lib_dir}/session-env.d/${provider}.pins.env.sh" ]]; then
+                printf '%s/%s declares session_pins and %s.pins.env.sh is not shipped\n' "${kind}" "${manifest##*/}" \
+                    "${provider}"
+            elif [[ "${key}" == session_env && ! -f "${lib_dir}/session-env.d/${provider}.env.sh" ]]; then
+                printf '%s/%s declares session_env and %s.env.sh is not shipped\n' "${kind}" "${manifest##*/}" \
+                    "${provider}"
+            fi
+        done
+    done
+}
+
+# The fixture: acme declares both and ships both (the matched pair), widget ships a fragment it does not declare, gizmo
+# declares pins it does not ship, and sprocket declares a value outside yes and no.
+fixture_lib="${TESTDIR}/lib"
+mkdir -p "${fixture_lib}/agents.d" "${fixture_lib}/integrations.d" "${fixture_lib}/session-env.d"
+printf 'session_env=yes\nsession_pins=yes\n' > "${fixture_lib}/agents.d/acme.conf"
+: > "${fixture_lib}/session-env.d/acme.env.sh"; : > "${fixture_lib}/session-env.d/acme.pins.env.sh"
+printf 'default_enable=no\n' > "${fixture_lib}/integrations.d/widget.conf"
+: > "${fixture_lib}/session-env.d/widget.env.sh"
+printf 'session_pins=yes\n' > "${fixture_lib}/agents.d/gizmo.conf"
+printf 'session_env=maybe\n' > "${fixture_lib}/integrations.d/sprocket.conf"
+fixture_mismatches="$(declaration_mismatches "${fixture_lib}")"
+if [[ "$(grep -c . <<<"${fixture_mismatches}")" -eq 3 ]] \
+        && grep -q '^widget.env.sh ships without session_env=yes' <<<"${fixture_mismatches}" \
+        && grep -q '^agents.d/gizmo.conf declares session_pins and gizmo.pins.env.sh is not shipped' \
+            <<<"${fixture_mismatches}" \
+        && grep -q '^integrations.d/sprocket.conf declares session_env=maybe' <<<"${fixture_mismatches}"; then
+    pass "control: the checker reports an undeclared fragment, a declared pins file not shipped, and a value outside yes and no, and passes the matched pair"
+else
+    fail "control: the checker did not report the fixture's three mismatches alone: $(tr '\n' '|' <<<"${fixture_mismatches}")"
+fi
+
+shipped_mismatches="$(declaration_mismatches "${LIB_DIR}")"
+if [[ -z "${shipped_mismatches}" ]]; then
+    pass "every shipped session-env file is declared in its provider's manifest, and every declaration has its file: $(
+        cd "${LIB_DIR}/session-env.d" && printf '%s ' *.env.sh)"
+else
+    while IFS= read -r mismatch; do
+        fail "${mismatch}"
+    done <<<"${shipped_mismatches}"
 fi
 
 finish

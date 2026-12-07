@@ -74,6 +74,11 @@ a pointer](#a-config-files-header-is-a-pointer)).
 
 Either kind may also ship `session-env.d/<name>.env.sh`, keyed by the same `<name>` — one flat namespace across both
 kinds, so a provider name is unique host-wide — and an agent ships `session-env.d/<name>.pins.env.sh` beside it.
+The manifest declares each of them its package ships, in the grammar `launch_hook` takes: `session_env=yes`
+for the fragment, read from either kind, and `session_pins=yes` for an agent's pins; an absent key reads as `no`. A file
+present without its declaration is still sourced, since the directory is root's alone and a file an administrator places
+there for an enabled provider keeps working. What a declaration decides at launch is [The `session-env.d`
+seam](#the-session-envd-seam)'s, and `tests/unit/session-env.sh` holds the shipped declarations and files to each other.
 A package with root-only administration of its own additionally ships `admin-commands.d/<name>`, keyed the same way,
 which is the `<name>` domain of `ai-tools-admin`. A package with commands of its own may additionally ship
 `filters.d/<name>.rules`, keyed the same way, carrying the token-saving rules for those commands (see
@@ -686,7 +691,9 @@ the shim from inside such a namespace.
   reads either as no value.
 - `ai_tools_providers__read_provider_manifest_field <name> <key>` — the same read across both manifest kinds,
   for a caller holding a provider name without knowing which kind carries it (`ai-tools-admin` reads `admin_summary`
-  this way). The namespace is flat, so at most one kind holds the name; integrations are tried first.
+  this way, and `ai-tools-run` a `session_env` declaration). The namespace is flat, so at most one kind holds the name;
+  integrations are tried first, and the agents directory is read only where the integration read returned 2,
+  so an integration manifest read whole without the key is status 1, the absent key.
 - `ai_tools_providers__is_launcher_target_valid <value>` — the pure shape check on a declared `launcher_target`;
   `ai_tools_providers__is_entrypoint_fcontext_valid <pattern> <containment-root>` — the pure containment check
   on a declared `entrypoint_fcontext`, which `relabel.lib.sh` calls with the Node versions root it pins and the two
@@ -754,13 +761,24 @@ by name — and sourcing every agent's fragment would hand that token to the oth
 refuses by construction. So a pin is a `--setenv=NAME=value` whose value is a path under `/opt/ai-tools` or a switch
 (`0`/`1`); it appends to `session_environment_options` alone, with no PATH tail and no name-only import;
 and `tests/unit/session-env.sh` holds every shipped pins file to that allowlist. An agent whose every variable is a pin
-does not ship a fragment (codex), and the shim's existence check makes the absent file a no-op.
+does not ship a fragment (codex), and its manifest does not declare `session_env`, so the absent file reads as one
+the package does not ship.
 
 The seam refuses the launch where trust fails: `ai-tools-run` refuses (`MSG-A5Z2`) while `session-env.d`, a pins file
 or a fragment it would source fails the trust predicate, naming the owner and mode the predicate read, under the rules
 in [The sandbox cannot widen its own surface](#the-sandbox-cannot-widen-its-own-surface), and refuses (`MSG-B9Y2`)
 a directory the predicate passes that the sandbox account cannot search, or a file it cannot read, since the predicate
-reads owner and mode alone. A provider that does not ship a file, and a host without the directory, contribute no
+reads owner and mode alone. `ai-tools-base` ships the directory, so a `session-env.d` that does not exist, or a name
+there that is not a directory, refuses the launch (`MSG-M8Z9`), where every provider's file would otherwise read
+as absent.
+
+Whether a file is missing or not shipped is the provider's declaration to say ([Manifests](#manifests)), and the shim
+reads it before each file. A declared file the directory does not hold refuses the launch (`MSG-H3E6`), naming
+the provider, the path, the package `rpm -qf` names as the manifest's owner where it names one, and the source install;
+every enabled agent's pins are sourced on every launch, so a declared pins file missing for one enabled agent refuses
+every agent's launch, and the provider named is not always the agent being launched. An empty declaration, a value other
+than `yes` or `no`, and a manifest the reader refuses as trusted data each refuse (`MSG-C8T4`), as the launch wrapper's
+hook loader refuses on `launch_hook`. A provider that does not declare a file and ships none does not contribute any
 environment. A fragment self-gates on its host tool, so it is inert on a host without the toolchain even when enabled.
 
 A fragment runs in `ai-tools-run`'s own scope, so it appends to the two arrays and stops there: it must not exec,

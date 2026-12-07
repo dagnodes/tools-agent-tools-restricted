@@ -224,13 +224,31 @@ fi
 
 # ── 2. The pins ───────────────────────────────────────────────────────────────────────────────
 # Codex ships its pins alone: with no variable routed to its own sessions alone, there is no codex.env.sh,
-# and the shim's `[[ -e ]]` guard makes the absent fragment a no-op rather than a skipped one (unit/session-env.sh holds
-# every shipped pins file to the pins contract; this section holds codex's to its manifest).
+# and the manifest does not declare session_env, so the shim reads the absent fragment as one the package does not ship
+# (unit/session-env.sh holds every shipped pins file to the pins contract; this section holds codex's to its manifest).
 section "codex.pins.env.sh: one pin, the pins contract"
 if [[ ! -e "${LIB_DIR}/session-env.d/codex.env.sh" ]]; then
     pass "codex ships no session-env fragment beside its pins"
 else
     fail "codex ships a session-env fragment beside its pins: ${LIB_DIR}/session-env.d/codex.env.sh -- move what it carries into the pins, or record what codex's sessions alone need"
+fi
+[[ "$(field session_pins)" == yes ]] \
+    && pass "the manifest declares the pins file it ships (session_pins=yes)" \
+    || fail "the manifest declares session_pins='$(field session_pins)', and the package ships ${FRAGMENT##*/}"
+# declares_no_fragment <manifest> : the shim's reading of an undeclared fragment -- the key absent (status 1) or present
+# as no. An empty value is present (status 0) and the shim refuses it, so it does not pass here either.
+declares_no_fragment() {
+    local read_status=0
+    ai_tools_conf__read "$1" session_env || read_status=$?
+    (( read_status == 1 )) || { (( read_status == 0 )) && [[ "${ai_tools_conf__value}" == no ]]; }
+}
+printf 'session_env=\n' > "${TESTDIR}/empty-declaration.conf"
+if declares_no_fragment "${TESTDIR}/empty-declaration.conf"; then
+    fail "control: the check reads session_env= as no fragment declared, which the shim refuses"
+elif declares_no_fragment "${MANIFEST}"; then
+    pass "the manifest declares no session-env fragment, beside session_env= as the control that does not pass"
+else
+    fail "the manifest declares session_env='$(field session_env)', and the package ships no fragment"
 fi
 fragment_out="$(bash -c '
     set -euo pipefail

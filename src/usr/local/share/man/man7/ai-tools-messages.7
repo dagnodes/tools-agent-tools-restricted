@@ -1821,6 +1821,10 @@ refusing to launch \-\- AI_TOOLS_REQUIRE_SELINUX is set in operator.conf, but th
 ERROR.
 a session\-env input this account cannot read \-\- refusing to launch
 .TP
+.B MSG-C8T4
+ERROR.
+whether the ${1} manifest declares ${2} is unknown \-\- refusing to launch
+.TP
 .B MSG-D2A4
 ERROR.
 AI_TOOLS_PROJECT_DIR must be an absolute path
@@ -1841,9 +1845,17 @@ the agent entrypoint carries a pin, and this account could not hash it \-\- refu
 ERROR.
 the entrypoint verifier ${AI_TOOLS_RUN__LIB_DIR}/entrypoint\-verify.lib.sh did not load, so this launch cannot compare the agent binary with its pin \-\- refusing to start the session
 .TP
+.B MSG-H3E6
+ERROR.
+a session\-env file the ${1} manifest declares is missing \-\- refusing to launch
+.TP
 .B MSG-H7S2
 ERROR.
 the agent entrypoint does not match its recorded checksum \-\- refusing to start the session
+.TP
+.B MSG-M8Z9
+ERROR.
+the session\-env directory is missing \-\- refusing to launch
 .TP
 .B MSG-N4P3
 ERROR.
