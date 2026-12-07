@@ -364,10 +364,10 @@ why the live-host command redirects the **launcher** rather than the manifest di
 redirects the manifest directory as well, and a `getenforce` stub answering `Disabled` keeps the labelling, and its
 rule, off the policy store; its two-agent section loads, at the helper's own source line, a wrapper that answers
 the labelling with a fixed report, so a failed pin step is driven beside a peer agent whose record reads `ok` without
-a store write, and the same section rewrites a kept pin at `0600` and runs a verifier path that does not load. The pure
-decision behind the verdict is covered hermetically in `unit/relabel.sh`, and the live agreement between declaration
-and installation in `integration/selinux.sh`; what this exercises is the wiring between them and the renderer's exit
-status.
+a store write, and the same section rewrites a kept pin at `0600` and runs a verifier path that does not load and one
+that loads without the label writer. The pure decision behind the verdict is covered hermetically in `unit/relabel.sh`,
+and the live agreement between declaration and installation in `integration/selinux.sh`; what this exercises is
+the wiring between them and the renderer's exit status.
 
 `AI_TOOLS_RELABEL_LOCK` and `AI_TOOLS_RELABEL_LOCK_WAIT` (`relabel.lib.sh`) are the first of the family a test drives
 directly: they move the lock that serializes writes to the policy store, and shorten the wait for it,

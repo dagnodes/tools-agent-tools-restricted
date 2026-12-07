@@ -715,10 +715,10 @@ and reconciles, and then ends non-zero under `MSG-W6V4` as its last line, whatev
 of a host without the SELinux layer included; where the labelling failed too, its closing code prints ahead
 of `MSG-W6V4`. One agent's changed binary therefore does not leave every other enabled agent unlabelled,
 which on an enforcing host would refuse every launch as mislabelled, and the changed agent's launch refuses at its pin
-whatever its label. A verifier library that does not load is an error of the same shape: the helper does not stand
-in for one of its functions, the pin step does not run, every agent is labelled, neither the label record nor the stale
-mark is written, since both are that library's, and the run ends non-zero under `MSG-H9M5` naming the reinstall
-of `ai-tools-base`.
+whatever its label. A verifier library that does not load, or loads without one of the functions the helper calls, is
+an error of the same shape: the helper does not stand in for one of its functions, the pin step does not run, every
+agent is labelled, neither the label record nor the stale mark is written, since both are that library's, and the run
+ends non-zero under `MSG-H9M5` naming the reinstall of `ai-tools-base`.
 
 The mark is **cleared** by any run that records a pin for that agent — a fresh pin, a re-pin, an observed-tier
 `keep` — so a host that has been repaired stops reporting; a pin with a mark beside it is not reused, so a reused

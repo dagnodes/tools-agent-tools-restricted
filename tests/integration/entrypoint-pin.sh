@@ -558,6 +558,24 @@ else
     else
         fail "a verifier that does not load: exit ${rc}, last code '$(last_code "${out}")', pins '$(ls -A "${pair_pins}")', labels '$(ls -A "${pair_labels}")': ${out}"
     fi
+    # (5f) A verifier that loads without one of the functions the helper calls is one that did not load: the copy's
+    # verifier path names a wrapper that sources the real library and then removes its label writer.
+    printf 'source %s\nunset -f ai_tools_entrypoint_verify__write_label\n' "${VERIFY_LIB}" \
+        > "${pair_root}/partial-verify.lib.sh"
+    chmod 0644 "${pair_root}/partial-verify.lib.sh"
+    partial_copy="${pair_root}/ai-tools-relabel-agent-partial"
+    awk -v from="${HELPER_VERIFY_LINE}" -v to="readonly ENTRYPOINT_VERIFY_LIB=\"${pair_root}/partial-verify.lib.sh\"" \
+        '$0 == from { print to; next } { print }' "${pair_copy}" > "${partial_copy}"
+    rm -f -- "${pair_pins:?}"/* "${pair_labels:?}"/* "${pair_stale:?}"/*
+    out="$(run_pair "${partial_copy}")" && rc=0 || rc=$?
+    if [[ "$(diff -- "${pair_copy}" "${partial_copy}" | grep -c '^[<>]' || true)" != 2 ]]; then
+        fail "setup: the partial-verifier copy differs from the pair copy in more than its verifier line"
+    elif (( rc != 0 )) && [[ "$(last_code "${out}")" == MSG-H9M5 ]] \
+            && [[ -z "$(ls -A "${pair_pins}")" && -z "$(ls -A "${pair_labels}")" ]]; then
+        pass "a verifier missing one function the helper calls closes on MSG-H9M5 and writes no pin or label record"
+    else
+        fail "a verifier missing its label writer: exit ${rc}, last code '$(last_code "${out}")', pins '$(ls -A "${pair_pins}")', labels '$(ls -A "${pair_labels}")': ${out}"
+    fi
 fi
 
 # ── No write reached the policy store ────────────────────────────────────────────────────────

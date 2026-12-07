@@ -166,13 +166,16 @@ readonly ENTRYPOINT_VERIFY_LIB="/usr/local/lib/ai-tools/entrypoint-verify.lib.sh
 # The verifier ships with ai-tools-base, so one that does not load is a broken install. No stub stands in for one of its
 # functions (shell-names.rule.md, Exceptions): the pin step does not run, every enabled agent is still labelled,
 # and the run ends non-zero under MSG-H9M5. The label record and the stale mark are that library's to write, so this run
-# writes neither.
+# writes neither. A load that defines some of the functions this helper calls is one that did not load.
 entrypoint_verify_loaded=yes
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/entrypoint-verify.lib.sh
-if ! source "${ENTRYPOINT_VERIFY_LIB}" 2>/dev/null \
-        || ! declare -F ai_tools_entrypoint_verify__verify_release >/dev/null 2>&1; then
-    entrypoint_verify_loaded=""
-fi
+source "${ENTRYPOINT_VERIFY_LIB}" 2>/dev/null || entrypoint_verify_loaded=""
+for entrypoint_verify_function in calculate_inputs_digest calculate_sha256 clear_stale evaluate_observed_pin \
+        evaluate_unverified_release_stale_mark find_package_dir is_pin_reusable is_pin_world_readable \
+        read_installed_version read_pin read_pin_version read_stale_field verify_release write_label \
+        write_observed_pin write_pin write_stale; do
+    declare -F "ai_tools_entrypoint_verify__${entrypoint_verify_function}" >/dev/null 2>&1 || entrypoint_verify_loaded=""
+done
 
 # reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed binary, one per line,
 #   and the provisioning command alone where the package directory cannot be derived. `system bootstrap` alone does NOT
@@ -253,7 +256,6 @@ _ai_tools_relabel_agent__report_standing_stale_mark() {
 #   launch refuses. ai_tools_entrypoint_verify__evaluate_observed_pin holds that rule and is unit-tested over its table.
 observe_agent_entrypoint() {
     local agent="$1" entrypoint version observed pinned_version pinned_sha decision
-    declare -F ai_tools_entrypoint_verify__write_observed_pin >/dev/null 2>&1 || return 0
 
     entrypoint="$(ai_tools_relabel__resolve_agent_entrypoint_path "${agent}" || true)"
     if [[ -z "${entrypoint}" ]]; then
@@ -272,8 +274,7 @@ observe_agent_entrypoint() {
                     "${pinned_version}" "${pinned_sha}" "${version}" "${observed}" || true)"
     # Root reads a pin the launch cannot, so a pin kept by its content is rewritten where the sandbox account could not
     # read it: the launch refuses that pin, and this run is the remedy its refusal names.
-    if [[ "${decision}" == keep ]] && declare -F ai_tools_entrypoint_verify__is_pin_world_readable >/dev/null 2>&1 \
-            && ! ai_tools_entrypoint_verify__is_pin_world_readable "${agent}"; then
+    if [[ "${decision}" == keep ]] && ! ai_tools_entrypoint_verify__is_pin_world_readable "${agent}"; then
         decision=pin
     fi
     case "${decision}" in
@@ -335,7 +336,6 @@ pin_agent_entrypoint() {
     # A stale mark beside the pin is a finding no reuse can settle -- a signature that did not verify leaves the bytes
     # matching the pin -- so a run with one standing takes the full verification, and only that clears it.
     if [[ "${AI_TOOLS_ENTRYPOINT_PIN_REUSE:-0}" == "1" ]] \
-            && declare -F ai_tools_entrypoint_verify__is_pin_reusable >/dev/null 2>&1 \
             && [[ -z "$(ai_tools_entrypoint_verify__read_stale_field "${agent}" REASON 2>/dev/null || true)" ]]; then
         observed="$(ai_tools_entrypoint_verify__calculate_sha256 "${entrypoint}" 2>/dev/null || true)"
         if ai_tools_entrypoint_verify__is_pin_reusable "${agent}" "${version}" "${inputs}" "${observed}"; then
@@ -373,7 +373,6 @@ pin_agent_entrypoint() {
 #   updater.rule.md (ref-section-b3k5) states why.
 _ai_tools_relabel_agent__record_unverified_release_stale_mark() {
     local agent="$1" version="$2" entrypoint="$3" pinned_sha256 pinned_version installed_sha256 stale_reason
-    declare -F ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark >/dev/null 2>&1 || return 0
     pinned_sha256="$(ai_tools_entrypoint_verify__read_pin "${agent}" 2>/dev/null || true)"
     pinned_version="$(ai_tools_entrypoint_verify__read_pin_version "${agent}" 2>/dev/null || true)"
     installed_sha256="$(ai_tools_entrypoint_verify__calculate_sha256 "${entrypoint}" 2>/dev/null || true)"
