@@ -801,6 +801,106 @@ else
     rm -rf "${residue_version_dir}"
 fi
 
+section "ai-tools-run: a pinned entrypoint the sandbox account cannot hash refuses at every setting"
+
+# On a DAC-only host the sandbox account owns its toolchain, so it can rewrite an entrypoint and set it 0111: the launch
+# would then skip the comparison that reads a mismatch. The shim refuses `unreadable` under MSG-G5R6 whatever
+# AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY says. The fixture is a copy of /usr/bin/true at the path the first ready agent's
+# entrypoint takes under its version directory, mirrored into the throwaway v0.0.1 that the containment case (7)
+# and the residue section use and remove, so the agent's declared file-context rule covers it; it is root-owned,
+# so the mode alone keeps the account out, and no case reaches an exec of it. The control runs the readable fixture
+# under a mismatching pin and must reach MSG-H7S2, which shows the shim reaches the pin gate on this fixture. The pin
+# and stale-mark directories are throwaways.
+mapfile -t unhashable_ready < <(ready_launchers)
+unhashable_version_dir=/opt/ai-tools/.nvm/versions/node/v0.0.1
+if (( ${#unhashable_ready[@]} == 0 )); then
+    skip_entrypoint_unready "ai-tools-run refusal of an entrypoint the account cannot hash"
+elif is_required_dac_only_host; then
+    skip "ai-tools-run refusal of an entrypoint the account cannot hash" \
+        "the DAC-only refusal precedes the pin on this host -- see MSG-W2G6"
+elif [[ -e "${unhashable_version_dir}" || -L "${unhashable_version_dir}" ]]; then
+    fail "${unhashable_version_dir} already exists -- residue of an earlier case; run \`tests/run.sh residue\` and rerun"
+else
+    [[ -n "${TESTDIR:-}" ]] || mktestdir
+    IFS=$'\t' read -r unhashable_agent unhashable_launcher <<<"${unhashable_ready[0]}"
+    unhashable_link="$(readlink -- "/opt/ai-tools/bin/${unhashable_launcher}" 2>/dev/null || true)"
+    unhashable_real="$(readlink -f -- "/opt/ai-tools/bin/${unhashable_launcher}" 2>/dev/null || true)"
+    unhashable_source_dir="${unhashable_link%/bin/*}"
+    unhashable_relative="${unhashable_real#"${unhashable_source_dir}/"}"
+    unhashable_entrypoint="${unhashable_version_dir}/${unhashable_relative}"
+    unhashable_launcher_path="${unhashable_version_dir}/bin/${unhashable_launcher}"
+    _cleanup+=("${unhashable_version_dir}")
+    # Under umask 022, so each directory `install -d` creates on the way is one the sandbox account traverses.
+    (
+        umask 022
+        install -d -m 0755 -o root -g root "${unhashable_version_dir}/bin" "${unhashable_entrypoint%/*}"
+        install -m 0755 -o root -g root /usr/bin/true "${unhashable_entrypoint}"
+        ln -s "${unhashable_entrypoint}" "${unhashable_launcher_path}"
+    )
+    [[ "$(getenforce 2>/dev/null || true)" == Enforcing ]] && restorecon -F "${unhashable_entrypoint}" 2>/dev/null
+    unhashable_sha="$(sha256sum -- "${unhashable_entrypoint}")"
+    unhashable_sha="${unhashable_sha%% *}"
+    unhashable_pins="$(mktemp -d)"; _cleanup+=("${unhashable_pins}"); chmod 0755 "${unhashable_pins}"
+    unhashable_stale="$(mktemp -d)"; _cleanup+=("${unhashable_stale}"); chmod 0755 "${unhashable_stale}"
+    unhashable_conf="$(mktemp -d)"; _cleanup+=("${unhashable_conf}"); chmod 0755 "${unhashable_conf}"
+    for setting in no yes; do
+        grep -vE '^[[:space:]]*AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=' /etc/ai-tools/operator.conf \
+            > "${unhashable_conf}/require-${setting}.conf" || true
+        printf 'AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=%s\n' "${setting}" >> "${unhashable_conf}/require-${setting}.conf"
+        chmod 0644 "${unhashable_conf}/require-${setting}.conf"
+    done
+    # unhashable_pin <sha256> : the agent's pin in the throwaway directory.
+    unhashable_pin() {
+        printf 'AGENT=%s\nVERSION=0.0.1\nSHA256=%s\nVERIFIED=1970-01-01T00:00:00Z\n' "${unhashable_agent}" "$1" \
+            > "${unhashable_pins}/${unhashable_agent}"
+        chmod 0644 "${unhashable_pins}/${unhashable_agent}"
+    }
+    # run_unhashable <setting> : the print form over the fixture launcher with the requirement at <setting>.
+    run_unhashable() {
+        run_crun_print AI_TOOLS_AGENT_EXEC="${unhashable_launcher_path}" \
+            AI_TOOLS_ENTRYPOINT_PIN_DIR="${unhashable_pins}" AI_TOOLS_ENTRYPOINT_STALE_DIR="${unhashable_stale}" \
+            AI_TOOLS_OPERATOR_CONF="${unhashable_conf}/require-$1.conf"
+    }
+    if [[ -z "${unhashable_real}" || "${unhashable_relative}" == "${unhashable_real}" \
+          || "$(stat -c '%a %U' -- "${unhashable_entrypoint}" 2>/dev/null)" != "755 root" \
+          || "$(readlink -f -- "${unhashable_launcher_path}")" != "${unhashable_entrypoint}" \
+          || ! "${unhashable_sha}" =~ ^[0-9a-f]{64}$ ]]; then
+        fail "setup: the fixture entrypoint ${unhashable_entrypoint} is not a root-owned 0755 file the fixture launcher resolves to (from ${unhashable_real:-an unresolved launcher})"
+    else
+        unhashable_pin "$(printf '%064d' 0)"
+        out="$(run_unhashable no)" && rc=0 || rc=$?
+        refused "control: the readable fixture under a mismatching pin reaches the pin gate (${unhashable_agent})" \
+            MSG-H7S2 "${rc}" "${out}"
+        unhashable_pin "${unhashable_sha}"
+        chmod 0111 "${unhashable_entrypoint}"
+        if runuser -u "${SANDBOX_USER}" -- test -r "${unhashable_entrypoint}"; then
+            fail "setup: the sandbox account reads ${unhashable_entrypoint} at $(stat -c '%a' -- "${unhashable_entrypoint}")"
+        else
+            for setting in no yes; do
+                out="$(run_unhashable "${setting}")" && rc=0 || rc=$?
+                refused "ai-tools-run refuses a pinned entrypoint the account cannot read, requirement ${setting} (${unhashable_agent})" \
+                    MSG-G5R6 "${rc}" "${out}"
+            done
+        fi
+    fi
+    rm -rf "${unhashable_version_dir}"
+fi
+
+# Only `ok` and `unpinned` start a session: every other arm of the pin gate's case refuses, the arm for a token the case
+# does not name among them (MSG-U9Q8). No live run returns a token the library does not have, so this half reads
+# the installed shim's case as text.
+unhashable_case="$(awk '/^case "\$\{entrypoint_pin_verdict\}" in$/ { inside = 1 } inside { print } inside && /^esac$/ { exit }' \
+    "${CRUN}" 2>/dev/null || true)"
+unhashable_arms="$(grep -oE '^    [a-z*][a-z-]*\)' <<<"${unhashable_case}" | tr -d ' )' | tr '\n' ' ' || true)"
+unhashable_fallback="$(awk '/^    \*\)/ { inside = 1 } inside { print } inside && /;;/ { exit }' <<<"${unhashable_case}")"
+if [[ "${unhashable_arms}" != "mismatch unreadable ok unpinned * " ]]; then
+    fail "the installed shim's pin gate names the arms '${unhashable_arms}', not mismatch, unreadable, ok, unpinned and *"
+elif ! grep -q 'refuse MSG-U9Q8' <<<"${unhashable_fallback}"; then
+    fail "the installed shim's pin gate does not refuse a token it does not name under MSG-U9Q8"
+else
+    pass "the installed shim's pin gate starts a session on ok and unpinned alone, and refuses a token it does not name"
+fi
+
 section "ai-tools-run: a provider name written without its kind prefix refuses every launch"
 
 # The list reader reads a list holding a bare name as empty, so the shim refuses on the item itself, under the code

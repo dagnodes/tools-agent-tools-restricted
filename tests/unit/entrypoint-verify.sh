@@ -57,7 +57,7 @@ done <<EOF
 ${SHA_A}|${SHA_A}|ok|0|matching checksums
 ${SHA_A}|${SHA_B}|mismatch|1|different checksums are the tamper signal
 |${SHA_A}|unpinned|2|nothing has verified this entrypoint yet
-${SHA_A}||unreadable|2|the entrypoint could not be hashed
+${SHA_A}||unreadable|2|the entrypoint could not be hashed, which the launch refuses
 |||unpinned|2|neither side present errs toward unpinned, never mismatch
 notahash|${SHA_A}|unpinned|2|a malformed pin reads as absent, not as a checksum
 ${SHA_A}|notahash|unreadable|2|a malformed observation never compares equal
@@ -915,6 +915,54 @@ fi
 # verifier, taking its manifest, signature and keyring as files, so it runs here with keys made in the run
 # (tests/lib/asset-signing.sh) and without the vendor's endpoint. A key the keyring holds as expired or revoked is
 # the rotation case, status 2. Each setup is asserted from gpgv's own status lines before the verdict.
+section "entrypoint-verify: the launch-side check over a fixture pin (unit)"
+
+# ai_tools_entrypoint_verify__check is the verdict the launch reads, and the launch starts a session on `ok`,
+# and on `unpinned` unless verification is required (launch.rule.md). Each case drives the check over a pin in a fixture
+# directory and asserts the entrypoint fixture's state before the check reads it; the readable, matching entrypoint is
+# the control.
+mktestdir
+AI_TOOLS_ENTRYPOINT_PIN_DIR="${TESTDIR}/check-pins"
+mkdir -m 0755 "${AI_TOOLS_ENTRYPOINT_PIN_DIR}"
+check_entrypoint="${TESTDIR}/check-entrypoint"
+printf 'an entrypoint fixture\n' > "${check_entrypoint}"
+chmod 0755 "${check_entrypoint}"
+check_sha="$(sha256sum -- "${check_entrypoint}")"
+check_sha="${check_sha%% *}"
+printf 'AGENT=acme\nVERSION=1.2.3\nSHA256=%s\nVERIFIED=1970-01-01T00:00:00Z\n' "${check_sha}" \
+    > "${AI_TOOLS_ENTRYPOINT_PIN_DIR}/acme"
+chmod 0644 "${AI_TOOLS_ENTRYPOINT_PIN_DIR}/acme"
+
+# expect_check <label> <entrypoint> <want-token> <want-status> : the check for agent acme over <entrypoint>.
+expect_check() {
+    local got status
+    got="$(ai_tools_entrypoint_verify__check acme "$2")" && status=0 || status=$?
+    if [[ "${got}" == "$3" && "${status}" == "$4" ]]; then
+        pass "check: $1 -> $3 ($4)"
+    else
+        fail "check: $1 -> got '${got}' (${status}), want $3 ($4)"
+    fi
+}
+
+expect_check "control: a readable entrypoint matching its pin" "${check_entrypoint}" ok 0
+ln -s "${check_entrypoint}" "${TESTDIR}/check-link"
+if [[ -L "${TESTDIR}/check-link" && -r "${TESTDIR}/check-link" ]]; then
+    expect_check "a pinned entrypoint that is a symlink to the matching file" "${TESTDIR}/check-link" unreadable 2
+else
+    fail "setup: ${TESTDIR}/check-link is not a readable symlink"
+fi
+mkdir -m 0755 "${TESTDIR}/check-directory"
+expect_check "a pinned entrypoint that is a directory" "${TESTDIR}/check-directory" unreadable 2
+chmod 0111 "${check_entrypoint}"
+if (( EUID == 0 )); then
+    skip "check: a pinned entrypoint at 0111" "root reads a 0111 file -- run this file unprivileged to cover it"
+elif [[ ! -r "${check_entrypoint}" ]]; then
+    expect_check "a pinned entrypoint at 0111, which this account cannot read" "${check_entrypoint}" unreadable 2
+else
+    fail "setup: ${check_entrypoint} is at $(stat -c '%a' -- "${check_entrypoint}") and this account still reads it"
+fi
+chmod 0755 "${check_entrypoint}"
+
 section "entrypoint-verify: the release manifest's signature (unit)"
 if ! declare -F _ai_tools_entrypoint_verify__verify_manifest_signature >/dev/null; then
     fail "${LIB} does not define _ai_tools_entrypoint_verify__verify_manifest_signature; reinstall from this checkout"

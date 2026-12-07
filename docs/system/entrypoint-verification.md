@@ -100,6 +100,7 @@ where neither works.
 | `signed by a key the pinned keyring does not hold` | the vendor rotated its signing key | `sudo dnf update 'ai-tools-agents-*'` |
 | a launch refused: `a release no reconcile has verified` | the binary is the one the last reconcile read at a release other than the pinned one and could not verify, so the agent does not start until that release is verified | check egress to `downloads.claude.ai`, then `atr admin system entrypoints relabel`; if no update ran, or the reconcile still cannot verify it while the host reaches the vendor, the `does not match its recorded checksum` row |
 | a launch refused: `does not match its recorded checksum` | **the binary changed after it was recorded** | treat the toolchain as tampered and replace the binary — see [Replacing a changed binary](#replacing-a-changed-binary) |
+| a launch refused: `carries a pin, and this account could not hash it` | the sandbox account cannot read the binary, so the launch cannot compare it with its pin; on a host without the SELinux policy that account can change its own binary and its mode | `atr admin system entrypoints relabel`, which reads the binary as root and says whether it still matches its pin; then [Replacing a changed binary](#replacing-a-changed-binary) |
 | a launch refused: `carries no pin` | you set `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes` and no reconcile has pinned this entrypoint | `atr admin system entrypoints relabel` (needs the host online for an agent whose vendor publishes a manifest) |
 | `PIN STALE` in `atr status` | a reconciliation recorded a finding about that agent's entrypoint; `atr admin status` says whether the installed binary still refuses | for `release-unverified`, the `a release no reconcile has verified` row; where the binary matches its pin or no pin is recorded, `atr admin system entrypoints relabel` with the host reaching the vendor; otherwise [Replacing a changed binary](#replacing-a-changed-binary) |
 | `UNCHANGED` in place of `VERIFIED` | that agent is pinned as installed | no action; [An agent whose vendor does not publish a signed manifest](#an-agent-whose-vendor-does-not-publish-a-signed-manifest) says what it claims |
@@ -199,7 +200,9 @@ Sigstore trust root kept fresh, since the certificate chain it checks rotates.
 ## Strictness <a id="ref-section-z7m9"></a>
 
 By default a **mismatch** always refuses the launch, and an **unpinned**
-entrypoint launches normally. Unpinned is not a suspicious state — it is also
+entrypoint launches normally. A pinned entrypoint the launch cannot hash
+refuses at every setting too, since the comparison it skips is the one
+that catches a changed binary. Unpinned is not a suspicious state — it is also
 what you get on an air-gapped host, on one whose vendor never published
 a manifest for the installed release, and on one that has not run a reconcile
 yet. Refusing there would block untampered binaries.

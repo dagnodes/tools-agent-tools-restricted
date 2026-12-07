@@ -1833,6 +1833,10 @@ the launcher does not resolve to an executable inside ${entrypoint_version_root}
 ERROR.
 AI_TOOLS_PROJECT_DIR is not an existing directory: ${AI_TOOLS_PROJECT_DIR}
 .TP
+.B MSG-G5R6
+ERROR.
+the agent entrypoint carries a pin, and this account could not hash it \-\- refusing to start the session
+.TP
 .B MSG-H7S2
 ERROR.
 the agent entrypoint does not match its recorded checksum \-\- refusing to start the session
@@ -1854,6 +1858,10 @@ ERROR.
 refusing to launch \-\- this launch could not name the SELinux context the session starts in, so it cannot show the session would run in ai_tools_t.
 Documented in
 .I /usr/share/doc/ai\-tools/docs/system/selinux.md.
+.TP
+.B MSG-U9Q8
+ERROR.
+refusing to launch \-\- the entrypoint check answered \e"${entrypoint_pin_verdict}\e", which this launch does not start a session on
 .TP
 .B MSG-V2K7
 ERROR.

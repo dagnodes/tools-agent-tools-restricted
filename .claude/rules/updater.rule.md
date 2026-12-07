@@ -1045,12 +1045,13 @@ alone, and does not hold against one that changes either. A pin that holds again
 rests on the vendor's signature, which is the verified tier.
 
 **The launch gate reads checksums alone**, so `mismatch` refuses at every setting for either tier — that is
-what an observed pin buys. The tier does not enter the launch decision at all: `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY`
-governs an entrypoint carrying **no pin**, and a pin recorded by observation is one, so a host that requires
-verification runs such an agent and its sessions are covered against a change to the binary. What the operator gives
-up on that host is stated rather than hidden — the reports name the tier per agent (`VERIFIED` against `UNCHANGED`),
-so the switch reads as "every entrypoint that starts a session was pinned by root and still matches its pin", not
-as a claim of vendor provenance for an agent whose vendor publishes none.
+what an observed pin buys — and so does a pin standing over an entrypoint the sandbox account cannot hash. The tier does
+not enter the launch decision at all: `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY` governs an entrypoint carrying **no pin**,
+and a pin recorded by observation is one, so a host that requires verification runs such an agent and its sessions are
+covered against a change to the binary. What the operator gives up on that host is stated rather than hidden —
+the reports name the tier per agent (`VERIFIED` against `UNCHANGED`), so the switch reads as "every entrypoint
+that starts a session was pinned by root and still matches its pin", not as a claim of vendor provenance for an agent
+whose vendor publishes none.
 
 ### Answering from the pin, and the one caller that never does
 
@@ -1108,11 +1109,13 @@ a release, so the launch-side pin check, which `ai-tools-run` sources on every l
 `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY` (`operator.conf`, read through `ai_tools_entrypoint_verify__is_required`
 so the updater and the launch cannot disagree about how strict the host is) turns the *unverifiable* case
 into a refusal: the launch will not start an unpinned entrypoint, and the updater will not activate a release it could
-not verify. Its default is **no**, and that is an air-gap decision — unpinned is also the state of a host
-with an internal npm mirror and no vendor route, and blocking there would quietly freeze its agent forever.
-`system bootstrap` offers `yes` only where every enabled agent already carries a pin, so the offer does not reach a host
-whose agent could not be verified. Nothing in this layer hard-fails offline: the fetch carries a short
-`--connect-timeout` because it runs inside the relabel, and so inside an rpm `%post` that must succeed offline.
+not verify. At the launch it governs `unpinned` alone: the launch starts a session on a match, and on `unpinned` while
+the requirement is off, and refuses every other verdict at every setting ([launch](launch.rule.md)). Its default is
+**no**, and that is an air-gap decision — unpinned is also the state of a host with an internal npm mirror and no vendor
+route, and blocking there would quietly freeze its agent forever. `system bootstrap` offers `yes` only where every
+enabled agent already carries a pin, so the offer does not reach a host whose agent could not be verified. Nothing
+in this layer hard-fails offline: the fetch carries a short `--connect-timeout` because it runs inside the relabel,
+and so inside an rpm `%post` that must succeed offline.
 
 ### Why the pin lives in the relabel helper
 

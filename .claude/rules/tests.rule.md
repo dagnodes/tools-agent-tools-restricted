@@ -233,13 +233,14 @@ under the same rule (group `manual`), so a tree its removal did not complete is 
 the root that script never takes.
 
 Two fixtures cannot carry the rule and are listed by their fixed paths instead: `integration/ai-tools-run.sh` probes
-entrypoint containment, and then a disabled agent's package, in `/opt/ai-tools/.nvm/versions/node/v0.0.1`
-and `integration/symlink-helper.sh` probes the repoint helper's own containment in `v0.0.2`, because each accepts
-an entrypoint only at a bare semver version directory. No Node release carries either version, so only those tests
-create them, and each test **fails** when its directory already exists: a skip would let residue silently cost
-the coverage. The teardown is the harness `EXIT` trap, which also fires on the `SIGTERM` the per-file timeout sends,
-so only a `SIGKILL` or a failed `rm` leaves residue for the sweep. The stable launcher directory is a sweep site too:
-`integration/symlink-helper.sh` gives a fixture launcher a link there under the name rule to drive the removal form.
+entrypoint containment, then a disabled agent's package, and then an entrypoint the sandbox account cannot hash,
+in `/opt/ai-tools/.nvm/versions/node/v0.0.1` and `integration/symlink-helper.sh` probes the repoint helper's own
+containment in `v0.0.2`, because each accepts an entrypoint only at a bare semver version directory. No Node release
+carries either version, so only those tests create them, and each test **fails** when its directory already exists:
+a skip would let residue silently cost the coverage. The teardown is the harness `EXIT` trap, which also fires
+on the `SIGTERM` the per-file timeout sends, so only a `SIGKILL` or a failed `rm` leaves residue for the sweep.
+The stable launcher directory is a sweep site too: `integration/symlink-helper.sh` gives a fixture launcher a link there
+under the name rule to drive the removal form.
 
 No automated file writes live runtime state. The one place a real hook runs is the manual script, where the Stop sweep
 advances the shared sweep marker under `.claude` as a session's would; the automated suite never moves that marker,
@@ -323,13 +324,17 @@ every launch on the host until the next reconcile. `integration/ai-tools-run.sh`
 and drives the mismatch refusal through the deployed shim — the feature's actual guarantee, and the one gate that needs
 a VALID executable to reach, since every other refusal case exits before it. Its complement (an unpinned entrypoint must
 NOT be refused, or an air-gapped host stops launching) is deliberately left to the pure verdict: no other part
-of that run is invalid, so driving it would start a real session. The shim marks a launch that carries a non-empty value
-under the name on its `entrypoint:` audit line ([launch](launch.rule.md)). Its sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`,
-which moves the labelling record written beside the pin, carries none of that weight — the record is reported without
-gating a launch — so `unit/entrypoint-verify.sh` redirects it at its testdir and writes real records
-through the library. `AI_TOOLS_ENTRYPOINT_STALE_DIR`, which moves the stale mark, carries the same weight as the label
-record's: the shim reads the mark to word a mismatch refusal it makes whatever the mark says, so
-`integration/ai-tools-run.sh` redirects it beside the pin directory, and the audit line does not mark it.
+of that run is invalid, so driving it would start a real session. The refusal of a pinned entrypoint the account cannot
+hash is driven through the deployed shim over a root-owned copy of `/usr/bin/true` at the agent's entrypoint path
+in `v0.0.1`, set `0111`, behind a control in which the readable fixture under a mismatching pin reaches `MSG-H7S2`;
+the arms of the pin gate's `case` are read from the installed shim as text, since no live run returns a verdict
+the library does not have. The shim marks a launch that carries a non-empty value under the name on its `entrypoint:`
+audit line ([launch](launch.rule.md)). Its sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`, which moves the labelling record
+written beside the pin, carries none of that weight — the record is reported without gating a launch —
+so `unit/entrypoint-verify.sh` redirects it at its testdir and writes real records through the library.
+`AI_TOOLS_ENTRYPOINT_STALE_DIR`, which moves the stale mark, carries the same weight as the label record's: the shim
+reads the mark to word a mismatch refusal it makes whatever the mark says, so `integration/ai-tools-run.sh` redirects it
+beside the pin directory, and the audit line does not mark it.
 
 `AI_TOOLS_LAUNCHER_DIR` is read by each consumer of the one directory the stable launcher symlinks live in.
 In `ai-tools.sh` it is where the bootstrap gate and `status` read the enabled agents' links, operator-settable there

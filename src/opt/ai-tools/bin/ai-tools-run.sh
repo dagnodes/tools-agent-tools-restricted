@@ -853,12 +853,12 @@ fi
 # closing it, and the deployment it is for is the DAC-only one -- launch.rule.md carries why.
 #
 # The pin is checked in the same breath, this being the one place where hashing the file and starting it are adjacent.
-# A MISMATCH means the binary changed after root verified it, and refuses; an UNPINNED entrypoint launches unless
-# the operator required otherwise. Why those two outcomes differ, and what each costs, are in updater.rule.md.
+# Two verdicts start a session: OK, and UNPINNED unless the operator required verification. Every other verdict refuses
+# at every setting -- a MISMATCH, a pin this account could not compare with the binary, and a token this case does not
+# name. Why the outcomes differ, and what each costs, are in updater.rule.md.
 entrypoint_pin_verdict=unchecked
-# Guarded, not bare: the pin is a check the launch tightens with, and a missing library is a broken install rather than
-# agent action -- it degrades to "unchecked", which the require switch turns into a refusal on a host that declared
-# verification mandatory.
+# Guarded, not bare: a missing library is a broken install rather than agent action, and it leaves the verdict
+# "unchecked", which the pin gate's case refuses as a token it does not name.
 # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/entrypoint-verify.lib.sh
 if source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null \
         && declare -F ai_tools_entrypoint_verify__check >/dev/null 2>&1; then
@@ -871,6 +871,23 @@ declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1 \
     && ai_tools_entrypoint_verify__is_required && require_entrypoint_verify=yes
 audit info "entrypoint: agent=${agent_name} pin=${entrypoint_pin_verdict} require=${require_entrypoint_verify}${AI_TOOLS_RUN__ENTRYPOINT_PIN_DIR_FIELD}"
 
+# The remedy that replaces the binary, for the two refusals that end with it. It is NOT the provisioning command on its
+# own: its npm step is a no-op at an already-installed version, so a modified binary would survive it and every launch
+# would go on refusing. The package directory goes first, after every session has ended, so no process of this account
+# is running while root removes it; the operator lets each session finish or stops them all. The library composes
+# the directory, and prints nothing where the entrypoint does not sit inside one.
+declare -a entrypoint_remedy=( '  atr admin system bootstrap' )
+if [[ "${entrypoint_pin_verdict}" == mismatch || "${entrypoint_pin_verdict}" == unreadable ]]; then
+    entrypoint_package_dir=""
+    declare -F ai_tools_entrypoint_verify__find_package_dir >/dev/null 2>&1 \
+        && entrypoint_package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${session_exec_path}" \
+               "$(ai_tools_providers__read_agent_manifest_field "${agent_name}" npm_package || true)" 2>/dev/null || true)"
+    if [[ -n "${entrypoint_package_dir}" ]]; then
+        entrypoint_remedy=( 'End every running session first -- let each finish, or stop them all:' \
+            '  atr stop' "  sudo rm -rf ${entrypoint_package_dir}" "${entrypoint_remedy[@]}" )
+    fi
+fi
+
 case "${entrypoint_pin_verdict}" in
     mismatch)
         audit warning "REFUSED: entrypoint does not match its pin (${session_exec_path})"
@@ -882,19 +899,6 @@ case "${entrypoint_pin_verdict}" in
                 && [[ "$(ai_tools_entrypoint_verify__read_pin_kind "${agent_name}" 2>/dev/null || true)" == observed ]]; then
             entrypoint_pin_claim='the checksum root recorded for the binary as installed'
         fi
-        # The remedy is NOT the provisioning command on its own: its npm step is a no-op at an already-installed
-        # version, so the modified binary would survive it and every launch would go on refusing. The package directory
-        # goes first, after every session has ended, so no process of this account is running while root removes it;
-        # the operator lets each session finish or stops them all. The library composes the directory, and prints
-        # nothing where the entrypoint does not sit inside one.
-        entrypoint_package_dir=""
-        declare -F ai_tools_entrypoint_verify__find_package_dir >/dev/null 2>&1 \
-            && entrypoint_package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${session_exec_path}" \
-                   "$(ai_tools_providers__read_agent_manifest_field "${agent_name}" npm_package || true)" 2>/dev/null || true)"
-        declare -a entrypoint_remedy=( '  atr admin system bootstrap' )
-        [[ -n "${entrypoint_package_dir}" ]] \
-            && entrypoint_remedy=( 'End every running session first -- let each finish, or stop them all:' \
-                   '  atr stop' "  sudo rm -rf ${entrypoint_package_dir}" "${entrypoint_remedy[@]}" )
         # A `release-unverified` mark words this refusal and does not decide it. The wording applies while the binary
         # hashes to the checksum the mark records, so one changed since that reconcile reads as a changed binary
         # (updater.rule.md, ref-section-b3k5).
@@ -927,12 +931,25 @@ case "${entrypoint_pin_verdict}" in
                'Treat this toolchain as tampered and replace the binary -- reprovisioning alone' \
                'reinstalls nothing at an unchanged version:' \
                "${entrypoint_remedy[@]}" ;;
+    unreadable)
+        # A pin stands and the binary did not hash as this account: not a regular file it can read, or no sha256sum.
+        # On a DAC-only host the account owns its toolchain, so a binary it rewrote and set unreadable would otherwise
+        # start where the comparison would have read a mismatch. Root reads what this account cannot, so the reconcile
+        # says whether the bytes still match; the replacement restores a binary this account can read.
+        audit warning "REFUSED: entrypoint carries a pin and could not be hashed (${session_exec_path})"
+        refuse MSG-G5R6 'the agent entrypoint carries a pin, and this account could not hash it -- refusing to start the session' \
+               "entrypoint:  ${session_exec_path}" \
+               'Reconcile as root, which reads the binary and reports whether it still matches its pin:' \
+               '  atr admin system entrypoints relabel' \
+               'Then replace the binary, so this account can read it again:' \
+               "${entrypoint_remedy[@]}" ;;
     ok) # Either tier satisfies the switch: what it governs is an entrypoint carrying NO pin, and a pin recorded by
         # observation is one -- root hashed the installed binary, and this launch just matched it. Which tier a host
         # holds per agent is what the status reports name, so the operator sets the switch knowing that an agent
         # whose vendor publishes no signed manifest is covered against a change and not against its origin.
         ;;
-    *)  if [[ "${require_entrypoint_verify}" == yes ]]; then
+    unpinned)
+        if [[ "${require_entrypoint_verify}" == yes ]]; then
             audit warning "REFUSED: entrypoint unverified (${entrypoint_pin_verdict}) and AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set"
             # The reconcile reaches the network only for an agent whose manifest declares a release manifest; for one
             # that declares none it hashes what is installed, so naming an online host as a precondition would send
@@ -946,6 +963,11 @@ case "${entrypoint_pin_verdict}" in
                    "${entrypoint_pin_step}" \
                    '  atr admin system entrypoints relabel'
         fi ;;
+    *)  # A token this case does not name -- one a newer library adds -- is a state nobody listed as a launch, so it
+        # refuses, as the confinement verdict's unnamed token does.
+        audit warning "REFUSED: the entrypoint check did not name a launch state (pin=${entrypoint_pin_verdict})"
+        refuse MSG-U9Q8 "refusing to launch -- the entrypoint check answered \"${entrypoint_pin_verdict}\", which this launch does not start a session on" \
+               "Report it to the ai-tools maintainers with the launch line:  sudo journalctl -t ai-tools-run _UID=${UID} -n 5 --no-pager" ;;
 esac
 
 if [[ "$(resolve_entrypoint || true)" != "${session_exec_path}" \

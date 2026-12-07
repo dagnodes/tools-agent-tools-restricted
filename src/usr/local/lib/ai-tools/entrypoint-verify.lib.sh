@@ -19,8 +19,9 @@
 #   0  verified (or matches its pin)
 #   1  MISMATCH -- the caller MUST fail closed: the manifest's signature does not match or has expired (BADSIG,
 #      EXPSIG), a key no declared fingerprint names signed it, or the entrypoint differs from the signed checksum
-#   2  unable to verify -- NOT a tamper signal; the caller warns, or refuses only where the
-#      operator required verification (ai_tools_entrypoint_verify__is_required): among the causes, a key the shipped
+#   2  unable to verify -- NOT a tamper signal; the updater warns, or refuses only where the
+#      operator required verification (ai_tools_entrypoint_verify__is_required), and the launch starts a session
+#      on `unpinned` alone of these tokens (launch.rule.md): among the causes, a key the shipped
 #      keyring does not hold (NO_PUBKEY) or holds as expired or revoked (EXPKEYSIG, REVKEYSIG, KEYREVOKED), the rotation
 #      case, and a signature file holding more than one signature
 # gpgv's status lines decide the signature's status through ai_tools_openpgp__evaluate_gpgv_status (openpgp.lib.sh).
@@ -129,7 +130,7 @@ ai_tools_entrypoint_verify__get_release_manifest_checksum() {
 #     ok         both present and equal
 #     mismatch   both present and different -- the tamper signal, status 1
 #     unpinned   no expected value: no run has verified this entrypoint yet, status 2
-#     unreadable no observed value: the entrypoint could not be hashed, status 2
+#     unreadable no observed value: the entrypoint could not be hashed, status 2; the launch refuses it
 #   Absence is never a mismatch: a missing pin and a modified binary are different facts with
 #   different remedies. Unit-tested over the truth table.
 ai_tools_entrypoint_verify__evaluate_pin() {
@@ -171,8 +172,9 @@ ai_tools_entrypoint_verify__evaluate_observed_pin() {
 #   for the agent, or empty. The checksums decide first, as the launch's own verdict
 #   (ai_tools_entrypoint_verify__evaluate_pin) does, so the token states what the next launch reads. Echoes,
 #   at status 0:
-#     unreadable        the installed entrypoint could not be hashed: the launch reads it as unpinned, and the mark is
-#                       left as it is
+#     unreadable        the installed entrypoint could not be hashed as root, nor can the launch hash it: the launch
+#                       refuses it where a pin stands and reads it as unpinned where none does; the mark is left as it
+#                       is
 #     unpinned          no pin: the launch starts the session unless verification is required; no mark stands, or
 #                       a `release-unverified` one, which no longer describes the launch and is cleared
 #     unpinned-standing no pin, and the mark of a changed binary or a signature failure stands: it is left as it is,
