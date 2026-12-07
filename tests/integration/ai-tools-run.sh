@@ -907,6 +907,57 @@ else
             fail "setup: ${unhashable_pins}/${unhashable_agent} is not a dangling symlink"
         fi
         rm -f -- "${unhashable_pins:?}/${unhashable_agent}"
+
+        # A verifier that does not load: a copy of the installed shim whose library line alone names a root-owned copy
+        # of the installed library tree, from which entrypoint-verify.lib.sh is then removed. The launch refuses
+        # under MSG-G7N3 at every setting. The control runs the same copy with the library present under a mismatching
+        # pin and must reach MSG-H7S2. The copy executes from a fixture inside /opt/ai-tools, written under the fixture
+        # rule (tests.rule.md, ref-section-j9n3) with root the one owner.
+        nolib_root=""
+        nolib_line='readonly AI_TOOLS_RUN__LIB_DIR="/usr/local/lib/ai-tools"'
+        if [[ -n "$(find_unprotected_path_component /opt/ai-tools 0)" ]]; then
+            fail "the verifier-load case: another account could replace an entry in /opt/ai-tools, so root does not write a fixture through it"
+        elif ! mk_fixture_dir nolib_root /opt/ai-tools nolib 2>/dev/null || [[ -z "${nolib_root}" ]] \
+                || [[ -n "$(find_unprotected_path_component "${nolib_root}" 0)" ]]; then
+            fail "the verifier-load case: no root-owned fixture directory could be made in /opt/ai-tools"
+        elif ! clear_default_acl "${nolib_root}"; then
+            fail "the verifier-load case: the default ACL of ${nolib_root} could not be removed or read"
+        elif [[ "$(grep -cxF "${nolib_line}" "${CRUN}")" != 1 ]]; then
+            fail "the verifier-load case: the installed shim does not hold the line ${nolib_line} once"
+        else
+            chmod 0755 "${nolib_root}"
+            nolib_umask="$(umask)"; umask 022
+            cp -a /usr/local/lib/ai-tools "${nolib_root}/lib"
+            awk -v from="${nolib_line}" -v to="readonly AI_TOOLS_RUN__LIB_DIR=\"${nolib_root}/lib\"" \
+                '$0 == from { print to; next } { print }' "${CRUN}" > "${nolib_root}/ai-tools-run"
+            chmod 0755 "${nolib_root}/ai-tools-run"
+            umask "${nolib_umask}"
+            # run_nolib <setting> : the print form of the copy over the fixture launcher.
+            run_nolib() {
+                timeout 10 runuser -u "${SANDBOX_USER}" -- env -u AI_TOOLS_AGENT_EXEC -u AI_TOOLS_PROJECT_DIR \
+                    AI_TOOLS_AGENT_EXEC="${unhashable_launcher_path}" AI_TOOLS_ENTRYPOINT_PIN_DIR="${unhashable_pins}" \
+                    AI_TOOLS_ENTRYPOINT_STALE_DIR="${unhashable_stale}" \
+                    AI_TOOLS_OPERATOR_CONF="${unhashable_conf}/require-$1.conf" \
+                    "${nolib_root}/ai-tools-run" --version < /dev/null 2>&1
+            }
+            if [[ "$(diff "${CRUN}" "${nolib_root}/ai-tools-run" | grep -c '^[<>]')" != 2 \
+                  || ! -f "${nolib_root}/lib/entrypoint-verify.lib.sh" \
+                  || "$(stat -c '%U %a' -- "${nolib_root}/lib")" != "root 755" ]]; then
+                fail "setup: the shim copy differs from the installed shim in more than its library line, or its library tree is not a root-owned 0755 copy holding the verifier"
+            else
+                unhashable_pin "$(printf '%064d' 0)"
+                out="$(run_nolib no)" && rc=0 || rc=$?
+                refused "control: the shim copy with the verifier present reaches the pin gate (${unhashable_agent})" \
+                    MSG-H7S2 "${rc}" "${out}"
+                rm -f -- "${nolib_root}/lib/entrypoint-verify.lib.sh"
+                for setting in no yes; do
+                    out="$(run_nolib "${setting}")" && rc=0 || rc=$?
+                    refused "ai-tools-run refuses a launch whose entrypoint verifier does not load, requirement ${setting} (${unhashable_agent})" \
+                        MSG-G7N3 "${rc}" "${out}"
+                done
+                rm -f -- "${unhashable_pins:?}/${unhashable_agent}"
+            fi
+        fi
     fi
     rm -rf "${unhashable_version_dir}"
 fi

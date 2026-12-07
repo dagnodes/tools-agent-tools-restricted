@@ -327,7 +327,9 @@ NOT be refused, or an air-gapped host stops launching) is deliberately left to t
 of that run is invalid, so driving it would start a real session. The refusal of a pinned entrypoint the account cannot
 hash is driven through the deployed shim over a root-owned copy of `/usr/bin/true` at the agent's entrypoint path
 in `v0.0.1`, set `0111`, behind a control in which the readable fixture under a mismatching pin reaches `MSG-H7S2`,
-and the refusal of a pin it cannot read over the same fixture, with the pin at `0600` and as a dangling link; the arms
+and the refusal of a pin it cannot read over the same fixture, with the pin at `0600` and as a dangling link,
+and the refusal of a launch whose verifier does not load, through a copy of the shim whose library line alone names
+a copy of the library tree without the verifier, beside the same copy with the verifier as the control; the arms
 of the pin gate's `case` are read from the installed shim as text, since no live run returns a verdict the library does
 not have. The shim marks a launch that carries a non-empty value under the name on its `entrypoint:` audit line
 ([launch](launch.rule.md)). Its sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`, which moves the labelling record written beside

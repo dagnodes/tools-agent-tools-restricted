@@ -855,20 +855,23 @@ fi
 # The pin is checked in the same breath, this being the one place where hashing the file and starting it are adjacent.
 # Two verdicts start a session: OK, and UNPINNED unless the operator required verification. Every other verdict refuses
 # at every setting -- a MISMATCH, a pin this account could not compare with the binary, and a token this case does not
-# name. Why the outcomes differ, and what each costs, are in updater.rule.md.
-entrypoint_pin_verdict=unchecked
-# Guarded, not bare: a missing library is a broken install rather than agent action, and it leaves the verdict
-# "unchecked", which the pin gate's case refuses as a token it does not name.
+# name. Why the outcomes differ, and what each costs, are in updater.rule.md. The verifier ships with ai-tools-base,
+# so a library that does not load is a broken install rather than agent action, and without it no verdict exists
+# that a session could start on: the launch refuses at every setting.
 # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/entrypoint-verify.lib.sh
-if source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null \
-        && declare -F ai_tools_entrypoint_verify__check >/dev/null 2>&1; then
-    entrypoint_pin_verdict="$(ai_tools_entrypoint_verify__check "${agent_name}" "${session_exec_path}")" || true
+if ! source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null \
+        || ! declare -F ai_tools_entrypoint_verify__check >/dev/null 2>&1 \
+        || ! declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1; then
+    audit warning "REFUSED: the entrypoint verifier did not load (${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh)"
+    refuse MSG-G7N3 "the entrypoint verifier ${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh did not load, so this launch cannot compare the agent binary with its pin -- refusing to start the session" \
+           'Reinstall the base package:' \
+           '  sudo dnf reinstall ai-tools-base'
 fi
+entrypoint_pin_verdict="$(ai_tools_entrypoint_verify__check "${agent_name}" "${session_exec_path}")" || true
 # Through the library's own accessor, so this launch and the updater's activation gate cannot disagree about how strict
 # the host is.
 require_entrypoint_verify=no
-declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1 \
-    && ai_tools_entrypoint_verify__is_required && require_entrypoint_verify=yes
+ai_tools_entrypoint_verify__is_required && require_entrypoint_verify=yes
 audit info "entrypoint: agent=${agent_name} pin=${entrypoint_pin_verdict} require=${require_entrypoint_verify}${AI_TOOLS_RUN__ENTRYPOINT_PIN_DIR_FIELD}"
 
 # The remedy that replaces the binary, for the two refusals that end with it. It is NOT the provisioning command on its
