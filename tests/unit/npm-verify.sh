@@ -235,4 +235,61 @@ expect_retry "an invalid signature a second audit repeats stays a tamper" "${inv
 expect_retry "an invalid signature a second audit cannot read stays a tamper, not unable to verify" \
     "${invalid_audit}" "" 1 2 "the second audit did not verify every signature"
 
+section "npm-verify: the signature requirement is in force unless operator.conf turns it off (unit)"
+# ai_tools_npm_verify__is_signature_required decides whether a provisioner activates a toolchain it could not verify,
+# so every read that fails must leave the requirement standing; only a trusted file setting a no value lifts it.
+# A trusted file is root-owned, so those cases run as root, and the file the reader cannot read is read as the projects
+# user, since root reads any file.
+CONF_LIB_FOR_REQUIREMENT="$(dirname "${LIB}")/conf.lib.sh"
+expect_signatures_required() {  # <description> <expected 0|1> <operator-conf> [<account>]
+    local status=0
+    if [[ -n "${4:-}" ]]; then
+        # shellcheck disable=SC2016  # the inner shell expands these, not this one
+        runuser -u "$4" -- bash -c 'source "$1" && source "$2" && ai_tools_npm_verify__is_signature_required "$3"' \
+            _ "${CONF_LIB_FOR_REQUIREMENT}" "${LIB}" "$3" 2>/dev/null || status=$?
+    else
+        ai_tools_npm_verify__is_signature_required "$3" 2>/dev/null || status=$?
+    fi
+    if [[ "${status}" -eq "$2" ]]; then pass "$1 -> rc ${status}"; else fail "$1 -> rc ${status}; expected $2"; fi
+}
+if ! declare -F ai_tools_npm_verify__is_signature_required >/dev/null 2>&1; then
+    skip "the signature requirement's reader" "the library at ${LIB} predates ai_tools_npm_verify__is_signature_required"
+elif ! [[ -r "${CONF_LIB_FOR_REQUIREMENT}" ]] || ! source "${CONF_LIB_FOR_REQUIREMENT}" \
+        || ! declare -F ai_tools_conf__is_no >/dev/null 2>&1; then
+    skip "the signature requirement's reader" "conf.lib.sh beside ${LIB} is not readable"
+else
+    mktestdir
+    printf 'AI_TOOLS_REQUIRE_NPM_SIGNATURES=no\n' > "${TESTDIR}/untrusted.conf"; chmod 0666 "${TESTDIR}/untrusted.conf"
+    expect_signatures_required "an untrusted operator.conf setting no still requires" 0 "${TESTDIR}/untrusted.conf"
+    expect_signatures_required "an absent operator.conf requires" 0 "${TESTDIR}/missing.conf"
+    if [[ "${EUID}" -eq 0 ]]; then
+        for value in "" yes no ture; do
+            conf="${TESTDIR}/trusted-${value:-absent}.conf"
+            if [[ -n "${value}" ]]; then printf 'AI_TOOLS_REQUIRE_NPM_SIGNATURES=%s\n' "${value}" > "${conf}"
+            else : > "${conf}"; fi
+            chmod 0644 "${conf}"; chown root:root "${conf}"
+        done
+        expect_signatures_required "a trusted file without the key requires" 0 "${TESTDIR}/trusted-absent.conf"
+        expect_signatures_required "a trusted file setting yes requires" 0 "${TESTDIR}/trusted-yes.conf"
+        expect_signatures_required "a trusted file setting no does not" 1 "${TESTDIR}/trusted-no.conf"
+        expect_signatures_required "a trusted file with a mistyped value requires" 0 "${TESTDIR}/trusted-ture.conf"
+        said="$(ai_tools_npm_verify__is_signature_required "${TESTDIR}/trusted-ture.conf" 2>&1 || true)"
+        assert_msg MSG-H7N5 "${said}" "the mistyped value is reported as read as yes"
+        expect_signatures_required "control: the projects user reads a trusted file setting no as no" 1 \
+            "${TESTDIR}/trusted-no.conf" "${PROJECTS_USER}"
+        chmod 0600 "${TESTDIR}/trusted-no.conf"
+        expect_signatures_required "a trusted file setting no that the reader cannot read requires" 0 \
+            "${TESTDIR}/trusted-no.conf" "${PROJECTS_USER}"
+        chmod 0644 "${TESTDIR}/trusted-no.conf"
+        status=0
+        # shellcheck disable=SC2016  # the inner shell expands these, not this one
+        bash -c 'source "$1" && ai_tools_npm_verify__is_signature_required "$2"' _ "${LIB}" \
+            "${TESTDIR}/trusted-no.conf" 2>/dev/null || status=$?
+        [[ "${status}" -eq 0 ]] && pass "without conf.lib.sh a trusted file setting no still requires" \
+            || fail "without conf.lib.sh the reader returned ${status} over a file setting no"
+    else
+        skip "the requirement's trusted-file cases" "a trusted operator.conf is root-owned; run as root"
+    fi
+fi
+
 finish
