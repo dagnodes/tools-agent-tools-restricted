@@ -940,10 +940,13 @@ else
                     AI_TOOLS_OPERATOR_CONF="${unhashable_conf}/require-$1.conf" \
                     "${nolib_root}/ai-tools-run" --version < /dev/null 2>&1
             }
+            # The library tree keeps the installed one's owner and mode (cp -a); the shim's library gate requires it
+            # root-owned and not writable by group or other, so that is what the setup reads back.
+            nolib_lib_mode="$(stat -c '%U %a' -- "${nolib_root}/lib" 2>/dev/null || true)"
             if [[ "$(diff "${CRUN}" "${nolib_root}/ai-tools-run" | grep -c '^[<>]')" != 2 \
                   || ! -f "${nolib_root}/lib/entrypoint-verify.lib.sh" \
-                  || "$(stat -c '%U %a' -- "${nolib_root}/lib")" != "root 755" ]]; then
-                fail "setup: the shim copy differs from the installed shim in more than its library line, or its library tree is not a root-owned 0755 copy holding the verifier"
+                  || ! "${nolib_lib_mode}" =~ ^root\ [0-7]*[0145][0145]$ ]]; then
+                fail "setup: the shim copy differs from the installed shim in more than its library line, or its library tree (${nolib_lib_mode:-unread}) is not a root-owned copy without group or other write holding the verifier"
             else
                 unhashable_pin "$(printf '%064d' 0)"
                 out="$(run_nolib no)" && rc=0 || rc=$?
