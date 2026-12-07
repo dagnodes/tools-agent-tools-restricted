@@ -23,9 +23,9 @@ section "relabel-agent: closing a run over the library's status lines (unit)"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HELPER="/usr/local/libexec/ai-tools/ai-tools-relabel-agent"
-# The deployed helper is current when it defines report_agent_unlabel_outcome, the last of the closing functions
-# to arrive.
-if [[ ! -r "${HELPER}" ]] || ! command grep -q '^report_agent_unlabel_outcome() {' "${HELPER}"; then
+# The deployed helper is current when it defines _ai_tools_relabel_agent__end_on_verification_failure, the last
+# of the closing functions to arrive.
+if [[ ! -r "${HELPER}" ]] || ! command grep -q '^_ai_tools_relabel_agent__end_on_verification_failure() {' "${HELPER}"; then
     HELPER="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-relabel-agent.sh"
 fi
 note "the closing functions" "read from ${HELPER}"
@@ -33,7 +33,8 @@ note "the closing functions" "read from ${HELPER}"
 mktestdir
 
 # The functions a case runs, in the order the helper defines them; every one must come out of the helper non-empty.
-functions=(say warn die report_agent_unlabel_outcome render_label_report record_label_outcomes)
+functions=(say warn _ai_tools_relabel_agent__report_error die report_agent_unlabel_outcome
+           _ai_tools_relabel_agent__end_on_verification_failure render_label_report record_label_outcomes)
 extracted="${TESTDIR}/closing.sh"
 : > "${extracted}"
 missing=()
@@ -59,18 +60,23 @@ record_label_outcome() { printf 'record %s %s %s\n' "$1" "$2" "${3:-}"; }
 render_label_report "$2"
 record_label_outcomes
 PROBE
-# Exercise the helper's actual final status check after its report, with the library's status supplied by each case.
-status_close="$(sed -n '/^(( status == 0 ))/,+1p' "${HELPER}")"
-if [[ -z "${status_close}" ]]; then
-    fail "${HELPER} has no labelling status check"
+# Exercise the helper's actual close after its report: the block from `labelling_failed=0` to its last line,
+# with the library's status, the count of failed pin steps and whether the verifier loaded supplied by each case.
+status_close="$(sed -n '/^labelling_failed=0$/,/^(( labelling_failed == 0 )) || exit 1$/p' "${HELPER}")"
+if [[ -z "${status_close}" ]] || ! command grep -qxF '(( labelling_failed == 0 )) || exit 1' <<< "${status_close}"; then
+    fail "${HELPER} has no closing block ending on its exit"
     finish; exit
 fi
-printf 'status="${3:-0}"\n%s\n' "${status_close}" >> "${probe}"
+# shellcheck disable=SC2016  # the probe expands these, not this shell
+printf 'report="$2"; status="${3:-0}"; pin_failures="${4:-0}"; entrypoint_verify_loaded="${5-yes}"\nENTRYPOINT_VERIFY_LIB=/fixture/entrypoint-verify.lib.sh\n%s\n' \
+    "${status_close}" >> "${probe}"
 
-# close_run <status-lines> [library-status] : sets OUT (both streams) and RC.
+# close_run <status-lines> [library-status] [failed-pin-steps] [verifier-loaded] : sets OUT (both streams) and RC.
 close_run() {
-    RC=0; OUT="$(bash "${probe}" "${extracted}" "$1" "${2:-0}" 2>&1)" || RC=$?
+    RC=0; OUT="$(bash "${probe}" "${extracted}" "$1" "${2:-0}" "${3:-0}" "${4-yes}" 2>&1)" || RC=$?
 }
+# find_last_message_code : print the last message code in OUT.
+find_last_message_code() { command grep -xE 'MSG-[A-Z][0-9][A-Z][0-9]' <<< "${OUT}" | tail -n 1; }
 has_line() {
     if command grep -qxF -- "$2" <<< "${OUT}"; then pass "$1"; else fail "$1: '$2' absent: ${OUT//$'\n'/ | }"; fi
 }
@@ -90,6 +96,89 @@ else
 fi
 assert_msg MSG-N9B9 "${OUT}" "the run fails over the mislabelled path"
 if [[ "${RC}" -eq 1 ]]; then pass "the run exits 1"; else fail "the run exits ${RC} over a mislabelled path"; fi
+
+# ── A failed pin step does not stop the labelling ────────────────────────────────────────────
+# The pin loop's failures close the run under MSG-W6V4 as its last coded line, after the labelling filed every agent;
+# a labelling failure beside one prints its own code first. A verifier that did not load closes under MSG-H9M5.
+section "a failed pin step closes the run after the labelling, as its last line"
+close_run $'ok /opt/ai-tools/.acme\nagent acme ok' 0 1
+has_line "the agent the labelling reached is filed ok" "record acme ok "
+assert_msg MSG-W6V4 "${OUT}" "the run names the toolchain as tampered"
+if [[ "${RC}" -eq 1 && "$(find_last_message_code)" == MSG-W6V4 ]]; then
+    pass "a failed pin step exits 1 with MSG-W6V4 as the last coded line"
+else
+    fail "a failed pin step exits ${RC} with the last code '$(find_last_message_code)': ${OUT//$'\n'/ | }"
+fi
+close_run $'bad /opt/ai-tools/.acme usr_t ai_tools_home_t\nagent acme failed' 1 1
+assert_msg MSG-N9B9 "${OUT}" "the labelling's failure is named beside the pin failure"
+if [[ "${RC}" -eq 1 && "$(find_last_message_code)" == MSG-W6V4 ]]; then
+    pass "where both halves failed, the labelling's code prints and MSG-W6V4 is last"
+else
+    fail "both halves failed: exit ${RC}, last code '$(find_last_message_code)': ${OUT//$'\n'/ | }"
+fi
+close_run $'ok /opt/ai-tools/.acme\nagent acme ok' 0 0 ""
+if [[ "${RC}" -eq 1 && "$(find_last_message_code)" == MSG-H9M5 ]] && command grep -qF 'reinstall ai-tools-base' <<< "${OUT}"; then
+    pass "a verifier that did not load closes the run under MSG-H9M5, naming the reinstall"
+else
+    fail "a verifier that did not load: exit ${RC}, last code '$(find_last_message_code)': ${OUT//$'\n'/ | }"
+fi
+close_run $'ok /opt/ai-tools/.acme\nagent acme ok' 0 0
+if [[ "${RC}" -eq 0 ]] && [[ -z "$(find_last_message_code)" ]]; then
+    pass "control: no failed pin step and the verifier loaded closes at 0 with no code"
+else
+    fail "control: exit ${RC}, last code '$(find_last_message_code)'"
+fi
+# The DAC-only branch returns before the closing block, so its order is read as source: the end of a pin failure
+# precedes its exit 0, and the labelling runs ahead of the first end call.
+dac_branch="$(sed -n '/^if (( status == 2 )); then$/,/^fi$/p' "${HELPER}")"
+end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
+exit_line="$(command grep -n '^    exit 0$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
+if [[ -n "${end_line}" && -n "${exit_line}" ]] && (( end_line < exit_line )); then
+    pass "the branch without the SELinux layer ends on a failed pin step before its exit 0"
+else
+    fail "the branch without the SELinux layer does not end on a failed pin step before its exit 0"
+fi
+label_line="$(command grep -n '^report="\$(ai_tools_relabel__label_agent_paths)"' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
+first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
+if [[ -n "${label_line}" && -n "${first_end}" ]] && (( label_line < first_end )) \
+        && ! command grep -q '^(( pin_failures == 0 ))' "${HELPER}"; then
+    pass "the labelling runs ahead of the first end call, and no top-level pin check precedes it"
+else
+    fail "the labelling (line ${label_line:-?}) does not precede the first end call (line ${first_end:-?})"
+fi
+
+# ── The remedy for a changed binary ──────────────────────────────────────────────────────────
+# Where the package directory is derived, the remedy removes it and reprovisions; where it is not, the remedy is
+# the provisioning command alone, as the launch's refusal names it. The package-directory reader is stubbed both ways.
+section "the remedy names the provisioning command alone where no package directory is derived"
+remedy_probe="${TESTDIR}/remedy.sh"
+{
+    extract_function "${HELPER}" say
+    extract_function "${HELPER}" reinstall_remedy
+    extract_function "${HELPER}" _ai_tools_relabel_agent__print_reinstall_remedy
+    # shellcheck disable=SC2016  # the probe expands these, not this shell
+    printf '%s\n' 'ai_tools_providers__read_agent_manifest_field() { printf "@acme/cli"; }' \
+        'ai_tools_entrypoint_verify__find_package_dir() { [[ -n "${1:-}" && "$1" == /fixture/pkg/* ]] && printf "/fixture/pkg"; return 0; }' \
+        '_ai_tools_relabel_agent__print_reinstall_remedy acme "$1"'
+} > "${remedy_probe}"
+if ! command grep -q '^reinstall_remedy() {' "${remedy_probe}" \
+        || ! command grep -q '^_ai_tools_relabel_agent__print_reinstall_remedy() {' "${remedy_probe}"; then
+    fail "${HELPER} does not define the remedy functions, so the remedy cannot be driven"
+else
+    OUT="$(bash "${remedy_probe}" /fixture/pkg/bin/acme 2>&1)" || true
+    if command grep -qF 'sudo rm -rf /fixture/pkg' <<< "${OUT}" && command grep -qF 'atr admin system bootstrap' <<< "${OUT}"; then
+        pass "control: a derived package directory is removed ahead of the provisioning command"
+    else
+        fail "control: the remedy over a package directory: ${OUT//$'\n'/ | }"
+    fi
+    OUT="$(bash "${remedy_probe}" /fixture/elsewhere/acme 2>&1)" || true
+    if command grep -qxF 'ai-tools-relabel-agent:   atr admin system bootstrap' <<< "${OUT}" \
+            && ! command grep -qF 'rm -rf' <<< "${OUT}"; then
+        pass "without a package directory the remedy is the provisioning command alone"
+    else
+        fail "the remedy without a package directory: ${OUT//$'\n'/ | }"
+    fi
+fi
 
 # ── A config directory whose walk left hardlinked files ──────────────────────────────────────
 section "a walk that left hardlinked files is said, and the agent is filed by its verdict"

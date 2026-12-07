@@ -19,8 +19,9 @@
 #   0  verified (or matches its pin)
 #   1  MISMATCH -- the caller MUST fail closed: the manifest's signature does not match or has expired (BADSIG,
 #      EXPSIG), a key no declared fingerprint names signed it, or the entrypoint differs from the signed checksum
-#   2  unable to verify -- NOT a tamper signal; the caller warns, or refuses only where the
-#      operator required verification (ai_tools_entrypoint_verify__is_required): among the causes, a key the shipped
+#   2  unable to verify -- NOT a tamper signal; the updater warns, or refuses only where the
+#      operator required verification (ai_tools_entrypoint_verify__is_required), and the launch starts a session
+#      on `unpinned` alone of these tokens (launch.rule.md): among the causes, a key the shipped
 #      keyring does not hold (NO_PUBKEY) or holds as expired or revoked (EXPKEYSIG, REVKEYSIG, KEYREVOKED), the rotation
 #      case, and a signature file holding more than one signature
 # gpgv's status lines decide the signature's status through ai_tools_openpgp__evaluate_gpgv_status (openpgp.lib.sh).
@@ -129,7 +130,7 @@ ai_tools_entrypoint_verify__get_release_manifest_checksum() {
 #     ok         both present and equal
 #     mismatch   both present and different -- the tamper signal, status 1
 #     unpinned   no expected value: no run has verified this entrypoint yet, status 2
-#     unreadable no observed value: the entrypoint could not be hashed, status 2
+#     unreadable no observed value: the entrypoint could not be hashed, status 2; the launch refuses it
 #   Absence is never a mismatch: a missing pin and a modified binary are different facts with
 #   different remedies. Unit-tested over the truth table.
 ai_tools_entrypoint_verify__evaluate_pin() {
@@ -171,8 +172,9 @@ ai_tools_entrypoint_verify__evaluate_observed_pin() {
 #   for the agent, or empty. The checksums decide first, as the launch's own verdict
 #   (ai_tools_entrypoint_verify__evaluate_pin) does, so the token states what the next launch reads. Echoes,
 #   at status 0:
-#     unreadable        the installed entrypoint could not be hashed: the launch reads it as unpinned, and the mark is
-#                       left as it is
+#     unreadable        the installed entrypoint could not be hashed as root, nor can the launch hash it: the launch
+#                       refuses it where a pin stands and reads it as unpinned where none does; the mark is left as it
+#                       is
 #     unpinned          no pin: the launch starts the session unless verification is required; no mark stands, or
 #                       a `release-unverified` one, which no longer describes the launch and is cleared
 #     unpinned-standing no pin, and the mark of a changed binary or a signature failure stands: it is left as it is,
@@ -293,7 +295,9 @@ _ai_tools_entrypoint_verify__write_record() {
         || { _ai_tools_entrypoint_verify__warn "cannot create ${dir}"; return 1; }
     tmp="$(mktemp "${path}.XXXXXX" 2>/dev/null)" || return 1
     cat > "${tmp}" 2>/dev/null || { rm -f -- "${tmp}"; return 1; }
-    chmod 0644 "${tmp}" 2>/dev/null || true
+    # mktemp creates the file at 0600, which the shim cannot read, so a failed chmod is a record this write did not
+    # make.
+    chmod 0644 "${tmp}" 2>/dev/null || { rm -f -- "${tmp}"; return 1; }
     mv -f -- "${tmp}" "${path}" 2>/dev/null || { rm -f -- "${tmp}"; return 1; }
     return 0
 }
@@ -399,6 +403,35 @@ ai_tools_entrypoint_verify__read_pin() {
     checksum="$(_ai_tools_entrypoint_verify__read_pin_field "${pin}" SHA256)" || return 1
     [[ "${checksum}" =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '%s' "${checksum}"
+}
+
+# ai_tools_entrypoint_verify__can_read_or_confirm_record_absent <record> : succeed when this account can read <record>
+#   or confirm it absent. A record is present while `-e` or `-L` holds, so a dangling symlink is present and not
+#   readable. Both tests are false under a directory this account cannot search, which ai-tools-records(5) keeps apart
+#   from an absent record: the walk goes from the record's directory to its nearest existing ancestor, and where this
+#   account can search that ancestor it can list every entry under it. The launch reads a pin as absent only
+#   through this predicate, and `ai-tools status` reads its records through it: the state root is closed
+#   to a non-operator, whose report then reads `?` for each record rather than an absent one.
+ai_tools_entrypoint_verify__can_read_or_confirm_record_absent() {
+    local record="${1:-}" dir
+    [[ -n "${record}" ]] || return 1
+    dir="${record%/*}"
+    while [[ -n "${dir}" && ! -e "${dir}" ]]; do dir="${dir%/*}"; done
+    [[ -x "${dir:-/}" ]] || return 1
+    [[ ( ! -e "${record}" && ! -L "${record}" ) || -r "${record}" ]]
+}
+
+# ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit <agent> : succeed when the agent's pin is a regular
+#   file, not a symlink, carrying the read bit for others, the mode the writer gives it. Root reads a pin this predicate
+#   refuses, and the launch, reading as the sandbox account, does not, so a reconcile that keeps a pin by its content
+#   rewrites one this predicate refuses.
+ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit() {
+    local pin mode
+    pin="$(ai_tools_entrypoint_verify__get_pin_path "${1:-}")" || return 1
+    [[ ! -L "${pin}" && -f "${pin}" ]] || return 1
+    mode="$(stat -c '%a' -- "${pin}" 2>/dev/null)" || return 1
+    [[ "${mode}" =~ ^[0-7]{3,4}$ ]] || return 1
+    (( 8#${mode} & 4 ))
 }
 
 # ai_tools_entrypoint_verify__write_pin <agent> <version> <sha256> <source-url> [inputs-digest] : record a verified
@@ -772,11 +805,23 @@ ai_tools_entrypoint_verify__is_required() {
 }
 
 # ai_tools_entrypoint_verify__check <agent> <entrypoint> : the launch-side gate. Hash the entrypoint and compare it
-#   to the agent's pin. Echoes the verdict token and returns the status contract. It does not reach the network, read
-#   a key, or need privilege, so it runs as the sandbox account on the launch path.
+#   to the agent's pin. Echoes the verdict token and returns the status contract: the tokens
+#   of ai_tools_entrypoint_verify__evaluate_pin, and `pin-unreadable`, status 2, for a pin `read_pin` does not return
+#   and ai_tools_entrypoint_verify__can_read_or_confirm_record_absent does not confirm absent -- a symlink, a dangling
+#   link, an unreadable file, an `SHA256` the field check refuses, or a pin under an unsearchable directory. `unpinned`
+#   is a pin confirmed absent alone, which is the verdict the launch may start a session on. It does not reach
+#   the network, read a key, or need privilege, so it runs as the sandbox account on the launch path.
 ai_tools_entrypoint_verify__check() {
-    local agent="${1:-}" entrypoint="${2:-}" expected observed
+    local agent="${1:-}" entrypoint="${2:-}" expected observed pin
     expected="$(ai_tools_entrypoint_verify__read_pin "${agent}" || true)"
+    if [[ -z "${expected}" ]]; then
+        pin="$(ai_tools_entrypoint_verify__get_pin_path "${agent}" 2>/dev/null || true)"
+        if [[ -z "${pin}" || -e "${pin}" || -L "${pin}" ]] \
+                || ! ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "${pin}"; then
+            printf 'pin-unreadable'
+            return 2
+        fi
+    fi
     observed="$(ai_tools_entrypoint_verify__calculate_sha256 "${entrypoint}" || true)"
     ai_tools_entrypoint_verify__evaluate_pin "${expected}" "${observed}"
 }

@@ -801,6 +801,223 @@ else
     rm -rf "${residue_version_dir}"
 fi
 
+section "ai-tools-run: an entrypoint and a pin the sandbox account cannot compare refuse at every setting"
+
+# On a DAC-only host the sandbox account owns its toolchain, so it can rewrite an entrypoint and set it 0111: the launch
+# would then skip the comparison that reads a mismatch. The shim refuses `unreadable` under MSG-G5R6 whatever
+# AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY says. The fixture is a copy of /usr/bin/true at the path the first ready agent's
+# entrypoint takes under its version directory, mirrored into the throwaway v0.0.1 that the containment case (7)
+# and the residue section use and remove, so the agent's declared file-context rule covers it; it is root-owned,
+# so the mode alone keeps the account out, and no case reaches an exec of it. The control runs the readable fixture
+# under a mismatching pin and must reach MSG-H7S2, which shows the shim reaches the pin gate on this fixture. The pin
+# and stale-mark directories are throwaways.
+mapfile -t pin_gate_ready < <(ready_launchers)
+pin_gate_version_dir=/opt/ai-tools/.nvm/versions/node/v0.0.1
+if (( ${#pin_gate_ready[@]} == 0 )); then
+    skip_entrypoint_unready "ai-tools-run refusal of an entrypoint the account cannot hash"
+elif is_required_dac_only_host; then
+    skip "ai-tools-run refusal of an entrypoint the account cannot hash" \
+        "the DAC-only refusal precedes the pin on this host -- see MSG-W2G6"
+elif [[ -e "${pin_gate_version_dir}" || -L "${pin_gate_version_dir}" ]]; then
+    fail "${pin_gate_version_dir} already exists -- residue of an earlier case; run \`tests/run.sh residue\` and rerun"
+else
+    [[ -n "${TESTDIR:-}" ]] || mktestdir
+    IFS=$'\t' read -r pin_gate_agent pin_gate_launcher <<<"${pin_gate_ready[0]}"
+    pin_gate_link="$(readlink -- "/opt/ai-tools/bin/${pin_gate_launcher}" 2>/dev/null || true)"
+    pin_gate_real="$(readlink -f -- "/opt/ai-tools/bin/${pin_gate_launcher}" 2>/dev/null || true)"
+    pin_gate_source_dir="${pin_gate_link%/bin/*}"
+    pin_gate_relative="${pin_gate_real#"${pin_gate_source_dir}/"}"
+    pin_gate_entrypoint="${pin_gate_version_dir}/${pin_gate_relative}"
+    pin_gate_launcher_path="${pin_gate_version_dir}/bin/${pin_gate_launcher}"
+    _cleanup+=("${pin_gate_version_dir}")
+    # Under umask 022, so each directory `install -d` creates on the way is one the sandbox account traverses.
+    (
+        umask 022
+        install -d -m 0755 -o root -g root "${pin_gate_version_dir}/bin" "${pin_gate_entrypoint%/*}"
+        install -m 0755 -o root -g root /usr/bin/true "${pin_gate_entrypoint}"
+        ln -s "${pin_gate_entrypoint}" "${pin_gate_launcher_path}"
+    )
+    [[ "$(getenforce 2>/dev/null || true)" == Enforcing ]] && restorecon -F "${pin_gate_entrypoint}" 2>/dev/null
+    pin_gate_entrypoint_sha256="$(sha256sum -- "${pin_gate_entrypoint}")"
+    pin_gate_entrypoint_sha256="${pin_gate_entrypoint_sha256%% *}"
+    pin_gate_pin_dir="$(mktemp -d)"; _cleanup+=("${pin_gate_pin_dir}"); chmod 0755 "${pin_gate_pin_dir}"
+    pin_gate_stale_dir="$(mktemp -d)"; _cleanup+=("${pin_gate_stale_dir}"); chmod 0755 "${pin_gate_stale_dir}"
+    pin_gate_conf_dir="$(mktemp -d)"; _cleanup+=("${pin_gate_conf_dir}"); chmod 0755 "${pin_gate_conf_dir}"
+    for setting in no yes; do
+        grep -vE '^[[:space:]]*AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=' /etc/ai-tools/operator.conf \
+            > "${pin_gate_conf_dir}/require-${setting}.conf" || true
+        printf 'AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=%s\n' "${setting}" >> "${pin_gate_conf_dir}/require-${setting}.conf"
+        chmod 0644 "${pin_gate_conf_dir}/require-${setting}.conf"
+    done
+    # write_pin_fixture <sha256> : the agent's pin in the throwaway directory.
+    write_pin_fixture() {
+        printf 'AGENT=%s\nVERSION=0.0.1\nSHA256=%s\nVERIFIED=1970-01-01T00:00:00Z\n' "${pin_gate_agent}" "$1" \
+            > "${pin_gate_pin_dir}/${pin_gate_agent}"
+        chmod 0644 "${pin_gate_pin_dir}/${pin_gate_agent}"
+    }
+    # run_pin_gate_fixture <setting> : the print form over the fixture launcher with the requirement at <setting>.
+    run_pin_gate_fixture() {
+        run_crun_print AI_TOOLS_AGENT_EXEC="${pin_gate_launcher_path}" \
+            AI_TOOLS_ENTRYPOINT_PIN_DIR="${pin_gate_pin_dir}" AI_TOOLS_ENTRYPOINT_STALE_DIR="${pin_gate_stale_dir}" \
+            AI_TOOLS_OPERATOR_CONF="${pin_gate_conf_dir}/require-$1.conf"
+    }
+    if [[ -z "${pin_gate_real}" || "${pin_gate_relative}" == "${pin_gate_real}" \
+          || "$(stat -c '%a %U' -- "${pin_gate_entrypoint}" 2>/dev/null)" != "755 root" \
+          || "$(readlink -f -- "${pin_gate_launcher_path}")" != "${pin_gate_entrypoint}" \
+          || ! "${pin_gate_entrypoint_sha256}" =~ ^[0-9a-f]{64}$ ]]; then
+        fail "setup: the fixture entrypoint ${pin_gate_entrypoint} is not a root-owned 0755 file the fixture launcher resolves to (from ${pin_gate_real:-an unresolved launcher})"
+    else
+        write_pin_fixture "$(printf '%064d' 0)"
+        out="$(run_pin_gate_fixture no)" && rc=0 || rc=$?
+        refused "control: the readable fixture under a mismatching pin reaches the pin gate (${pin_gate_agent})" \
+            MSG-H7S2 "${rc}" "${out}"
+        write_pin_fixture "${pin_gate_entrypoint_sha256}"
+        chmod 0111 "${pin_gate_entrypoint}"
+        if runuser -u "${SANDBOX_USER}" -- test -r "${pin_gate_entrypoint}"; then
+            fail "setup: the sandbox account reads ${pin_gate_entrypoint} at $(stat -c '%a' -- "${pin_gate_entrypoint}")"
+        else
+            for setting in no yes; do
+                out="$(run_pin_gate_fixture "${setting}")" && rc=0 || rc=$?
+                refused "ai-tools-run refuses a pinned entrypoint the account cannot read, requirement ${setting} (${pin_gate_agent})" \
+                    MSG-G5R6 "${rc}" "${out}"
+            done
+        fi
+        # A pin present and not read by the account: the launch cannot tell it from a pin that would read a mismatch,
+        # so it refuses under MSG-X8E4 at every setting, where reading it as absent would start an unpinned session.
+        # The fixture entrypoint is readable again, so the pin alone decides.
+        chmod 0755 "${pin_gate_entrypoint}"
+        write_pin_fixture "${pin_gate_entrypoint_sha256}"
+        chmod 0600 "${pin_gate_pin_dir}/${pin_gate_agent}"
+        if runuser -u "${SANDBOX_USER}" -- test -r "${pin_gate_pin_dir}/${pin_gate_agent}"; then
+            fail "setup: the sandbox account reads the pin at $(stat -c '%a %U' -- "${pin_gate_pin_dir}/${pin_gate_agent}")"
+        else
+            for setting in no yes; do
+                out="$(run_pin_gate_fixture "${setting}")" && rc=0 || rc=$?
+                refused "ai-tools-run refuses a pin the account cannot read, requirement ${setting} (${pin_gate_agent})" \
+                    MSG-X8E4 "${rc}" "${out}"
+            done
+        fi
+        rm -f -- "${pin_gate_pin_dir:?}/${pin_gate_agent}"
+        ln -s "${pin_gate_pin_dir}/absent-target" "${pin_gate_pin_dir}/${pin_gate_agent}"
+        if [[ -L "${pin_gate_pin_dir}/${pin_gate_agent}" && ! -e "${pin_gate_pin_dir}/${pin_gate_agent}" ]]; then
+            out="$(run_pin_gate_fixture no)" && rc=0 || rc=$?
+            refused "ai-tools-run refuses a pin that is a dangling symlink, which is present and not absent (${pin_gate_agent})" \
+                MSG-X8E4 "${rc}" "${out}"
+        else
+            fail "setup: ${pin_gate_pin_dir}/${pin_gate_agent} is not a dangling symlink"
+        fi
+        rm -f -- "${pin_gate_pin_dir:?}/${pin_gate_agent}"
+
+        # A verifier that does not load: a copy of the installed shim whose library line alone names a root-owned copy
+        # of the installed library tree, from which entrypoint-verify.lib.sh is then removed. The launch refuses
+        # under MSG-G7N3 at every setting. The control runs the same copy with the library present under a mismatching
+        # pin and must reach MSG-H7S2. The copy executes from a fixture inside /opt/ai-tools, written under the fixture
+        # rule (tests.rule.md, ref-section-j9n3) with root the one owner.
+        verifier_load_fixture_root=""
+        verifier_load_fixture_line='readonly AI_TOOLS_RUN__LIB_DIR="/usr/local/lib/ai-tools"'
+        if [[ -n "$(find_unprotected_path_component /opt/ai-tools 0)" ]]; then
+            fail "the verifier-load case: another account could replace an entry in /opt/ai-tools, so root does not write a fixture through it"
+        elif ! mk_fixture_dir verifier_load_fixture_root /opt/ai-tools verifierload 2>/dev/null || [[ -z "${verifier_load_fixture_root}" ]] \
+                || [[ -n "$(find_unprotected_path_component "${verifier_load_fixture_root}" 0)" ]]; then
+            fail "the verifier-load case: no root-owned fixture directory could be made in /opt/ai-tools"
+        elif ! clear_default_acl "${verifier_load_fixture_root}"; then
+            fail "the verifier-load case: the default ACL of ${verifier_load_fixture_root} could not be removed or read"
+        elif [[ "$(grep -cxF "${verifier_load_fixture_line}" "${CRUN}")" != 1 ]]; then
+            fail "the verifier-load case: the installed shim does not hold the line ${verifier_load_fixture_line} once"
+        else
+            chmod 0755 "${verifier_load_fixture_root}"
+            verifier_load_fixture_umask="$(umask)"; umask 022
+            cp -a /usr/local/lib/ai-tools "${verifier_load_fixture_root}/lib"
+            awk -v from="${verifier_load_fixture_line}" -v to="readonly AI_TOOLS_RUN__LIB_DIR=\"${verifier_load_fixture_root}/lib\"" \
+                '$0 == from { print to; next } { print }' "${CRUN}" > "${verifier_load_fixture_root}/ai-tools-run"
+            chmod 0755 "${verifier_load_fixture_root}/ai-tools-run"
+            umask "${verifier_load_fixture_umask}"
+            # run_verifier_load_fixture <setting> : the print form of the copy over the fixture launcher.
+            run_verifier_load_fixture() {
+                timeout 10 runuser -u "${SANDBOX_USER}" -- env -u AI_TOOLS_AGENT_EXEC -u AI_TOOLS_PROJECT_DIR \
+                    AI_TOOLS_AGENT_EXEC="${pin_gate_launcher_path}" AI_TOOLS_ENTRYPOINT_PIN_DIR="${pin_gate_pin_dir}" \
+                    AI_TOOLS_ENTRYPOINT_STALE_DIR="${pin_gate_stale_dir}" \
+                    AI_TOOLS_OPERATOR_CONF="${pin_gate_conf_dir}/require-$1.conf" \
+                    "${verifier_load_fixture_root}/ai-tools-run" --version < /dev/null 2>&1
+            }
+            # The library tree keeps the installed one's owner and mode (cp -a); the shim's library gate requires it
+            # root-owned and not writable by group or other, so that is what the setup reads back.
+            verifier_load_fixture_lib_mode="$(stat -c '%U %a' -- "${verifier_load_fixture_root}/lib" 2>/dev/null || true)"
+            if [[ "$(diff "${CRUN}" "${verifier_load_fixture_root}/ai-tools-run" | grep -c '^[<>]')" != 2 \
+                  || ! -f "${verifier_load_fixture_root}/lib/entrypoint-verify.lib.sh" \
+                  || ! "${verifier_load_fixture_lib_mode}" =~ ^root\ [0-7]*[0145][0145]$ ]]; then
+                fail "setup: the shim copy differs from the installed shim in more than its library line, or its library tree (${verifier_load_fixture_lib_mode:-unread}) is not a root-owned copy without group or other write holding the verifier"
+            else
+                write_pin_fixture "$(printf '%064d' 0)"
+                out="$(run_verifier_load_fixture no)" && rc=0 || rc=$?
+                refused "control: the shim copy with the verifier present reaches the pin gate (${pin_gate_agent})" \
+                    MSG-H7S2 "${rc}" "${out}"
+                rm -f -- "${verifier_load_fixture_root}/lib/entrypoint-verify.lib.sh"
+                for setting in no yes; do
+                    out="$(run_verifier_load_fixture "${setting}")" && rc=0 || rc=$?
+                    refused "ai-tools-run refuses a launch whose entrypoint verifier does not load, requirement ${setting} (${pin_gate_agent})" \
+                        MSG-G7N3 "${rc}" "${out}"
+                done
+                rm -f -- "${pin_gate_pin_dir:?}/${pin_gate_agent}"
+            fi
+        fi
+    fi
+    rm -rf "${pin_gate_version_dir}"
+fi
+
+# Only `ok` and `unpinned` start a session, each at the status the library's contract gives it, and every other verdict
+# refuses. No live run returns a token the library does not have, so the gate itself is run: the installed shim's text
+# from its status check to the end of the pin case, under a probe whose stubs stand in for the readers it calls
+# and whose `refuse` prints the code and exits 1. Each verdict and status the case must refuse is driven beside the two
+# that start a session.
+gate_text="$(awk '/^case "\$\{entrypoint_pin_verdict\}:\$\{entrypoint_pin_status\}" in$/ { inside = 1 }
+                  inside { print }
+                  inside && /^esac$/ && ++closed == 2 { exit }' "${CRUN}" 2>/dev/null || true)"
+gate_probe="${TESTDIR:-$(mktemp -d)}/gate-probe.sh"
+{
+    printf '%s\n' 'set -uo pipefail' 'entrypoint_pin_verdict="$1"; entrypoint_pin_status="$2"; gate_require="$3"' \
+        'agent_name=acme; session_exec_path=/fixture/acme; AI_TOOLS_RUN__ENTRYPOINT_PIN_DIR_FIELD=""' \
+        'audit() { :; }; refuse() { [[ "$1" == MSG-* ]] && printf "%s\n" "$1"; exit 1; }' \
+        'ai_tools_entrypoint_verify__is_required() { [[ "${gate_require}" == yes ]]; }' \
+        'ai_tools_entrypoint_verify__find_package_dir() { return 1; }' \
+        'ai_tools_entrypoint_verify__read_pin_kind() { printf verified; }' \
+        'ai_tools_entrypoint_verify__read_stale_field() { return 1; }' \
+        'ai_tools_entrypoint_verify__get_pin_path() { printf /fixture/pin; }' \
+        'ai_tools_providers__read_agent_manifest_field() { return 0; }'
+    printf '%s\n' "${gate_text}"
+    printf '%s\n' 'printf "started\n"'
+} > "${gate_probe}"
+# gate_answer <verdict> <status> <require> : what the probe printed, on one line. The probe exits 1 on a refusal,
+#   which under this file's pipefail is the pipeline's status, so the capture does not end the file.
+gate_answer() { bash "${gate_probe}" "$1" "$2" "$3" 2>&1 | tr '\n' ' ' || true; }
+if [[ "$(grep -c '^esac$' <<<"${gate_text}")" != 2 ]]; then
+    fail "the installed shim's pin gate does not hold the status check followed by the pin case"
+else
+    gate_faults=()
+    while IFS='|' read -r gate_verdict gate_status gate_require gate_want; do
+        [[ -n "${gate_verdict}" ]] || continue
+        gate_got="$(gate_answer "${gate_verdict}" "${gate_status}" "${gate_require}")"
+        [[ "${gate_got}" == "${gate_want} " ]] \
+            || gate_faults+=("${gate_verdict}:${gate_status} require ${gate_require} gave '${gate_got}', want '${gate_want}'")
+    done <<'GATE'
+ok|0|no|started
+ok|0|yes|started
+unpinned|2|no|started
+unpinned|2|yes|MSG-V2K7
+mismatch|1|no|MSG-H7S2
+unreadable|2|no|MSG-G5R6
+pin-unreadable|2|no|MSG-X8E4
+unchecked|2|no|MSG-U9Q8
+ok|1|no|MSG-U9Q8
+unpinned|0|no|MSG-U9Q8
+GATE
+    if (( ${#gate_faults[@]} == 0 )); then
+        pass "the installed shim's pin gate starts a session on ok and unpinned at their statuses alone, and refuses every other verdict under its code"
+    else
+        fail "the installed shim's pin gate: $(printf '%s; ' "${gate_faults[@]}")"
+    fi
+fi
+
 section "ai-tools-run: a provider name written without its kind prefix refuses every launch"
 
 # The list reader reads a list holding a bare name as empty, so the shim refuses on the item itself, under the code

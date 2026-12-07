@@ -6196,19 +6196,6 @@ status_path_order() {
     return 0
 }
 
-# status_is_record_readable <record> -- whether this account can read <record>, or confirm it absent. `-e` is false
-# for an absent record and for one under a directory the caller cannot search, and ai-tools-records(5) keeps the two
-# apart: the first is a host with no record, the second a reading this vantage cannot make, `?`. The entrypoint records
-# sit under the state root, which a non-operator cannot traverse, so without this split a non-operator's `status` reads
-# every pin as absent. Walks from the record's directory to its nearest existing ancestor: when this account can search
-# that ancestor, every entry under it can be listed, so the record is present and readable or confirmed absent.
-status_is_record_readable() {
-    local dir="${1%/*}"
-    while [[ -n "${dir}" && ! -e "${dir}" ]]; do dir="${dir%/*}"; done
-    [[ -x "${dir:-/}" ]] || return 1
-    [[ ! -e "$1" || -r "$1" ]]
-}
-
 status_entrypoint_pins() {
     local providers_lib=/usr/local/lib/ai-tools/providers.lib.sh
     local verify_lib=/usr/local/lib/ai-tools/entrypoint-verify.lib.sh
@@ -6228,7 +6215,9 @@ status_entrypoint_pins() {
             || ! declare -F ai_tools_entrypoint_verify__get_stale_path >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__read_pin_kind >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1 \
-            || ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1; then
+            || ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1 \
+            || ! declare -F ai_tools_entrypoint_verify__can_read_or_confirm_record_absent >/dev/null 2>&1 \
+            || ! declare -F ai_tools_entrypoint_verify__read_pin >/dev/null 2>&1; then
         section "Entrypoint verification"
         warn MSG-E5C3 "the provider or entrypoint library (${providers_lib}, ${verify_lib}) did not load -- no entrypoint pin was read; reinstall the ai-tools package"
         return "${STATUS_UNREADABLE}"
@@ -6239,7 +6228,8 @@ status_entrypoint_pins() {
     ai_tools_entrypoint_verify__is_required && strict=yes
 
     local agent pin version verified age kind seen=0 blocking=0 mislabelled=0 stale=0 unreadable=0 label_status
-    local label_record unpinned pin_readable
+    local unreadable_pins=0
+    local label_record unpinned pin_readable pin_present pin_sha256
     while IFS=$'\t' read -r agent _ _; do
         [[ -n "${agent}" ]] || continue
         # An agent whose package declares no release manifest has no published checksum to verify against. Root records
@@ -6252,19 +6242,33 @@ status_entrypoint_pins() {
         pin="$(ai_tools_entrypoint_verify__get_pin_path "${agent}" 2>/dev/null || true)"
         unpinned=""
         pin_readable=yes
-        status_is_record_readable "${pin}" || pin_readable=""
+        ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "${pin}" || pin_readable=""
+        # Present is `-e` or `-L`, so a dangling link is a pin that does not read rather than an absent one; both tests
+        # are false under a directory this account cannot search, which pin_readable reports.
+        pin_present=""
+        [[ -n "${pin}" && ( -e "${pin}" || -L "${pin}" ) ]] && pin_present=yes
+        pin_sha256=""
+        [[ -n "${pin_present}" ]] && pin_sha256="$(ai_tools_entrypoint_verify__read_pin "${agent}" 2>/dev/null || true)"
         if [[ -z "$(ai_tools_providers__read_agent_manifest_field "${agent}" release_manifest_url 2>/dev/null || true)" \
-              && -n "${pin_readable}" && ! -e "${pin}" ]]; then
+              && -n "${pin_readable}" && -z "${pin_present}" ]]; then
             label_record="$(ai_tools_entrypoint_verify__get_label_path "${agent}" 2>/dev/null || true)"
             [[ "${strict}" == yes || ( -n "${label_record}" && -e "${label_record}" ) ]] || continue
             unpinned=yes
         fi
         (( seen++ == 0 )) && section "Entrypoint verification"
         version="$(ai_tools_services__read_stamp_field "${pin}" VERSION)"
-        if [[ -z "${pin_readable}" ]]; then
+        if [[ -z "${pin_readable}" && -z "${pin_present}" ]]; then
             # Not a fault: `status` stays open to a non-operator, whom the state directory's mode keeps out. It says
             # only that this vantage has no reading to give, and does not count toward the exit status.
             printf '  %-28s %s? (pin not readable from this account)%s\n' "${agent}" "${C_DIM}" "${C_RST}"
+        elif [[ -n "${pin_present}" && -z "${pin_sha256}" ]]; then
+            # A pin this account sees and whose checksum does not read: the launch reads the pin at the same mode,
+            # as another account outside its owner, and refuses it, so its fields do not render whatever VERSION says.
+            blocking=$(( blocking + 1 )); unreadable_pins=$(( unreadable_pins + 1 ))
+            printf '  %-28s %sPIN UNREADABLE%s %s(pin present and its checksum does not read)%s\n' \
+                "${agent}" "${C_YEL}" "${C_RST}" "${C_DIM}" "${C_RST}"
+            say "      its sessions do not start until the pin is rewritten"
+            say "      ${C_BOLD}atr admin system entrypoints relabel${C_RST} ${C_DIM}(rewrites the pin)${C_RST}"
         # The stale mark is read BEFORE the pin's own fields, and reported in place of them. A reconciliation
         # that refused to re-record leaves the pin exactly as it was -- that staleness is what makes the next launch
         # refuse -- so the pin still carries a version and a date and would otherwise render as a fresh, successful
@@ -6293,11 +6297,10 @@ status_entrypoint_pins() {
                 printf '  %-28s %sVERIFIED%s %s(%s%s)%s\n' "${agent}" "${C_GRN}" "${C_RST}" \
                     "${C_DIM}" "${version}" "${age:+, ${age}}" "${C_RST}"
             fi
-        elif [[ -e "${pin}" ]]; then
-            # Readable but carrying no VERSION the clamped reader will accept. Distinct from both other states
-            # and from a missing pin, because the remedy is to rewrite it -- and it is never read as verified, since
-            # the version check is what gates that line.
-            printf '  %-28s %sunverified%s %s(pin present but unreadable)%s\n' \
+        elif [[ -n "${pin_present}" ]]; then
+            # A checksum that reads and no VERSION the clamped reader will accept: the launch compares the checksum,
+            # so this does not block, and the line is never read as verified, since the version check gates that line.
+            printf '  %-28s %sunverified%s %s(pin carries no version this reader accepts)%s\n' \
                 "${agent}" "${C_DIM}" "${C_RST}" "${C_DIM}" "${C_RST}"
             say "      ${C_BOLD}atr admin system entrypoints relabel${C_RST} ${C_DIM}(rewrites the pin)${C_RST}"
         else
@@ -6319,6 +6322,7 @@ status_entrypoint_pins() {
 
     [[ "${unreadable}" -gt 0 ]] && return "${STATUS_UNREADABLE}"
     [[ "${stale}" -gt 0 ]] && return 1
+    [[ "${unreadable_pins}" -gt 0 ]] && return 1
     [[ "${mislabelled}" -gt 0 ]] && return 1
     [[ "${strict}" == yes && "${blocking}" -gt 0 ]] && return 1
     return 0
@@ -6506,12 +6510,13 @@ status_entrypoint_stale() {
 # reader is not defined, a library base ships that did not load.
 status_entrypoint_label() {
     local agent="$1" record result reason age
-    if ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1; then
+    if ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1 \
+            || ! declare -F ai_tools_entrypoint_verify__can_read_or_confirm_record_absent >/dev/null 2>&1; then
         warn MSG-K8K4 "the entrypoint library did not load its label-record reader -- the labelling of ${agent} was not read; reinstall the ai-tools package"
         return "${STATUS_UNREADABLE}"
     fi
     record="$(ai_tools_entrypoint_verify__get_label_path "${agent}" 2>/dev/null || true)"
-    if ! status_is_record_readable "${record}"; then
+    if ! ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "${record}"; then
         # Not a fault, as the pin's `?` is not: this vantage has no reading to give, and a record it cannot see
         # is not a reconciliation that did not run.
         printf '  %-28s %s? (label record not readable from this account)%s\n' "" "${C_DIM}" "${C_RST}"

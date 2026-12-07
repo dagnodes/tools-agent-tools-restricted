@@ -699,17 +699,26 @@ installed when the refusal happened, which the pin by construction does not hold
 **A release the reconcile could not verify leaves the pin as it was too.** The run then compares the installed bytes
 with the pin, as the launch does, so what it records is what the next launch reads, and it names the outcome in one line
 after `MSG-B6H9`; `ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark` holds the outcomes and what each
-one files, keeps or clears. The table follows from what each mark is about. A `release-unverified` mark carries the
-checksum of the bytes the run read, so the wording it gives the launch applies to those bytes alone. Where the bytes
+one files, keeps or clears. The table follows from what each mark is about. A `release-unverified` mark carries
+the checksum of the bytes the run read, so the wording it gives the launch applies to those bytes alone. Where the bytes
 differ under another release, a mark of a changed binary is kept, since the installed version is the sandbox account's
 to write and an unverified-update wording must not replace it. A signature failure is a finding about the vendor's
 manifest rather than about the bytes, so matching bytes and a reused pin do not clear it; a run that records a pin does.
-One sequence drops it without such a run, and is accepted: a change under the pinned version replaces it with
-`changed-under-same-version`, and once the pinned bytes are restored a later run clears that mark. **Every outcome of
-this branch exits 0**: the release could not be verified, an rpm `%post` runs the helper offline, and a failed pin step
-stops the run before it labels any agent. Where the bytes differ from the pin, the launch refuses on it whatever the run
-returns, and where a mark stands, both status reports count it. How the launch words its refusal from the mark is
-[launch](launch.rule.md)'s.
+One sequence drops it without such a run, and is accepted: a change under the pinned version replaces it
+with `changed-under-same-version`, and once the pinned bytes are restored a later run clears that mark. **Every outcome
+of this branch exits 0**: the release could not be verified, and an rpm `%post` runs the helper offline. Where the bytes
+differ from the pin, the launch refuses on it whatever the run returns, and where a mark stands, both status reports
+count it. How the launch words its refusal from the mark is [launch](launch.rule.md)'s.
+
+**A failed pin step does not stop the labelling.** The run labels every enabled agent, files each label record
+and reconciles, and then ends non-zero under `MSG-W6V4` as its last line, whatever the labelling returned, the status
+of a host without the SELinux layer included; where the labelling failed too, its closing code prints ahead
+of `MSG-W6V4`. One agent's changed binary therefore does not leave every other enabled agent unlabelled,
+which on an enforcing host would refuse every launch as mislabelled, and the changed agent's launch refuses at its pin
+whatever its label. A verifier library that does not load, or loads without one of the functions the helper calls, is
+an error of the same shape: the helper does not stand in for one of its functions, the pin step does not run, every
+agent is labelled, neither the label record nor the stale mark is written, since both are that library's, and the run
+ends non-zero under `MSG-H9M5` naming the reinstall of `ai-tools-base`.
 
 The mark is **cleared** by any run that records a pin for that agent — a fresh pin, a re-pin, an observed-tier
 `keep` — so a host that has been repaired stops reporting; a pin with a mark beside it is not reused, so a reused
@@ -962,7 +971,11 @@ grammar (`AGENT`, `VERSION`, `SHA256`, `KIND`, `VERIFIED`, `INPUTS`, `SOURCE`). 
 group-writable inside the `0750 root:SANDBOX_GROUP` state root — the same two independent layers (DAC, plus `usr_t`
 under enforcing) that bound the last-run stamp — so the account the pin constrains can read it and cannot write it. It
 is read back defensively: symlink refused, bounded read, and a value accepted only in exact 64-hex shape, so a corrupt
-pin reads as *unpinned* rather than as a wrong verdict.
+pin does not yield a wrong comparison. A pin the reader does not return reads as `unpinned` only where it is confirmed
+absent (`ai_tools_entrypoint_verify__can_read_or_confirm_record_absent`, a dangling link counted as present); every
+other one, and a pin under a directory the account cannot search, reads as `pin-unreadable`, which the launch refuses
+([launch](launch.rule.md)). The writer leaves a pin at `0644`: a write whose `chmod` fails removes its temporary file
+and reports the pin as not written, since `mktemp`'s `0600` is a pin the launch cannot read.
 
 | when | who | what |
 |---|---|---|
@@ -1014,11 +1027,13 @@ and a changed binary would be re-recorded rather than refused.
 **What guards the weaker tier is the refusal to re-record.** `ai_tools_entrypoint_verify__evaluate_observed_pin` is pure
 and unit-tested over its table: no pin, or a different installed version, yields `pin` (a release the updater installed
 brings its own version, so a new checksum under a new version is an update); the same version with the same bytes yields
-`keep`; and **the same version hashing differently yields `tamper`, at status 1, which leaves the pin exactly as it
-was.** Re-recording there would bless the one change no update explains, and the stale pin it keeps instead is
-what makes the next launch read `mismatch`. A pin whose recorded version the reader cannot return is decided by its
-bytes alone, so a changed binary under it is `tamper` too; the writers clamp the version to the field shape the reader
-accepts (`_ai_tools_entrypoint_verify__is_field_valid`), so that case arises only from a record edited by hand.
+`keep`, and the helper rewrites a kept pin that is not readable by others
+(`ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit`), since root reads a pin the launch does not;
+and **the same version hashing differently yields `tamper`, at status 1, which leaves the pin exactly as it was.**
+Re-recording there would bless the one change no update explains, and the stale pin it keeps instead is what makes
+the next launch read `mismatch`. A pin whose recorded version the reader cannot return is decided by its bytes alone,
+so a changed binary under it is `tamper` too; the writers clamp the version to the field shape the reader accepts
+(`_ai_tools_entrypoint_verify__is_field_valid`), so that case arises only from a record edited by hand.
 `observe_agent_entrypoint` in `ai-tools-relabel-agent.sh` performs the I/O around that decision, files the [stale
 mark](#a-refusal-leaves-a-mark-too) and prints the remedy.
 
@@ -1045,12 +1060,13 @@ alone, and does not hold against one that changes either. A pin that holds again
 rests on the vendor's signature, which is the verified tier.
 
 **The launch gate reads checksums alone**, so `mismatch` refuses at every setting for either tier — that is
-what an observed pin buys. The tier does not enter the launch decision at all: `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY`
-governs an entrypoint carrying **no pin**, and a pin recorded by observation is one, so a host that requires
-verification runs such an agent and its sessions are covered against a change to the binary. What the operator gives
-up on that host is stated rather than hidden — the reports name the tier per agent (`VERIFIED` against `UNCHANGED`),
-so the switch reads as "every entrypoint that starts a session was pinned by root and still matches its pin", not
-as a claim of vendor provenance for an agent whose vendor publishes none.
+what an observed pin buys — and so does a pin standing over an entrypoint the sandbox account cannot hash. The tier does
+not enter the launch decision at all: `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY` governs an entrypoint carrying **no pin**,
+and a pin recorded by observation is one, so a host that requires verification runs such an agent and its sessions are
+covered against a change to the binary. What the operator gives up on that host is stated rather than hidden —
+the reports name the tier per agent (`VERIFIED` against `UNCHANGED`), so the switch reads as "every entrypoint
+that starts a session was pinned by root and still matches its pin", not as a claim of vendor provenance for an agent
+whose vendor publishes none.
 
 ### Answering from the pin, and the one caller that never does
 
@@ -1108,11 +1124,13 @@ a release, so the launch-side pin check, which `ai-tools-run` sources on every l
 `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY` (`operator.conf`, read through `ai_tools_entrypoint_verify__is_required`
 so the updater and the launch cannot disagree about how strict the host is) turns the *unverifiable* case
 into a refusal: the launch will not start an unpinned entrypoint, and the updater will not activate a release it could
-not verify. Its default is **no**, and that is an air-gap decision — unpinned is also the state of a host
-with an internal npm mirror and no vendor route, and blocking there would quietly freeze its agent forever.
-`system bootstrap` offers `yes` only where every enabled agent already carries a pin, so the offer does not reach a host
-whose agent could not be verified. Nothing in this layer hard-fails offline: the fetch carries a short
-`--connect-timeout` because it runs inside the relabel, and so inside an rpm `%post` that must succeed offline.
+not verify. At the launch it governs `unpinned` alone: the launch starts a session on a match, and on `unpinned` while
+the requirement is off, and refuses every other verdict at every setting ([launch](launch.rule.md)). Its default is
+**no**, and that is an air-gap decision — unpinned is also the state of a host with an internal npm mirror and no vendor
+route, and blocking there would quietly freeze its agent forever. `system bootstrap` offers `yes` only where every
+enabled agent already carries a pin, so the offer does not reach a host whose agent could not be verified. Nothing
+in this layer hard-fails offline: the fetch carries a short `--connect-timeout` because it runs inside the relabel,
+and so inside an rpm `%post` that must succeed offline.
 
 ### Why the pin lives in the relabel helper
 
@@ -1128,7 +1146,7 @@ the SELinux half alone.
 The costs of that folding are bounded rather than absent, and both are handled where they arise: a networked step now
 sits inside an otherwise-local verb (which is why it fails soft and connects with a short timeout), and a pin mismatch
 fails a command an operator may have run for a label (which is correct — an entrypoint that is not the binary its vendor
-published is the more serious finding, and it is reported first).
+published is the more serious finding, and it is the line the run ends on, after the labelling it does not stop).
 
 ## Design notes <a id="ref-section-z2h7"></a>
 

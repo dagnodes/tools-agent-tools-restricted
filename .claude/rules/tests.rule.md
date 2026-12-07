@@ -233,13 +233,14 @@ under the same rule (group `manual`), so a tree its removal did not complete is 
 the root that script never takes.
 
 Two fixtures cannot carry the rule and are listed by their fixed paths instead: `integration/ai-tools-run.sh` probes
-entrypoint containment, and then a disabled agent's package, in `/opt/ai-tools/.nvm/versions/node/v0.0.1`
-and `integration/symlink-helper.sh` probes the repoint helper's own containment in `v0.0.2`, because each accepts
-an entrypoint only at a bare semver version directory. No Node release carries either version, so only those tests
-create them, and each test **fails** when its directory already exists: a skip would let residue silently cost
-the coverage. The teardown is the harness `EXIT` trap, which also fires on the `SIGTERM` the per-file timeout sends,
-so only a `SIGKILL` or a failed `rm` leaves residue for the sweep. The stable launcher directory is a sweep site too:
-`integration/symlink-helper.sh` gives a fixture launcher a link there under the name rule to drive the removal form.
+entrypoint containment, then a disabled agent's package, and then an entrypoint the sandbox account cannot hash,
+in `/opt/ai-tools/.nvm/versions/node/v0.0.1` and `integration/symlink-helper.sh` probes the repoint helper's own
+containment in `v0.0.2`, because each accepts an entrypoint only at a bare semver version directory. No Node release
+carries either version, so only those tests create them, and each test **fails** when its directory already exists:
+a skip would let residue silently cost the coverage. The teardown is the harness `EXIT` trap, which also fires
+on the `SIGTERM` the per-file timeout sends, so only a `SIGKILL` or a failed `rm` leaves residue for the sweep.
+The stable launcher directory is a sweep site too: `integration/symlink-helper.sh` gives a fixture launcher a link there
+under the name rule to drive the removal form.
 
 No automated file writes live runtime state. The one place a real hook runs is the manual script, where the Stop sweep
 advances the shared sweep marker under `.claude` as a session's would; the automated suite never moves that marker,
@@ -323,13 +324,21 @@ every launch on the host until the next reconcile. `integration/ai-tools-run.sh`
 and drives the mismatch refusal through the deployed shim — the feature's actual guarantee, and the one gate that needs
 a VALID executable to reach, since every other refusal case exits before it. Its complement (an unpinned entrypoint must
 NOT be refused, or an air-gapped host stops launching) is deliberately left to the pure verdict: no other part
-of that run is invalid, so driving it would start a real session. The shim marks a launch that carries a non-empty value
-under the name on its `entrypoint:` audit line ([launch](launch.rule.md)). Its sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`,
-which moves the labelling record written beside the pin, carries none of that weight — the record is reported without
-gating a launch — so `unit/entrypoint-verify.sh` redirects it at its testdir and writes real records
-through the library. `AI_TOOLS_ENTRYPOINT_STALE_DIR`, which moves the stale mark, carries the same weight as the label
-record's: the shim reads the mark to word a mismatch refusal it makes whatever the mark says, so
-`integration/ai-tools-run.sh` redirects it beside the pin directory, and the audit line does not mark it.
+of that run is invalid, so driving it would start a real session. The refusal of a pinned entrypoint the account cannot
+hash is driven through the deployed shim over a root-owned copy of `/usr/bin/true` at the agent's entrypoint path
+in `v0.0.1`, set `0111`, behind a control in which the readable fixture under a mismatching pin reaches `MSG-H7S2`,
+and the refusal of a pin it cannot read over the same fixture, with the pin at `0600` and as a dangling link,
+and the refusal of a launch whose verifier does not load, through a copy of the shim whose library line alone names
+a copy of the library tree without the verifier, beside the same copy with the verifier as the control; the pin gate
+itself, from its status check to the end of its `case`, is run from the installed shim's text over each verdict
+and status with its readers stubbed, since no live run returns a verdict the library does not have. The shim marks
+a launch that carries a non-empty value under the name on its `entrypoint:` audit line ([launch](launch.rule.md)). Its
+sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`, which moves the labelling record written beside the pin, carries none
+of that weight — the record is reported without gating a launch — so `unit/entrypoint-verify.sh` redirects it at its
+testdir and writes real records through the library. `AI_TOOLS_ENTRYPOINT_STALE_DIR`, which moves the stale mark,
+carries the same weight as the label record's: the shim reads the mark to word a mismatch refusal it makes whatever
+the mark says, so `integration/ai-tools-run.sh` redirects it beside the pin directory, and the audit line does not mark
+it.
 
 `AI_TOOLS_LAUNCHER_DIR` is read by each consumer of the one directory the stable launcher symlinks live in.
 In `ai-tools.sh` it is where the bootstrap gate and `status` read the enabled agents' links, operator-settable there
@@ -353,7 +362,10 @@ the walk rows' per-run rules, this suite does not mutate the host's SELinux poli
 the rule that is already registered, leaving the policy store unchanged; a fixture manifest would not, which is
 why the live-host command redirects the **launcher** rather than the manifest directory. `integration/entrypoint-pin.sh`
 redirects the manifest directory as well, and a `getenforce` stub answering `Disabled` keeps the labelling, and its
-rule, off the policy store. The pure decision behind the verdict is covered hermetically in `unit/relabel.sh`,
+rule, off the policy store; its two-agent section loads, at the helper's own source line, a wrapper that answers
+the labelling with a fixed report, so a failed pin step is driven beside a peer agent whose record reads `ok` without
+a store write, and the same section rewrites a kept pin at `0600` and runs a verifier path that does not load and one
+that loads without the label writer. The pure decision behind the verdict is covered hermetically in `unit/relabel.sh`,
 and the live agreement between declaration and installation in `integration/selinux.sh`; what this exercises is
 the wiring between them and the renderer's exit status.
 
@@ -595,23 +607,25 @@ record directories, so the label line under each pin reads from a fixture too �
 the opposite of a refusal: a pin a reconciliation declined to re-record is left standing and reads, on its own,
 as a verification that succeeded. So the tier line is asserted as a control, then the mark replacing it and counting
 toward the exit status, then a mark saying anything but `stale` leaving the line as it was — the record grammar
-deciding, rather than the file's presence. Each reader the section's lines call — the pin, the stale mark, the pin's
-kind, the label record — is removed after the CLI loaded it, through `cmd_status`, which must exit 5 under the section's
-code with no tier line and the later sections still printed, beside the same run with every reader as the control;
-the label reader is removed for an agent with no manifest URL and no pin as well, whose failed label record is reported
-and counted and an applied one reported, the verification-policy reader for an unpinned agent on a host requiring
-verification, which must not read as not blocked, and the label line's own guard keeps its code when it is called alone.
-A further section drives the Version section's Node line against fixture links: the version a link points into is
-the one named, two links naming different versions are reported as such, and a link outside the versioned shape claims
-none. Its closing section drives `cmd_status` whole, the host-reading sections stubbed to a known answer, over the exit
-fold `ai-tools-records(5)` states: a section that read a fault exits 4, the service registry's readers removed
-after the CLI loaded them exits 5 under its code with the later sections still printed, a section returning its
-unreadable status exits 5, a fault beside an unreadable reading exits 5, and the PATH ordering reader, the provider
-lister it reads launchers from and the managed-files reader each removed exit 5 under their section's code. The PATH
-ordering section run as root prints each launcher `n/a` and no remedy, beside the projects user's run naming the remedy
-as the control. Its last section drives the Caches section over fixture state files: each verdict the library counts
-returns 1 with the library's remedy under the line, an overdue cache returns 0 with the line its recorded reason
-selects, and an empty file and a value forged with a control byte read as `?` and are not counted.
+deciding, rather than the file's presence. A pin whose checksum does not read beside a valid `VERSION`,
+and a dangling-link pin, each read `PIN UNREADABLE` and count toward the exit status, and the dangling link is not read
+as an absent pin. Each reader the section's lines call — the pin, the stale mark, the pin's kind, the label record — is
+removed after the CLI loaded it, through `cmd_status`, which must exit 5 under the section's code with no tier line
+and the later sections still printed, beside the same run with every reader as the control; the label reader is removed
+for an agent with no manifest URL and no pin as well, whose failed label record is reported and counted and an applied
+one reported, the verification-policy reader for an unpinned agent on a host requiring verification, which must not read
+as not blocked, and the label line's own guard keeps its code when it is called alone. A further section drives
+the Version section's Node line against fixture links: the version a link points into is the one named, two links naming
+different versions are reported as such, and a link outside the versioned shape claims none. Its closing section drives
+`cmd_status` whole, the host-reading sections stubbed to a known answer, over the exit fold `ai-tools-records(5)`
+states: a section that read a fault exits 4, the service registry's readers removed after the CLI loaded them exits 5
+under its code with the later sections still printed, a section returning its unreadable status exits 5, a fault beside
+an unreadable reading exits 5, and the PATH ordering reader, the provider lister it reads launchers
+from and the managed-files reader each removed exit 5 under their section's code. The PATH ordering section run as root
+prints each launcher `n/a` and no remedy, beside the projects user's run naming the remedy as the control. Its last
+section drives the Caches section over fixture state files: each verdict the library counts returns 1 with the library's
+remedy under the line, an overdue cache returns 0 with the line its recorded reason selects, and an empty file
+and a value forged with a control byte read as `?` and are not counted.
 
 `launch-wrapper.sh` drives the gate library every agent's wrapper runs (`launch-wrapper.lib.sh`, see
 [launch](launch.rule.md)), one gate at a time and each in its fail direction, as the account the case is
@@ -1083,8 +1097,13 @@ and a fault beside that exits 5. The Entrypoints, Version and managed-files sect
 libraries, since `relabel.lib.sh` has no include guard: each reader they call, removed, prints one unreadable line
 and counts it, the Node line then does not claim a link read, and Entrypoints without a pin reader still names
 a mislabelled entrypoint from the live label reader, stubbed to report one, while the real reader with a function it
-calls removed reads as an unreadable label reading and never as inactive SELinux. Its Caches case pins the count this
-report keeps and the size it reads with `du` over a fixture home.
+calls removed reads as an unreadable label reading and never as inactive SELinux. Each state the launch refuses
+as the sandbox account and root reads through — a pin root's check does not read, a matching pin at `0600`,
+an entrypoint root could not hash, a matching entrypoint the account cannot read — is a counted problem line that never
+renders `VERIFIED`, beside the readable control that does; a `getfacl` that fails and an ACL entry on the pin are `?`
+lines, the second with its stale mark counted; and an agent with no release manifest and no pin reads `n/a`,
+and `UNVERIFIED`, counted, under the requirement. Its Caches case pins the count this report keeps and the size it reads
+with `du` over a fixture home.
 
 `path-order.sh` pins where an operator's shell finds an agent launcher (`path-order.lib.sh`, see
 [launch](launch.rule.md)) — the reading `operators add` asks with, `atr status` re-checks
@@ -1400,7 +1419,11 @@ status lines: every path at its type exits 0, the control; a config directory le
 and exits 1; a walk that left hardlinked files is said with its count and filed by the agent's verdict; a walk
 that could not start is filed `walker-unavailable`, apart from a refused declaration's `rule-not-registered`; and a name
 of an entrypoint the file-context database maps to another type exits 0 under its code and is filed `ok` with its
-reason. `relabel.sh` owns four properties of the entrypoint's names, over real hard links with the policy tools
+reason. It runs the helper's closing block over a count of failed pin steps: one closes the run at 1 with `MSG-W6V4`
+as its last coded line after the agent is filed, beside a labelling failure whose code prints ahead of it, a verifier
+that did not load closes under `MSG-H9M5`, and neither is the control at 0; the order the closing block cannot show,
+the labelling ahead of the first end call and the branch without the SELinux layer ending before its exit 0, is read
+as source. `relabel.sh` owns four properties of the entrypoint's names, over real hard links with the policy tools
 and the database's lookup stubbed: every name is counted as one record whatever bytes it carries, and the database's
 answer decides a printable one; every declared rule is registered ahead of the first `restorecon` and dropped ahead
 of the first revert; the discovery prints a path only where a status line prints it; and a read that could not be made,
@@ -1427,9 +1450,16 @@ a different report from the one it meant to make), a reason that is not a token 
 where the reader's charset clamp would silently lose it, and a round trip asserted through `services.lib.sh`'s **real**
 accessors, since a record and its reader are worth little unless they agree on the grammar. It closes with the one
 impure assertion that does not need a vendor: the library refuses a **non-root** pin write itself, rather than letting
-it fail on `EACCES`, so the caller can tell "not permitted" from "the directory is missing". The signed-manifest probe
-is not driven here — it needs the vendor's live endpoint, `gpgv`, and a 300 MB hash — and its boundary half (neither
-the pin, the pin directory, the shipped key, nor the library is agent-writable) is in `boundary/access.sh`.
+it fail on `EACCES`, so the caller can tell "not permitted" from "the directory is missing". Its check section drives
+`ai_tools_entrypoint_verify__check` over a fixture pin directory, where what must not happen is a launch verdict
+for a comparison not made: an entrypoint that is a symlink, a directory or unreadable reads `unreadable`, and a pin
+that is a symlink, a dangling link, malformed, unreadable or under a directory the runner cannot search reads
+`pin-unreadable`, beside a pin confirmed absent reading `unpinned` and a readable matching pair reading `ok`; the mode
+cases skip under root, which reads through them. The walk and mode predicates are driven over their states,
+and, as root, a pin write whose `chmod` fails returns non-zero and does not leave a record, beside the same write
+as the control. The signed-manifest probe is not driven here — it needs the vendor's live endpoint, `gpgv`, and a 300 MB
+hash — and its boundary half (neither the pin, the pin directory, the shipped key, nor the library is agent-writable) is
+in `boundary/access.sh`.
 
 `assets-verify.sh` is the runtime half of "a set links only under a signature the binding for its name pins"
 (`assets-verify.lib.sh`, see [shipped-assets](shipped-assets.rule.md)). It drives the installed library, as root,

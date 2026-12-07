@@ -776,10 +776,14 @@ ai_tools_version="@AI_TOOLS_VERSION@"; [[ "${ai_tools_version}" == @*@ ]] && ai_
 
 # The reader, the walk and the clamp are entrypoint-verify.lib.sh's, which the pin is written through as well,
 # so the banner and the pin cannot report different versions for one binary. The library is optional here -- a banner is
-# display, not a gate -- so a load that does not happen costs the version line and nothing else.
+# display, not a gate -- so a load that does not happen costs the version line and nothing else. The load's status is
+# kept for the pin gate: the library sets its include guard as it starts, so a later source of a load that failed
+# returns 0 without loading anything.
 agent_version="n/a"
+entrypoint_verify_loaded=no
 # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/entrypoint-verify.lib.sh
-if source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null \
+source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null && entrypoint_verify_loaded=yes
+if [[ "${entrypoint_verify_loaded}" == yes ]] \
         && declare -F ai_tools_entrypoint_verify__read_installed_version >/dev/null 2>&1; then
     declared_version="$(ai_tools_entrypoint_verify__read_installed_version "${session_exec_path}" || true)"
     [[ -n "${declared_version}" ]] && agent_version="${declared_version}"
@@ -853,23 +857,50 @@ fi
 # closing it, and the deployment it is for is the DAC-only one -- launch.rule.md carries why.
 #
 # The pin is checked in the same breath, this being the one place where hashing the file and starting it are adjacent.
-# A MISMATCH means the binary changed after root verified it, and refuses; an UNPINNED entrypoint launches unless
-# the operator required otherwise. Why those two outcomes differ, and what each costs, are in updater.rule.md.
-entrypoint_pin_verdict=unchecked
-# Guarded, not bare: the pin is a check the launch tightens with, and a missing library is a broken install rather than
-# agent action -- it degrades to "unchecked", which the require switch turns into a refusal on a host that declared
-# verification mandatory.
-# shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/entrypoint-verify.lib.sh
-if source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null \
-        && declare -F ai_tools_entrypoint_verify__check >/dev/null 2>&1; then
-    entrypoint_pin_verdict="$(ai_tools_entrypoint_verify__check "${agent_name}" "${session_exec_path}")" || true
+# Two verdicts start a session: OK, and UNPINNED unless the operator required verification. Every other verdict refuses
+# at every setting -- a MISMATCH, a pin this account could not compare with the binary, and a token this case does not
+# name. Why the outcomes differ, and what each costs, are in updater.rule.md. The verifier ships with ai-tools-base,
+# so a library that does not load is a broken install rather than agent action, and without it no verdict exists
+# that a session could start on: the launch refuses at every setting.
+if [[ "${entrypoint_verify_loaded}" != yes ]] \
+        || ! declare -F ai_tools_entrypoint_verify__check >/dev/null 2>&1 \
+        || ! declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1; then
+    audit warning "REFUSED: the entrypoint verifier did not load (${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh)"
+    refuse MSG-G7N3 "the entrypoint verifier ${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh did not load, so this launch cannot compare the agent binary with its pin -- refusing to start the session" \
+           'Reinstall the base package:' \
+           '  sudo dnf reinstall ai-tools-base'
 fi
+entrypoint_pin_status=0
+entrypoint_pin_verdict="$(ai_tools_entrypoint_verify__check "${agent_name}" "${session_exec_path}")" \
+    || entrypoint_pin_status=$?
+# A verdict counts only at the status the library's contract gives it, so a check that printed a launch verdict
+# and failed is a token the case does not name.
+case "${entrypoint_pin_verdict}:${entrypoint_pin_status}" in
+    ok:0|mismatch:1|unreadable:2|pin-unreadable:2|unpinned:2) ;;
+    *) entrypoint_pin_verdict="${entrypoint_pin_verdict:-empty} at status ${entrypoint_pin_status}" ;;
+esac
 # Through the library's own accessor, so this launch and the updater's activation gate cannot disagree about how strict
 # the host is.
 require_entrypoint_verify=no
-declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1 \
-    && ai_tools_entrypoint_verify__is_required && require_entrypoint_verify=yes
+ai_tools_entrypoint_verify__is_required && require_entrypoint_verify=yes
 audit info "entrypoint: agent=${agent_name} pin=${entrypoint_pin_verdict} require=${require_entrypoint_verify}${AI_TOOLS_RUN__ENTRYPOINT_PIN_DIR_FIELD}"
+
+# The remedy that replaces the binary, for the two refusals that end with it. It is NOT the provisioning command on its
+# own: its npm step is a no-op at an already-installed version, so a modified binary would survive it and every launch
+# would go on refusing. The package directory goes first, after every session has ended, so no process of this account
+# is running while root removes it; the operator lets each session finish or stops them all. The library composes
+# the directory, and prints nothing where the entrypoint does not sit inside one.
+declare -a entrypoint_remedy=( '  atr admin system bootstrap' )
+if [[ "${entrypoint_pin_verdict}" == mismatch || "${entrypoint_pin_verdict}" == unreadable ]]; then
+    entrypoint_package_dir=""
+    declare -F ai_tools_entrypoint_verify__find_package_dir >/dev/null 2>&1 \
+        && entrypoint_package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${session_exec_path}" \
+               "$(ai_tools_providers__read_agent_manifest_field "${agent_name}" npm_package || true)" 2>/dev/null || true)"
+    if [[ -n "${entrypoint_package_dir}" ]]; then
+        entrypoint_remedy=( 'End every running session first -- let each finish, or stop them all:' \
+            '  atr stop' "  sudo rm -rf ${entrypoint_package_dir}" "${entrypoint_remedy[@]}" )
+    fi
+fi
 
 case "${entrypoint_pin_verdict}" in
     mismatch)
@@ -882,19 +913,6 @@ case "${entrypoint_pin_verdict}" in
                 && [[ "$(ai_tools_entrypoint_verify__read_pin_kind "${agent_name}" 2>/dev/null || true)" == observed ]]; then
             entrypoint_pin_claim='the checksum root recorded for the binary as installed'
         fi
-        # The remedy is NOT the provisioning command on its own: its npm step is a no-op at an already-installed
-        # version, so the modified binary would survive it and every launch would go on refusing. The package directory
-        # goes first, after every session has ended, so no process of this account is running while root removes it;
-        # the operator lets each session finish or stops them all. The library composes the directory, and prints
-        # nothing where the entrypoint does not sit inside one.
-        entrypoint_package_dir=""
-        declare -F ai_tools_entrypoint_verify__find_package_dir >/dev/null 2>&1 \
-            && entrypoint_package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${session_exec_path}" \
-                   "$(ai_tools_providers__read_agent_manifest_field "${agent_name}" npm_package || true)" 2>/dev/null || true)"
-        declare -a entrypoint_remedy=( '  atr admin system bootstrap' )
-        [[ -n "${entrypoint_package_dir}" ]] \
-            && entrypoint_remedy=( 'End every running session first -- let each finish, or stop them all:' \
-                   '  atr stop' "  sudo rm -rf ${entrypoint_package_dir}" "${entrypoint_remedy[@]}" )
         # A `release-unverified` mark words this refusal and does not decide it. The wording applies while the binary
         # hashes to the checksum the mark records, so one changed since that reconcile reads as a changed binary
         # (updater.rule.md, ref-section-b3k5).
@@ -927,12 +945,42 @@ case "${entrypoint_pin_verdict}" in
                'Treat this toolchain as tampered and replace the binary -- reprovisioning alone' \
                'reinstalls nothing at an unchanged version:' \
                "${entrypoint_remedy[@]}" ;;
+    unreadable)
+        # A pin stands and the binary did not hash as this account: not a regular file it can read, or no sha256sum.
+        # On a DAC-only host the account owns its toolchain, so a binary it rewrote and set unreadable would otherwise
+        # start where the comparison would have read a mismatch. Root reads what this account cannot, so the reconcile
+        # says whether the bytes still match; the replacement restores a binary this account can read.
+        audit warning "REFUSED: entrypoint carries a pin and could not be hashed (${session_exec_path})"
+        refuse MSG-G5R6 'the agent entrypoint carries a pin, and this account could not hash it -- refusing to start the session' \
+               "entrypoint:  ${session_exec_path}" \
+               'Reconcile as root, which reads the binary and reports whether it still matches its pin:' \
+               '  atr admin system entrypoints relabel' \
+               'Then replace the binary, so this account can read it again:' \
+               "${entrypoint_remedy[@]}" ;;
+    pin-unreadable)
+        # A pin is present -- a symlink, a file this account cannot read, a malformed checksum -- or sits
+        # under a directory this account cannot search, so the launch cannot tell it from a pin that would read
+        # a mismatch. The reconcile rewrites the pin as root; the layout reconcile restores the state directory's modes.
+        audit warning "REFUSED: the entrypoint pin for ${agent_name} is present and could not be read"
+        entrypoint_pin_path="$(ai_tools_entrypoint_verify__get_pin_path "${agent_name}" 2>/dev/null || true)"
+        if [[ -n "$(ai_tools_providers__read_agent_manifest_field "${agent_name}" release_manifest_url 2>/dev/null || true)" ]]; then
+            entrypoint_pin_step='Rewrite it as root (this fetches the vendor'"'"'s signed release manifest, so the host must be online):'
+        else
+            entrypoint_pin_step='Rewrite it as root (this agent publishes no signed manifest, so root records the binary as installed):'
+        fi
+        refuse MSG-X8E4 'a pin is recorded for the agent entrypoint, and this account cannot read it -- refusing to start the session' \
+               "pin:  ${entrypoint_pin_path:-?}" \
+               "${entrypoint_pin_step}" \
+               '  atr admin system entrypoints relabel' \
+               'If the launch still refuses, restore the state directory'"'"'s modes:' \
+               '  atr admin system layout reconcile' ;;
     ok) # Either tier satisfies the switch: what it governs is an entrypoint carrying NO pin, and a pin recorded by
         # observation is one -- root hashed the installed binary, and this launch just matched it. Which tier a host
         # holds per agent is what the status reports name, so the operator sets the switch knowing that an agent
         # whose vendor publishes no signed manifest is covered against a change and not against its origin.
         ;;
-    *)  if [[ "${require_entrypoint_verify}" == yes ]]; then
+    unpinned)
+        if [[ "${require_entrypoint_verify}" == yes ]]; then
             audit warning "REFUSED: entrypoint unverified (${entrypoint_pin_verdict}) and AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set"
             # The reconcile reaches the network only for an agent whose manifest declares a release manifest; for one
             # that declares none it hashes what is installed, so naming an online host as a precondition would send
@@ -942,10 +990,15 @@ case "${entrypoint_pin_verdict}" in
             else
                 entrypoint_pin_step='Pin it (this agent publishes no signed manifest, so root records the binary as installed):'
             fi
-            refuse 'refusing to launch -- AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set in operator.conf, but this entrypoint carries no pin' \
+            refuse MSG-V2K7 'refusing to launch -- AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set in operator.conf, but this entrypoint carries no pin' \
                    "${entrypoint_pin_step}" \
                    '  atr admin system entrypoints relabel'
         fi ;;
+    *)  # A token this case does not name -- one a newer library adds -- is a state nobody listed as a launch, so it
+        # refuses, as the confinement verdict's unnamed token does.
+        audit warning "REFUSED: the entrypoint check did not name a launch state (pin=${entrypoint_pin_verdict})"
+        refuse MSG-U9Q8 "refusing to launch -- the entrypoint check answered \"${entrypoint_pin_verdict}\", which this launch does not start a session on" \
+               "Report it to the ai-tools maintainers with the launch line:  sudo journalctl -t ai-tools-run _UID=${UID} -n 5 --no-pager" ;;
 esac
 
 if [[ "$(resolve_entrypoint || true)" != "${session_exec_path}" \

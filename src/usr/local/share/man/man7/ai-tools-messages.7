@@ -1697,8 +1697,8 @@ WARNING.
 wrong type on ${subject}: it is '${detail}', NOT ${wanted} \-\- 'sudo restorecon \-nv ${subject}' shows the type a relabel sets, and 'sudo semanage fcontext \-C \-l' lists the local rules; then rerun: atr admin system entrypoints relabel
 .TP
 .B MSG-H9M5
-WARNING.
-entrypoint verifier unavailable (${ENTRYPOINT_VERIFY_LIB}) \-\- entrypoints will not be pinned
+ERROR.
+the entrypoint verifier ${ENTRYPOINT_VERIFY_LIB} did not load, so no entrypoint was verified or pinned and no label record was written \-\- atr status and atr admin status report an earlier run's records; reinstall ai\-tools\-base (sudo dnf reinstall ai\-tools\-base), then rerun: atr admin system entrypoints relabel
 .TP
 .B MSG-J3A6
 ERROR.
@@ -1833,6 +1833,14 @@ the launcher does not resolve to an executable inside ${entrypoint_version_root}
 ERROR.
 AI_TOOLS_PROJECT_DIR is not an existing directory: ${AI_TOOLS_PROJECT_DIR}
 .TP
+.B MSG-G5R6
+ERROR.
+the agent entrypoint carries a pin, and this account could not hash it \-\- refusing to start the session
+.TP
+.B MSG-G7N3
+ERROR.
+the entrypoint verifier ${AI_TOOLS_RUN__LIB_DIR}/entrypoint\-verify.lib.sh did not load, so this launch cannot compare the agent binary with its pin \-\- refusing to start the session
+.TP
 .B MSG-H7S2
 ERROR.
 the agent entrypoint does not match its recorded checksum \-\- refusing to start the session
@@ -1855,9 +1863,21 @@ refusing to launch \-\- this launch could not name the SELinux context the sessi
 Documented in
 .I /usr/share/doc/ai\-tools/docs/system/selinux.md.
 .TP
+.B MSG-U9Q8
+ERROR.
+refusing to launch \-\- the entrypoint check answered \e"${entrypoint_pin_verdict}\e", which this launch does not start a session on
+.TP
+.B MSG-V2K7
+ERROR.
+refusing to launch \-\- AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set in operator.conf, but this entrypoint carries no pin
+.TP
 .B MSG-W2G6
 ERROR.
 refusing to launch \-\- AI_TOOLS_REQUIRE_SELINUX is set in operator.conf, but ${dac_only_reason}, so the session would run with file permissions alone.
+.TP
+.B MSG-X8E4
+ERROR.
+a pin is recorded for the agent entrypoint, and this account cannot read it \-\- refusing to start the session
 .TP
 .B MSG-Z2J9
 ERROR.

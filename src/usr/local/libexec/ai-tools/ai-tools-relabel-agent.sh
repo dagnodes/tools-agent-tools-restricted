@@ -16,8 +16,9 @@
 #              confined session can write its own state. Freshly installed files are born the
 #              default type and only restorecon applies these.
 #
-# Why both live in one helper, and why a mismatch fails the run while an unverifiable entrypoint does not:
-# .claude/rules/updater.rule.md.
+# A failed pin step, and a verifier library that does not load, do not stop step 2: the run labels every enabled agent
+# and then ends non-zero on that line, as its last. Why both live in one helper, and why a mismatch fails the run while
+# an unverifiable entrypoint does not: .claude/rules/updater.rule.md.
 #
 # Exits 1 for an entrypoint that does not match its pin, a path that did not take its type, a rule that could not be
 # applied, a launcher the declared rule does not cover, and a launcher's path the file-context database maps to another
@@ -88,12 +89,18 @@ warn() {
     if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then code="$1"; shift; printf '%s\n' "${code}" >&2; fi
     printf 'ai-tools-relabel-agent: warn: %s\n' "$*" >&2
 }
-die() {
+# _ai_tools_relabel_agent__report_error [code] <message> : report an error as die does, without the exit, for a closing
+#   failure the run reports ahead of the line it ends on.
+_ai_tools_relabel_agent__report_error() {
     local code=""
     if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then code="$1"; shift; fi
     ai_tools_log__error "${code:+${code} }$*"
     [[ -z "${code}" ]] || printf '%s\n' "${code}" >&2
-    printf 'ai-tools-relabel-agent: error: %s\n' "$*" >&2; exit 1
+    printf 'ai-tools-relabel-agent: error: %s\n' "$*" >&2
+}
+die() {
+    _ai_tools_relabel_agent__report_error "$@"
+    exit 1
 }
 
 [[ "${EUID}" -eq 0 ]] || die MSG-M3E7 "must run as root (via sudo)"
@@ -156,33 +163,38 @@ fi
 # ── Step 1: entrypoint pinning ───────────────────────────────────────────────────────────────
 # Before the labelling and independent of it, so a DAC-only host still gets a pin.
 readonly ENTRYPOINT_VERIFY_LIB="/usr/local/lib/ai-tools/entrypoint-verify.lib.sh"
+# The verifier ships with ai-tools-base, so one that does not load is a broken install. No stub stands in for one of its
+# functions (shell-names.rule.md, Exceptions): the pin step does not run, every enabled agent is still labelled,
+# and the run ends non-zero under MSG-H9M5. The label record and the stale mark are that library's to write, so this run
+# writes neither. A load that defines some of the functions this helper calls is one that did not load.
+entrypoint_verify_loaded=yes
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/entrypoint-verify.lib.sh
-if ! source "${ENTRYPOINT_VERIFY_LIB}" 2>/dev/null \
-        || ! declare -F ai_tools_entrypoint_verify__verify_release >/dev/null 2>&1; then
-    warn MSG-H9M5 "entrypoint verifier unavailable (${ENTRYPOINT_VERIFY_LIB}) -- entrypoints will not be pinned"
-    ai_tools_log__warn "entrypoint verifier unavailable -- no entrypoint pinned this run"
-    ai_tools_entrypoint_verify__verify_release() { return 2; }
-    ai_tools_entrypoint_verify__write_pin() { return 1; }
-    ai_tools_entrypoint_verify__write_label() { return 1; }
-    ai_tools_entrypoint_verify__calculate_inputs_digest() { return 1; }
-    ai_tools_entrypoint_verify__calculate_sha256() { return 1; }
-    ai_tools_entrypoint_verify__write_stale() { return 1; }
-    ai_tools_entrypoint_verify__clear_stale() { return 0; }
-    ai_tools_entrypoint_verify__find_package_dir() { return 1; }
-fi
+source "${ENTRYPOINT_VERIFY_LIB}" 2>/dev/null || entrypoint_verify_loaded=""
+for entrypoint_verify_function in calculate_inputs_digest calculate_sha256 clear_stale evaluate_observed_pin \
+        evaluate_unverified_release_stale_mark find_package_dir is_pin_reusable is_regular_pin_with_other_read_bit \
+        read_installed_version read_pin read_pin_version read_stale_field verify_release write_label \
+        write_observed_pin write_pin write_stale; do
+    declare -F "ai_tools_entrypoint_verify__${entrypoint_verify_function}" >/dev/null 2>&1 || entrypoint_verify_loaded=""
+done
 
-# reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed binary, one per line, or an empty
-#   string when the package directory cannot be derived. `system bootstrap` alone does NOT do it -- its npm step is
-#   a no-op at an already-installed version, so the modified file survives the reprovision and the host keeps refusing
-#   every launch with no explanation. Removing the package directory is what makes the reinstall fetch it again. Every
-#   session ends first, so no process of the sandbox account is running while root removes files in that account's tree;
-#   the operator lets each finish or stops them all, since a session started before the change keeps running until it
+# reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed binary, one per line,
+#   and the provisioning command alone where the package directory cannot be derived. `system bootstrap` alone does NOT
+#   do it -- its npm step is a no-op at an already-installed version, so the modified file survives the reprovision
+#   and the host keeps refusing every launch with no explanation. Removing the package directory is what makes
+#   the reinstall fetch it again. Every session ends first, so no process of the sandbox account is running while root
+#   removes files in that account's tree; the operator lets each finish or stops them all, since a session started
+#   before the change keeps running until it
 #   ends.
 reinstall_remedy() {
     local agent="$1" entrypoint="$2" package package_dir
     package="$(ai_tools_providers__read_agent_manifest_field "${agent}" npm_package || true)"
     package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${entrypoint}" "${package}" 2>/dev/null || true)"
-    [[ -n "${package_dir}" ]] || return 0
+    # Where the entrypoint does not sit inside a package directory, the provisioning command alone, as the launch's
+    # refusal names it: a guessed path is not one root removes.
+    if [[ -z "${package_dir}" ]]; then
+        printf '  atr admin system bootstrap'
+        return 0
+    fi
     printf 'end every running session first -- let each finish, or stop them all:\n  atr stop\n  sudo rm -rf %s\n  atr admin system bootstrap' \
         "${package_dir}"
 }
@@ -207,14 +219,16 @@ report_entrypoint_refusal() {
 }
 
 # _ai_tools_relabel_agent__print_reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed
-#   binary, where the package directory can be derived.
+#   binary.
 _ai_tools_relabel_agent__print_reinstall_remedy() {
     local remedy
     remedy="$(reinstall_remedy "$1" "$2")"
-    if [[ -n "${remedy}" ]]; then
+    if [[ "${remedy}" == '  atr admin system bootstrap' ]]; then
+        say "the entrypoint does not sit inside a package directory -- reprovision the toolchain:"
+    else
         say "replace the binary and reprovision -- reprovisioning alone reinstalls nothing at an unchanged version:"
-        say "${remedy}"
     fi
+    say "${remedy}"
     return 0
 }
 
@@ -242,7 +256,6 @@ _ai_tools_relabel_agent__report_standing_stale_mark() {
 #   launch refuses. ai_tools_entrypoint_verify__evaluate_observed_pin holds that rule and is unit-tested over its table.
 observe_agent_entrypoint() {
     local agent="$1" entrypoint version observed pinned_version pinned_sha decision
-    declare -F ai_tools_entrypoint_verify__write_observed_pin >/dev/null 2>&1 || return 0
 
     entrypoint="$(ai_tools_relabel__resolve_agent_entrypoint_path "${agent}" || true)"
     if [[ -z "${entrypoint}" ]]; then
@@ -259,6 +272,11 @@ observe_agent_entrypoint() {
     pinned_sha="$(ai_tools_entrypoint_verify__read_pin "${agent}" 2>/dev/null || true)"
     decision="$(ai_tools_entrypoint_verify__evaluate_observed_pin \
                     "${pinned_version}" "${pinned_sha}" "${version}" "${observed}" || true)"
+    # Root reads a pin the launch cannot, so a pin kept by its content is rewritten where the sandbox account could not
+    # read it: the launch refuses that pin, and this run is the remedy its refusal names.
+    if [[ "${decision}" == keep ]] && ! ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit "${agent}"; then
+        decision=pin
+    fi
     case "${decision}" in
         keep)   say "${agent}: entrypoint unchanged since its pin for ${version} -- no signature to check"
                 ai_tools_entrypoint_verify__clear_stale "${agent}" || true ;;
@@ -318,7 +336,6 @@ pin_agent_entrypoint() {
     # A stale mark beside the pin is a finding no reuse can settle -- a signature that did not verify leaves the bytes
     # matching the pin -- so a run with one standing takes the full verification, and only that clears it.
     if [[ "${AI_TOOLS_ENTRYPOINT_PIN_REUSE:-0}" == "1" ]] \
-            && declare -F ai_tools_entrypoint_verify__is_pin_reusable >/dev/null 2>&1 \
             && [[ -z "$(ai_tools_entrypoint_verify__read_stale_field "${agent}" REASON 2>/dev/null || true)" ]]; then
         observed="$(ai_tools_entrypoint_verify__calculate_sha256 "${entrypoint}" 2>/dev/null || true)"
         if ai_tools_entrypoint_verify__is_pin_reusable "${agent}" "${version}" "${inputs}" "${observed}"; then
@@ -356,7 +373,6 @@ pin_agent_entrypoint() {
 #   updater.rule.md (ref-section-b3k5) states why.
 _ai_tools_relabel_agent__record_unverified_release_stale_mark() {
     local agent="$1" version="$2" entrypoint="$3" pinned_sha256 pinned_version installed_sha256 stale_reason
-    declare -F ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark >/dev/null 2>&1 || return 0
     pinned_sha256="$(ai_tools_entrypoint_verify__read_pin "${agent}" 2>/dev/null || true)"
     pinned_version="$(ai_tools_entrypoint_verify__read_pin_version "${agent}" 2>/dev/null || true)"
     installed_sha256="$(ai_tools_entrypoint_verify__calculate_sha256 "${entrypoint}" 2>/dev/null || true)"
@@ -400,13 +416,22 @@ if declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1; then
     while IFS=$'\t' read -r pin_agent _ _; do
         [[ -n "${pin_agent}" ]] || continue
         enabled_agents+=( "${pin_agent}" )
+        [[ -n "${entrypoint_verify_loaded}" ]] || continue
         pin_agent_entrypoint "${pin_agent}" || pin_failures=$(( pin_failures + 1 ))
     done < <(ai_tools_providers__list_enabled_agents 2>/dev/null)
 fi
-# Reported before any labelling outcome: an entrypoint that is not the binary its vendor published is a more serious
-# finding than any label, and the remedy is different in kind.
-(( pin_failures == 0 )) \
-    || die MSG-W6V4 "treat the toolchain as tampered: ${pin_failures} agent entrypoint(s) no longer match the checksum recorded for the installed version; the pin is left as it was, so their sessions refuse to start -- replace each binary with the two commands printed above, and investigate before launching a session"
+# _ai_tools_relabel_agent__end_on_verification_failure : end the run under MSG-H9M5 where the verifier did not load,
+#   and under MSG-W6V4 where a pin step failed, whatever the labelling returned. A failed pin step does not stop
+#   the labelling: every enabled agent is labelled, its record filed and the reconcile run first, so one agent's changed
+#   binary does not leave every other agent unlabelled and every launch on an enforcing host refused as mislabelled.
+#   The changed agent's launch refuses at its pin whatever its label, and the refusal prints each binary's remedy as it
+#   is found, so this line closes the run as its last.
+_ai_tools_relabel_agent__end_on_verification_failure() {
+    [[ -n "${entrypoint_verify_loaded}" ]] \
+        || die MSG-H9M5 "the entrypoint verifier ${ENTRYPOINT_VERIFY_LIB} did not load, so no entrypoint was verified or pinned and no label record was written -- atr status and atr admin status report an earlier run's records; reinstall ai-tools-base (sudo dnf reinstall ai-tools-base), then rerun: atr admin system entrypoints relabel"
+    (( pin_failures == 0 )) \
+        || die MSG-W6V4 "treat the toolchain as tampered: ${pin_failures} agent entrypoint(s) no longer match the checksum recorded for the installed version; the pin is left as it was, so their sessions refuse to start -- replace each binary with the two commands printed above, and investigate before launching a session"
+}
 
 # Collect the report first, so the lib's return code survives (2 = the SELinux layer is not active here, which is
 # a supported deployment and not a failure).
@@ -420,6 +445,7 @@ report="$(ai_tools_relabel__label_agent_paths)" || status=$?
 #   they have, the counterpart to the pin the verification half writes. Best-effort: a record that cannot be written is
 #   reported and never changes the outcome of the relabel it describes.
 record_label_outcome() {
+    [[ -n "${entrypoint_verify_loaded}" ]] || return 0
     ai_tools_entrypoint_verify__write_label "$1" "$2" "${3:-}" && return 0
     warn MSG-G5H9 "could not record ${1}'s labelling outcome for atr status"
     ai_tools_log__warn "could not write the label record for $1"
@@ -434,6 +460,7 @@ if (( status == 2 )); then
         [[ -n "${label_agent}" ]] || continue
         record_label_outcome "${label_agent}" skipped selinux-inactive
     done
+    _ai_tools_relabel_agent__end_on_verification_failure
     exit 0
 fi
 
@@ -554,22 +581,34 @@ record_label_outcomes
 # and WHICH upstream is what the two causes differ in: an incomplete package is repaired by the run that installs
 # the toolchain, a stale manifest by a newer agent package. Reporting either one under the other's remedy is a loop
 # of its own -- an RPM update does not install an npm package's missing dependency.
-(( copied == 0 )) \
-    || die MSG-J3A6 "a copied toolchain link stops this relabel: ${copied} agent(s) resolve their launcher to a copy of the entrypoint rather than to it, so the file a session execs cannot be labelled; the toolchain run restores the links: atr admin system bootstrap, then rerun"
-(( incomplete == 0 )) \
-    || die MSG-D7H2 "an incomplete agent package stops this relabel: ${incomplete} agent(s) do not have the entrypoint their manifest declares installed at all, so it cannot be labelled; that executable comes from the sandbox toolchain rather than from the RPM, so reinstall it: atr admin system bootstrap, then rerun; where that run reports the package incomplete again, its npm output names what was left out"
-(( stale == 0 )) \
-    || die MSG-M2M5 "a stale declaration stops this relabel: ${stale} agent(s) install their entrypoint where their manifest no longer says, so it cannot be labelled; update the agent package (dnf update 'ai-tools-agents-*'), then rerun"
+labelling_failed=0
+if (( copied > 0 )); then
+    labelling_failed=1
+    _ai_tools_relabel_agent__report_error MSG-J3A6 "a copied toolchain link stops this relabel: ${copied} agent(s) resolve their launcher to a copy of the entrypoint rather than to it, so the file a session execs cannot be labelled; the toolchain run restores the links: atr admin system bootstrap, then rerun"
+elif (( incomplete > 0 )); then
+    labelling_failed=1
+    _ai_tools_relabel_agent__report_error MSG-D7H2 "an incomplete agent package stops this relabel: ${incomplete} agent(s) do not have the entrypoint their manifest declares installed at all, so it cannot be labelled; that executable comes from the sandbox toolchain rather than from the RPM, so reinstall it: atr admin system bootstrap, then rerun; where that run reports the package incomplete again, its npm output names what was left out"
+elif (( stale > 0 )); then
+    labelling_failed=1
+    _ai_tools_relabel_agent__report_error MSG-M2M5 "a stale declaration stops this relabel: ${stale} agent(s) install their entrypoint where their manifest no longer says, so it cannot be labelled; update the agent package (dnf update 'ai-tools-agents-*'), then rerun"
 # Every other failure the library returned: a path that did not take its type, a launcher path the database maps
 # to another type, a rule that could not be registered. Each is a session that breaks, a mislabelled entrypoint refused
 # at launch and a mislabelled config directory left unwritable to the agent, and each was warned about with its path,
 # its cause and its remedy, so one closing line fails the run over all of them.
-(( status == 0 )) \
-    || die MSG-N9B9 "agent labelling did not complete -- see the warnings above"
+elif (( status != 0 )); then
+    labelling_failed=1
+    _ai_tools_relabel_agent__report_error MSG-N9B9 "agent labelling did not complete -- see the warnings above"
+fi
 
-if (( labelled > 0 )); then
-    say "all ${labelled} path(s) labelled -- exit any running session and relaunch"
+if (( labelling_failed == 0 && labelled > 0 )); then
+    if (( pin_failures == 0 )); then
+        say "all ${labelled} path(s) labelled -- exit any running session and relaunch"
+    else
+        say "all ${labelled} path(s) labelled"
+    fi
     ai_tools_log__info "relabelled ${labelled} agent path(s)"
-elif [[ -z "${report}" ]]; then
+elif (( labelling_failed == 0 )) && [[ -z "${report}" ]]; then
     say "no enabled agent declares a file-context rule -- nothing to label"
 fi
+_ai_tools_relabel_agent__end_on_verification_failure
+(( labelling_failed == 0 )) || exit 1

@@ -355,6 +355,28 @@ else
     fi
 fi
 
+# (7b2) On a DAC-only host the sandbox account can set its own binary unreadable, and the launch then refuses it
+# as unhashable (integration/ai-tools-run.sh). Under the policy a session does not reach that state, since the loaded
+# policy does not give ai_tools_t `setattr` on ai_tools_exec_t. tests/boundary probes as the account outside ai_tools_t,
+# where DAC permits the chmod, so this half reads the loaded policy. The control is the `execute` grant the domain holds
+# on the same type, which shows the query reads the loaded policy. Read-only, as (7b).
+section "SELinux: the confined domain does not hold setattr on the entrypoint"
+
+if ! command -v sesearch >/dev/null 2>&1; then
+    skip "setattr on the entrypoint" "sesearch (setools-console) not installed"
+else
+    # Captured ahead of the search (ref-section-d9x2).
+    exec_setattr_rules="$(sesearch -A -s ai_tools_t -t ai_tools_exec_t -c file -p setattr 2>/dev/null || true)"
+    exec_execute_rules="$(sesearch -A -s ai_tools_t -t ai_tools_exec_t -c file -p execute 2>/dev/null || true)"
+    if [[ "$(grep -c '^allow ' <<<"${exec_execute_rules}")" -lt 1 ]]; then
+        fail "control: sesearch finds no execute grant for ai_tools_t on ai_tools_exec_t, so a missing setattr grant shows nothing"
+    elif grep -q '^allow ' <<<"${exec_setattr_rules}"; then
+        fail "ai_tools_t holds setattr on ai_tools_exec_t -- a session could set its own entrypoint unreadable: $(grep '^allow ' <<<"${exec_setattr_rules}" | awk 'NR <= 2' | tr '\n' ' ')"
+    else
+        pass "ai_tools_t does not hold setattr on ai_tools_exec_t (control: it holds execute)"
+    fi
+fi
+
 # (7c) The handback domain opens the agent's temp type and does not hold a relabel right. A file the session made
 # in /tmp and moved into a project keeps ai_tools_tmp_t, and the helper opens it to pin it before the chown,
 # so the loaded policy must grant ai_tools_handback_t `open` on that type. The same domain must not hold `relabelfrom`
