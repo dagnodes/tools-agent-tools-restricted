@@ -760,8 +760,10 @@ The seam refuses the launch where trust fails: `ai-tools-run` refuses (`MSG-A5Z2
 or a fragment it would source fails the trust predicate, naming the owner and mode the predicate read, under the rules
 in [The sandbox cannot widen its own surface](#the-sandbox-cannot-widen-its-own-surface), and refuses (`MSG-B9Y2`)
 a directory the predicate passes that the sandbox account cannot search, or a file it cannot read, since the predicate
-reads owner and mode alone. A provider that does not ship a file, and a host without the directory, contribute no
-environment. A fragment self-gates on its host tool, so it is inert on a host without the toolchain even when enabled.
+reads owner and mode alone. `ai-tools-base` ships the directory, so a `session-env.d` that does not exist, or a name
+there that is not a directory, refuses the launch (`MSG-M8Z9`), where every provider's file would otherwise read
+as absent. A provider that does not ship a file does not contribute any environment. A fragment self-gates on its host
+tool, so it is inert on a host without the toolchain even when enabled.
 
 A fragment runs in `ai-tools-run`'s own scope, so it appends to the two arrays and stops there: it must not exec,
 prompt, read stdin (the loop feeding it is on a process substitution), or depend on the caller's environment, and it

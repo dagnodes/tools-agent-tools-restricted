@@ -677,14 +677,24 @@ _ai_tools_run__refuse_unreadable_session_env() {
     refuse MSG-B9Y2 "a session-env input this account cannot read -- refusing to launch" \
            "${1}: ${unreadable_reason}"
 }
-# _ai_tools_run__source_session_env : source the session env in the order this section states. A host without
-# the directory has no fragment to source; a directory this account cannot search refuses, since every fragment in it
-# would read as absent.
+# _ai_tools_run__refuse_missing_session_env_dir <what-was-found> : the refusal for a session-env directory that does not
+# exist or is not a directory. ai-tools-base ships it, so its absence is an install that is not whole, and every
+# provider's file in it would read as absent.
+_ai_tools_run__refuse_missing_session_env_dir() {
+    audit warning "REFUSED: session-env directory ${SESSION_ENV_DIR} ${1}"
+    refuse MSG-M8Z9 "the session-env directory is missing -- refusing to launch" \
+           "${SESSION_ENV_DIR} ${1}; ai-tools-base ships it. The layout reconcile creates a missing directory and names the step for any other entry there:" \
+           '  atr admin system layout reconcile' \
+           'then a reinstall of each provider package restores the files it ships there'
+}
+# _ai_tools_run__source_session_env : source the session env in the order this section states. A directory that does not
+# exist or is not a directory refuses, and so does one this account cannot search, since every fragment in it would read
+# as absent.
 _ai_tools_run__source_session_env() {
-    if [[ -e "${SESSION_ENV_DIR}" || -L "${SESSION_ENV_DIR}" ]] && ! ai_tools_conf__is_trusted "${SESSION_ENV_DIR}"; then
-        _ai_tools_run__refuse_untrusted_session_env "${SESSION_ENV_DIR}"
-    fi
-    [[ -d "${SESSION_ENV_DIR}" ]] || return 0
+    [[ -e "${SESSION_ENV_DIR}" || -L "${SESSION_ENV_DIR}" ]] \
+        || _ai_tools_run__refuse_missing_session_env_dir "does not exist"
+    ai_tools_conf__is_trusted "${SESSION_ENV_DIR}" || _ai_tools_run__refuse_untrusted_session_env "${SESSION_ENV_DIR}"
+    [[ -d "${SESSION_ENV_DIR}" ]] || _ai_tools_run__refuse_missing_session_env_dir "is not a directory"
     [[ -x "${SESSION_ENV_DIR}" ]] || _ai_tools_run__refuse_unreadable_session_env "${SESSION_ENV_DIR}"
     while IFS= read -r enabled_integration_name; do
         [[ -n "${enabled_integration_name}" ]] && source_session_env_fragment "${enabled_integration_name}"

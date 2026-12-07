@@ -157,8 +157,9 @@ fi
 crun_session_env_functions="$(extract_function "${CRUN}" refuse; extract_function "${CRUN}" source_session_env_fragment
     extract_function "${CRUN}" _ai_tools_run__refuse_untrusted_session_env
     extract_function "${CRUN}" _ai_tools_run__refuse_unreadable_session_env
+    extract_function "${CRUN}" _ai_tools_run__refuse_missing_session_env_dir
     extract_function "${CRUN}" _ai_tools_run__source_session_env)"
-if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 5 ]]; then
+if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 6 ]]; then
     fail "ai-tools-run's session-env functions are not where this reads them -- an installed shim older than this checkout reads this way until a reinstall"
 else
     crun_env_dir="${TESTDIR}/session-env.d"
@@ -225,6 +226,31 @@ else
             fail "a dangling fragment symlink read as an absent fragment: ${crun_env_out}"
         fi
         rm -f "${crun_env_dir}/acme.env.sh"; crun_env_file acme.env.sh ACME=1
+        # A session-env directory that does not exist, and a name there that is not a directory, each refuse
+        # under MSG-M8Z9: ai-tools-base ships the directory, so every provider's file would otherwise read as absent.
+        mv "${crun_env_dir}" "${TESTDIR}/session-env.d.aside"
+        if [[ -e "${crun_env_dir}" || -L "${crun_env_dir}" ]]; then
+            fail "fixture: ${crun_env_dir} still exists after it was moved aside"
+        else
+            crun_session_env_run
+            if [[ "${crun_env_status}" -ne 0 ]]; then
+                assert_msg MSG-M8Z9 "${crun_env_out}" "a session-env directory that does not exist refuses the launch"
+            else
+                fail "a session-env directory that does not exist launched without any provider's file: ${crun_env_out}"
+            fi
+        fi
+        printf '%s\n' '# not a directory' > "${crun_env_dir}"; chown root:root "${crun_env_dir}"; chmod 0644 "${crun_env_dir}"
+        if [[ "$(stat -c '%F %u %a' "${crun_env_dir}")" != "regular file 0 644" ]]; then
+            fail "fixture: ${crun_env_dir} is not a root-owned 644 regular file ($(stat -c '%F %u %a' "${crun_env_dir}"))"
+        else
+            crun_session_env_run
+            if [[ "${crun_env_status}" -ne 0 ]]; then
+                assert_msg MSG-M8Z9 "${crun_env_out}" "a root-owned file in the session-env directory's place refuses the launch"
+            else
+                fail "a root-owned file in the session-env directory's place launched without any provider's file: ${crun_env_out}"
+            fi
+        fi
+        rm -f "${crun_env_dir}"; mv "${TESTDIR}/session-env.d.aside" "${crun_env_dir}"
         # The trust predicate reads owner and mode alone, so a root-owned directory the sandbox account cannot search,
         # or a fragment it cannot read, passes it; each refuses under MSG-B9Y2, where a fragment in an unsearchable
         # directory would read as absent. Root reads past every mode, so these run as the sandbox account (as_sandbox),
