@@ -942,7 +942,7 @@ case "${entrypoint_pin_verdict}" in
             else
                 entrypoint_pin_step='Pin it (this agent publishes no signed manifest, so root records the binary as installed):'
             fi
-            refuse 'refusing to launch -- AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set in operator.conf, but this entrypoint carries no pin' \
+            refuse MSG-V2K7 'refusing to launch -- AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set in operator.conf, but this entrypoint carries no pin' \
                    "${entrypoint_pin_step}" \
                    '  atr admin system entrypoints relabel'
         fi ;;
