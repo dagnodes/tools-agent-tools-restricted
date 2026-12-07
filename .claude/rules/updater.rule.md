@@ -699,17 +699,26 @@ installed when the refusal happened, which the pin by construction does not hold
 **A release the reconcile could not verify leaves the pin as it was too.** The run then compares the installed bytes
 with the pin, as the launch does, so what it records is what the next launch reads, and it names the outcome in one line
 after `MSG-B6H9`; `ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark` holds the outcomes and what each
-one files, keeps or clears. The table follows from what each mark is about. A `release-unverified` mark carries the
-checksum of the bytes the run read, so the wording it gives the launch applies to those bytes alone. Where the bytes
+one files, keeps or clears. The table follows from what each mark is about. A `release-unverified` mark carries
+the checksum of the bytes the run read, so the wording it gives the launch applies to those bytes alone. Where the bytes
 differ under another release, a mark of a changed binary is kept, since the installed version is the sandbox account's
 to write and an unverified-update wording must not replace it. A signature failure is a finding about the vendor's
 manifest rather than about the bytes, so matching bytes and a reused pin do not clear it; a run that records a pin does.
-One sequence drops it without such a run, and is accepted: a change under the pinned version replaces it with
-`changed-under-same-version`, and once the pinned bytes are restored a later run clears that mark. **Every outcome of
-this branch exits 0**: the release could not be verified, an rpm `%post` runs the helper offline, and a failed pin step
-stops the run before it labels any agent. Where the bytes differ from the pin, the launch refuses on it whatever the run
-returns, and where a mark stands, both status reports count it. How the launch words its refusal from the mark is
-[launch](launch.rule.md)'s.
+One sequence drops it without such a run, and is accepted: a change under the pinned version replaces it
+with `changed-under-same-version`, and once the pinned bytes are restored a later run clears that mark. **Every outcome
+of this branch exits 0**: the release could not be verified, and an rpm `%post` runs the helper offline. Where the bytes
+differ from the pin, the launch refuses on it whatever the run returns, and where a mark stands, both status reports
+count it. How the launch words its refusal from the mark is [launch](launch.rule.md)'s.
+
+**A failed pin step does not stop the labelling.** The run labels every enabled agent, files each label record
+and reconciles, and then ends non-zero under `MSG-W6V4` as its last line, whatever the labelling returned, the status
+of a host without the SELinux layer included; where the labelling failed too, its closing code prints ahead
+of `MSG-W6V4`. One agent's changed binary therefore does not leave every other enabled agent unlabelled,
+which on an enforcing host would refuse every launch as mislabelled, and the changed agent's launch refuses at its pin
+whatever its label. A verifier library that does not load is an error of the same shape: the helper does not stand
+in for one of its functions, the pin step does not run, every agent is labelled, neither the label record nor the stale
+mark is written, since both are that library's, and the run ends non-zero under `MSG-H9M5` naming the reinstall
+of `ai-tools-base`.
 
 The mark is **cleared** by any run that records a pin for that agent — a fresh pin, a re-pin, an observed-tier
 `keep` — so a host that has been repaired stops reporting; a pin with a mark beside it is not reused, so a reused
@@ -1137,7 +1146,7 @@ the SELinux half alone.
 The costs of that folding are bounded rather than absent, and both are handled where they arise: a networked step now
 sits inside an otherwise-local verb (which is why it fails soft and connects with a short timeout), and a pin mismatch
 fails a command an operator may have run for a label (which is correct — an entrypoint that is not the binary its vendor
-published is the more serious finding, and it is reported first).
+published is the more serious finding, and it is the line the run ends on, after the labelling it does not stop).
 
 ## Design notes <a id="ref-section-z2h7"></a>
 

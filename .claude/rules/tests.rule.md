@@ -361,9 +361,12 @@ the walk rows' per-run rules, this suite does not mutate the host's SELinux poli
 the rule that is already registered, leaving the policy store unchanged; a fixture manifest would not, which is
 why the live-host command redirects the **launcher** rather than the manifest directory. `integration/entrypoint-pin.sh`
 redirects the manifest directory as well, and a `getenforce` stub answering `Disabled` keeps the labelling, and its
-rule, off the policy store. The pure decision behind the verdict is covered hermetically in `unit/relabel.sh`,
-and the live agreement between declaration and installation in `integration/selinux.sh`; what this exercises is
-the wiring between them and the renderer's exit status.
+rule, off the policy store; its two-agent section loads, at the helper's own source line, a wrapper that answers
+the labelling with a fixed report, so a failed pin step is driven beside a peer agent whose record reads `ok` without
+a store write, and the same section rewrites a kept pin at `0600` and runs a verifier path that does not load. The pure
+decision behind the verdict is covered hermetically in `unit/relabel.sh`, and the live agreement between declaration
+and installation in `integration/selinux.sh`; what this exercises is the wiring between them and the renderer's exit
+status.
 
 `AI_TOOLS_RELABEL_LOCK` and `AI_TOOLS_RELABEL_LOCK_WAIT` (`relabel.lib.sh`) are the first of the family a test drives
 directly: they move the lock that serializes writes to the policy store, and shorten the wait for it,
@@ -1413,7 +1416,11 @@ status lines: every path at its type exits 0, the control; a config directory le
 and exits 1; a walk that left hardlinked files is said with its count and filed by the agent's verdict; a walk
 that could not start is filed `walker-unavailable`, apart from a refused declaration's `rule-not-registered`; and a name
 of an entrypoint the file-context database maps to another type exits 0 under its code and is filed `ok` with its
-reason. `relabel.sh` owns four properties of the entrypoint's names, over real hard links with the policy tools
+reason. It runs the helper's closing block over a count of failed pin steps: one closes the run at 1 with `MSG-W6V4`
+as its last coded line after the agent is filed, beside a labelling failure whose code prints ahead of it, a verifier
+that did not load closes under `MSG-H9M5`, and neither is the control at 0; the order the closing block cannot show,
+the labelling ahead of the first end call and the branch without the SELinux layer ending before its exit 0, is read
+as source. `relabel.sh` owns four properties of the entrypoint's names, over real hard links with the policy tools
 and the database's lookup stubbed: every name is counted as one record whatever bytes it carries, and the database's
 answer decides a printable one; every declared rule is registered ahead of the first `restorecon` and dropped ahead
 of the first revert; the discovery prints a path only where a status line prints it; and a read that could not be made,

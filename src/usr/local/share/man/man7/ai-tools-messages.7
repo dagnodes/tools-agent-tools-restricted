@@ -1697,8 +1697,8 @@ WARNING.
 wrong type on ${subject}: it is '${detail}', NOT ${wanted} \-\- 'sudo restorecon \-nv ${subject}' shows the type a relabel sets, and 'sudo semanage fcontext \-C \-l' lists the local rules; then rerun: atr admin system entrypoints relabel
 .TP
 .B MSG-H9M5
-WARNING.
-entrypoint verifier unavailable (${ENTRYPOINT_VERIFY_LIB}) \-\- entrypoints will not be pinned
+ERROR.
+the entrypoint verifier ${ENTRYPOINT_VERIFY_LIB} did not load, so no entrypoint was verified or pinned and no label record was written \-\- atr status and atr admin status report an earlier run's records; reinstall ai\-tools\-base (sudo dnf reinstall ai\-tools\-base), then rerun: atr admin system entrypoints relabel
 .TP
 .B MSG-J3A6
 ERROR.
