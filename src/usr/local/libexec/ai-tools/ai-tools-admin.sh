@@ -2764,9 +2764,10 @@ status_managed_files() {
 # independently: verification can succeed while labelling does not, leaving a green pin written by the very run
 # whose labelling failed.
 #
-# Only two states here count toward the exit status, and both stop the next launch: an unpinned entrypoint
-# where AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set, and a mislabelled path. Unpinned without that setting is a supported
-# state -- an air-gapped host, a release published without a manifest -- so it is reported and left uncounted.
+# The states counted toward the exit status each stop the next launch: a mismatch, a pin or an entrypoint the launch
+# cannot read or hash, an unpinned entrypoint where AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set, and a mislabelled path.
+# Unpinned without that setting is a supported state -- an air-gapped host, a release published without a manifest --
+# so it is reported and left uncounted.
 status_entrypoints() {
     heading "Entrypoints"
     # The provider, entrypoint, relabel and service libraries answer this section between them, and a partial load must
@@ -2784,6 +2785,7 @@ status_entrypoints() {
             || ! declare -F ai_tools_entrypoint_verify__read_pin_kind  >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__check          >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__is_required    >/dev/null 2>&1 \
+            || ! declare -F ai_tools_entrypoint_verify__is_pin_world_readable >/dev/null 2>&1 \
             || ! declare -F ai_tools_relabel__resolve_agent_entrypoint_path >/dev/null 2>&1 \
             || ! declare -F ai_tools_services__read_stamp_field   >/dev/null 2>&1 \
             || ! declare -F ai_tools_services__read_stamp_age     >/dev/null 2>&1 \
@@ -2804,7 +2806,7 @@ status_entrypoints() {
         # as such rather than as perpetually unverified.
         pin="$(ai_tools_entrypoint_verify__get_pin_path "${agent}" 2>/dev/null || true)"
         if [[ -z "$(ai_tools_providers__read_agent_manifest_field "${agent}" release_manifest_url 2>/dev/null || true)" \
-              && ! -e "${pin}" ]]; then
+              && ! -e "${pin}" && ! -L "${pin}" ]]; then
             st "n/a" "${agent}  its package declares no signed release manifest, and root has recorded no pin yet"
             continue
         fi
@@ -2818,15 +2820,33 @@ status_entrypoints() {
             st MISMATCH "${agent}  the installed entrypoint does not match its pin${version:+ (${version})} -- its sessions refuse to start"
             detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
+        elif [[ "${live}" == pin-unreadable ]] \
+                || { [[ "${live}" == ok ]] && ! ai_tools_entrypoint_verify__is_pin_world_readable "${agent}"; }; then
+            # Ahead of every branch that reads the pin's VERSION: the launch reads the pin as the sandbox account,
+            # so a pin root reads and that account does not -- a link, a malformed checksum, a mode without the read bit
+            # for others -- refuses every session whatever its fields say.
+            st "PIN UNREADABLE" "${agent}  its pin is present and the sandbox account cannot read it -- its sessions refuse to start"
+            detail "atr admin system entrypoints relabel   (rewrites the pin)"
+            STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
         elif [[ "${live}" == unreadable ]]; then
-            # A reading this report promises and could not make: the pin's own fields must not render as VERIFIED over
-            # a binary no hash was taken of.
-            st UNREADABLE "${agent}  the installed entrypoint could not be hashed, so this report cannot say whether it matches its pin"
-            detail "atr admin system entrypoints relabel   (re-reads the entrypoint)"
-            STATUS_UNREADABLE=$(( STATUS_UNREADABLE + 1 ))
-            if entrypoint_stale_mark "${agent}" "${live}" "${strict}"; then
-                STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
-            fi
+            # Root could not hash the binary beside a pin, so the sandbox account cannot either, and the launch refuses
+            # it. The pin's own fields must not render as VERIFIED over a binary no hash was taken of.
+            st UNREADABLE "${agent}  the installed entrypoint could not be hashed beside its pin -- its sessions refuse to start"
+            detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
+            STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
+            entrypoint_stale_mark "${agent}" "${live}" "${strict}" || true
+        elif [[ "${live}" == ok ]] \
+                && [[ "$(ai_tools_admin__read_sandbox_read_access "$(ai_tools_relabel__resolve_agent_entrypoint_path \
+                         "${agent}" 2>/dev/null || true)")" == no ]]; then
+            # Root reads a file the sandbox account cannot, so a binary this report hashes as matching still refuses
+            # at the launch, which hashes it as that account.
+            st UNREADABLE "${agent}  the sandbox account cannot read the installed entrypoint, so its sessions refuse to start"
+            detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
+            STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
+        elif [[ "${live}" == ok ]] \
+                && [[ "$(ai_tools_admin__read_sandbox_read_access "$(ai_tools_relabel__resolve_agent_entrypoint_path \
+                         "${agent}" 2>/dev/null || true)")" == acl ]]; then
+            st "?" "${agent}  the installed entrypoint carries ACL entries, so this report did not read whether the sandbox account can hash it"
         elif entrypoint_stale_mark "${agent}" "${live}" "${strict}"; then
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
         elif [[ -z "${live}" && -n "${version}" ]]; then
@@ -2900,6 +2920,31 @@ entrypoint_live_verdict() {
     ai_tools_entrypoint_verify__check "${agent}" "${entrypoint}" 2>/dev/null || true
 }
 
+# ai_tools_admin__read_sandbox_read_access <path> : print whether the sandbox account can read <path> -- `yes`, `no`,
+#   `acl` where the file carries an ACL entry, or `unknown` where <path> is not a regular file or a reading failed. Read
+#   as data, with one `getfacl` and one `stat`: a status report does not start a process of the account. Owner, group
+#   and mode decide for a file without an ACL entry, which the toolchain does not carry, and the owner's bits alone
+#   decide where the account owns the file, as the kernel decides.
+ai_tools_admin__read_sandbox_read_access() {
+    local path="${1:-}" acl uid gids owner group mode
+    [[ -n "${path}" && -f "${path}" && ! -L "${path}" ]] || { printf 'unknown'; return 0; }
+    acl="$(getfacl -s -p -- "${path}" 2>/dev/null)" || { printf 'unknown'; return 0; }
+    [[ -z "${acl}" ]] || { printf 'acl'; return 0; }
+    uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || { printf 'unknown'; return 0; }
+    gids="$(id -G "${SANDBOX_USER}" 2>/dev/null)" || { printf 'unknown'; return 0; }
+    IFS=' ' read -r owner group mode <<<"$(stat -c '%u %g %a' -- "${path}" 2>/dev/null || true)"
+    [[ "${owner}" =~ ^[0-9]+$ && "${group}" =~ ^[0-9]+$ && "${mode}" =~ ^[0-7]{3,4}$ ]] \
+        || { printf 'unknown'; return 0; }
+    if [[ "${owner}" == "${uid}" ]]; then
+        (( 8#${mode} & 8#400 )) && { printf 'yes'; return 0; }
+    elif [[ " ${gids} " == *" ${group} "* ]]; then
+        (( 8#${mode} & 8#040 )) && { printf 'yes'; return 0; }
+    else
+        (( 8#${mode} & 8#004 )) && { printf 'yes'; return 0; }
+    fi
+    printf 'no'
+}
+
 # entrypoint_stale_mark <agent> <live-verdict> <strict>: report, and return 0, when a reconciliation left a stale mark
 # for this agent; returns non-zero when there is none, the ordinary state. The line states the mark beside
 # <live-verdict>, this report's own reading of the installed entrypoint (entrypoint_live_verdict), so a finding that
@@ -2921,7 +2966,7 @@ entrypoint_stale_mark() {
                   else
                       now="no pin is recorded now, so its sessions start unpinned; the finding stands until a run verifies the release"
                   fi ;;
-        unreadable) now="the installed entrypoint could not be read here, so whether its sessions start is not known" ;;
+        unreadable) now="the installed entrypoint could not be hashed beside its pin, so its sessions refuse to start" ;;
         *)        now="the installed entrypoint did not resolve, so it was not compared with the pin" ;;
     esac
     if [[ "${reason}" == release-unverified ]]; then

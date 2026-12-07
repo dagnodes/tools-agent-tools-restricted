@@ -423,10 +423,12 @@ being the authoritative one.
   unverified: it is reported once root has recorded its pin, and before then only where a label record exists,
   under a dim `no pin recorded` line, since a failed record stops that agent's launch; where the operator required
   verification it reads `UNVERIFIED` and counts, label record or not, since its launch is refused until a reconcile
-  records the pin. Unpinned counts toward the **exit status only where the operator required verification**
-  (`AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY`), since that is exactly when it will refuse a launch; everywhere else it is
-  a legitimate state — an air-gapped host, a release the vendor published no manifest for — and must not alarm, the same
-  rule the unqueryable units follow.
+  records the pin. A pin this account sees whose checksum does not read — a link, a dangling link, a mode this account
+  cannot read, a malformed `SHA256` — reads `PIN UNREADABLE` and counts toward the exit status at every setting,
+  whatever its `VERSION` reads, since the launch refuses it. Unpinned counts toward the **exit status only
+  where the operator required verification** (`AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY`), since that is exactly when it will
+  refuse a launch; everywhere else it is a legitimate state — an air-gapped host, a release the vendor published no
+  manifest for — and must not alarm, the same rule the unqueryable units follow.
 
   **A pin a reconciliation refused to re-record is reported in place of that line**, from the mark the refusal writes
   beside the pin ([ref-section-b3k5](updater.rule.md#ref-section-b3k5)). It replaces that agent's tier line instead of
@@ -611,9 +613,13 @@ The pin comparison is the reading that answers *now* rather than *then*: `status
 recorded, so a binary changed since — by an out-of-band `npm install`, or by anything else writing that tree — is named
 here without running the reconcile, and it is named even where no reconciliation has run over that agent at all.
 The verdict is `ai_tools_entrypoint_verify__check`'s, so this report and the launch cannot disagree
-about what a mismatch is. An entrypoint it could not hash is `UNREADABLE`, a reading the report promises and did not
-make, and the pin's own fields do not render as verified over it; a stale mark beside a binary that matches its pin,
-or beside no pin, is reported as a finding that stands, with what the launch reads now.
+about what a mismatch is. Root reads what the sandbox account may not, so each state the launch refuses as that account
+is a counted problem line, ahead of the branches that read the pin's `VERSION`: a pin root's check does not read, or one
+without the read bit for others, is `PIN UNREADABLE`; an entrypoint root could not hash beside its pin is `UNREADABLE`;
+and a matching entrypoint the sandbox account cannot read is `UNREADABLE` too, read from owner, group and mode as data
+(`ai_tools_admin__read_sandbox_read_access`), with an entrypoint carrying an ACL entry reported `?` rather than
+inferred. The pin's own fields do not render as verified over any of them; a stale mark beside a binary that matches its
+pin, or beside no pin, is reported as a finding that stands, with what the launch reads now.
 
 The label reading is the one no other command gives. `status` reports what the last reconciliation *achieved*, an event
 that may be hours old; `ai_tools_relabel__list_agent_labels` reports the type each path carries **now**, so a label

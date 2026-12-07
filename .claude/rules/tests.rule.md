@@ -603,23 +603,25 @@ record directories, so the label line under each pin reads from a fixture too �
 the opposite of a refusal: a pin a reconciliation declined to re-record is left standing and reads, on its own,
 as a verification that succeeded. So the tier line is asserted as a control, then the mark replacing it and counting
 toward the exit status, then a mark saying anything but `stale` leaving the line as it was — the record grammar
-deciding, rather than the file's presence. Each reader the section's lines call — the pin, the stale mark, the pin's
-kind, the label record — is removed after the CLI loaded it, through `cmd_status`, which must exit 5 under the section's
-code with no tier line and the later sections still printed, beside the same run with every reader as the control;
-the label reader is removed for an agent with no manifest URL and no pin as well, whose failed label record is reported
-and counted and an applied one reported, the verification-policy reader for an unpinned agent on a host requiring
-verification, which must not read as not blocked, and the label line's own guard keeps its code when it is called alone.
-A further section drives the Version section's Node line against fixture links: the version a link points into is
-the one named, two links naming different versions are reported as such, and a link outside the versioned shape claims
-none. Its closing section drives `cmd_status` whole, the host-reading sections stubbed to a known answer, over the exit
-fold `ai-tools-records(5)` states: a section that read a fault exits 4, the service registry's readers removed
-after the CLI loaded them exits 5 under its code with the later sections still printed, a section returning its
-unreadable status exits 5, a fault beside an unreadable reading exits 5, and the PATH ordering reader, the provider
-lister it reads launchers from and the managed-files reader each removed exit 5 under their section's code. The PATH
-ordering section run as root prints each launcher `n/a` and no remedy, beside the projects user's run naming the remedy
-as the control. Its last section drives the Caches section over fixture state files: each verdict the library counts
-returns 1 with the library's remedy under the line, an overdue cache returns 0 with the line its recorded reason
-selects, and an empty file and a value forged with a control byte read as `?` and are not counted.
+deciding, rather than the file's presence. A pin whose checksum does not read beside a valid `VERSION`,
+and a dangling-link pin, each read `PIN UNREADABLE` and count toward the exit status, and the dangling link is not read
+as an absent pin. Each reader the section's lines call — the pin, the stale mark, the pin's kind, the label record — is
+removed after the CLI loaded it, through `cmd_status`, which must exit 5 under the section's code with no tier line
+and the later sections still printed, beside the same run with every reader as the control; the label reader is removed
+for an agent with no manifest URL and no pin as well, whose failed label record is reported and counted and an applied
+one reported, the verification-policy reader for an unpinned agent on a host requiring verification, which must not read
+as not blocked, and the label line's own guard keeps its code when it is called alone. A further section drives
+the Version section's Node line against fixture links: the version a link points into is the one named, two links naming
+different versions are reported as such, and a link outside the versioned shape claims none. Its closing section drives
+`cmd_status` whole, the host-reading sections stubbed to a known answer, over the exit fold `ai-tools-records(5)`
+states: a section that read a fault exits 4, the service registry's readers removed after the CLI loaded them exits 5
+under its code with the later sections still printed, a section returning its unreadable status exits 5, a fault beside
+an unreadable reading exits 5, and the PATH ordering reader, the provider lister it reads launchers
+from and the managed-files reader each removed exit 5 under their section's code. The PATH ordering section run as root
+prints each launcher `n/a` and no remedy, beside the projects user's run naming the remedy as the control. Its last
+section drives the Caches section over fixture state files: each verdict the library counts returns 1 with the library's
+remedy under the line, an overdue cache returns 0 with the line its recorded reason selects, and an empty file
+and a value forged with a control byte read as `?` and are not counted.
 
 `launch-wrapper.sh` drives the gate library every agent's wrapper runs (`launch-wrapper.lib.sh`, see
 [launch](launch.rule.md)), one gate at a time and each in its fail direction, as the account the case is
@@ -1091,8 +1093,11 @@ and a fault beside that exits 5. The Entrypoints, Version and managed-files sect
 libraries, since `relabel.lib.sh` has no include guard: each reader they call, removed, prints one unreadable line
 and counts it, the Node line then does not claim a link read, and Entrypoints without a pin reader still names
 a mislabelled entrypoint from the live label reader, stubbed to report one, while the real reader with a function it
-calls removed reads as an unreadable label reading and never as inactive SELinux. Its Caches case pins the count this
-report keeps and the size it reads with `du` over a fixture home.
+calls removed reads as an unreadable label reading and never as inactive SELinux. Each state the launch refuses
+as the sandbox account and root reads through — a pin root's check does not read, a matching pin at `0600`,
+an entrypoint root could not hash, a matching entrypoint the account cannot read — is a counted problem line that never
+renders `VERIFIED`, beside the readable control that does. Its Caches case pins the count this report keeps and the size
+it reads with `du` over a fixture home.
 
 `path-order.sh` pins where an operator's shell finds an agent launcher (`path-order.lib.sh`, see
 [launch](launch.rule.md)) — the reading `operators add` asks with, `atr status` re-checks

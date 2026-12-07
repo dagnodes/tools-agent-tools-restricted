@@ -223,7 +223,8 @@ call_section() {
                  done
                  eval "real_$(declare -f ai_tools_relabel__list_agent_labels)"
                  ai_tools_relabel__list_agent_labels() { :; }
-                 eval "${pre}"; "${section_fn}"; printf "unreadable=%s\n" "${STATUS_UNREADABLE}"' \
+                 eval "${pre}"; "${section_fn}"; printf "unreadable=%s\n" "${STATUS_UNREADABLE}"
+                 printf "problems=%s\n" "${STATUS_PROBLEMS}"' \
         _ "${HELPER}" "$1" "$2" 2>&1
 }
 mkdir -m 0755 "${TESTDIR}/pins"
@@ -239,6 +240,7 @@ for section_fn in status_entrypoints status_agent_versions status_node_version s
 done
 for reader in ai_tools_entrypoint_verify__get_stale_path ai_tools_entrypoint_verify__read_pin_kind \
               ai_tools_entrypoint_verify__check ai_tools_entrypoint_verify__is_required \
+              ai_tools_entrypoint_verify__is_pin_world_readable \
               ai_tools_relabel__resolve_agent_entrypoint_path; do
     rc=0; out="$(call_section "unset -f ${reader}" status_entrypoints)" || rc=$?
     if [[ "${rc}" -eq 0 ]] && grep -qx 'unreadable=1' <<<"${out}" && grep -qF '[UNREADABLE]' <<<"${out}" \
@@ -268,11 +270,51 @@ else
     fail "an unresolved entrypoint (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
 fi
 rc=0; out="$(call_section "${stale_dir_pre}; entrypoint_live_verdict() { printf unreadable; }" status_entrypoints)" || rc=$?
-if grep -qF '[UNREADABLE]' <<<"${out}" && grep -qx 'unreadable=1' <<<"${out}" && ! grep -qF '[VERIFIED]' <<<"${out}"; then
-    pass "an entrypoint the live reading could not hash is UNREADABLE and counted, never VERIFIED"
+if grep -qF '[UNREADABLE]' <<<"${out}" && grep -qF 'its sessions refuse to start' <<<"${out}" \
+        && grep -qx 'problems=1' <<<"${out}" && grep -qx 'unreadable=0' <<<"${out}" && ! grep -qF '[VERIFIED]' <<<"${out}"; then
+    pass "an entrypoint the live reading could not hash beside its pin says its sessions refuse to start and counts as a problem, never VERIFIED"
 else
     fail "an unhashable entrypoint (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
 fi
+# A pin the launch cannot read refuses every session, so it is a problem line ahead of the pin's VERSION: the verdict
+# root's own check gives, and a pin root reads at a mode without the read bit for others. Each runs beside the control
+# that renders VERIFIED.
+rc=0; out="$(call_section "${stale_dir_pre}; entrypoint_live_verdict() { printf pin-unreadable; }" status_entrypoints)" || rc=$?
+if grep -qF '[PIN UNREADABLE]' <<<"${out}" && grep -qx 'problems=1' <<<"${out}" && ! grep -qF '[VERIFIED]' <<<"${out}"; then
+    pass "a pin root's check cannot read is PIN UNREADABLE and counted, never VERIFIED"
+else
+    fail "a pin root's check cannot read (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
+fi
+chmod 0600 "${TESTDIR}/pins/alpha"
+rc=0; out="$(call_section "${stale_dir_pre}; entrypoint_live_verdict() { printf ok; }" status_entrypoints)" || rc=$?
+if grep -qF '[PIN UNREADABLE]' <<<"${out}" && grep -qx 'problems=1' <<<"${out}" && ! grep -qF '[VERIFIED]' <<<"${out}"; then
+    pass "a matching pin at 0600, which root reads and the launch does not, is PIN UNREADABLE and counted"
+else
+    fail "a matching pin at 0600 (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
+fi
+chmod 0644 "${TESTDIR}/pins/alpha"
+# An entrypoint root hashes as matching and the sandbox account cannot read: root-owned at 0700, so neither owner nor
+# group is the account's and the other bits refuse it. The same file at 0755 is the control.
+printf 'entrypoint\n' > "${TESTDIR}/entry"
+entry_pre="${stale_dir_pre}; entrypoint_live_verdict() { printf ok; }; ai_tools_relabel__resolve_agent_entrypoint_path() { printf '%s' '${TESTDIR}/entry'; }"
+for entry_mode in 0755 0700; do
+    chmod "${entry_mode}" "${TESTDIR}/entry"
+    rc=0; out="$(call_section "${entry_pre}" status_entrypoints)" || rc=$?
+    if [[ "${entry_mode}" == 0755 ]]; then
+        if grep -qF '[VERIFIED]' <<<"${out}" && grep -qx 'problems=0' <<<"${out}"; then
+            pass "control: a matching entrypoint the sandbox account reads renders VERIFIED"
+        else
+            fail "control: a matching entrypoint at 0755 (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
+        fi
+    elif runuser -u "${SANDBOX_USER}" -- test -r "${TESTDIR}/entry"; then
+        fail "setup: the sandbox account reads ${TESTDIR}/entry at ${entry_mode}"
+    elif grep -qF 'the sandbox account cannot read the installed entrypoint' <<<"${out}" \
+            && grep -qx 'problems=1' <<<"${out}" && ! grep -qF '[VERIFIED]' <<<"${out}"; then
+        pass "a matching entrypoint the sandbox account cannot read says its sessions refuse to start and counts"
+    else
+        fail "a matching entrypoint at ${entry_mode} (rc ${rc}): $(tail -c 300 <<<"${out}" | tr '\n' '|')"
+    fi
+done
 printf 'AGENT=alpha\nSTATE=stale\nVERSION=1.2.4\nREASON=signature-mismatch\nDETECTED=1970-01-01T00:00:00Z\n' \
     > "${TESTDIR}/stale/alpha"
 chmod 0644 "${TESTDIR}/stale/alpha"

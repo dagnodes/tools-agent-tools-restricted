@@ -294,6 +294,30 @@ else
     fail "a non-stale mark changed the rendering (rc ${rc}): $(head -c 300 <<<"${out}" | tr '\n' '|')"
 fi
 
+# A pin present whose checksum does not read refuses every launch, so the report gives it a line ahead of the pin's own
+# fields, counted toward the exit status at every setting whatever its VERSION reads: a malformed SHA256 beside a valid
+# VERSION, and a dangling link. The observed pin of the stale-mark cases, rendering UNCHANGED, is the control.
+rm -f "${STALES}/alpha" "${PINS}/alpha"
+printf '# fixture pin\nAGENT=alpha\nVERSION=1.2.3\nSHA256=abc\nKIND=observed\n' > "${PINS}/alpha"
+chmod 0644 "${PINS}/alpha"
+rc=0; out="$(call status_entrypoint_pins)" || rc=$?
+if [[ "${rc}" -ne 0 ]] && grep -q 'PIN UNREADABLE' <<<"${out}" && ! grep -q 'UNCHANGED' <<<"${out}"; then
+    pass "a pin whose checksum does not read, beside a valid version, is PIN UNREADABLE and counts toward the exit status"
+else
+    fail "a pin with a malformed checksum (rc ${rc}): $(head -c 300 <<<"${out}" | tr '\n' '|')"
+fi
+says "the line says the sessions do not start" 'sessions do not start' "${out}"
+rm -f "${PINS}/alpha"
+ln -s "${PINS}/absent-target" "${PINS}/alpha"
+rc=0; out="$(call status_entrypoint_pins)" || rc=$?
+if [[ "${rc}" -ne 0 ]] && grep -q 'PIN UNREADABLE' <<<"${out}" && ! grep -q 'no pin recorded' <<<"${out}"; then
+    pass "a pin that is a dangling link is PIN UNREADABLE, not an absent pin, and counts toward the exit status"
+else
+    fail "a dangling-link pin (rc ${rc}): $(head -c 300 <<<"${out}" | tr '\n' '|')"
+fi
+rm -f "${PINS}/alpha"
+pin_record alpha 1.2.3 observed
+
 # ── (5b) A failed labelling record with a reason the report does not read is a counted fault ── Every reason
 # but `incomplete-package` renders through the generic branch, which counts the failure and names the service start
 # that re-runs the labelling; `live-session` is the reason an earlier release wrote, so a host upgraded over such

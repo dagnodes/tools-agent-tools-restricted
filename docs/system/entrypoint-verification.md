@@ -105,6 +105,7 @@ where neither works.
 | a launch refused: `the entrypoint verifier … did not load` | the library the launch compares the binary with is missing or broken, so the install is incomplete | `sudo dnf reinstall ai-tools-base` |
 | a launch refused: `carries no pin` | you set `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes` and no reconcile has pinned this entrypoint | `atr admin system entrypoints relabel` (needs the host online for an agent whose vendor publishes a manifest) |
 | `PIN STALE` in `atr status` | a reconciliation recorded a finding about that agent's entrypoint; `atr admin status` says whether the installed binary still refuses | for `release-unverified`, the `a release no reconcile has verified` row; where the binary matches its pin or no pin is recorded, `atr admin system entrypoints relabel` with the host reaching the vendor; otherwise [Replacing a changed binary](#replacing-a-changed-binary) |
+| `PIN UNREADABLE` or `UNREADABLE` in `atr status` or `atr admin status` | the launch cannot read that agent's pin or its binary, so its sessions refuse to start | the matching `a launch refused` row |
 | `UNCHANGED` in place of `VERIFIED` | that agent is pinned as installed | no action; [An agent whose vendor does not publish a signed manifest](#an-agent-whose-vendor-does-not-publish-a-signed-manifest) says what it claims |
 
 `atr admin system entrypoints relabel` reconciles the entrypoint: it verifies
