@@ -1054,12 +1054,14 @@ else
     # and the write reports it as not made. ROOT ONLY, since the writer refuses any other caller first.
     if (( EUID != 0 )); then
         skip "pin write with a failing chmod" "the writer refuses a non-root caller ahead of the chmod"
+    elif ! declare -F ai_tools_entrypoint_verify__write_pin >/dev/null 2>&1; then
+        fail "setup: the library does not define ai_tools_entrypoint_verify__write_pin, so a failed write shows nothing"
     else
         rm -f -- "${pin_file}"
         write_status=0
         ( chmod() { return 1; }
           ai_tools_entrypoint_verify__write_pin acme 1.2.3 "${check_sha}" "" ) || write_status=$?
-        if (( write_status != 0 )) && [[ ! -e "${pin_file}" ]] \
+        if (( write_status == 1 )) && [[ ! -e "${pin_file}" ]] \
                 && [[ -z "$(find "${AI_TOOLS_ENTRYPOINT_PIN_DIR}" -name 'acme.*' -print)" ]]; then
             pass "a pin write whose chmod fails returns ${write_status} and leaves no record and no temporary file"
         else
