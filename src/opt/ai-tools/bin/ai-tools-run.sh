@@ -659,18 +659,18 @@ source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or 
     # A fragment is sourced in this function's scope and may export a variable of any name, so the function does not
     # hold a local: the checks run in a helper that has returned before the source, and publish their outcome
     # in a global.
-    _ai_tools_run__validate_session_env_file "$@"
-    [[ "${_AI_TOOLS_RUN__SESSION_ENV_FILE_STATE}" == absent ]] && return 0
+    _ai_tools_run__prepare_session_env_file "$@"
+    [[ "${_AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION}" == skip ]] && return 0
     # shellcheck source=/dev/null
     source "${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
 }
-# _ai_tools_run__validate_session_env_file <provider> [pins] : read the file's declaration and the file, refuse
-# the launch on every state the section comment names, and set _AI_TOOLS_RUN__SESSION_ENV_FILE_STATE to `checked`
-# for a file to source or `absent` for one the manifest does not declare and the directory does not hold.
-_ai_tools_run__validate_session_env_file() {
+# _ai_tools_run__prepare_session_env_file <provider> [pins] : read the file's declaration and the file, refuse
+# the launch on every state the section comment names, and set _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION to `source`
+# for a file the checks passed or `skip` for one the manifest does not declare and the directory does not hold.
+_ai_tools_run__prepare_session_env_file() {
     local file_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
     local declaration_key=session_env declaration_value="" declaration_read_status=0
-    _AI_TOOLS_RUN__SESSION_ENV_FILE_STATE=""
+    _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION=""
     if [[ -n "${2:-}" ]]; then
         declaration_key=session_pins
         declaration_value="$(ai_tools_providers__read_agent_manifest_field "$1" session_pins 2>/dev/null)" \
@@ -689,12 +689,12 @@ _ai_tools_run__validate_session_env_file() {
         if [[ "${declaration_value}" == yes ]]; then
             _ai_tools_run__refuse_missing_session_env_file "$1" "${declaration_key}" "${file_path}"
         fi
-        _AI_TOOLS_RUN__SESSION_ENV_FILE_STATE=absent
+        _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION=skip
         return 0
     fi
     ai_tools_conf__is_trusted "${file_path}" || _ai_tools_run__refuse_untrusted_session_env "${file_path}"
     [[ -r "${file_path}" ]] || _ai_tools_run__refuse_unreadable_session_env "${file_path}"
-    _AI_TOOLS_RUN__SESSION_ENV_FILE_STATE=checked
+    _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION=source
 }
 # _ai_tools_run__resolve_session_env_manifest_path <provider> <session_env|session_pins> : print the manifest
 # a declaration of <provider> is read from: the agent's for its pins, and for a fragment the integration's where one is
@@ -706,20 +706,24 @@ _ai_tools_run__resolve_session_env_manifest_path() {
         printf '%s' "${AI_TOOLS_AGENTS_DIR}/$1.conf"
     fi
 }
-# _ai_tools_run__format_package_remedy <manifest-path> : print the two remedy lines of a refusal about a provider's
-# session-env file: the reinstall of the package rpm names as the manifest's owner, or, where rpm does not name one
-# package, the source install. The manifest is the file asked about, since a missing session-env file has no owner
-# to read.
+# _ai_tools_run__format_package_remedy <manifest-path> : print the remedy lines of a refusal about a provider's
+# session-env file: the reinstall of the package rpm names as the manifest's owner where it names one, and the source
+# install in every case, since a source install over the packages leaves rpm naming the package of a file the install
+# replaced. A query that does not answer one package name reads as unknown, not as a manifest no package owns.
+# The manifest is the file asked about, since a missing session-env file has no owner to read.
 _ai_tools_run__format_package_remedy() {
     local package_name=""
     if command -v rpm >/dev/null 2>&1; then
         package_name="$(rpm -qf --queryformat '%{NAME}\n' -- "$1" 2>/dev/null)" || package_name=""
     fi
     if [[ "${package_name}" =~ ^[A-Za-z0-9._+-]+$ ]]; then
-        printf '%s\n' "the package that ships the manifest is ${package_name}; an administrator reinstalls it:" \
-            "  sudo dnf reinstall ${package_name}"
+        printf '%s\n' "rpm names ${package_name} as the manifest's package; an administrator reinstalls it:" \
+            "  sudo dnf reinstall ${package_name}" \
+            "or, on a source install, runs from the checkout:" \
+            "  sudo ./install.sh install"
     else
-        printf '%s\n' "no installed package owns the manifest; on a source install, an administrator runs from the checkout:" \
+        printf '%s\n' "rpm did not name the manifest's package; an administrator reinstalls the package that ships it," \
+            "or, on a source install, runs from the checkout:" \
             "  sudo ./install.sh install"
     fi
 }

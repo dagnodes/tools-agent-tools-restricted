@@ -156,7 +156,7 @@ fi
 # before its run. The boundary half is boundary/providers.sh's session-env.d rows.
 [[ -n "${TESTDIR:-}" ]] || mktestdir
 crun_session_env_functions="$(extract_function "${CRUN}" refuse; extract_function "${CRUN}" source_session_env_fragment
-    extract_function "${CRUN}" _ai_tools_run__validate_session_env_file
+    extract_function "${CRUN}" _ai_tools_run__prepare_session_env_file
     extract_function "${CRUN}" _ai_tools_run__resolve_session_env_manifest_path
     extract_function "${CRUN}" _ai_tools_run__format_package_remedy
     extract_function "${CRUN}" _ai_tools_run__refuse_unknown_session_env_declaration
@@ -366,17 +366,24 @@ else
             fail "a variable the launching agent's fragment exports did not reach the caller (status ${crun_env_status}): ${crun_env_out}"
         fi
         crun_env_file acme.env.sh ACME=1
-        # The refusals name the package that owns the manifest, read through rpm, and the source install where rpm names
-        # none. The fixture manifests belong to no package; a shipped manifest the host's rpm database lists is
-        # the control, its owner read here apart from the shim.
+        # The refusals name the package rpm reads as the manifest's owner and offer the source install in every case,
+        # since a source install over the packages leaves rpm naming the package of a file it replaced; a lookup
+        # that does not answer one name reads as unknown. The shim runs the lookup as the sandbox account, so the owned
+        # case runs there, against root's own reading of a shipped manifest's owner as the control; a PATH without rpm
+        # is the failed lookup. crun_remedy_lines <runner> <PATH> <manifest> : the remedy lines as the runner prints
+        # them.
         crun_remedy_lines() {
-            env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail; eval "$1"; _ai_tools_run__format_package_remedy "$2"' \
-                _ "${crun_session_env_functions}" "$1" 2>&1 || true
+            # shellcheck disable=SC2016  # the inner shell expands these
+            "$1" /usr/bin/bash -c 'set -euo pipefail; PATH="$2"; eval "$1"; _ai_tools_run__format_package_remedy "$3"' \
+                _ "${crun_session_env_functions}" "$2" "$3" 2>&1 || true
         }
-        if [[ "$(crun_remedy_lines "${crun_agents_dir}/acme.conf")" == *"no installed package owns the manifest"*"./install.sh install"* ]]; then
-            pass "a manifest no package owns takes the source-install remedy"
+        crun_as_root() { env -i "$@"; }
+        crun_remedy="$(crun_remedy_lines crun_as_root /usr/sbin:/usr/bin "${crun_agents_dir}/acme.conf")"
+        if [[ "${crun_remedy}" == *"rpm did not name the manifest's package"*"sudo ./install.sh install"* \
+                && "${crun_remedy}" != *"dnf reinstall"* ]]; then
+            pass "a manifest rpm names no package for reads as unknown, with the source install offered"
         else
-            fail "a manifest no package owns does not take the source-install remedy: $(crun_remedy_lines "${crun_agents_dir}/acme.conf")"
+            fail "the remedy for a manifest rpm names no package for: ${crun_remedy}"
         fi
         crun_owned_manifest="" crun_owner=""
         for crun_candidate in /usr/local/lib/ai-tools/agents.d/*.conf /usr/local/lib/ai-tools/integrations.d/*.conf; do
@@ -385,11 +392,22 @@ else
             if [[ "${crun_owner}" =~ ^[A-Za-z0-9._+-]+$ ]]; then crun_owned_manifest="${crun_candidate}"; break; fi
         done
         if [[ -z "${crun_owned_manifest}" ]]; then
-            skip "the package a refusal names" "no shipped manifest on this host belongs to a package rpm lists"
-        elif [[ "$(crun_remedy_lines "${crun_owned_manifest}")" == *"is ${crun_owner};"*"sudo dnf reinstall ${crun_owner}"* ]]; then
-            pass "a manifest rpm lists names its package, ${crun_owner}, and its reinstall"
+            skip "the package a refusal names" "root's rpm names no package for a shipped manifest on this host"
         else
-            fail "the remedy for ${crun_owned_manifest} does not name ${crun_owner}: $(crun_remedy_lines "${crun_owned_manifest}")"
+            crun_remedy="$(crun_remedy_lines as_sandbox /usr/sbin:/usr/bin "${crun_owned_manifest}")"
+            if [[ "${crun_remedy}" == *"rpm names ${crun_owner} as the manifest's package"*"sudo dnf reinstall ${crun_owner}"*"sudo ./install.sh install"* ]]; then
+                pass "as the sandbox account, a manifest root's rpm reads as ${crun_owner}'s names it, beside the source install"
+            else
+                fail "as the sandbox account, the remedy for ${crun_owned_manifest} does not name ${crun_owner}, root's reading, beside the source install: ${crun_remedy}"
+            fi
+            crun_empty_path="${TESTDIR}/empty-path"; install -d -o root -g root -m 0755 "${crun_empty_path}"
+            crun_remedy="$(crun_remedy_lines as_sandbox "${crun_empty_path}" "${crun_owned_manifest}")"
+            if [[ "${crun_remedy}" == *"rpm did not name the manifest's package"*"sudo ./install.sh install"* \
+                    && "${crun_remedy}" != *"dnf reinstall"* ]]; then
+                pass "a lookup with no rpm to run reads as unknown, not as a manifest no package owns"
+            else
+                fail "a lookup with no rpm to run did not read as unknown: ${crun_remedy}"
+            fi
         fi
         # The trust predicate reads owner and mode alone, so a root-owned directory the sandbox account cannot search,
         # or a fragment it cannot read, passes it; each refuses under MSG-B9Y2, where a fragment in an unsearchable
