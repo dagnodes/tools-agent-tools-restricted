@@ -74,8 +74,12 @@ a pointer](#a-config-files-header-is-a-pointer)).
 
 Either kind may also ship `session-env.d/<name>.env.sh`, keyed by the same `<name>` — one flat namespace across both
 kinds, so a provider name is unique host-wide — and an agent ships `session-env.d/<name>.pins.env.sh` beside it.
-A package with root-only administration of its own additionally ships `admin-commands.d/<name>`, keyed the same way,
-which is the `<name>` domain of `ai-tools-admin`. A package with commands of its own may additionally ship
+The manifest declares each of them its package ships, in the grammar `launch_hook` takes: `session_env=yes`
+for the fragment, read from either kind, and `session_pins=yes` for an agent's pins; an absent key reads as `no`. A file
+present without its declaration is still sourced, since the directory is root's alone and a file an administrator places
+there for an enabled provider keeps working. `tests/unit/session-env.sh` holds the shipped declarations and files
+to each other. A package with root-only administration of its own additionally ships `admin-commands.d/<name>`, keyed
+the same way, which is the `<name>` domain of `ai-tools-admin`. A package with commands of its own may additionally ship
 `filters.d/<name>.rules`, keyed the same way, carrying the token-saving rules for those commands (see
 [filters](filters.rule.md)). That set is read by an agent's filter hook rather than by `ai-tools-run`, and it is not
 gated on provider enablement — a rule is inert unless the agent runs the command it matches — so it is a rule-set name

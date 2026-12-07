@@ -232,6 +232,14 @@ if [[ ! -e "${LIB_DIR}/session-env.d/codex.env.sh" ]]; then
 else
     fail "codex ships a session-env fragment beside its pins: ${LIB_DIR}/session-env.d/codex.env.sh -- move what it carries into the pins, or record what codex's sessions alone need"
 fi
+[[ "$(field session_pins)" == yes ]] \
+    && pass "the manifest declares the pins file it ships (session_pins=yes)" \
+    || fail "the manifest declares session_pins='$(field session_pins)', and the package ships ${FRAGMENT##*/}"
+if [[ "$(field session_env)" == "" || "$(field session_env)" == no ]]; then
+    pass "the manifest declares no session-env fragment"
+else
+    fail "the manifest declares session_env=$(field session_env), and the package ships no fragment"
+fi
 fragment_out="$(bash -c '
     set -euo pipefail
     declare -a session_environment_options=() session_path_entries=()

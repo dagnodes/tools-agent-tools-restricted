@@ -1257,18 +1257,18 @@ that follows the handback, and a hook without the functions fails the file rathe
 `codex-package.sh` pins the files `ai-tools-agents-codex-restricted` ships to the seams they plug into, before any host
 installs them ([agent-codex](agent-codex.rule.md)): the manifest through the readers that parse it, with its
 `launcher_target` and `entrypoint_fcontext` asserted to agree by pattern and, where the executable bit is visible,
-through the real re-link on a fixture version directory; the pins file's one pin, with no fragment beside it;
-the `codex` launcher as the shared wrapper under its name, a symlink in both install routes with no launch hook
-declared; the two managed TOML files as a TOML parser reads them, so a bare key that landed inside a table — the shape
-two harness runs measured a pin as "accepted" with — fails here, with every declared hook naming a script the package
-ships and the commented operator keys placed ahead of the first table; and the two hook adapters on the measured payload
-key sets, the `apply_patch` parser included — over each of the three keys the patch text has arrived under, since
-the parser reads them in turn and only the tool name keeps `command` off the `Bash` branch. It reads the checkout,
-builds its fixtures, and runs without root; the session hook is driven only in the modes that reach no root helper,
-since a `session-start` on a fresh process would call the live handback daemon. Its enablement section is the one part
-that needs root: it drives the real resolver over a copy of the manifest — disabled with `AI_TOOLS_AGENTS` unset,
-enabled when named, skipped with its refusal reported once the copy is group-writable — and the resolver trusts
-root-owned inputs alone, so unprivileged it skips and says so.
+through the real re-link on a fixture version directory; the pins file's one pin, with no fragment beside it,
+and the manifest declaring the pins file and no fragment; the `codex` launcher as the shared wrapper under its name,
+a symlink in both install routes with no launch hook declared; the two managed TOML files as a TOML parser reads them,
+so a bare key that landed inside a table — the shape two harness runs measured a pin as "accepted" with — fails here,
+with every declared hook naming a script the package ships and the commented operator keys placed ahead of the first
+table; and the two hook adapters on the measured payload key sets, the `apply_patch` parser included — over each
+of the three keys the patch text has arrived under, since the parser reads them in turn and only the tool name keeps
+`command` off the `Bash` branch. It reads the checkout, builds its fixtures, and runs without root; the session hook is
+driven only in the modes that reach no root helper, since a `session-start` on a fresh process would call the live
+handback daemon. Its enablement section is the one part that needs root: it drives the real resolver over a copy
+of the manifest — disabled with `AI_TOOLS_AGENTS` unset, enabled when named, skipped with its refusal reported once
+the copy is group-writable — and the resolver trusts root-owned inputs alone, so unprivileged it skips and says so.
 
 `session-env.sh` holds every shipped pins file (`session-env.d/<name>.pins.env.sh`) to the pins contract
 ([providers](providers.rule.md)), which is a disclosure question: the shim sources a pins file into every agent's
@@ -1276,7 +1276,10 @@ session. Each names an installed agent manifest, sources clean into the array it
 `--setenv=NAME=value` lines alone, each value a path under `/opt/ai-tools` or a switch — the allowlist that keeps
 a credential, a name-only import and a PATH tail out of the file. The checker is driven on fixtures it must refuse (a
 name-only import, a token, a PATH tail), so a green run is evidence about the shipped files and not about a pattern
-that accepts everything. It reads the checkout and runs without root.
+that accepts everything. It holds the manifests' `session_env` and `session_pins` declarations to the files
+under `session-env.d` in both directions, through a checker first driven over a fixture tree carrying an undeclared
+fragment, a declared pins file not shipped and a value outside `yes` and `no` beside a matched pair. It reads
+the checkout and runs without root.
 
 `shared-root.sh` pins the shared-root link and its reverse (`ai_tools_managed_assets__link_shared_root`, see
 [shipped-assets](shipped-assets.rule.md)), the step that points codex's admin-scope skills path at the live shared root.

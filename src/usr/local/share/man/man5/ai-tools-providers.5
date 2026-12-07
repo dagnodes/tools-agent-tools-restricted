@@ -127,6 +127,15 @@ columns.
 The help prints the value as the manifest gives it.
 A domain exists because its command is installed, not because this key is
 set; a domain without the key is listed without a description.
+.TP
+.B session_env
+.B yes
+when the package ships this provider's session-environment fragment,
+.BI /usr/local/lib/ai-tools/session-env.d/ name .env.sh .
+A fragment the manifest does not declare is still sourced where it is
+present.
+Default:
+.BR no .
 .SS Agents
 .TP
 .B npm_package
@@ -187,6 +196,15 @@ refuses the launch.
 Default:
 .BR no ,
 and no hook file is read.
+.TP
+.B session_pins
+.B yes
+when the agent package ships its session pins,
+.BI /usr/local/lib/ai-tools/session-env.d/ name .pins.env.sh .
+A pins file the manifest does not declare is still sourced where it is
+present.
+Default:
+.BR no .
 .TP
 .B handback
 .B hooks
