@@ -34,7 +34,7 @@ the single `%ai-ops` grant on the shared shim.
 | `launcher` | `claude` | which command name selects the agent, which launcher symlink may be written, and which executables may start a session |
 | `display_name` | `Claude Code` | the launch banner, the unit description |
 | `launch_hook` | `yes` | the launch wrapper — sources this agent's hook after the gates ([The launcher and its launch hook](#the-launcher-and-its-launch-hook-launchdclaude-codesh)) |
-| `session_env` / `session_pins` | `yes` / `yes` | `ai-tools-run` — the package ships `session-env.d/claude-code.env.sh`, sourced into this agent's sessions, and `claude-code.pins.env.sh`, sourced into every session ([providers](providers.rule.md)) |
+| `session_env` / `session_pins` | `yes` / `yes` | `ai-tools-run` — the package ships `session-env.d/claude-code.env.sh`, sourced into this agent's sessions, and `claude-code.pins.env.sh`, sourced into every session; either one missing refuses the launch ([providers](providers.rule.md)) |
 | `handback` | `hooks` | `ai-tools-run` — this agent converges the tree itself, so the shim does not add a session-end sweep |
 | `config_dir` | `.claude` | the control-plane mode/label/seeding set, and `→ ai_tools_home_t` |
 | `skills_dir` / `subagents_dir` | `skills` / `agents` | where shared assets are symlinked in ([shipped-assets](shipped-assets.rule.md)) |

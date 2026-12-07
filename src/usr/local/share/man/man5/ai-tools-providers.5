@@ -132,6 +132,14 @@ set; a domain without the key is listed without a description.
 .B yes
 when the package ships this provider's session-environment fragment,
 .BI /usr/local/lib/ai-tools/session-env.d/ name .env.sh .
+The launcher sources an integration's fragment into every session while the
+integration is enabled, and an agent's into that agent's sessions, and refuses
+the launch when a declared fragment is missing.
+Any value other than
+.B yes
+or
+.BR no ,
+and a manifest whose read fails, refuse the launch.
 A fragment the manifest does not declare is still sourced where it is
 present.
 Default:
@@ -201,6 +209,14 @@ and no hook file is read.
 .B yes
 when the agent package ships its session pins,
 .BI /usr/local/lib/ai-tools/session-env.d/ name .pins.env.sh .
+The launcher sources every enabled agent's pins into every session, so while
+this agent is enabled a declared pins file that is missing refuses the launch
+of every agent.
+Any value other than
+.B yes
+or
+.BR no ,
+and a manifest whose read fails, refuse the launch.
 A pins file the manifest does not declare is still sourced where it is
 present.
 Default:

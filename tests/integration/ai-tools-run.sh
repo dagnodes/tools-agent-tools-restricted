@@ -150,16 +150,20 @@ fi
 # An untrusted session-env directory, pins file or fragment refuses the launch under MSG-A5Z2, naming the owner and mode
 # the predicate read: a fragment carries what the operator configured for its provider, so a launch without it would run
 # a session the operator did not set up. Driving the shim would need a valid launch, so the sourcing functions
-# and `refuse` are read out of the installed shim and run over a root-owned fixture directory, with the integration list
-# stubbed. The control is the trusted tree, which sources the integration, the pins and the fragment in order; each
-# untrusted fixture's mode is read back before its run. The boundary half is boundary/providers.sh's session-env.d rows.
+# and `refuse` are read out of the installed shim and run over a root-owned fixture directory, with the installed
+# provider library reading root-owned fixture manifests and the integration list stubbed. The control is the trusted
+# tree, which sources the integration, the pins and the fragment in order; each untrusted fixture's mode is read back
+# before its run. The boundary half is boundary/providers.sh's session-env.d rows.
 [[ -n "${TESTDIR:-}" ]] || mktestdir
 crun_session_env_functions="$(extract_function "${CRUN}" refuse; extract_function "${CRUN}" source_session_env_fragment
+    extract_function "${CRUN}" _ai_tools_run__resolve_session_env_manifest
+    extract_function "${CRUN}" _ai_tools_run__refuse_unknown_session_env_declaration
+    extract_function "${CRUN}" _ai_tools_run__refuse_missing_session_env_file
     extract_function "${CRUN}" _ai_tools_run__refuse_untrusted_session_env
     extract_function "${CRUN}" _ai_tools_run__refuse_unreadable_session_env
     extract_function "${CRUN}" _ai_tools_run__refuse_missing_session_env_dir
     extract_function "${CRUN}" _ai_tools_run__source_session_env)"
-if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 6 ]]; then
+if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 9 ]]; then
     fail "ai-tools-run's session-env functions are not where this reads them -- an installed shim older than this checkout reads this way until a reinstall"
 else
     crun_env_dir="${TESTDIR}/session-env.d"
@@ -170,20 +174,38 @@ else
         chown root:root "${crun_env_dir}/$1"; chmod 0644 "${crun_env_dir}/$1"
     }
     crun_env_file widget.env.sh WIDGET=1; crun_env_file acme.pins.env.sh ACME_PIN=1; crun_env_file acme.env.sh ACME=1
-    # crun_session_env_run : the sourcing over the fixture, leaving $crun_env_status and $crun_env_out.
+    # The fixture manifests: the integration widget declares its fragment, the agent acme its fragment and its pins.
+    # crun_manifest <kind-dir> <name> <line>... : a root-owned 0644 manifest holding the lines.
+    crun_agents_dir="${TESTDIR}/agents.d" crun_integrations_dir="${TESTDIR}/integrations.d"
+    install -d -o root -g root -m 0755 "${crun_agents_dir}" "${crun_integrations_dir}"
+    crun_manifest() {
+        local manifest="$1/$2.conf"; shift 2
+        printf '%s\n' "$@" > "${manifest}"; chown root:root "${manifest}"; chmod 0644 "${manifest}"
+    }
+    crun_manifest "${crun_integrations_dir}" widget default_enable=no session_env=yes
+    crun_manifest "${crun_agents_dir}" acme npm_package=acme launcher=acme session_env=yes session_pins=yes
+    # The inner script crun_session_env_run and crun_session_env_as_sandbox take: the installed libraries
+    # over the fixture manifests, the integration list stubbed after the provider library loads, and the enabled agents
+    # from the fifth argument, acme launching.
+    # shellcheck disable=SC2016  # the inner shell expands these
+    crun_session_env_script='set -euo pipefail
+        AI_TOOLS_AGENTS_DIR="$3" AI_TOOLS_INTEGRATIONS_DIR="$4"
+        source /usr/local/lib/ai-tools/msg.lib.sh; source /usr/local/lib/ai-tools/conf.lib.sh
+        source /usr/local/lib/ai-tools/providers.lib.sh
+        audit() { :; }
+        ai_tools_providers__list_enabled_integrations() { printf "widget\n"; }
+        SESSION_ENV_DIR="$1" agent_name=acme
+        declare -a enabled_agent_names=() session_environment_options=() session_path_entries=()
+        read -ra enabled_agent_names <<< "$5"
+        eval "$2"
+        _ai_tools_run__source_session_env
+        printf "OPTIONS=%s\n" "${session_environment_options[*]}"'
+    # crun_session_env_run [enabled-agents] : the sourcing over the fixture, leaving $crun_env_status and $crun_env_out.
     crun_session_env_run() {
         crun_env_status=0
-        # shellcheck disable=SC2016  # the inner shell expands these
-        crun_env_out="$(env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail
-            source /usr/local/lib/ai-tools/msg.lib.sh; source /usr/local/lib/ai-tools/conf.lib.sh
-            audit() { :; }
-            ai_tools_providers__list_enabled_integrations() { printf "widget\n"; }
-            SESSION_ENV_DIR="$1" agent_name=acme
-            declare -a enabled_agent_names=( acme ) session_environment_options=() session_path_entries=()
-            eval "$2"
-            _ai_tools_run__source_session_env
-            printf "OPTIONS=%s\n" "${session_environment_options[*]}"' \
-            _ "${crun_env_dir}" "${crun_session_env_functions}" 2>&1)" || crun_env_status=$?
+        crun_env_out="$(env -i PATH=/usr/bin:/bin /usr/bin/bash -c "${crun_session_env_script}" _ "${crun_env_dir}" \
+            "${crun_session_env_functions}" "${crun_agents_dir}" "${crun_integrations_dir}" "${1:-acme}" 2>&1)" \
+            || crun_env_status=$?
     }
     crun_session_env_run
     if [[ "${crun_env_status}" -eq 0 \
@@ -251,6 +273,85 @@ else
             fi
         fi
         rm -f "${crun_env_dir}"; mv "${TESTDIR}/session-env.d.aside" "${crun_env_dir}"
+        # A file its provider's manifest declares and the directory does not hold refuses under MSG-H3E6, naming
+        # the provider; a declaration that is empty, outside yes and no, or in a manifest the reader refuses as trusted
+        # data refuses under MSG-C8T4. A file present without a declaration is sourced, and a provider declaring neither
+        # file and shipping none starts. Each case reads its manifest line or the file's absence back before its run.
+        # crun_env_refused_under <what> <code> <name> : the last run refused under <code>, naming
+        # <name>.
+        crun_env_refused_under() {
+            if [[ "${crun_env_status}" -eq 0 ]]; then
+                fail "$1: the launch went on: ${crun_env_out}"
+            else
+                assert_msg "$2" "${crun_env_out}" "$1"
+                [[ "${crun_env_out}" == *"$3"* ]] && pass "and the refusal names $3" \
+                    || fail "the refusal does not name $3: ${crun_env_out}"
+            fi
+        }
+        mv "${crun_env_dir}/acme.env.sh" "${TESTDIR}/acme.env.sh.aside"
+        if [[ -e "${crun_env_dir}/acme.env.sh" ]] || ! grep -qx 'session_env=yes' "${crun_agents_dir}/acme.conf"; then
+            fail "fixture: acme.env.sh is still present, or acme.conf does not declare session_env=yes"
+        else
+            crun_session_env_run
+            crun_env_refused_under "a fragment the launching agent's manifest declares and the directory does not hold refuses the launch" MSG-H3E6 \
+                "${crun_env_dir}/acme.env.sh"
+        fi
+        mv "${TESTDIR}/acme.env.sh.aside" "${crun_env_dir}/acme.env.sh"
+        # Every enabled agent's pins are sourced on every launch, so another enabled agent's declared pins file that is
+        # missing refuses acme's launch, naming that agent.
+        crun_manifest "${crun_agents_dir}" gizmo npm_package=gizmo launcher=gizmo session_pins=yes
+        if [[ -e "${crun_env_dir}/gizmo.pins.env.sh" ]] || ! grep -qx 'session_pins=yes' "${crun_agents_dir}/gizmo.conf"; then
+            fail "fixture: gizmo.pins.env.sh is present, or gizmo.conf does not declare session_pins=yes"
+        else
+            crun_session_env_run "acme gizmo"
+            crun_env_refused_under "another enabled agent's declared pins file that is missing refuses the launch" MSG-H3E6 \
+                "the gizmo manifest"
+        fi
+        rm -f "${crun_agents_dir}/gizmo.conf"
+        for crun_declaration in 'session_env=' 'session_env=maybe'; do
+            crun_manifest "${crun_integrations_dir}" widget default_enable=no "${crun_declaration}"
+            if ! grep -qx "${crun_declaration}" "${crun_integrations_dir}/widget.conf"; then
+                fail "fixture: widget.conf does not hold ${crun_declaration}"
+                continue
+            fi
+            crun_session_env_run
+            crun_env_refused_under "a manifest declaring ${crun_declaration:-session_env=} refuses the launch" MSG-C8T4 \
+                "${crun_integrations_dir}/widget.conf"
+        done
+        crun_manifest "${crun_integrations_dir}" widget default_enable=no session_env=yes
+        chmod 0664 "${crun_integrations_dir}/widget.conf"
+        if [[ "$(stat -c '%u %a' "${crun_integrations_dir}/widget.conf")" != "0 664" ]]; then
+            fail "fixture: widget.conf is not root-owned 664 ($(stat -c '%u %a' "${crun_integrations_dir}/widget.conf"))"
+        else
+            crun_session_env_run
+            crun_env_refused_under "a manifest the reader does not read as trusted data refuses the launch" MSG-C8T4 \
+                "${crun_integrations_dir}/widget.conf: the manifest cannot be read as trusted data"
+        fi
+        crun_manifest "${crun_integrations_dir}" widget default_enable=no
+        if grep -q '^session_env' "${crun_integrations_dir}/widget.conf" || [[ ! -e "${crun_env_dir}/widget.env.sh" ]]; then
+            fail "fixture: widget.conf declares session_env, or widget.env.sh is absent"
+        else
+            crun_session_env_run
+            if [[ "${crun_env_status}" -eq 0 \
+                    && "${crun_env_out}" == *"OPTIONS=--setenv=WIDGET=1 --setenv=ACME_PIN=1 --setenv=ACME=1"* ]]; then
+                pass "a fragment present without its provider's declaration is sourced"
+            else
+                fail "a fragment present without its provider's declaration was not sourced (status ${crun_env_status}): ${crun_env_out}"
+            fi
+        fi
+        mv "${crun_env_dir}/widget.env.sh" "${TESTDIR}/widget.env.sh.aside"
+        if [[ -e "${crun_env_dir}/widget.env.sh" ]]; then
+            fail "fixture: widget.env.sh is still present"
+        else
+            crun_session_env_run
+            if [[ "${crun_env_status}" -eq 0 && "${crun_env_out}" == *"OPTIONS=--setenv=ACME_PIN=1 --setenv=ACME=1"* ]]; then
+                pass "control: a provider that declares no fragment and ships none starts without one"
+            else
+                fail "a provider that declares no fragment and ships none refused the launch (status ${crun_env_status}): ${crun_env_out}"
+            fi
+        fi
+        mv "${TESTDIR}/widget.env.sh.aside" "${crun_env_dir}/widget.env.sh"
+        crun_manifest "${crun_integrations_dir}" widget default_enable=no session_env=yes
         # The trust predicate reads owner and mode alone, so a root-owned directory the sandbox account cannot search,
         # or a fragment it cannot read, passes it; each refuses under MSG-B9Y2, where a fragment in an unsearchable
         # directory would read as absent. Root reads past every mode, so these run as the sandbox account (as_sandbox),
@@ -258,17 +359,9 @@ else
         # as the sandbox account, leaving $crun_env_status and $crun_env_out.
         crun_session_env_as_sandbox() {
             crun_env_status=0
-            # shellcheck disable=SC2016  # the inner shell expands these
-            crun_env_out="$(as_sandbox /usr/bin/bash -c 'set -euo pipefail
-                source /usr/local/lib/ai-tools/msg.lib.sh; source /usr/local/lib/ai-tools/conf.lib.sh
-                audit() { :; }
-                ai_tools_providers__list_enabled_integrations() { printf "widget\n"; }
-                SESSION_ENV_DIR="$1" agent_name=acme
-                declare -a enabled_agent_names=( acme ) session_environment_options=() session_path_entries=()
-                eval "$2"
-                _ai_tools_run__source_session_env
-                printf "OPTIONS=%s\n" "${session_environment_options[*]}"' \
-                _ "${crun_env_dir}" "${crun_session_env_functions}" 2>&1)" || crun_env_status=$?
+            crun_env_out="$(as_sandbox /usr/bin/bash -c "${crun_session_env_script}" _ "${crun_env_dir}" \
+                "${crun_session_env_functions}" "${crun_agents_dir}" "${crun_integrations_dir}" acme 2>&1)" \
+                || crun_env_status=$?
         }
         crun_session_env_as_sandbox
         if [[ "${crun_env_status}" -ne 0 \

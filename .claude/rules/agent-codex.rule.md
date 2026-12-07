@@ -55,7 +55,7 @@ is the vendor's; the containment is the host's.
 | `launcher_target` | the vendor binary's path inside the version directory, under `…/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex` | `ai-tools-bootstrap`, `nvm-update` — where `<version-dir>/bin/codex` is re-linked after each install ([providers](providers.rule.md)) |
 | `display_name` | `Codex` | the launch banner, the unit description |
 | `login_command` | `codex login --device-auth` | `ai-tools-run` — the warning after a session ends within seconds of starting, which is how a revoked login ends one (see [Quirks](#quirks)) |
-| `session_pins` | `yes` | `ai-tools-run` — the package ships `session-env.d/codex.pins.env.sh`, sourced into every session ([providers](providers.rule.md)) |
+| `session_pins` | `yes` | `ai-tools-run` — the package ships `session-env.d/codex.pins.env.sh`, sourced into every session; while codex is enabled, the file missing refuses every agent's launch ([providers](providers.rule.md)) |
 | `handback` | `none` | `ai-tools-run` — the shim sweeps the project at session end (see [Handback](#handback-the-shims-sweep-is-the-guarantee-the-hooks-are-the-cadence)) |
 | `config_dir` | `.codex` | the control-plane mode/label set, and `→ ai_tools_home_t`; the pins set `CODEX_HOME` there |
 | `asset_profiles` | `[skills.portable.v1]` | the assets reconcile — the asset formats this agent implements, which decide whether an asset requiring a profile links for it ([shipped-assets](shipped-assets.rule.md)) |
