@@ -987,8 +987,9 @@ gate_probe="${TESTDIR:-$(mktemp -d)}/gate-probe.sh"
     printf '%s\n' "${gate_text}"
     printf '%s\n' 'printf "started\n"'
 } > "${gate_probe}"
-# gate_answer <verdict> <status> <require> : what the probe printed, on one line.
-gate_answer() { bash "${gate_probe}" "$1" "$2" "$3" 2>&1 | tr '\n' ' '; }
+# gate_answer <verdict> <status> <require> : what the probe printed, on one line. The probe exits 1 on a refusal,
+#   which under this file's pipefail is the pipeline's status, so the capture does not end the file.
+gate_answer() { bash "${gate_probe}" "$1" "$2" "$3" 2>&1 | tr '\n' ' ' || true; }
 if [[ "$(grep -c '^esac$' <<<"${gate_text}")" != 2 ]]; then
     fail "the installed shim's pin gate does not hold the status check followed by the pin case"
 else

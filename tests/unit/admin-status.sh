@@ -326,6 +326,7 @@ else
 fi
 # A reading of the sandbox account's access that this report could not make is a `?` line in place of VERIFIED:
 # a getfacl that fails, and an ACL entry on the pin. A stale mark beside it is still reported and counted.
+rm -f -- "${TESTDIR}/stale/alpha"
 rc=0; out="$(call_section "${entry_pre}; getfacl() { return 1; }" status_entrypoints)" || rc=$?
 if grep -qF 'could not read whether the sandbox account can read' <<<"${out}" && ! grep -qF '[VERIFIED]' <<<"${out}" \
         && grep -qx 'problems=0' <<<"${out}"; then
