@@ -171,18 +171,24 @@ if ! source "${ENTRYPOINT_VERIFY_LIB}" 2>/dev/null \
     ai_tools_entrypoint_verify__find_package_dir() { return 1; }
 fi
 
-# reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed binary, one per line, or an empty
-#   string when the package directory cannot be derived. `system bootstrap` alone does NOT do it -- its npm step is
-#   a no-op at an already-installed version, so the modified file survives the reprovision and the host keeps refusing
-#   every launch with no explanation. Removing the package directory is what makes the reinstall fetch it again. Every
-#   session ends first, so no process of the sandbox account is running while root removes files in that account's tree;
-#   the operator lets each finish or stops them all, since a session started before the change keeps running until it
+# reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed binary, one per line,
+#   and the provisioning command alone where the package directory cannot be derived. `system bootstrap` alone does NOT
+#   do it -- its npm step is a no-op at an already-installed version, so the modified file survives the reprovision
+#   and the host keeps refusing every launch with no explanation. Removing the package directory is what makes
+#   the reinstall fetch it again. Every session ends first, so no process of the sandbox account is running while root
+#   removes files in that account's tree; the operator lets each finish or stops them all, since a session started
+#   before the change keeps running until it
 #   ends.
 reinstall_remedy() {
     local agent="$1" entrypoint="$2" package package_dir
     package="$(ai_tools_providers__read_agent_manifest_field "${agent}" npm_package || true)"
     package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${entrypoint}" "${package}" 2>/dev/null || true)"
-    [[ -n "${package_dir}" ]] || return 0
+    # Where the entrypoint does not sit inside a package directory, the provisioning command alone, as the launch's
+    # refusal names it: a guessed path is not one root removes.
+    if [[ -z "${package_dir}" ]]; then
+        printf '  atr admin system bootstrap'
+        return 0
+    fi
     printf 'end every running session first -- let each finish, or stop them all:\n  atr stop\n  sudo rm -rf %s\n  atr admin system bootstrap' \
         "${package_dir}"
 }
@@ -207,14 +213,16 @@ report_entrypoint_refusal() {
 }
 
 # _ai_tools_relabel_agent__print_reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed
-#   binary, where the package directory can be derived.
+#   binary.
 _ai_tools_relabel_agent__print_reinstall_remedy() {
     local remedy
     remedy="$(reinstall_remedy "$1" "$2")"
-    if [[ -n "${remedy}" ]]; then
+    if [[ "${remedy}" == '  atr admin system bootstrap' ]]; then
+        say "the entrypoint does not sit inside a package directory -- reprovision the toolchain:"
+    else
         say "replace the binary and reprovision -- reprovisioning alone reinstalls nothing at an unchanged version:"
-        say "${remedy}"
     fi
+    say "${remedy}"
     return 0
 }
 

@@ -91,6 +91,39 @@ fi
 assert_msg MSG-N9B9 "${OUT}" "the run fails over the mislabelled path"
 if [[ "${RC}" -eq 1 ]]; then pass "the run exits 1"; else fail "the run exits ${RC} over a mislabelled path"; fi
 
+# ── The remedy for a changed binary ──────────────────────────────────────────────────────────
+# Where the package directory is derived, the remedy removes it and reprovisions; where it is not, the remedy is
+# the provisioning command alone, as the launch's refusal names it. The package-directory reader is stubbed both ways.
+section "the remedy names the provisioning command alone where no package directory is derived"
+remedy_probe="${TESTDIR}/remedy.sh"
+{
+    extract_function "${HELPER}" say
+    extract_function "${HELPER}" reinstall_remedy
+    extract_function "${HELPER}" _ai_tools_relabel_agent__print_reinstall_remedy
+    # shellcheck disable=SC2016  # the probe expands these, not this shell
+    printf '%s\n' 'ai_tools_providers__read_agent_manifest_field() { printf "@acme/cli"; }' \
+        'ai_tools_entrypoint_verify__find_package_dir() { [[ -n "${1:-}" && "$1" == /fixture/pkg/* ]] && printf "/fixture/pkg"; return 0; }' \
+        '_ai_tools_relabel_agent__print_reinstall_remedy acme "$1"'
+} > "${remedy_probe}"
+if ! command grep -q '^reinstall_remedy() {' "${remedy_probe}" \
+        || ! command grep -q '^_ai_tools_relabel_agent__print_reinstall_remedy() {' "${remedy_probe}"; then
+    fail "${HELPER} does not define the remedy functions, so the remedy cannot be driven"
+else
+    OUT="$(bash "${remedy_probe}" /fixture/pkg/bin/acme 2>&1)" || true
+    if command grep -qF 'sudo rm -rf /fixture/pkg' <<< "${OUT}" && command grep -qF 'atr admin system bootstrap' <<< "${OUT}"; then
+        pass "control: a derived package directory is removed ahead of the provisioning command"
+    else
+        fail "control: the remedy over a package directory: ${OUT//$'\n'/ | }"
+    fi
+    OUT="$(bash "${remedy_probe}" /fixture/elsewhere/acme 2>&1)" || true
+    if command grep -qxF 'ai-tools-relabel-agent:   atr admin system bootstrap' <<< "${OUT}" \
+            && ! command grep -qF 'rm -rf' <<< "${OUT}"; then
+        pass "without a package directory the remedy is the provisioning command alone"
+    else
+        fail "the remedy without a package directory: ${OUT//$'\n'/ | }"
+    fi
+fi
+
 # ── A config directory whose walk left hardlinked files ──────────────────────────────────────
 section "a walk that left hardlinked files is said, and the agent is filed by its verdict"
 close_run $'ok /opt/ai-tools/.acme
