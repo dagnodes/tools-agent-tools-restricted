@@ -776,10 +776,14 @@ ai_tools_version="@AI_TOOLS_VERSION@"; [[ "${ai_tools_version}" == @*@ ]] && ai_
 
 # The reader, the walk and the clamp are entrypoint-verify.lib.sh's, which the pin is written through as well,
 # so the banner and the pin cannot report different versions for one binary. The library is optional here -- a banner is
-# display, not a gate -- so a load that does not happen costs the version line and nothing else.
+# display, not a gate -- so a load that does not happen costs the version line and nothing else. The load's status is
+# kept for the pin gate: the library sets its include guard as it starts, so a later source of a load that failed
+# returns 0 without loading anything.
 agent_version="n/a"
+entrypoint_verify_loaded=no
 # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/entrypoint-verify.lib.sh
-if source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null \
+source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null && entrypoint_verify_loaded=yes
+if [[ "${entrypoint_verify_loaded}" == yes ]] \
         && declare -F ai_tools_entrypoint_verify__read_installed_version >/dev/null 2>&1; then
     declared_version="$(ai_tools_entrypoint_verify__read_installed_version "${session_exec_path}" || true)"
     [[ -n "${declared_version}" ]] && agent_version="${declared_version}"
@@ -858,8 +862,7 @@ fi
 # name. Why the outcomes differ, and what each costs, are in updater.rule.md. The verifier ships with ai-tools-base,
 # so a library that does not load is a broken install rather than agent action, and without it no verdict exists
 # that a session could start on: the launch refuses at every setting.
-# shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/entrypoint-verify.lib.sh
-if ! source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null \
+if [[ "${entrypoint_verify_loaded}" != yes ]] \
         || ! declare -F ai_tools_entrypoint_verify__check >/dev/null 2>&1 \
         || ! declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1; then
     audit warning "REFUSED: the entrypoint verifier did not load (${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh)"
@@ -867,7 +870,15 @@ if ! source "${AI_TOOLS_RUN__LIB_DIR}/entrypoint-verify.lib.sh" 2>/dev/null \
            'Reinstall the base package:' \
            '  sudo dnf reinstall ai-tools-base'
 fi
-entrypoint_pin_verdict="$(ai_tools_entrypoint_verify__check "${agent_name}" "${session_exec_path}")" || true
+entrypoint_pin_status=0
+entrypoint_pin_verdict="$(ai_tools_entrypoint_verify__check "${agent_name}" "${session_exec_path}")" \
+    || entrypoint_pin_status=$?
+# A verdict counts only at the status the library's contract gives it, so a check that printed a launch verdict
+# and failed is a token the case does not name.
+case "${entrypoint_pin_verdict}:${entrypoint_pin_status}" in
+    ok:0|mismatch:1|unreadable:2|pin-unreadable:2|unpinned:2) ;;
+    *) entrypoint_pin_verdict="${entrypoint_pin_verdict:-empty} at status ${entrypoint_pin_status}" ;;
+esac
 # Through the library's own accessor, so this launch and the updater's activation gate cannot disagree about how strict
 # the host is.
 require_entrypoint_verify=no

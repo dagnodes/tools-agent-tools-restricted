@@ -329,15 +329,16 @@ hash is driven through the deployed shim over a root-owned copy of `/usr/bin/tru
 in `v0.0.1`, set `0111`, behind a control in which the readable fixture under a mismatching pin reaches `MSG-H7S2`,
 and the refusal of a pin it cannot read over the same fixture, with the pin at `0600` and as a dangling link,
 and the refusal of a launch whose verifier does not load, through a copy of the shim whose library line alone names
-a copy of the library tree without the verifier, beside the same copy with the verifier as the control; the arms
-of the pin gate's `case` are read from the installed shim as text, since no live run returns a verdict the library does
-not have. The shim marks a launch that carries a non-empty value under the name on its `entrypoint:` audit line
-([launch](launch.rule.md)). Its sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`, which moves the labelling record written beside
-the pin, carries none of that weight — the record is reported without gating a launch — so `unit/entrypoint-verify.sh`
-redirects it at its testdir and writes real records through the library. `AI_TOOLS_ENTRYPOINT_STALE_DIR`, which moves
-the stale mark, carries the same weight as the label record's: the shim reads the mark to word a mismatch refusal it
-makes whatever the mark says, so `integration/ai-tools-run.sh` redirects it beside the pin directory, and the audit line
-does not mark it.
+a copy of the library tree without the verifier, beside the same copy with the verifier as the control; the pin gate
+itself, from its status check to the end of its `case`, is run from the installed shim's text over each verdict
+and status with its readers stubbed, since no live run returns a verdict the library does not have. The shim marks
+a launch that carries a non-empty value under the name on its `entrypoint:` audit line ([launch](launch.rule.md)). Its
+sibling `AI_TOOLS_ENTRYPOINT_LABEL_DIR`, which moves the labelling record written beside the pin, carries none
+of that weight — the record is reported without gating a launch — so `unit/entrypoint-verify.sh` redirects it at its
+testdir and writes real records through the library. `AI_TOOLS_ENTRYPOINT_STALE_DIR`, which moves the stale mark,
+carries the same weight as the label record's: the shim reads the mark to word a mismatch refusal it makes whatever
+the mark says, so `integration/ai-tools-run.sh` redirects it beside the pin directory, and the audit line does not mark
+it.
 
 `AI_TOOLS_LAUNCHER_DIR` is read by each consumer of the one directory the stable launcher symlinks live in.
 In `ai-tools.sh` it is where the bootstrap gate and `status` read the enabled agents' links, operator-settable there

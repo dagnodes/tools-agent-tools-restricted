@@ -965,19 +965,56 @@ else
     rm -rf "${unhashable_version_dir}"
 fi
 
-# Only `ok` and `unpinned` start a session: every other arm of the pin gate's case refuses, the arm for a token the case
-# does not name among them (MSG-U9Q8). No live run returns a token the library does not have, so this half reads
-# the installed shim's case as text.
-unhashable_case="$(awk '/^case "\$\{entrypoint_pin_verdict\}" in$/ { inside = 1 } inside { print } inside && /^esac$/ { exit }' \
-    "${CRUN}" 2>/dev/null || true)"
-unhashable_arms="$(grep -oE '^    [a-z*][a-z-]*\)' <<<"${unhashable_case}" | tr -d ' )' | tr '\n' ' ' || true)"
-unhashable_fallback="$(awk '/^    \*\)/ { inside = 1 } inside { print } inside && /;;/ { exit }' <<<"${unhashable_case}")"
-if [[ "${unhashable_arms}" != "mismatch unreadable pin-unreadable ok unpinned * " ]]; then
-    fail "the installed shim's pin gate names the arms '${unhashable_arms}', not mismatch, unreadable, pin-unreadable, ok, unpinned and *"
-elif ! grep -q 'refuse MSG-U9Q8' <<<"${unhashable_fallback}"; then
-    fail "the installed shim's pin gate does not refuse a token it does not name under MSG-U9Q8"
+# Only `ok` and `unpinned` start a session, each at the status the library's contract gives it, and every other verdict
+# refuses. No live run returns a token the library does not have, so the gate itself is run: the installed shim's text
+# from its status check to the end of the pin case, under a probe whose stubs stand in for the readers it calls
+# and whose `refuse` prints the code and exits 1. Each verdict and status the case must refuse is driven beside the two
+# that start a session.
+gate_text="$(awk '/^case "\$\{entrypoint_pin_verdict\}:\$\{entrypoint_pin_status\}" in$/ { inside = 1 }
+                  inside { print }
+                  inside && /^esac$/ && ++closed == 2 { exit }' "${CRUN}" 2>/dev/null || true)"
+gate_probe="${TESTDIR:-$(mktemp -d)}/gate-probe.sh"
+{
+    printf '%s\n' 'set -uo pipefail' 'entrypoint_pin_verdict="$1"; entrypoint_pin_status="$2"; gate_require="$3"' \
+        'agent_name=acme; session_exec_path=/fixture/acme; AI_TOOLS_RUN__ENTRYPOINT_PIN_DIR_FIELD=""' \
+        'audit() { :; }; refuse() { [[ "$1" == MSG-* ]] && printf "%s\n" "$1"; exit 1; }' \
+        'ai_tools_entrypoint_verify__is_required() { [[ "${gate_require}" == yes ]]; }' \
+        'ai_tools_entrypoint_verify__find_package_dir() { return 1; }' \
+        'ai_tools_entrypoint_verify__read_pin_kind() { printf verified; }' \
+        'ai_tools_entrypoint_verify__read_stale_field() { return 1; }' \
+        'ai_tools_entrypoint_verify__get_pin_path() { printf /fixture/pin; }' \
+        'ai_tools_providers__read_agent_manifest_field() { return 0; }'
+    printf '%s\n' "${gate_text}"
+    printf '%s\n' 'printf "started\n"'
+} > "${gate_probe}"
+# gate_answer <verdict> <status> <require> : what the probe printed, on one line.
+gate_answer() { bash "${gate_probe}" "$1" "$2" "$3" 2>&1 | tr '\n' ' '; }
+if [[ "$(grep -c '^esac$' <<<"${gate_text}")" != 2 ]]; then
+    fail "the installed shim's pin gate does not hold the status check followed by the pin case"
 else
-    pass "the installed shim's pin gate starts a session on ok and unpinned alone, and refuses a token it does not name"
+    gate_faults=()
+    while IFS='|' read -r gate_verdict gate_status gate_require gate_want; do
+        [[ -n "${gate_verdict}" ]] || continue
+        gate_got="$(gate_answer "${gate_verdict}" "${gate_status}" "${gate_require}")"
+        [[ "${gate_got}" == "${gate_want} " ]] \
+            || gate_faults+=("${gate_verdict}:${gate_status} require ${gate_require} gave '${gate_got}', want '${gate_want}'")
+    done <<'GATE'
+ok|0|no|started
+ok|0|yes|started
+unpinned|2|no|started
+unpinned|2|yes|MSG-V2K7
+mismatch|1|no|MSG-H7S2
+unreadable|2|no|MSG-G5R6
+pin-unreadable|2|no|MSG-X8E4
+unchecked|2|no|MSG-U9Q8
+ok|1|no|MSG-U9Q8
+unpinned|0|no|MSG-U9Q8
+GATE
+    if (( ${#gate_faults[@]} == 0 )); then
+        pass "the installed shim's pin gate starts a session on ok and unpinned at their statuses alone, and refuses every other verdict under its code"
+    else
+        fail "the installed shim's pin gate: $(printf '%s; ' "${gate_faults[@]}")"
+    fi
 fi
 
 section "ai-tools-run: a provider name written without its kind prefix refuses every launch"

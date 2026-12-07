@@ -166,9 +166,12 @@ unreadable, so the refusal names the root reconcile that reads the bytes and the
 cannot read, or one under a directory it cannot search (`MSG-X8E4`), which the launch cannot tell from a pin that would
 read a mismatch, so the refusal names the reconcile that rewrites it and the layout reconcile; and a verdict the shim
 does not name (`MSG-U9Q8`). A verifier library that does not load does not leave a verdict to start a session
-on, and refuses at every setting (`MSG-G7N3`), naming the reinstall of `ai-tools-base`. The verdict rides the per-launch
-audit line. That line also carries `pin_dir=override`, and not the path, for a launch whose caller set
-`AI_TOOLS_ENTRYPOINT_PIN_DIR` to a non-empty value, the root-only test hook that moves the directory the pin is read
+on, and refuses at every setting (`MSG-G7N3`), naming the reinstall of `ai-tools-base`; the shim keeps the status of its
+first load of the library, since the library's include guard makes a later load of a failed one return 0. A verdict
+counts only at the status the library's contract gives it, so a check that prints a launch verdict and fails refuses
+as a verdict the shim does not name. The verdict rides the per-launch audit line. That line also carries
+`pin_dir=override`, and not the path, for a launch whose caller set `AI_TOOLS_ENTRYPOINT_PIN_DIR` to a non-empty value,
+the root-only test hook that moves the directory the pin is read
 from ([ref-section-b4y9](tests.rule.md#ref-section-b4y9)); sudoers does not keep the name, so a launch through `sudo`
 does not carry the field.
 
