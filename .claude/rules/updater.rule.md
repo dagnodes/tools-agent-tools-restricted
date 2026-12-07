@@ -972,8 +972,8 @@ group-writable inside the `0750 root:SANDBOX_GROUP` state root — the same two 
 under enforcing) that bound the last-run stamp — so the account the pin constrains can read it and cannot write it. It
 is read back defensively: symlink refused, bounded read, and a value accepted only in exact 64-hex shape, so a corrupt
 pin does not yield a wrong comparison. A pin the reader does not return reads as `unpinned` only where it is confirmed
-absent (`ai_tools_entrypoint_verify__is_record_readable`, a dangling link counted as present); every other one,
-and a pin under a directory the account cannot search, reads as `pin-unreadable`, which the launch refuses
+absent (`ai_tools_entrypoint_verify__can_read_or_confirm_record_absent`, a dangling link counted as present); every
+other one, and a pin under a directory the account cannot search, reads as `pin-unreadable`, which the launch refuses
 ([launch](launch.rule.md)). The writer leaves a pin at `0644`: a write whose `chmod` fails removes its temporary file
 and reports the pin as not written, since `mktemp`'s `0600` is a pin the launch cannot read.
 
@@ -1028,11 +1028,11 @@ and a changed binary would be re-recorded rather than refused.
 and unit-tested over its table: no pin, or a different installed version, yields `pin` (a release the updater installed
 brings its own version, so a new checksum under a new version is an update); the same version with the same bytes yields
 `keep`, and the helper rewrites a kept pin that is not readable by others
-(`ai_tools_entrypoint_verify__is_pin_world_readable`), since root reads a pin the launch does not; and **the same
-version hashing differently yields `tamper`, at status 1, which leaves the pin exactly as it was.** Re-recording there
-would bless the one change no update explains, and the stale pin it keeps instead is what makes the next launch read
-`mismatch`. A pin whose recorded version the reader cannot return is decided by its bytes alone, so a changed binary
-under it is `tamper` too; the writers clamp the version to the field shape the reader accepts
+(`ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit`), since root reads a pin the launch does not;
+and **the same version hashing differently yields `tamper`, at status 1, which leaves the pin exactly as it was.**
+Re-recording there would bless the one change no update explains, and the stale pin it keeps instead is what makes
+the next launch read `mismatch`. A pin whose recorded version the reader cannot return is decided by its bytes alone,
+so a changed binary under it is `tamper` too; the writers clamp the version to the field shape the reader accepts
 (`_ai_tools_entrypoint_verify__is_field_valid`), so that case arises only from a record edited by hand.
 `observe_agent_entrypoint` in `ai-tools-relabel-agent.sh` performs the I/O around that decision, files the [stale
 mark](#a-refusal-leaves-a-mark-too) and prints the remedy.

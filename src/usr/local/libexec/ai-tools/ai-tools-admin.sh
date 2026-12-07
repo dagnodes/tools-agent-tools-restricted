@@ -2795,7 +2795,7 @@ status_entrypoints() {
         return 0
     fi
 
-    local agent pin version age live entry_access pin_access strict=no seen=0
+    local agent pin version age live entrypoint_read_access pin_read_access strict=no seen=0
     ai_tools_entrypoint_verify__is_required && strict=yes
     while IFS=$'\t' read -r agent _ _; do
         [[ -n "${agent}" ]] || continue
@@ -2823,17 +2823,17 @@ status_entrypoints() {
         live="$(entrypoint_live_verdict "${agent}")"
         # Root reads what the sandbox account may not, so a live `ok` is taken with that account's reading of the binary
         # and of the pin, both as data.
-        entry_access="" pin_access=""
+        entrypoint_read_access="" pin_read_access=""
         if [[ "${live}" == ok ]]; then
-            entry_access="$(ai_tools_admin__read_sandbox_read_access \
+            entrypoint_read_access="$(ai_tools_admin__read_sandbox_file_read_permission \
                 "$(ai_tools_relabel__resolve_agent_entrypoint_path "${agent}" 2>/dev/null || true)")"
-            pin_access="$(ai_tools_admin__read_sandbox_read_access "${pin}")"
+            pin_read_access="$(ai_tools_admin__read_sandbox_file_read_permission "${pin}")"
         fi
         if [[ "${live}" == mismatch ]]; then
             st MISMATCH "${agent}  the installed entrypoint does not match its pin${version:+ (${version})} -- its sessions refuse to start"
             detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
-        elif [[ "${live}" == pin-unreadable || "${pin_access}" == no ]]; then
+        elif [[ "${live}" == pin-unreadable || "${pin_read_access}" == no ]]; then
             # Ahead of every branch that reads the pin's VERSION: the launch reads the pin as the sandbox account,
             # so a pin root reads and that account does not -- a link, a malformed checksum, a mode that keeps it out --
             # refuses every session whatever its fields say.
@@ -2847,17 +2847,17 @@ status_entrypoints() {
             detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
             entrypoint_stale_mark "${agent}" "${live}" "${strict}" || true
-        elif [[ "${entry_access}" == no ]]; then
+        elif [[ "${entrypoint_read_access}" == no ]]; then
             # Root reads a file the sandbox account cannot, so a binary this report hashes as matching still refuses
             # at the launch, which hashes it as that account.
             st UNREADABLE "${agent}  the sandbox account cannot read the installed entrypoint, so its sessions refuse to start"
             detail "atr admin system entrypoints relabel   (re-reads the entrypoint and prints how to replace it)"
             STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
-        elif [[ "${entry_access}" == acl || "${entry_access}" == unread \
-                || "${pin_access}" == acl || "${pin_access}" == unread ]]; then
+        elif [[ "${entrypoint_read_access}" == acl-present || "${entrypoint_read_access}" == read-failed \
+                || "${pin_read_access}" == acl-present || "${pin_read_access}" == read-failed ]]; then
             # A reading this report could not make, so the pin's fields do not render over it; a stale mark is a finding
             # of its own, reported and counted beside it.
-            st "?" "${agent}  this report could not read whether the sandbox account can read the installed entrypoint (${entry_access}) and its pin (${pin_access})"
+            st "?" "${agent}  this report could not read whether the sandbox account can read the installed entrypoint (${entrypoint_read_access}) and its pin (${pin_read_access})"
             if entrypoint_stale_mark "${agent}" "${live}" "${strict}"; then
                 STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
             fi
@@ -2934,21 +2934,21 @@ entrypoint_live_verdict() {
     ai_tools_entrypoint_verify__check "${agent}" "${entrypoint}" 2>/dev/null || true
 }
 
-# ai_tools_admin__read_sandbox_read_access <path> : print whether the sandbox account can read <path> -- `yes`, `no`,
-#   `acl` where the file carries an ACL entry, `unread` where a reading failed, or `unknown` where <path> is not
-#   a regular file. Read as data, with one `getfacl` and one `stat`: a status report does not start a process
-#   of the account. Owner, group and mode decide for a file without an ACL entry, which the toolchain does not carry,
-#   and the owner's bits alone decide where the account owns the file, as the kernel decides.
-ai_tools_admin__read_sandbox_read_access() {
+# ai_tools_admin__read_sandbox_file_read_permission <path> : print whether the sandbox account can read <path> -- `yes`,
+#   `no`, `acl-present` where the file carries an ACL entry, `read-failed` where a reading failed, or `not-regular-file`
+#   where <path> is not a regular file. Read as data, with one `getfacl` and one `stat`: a status report does not start
+#   a process of the account. Owner, group and mode decide for a file without an ACL entry, which the toolchain does not
+#   carry, and the owner's bits alone decide where the account owns the file, as the kernel decides.
+ai_tools_admin__read_sandbox_file_read_permission() {
     local path="${1:-}" acl uid gids owner group mode
-    [[ -n "${path}" && -f "${path}" && ! -L "${path}" ]] || { printf 'unknown'; return 0; }
-    acl="$(getfacl -s -p -- "${path}" 2>/dev/null)" || { printf 'unread'; return 0; }
-    [[ -z "${acl}" ]] || { printf 'acl'; return 0; }
-    uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || { printf 'unread'; return 0; }
-    gids="$(id -G "${SANDBOX_USER}" 2>/dev/null)" || { printf 'unread'; return 0; }
+    [[ -n "${path}" && -f "${path}" && ! -L "${path}" ]] || { printf 'not-regular-file'; return 0; }
+    acl="$(getfacl -s -p -- "${path}" 2>/dev/null)" || { printf 'read-failed'; return 0; }
+    [[ -z "${acl}" ]] || { printf 'acl-present'; return 0; }
+    uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || { printf 'read-failed'; return 0; }
+    gids="$(id -G "${SANDBOX_USER}" 2>/dev/null)" || { printf 'read-failed'; return 0; }
     IFS=' ' read -r owner group mode <<<"$(stat -c '%u %g %a' -- "${path}" 2>/dev/null || true)"
     [[ "${owner}" =~ ^[0-9]+$ && "${group}" =~ ^[0-9]+$ && "${mode}" =~ ^[0-7]{3,4}$ ]] \
-        || { printf 'unread'; return 0; }
+        || { printf 'read-failed'; return 0; }
     if [[ "${owner}" == "${uid}" ]]; then
         (( 8#${mode} & 8#400 )) && { printf 'yes'; return 0; }
     elif [[ " ${gids} " == *" ${group} "* ]]; then

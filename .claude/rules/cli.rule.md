@@ -617,11 +617,11 @@ about what a mismatch is. Root reads what the sandbox account may not, so each s
 is a counted problem line, ahead of the branches that read the pin's `VERSION`: a pin root's check does not read, or one
 the sandbox account cannot read, is `PIN UNREADABLE`; an entrypoint root could not hash beside its pin is `UNREADABLE`;
 and a matching entrypoint the sandbox account cannot read is `UNREADABLE` too. The account's reading of the entrypoint
-and of the pin is taken from owner, group and mode as data (`ai_tools_admin__read_sandbox_read_access`); a file carrying
-an ACL entry, or a reading that failed, is reported `?` rather than inferred, with a stale mark beside it still reported
-and counted. Under the requirement, an agent with no release manifest and no pin is `UNVERIFIED` and counted, since
-the launch refuses it. The pin's own fields do not render as verified over any of them; a stale mark beside a binary
-that matches its pin, or beside no pin, is reported as a finding that stands, with what the launch reads now.
+and of the pin is taken from owner, group and mode as data (`ai_tools_admin__read_sandbox_file_read_permission`); a file
+carrying an ACL entry, or a reading that failed, is reported `?` rather than inferred, with a stale mark beside it still
+reported and counted. Under the requirement, an agent with no release manifest and no pin is `UNVERIFIED` and counted,
+since the launch refuses it. The pin's own fields do not render as verified over any of them; a stale mark beside
+a binary that matches its pin, or beside no pin, is reported as a finding that stands, with what the launch reads now.
 
 The label reading is the one no other command gives. `status` reports what the last reconciliation *achieved*, an event
 that may be hours old; `ai_tools_relabel__list_agent_labels` reports the type each path carries **now**, so a label

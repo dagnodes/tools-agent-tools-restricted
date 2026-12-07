@@ -405,14 +405,14 @@ ai_tools_entrypoint_verify__read_pin() {
     printf '%s' "${checksum}"
 }
 
-# ai_tools_entrypoint_verify__is_record_readable <record> : succeed when this account can read <record> or confirm it
-#   absent. A record is present while `-e` or `-L` holds, so a dangling symlink is present and not readable. Both tests
-#   are false under a directory this account cannot search, which ai-tools-records(5) keeps apart from an absent record:
-#   the walk goes from the record's directory to its nearest existing ancestor, and where this account can search
-#   that ancestor it can list every entry under it. The launch reads a pin as absent only through this predicate,
-#   and `ai-tools status` reads its records through it: the state root is closed to a non-operator, whose report then
-#   reads `?` for each record rather than an absent one.
-ai_tools_entrypoint_verify__is_record_readable() {
+# ai_tools_entrypoint_verify__can_read_or_confirm_record_absent <record> : succeed when this account can read <record>
+#   or confirm it absent. A record is present while `-e` or `-L` holds, so a dangling symlink is present and not
+#   readable. Both tests are false under a directory this account cannot search, which ai-tools-records(5) keeps apart
+#   from an absent record: the walk goes from the record's directory to its nearest existing ancestor, and where this
+#   account can search that ancestor it can list every entry under it. The launch reads a pin as absent only
+#   through this predicate, and `ai-tools status` reads its records through it: the state root is closed
+#   to a non-operator, whose report then reads `?` for each record rather than an absent one.
+ai_tools_entrypoint_verify__can_read_or_confirm_record_absent() {
     local record="${1:-}" dir
     [[ -n "${record}" ]] || return 1
     dir="${record%/*}"
@@ -421,11 +421,11 @@ ai_tools_entrypoint_verify__is_record_readable() {
     [[ ( ! -e "${record}" && ! -L "${record}" ) || -r "${record}" ]]
 }
 
-# ai_tools_entrypoint_verify__is_pin_world_readable <agent> : succeed when the agent's pin is a regular file, not
-#   a symlink, carrying the read bit for others, the mode the writer gives it. Root reads a pin this predicate refuses,
-#   and the launch, reading as the sandbox account, does not, so a reconcile that keeps a pin by its content rewrites
-#   one this predicate refuses.
-ai_tools_entrypoint_verify__is_pin_world_readable() {
+# ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit <agent> : succeed when the agent's pin is a regular
+#   file, not a symlink, carrying the read bit for others, the mode the writer gives it. Root reads a pin this predicate
+#   refuses, and the launch, reading as the sandbox account, does not, so a reconcile that keeps a pin by its content
+#   rewrites one this predicate refuses.
+ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit() {
     local pin mode
     pin="$(ai_tools_entrypoint_verify__get_pin_path "${1:-}")" || return 1
     [[ ! -L "${pin}" && -f "${pin}" ]] || return 1
@@ -807,17 +807,17 @@ ai_tools_entrypoint_verify__is_required() {
 # ai_tools_entrypoint_verify__check <agent> <entrypoint> : the launch-side gate. Hash the entrypoint and compare it
 #   to the agent's pin. Echoes the verdict token and returns the status contract: the tokens
 #   of ai_tools_entrypoint_verify__evaluate_pin, and `pin-unreadable`, status 2, for a pin `read_pin` does not return
-#   and ai_tools_entrypoint_verify__is_record_readable does not confirm absent -- a symlink, a dangling link,
-#   an unreadable file, an `SHA256` the field check refuses, or a pin under an unsearchable directory. `unpinned` is
-#   a pin confirmed absent alone, which is the verdict the launch may start a session on. It does not reach the network,
-#   read a key, or need privilege, so it runs as the sandbox account on the launch path.
+#   and ai_tools_entrypoint_verify__can_read_or_confirm_record_absent does not confirm absent -- a symlink, a dangling
+#   link, an unreadable file, an `SHA256` the field check refuses, or a pin under an unsearchable directory. `unpinned`
+#   is a pin confirmed absent alone, which is the verdict the launch may start a session on. It does not reach
+#   the network, read a key, or need privilege, so it runs as the sandbox account on the launch path.
 ai_tools_entrypoint_verify__check() {
     local agent="${1:-}" entrypoint="${2:-}" expected observed pin
     expected="$(ai_tools_entrypoint_verify__read_pin "${agent}" || true)"
     if [[ -z "${expected}" ]]; then
         pin="$(ai_tools_entrypoint_verify__get_pin_path "${agent}" 2>/dev/null || true)"
         if [[ -z "${pin}" || -e "${pin}" || -L "${pin}" ]] \
-                || ! ai_tools_entrypoint_verify__is_record_readable "${pin}"; then
+                || ! ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "${pin}"; then
             printf 'pin-unreadable'
             return 2
         fi

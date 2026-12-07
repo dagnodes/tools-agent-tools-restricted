@@ -966,8 +966,8 @@ chmod 0755 "${check_entrypoint}"
 # A pin present and not read: `unpinned` is a pin confirmed absent alone, and every other pin `read_pin` does not return
 # reads `pin-unreadable`, which the launch refuses. Asserted where the deployed library carries the walk predicate
 # the verdict rests on; without it every case of this branch would read an older verdict.
-if ! declare -F ai_tools_entrypoint_verify__is_record_readable >/dev/null 2>&1 \
-        || ! declare -F ai_tools_entrypoint_verify__is_pin_world_readable >/dev/null 2>&1; then
+if ! declare -F ai_tools_entrypoint_verify__can_read_or_confirm_record_absent >/dev/null 2>&1 \
+        || ! declare -F ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit >/dev/null 2>&1; then
     skip "check: a pin that does not read" "the installed ${LIB} carries no record-readable predicate -- reinstall to cover it"
 else
     pin_file="${AI_TOOLS_ENTRYPOINT_PIN_DIR}/acme"
@@ -1015,7 +1015,7 @@ else
     # expect_readable <label> <path> <want-status>
     expect_readable() {
         local status=0
-        ai_tools_entrypoint_verify__is_record_readable "$2" || status=$?
+        ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "$2" || status=$?
         if [[ "${status}" == "$3" ]]; then
             pass "record readable: $1 -> ${3}"
         else
@@ -1034,7 +1034,7 @@ else
     # and the launch does not, and a symlink do not. expect_world_readable <label> <want-status>
     expect_world_readable() {
         local status=0
-        ai_tools_entrypoint_verify__is_pin_world_readable acme || status=$?
+        ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit acme || status=$?
         if [[ "${status}" == "$2" ]]; then
             pass "pin world-readable: $1 -> $2"
         else

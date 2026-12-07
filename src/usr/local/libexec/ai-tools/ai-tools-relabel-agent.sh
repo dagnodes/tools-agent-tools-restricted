@@ -171,7 +171,7 @@ entrypoint_verify_loaded=yes
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/entrypoint-verify.lib.sh
 source "${ENTRYPOINT_VERIFY_LIB}" 2>/dev/null || entrypoint_verify_loaded=""
 for entrypoint_verify_function in calculate_inputs_digest calculate_sha256 clear_stale evaluate_observed_pin \
-        evaluate_unverified_release_stale_mark find_package_dir is_pin_reusable is_pin_world_readable \
+        evaluate_unverified_release_stale_mark find_package_dir is_pin_reusable is_regular_pin_with_other_read_bit \
         read_installed_version read_pin read_pin_version read_stale_field verify_release write_label \
         write_observed_pin write_pin write_stale; do
     declare -F "ai_tools_entrypoint_verify__${entrypoint_verify_function}" >/dev/null 2>&1 || entrypoint_verify_loaded=""
@@ -274,7 +274,7 @@ observe_agent_entrypoint() {
                     "${pinned_version}" "${pinned_sha}" "${version}" "${observed}" || true)"
     # Root reads a pin the launch cannot, so a pin kept by its content is rewritten where the sandbox account could not
     # read it: the launch refuses that pin, and this run is the remedy its refusal names.
-    if [[ "${decision}" == keep ]] && ! ai_tools_entrypoint_verify__is_pin_world_readable "${agent}"; then
+    if [[ "${decision}" == keep ]] && ! ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit "${agent}"; then
         decision=pin
     fi
     case "${decision}" in
@@ -420,13 +420,13 @@ if declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1; then
         pin_agent_entrypoint "${pin_agent}" || pin_failures=$(( pin_failures + 1 ))
     done < <(ai_tools_providers__list_enabled_agents 2>/dev/null)
 fi
-# _ai_tools_relabel_agent__end_on_pin_failures : end the run under MSG-H9M5 where the verifier did not load,
+# _ai_tools_relabel_agent__end_on_verification_failure : end the run under MSG-H9M5 where the verifier did not load,
 #   and under MSG-W6V4 where a pin step failed, whatever the labelling returned. A failed pin step does not stop
 #   the labelling: every enabled agent is labelled, its record filed and the reconcile run first, so one agent's changed
 #   binary does not leave every other agent unlabelled and every launch on an enforcing host refused as mislabelled.
 #   The changed agent's launch refuses at its pin whatever its label, and the refusal prints each binary's remedy as it
 #   is found, so this line closes the run as its last.
-_ai_tools_relabel_agent__end_on_pin_failures() {
+_ai_tools_relabel_agent__end_on_verification_failure() {
     [[ -n "${entrypoint_verify_loaded}" ]] \
         || die MSG-H9M5 "the entrypoint verifier ${ENTRYPOINT_VERIFY_LIB} did not load, so no entrypoint was verified or pinned and no label record was written -- atr status and atr admin status report an earlier run's records; reinstall ai-tools-base (sudo dnf reinstall ai-tools-base), then rerun: atr admin system entrypoints relabel"
     (( pin_failures == 0 )) \
@@ -460,7 +460,7 @@ if (( status == 2 )); then
         [[ -n "${label_agent}" ]] || continue
         record_label_outcome "${label_agent}" skipped selinux-inactive
     done
-    _ai_tools_relabel_agent__end_on_pin_failures
+    _ai_tools_relabel_agent__end_on_verification_failure
     exit 0
 fi
 
@@ -581,34 +581,34 @@ record_label_outcomes
 # and WHICH upstream is what the two causes differ in: an incomplete package is repaired by the run that installs
 # the toolchain, a stale manifest by a newer agent package. Reporting either one under the other's remedy is a loop
 # of its own -- an RPM update does not install an npm package's missing dependency.
-closing_failed=0
+labelling_failed=0
 if (( copied > 0 )); then
-    closing_failed=1
+    labelling_failed=1
     _ai_tools_relabel_agent__report_error MSG-J3A6 "a copied toolchain link stops this relabel: ${copied} agent(s) resolve their launcher to a copy of the entrypoint rather than to it, so the file a session execs cannot be labelled; the toolchain run restores the links: atr admin system bootstrap, then rerun"
 elif (( incomplete > 0 )); then
-    closing_failed=1
+    labelling_failed=1
     _ai_tools_relabel_agent__report_error MSG-D7H2 "an incomplete agent package stops this relabel: ${incomplete} agent(s) do not have the entrypoint their manifest declares installed at all, so it cannot be labelled; that executable comes from the sandbox toolchain rather than from the RPM, so reinstall it: atr admin system bootstrap, then rerun; where that run reports the package incomplete again, its npm output names what was left out"
 elif (( stale > 0 )); then
-    closing_failed=1
+    labelling_failed=1
     _ai_tools_relabel_agent__report_error MSG-M2M5 "a stale declaration stops this relabel: ${stale} agent(s) install their entrypoint where their manifest no longer says, so it cannot be labelled; update the agent package (dnf update 'ai-tools-agents-*'), then rerun"
 # Every other failure the library returned: a path that did not take its type, a launcher path the database maps
 # to another type, a rule that could not be registered. Each is a session that breaks, a mislabelled entrypoint refused
 # at launch and a mislabelled config directory left unwritable to the agent, and each was warned about with its path,
 # its cause and its remedy, so one closing line fails the run over all of them.
 elif (( status != 0 )); then
-    closing_failed=1
+    labelling_failed=1
     _ai_tools_relabel_agent__report_error MSG-N9B9 "agent labelling did not complete -- see the warnings above"
 fi
 
-if (( closing_failed == 0 && labelled > 0 )); then
+if (( labelling_failed == 0 && labelled > 0 )); then
     if (( pin_failures == 0 )); then
         say "all ${labelled} path(s) labelled -- exit any running session and relaunch"
     else
         say "all ${labelled} path(s) labelled"
     fi
     ai_tools_log__info "relabelled ${labelled} agent path(s)"
-elif (( closing_failed == 0 )) && [[ -z "${report}" ]]; then
+elif (( labelling_failed == 0 )) && [[ -z "${report}" ]]; then
     say "no enabled agent declares a file-context rule -- nothing to label"
 fi
-_ai_tools_relabel_agent__end_on_pin_failures
-(( closing_failed == 0 )) || exit 1
+_ai_tools_relabel_agent__end_on_verification_failure
+(( labelling_failed == 0 )) || exit 1

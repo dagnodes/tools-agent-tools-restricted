@@ -23,9 +23,9 @@ section "relabel-agent: closing a run over the library's status lines (unit)"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HELPER="/usr/local/libexec/ai-tools/ai-tools-relabel-agent"
-# The deployed helper is current when it defines _ai_tools_relabel_agent__end_on_pin_failures, the last of the closing
-# functions to arrive.
-if [[ ! -r "${HELPER}" ]] || ! command grep -q '^_ai_tools_relabel_agent__end_on_pin_failures() {' "${HELPER}"; then
+# The deployed helper is current when it defines _ai_tools_relabel_agent__end_on_verification_failure, the last
+# of the closing functions to arrive.
+if [[ ! -r "${HELPER}" ]] || ! command grep -q '^_ai_tools_relabel_agent__end_on_verification_failure() {' "${HELPER}"; then
     HELPER="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-relabel-agent.sh"
 fi
 note "the closing functions" "read from ${HELPER}"
@@ -34,7 +34,7 @@ mktestdir
 
 # The functions a case runs, in the order the helper defines them; every one must come out of the helper non-empty.
 functions=(say warn _ai_tools_relabel_agent__report_error die report_agent_unlabel_outcome
-           _ai_tools_relabel_agent__end_on_pin_failures render_label_report record_label_outcomes)
+           _ai_tools_relabel_agent__end_on_verification_failure render_label_report record_label_outcomes)
 extracted="${TESTDIR}/closing.sh"
 : > "${extracted}"
 missing=()
@@ -60,10 +60,10 @@ record_label_outcome() { printf 'record %s %s %s\n' "$1" "$2" "${3:-}"; }
 render_label_report "$2"
 record_label_outcomes
 PROBE
-# Exercise the helper's actual close after its report: the block from `closing_failed=0` to its last line,
+# Exercise the helper's actual close after its report: the block from `labelling_failed=0` to its last line,
 # with the library's status, the count of failed pin steps and whether the verifier loaded supplied by each case.
-status_close="$(sed -n '/^closing_failed=0$/,/^(( closing_failed == 0 )) || exit 1$/p' "${HELPER}")"
-if [[ -z "${status_close}" ]] || ! command grep -qxF '(( closing_failed == 0 )) || exit 1' <<< "${status_close}"; then
+status_close="$(sed -n '/^labelling_failed=0$/,/^(( labelling_failed == 0 )) || exit 1$/p' "${HELPER}")"
+if [[ -z "${status_close}" ]] || ! command grep -qxF '(( labelling_failed == 0 )) || exit 1' <<< "${status_close}"; then
     fail "${HELPER} has no closing block ending on its exit"
     finish; exit
 fi
@@ -131,7 +131,7 @@ fi
 # The DAC-only branch returns before the closing block, so its order is read as source: the end of a pin failure
 # precedes its exit 0, and the labelling runs ahead of the first end call.
 dac_branch="$(sed -n '/^if (( status == 2 )); then$/,/^fi$/p' "${HELPER}")"
-end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_pin_failures$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
+end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
 exit_line="$(command grep -n '^    exit 0$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
 if [[ -n "${end_line}" && -n "${exit_line}" ]] && (( end_line < exit_line )); then
     pass "the branch without the SELinux layer ends on a failed pin step before its exit 0"
@@ -139,7 +139,7 @@ else
     fail "the branch without the SELinux layer does not end on a failed pin step before its exit 0"
 fi
 label_line="$(command grep -n '^report="\$(ai_tools_relabel__label_agent_paths)"' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
-first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_pin_failures$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
+first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
 if [[ -n "${label_line}" && -n "${first_end}" ]] && (( label_line < first_end )) \
         && ! command grep -q '^(( pin_failures == 0 ))' "${HELPER}"; then
     pass "the labelling runs ahead of the first end call, and no top-level pin check precedes it"

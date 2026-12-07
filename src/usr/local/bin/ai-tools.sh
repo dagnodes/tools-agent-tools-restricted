@@ -6216,7 +6216,7 @@ status_entrypoint_pins() {
             || ! declare -F ai_tools_entrypoint_verify__read_pin_kind >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1 \
-            || ! declare -F ai_tools_entrypoint_verify__is_record_readable >/dev/null 2>&1 \
+            || ! declare -F ai_tools_entrypoint_verify__can_read_or_confirm_record_absent >/dev/null 2>&1 \
             || ! declare -F ai_tools_entrypoint_verify__read_pin >/dev/null 2>&1; then
         section "Entrypoint verification"
         warn MSG-E5C3 "the provider or entrypoint library (${providers_lib}, ${verify_lib}) did not load -- no entrypoint pin was read; reinstall the ai-tools package"
@@ -6228,7 +6228,7 @@ status_entrypoint_pins() {
     ai_tools_entrypoint_verify__is_required && strict=yes
 
     local agent pin version verified age kind seen=0 blocking=0 mislabelled=0 stale=0 unreadable=0 label_status
-    local pin_refused=0
+    local unreadable_pins=0
     local label_record unpinned pin_readable pin_present pin_sha256
     while IFS=$'\t' read -r agent _ _; do
         [[ -n "${agent}" ]] || continue
@@ -6242,7 +6242,7 @@ status_entrypoint_pins() {
         pin="$(ai_tools_entrypoint_verify__get_pin_path "${agent}" 2>/dev/null || true)"
         unpinned=""
         pin_readable=yes
-        ai_tools_entrypoint_verify__is_record_readable "${pin}" || pin_readable=""
+        ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "${pin}" || pin_readable=""
         # Present is `-e` or `-L`, so a dangling link is a pin that does not read rather than an absent one; both tests
         # are false under a directory this account cannot search, which pin_readable reports.
         pin_present=""
@@ -6264,7 +6264,7 @@ status_entrypoint_pins() {
         elif [[ -n "${pin_present}" && -z "${pin_sha256}" ]]; then
             # A pin this account sees and whose checksum does not read: the launch reads the pin at the same mode,
             # as another account outside its owner, and refuses it, so its fields do not render whatever VERSION says.
-            blocking=$(( blocking + 1 )); pin_refused=$(( pin_refused + 1 ))
+            blocking=$(( blocking + 1 )); unreadable_pins=$(( unreadable_pins + 1 ))
             printf '  %-28s %sPIN UNREADABLE%s %s(pin present and its checksum does not read)%s\n' \
                 "${agent}" "${C_YEL}" "${C_RST}" "${C_DIM}" "${C_RST}"
             say "      its sessions do not start until the pin is rewritten"
@@ -6322,7 +6322,7 @@ status_entrypoint_pins() {
 
     [[ "${unreadable}" -gt 0 ]] && return "${STATUS_UNREADABLE}"
     [[ "${stale}" -gt 0 ]] && return 1
-    [[ "${pin_refused}" -gt 0 ]] && return 1
+    [[ "${unreadable_pins}" -gt 0 ]] && return 1
     [[ "${mislabelled}" -gt 0 ]] && return 1
     [[ "${strict}" == yes && "${blocking}" -gt 0 ]] && return 1
     return 0
@@ -6511,12 +6511,12 @@ status_entrypoint_stale() {
 status_entrypoint_label() {
     local agent="$1" record result reason age
     if ! declare -F ai_tools_entrypoint_verify__get_label_path >/dev/null 2>&1 \
-            || ! declare -F ai_tools_entrypoint_verify__is_record_readable >/dev/null 2>&1; then
+            || ! declare -F ai_tools_entrypoint_verify__can_read_or_confirm_record_absent >/dev/null 2>&1; then
         warn MSG-K8K4 "the entrypoint library did not load its label-record reader -- the labelling of ${agent} was not read; reinstall the ai-tools package"
         return "${STATUS_UNREADABLE}"
     fi
     record="$(ai_tools_entrypoint_verify__get_label_path "${agent}" 2>/dev/null || true)"
-    if ! ai_tools_entrypoint_verify__is_record_readable "${record}"; then
+    if ! ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "${record}"; then
         # Not a fault, as the pin's `?` is not: this vantage has no reading to give, and a record it cannot see
         # is not a reconciliation that did not run.
         printf '  %-28s %s? (label record not readable from this account)%s\n' "" "${C_DIM}" "${C_RST}"
