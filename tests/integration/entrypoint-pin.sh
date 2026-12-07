@@ -466,34 +466,35 @@ readonly HELPER_VERIFY_LINE='readonly ENTRYPOINT_VERIFY_LIB="/usr/local/lib/ai-t
 pair_copy="${pair_root}/ai-tools-relabel-agent"
 awk -v from="${HELPER_RELABEL_LINE}" -v to="source ${pair_root}/relabel-stub.lib.sh" \
     '$0 == from { print to; next } { print }' "${helper_copy}" > "${pair_copy}"
-nolib_copy="${pair_root}/ai-tools-relabel-agent-nolib"
+verifier_load_fixture_copy="${pair_root}/ai-tools-relabel-agent-no-verifier"
 awk -v from="${HELPER_VERIFY_LINE}" -v to="readonly ENTRYPOINT_VERIFY_LIB=\"${pair_root}/absent.lib.sh\"" \
-    '$0 == from { print to; next } { print }' "${pair_copy}" > "${nolib_copy}"
-# run_pair <copy> : the copy over the pair fixture, combined output; the exit status is the caller's to read.
-run_pair() {
+    '$0 == from { print to; next } { print }' "${pair_copy}" > "${verifier_load_fixture_copy}"
+# run_relabel_for_agent_pair <copy> : the copy over the pair fixture, combined output; the exit status is the caller's
+# to read.
+run_relabel_for_agent_pair() {
     env AI_TOOLS_AGENTS_DIR="${pair_agents}" AI_TOOLS_OPERATOR_CONF="${pair_root}/operator.conf" \
         AI_TOOLS_LAUNCHER_DIR="${pair_links}" AI_TOOLS_ENTRYPOINT_PIN_DIR="${pair_pins}" \
         AI_TOOLS_ENTRYPOINT_LABEL_DIR="${pair_labels}" AI_TOOLS_ENTRYPOINT_STALE_DIR="${pair_stale}" \
         AI_TOOLS_RELABEL_LOCK="${TESTDIR}/relabel.lock" bash "$1" 2>&1
 }
-# last_code <output> : the last message code in <output>.
-last_code() { grep -xE 'MSG-[A-Z][0-9][A-Z][0-9]' <<< "$1" | tail -n 1 || true; }
-# label_result <agent> : the RESULT of the agent's label record, or `none`.
-label_result() {
+# find_last_message_code <output> : the last message code in <output>.
+find_last_message_code() { grep -xE 'MSG-[A-Z][0-9][A-Z][0-9]' <<< "$1" | tail -n 1 || true; }
+# read_label_record_result <agent> : the RESULT of the agent's label record, or `none`.
+read_label_record_result() {
     local result
     result="$(sed -n 's/^RESULT=//p' "${pair_labels}/$1" 2>/dev/null || true)"
     printf '%s' "${result:-none}"
 }
 pair_changes="$(diff -- "${HELPER}" "${pair_copy}" | grep -c '^[<>]' || true)"
-nolib_changes="$(diff -- "${pair_copy}" "${nolib_copy}" | grep -c '^[<>]' || true)"
+verifier_load_fixture_changes="$(diff -- "${pair_copy}" "${verifier_load_fixture_copy}" | grep -c '^[<>]' || true)"
 if [[ "${pair_changes}" != 4 ]] || ! grep -qxF "source ${pair_root}/relabel-stub.lib.sh" "${pair_copy}" \
-        || [[ "${nolib_changes}" != 2 ]]; then
-    fail "setup: the pair copies do not differ from the deployed helper in their PATH, labelling and verifier lines alone (${pair_changes}, ${nolib_changes} changed lines)"
+        || [[ "${verifier_load_fixture_changes}" != 2 ]]; then
+    fail "setup: the pair copies do not differ from the deployed helper in their PATH, labelling and verifier lines alone (${pair_changes}, ${verifier_load_fixture_changes} changed lines)"
 else
     # (5a) The control: both agents pinned and labelled, exit 0.
-    out="$(run_pair "${pair_copy}")" && rc=0 || rc=$?
+    out="$(run_relabel_for_agent_pair "${pair_copy}")" && rc=0 || rc=$?
     if (( rc == 0 )) && [[ -f "${pair_pins}/pairprobe" && -f "${pair_pins}/pairpeer" ]] \
-            && [[ "$(label_result pairprobe)" == ok && "$(label_result pairpeer)" == ok ]]; then
+            && [[ "$(read_label_record_result pairprobe)" == ok && "$(read_label_record_result pairpeer)" == ok ]]; then
         pass "control: a clean run over two agents pins and labels both and exits 0"
     else
         fail "control: the clean run over two agents (exit ${rc}): ${out}"
@@ -501,14 +502,14 @@ else
     # (5b) A kept observed pin root reads and the launch does not is rewritten at 0644, beside a run that keeps
     # a readable one byte for byte.
     pair_pin_before="$(cat "${pair_pins}/pairprobe")"
-    out="$(run_pair "${pair_copy}")" && rc=0 || rc=$?
+    out="$(run_relabel_for_agent_pair "${pair_copy}")" && rc=0 || rc=$?
     if [[ "$(cat "${pair_pins}/pairprobe")" == "${pair_pin_before}" ]]; then
         pass "control: a readable pin the run keeps is left byte for byte"
     else
         fail "control: a kept, readable pin was rewritten"
     fi
     chmod 0600 "${pair_pins}/pairprobe"
-    out="$(run_pair "${pair_copy}")" && rc=0 || rc=$?
+    out="$(run_relabel_for_agent_pair "${pair_copy}")" && rc=0 || rc=$?
     if (( rc == 0 )) && [[ "$(stat -c '%a' -- "${pair_pins}/pairprobe")" == 644 ]] \
             && grep -q '^VERSION=2\.0\.0$' "${pair_pins}/pairprobe"; then
         pass "a kept observed pin at 0600 is rewritten at 0644, so the launch reads it"
@@ -519,16 +520,16 @@ else
     pair_pin_before="$(cat "${pair_pins}/pairprobe")"
     printf '#!/bin/sh\nexit 1\n' > "${pair_probe_entry}"
     rm -f -- "${pair_labels:?}"/*
-    out="$(run_pair "${pair_copy}")" && rc=0 || rc=$?
-    if (( rc != 0 )) && [[ "$(last_code "${out}")" == MSG-W6V4 ]]; then
+    out="$(run_relabel_for_agent_pair "${pair_copy}")" && rc=0 || rc=$?
+    if (( rc != 0 )) && [[ "$(find_last_message_code "${out}")" == MSG-W6V4 ]]; then
         pass "a failed pin step ends the run non-zero with MSG-W6V4 as its last coded line"
     else
-        fail "a failed pin step: exit ${rc}, last code '$(last_code "${out}")': ${out}"
+        fail "a failed pin step: exit ${rc}, last code '$(find_last_message_code "${out}")': ${out}"
     fi
-    if [[ "$(label_result pairpeer)" == ok && "$(label_result pairprobe)" == ok ]]; then
+    if [[ "$(read_label_record_result pairpeer)" == ok && "$(read_label_record_result pairprobe)" == ok ]]; then
         pass "the run labelled and filed both agents, the clean one and the one whose pin step failed"
     else
-        fail "the label records read pairpeer=$(label_result pairpeer) pairprobe=$(label_result pairprobe) after a failed pin step"
+        fail "the label records read pairpeer=$(read_label_record_result pairpeer) pairprobe=$(read_label_record_result pairprobe) after a failed pin step"
     fi
     if [[ "$(cat "${pair_pins}/pairprobe")" == "${pair_pin_before}" ]] \
             && grep -q '^REASON=changed-under-same-version$' "${pair_stale}/pairprobe" 2>/dev/null; then
@@ -539,24 +540,24 @@ else
     # (5d) The same failure on a host without the SELinux layer, through the copy of (1): the records read skipped,
     # and the run still ends non-zero on W6V4.
     rm -f -- "${pair_labels:?}"/*
-    out="$(run_pair "${helper_copy}")" && rc=0 || rc=$?
-    if (( rc != 0 )) && [[ "$(last_code "${out}")" == MSG-W6V4 ]] && grep -qF 'SELinux confinement inactive' <<<"${out}" \
-            && [[ "$(label_result pairpeer)" == skipped ]]; then
+    out="$(run_relabel_for_agent_pair "${helper_copy}")" && rc=0 || rc=$?
+    if (( rc != 0 )) && [[ "$(find_last_message_code "${out}")" == MSG-W6V4 ]] && grep -qF 'SELinux confinement inactive' <<<"${out}" \
+            && [[ "$(read_label_record_result pairpeer)" == skipped ]]; then
         pass "without the SELinux layer a failed pin step still ends the run non-zero on MSG-W6V4, the records filed skipped"
     else
-        fail "without the SELinux layer: exit ${rc}, last code '$(last_code "${out}")', pairpeer=$(label_result pairpeer): ${out}"
+        fail "without the SELinux layer: exit ${rc}, last code '$(find_last_message_code "${out}")', pairpeer=$(read_label_record_result pairpeer): ${out}"
     fi
     # (5e) A verifier that does not load: every agent is labelled, no pin and no label record is written, and the run
     # closes on H9M5.
     printf '#!/bin/sh\nexit 0\n' > "${pair_probe_entry}"
     rm -f -- "${pair_pins:?}"/* "${pair_labels:?}"/* "${pair_stale:?}"/*
-    out="$(run_pair "${nolib_copy}")" && rc=0 || rc=$?
-    if (( rc != 0 )) && [[ "$(last_code "${out}")" == MSG-H9M5 ]] \
+    out="$(run_relabel_for_agent_pair "${verifier_load_fixture_copy}")" && rc=0 || rc=$?
+    if (( rc != 0 )) && [[ "$(find_last_message_code "${out}")" == MSG-H9M5 ]] \
             && [[ -z "$(ls -A "${pair_pins}")" && -z "$(ls -A "${pair_labels}")" ]] \
             && grep -qF 'labelled' <<<"${out}"; then
         pass "a verifier that does not load labels the agents, writes no pin or label record, and ends on MSG-H9M5"
     else
-        fail "a verifier that does not load: exit ${rc}, last code '$(last_code "${out}")', pins '$(ls -A "${pair_pins}")', labels '$(ls -A "${pair_labels}")': ${out}"
+        fail "a verifier that does not load: exit ${rc}, last code '$(find_last_message_code "${out}")', pins '$(ls -A "${pair_pins}")', labels '$(ls -A "${pair_labels}")': ${out}"
     fi
     # (5f) A verifier that loads without one of the functions the helper calls is one that did not load: the copy's
     # verifier path names a wrapper that sources the real library and then removes its label writer.
@@ -567,14 +568,14 @@ else
     awk -v from="${HELPER_VERIFY_LINE}" -v to="readonly ENTRYPOINT_VERIFY_LIB=\"${pair_root}/partial-verify.lib.sh\"" \
         '$0 == from { print to; next } { print }' "${pair_copy}" > "${partial_copy}"
     rm -f -- "${pair_pins:?}"/* "${pair_labels:?}"/* "${pair_stale:?}"/*
-    out="$(run_pair "${partial_copy}")" && rc=0 || rc=$?
+    out="$(run_relabel_for_agent_pair "${partial_copy}")" && rc=0 || rc=$?
     if [[ "$(diff -- "${pair_copy}" "${partial_copy}" | grep -c '^[<>]' || true)" != 2 ]]; then
         fail "setup: the partial-verifier copy differs from the pair copy in more than its verifier line"
-    elif (( rc != 0 )) && [[ "$(last_code "${out}")" == MSG-H9M5 ]] \
+    elif (( rc != 0 )) && [[ "$(find_last_message_code "${out}")" == MSG-H9M5 ]] \
             && [[ -z "$(ls -A "${pair_pins}")" && -z "$(ls -A "${pair_labels}")" ]]; then
         pass "a verifier missing one function the helper calls closes on MSG-H9M5 and writes no pin or label record"
     else
-        fail "a verifier missing its label writer: exit ${rc}, last code '$(last_code "${out}")', pins '$(ls -A "${pair_pins}")', labels '$(ls -A "${pair_labels}")': ${out}"
+        fail "a verifier missing its label writer: exit ${rc}, last code '$(find_last_message_code "${out}")', pins '$(ls -A "${pair_pins}")', labels '$(ls -A "${pair_labels}")': ${out}"
     fi
 fi
 

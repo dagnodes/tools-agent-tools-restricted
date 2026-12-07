@@ -811,158 +811,158 @@ section "ai-tools-run: an entrypoint and a pin the sandbox account cannot compar
 # so the mode alone keeps the account out, and no case reaches an exec of it. The control runs the readable fixture
 # under a mismatching pin and must reach MSG-H7S2, which shows the shim reaches the pin gate on this fixture. The pin
 # and stale-mark directories are throwaways.
-mapfile -t unhashable_ready < <(ready_launchers)
-unhashable_version_dir=/opt/ai-tools/.nvm/versions/node/v0.0.1
-if (( ${#unhashable_ready[@]} == 0 )); then
+mapfile -t pin_gate_ready < <(ready_launchers)
+pin_gate_version_dir=/opt/ai-tools/.nvm/versions/node/v0.0.1
+if (( ${#pin_gate_ready[@]} == 0 )); then
     skip_entrypoint_unready "ai-tools-run refusal of an entrypoint the account cannot hash"
 elif is_required_dac_only_host; then
     skip "ai-tools-run refusal of an entrypoint the account cannot hash" \
         "the DAC-only refusal precedes the pin on this host -- see MSG-W2G6"
-elif [[ -e "${unhashable_version_dir}" || -L "${unhashable_version_dir}" ]]; then
-    fail "${unhashable_version_dir} already exists -- residue of an earlier case; run \`tests/run.sh residue\` and rerun"
+elif [[ -e "${pin_gate_version_dir}" || -L "${pin_gate_version_dir}" ]]; then
+    fail "${pin_gate_version_dir} already exists -- residue of an earlier case; run \`tests/run.sh residue\` and rerun"
 else
     [[ -n "${TESTDIR:-}" ]] || mktestdir
-    IFS=$'\t' read -r unhashable_agent unhashable_launcher <<<"${unhashable_ready[0]}"
-    unhashable_link="$(readlink -- "/opt/ai-tools/bin/${unhashable_launcher}" 2>/dev/null || true)"
-    unhashable_real="$(readlink -f -- "/opt/ai-tools/bin/${unhashable_launcher}" 2>/dev/null || true)"
-    unhashable_source_dir="${unhashable_link%/bin/*}"
-    unhashable_relative="${unhashable_real#"${unhashable_source_dir}/"}"
-    unhashable_entrypoint="${unhashable_version_dir}/${unhashable_relative}"
-    unhashable_launcher_path="${unhashable_version_dir}/bin/${unhashable_launcher}"
-    _cleanup+=("${unhashable_version_dir}")
+    IFS=$'\t' read -r pin_gate_agent pin_gate_launcher <<<"${pin_gate_ready[0]}"
+    pin_gate_link="$(readlink -- "/opt/ai-tools/bin/${pin_gate_launcher}" 2>/dev/null || true)"
+    pin_gate_real="$(readlink -f -- "/opt/ai-tools/bin/${pin_gate_launcher}" 2>/dev/null || true)"
+    pin_gate_source_dir="${pin_gate_link%/bin/*}"
+    pin_gate_relative="${pin_gate_real#"${pin_gate_source_dir}/"}"
+    pin_gate_entrypoint="${pin_gate_version_dir}/${pin_gate_relative}"
+    pin_gate_launcher_path="${pin_gate_version_dir}/bin/${pin_gate_launcher}"
+    _cleanup+=("${pin_gate_version_dir}")
     # Under umask 022, so each directory `install -d` creates on the way is one the sandbox account traverses.
     (
         umask 022
-        install -d -m 0755 -o root -g root "${unhashable_version_dir}/bin" "${unhashable_entrypoint%/*}"
-        install -m 0755 -o root -g root /usr/bin/true "${unhashable_entrypoint}"
-        ln -s "${unhashable_entrypoint}" "${unhashable_launcher_path}"
+        install -d -m 0755 -o root -g root "${pin_gate_version_dir}/bin" "${pin_gate_entrypoint%/*}"
+        install -m 0755 -o root -g root /usr/bin/true "${pin_gate_entrypoint}"
+        ln -s "${pin_gate_entrypoint}" "${pin_gate_launcher_path}"
     )
-    [[ "$(getenforce 2>/dev/null || true)" == Enforcing ]] && restorecon -F "${unhashable_entrypoint}" 2>/dev/null
-    unhashable_sha="$(sha256sum -- "${unhashable_entrypoint}")"
-    unhashable_sha="${unhashable_sha%% *}"
-    unhashable_pins="$(mktemp -d)"; _cleanup+=("${unhashable_pins}"); chmod 0755 "${unhashable_pins}"
-    unhashable_stale="$(mktemp -d)"; _cleanup+=("${unhashable_stale}"); chmod 0755 "${unhashable_stale}"
-    unhashable_conf="$(mktemp -d)"; _cleanup+=("${unhashable_conf}"); chmod 0755 "${unhashable_conf}"
+    [[ "$(getenforce 2>/dev/null || true)" == Enforcing ]] && restorecon -F "${pin_gate_entrypoint}" 2>/dev/null
+    pin_gate_entrypoint_sha256="$(sha256sum -- "${pin_gate_entrypoint}")"
+    pin_gate_entrypoint_sha256="${pin_gate_entrypoint_sha256%% *}"
+    pin_gate_pin_dir="$(mktemp -d)"; _cleanup+=("${pin_gate_pin_dir}"); chmod 0755 "${pin_gate_pin_dir}"
+    pin_gate_stale_dir="$(mktemp -d)"; _cleanup+=("${pin_gate_stale_dir}"); chmod 0755 "${pin_gate_stale_dir}"
+    pin_gate_conf_dir="$(mktemp -d)"; _cleanup+=("${pin_gate_conf_dir}"); chmod 0755 "${pin_gate_conf_dir}"
     for setting in no yes; do
         grep -vE '^[[:space:]]*AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=' /etc/ai-tools/operator.conf \
-            > "${unhashable_conf}/require-${setting}.conf" || true
-        printf 'AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=%s\n' "${setting}" >> "${unhashable_conf}/require-${setting}.conf"
-        chmod 0644 "${unhashable_conf}/require-${setting}.conf"
+            > "${pin_gate_conf_dir}/require-${setting}.conf" || true
+        printf 'AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=%s\n' "${setting}" >> "${pin_gate_conf_dir}/require-${setting}.conf"
+        chmod 0644 "${pin_gate_conf_dir}/require-${setting}.conf"
     done
-    # unhashable_pin <sha256> : the agent's pin in the throwaway directory.
-    unhashable_pin() {
-        printf 'AGENT=%s\nVERSION=0.0.1\nSHA256=%s\nVERIFIED=1970-01-01T00:00:00Z\n' "${unhashable_agent}" "$1" \
-            > "${unhashable_pins}/${unhashable_agent}"
-        chmod 0644 "${unhashable_pins}/${unhashable_agent}"
+    # write_pin_fixture <sha256> : the agent's pin in the throwaway directory.
+    write_pin_fixture() {
+        printf 'AGENT=%s\nVERSION=0.0.1\nSHA256=%s\nVERIFIED=1970-01-01T00:00:00Z\n' "${pin_gate_agent}" "$1" \
+            > "${pin_gate_pin_dir}/${pin_gate_agent}"
+        chmod 0644 "${pin_gate_pin_dir}/${pin_gate_agent}"
     }
-    # run_unhashable <setting> : the print form over the fixture launcher with the requirement at <setting>.
-    run_unhashable() {
-        run_crun_print AI_TOOLS_AGENT_EXEC="${unhashable_launcher_path}" \
-            AI_TOOLS_ENTRYPOINT_PIN_DIR="${unhashable_pins}" AI_TOOLS_ENTRYPOINT_STALE_DIR="${unhashable_stale}" \
-            AI_TOOLS_OPERATOR_CONF="${unhashable_conf}/require-$1.conf"
+    # run_pin_gate_fixture <setting> : the print form over the fixture launcher with the requirement at <setting>.
+    run_pin_gate_fixture() {
+        run_crun_print AI_TOOLS_AGENT_EXEC="${pin_gate_launcher_path}" \
+            AI_TOOLS_ENTRYPOINT_PIN_DIR="${pin_gate_pin_dir}" AI_TOOLS_ENTRYPOINT_STALE_DIR="${pin_gate_stale_dir}" \
+            AI_TOOLS_OPERATOR_CONF="${pin_gate_conf_dir}/require-$1.conf"
     }
-    if [[ -z "${unhashable_real}" || "${unhashable_relative}" == "${unhashable_real}" \
-          || "$(stat -c '%a %U' -- "${unhashable_entrypoint}" 2>/dev/null)" != "755 root" \
-          || "$(readlink -f -- "${unhashable_launcher_path}")" != "${unhashable_entrypoint}" \
-          || ! "${unhashable_sha}" =~ ^[0-9a-f]{64}$ ]]; then
-        fail "setup: the fixture entrypoint ${unhashable_entrypoint} is not a root-owned 0755 file the fixture launcher resolves to (from ${unhashable_real:-an unresolved launcher})"
+    if [[ -z "${pin_gate_real}" || "${pin_gate_relative}" == "${pin_gate_real}" \
+          || "$(stat -c '%a %U' -- "${pin_gate_entrypoint}" 2>/dev/null)" != "755 root" \
+          || "$(readlink -f -- "${pin_gate_launcher_path}")" != "${pin_gate_entrypoint}" \
+          || ! "${pin_gate_entrypoint_sha256}" =~ ^[0-9a-f]{64}$ ]]; then
+        fail "setup: the fixture entrypoint ${pin_gate_entrypoint} is not a root-owned 0755 file the fixture launcher resolves to (from ${pin_gate_real:-an unresolved launcher})"
     else
-        unhashable_pin "$(printf '%064d' 0)"
-        out="$(run_unhashable no)" && rc=0 || rc=$?
-        refused "control: the readable fixture under a mismatching pin reaches the pin gate (${unhashable_agent})" \
+        write_pin_fixture "$(printf '%064d' 0)"
+        out="$(run_pin_gate_fixture no)" && rc=0 || rc=$?
+        refused "control: the readable fixture under a mismatching pin reaches the pin gate (${pin_gate_agent})" \
             MSG-H7S2 "${rc}" "${out}"
-        unhashable_pin "${unhashable_sha}"
-        chmod 0111 "${unhashable_entrypoint}"
-        if runuser -u "${SANDBOX_USER}" -- test -r "${unhashable_entrypoint}"; then
-            fail "setup: the sandbox account reads ${unhashable_entrypoint} at $(stat -c '%a' -- "${unhashable_entrypoint}")"
+        write_pin_fixture "${pin_gate_entrypoint_sha256}"
+        chmod 0111 "${pin_gate_entrypoint}"
+        if runuser -u "${SANDBOX_USER}" -- test -r "${pin_gate_entrypoint}"; then
+            fail "setup: the sandbox account reads ${pin_gate_entrypoint} at $(stat -c '%a' -- "${pin_gate_entrypoint}")"
         else
             for setting in no yes; do
-                out="$(run_unhashable "${setting}")" && rc=0 || rc=$?
-                refused "ai-tools-run refuses a pinned entrypoint the account cannot read, requirement ${setting} (${unhashable_agent})" \
+                out="$(run_pin_gate_fixture "${setting}")" && rc=0 || rc=$?
+                refused "ai-tools-run refuses a pinned entrypoint the account cannot read, requirement ${setting} (${pin_gate_agent})" \
                     MSG-G5R6 "${rc}" "${out}"
             done
         fi
         # A pin present and not read by the account: the launch cannot tell it from a pin that would read a mismatch,
         # so it refuses under MSG-X8E4 at every setting, where reading it as absent would start an unpinned session.
         # The fixture entrypoint is readable again, so the pin alone decides.
-        chmod 0755 "${unhashable_entrypoint}"
-        unhashable_pin "${unhashable_sha}"
-        chmod 0600 "${unhashable_pins}/${unhashable_agent}"
-        if runuser -u "${SANDBOX_USER}" -- test -r "${unhashable_pins}/${unhashable_agent}"; then
-            fail "setup: the sandbox account reads the pin at $(stat -c '%a %U' -- "${unhashable_pins}/${unhashable_agent}")"
+        chmod 0755 "${pin_gate_entrypoint}"
+        write_pin_fixture "${pin_gate_entrypoint_sha256}"
+        chmod 0600 "${pin_gate_pin_dir}/${pin_gate_agent}"
+        if runuser -u "${SANDBOX_USER}" -- test -r "${pin_gate_pin_dir}/${pin_gate_agent}"; then
+            fail "setup: the sandbox account reads the pin at $(stat -c '%a %U' -- "${pin_gate_pin_dir}/${pin_gate_agent}")"
         else
             for setting in no yes; do
-                out="$(run_unhashable "${setting}")" && rc=0 || rc=$?
-                refused "ai-tools-run refuses a pin the account cannot read, requirement ${setting} (${unhashable_agent})" \
+                out="$(run_pin_gate_fixture "${setting}")" && rc=0 || rc=$?
+                refused "ai-tools-run refuses a pin the account cannot read, requirement ${setting} (${pin_gate_agent})" \
                     MSG-X8E4 "${rc}" "${out}"
             done
         fi
-        rm -f -- "${unhashable_pins:?}/${unhashable_agent}"
-        ln -s "${unhashable_pins}/absent-target" "${unhashable_pins}/${unhashable_agent}"
-        if [[ -L "${unhashable_pins}/${unhashable_agent}" && ! -e "${unhashable_pins}/${unhashable_agent}" ]]; then
-            out="$(run_unhashable no)" && rc=0 || rc=$?
-            refused "ai-tools-run refuses a pin that is a dangling symlink, which is present and not absent (${unhashable_agent})" \
+        rm -f -- "${pin_gate_pin_dir:?}/${pin_gate_agent}"
+        ln -s "${pin_gate_pin_dir}/absent-target" "${pin_gate_pin_dir}/${pin_gate_agent}"
+        if [[ -L "${pin_gate_pin_dir}/${pin_gate_agent}" && ! -e "${pin_gate_pin_dir}/${pin_gate_agent}" ]]; then
+            out="$(run_pin_gate_fixture no)" && rc=0 || rc=$?
+            refused "ai-tools-run refuses a pin that is a dangling symlink, which is present and not absent (${pin_gate_agent})" \
                 MSG-X8E4 "${rc}" "${out}"
         else
-            fail "setup: ${unhashable_pins}/${unhashable_agent} is not a dangling symlink"
+            fail "setup: ${pin_gate_pin_dir}/${pin_gate_agent} is not a dangling symlink"
         fi
-        rm -f -- "${unhashable_pins:?}/${unhashable_agent}"
+        rm -f -- "${pin_gate_pin_dir:?}/${pin_gate_agent}"
 
         # A verifier that does not load: a copy of the installed shim whose library line alone names a root-owned copy
         # of the installed library tree, from which entrypoint-verify.lib.sh is then removed. The launch refuses
         # under MSG-G7N3 at every setting. The control runs the same copy with the library present under a mismatching
         # pin and must reach MSG-H7S2. The copy executes from a fixture inside /opt/ai-tools, written under the fixture
         # rule (tests.rule.md, ref-section-j9n3) with root the one owner.
-        nolib_root=""
-        nolib_line='readonly AI_TOOLS_RUN__LIB_DIR="/usr/local/lib/ai-tools"'
+        verifier_load_fixture_root=""
+        verifier_load_fixture_line='readonly AI_TOOLS_RUN__LIB_DIR="/usr/local/lib/ai-tools"'
         if [[ -n "$(find_unprotected_path_component /opt/ai-tools 0)" ]]; then
             fail "the verifier-load case: another account could replace an entry in /opt/ai-tools, so root does not write a fixture through it"
-        elif ! mk_fixture_dir nolib_root /opt/ai-tools nolib 2>/dev/null || [[ -z "${nolib_root}" ]] \
-                || [[ -n "$(find_unprotected_path_component "${nolib_root}" 0)" ]]; then
+        elif ! mk_fixture_dir verifier_load_fixture_root /opt/ai-tools verifierload 2>/dev/null || [[ -z "${verifier_load_fixture_root}" ]] \
+                || [[ -n "$(find_unprotected_path_component "${verifier_load_fixture_root}" 0)" ]]; then
             fail "the verifier-load case: no root-owned fixture directory could be made in /opt/ai-tools"
-        elif ! clear_default_acl "${nolib_root}"; then
-            fail "the verifier-load case: the default ACL of ${nolib_root} could not be removed or read"
-        elif [[ "$(grep -cxF "${nolib_line}" "${CRUN}")" != 1 ]]; then
-            fail "the verifier-load case: the installed shim does not hold the line ${nolib_line} once"
+        elif ! clear_default_acl "${verifier_load_fixture_root}"; then
+            fail "the verifier-load case: the default ACL of ${verifier_load_fixture_root} could not be removed or read"
+        elif [[ "$(grep -cxF "${verifier_load_fixture_line}" "${CRUN}")" != 1 ]]; then
+            fail "the verifier-load case: the installed shim does not hold the line ${verifier_load_fixture_line} once"
         else
-            chmod 0755 "${nolib_root}"
-            nolib_umask="$(umask)"; umask 022
-            cp -a /usr/local/lib/ai-tools "${nolib_root}/lib"
-            awk -v from="${nolib_line}" -v to="readonly AI_TOOLS_RUN__LIB_DIR=\"${nolib_root}/lib\"" \
-                '$0 == from { print to; next } { print }' "${CRUN}" > "${nolib_root}/ai-tools-run"
-            chmod 0755 "${nolib_root}/ai-tools-run"
-            umask "${nolib_umask}"
-            # run_nolib <setting> : the print form of the copy over the fixture launcher.
-            run_nolib() {
+            chmod 0755 "${verifier_load_fixture_root}"
+            verifier_load_fixture_umask="$(umask)"; umask 022
+            cp -a /usr/local/lib/ai-tools "${verifier_load_fixture_root}/lib"
+            awk -v from="${verifier_load_fixture_line}" -v to="readonly AI_TOOLS_RUN__LIB_DIR=\"${verifier_load_fixture_root}/lib\"" \
+                '$0 == from { print to; next } { print }' "${CRUN}" > "${verifier_load_fixture_root}/ai-tools-run"
+            chmod 0755 "${verifier_load_fixture_root}/ai-tools-run"
+            umask "${verifier_load_fixture_umask}"
+            # run_verifier_load_fixture <setting> : the print form of the copy over the fixture launcher.
+            run_verifier_load_fixture() {
                 timeout 10 runuser -u "${SANDBOX_USER}" -- env -u AI_TOOLS_AGENT_EXEC -u AI_TOOLS_PROJECT_DIR \
-                    AI_TOOLS_AGENT_EXEC="${unhashable_launcher_path}" AI_TOOLS_ENTRYPOINT_PIN_DIR="${unhashable_pins}" \
-                    AI_TOOLS_ENTRYPOINT_STALE_DIR="${unhashable_stale}" \
-                    AI_TOOLS_OPERATOR_CONF="${unhashable_conf}/require-$1.conf" \
-                    "${nolib_root}/ai-tools-run" --version < /dev/null 2>&1
+                    AI_TOOLS_AGENT_EXEC="${pin_gate_launcher_path}" AI_TOOLS_ENTRYPOINT_PIN_DIR="${pin_gate_pin_dir}" \
+                    AI_TOOLS_ENTRYPOINT_STALE_DIR="${pin_gate_stale_dir}" \
+                    AI_TOOLS_OPERATOR_CONF="${pin_gate_conf_dir}/require-$1.conf" \
+                    "${verifier_load_fixture_root}/ai-tools-run" --version < /dev/null 2>&1
             }
             # The library tree keeps the installed one's owner and mode (cp -a); the shim's library gate requires it
             # root-owned and not writable by group or other, so that is what the setup reads back.
-            nolib_lib_mode="$(stat -c '%U %a' -- "${nolib_root}/lib" 2>/dev/null || true)"
-            if [[ "$(diff "${CRUN}" "${nolib_root}/ai-tools-run" | grep -c '^[<>]')" != 2 \
-                  || ! -f "${nolib_root}/lib/entrypoint-verify.lib.sh" \
-                  || ! "${nolib_lib_mode}" =~ ^root\ [0-7]*[0145][0145]$ ]]; then
-                fail "setup: the shim copy differs from the installed shim in more than its library line, or its library tree (${nolib_lib_mode:-unread}) is not a root-owned copy without group or other write holding the verifier"
+            verifier_load_fixture_lib_mode="$(stat -c '%U %a' -- "${verifier_load_fixture_root}/lib" 2>/dev/null || true)"
+            if [[ "$(diff "${CRUN}" "${verifier_load_fixture_root}/ai-tools-run" | grep -c '^[<>]')" != 2 \
+                  || ! -f "${verifier_load_fixture_root}/lib/entrypoint-verify.lib.sh" \
+                  || ! "${verifier_load_fixture_lib_mode}" =~ ^root\ [0-7]*[0145][0145]$ ]]; then
+                fail "setup: the shim copy differs from the installed shim in more than its library line, or its library tree (${verifier_load_fixture_lib_mode:-unread}) is not a root-owned copy without group or other write holding the verifier"
             else
-                unhashable_pin "$(printf '%064d' 0)"
-                out="$(run_nolib no)" && rc=0 || rc=$?
-                refused "control: the shim copy with the verifier present reaches the pin gate (${unhashable_agent})" \
+                write_pin_fixture "$(printf '%064d' 0)"
+                out="$(run_verifier_load_fixture no)" && rc=0 || rc=$?
+                refused "control: the shim copy with the verifier present reaches the pin gate (${pin_gate_agent})" \
                     MSG-H7S2 "${rc}" "${out}"
-                rm -f -- "${nolib_root}/lib/entrypoint-verify.lib.sh"
+                rm -f -- "${verifier_load_fixture_root}/lib/entrypoint-verify.lib.sh"
                 for setting in no yes; do
-                    out="$(run_nolib "${setting}")" && rc=0 || rc=$?
-                    refused "ai-tools-run refuses a launch whose entrypoint verifier does not load, requirement ${setting} (${unhashable_agent})" \
+                    out="$(run_verifier_load_fixture "${setting}")" && rc=0 || rc=$?
+                    refused "ai-tools-run refuses a launch whose entrypoint verifier does not load, requirement ${setting} (${pin_gate_agent})" \
                         MSG-G7N3 "${rc}" "${out}"
                 done
-                rm -f -- "${unhashable_pins:?}/${unhashable_agent}"
+                rm -f -- "${pin_gate_pin_dir:?}/${pin_gate_agent}"
             fi
         fi
     fi
-    rm -rf "${unhashable_version_dir}"
+    rm -rf "${pin_gate_version_dir}"
 fi
 
 # Only `ok` and `unpinned` start a session, each at the status the library's contract gives it, and every other verdict

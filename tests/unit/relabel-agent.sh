@@ -75,8 +75,8 @@ printf 'report="$2"; status="${3:-0}"; pin_failures="${4:-0}"; entrypoint_verify
 close_run() {
     RC=0; OUT="$(bash "${probe}" "${extracted}" "$1" "${2:-0}" "${3:-0}" "${4-yes}" 2>&1)" || RC=$?
 }
-# last_code : print the last message code in OUT.
-last_code() { command grep -xE 'MSG-[A-Z][0-9][A-Z][0-9]' <<< "${OUT}" | tail -n 1; }
+# find_last_message_code : print the last message code in OUT.
+find_last_message_code() { command grep -xE 'MSG-[A-Z][0-9][A-Z][0-9]' <<< "${OUT}" | tail -n 1; }
 has_line() {
     if command grep -qxF -- "$2" <<< "${OUT}"; then pass "$1"; else fail "$1: '$2' absent: ${OUT//$'\n'/ | }"; fi
 }
@@ -104,29 +104,29 @@ section "a failed pin step closes the run after the labelling, as its last line"
 close_run $'ok /opt/ai-tools/.acme\nagent acme ok' 0 1
 has_line "the agent the labelling reached is filed ok" "record acme ok "
 assert_msg MSG-W6V4 "${OUT}" "the run names the toolchain as tampered"
-if [[ "${RC}" -eq 1 && "$(last_code)" == MSG-W6V4 ]]; then
+if [[ "${RC}" -eq 1 && "$(find_last_message_code)" == MSG-W6V4 ]]; then
     pass "a failed pin step exits 1 with MSG-W6V4 as the last coded line"
 else
-    fail "a failed pin step exits ${RC} with the last code '$(last_code)': ${OUT//$'\n'/ | }"
+    fail "a failed pin step exits ${RC} with the last code '$(find_last_message_code)': ${OUT//$'\n'/ | }"
 fi
 close_run $'bad /opt/ai-tools/.acme usr_t ai_tools_home_t\nagent acme failed' 1 1
 assert_msg MSG-N9B9 "${OUT}" "the labelling's failure is named beside the pin failure"
-if [[ "${RC}" -eq 1 && "$(last_code)" == MSG-W6V4 ]]; then
+if [[ "${RC}" -eq 1 && "$(find_last_message_code)" == MSG-W6V4 ]]; then
     pass "where both halves failed, the labelling's code prints and MSG-W6V4 is last"
 else
-    fail "both halves failed: exit ${RC}, last code '$(last_code)': ${OUT//$'\n'/ | }"
+    fail "both halves failed: exit ${RC}, last code '$(find_last_message_code)': ${OUT//$'\n'/ | }"
 fi
 close_run $'ok /opt/ai-tools/.acme\nagent acme ok' 0 0 ""
-if [[ "${RC}" -eq 1 && "$(last_code)" == MSG-H9M5 ]] && command grep -qF 'reinstall ai-tools-base' <<< "${OUT}"; then
+if [[ "${RC}" -eq 1 && "$(find_last_message_code)" == MSG-H9M5 ]] && command grep -qF 'reinstall ai-tools-base' <<< "${OUT}"; then
     pass "a verifier that did not load closes the run under MSG-H9M5, naming the reinstall"
 else
-    fail "a verifier that did not load: exit ${RC}, last code '$(last_code)': ${OUT//$'\n'/ | }"
+    fail "a verifier that did not load: exit ${RC}, last code '$(find_last_message_code)': ${OUT//$'\n'/ | }"
 fi
 close_run $'ok /opt/ai-tools/.acme\nagent acme ok' 0 0
-if [[ "${RC}" -eq 0 ]] && [[ -z "$(last_code)" ]]; then
+if [[ "${RC}" -eq 0 ]] && [[ -z "$(find_last_message_code)" ]]; then
     pass "control: no failed pin step and the verifier loaded closes at 0 with no code"
 else
-    fail "control: exit ${RC}, last code '$(last_code)'"
+    fail "control: exit ${RC}, last code '$(find_last_message_code)'"
 fi
 # The DAC-only branch returns before the closing block, so its order is read as source: the end of a pin failure
 # precedes its exit 0, and the labelling runs ahead of the first end call.

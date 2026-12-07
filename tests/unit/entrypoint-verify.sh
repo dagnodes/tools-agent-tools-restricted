@@ -1012,23 +1012,23 @@ else
     fi
 
     # The walk predicate over its states, each record under a directory this account searches unless the row says so.
-    # expect_readable <label> <path> <want-status>
-    expect_readable() {
+    # expect_can_read_or_confirm_record_absent <label> <path> <want-status>
+    expect_can_read_or_confirm_record_absent() {
         local status=0
         ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "$2" || status=$?
         if [[ "${status}" == "$3" ]]; then
-            pass "record readable: $1 -> ${3}"
+            pass "can read or confirm record absent: $1 -> ${3}"
         else
-            fail "record readable: $1 -> got ${status}, want $3"
+            fail "can read or confirm record absent: $1 -> got ${status}, want $3"
         fi
     }
-    expect_readable "a record confirmed absent" "${TESTDIR}/no-record" 0
-    expect_readable "a record under a missing directory, whose nearest ancestor is searchable" \
+    expect_can_read_or_confirm_record_absent "a record confirmed absent" "${TESTDIR}/no-record" 0
+    expect_can_read_or_confirm_record_absent "a record under a missing directory, whose nearest ancestor is searchable" \
         "${TESTDIR}/no-dir/no-record" 0
-    expect_readable "a readable record" "${pin_file}" 0
+    expect_can_read_or_confirm_record_absent "a readable record" "${pin_file}" 0
     ln -s "${TESTDIR}/absent-target" "${TESTDIR}/dangling-record"
-    expect_readable "a dangling symlink, present and not readable" "${TESTDIR}/dangling-record" 1
-    expect_readable "an empty path" "" 1
+    expect_can_read_or_confirm_record_absent "a dangling symlink, present and not readable" "${TESTDIR}/dangling-record" 1
+    expect_can_read_or_confirm_record_absent "an empty path" "" 1
 
     # The mode predicate the reconcile rewrites a pin by: the writer's 0644 passes; 0600, which root reads
     # and the launch does not, and a symlink do not. expect_world_readable <label> <want-status>
