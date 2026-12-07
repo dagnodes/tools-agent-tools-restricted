@@ -691,8 +691,9 @@ the shim from inside such a namespace.
   reads either as no value.
 - `ai_tools_providers__read_provider_manifest_field <name> <key>` — the same read across both manifest kinds,
   for a caller holding a provider name without knowing which kind carries it (`ai-tools-admin` reads `admin_summary`
-  this way, and `ai-tools-run` a `session_env` declaration). The namespace is flat, so at most one kind holds the name,
-  and the status is that kind's.
+  this way, and `ai-tools-run` a `session_env` declaration). The namespace is flat, so at most one kind holds the name;
+  integrations are tried first, and the agents directory is read only where the integration read returned 2,
+  so an integration manifest read whole without the key is status 1, the absent key.
 - `ai_tools_providers__is_launcher_target_valid <value>` — the pure shape check on a declared `launcher_target`;
   `ai_tools_providers__is_entrypoint_fcontext_valid <pattern> <containment-root>` — the pure containment check
   on a declared `entrypoint_fcontext`, which `relabel.lib.sh` calls with the Node versions root it pins and the two
@@ -772,12 +773,13 @@ there that is not a directory, refuses the launch (`MSG-M8Z9`), where every prov
 as absent.
 
 Whether a file is missing or not shipped is the provider's declaration to say ([Manifests](#manifests)), and the shim
-reads it before each file. A declared file the directory does not hold refuses the launch (`MSG-H3E6`); every enabled
-agent's pins are sourced on every launch, so a declared pins file missing for one enabled agent refuses every agent's
-launch. An empty declaration, a value other than `yes` or `no`, and a manifest the reader refuses as trusted data each
-refuse (`MSG-C8T4`), as the launch wrapper's hook loader refuses on `launch_hook`. A provider that does not declare
-a file and ships none does not contribute any environment. A fragment self-gates on its host tool, so it is inert
-on a host without the toolchain even when enabled.
+reads it before each file. A declared file the directory does not hold refuses the launch (`MSG-H3E6`), naming
+the provider, the path, the package `rpm -qf` names as the manifest's owner where it names one, and the source install;
+every enabled agent's pins are sourced on every launch, so a declared pins file missing for one enabled agent refuses
+every agent's launch, and the provider named is not always the agent being launched. An empty declaration, a value other
+than `yes` or `no`, and a manifest the reader refuses as trusted data each refuse (`MSG-C8T4`), as the launch wrapper's
+hook loader refuses on `launch_hook`. A provider that does not declare a file and ships none does not contribute any
+environment. A fragment self-gates on its host tool, so it is inert on a host without the toolchain even when enabled.
 
 A fragment runs in `ai-tools-run`'s own scope, so it appends to the two arrays and stops there: it must not exec,
 prompt, read stdin (the loop feeding it is on a process substitution), or depend on the caller's environment, and it

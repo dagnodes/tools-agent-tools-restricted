@@ -649,10 +649,12 @@ declare -a session_path_entries=()
 # with a configuration the operator did not set up. A symlink is refused like any other untrusted entry, a dangling one
 # included, rather than read as an absent file.
 #
-# An absent file does not say whether its package ships one, so the provider's manifest declares it (session_env,
-# session_pins; providers.rule.md) and a declared file that is absent refuses the launch. A file present without
-# a declaration is still sourced: the directory is root's alone, and an administrator's own file named for an enabled
-# provider keeps working.
+# Whether a file is missing or not shipped is the provider manifest's to say: session_env=yes declares the fragment,
+# read from either kind, and session_pins=yes an agent's pins, in the grammar launch_hook takes. The declaration is read
+# before the file: a key the manifest does not carry reads as no, and an empty value, a value other than yes or no,
+# and a manifest the reader refuses as trusted data each refuse the launch, as the wrapper's hook loader does. A file
+# declared and missing refuses the launch; a file present without a declaration is sourced, since the directory is
+# root's alone and an administrator's own file named for an enabled provider keeps working.
 source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or <provider>.pins.env.sh
     # A fragment is sourced in this function's scope and may export a variable of any name, so the function does not
     # hold a local: the checks run in a helper that has returned before the source, and publish their outcome
@@ -662,9 +664,10 @@ source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or 
     # shellcheck source=/dev/null
     source "${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
 }
-# _ai_tools_run__prepare_session_env_file <provider> [pins] : decide whether the file is sourced. Sets
-# _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION to `source`, or to `skip` for a file the manifest does not declare
-# and the directory does not hold, and refuses the launch on every other state.
+# _ai_tools_run__prepare_session_env_file <provider> [pins] : read the file's declaration and check the file's
+# existence, trust and readability, refuse the launch on every state the section comment names, and set
+# _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION to `source` for a file the checks passed or `skip` for one the manifest does
+# not declare and the directory does not hold.
 _ai_tools_run__prepare_session_env_file() {
     local file_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
     local declaration_key=session_env declaration_value="" declaration_read_status=0
@@ -705,9 +708,11 @@ _ai_tools_run__resolve_session_env_manifest_path() {
     fi
 }
 # _ai_tools_run__format_package_remedy <manifest-path> : print the remedy lines of a refusal about a provider's
-# session-env file. The source install is named in every case, since a source install over the packages leaves rpm
-# naming the package of a file the install replaced; a query that does not answer one package name reads as unknown, not
-# as a manifest no package owns, and the remedy prints the query for an administrator to run.
+# session-env file: the reinstall of the package rpm names as the manifest's owner where it names one, and the source
+# install in every case, since a source install over the packages leaves rpm naming the package of a file the install
+# replaced. A query that does not answer one package name reads as unknown, not as a manifest no package owns,
+# and the remedy prints the query for an administrator to run. The query names the manifest, the file the declaration is
+# read from.
 _ai_tools_run__format_package_remedy() {
     local package_name=""
     if command -v rpm >/dev/null 2>&1; then
@@ -786,8 +791,8 @@ _ai_tools_run__refuse_missing_session_env_dir() {
            '  atr admin system layout reconcile' \
            'then a reinstall of each provider package restores the files it ships there'
 }
-# _ai_tools_run__source_session_env : source the session env in the order this section states. A directory that is
-# absent, is not a directory, or that this account cannot search refuses first, since every fragment in it would read
+# _ai_tools_run__source_session_env : source the session env in the order this section states. A directory that does not
+# exist or is not a directory refuses, and so does one this account cannot search, since every fragment in it would read
 # as absent.
 _ai_tools_run__source_session_env() {
     [[ -e "${SESSION_ENV_DIR}" || -L "${SESSION_ENV_DIR}" ]] \

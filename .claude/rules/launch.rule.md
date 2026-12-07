@@ -256,9 +256,10 @@ Two launch-side consequences: PATH is **assembled and emitted once**, after the 
 doing the sourcing — must be root-owned and non-group-writable. A failing check refuses the launch (`MSG-A5Z2`), naming
 the owner and mode the predicate read, since a fragment carries what the operator configured for its provider.
 The predicate reads owner and mode alone, so the shim also refuses (`MSG-B9Y2`) a directory it cannot search and a file
-it cannot read, where every fragment would otherwise read as absent. A missing `session-env.d`, a missing file its
-provider's manifest declares, and a declaration that does not read as `yes` or `no` each refuse the launch too
-([providers](providers.rule.md)); an installed-but-disabled provider contributes neither a fragment nor pins.
+it cannot read, where every fragment would otherwise read as absent, and refuses (`MSG-M8Z9`) a `session-env.d`
+that does not exist or is not a directory, for the same reason. A file its provider's manifest declares (`session_env`,
+`session_pins`) and the directory does not hold refuses the launch (`MSG-H3E6`), and so does a declaration the shim
+cannot read as `yes` or `no` (`MSG-C8T4`); an installed-but-disabled provider contributes neither a fragment nor pins.
 
 **A session launch empties the caches a running session uses, when they are due.** Before the last-moment re-check,
 `ai-tools-run` loads `cache-cleanup.lib.sh` and calls `ai_tools_cache_cleanup__remove_due_groups` in its own process,
