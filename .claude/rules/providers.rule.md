@@ -774,12 +774,13 @@ as absent.
 
 Whether a file is missing or not shipped is the provider's declaration to say ([Manifests](#manifests)), and the shim
 reads it before each file. A declared file the directory does not hold refuses the launch (`MSG-H3E6`), naming
-the provider, the path and the manifest through which `rpm -qf` names the package; every enabled agent's pins are
-sourced on every launch, so a declared pins file missing for one enabled agent refuses every agent's launch,
-and the provider named is not always the agent being launched. An empty declaration, a value other than `yes` or `no`,
-and a manifest the reader refuses as trusted data each refuse (`MSG-C8T4`), as the launch wrapper's hook loader refuses
-on `launch_hook`. A provider that does not declare a file and ships none does not contribute any environment. A fragment
-self-gates on its host tool, so it is inert on a host without the toolchain even when enabled.
+the provider, the path, and the package `rpm -qf` names as the manifest's owner, or the source install where it names
+none; every enabled agent's pins are sourced on every launch, so a declared pins file missing for one enabled agent
+refuses every agent's launch, and the provider named is not always the agent being launched. An empty declaration,
+a value other than `yes` or `no`, and a manifest the reader refuses as trusted data each refuse (`MSG-C8T4`),
+as the launch wrapper's hook loader refuses on `launch_hook`. A provider that does not declare a file and ships none
+does not contribute any environment. A fragment self-gates on its host tool, so it is inert on a host without
+the toolchain even when enabled.
 
 A fragment runs in `ai-tools-run`'s own scope, so it appends to the two arrays and stops there: it must not exec,
 prompt, read stdin (the loop feeding it is on a process substitution), or depend on the caller's environment, and it

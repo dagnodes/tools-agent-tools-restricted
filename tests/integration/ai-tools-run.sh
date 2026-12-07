@@ -156,14 +156,16 @@ fi
 # before its run. The boundary half is boundary/providers.sh's session-env.d rows.
 [[ -n "${TESTDIR:-}" ]] || mktestdir
 crun_session_env_functions="$(extract_function "${CRUN}" refuse; extract_function "${CRUN}" source_session_env_fragment
-    extract_function "${CRUN}" _ai_tools_run__resolve_session_env_manifest
+    extract_function "${CRUN}" _ai_tools_run__validate_session_env_file
+    extract_function "${CRUN}" _ai_tools_run__resolve_session_env_manifest_path
+    extract_function "${CRUN}" _ai_tools_run__format_package_remedy
     extract_function "${CRUN}" _ai_tools_run__refuse_unknown_session_env_declaration
     extract_function "${CRUN}" _ai_tools_run__refuse_missing_session_env_file
     extract_function "${CRUN}" _ai_tools_run__refuse_untrusted_session_env
     extract_function "${CRUN}" _ai_tools_run__refuse_unreadable_session_env
     extract_function "${CRUN}" _ai_tools_run__refuse_missing_session_env_dir
     extract_function "${CRUN}" _ai_tools_run__source_session_env)"
-if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 9 ]]; then
+if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 11 ]]; then
     fail "ai-tools-run's session-env functions are not where this reads them -- an installed shim older than this checkout reads this way until a reinstall"
 else
     crun_env_dir="${TESTDIR}/session-env.d"
@@ -176,7 +178,7 @@ else
     crun_env_file widget.env.sh WIDGET=1; crun_env_file acme.pins.env.sh ACME_PIN=1; crun_env_file acme.env.sh ACME=1
     # The fixture manifests: the integration widget declares its fragment, the agent acme its fragment and its pins.
     # crun_manifest <kind-dir> <name> <line>... : a root-owned 0644 manifest holding the lines.
-    crun_agents_dir="${TESTDIR}/agents.d" crun_integrations_dir="${TESTDIR}/integrations.d"
+    crun_agents_dir="${TESTDIR}/session-env-agents.d" crun_integrations_dir="${TESTDIR}/session-env-integrations.d"
     install -d -o root -g root -m 0755 "${crun_agents_dir}" "${crun_integrations_dir}"
     crun_manifest() {
         local manifest="$1/$2.conf"; shift 2
@@ -199,7 +201,8 @@ else
         read -ra enabled_agent_names <<< "$5"
         eval "$2"
         _ai_tools_run__source_session_env
-        printf "OPTIONS=%s\n" "${session_environment_options[*]}"'
+        printf "OPTIONS=%s\n" "${session_environment_options[*]}"
+        printf "EXPORTED=%s\n" "$(printenv fragment_path || printf unset)"'
     # crun_session_env_run [enabled-agents] : the sourcing over the fixture, leaving $crun_env_status and $crun_env_out.
     crun_session_env_run() {
         crun_env_status=0
@@ -352,6 +355,42 @@ else
         fi
         mv "${TESTDIR}/widget.env.sh.aside" "${crun_env_dir}/widget.env.sh"
         crun_manifest "${crun_integrations_dir}" widget default_enable=no session_env=yes
+        # The launching agent's fragment may export a variable for a name-only `--setenv`, so the function that sources
+        # it does not hold a local a name could collide with: the fragment's export of fragment_path reaches the caller.
+        printf '%s\n' 'export fragment_path=kept' 'session_environment_options+=( "--setenv=ACME=1" )' \
+            > "${crun_env_dir}/acme.env.sh"
+        crun_session_env_run
+        if [[ "${crun_env_status}" -eq 0 && "${crun_env_out}" == *"EXPORTED=kept"* ]]; then
+            pass "a variable the launching agent's fragment exports reaches the caller, whatever its name"
+        else
+            fail "a variable the launching agent's fragment exports did not reach the caller (status ${crun_env_status}): ${crun_env_out}"
+        fi
+        crun_env_file acme.env.sh ACME=1
+        # The refusals name the package that owns the manifest, read through rpm, and the source install where rpm names
+        # none. The fixture manifests belong to no package; a shipped manifest the host's rpm database lists is
+        # the control, its owner read here apart from the shim.
+        crun_remedy_lines() {
+            env -i PATH=/usr/bin:/bin /usr/bin/bash -c 'set -euo pipefail; eval "$1"; _ai_tools_run__format_package_remedy "$2"' \
+                _ "${crun_session_env_functions}" "$1" 2>&1 || true
+        }
+        if [[ "$(crun_remedy_lines "${crun_agents_dir}/acme.conf")" == *"no installed package owns the manifest"*"./install.sh install"* ]]; then
+            pass "a manifest no package owns takes the source-install remedy"
+        else
+            fail "a manifest no package owns does not take the source-install remedy: $(crun_remedy_lines "${crun_agents_dir}/acme.conf")"
+        fi
+        crun_owned_manifest="" crun_owner=""
+        for crun_candidate in /usr/local/lib/ai-tools/agents.d/*.conf /usr/local/lib/ai-tools/integrations.d/*.conf; do
+            [[ -f "${crun_candidate}" ]] || continue
+            crun_owner="$(rpm -qf --queryformat '%{NAME}\n' -- "${crun_candidate}" 2>/dev/null)" || crun_owner=""
+            if [[ "${crun_owner}" =~ ^[A-Za-z0-9._+-]+$ ]]; then crun_owned_manifest="${crun_candidate}"; break; fi
+        done
+        if [[ -z "${crun_owned_manifest}" ]]; then
+            skip "the package a refusal names" "no shipped manifest on this host belongs to a package rpm lists"
+        elif [[ "$(crun_remedy_lines "${crun_owned_manifest}")" == *"is ${crun_owner};"*"sudo dnf reinstall ${crun_owner}"* ]]; then
+            pass "a manifest rpm lists names its package, ${crun_owner}, and its reinstall"
+        else
+            fail "the remedy for ${crun_owned_manifest} does not name ${crun_owner}: $(crun_remedy_lines "${crun_owned_manifest}")"
+        fi
         # The trust predicate reads owner and mode alone, so a root-owned directory the sandbox account cannot search,
         # or a fragment it cannot read, passes it; each refuses under MSG-B9Y2, where a fragment in an unsearchable
         # directory would read as absent. Root reads past every mode, so these run as the sandbox account (as_sandbox),

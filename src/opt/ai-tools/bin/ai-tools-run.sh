@@ -656,50 +656,79 @@ declare -a session_path_entries=()
 # declared and missing refuses the launch; a file present without a declaration is sourced, since the directory is
 # root's alone and an administrator's own file named for an enabled provider keeps working.
 source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or <provider>.pins.env.sh
-    local fragment_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
-    local session_env_declaration_key=session_env session_env_declaration="" session_env_declaration_status=0
+    # A fragment is sourced in this function's scope and may export a variable of any name, so the function does not
+    # hold a local: the checks run in a helper that has returned before the source, and publish their outcome
+    # in a global.
+    _ai_tools_run__validate_session_env_file "$@"
+    [[ "${_AI_TOOLS_RUN__SESSION_ENV_FILE_STATE}" == absent ]] && return 0
+    # shellcheck source=/dev/null
+    source "${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
+}
+# _ai_tools_run__validate_session_env_file <provider> [pins] : read the file's declaration and the file, refuse
+# the launch on every state the section comment names, and set _AI_TOOLS_RUN__SESSION_ENV_FILE_STATE to `checked`
+# for a file to source or `absent` for one the manifest does not declare and the directory does not hold.
+_ai_tools_run__validate_session_env_file() {
+    local file_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
+    local declaration_key=session_env declaration_value="" declaration_read_status=0
+    _AI_TOOLS_RUN__SESSION_ENV_FILE_STATE=""
     if [[ -n "${2:-}" ]]; then
-        session_env_declaration_key=session_pins
-        session_env_declaration="$(ai_tools_providers__read_agent_manifest_field "$1" session_pins 2>/dev/null)" \
-            || session_env_declaration_status=$?
+        declaration_key=session_pins
+        declaration_value="$(ai_tools_providers__read_agent_manifest_field "$1" session_pins 2>/dev/null)" \
+            || declaration_read_status=$?
     else
-        session_env_declaration="$(ai_tools_providers__read_provider_manifest_field "$1" session_env 2>/dev/null)" \
-            || session_env_declaration_status=$?
+        declaration_value="$(ai_tools_providers__read_provider_manifest_field "$1" session_env 2>/dev/null)" \
+            || declaration_read_status=$?
     fi
-    if (( session_env_declaration_status == 1 )); then
-        session_env_declaration=no
-    elif (( session_env_declaration_status != 0 )) \
-            || [[ "${session_env_declaration}" != yes && "${session_env_declaration}" != no ]]; then
-        _ai_tools_run__refuse_unknown_session_env_declaration "$1" "${session_env_declaration_key}" \
-            "${session_env_declaration_status}" "${session_env_declaration}"
+    if (( declaration_read_status == 1 )); then
+        declaration_value=no
+    elif (( declaration_read_status != 0 )) || [[ "${declaration_value}" != yes && "${declaration_value}" != no ]]; then
+        _ai_tools_run__refuse_unknown_session_env_declaration "$1" "${declaration_key}" "${declaration_read_status}" \
+            "${declaration_value}"
     fi
-    if [[ ! -e "${fragment_path}" && ! -L "${fragment_path}" ]]; then
-        if [[ "${session_env_declaration}" == yes ]]; then
-            _ai_tools_run__refuse_missing_session_env_file "$1" "${session_env_declaration_key}" "${fragment_path}"
+    if [[ ! -e "${file_path}" && ! -L "${file_path}" ]]; then
+        if [[ "${declaration_value}" == yes ]]; then
+            _ai_tools_run__refuse_missing_session_env_file "$1" "${declaration_key}" "${file_path}"
         fi
+        _AI_TOOLS_RUN__SESSION_ENV_FILE_STATE=absent
         return 0
     fi
-    ai_tools_conf__is_trusted "${fragment_path}" || _ai_tools_run__refuse_untrusted_session_env "${fragment_path}"
-    [[ -r "${fragment_path}" ]] || _ai_tools_run__refuse_unreadable_session_env "${fragment_path}"
-    # shellcheck source=/dev/null
-    source "${fragment_path}"
+    ai_tools_conf__is_trusted "${file_path}" || _ai_tools_run__refuse_untrusted_session_env "${file_path}"
+    [[ -r "${file_path}" ]] || _ai_tools_run__refuse_unreadable_session_env "${file_path}"
+    _AI_TOOLS_RUN__SESSION_ENV_FILE_STATE=checked
 }
-# _ai_tools_run__resolve_session_env_manifest <provider> <session_env|session_pins> : print the manifest a declaration
-# of <provider> is read from: the agent's for its pins, and for a fragment the integration's where one is installed,
-# the agent's otherwise, the order ai_tools_providers__read_provider_manifest_field reads them in.
-_ai_tools_run__resolve_session_env_manifest() {
+# _ai_tools_run__resolve_session_env_manifest_path <provider> <session_env|session_pins> : print the manifest
+# a declaration of <provider> is read from: the agent's for its pins, and for a fragment the integration's where one is
+# installed, the agent's otherwise, the order ai_tools_providers__read_provider_manifest_field reads them in.
+_ai_tools_run__resolve_session_env_manifest_path() {
     if [[ "$2" == session_env && -e "${AI_TOOLS_INTEGRATIONS_DIR}/$1.conf" ]]; then
         printf '%s' "${AI_TOOLS_INTEGRATIONS_DIR}/$1.conf"
     else
         printf '%s' "${AI_TOOLS_AGENTS_DIR}/$1.conf"
     fi
 }
+# _ai_tools_run__format_package_remedy <manifest-path> : print the two remedy lines of a refusal about a provider's
+# session-env file: the reinstall of the package rpm names as the manifest's owner, or, where rpm does not name one
+# package, the source install. The manifest is the file asked about, since a missing session-env file has no owner
+# to read.
+_ai_tools_run__format_package_remedy() {
+    local package_name=""
+    if command -v rpm >/dev/null 2>&1; then
+        package_name="$(rpm -qf --queryformat '%{NAME}\n' -- "$1" 2>/dev/null)" || package_name=""
+    fi
+    if [[ "${package_name}" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+        printf '%s\n' "the package that ships the manifest is ${package_name}; an administrator reinstalls it:" \
+            "  sudo dnf reinstall ${package_name}"
+    else
+        printf '%s\n' "no installed package owns the manifest; on a source install, an administrator runs from the checkout:" \
+            "  sudo ./install.sh install"
+    fi
+}
 # _ai_tools_run__refuse_unknown_session_env_declaration <provider> <key> <read-status> <value> : the refusal
-# for a session-env declaration the manifest read did not return as yes or no. The remedy resolves the package
-# through the manifest, since rpm names the package that owns a file.
+# for a session-env declaration the manifest read did not return as yes or no.
 _ai_tools_run__refuse_unknown_session_env_declaration() {
-    local manifest reason
-    manifest="$(_ai_tools_run__resolve_session_env_manifest "$1" "$2")"
+    local manifest_path reason
+    local -a remedy_lines=()
+    manifest_path="$(_ai_tools_run__resolve_session_env_manifest_path "$1" "$2")"
     if (( $3 != 0 )); then
         reason="the manifest cannot be read as trusted data"
     elif [[ -z "$4" ]]; then
@@ -707,22 +736,22 @@ _ai_tools_run__refuse_unknown_session_env_declaration() {
     else
         reason="the manifest declares ${2}=${4}, and the key takes yes or no"
     fi
-    audit warning "REFUSED: ${manifest}: ${reason}"
+    mapfile -t remedy_lines < <(_ai_tools_run__format_package_remedy "${manifest_path}")
+    audit warning "REFUSED: ${manifest_path}: ${reason}"
     refuse MSG-C8T4 "whether the ${1} manifest declares ${2} is unknown -- refusing to launch" \
-           "${manifest}: ${reason}; an administrator reinstalls the package that ships it:" \
-           "  sudo dnf reinstall \"\$(rpm -qf ${manifest})\""
+           "${manifest_path}: ${reason}" "${remedy_lines[@]}"
 }
 # _ai_tools_run__refuse_missing_session_env_file <provider> <key> <path> : the refusal for a session-env file
 # the provider's manifest declares and the directory does not hold. Every enabled agent's pins are sourced on every
 # launch, so the provider named is not always the agent being launched.
 _ai_tools_run__refuse_missing_session_env_file() {
-    local manifest
-    manifest="$(_ai_tools_run__resolve_session_env_manifest "$1" "$2")"
-    audit warning "REFUSED: ${3} is missing, and ${manifest} declares ${2}=yes"
+    local manifest_path
+    local -a remedy_lines=()
+    manifest_path="$(_ai_tools_run__resolve_session_env_manifest_path "$1" "$2")"
+    mapfile -t remedy_lines < <(_ai_tools_run__format_package_remedy "${manifest_path}")
+    audit warning "REFUSED: ${3} is missing, and ${manifest_path} declares ${2}=yes"
     refuse MSG-H3E6 "a session-env file the ${1} manifest declares is missing -- refusing to launch" \
-           "${3} is missing, and ${manifest} declares ${2}=yes; an administrator reinstalls the package that ships both:" \
-           "  sudo dnf reinstall \"\$(rpm -qf ${manifest})\"" \
-           'or, on a source install, runs sudo ./install.sh install from the checkout'
+           "${3} is missing, and ${manifest_path} declares ${2}=yes" "${remedy_lines[@]}"
 }
 # _ai_tools_run__refuse_untrusted_session_env <path> : the refusal for a session-env directory or file the trust
 # predicate refused, with the owner and mode it read.

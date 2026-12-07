@@ -464,9 +464,9 @@ ai_tools_providers__read_agent_manifest_field() {
 #   directory is read only where the integration read returned 2, so an integration manifest read whole without the key
 #   returns 1, the absent key, and is not answered from an agent manifest that does not exist.
 ai_tools_providers__read_provider_manifest_field() {
-    local integration_read_status=0
-    _ai_tools_providers__read_manifest_field "${AI_TOOLS_INTEGRATIONS_DIR}" "$@" || integration_read_status=$?
-    (( integration_read_status == 2 )) || return "${integration_read_status}"
+    local integration_manifest_read_status=0
+    _ai_tools_providers__read_manifest_field "${AI_TOOLS_INTEGRATIONS_DIR}" "$@" || integration_manifest_read_status=$?
+    (( integration_manifest_read_status == 2 )) || return "${integration_manifest_read_status}"
     _ai_tools_providers__read_manifest_field "${AI_TOOLS_AGENTS_DIR}" "$@"
 }
 
