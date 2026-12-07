@@ -549,6 +549,16 @@ else
     else
         fail "the updater's cache removal (line ${prune_line}) does not follow the repoint (line ${repoint_line}) through the remover"
     fi
+    # The version prune reads the stable launcher links (unit/nvm-update.sh drives what it keeps), so it follows
+    # the repoint loop: a link that loop repointed names the new version, and one it held back still names the old.
+    prune_versions_line="$(grep -n -m1 -E '^[[:space:]]+prune_versions "\$\{node_alias\}"$' "${updater}" | cut -d: -f1)"
+    if [[ -z "${prune_versions_line}" || -z "${repoint_line}" ]]; then
+        fail "the updater's version prune or repoint is no longer where this reads it (prune -> ${prune_versions_line:-none}, repoint -> ${repoint_line:-none})"
+    elif (( repoint_line < prune_versions_line )); then
+        pass "the updater prunes Node versions after the repoint loop"
+    else
+        fail "the updater prunes Node versions at line ${prune_versions_line}, ahead of the repoint at ${repoint_line}"
+    fi
     if [[ -z "${remover_line}" || -z "${first_install_line}" ]]; then
         fail "the bootstrap's cache removal or first install is no longer where this reads it (removal -> ${remover_line:-none}, install -> ${first_install_line:-none})"
     elif (( remover_line < first_install_line )); then

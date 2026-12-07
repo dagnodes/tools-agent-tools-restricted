@@ -397,24 +397,21 @@ version_in_use() {
     return 1
 }
 
-# prune_versions: uninstall every installed Node version not referenced by a named nvm alias; the alias-tracked version
-# is always kept, as is any version a live session is still running from (see version_in_use). Logs each removal
-# and retention to the
-# journal.
-# args:  nvm alias to track
+# prune_versions <nvm-alias>: uninstall each installed Node version that no named nvm alias names, no stable launcher
+# link in AI_TOOLS_NVM_UPDATE__BIN_DIR resolves into, and no live process runs from (version_in_use), logging each
+# removal and retention. A link the read cannot take keeps every version: the prune is housekeeping and does not run
+# on an input it could not read.
 prune_versions() {
     local node_alias="$1" nvm_dir="${HOME}/.nvm"
-    local active_version ver aliased
+    local active_version ver aliased link target
 
     # Same bare-assignment rule as the target-version lookup in main: absorb the status so a failed lookup is reported
-    # and SKIPPED rather than aborting the run here -- the prune is housekeeping, and an abort at this point would
-    # strand the launcher repoint that follows it, leaving the new toolchain installed but unwired.
+    # and the prune skipped rather than the run aborted here, ahead of the verdicts main reports after it.
     active_version="$(nvm version "${node_alias}" 2>/dev/null)" || true
     if [[ -z "${active_version}" || "${active_version}" == "N/A" ]]; then
         warn "could not resolve the version alias '${node_alias}' points at -- skipping the prune"
         return 0
     fi
-    log "Pruning old Node.js versions (keeping ${active_version})"
 
     local -A keep
     while IFS= read -r aliased; do
@@ -423,6 +420,24 @@ prune_versions() {
         [[ -n "${ver}" && -d "${nvm_dir}/versions/node/${ver}" ]] && keep["${ver}"]=1
     done < <(nvm alias 2>/dev/null)
     keep["${active_version}"]=1
+
+    # Each stable launcher link names the version its next launch execs from, read as the launch wrapper reads it.
+    if [[ ! -d "${AI_TOOLS_NVM_UPDATE__BIN_DIR}" || ! -r "${AI_TOOLS_NVM_UPDATE__BIN_DIR}" \
+            || ! -x "${AI_TOOLS_NVM_UPDATE__BIN_DIR}" ]]; then
+        warn "could not list ${AI_TOOLS_NVM_UPDATE__BIN_DIR} -- skipping the prune, which keeps each version a launcher link names"
+        return 0
+    fi
+    for link in "${AI_TOOLS_NVM_UPDATE__BIN_DIR}"/*; do
+        [[ -L "${link}" ]] || continue
+        target="$(readlink -- "${link}" 2>/dev/null)" || target=""
+        if [[ "${target}" =~ ^"${nvm_dir}"/versions/node/(v[0-9]+\.[0-9]+\.[0-9]+)/bin/[^/]+$ ]]; then
+            keep["${BASH_REMATCH[1]}"]=1
+        elif [[ "${target}" != /* || "${target}" == "${nvm_dir}/"* || "/${target}/" == */../* ]]; then
+            warn "could not read the Node version ${link} names ($(printf '%q' "${target}")) -- skipping the prune"
+            return 0
+        fi
+    done
+    log "Pruning old Node.js versions (keeping ${active_version} and each version a launcher link names)"
 
     for ver in "${nvm_dir}/versions/node"/v*/; do
         ver="${ver%/}"; ver="${ver##*/}"
@@ -534,8 +549,8 @@ prune_npm_cache() {
 # active, remove a disabled agent's package left in the toolchain, refresh the sandbox global tools -- reinstalling
 # rather than updating an enabled agent's package that does not hold the entrypoint its manifest declares -- with every
 # install script held back, verify the installed tree's registry signatures, run the scripts, re-link each versioned
-# launcher at the target its manifest declares, prune superseded versions, empty npm's content cache, and repoint each
-# enabled agent's stable /opt/ai-tools/bin/<launcher> symlink at the versioned binary.
+# launcher at the target its manifest declares, repoint each enabled agent's stable /opt/ai-tools/bin/<launcher> symlink
+# at the versioned binary, prune superseded versions, and empty npm's content cache.
 # args:  optional target Node version override (e.g. v22.15.0)
 main() {
     local target_version="${1:-}"
@@ -739,8 +754,6 @@ main() {
     # (updater.rule.md).
     verify_agent_entrypoints "${target_version}"
 
-    prune_versions "${node_alias}"
-
     # Refresh the stable launcher symlink each wrapper resolves with one readlink hop -- one per enabled agent,
     # from the same manifest-resolved set just installed, so the updater stays agent-agnostic, naming no agent here
     # either. A launcher missing from the new version (an agent whose install failed, or one an operator dropped
@@ -770,6 +783,9 @@ main() {
             warn "failed to repoint ${AI_TOOLS_NVM_UPDATE__BIN_DIR}/${launcher} via handback SYMLINK -- the toolchain is updated but the stable symlink may be stale; repoint it as root: ln -sfn ${versioned_launcher} ${AI_TOOLS_NVM_UPDATE__BIN_DIR}/${launcher} && atr admin system entrypoints relabel"
         fi
     done
+
+    # After the repoints, so the links the prune reads name the versions the next launches exec from.
+    prune_versions "${node_alias}"
 
     # After the last install of the run, so a package npm left incomplete for want of space has the space on the next
     # run, whose repair branch reinstalls it.

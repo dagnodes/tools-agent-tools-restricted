@@ -368,8 +368,10 @@ Fedora) and `var_t` where it does not (EL9), on which the domain holds directory
 
 `nvm-update.sh` resolves the latest LTS in the `NVM_NODE_MAJOR` series itself (`nvm ls-remote --lts | sort -V | tail -1`
 selects the highest semver, not "first match" or "currently active"); an explicit version argument overrides the lookup.
-Prune logic collects all versions referenced by any named alias into an associative array before removing anything,
-so a version another alias points to is retained, as is any version a live session still runs from.
+The prune does not remove a version a launch can still exec from: one a named alias points to, one a stable launcher
+link names, read as the launch wrapper reads it, or one a live session runs from. A run that leaves an agent's link
+on the old version therefore leaves that agent launching from it, and a link the prune cannot read as a version skips
+the prune.
 
 A version counts as in use when some live process's `/proc/<pid>/exe` resolves into that version's tree
 (`version_in_use`). The scan runs as `SANDBOX_USER`, which may `readlink` that link only for its **own** processes —
@@ -378,7 +380,8 @@ as that account — and an exited or unreadable PID is skipped, so the scan is b
 A version found in use is **deferred to the next prune cycle** rather than removed: uninstalling the tree a running
 session executes from would break it at the next lazy `require()` or `node`/`npm`/`npx` spawn, which resolves
 against the removed tree and fails `ENOENT`. The prune is housekeeping, so it also skips rather than aborts
-when the alias it is given resolves to no version, and each outcome is logged.
+when the alias it is given resolves to no version, and each outcome is logged. `tests/unit/nvm-update.sh` drives what it
+keeps over a fixture tree.
 
 ## A disabled agent's package is residue
 
