@@ -235,10 +235,20 @@ fi
 [[ "$(field session_pins)" == yes ]] \
     && pass "the manifest declares the pins file it ships (session_pins=yes)" \
     || fail "the manifest declares session_pins='$(field session_pins)', and the package ships ${FRAGMENT##*/}"
-if [[ "$(field session_env)" == "" || "$(field session_env)" == no ]]; then
-    pass "the manifest declares no session-env fragment"
+# declares_no_fragment <manifest> : the shim's reading of an undeclared fragment -- the key absent (status 1) or present
+# as no. An empty value is present (status 0) and the shim refuses it, so it does not pass here either.
+declares_no_fragment() {
+    local read_status=0
+    ai_tools_conf__read "$1" session_env || read_status=$?
+    (( read_status == 1 )) || { (( read_status == 0 )) && [[ "${ai_tools_conf__value}" == no ]]; }
+}
+printf 'session_env=\n' > "${TESTDIR}/empty-declaration.conf"
+if declares_no_fragment "${TESTDIR}/empty-declaration.conf"; then
+    fail "control: the check reads session_env= as no fragment declared, which the shim refuses"
+elif declares_no_fragment "${MANIFEST}"; then
+    pass "the manifest declares no session-env fragment, beside session_env= as the control that does not pass"
 else
-    fail "the manifest declares session_env=$(field session_env), and the package ships no fragment"
+    fail "the manifest declares session_env='$(field session_env)', and the package ships no fragment"
 fi
 fragment_out="$(bash -c '
     set -euo pipefail
