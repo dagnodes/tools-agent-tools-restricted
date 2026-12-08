@@ -948,7 +948,7 @@ case "${_vrc}" in
            _activation_held=unverified
            log "the toolchain's signatures could not be verified -- holding its install scripts and launchers back; the run ends on this after its other steps"
        else
-           warn MSG-H6A8 "could not verify npm signatures (the npm-verify line states why) -- proceeding; the toolchain is installed but unverified"
+           warn MSG-H6A8 "could not verify npm signatures (the npm-verify line states why) -- proceeding unverified, as AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} declares a registry that does not sign"
        fi ;;
     *) _activation_held=not-run
        log "the signature check did not run (status ${_vrc}) -- holding the toolchain's install scripts and launchers back; the run ends on this after its other steps" ;;

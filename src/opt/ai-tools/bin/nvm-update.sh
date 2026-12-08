@@ -244,7 +244,7 @@ verify_toolchain_signatures() {
                || die MSG-V5U4 "a package of the toolchain in use does not verify against the npm registry's signature (the npm-verify lines name it and the integrity npm checked) -- nothing was installed or updated, and each run stops here until it verifies; once the registry serves it under a valid signature, remove that package's directory from the toolchain and run: atr admin system bootstrap"
            die "npm signature verification FAILED (possible registry tampering) -- refusing to activate the new toolchain; the previous version stays in use" ;;
         2) if ! ai_tools_npm_verify__is_signature_required "${operator_conf}"; then
-               warn "could not verify npm signatures (the npm-verify line states why) -- proceeding; the toolchain is updated but unverified"
+               warn "could not verify npm signatures (the npm-verify line states why) -- proceeding unverified, as AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf} declares a registry that does not sign"
                return 0
            fi
            [[ "${stage}" == installed ]] \
