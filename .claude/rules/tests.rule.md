@@ -1031,8 +1031,9 @@ in which the recalculating pair leaves it changed. `resolve_existing_path` refus
 the listing to an unclaim, and not to a claim. `_ai_tools_ai_tools__require_outside_operator_config` refuses
 an operator's `~/.config/ai-tools`, a path under it, `~/.config`, which holds it, and a configuration reached
 through a symbolic link in a home the runner enters, and passes a sibling and an operator the account database does not
-hold; a failed lookup, a home that is not an absolute path and an `operator.conf` the reader could not read refuse
-under their own codes, and an absent `OPERATORS` key still guards the target.
+hold; a failed lookup, a home that is not an absolute path and an `operator.conf` the reader could not read
+or an `OPERATORS` value it marks invalid refuse under their own codes, and an absent `OPERATORS` key still guards
+the target.
 
 `postupgrade.sh` is that same reconciliation seen from the RPM side: `atr admin system post-upgrade` end to end,
 from dispatch through the registry to each treatment (see [providers](providers.rule.md)

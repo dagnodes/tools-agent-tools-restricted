@@ -564,8 +564,7 @@ ai_tools_cache_cleanup__get_status_remedy() {
         failed:*)         ai_tools_cache_cleanup__get_remedy "${2:-}" ;;
         links:*)          ai_tools_cache_cleanup__get_remedy links ;;
         overdue:sessions) ai_tools_cache_cleanup__get_remedy overdue ;;
-        overdue:unknown)  ai_tools_cache_cleanup__get_remedy unknown ;;
-        overdue:timeout)  ai_tools_cache_cleanup__get_remedy timeout ;;
+        overdue:unknown|overdue:timeout) ai_tools_cache_cleanup__get_remedy "${2:-}" ;;
         overdue:*)        ai_tools_cache_cleanup__get_remedy no-record ;;
     esac
     return 0

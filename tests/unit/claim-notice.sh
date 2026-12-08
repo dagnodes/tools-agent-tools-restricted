@@ -270,9 +270,9 @@ fi
 
 section "ai-tools projects claim and create: a path overlapping an operator's ai-tools configuration is refused (unit)"
 # _ai_tools_ai_tools__require_outside_operator_config read as text, with OPERATORS stubbed to the case's list, getent
-# answering from a table, the list read failing with CONFIG_READ_STATUS where set -- `gone` absent (exit 2), `broken`
-# a failed lookup (exit 1), `relative` a home that is not an absolute path, `linked` a home in the testdir whose .config
-# is a symbolic link -- and die printing its code.
+# answering from a table, the list read failing with CONFIG_READ_STATUS or marked invalid with CONFIG_LIST_INVALID
+# where set -- `gone` absent (exit 2), `broken` a failed lookup (exit 1), `relative` a home that is not an absolute
+# path, `linked` a home in the testdir whose .config is a symbolic link -- and die printing its code.
 config_text="$(extract_function "${CLI}" _ai_tools_ai_tools__require_outside_operator_config)"
 mkdir -p "${TESTDIR}/linked-home" "${TESTDIR}/elsewhere/ai-tools/project"
 ln -s "${TESTDIR}/elsewhere" "${TESTDIR}/linked-home/.config"
@@ -286,7 +286,9 @@ config_run() {
         INVOKING_USER=op OWNER_USER=svc SANDBOX_ROOT=/var/opt/ai-tools/sandbox-projects
         READ_STATUS="${CONFIG_READ_STATUS:-0}"
         ai_tools_conf__read_list() { (( READ_STATUS == 0 )) || return "${READ_STATUS}"
-                                     local -n _listed_operators="$1"; _listed_operators=("${FIXTURE_OPERATORS[@]}"); }
+                                     local -n _listed_operators="$1"; _listed_operators=("${FIXTURE_OPERATORS[@]}")
+                                     ai_tools_conf__list_invalid="${CONFIG_LIST_INVALID:-0}"
+                                     (( ! ai_tools_conf__list_invalid )) || _listed_operators=(); }
         getent() { case "$2" in op) printf "op:x:1:1::/nonexistent-home/op:/bin/bash\n" ;;
                                 svc) printf "svc:x:2:2::/nonexistent-home/svc:/bin/bash\n" ;;
                                 relative) printf "relative:x:3:3::relative-home:/bin/bash\n" ;;
@@ -320,6 +322,9 @@ done
 out="$(CONFIG_READ_STATUS=2 config_run /nonexistent-home/svc/projects/api op svc)"
 [[ "${out}" == "MSG-E2N5"$'\n'"rc=1" ]] && pass "an operator.conf the reader could not read refuses under MSG-E2N5" \
     || fail "an unreadable operator.conf: expected MSG-E2N5 and rc=1, got $(_san "${out}")"
+out="$(CONFIG_LIST_INVALID=1 config_run /nonexistent-home/svc/projects/api op svc)"
+[[ "${out}" == "MSG-E2N5"$'\n'"rc=1" ]] && pass "an OPERATORS value the reader marks invalid refuses under MSG-E2N5" \
+    || fail "a malformed OPERATORS value: expected MSG-E2N5 and rc=1, got $(_san "${out}")"
 out="$(CONFIG_READ_STATUS=1 config_run /nonexistent-home/svc/.config/ai-tools/p op svc)"
 [[ "${out}" == "MSG-U4F6"$'\n'"rc=1" ]] \
     && pass "an absent OPERATORS key is an empty set, and the target's configuration is still refused" \
