@@ -1024,7 +1024,8 @@ alone. It runs `refuse_unreachable_path` the same way: on a `--for` run the refu
 the command again with `--for`, the grant's removal and the `getfacl`, in that order, offers a location only to a create
 or a claim, and offers no grant on a directory `grantable_ancestor` refuses, beside a run without `--for` that names
 neither. `resolve_existing_path` refuses a path that does not exist naming the listing to an unclaim, and not
-to a claim.
+to a claim. `require_outside_operator_config` refuses an operator's `~/.config/ai-tools` and a path under it, and passes
+a sibling and `~/.config`.
 
 `postupgrade.sh` is that same reconciliation seen from the RPM side: `atr admin system post-upgrade` end to end,
 from dispatch through the registry to each treatment (see [providers](providers.rule.md)

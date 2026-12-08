@@ -2870,6 +2870,29 @@ is_project_tree_pristine() {
     [[ -z "${hit}" ]]
 }
 
+# require_outside_operator_config <dir> <verb>  -- die when <dir> is an enrolled operator's ~/.config/ai-tools or a path
+# under it. That directory holds the operator's project registry and secret patterns, which the root helpers read
+# as trusted input, and root relabels it with `restorecon -FR` by path (ai_tools_relabel__label_operator_conf),
+# so a project there would put a tree the sandbox account writes under a root walk that follows paths. The operators
+# come from OPERATORS, with the invoker and the target added, so an operator.conf this account cannot read still guards
+# the two accounts the run names. <dir> is canonical; each config directory is resolved with `realpath -m`, which reads
+# a home this account cannot enter as written.
+require_outside_operator_config() {
+    local d="$1" verb="$2" op home config conf="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
+    local -a ops=()
+    ai_tools_conf__read_list ops "${conf}" OPERATORS 2>/dev/null || ops=()
+    for op in "${ops[@]+"${ops[@]}"}" "${INVOKING_USER}" "${OWNER_USER}"; do
+        [[ -n "${op}" ]] || continue
+        home="$(getent passwd "${op}" 2>/dev/null | cut -d: -f6)" || home=""
+        [[ "${home}" == /* ]] || continue
+        config="$(realpath -m -- "${home}/.config/ai-tools" 2>/dev/null)" || continue
+        [[ "${d}" == "${config}" || "${d}" == "${config}/"* ]] || continue
+        die MSG-U4F6 "cannot ${verb} a project inside ${op}'s ai-tools configuration: $(ai_tools_log__sanitize "${d}")" \
+            "${config} holds that operator's project registry and secret patterns, which the root helpers read as trusted input and root relabels by path, so a tree the agent writes does not go there." \
+            "Put the project in a directory of its own, such as one under ${SANDBOX_ROOT}."
+    done
+}
+
 # require_claimable_owner <dir>  -- die unless <dir> is held by the operator this run acts FOR or by the sandbox
 # account: ai-tools-setgid and ai-tools-setfacl, the two helpers that grant the agent its access, act only on those two
 # owners, so a root held by anyone else would take every registry step and none of the access-granting ones. The case it
@@ -3454,6 +3477,7 @@ cmd_project_claim() {
     [[ -d "${d}" ]] || die "not a directory: ${d}"
     claim_load_libraries
     ai_tools_safe_paths__assert_safe_target "${d}" "project claim" || exit 3
+    require_outside_operator_config "${d}" claim
     require_claimable_owner "${d}"
 
     # The path's state decides whether a claim applies at all, before any write (cli.rule.md). A path a `%`, `!`
@@ -4139,6 +4163,7 @@ cmd_project_create() {
     # a project nested INSIDE a protected tree -- descendants pass by design here exactly as they do for a claim, or no
     # project under a home would work.
     ai_tools_safe_paths__assert_safe_target "${d}" "project create" || exit 3
+    require_outside_operator_config "${d}" create
     # The target's registry is read once the create's own refusals have run (load_target_registry_snapshot), and
     # the claim it runs finds the snapshot loaded.
     load_target_registry_snapshot

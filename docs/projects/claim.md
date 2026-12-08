@@ -205,7 +205,10 @@ A claim refuses, before it writes anything:
   a grant under it, and no session starts in an owner-only directory. The mode
   is yours to keep or change. On a project already listed or disabled,
   the refusal keeps its line, and `atr projects list` marks the row
-  with the mode.
+  with the mode;
+- a path inside an operator's `~/.config/ai-tools`, or that directory itself,
+  which holds the operator's project registry and secret patterns. The same
+  holds for `atr projects create`.
 
 A directory with registered projects under it is claimed as one project,
 and the Review block names the projects it holds.

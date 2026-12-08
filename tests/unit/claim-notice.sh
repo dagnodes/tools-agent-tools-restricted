@@ -5,7 +5,8 @@
 # mode of the project root and refuses a mode without a group or other bit, under one code for a root no registry line
 # names and another for a listed one. The refusal of a path under a directory the operator cannot enter names,
 # on a `--for` run, the traverse grant, the command again, the grant's removal and the getfacl that shows it gone,
-# and the refusal of a path that does not exist names the listing to a verb that acts on a registered project.
+# the refusal of a path that does not exist names the listing to a verb that acts on a registered project, and a claim
+# or a create inside an operator's ai-tools configuration directory is refused.
 #
 # Each function is read out of the checkout's ai-tools.sh as text, through extract_function, and run in a fresh shell
 # with die stubbed; a 750 root passing and a run without `--for` are the controls. Pure: no install, no root, no command
@@ -173,5 +174,36 @@ if [[ "$(head -n 1 <<<"${out}")" == MSG-Z3B2 ]] && ! grep -qF "atr projects" <<<
 else
     fail "the claim of a missing path: $(_san "${out}")"
 fi
+
+section "ai-tools projects claim and create: a path inside an operator's ai-tools configuration is refused (unit)"
+# require_outside_operator_config read as text, with OPERATORS stubbed to two operators, getent answering their homes
+# from a table, and die printing its code. The homes need not exist: each config directory is resolved with `realpath -m`.
+config_text="$(extract_function "${CLI}" require_outside_operator_config)"
+# config_run <path> : prints the stubbed die's code where the guard refuses, then `rc=<status>`.
+# shellcheck disable=SC2016  # the inner shell expands these, not this one
+config_run() {
+    "${BASH}" -c '
+        set -euo pipefail
+        IFS=$'"'"'\n\t'"'"'
+        INVOKING_USER=op OWNER_USER=svc SANDBOX_ROOT=/var/opt/ai-tools/sandbox-projects
+        ai_tools_conf__read_list() { local -n _ops="$1"; _ops=(op svc); }
+        getent() { case "$2" in op) printf "op:x:1:1::/nonexistent-home/op:/bin/bash\n" ;;
+                                svc) printf "svc:x:2:2::/nonexistent-home/svc:/bin/bash\n" ;; *) return 2 ;; esac; }
+        ai_tools_log__sanitize() { printf "%s" "$1"; }
+        die() { printf "%s\n" "$1"; exit 1; }
+        eval "$1"
+        rc=0; ( require_outside_operator_config "$2" claim ) || rc=$?
+        printf "rc=%s\n" "${rc}"
+    ' _ "${config_text}" "$1" 2>/dev/null
+}
+for path in /nonexistent-home/svc/.config/ai-tools-other /nonexistent-home/svc/.config /nonexistent-home/svc/projects/api; do
+    out="$(config_run "${path}")"
+    [[ "${out}" == "rc=0" ]] && pass "${path#/nonexistent-home/} passes" || fail "${path} was refused: $(_san "${out}")"
+done
+for path in /nonexistent-home/svc/.config/ai-tools/llamacpp /nonexistent-home/svc/.config/ai-tools /nonexistent-home/op/.config/ai-tools/a/b; do
+    out="$(config_run "${path}")"
+    [[ "${out}" == "MSG-U4F6"$'\n'"rc=1" ]] && pass "${path#/nonexistent-home/} is refused under MSG-U4F6" \
+        || fail "${path}: expected MSG-U4F6 and rc=1, got $(_san "${out}")"
+done
 
 finish

@@ -1000,6 +1000,13 @@ take every step that registers a project and none that grants access, and close 
 enter. `require_claimable_owner` refuses before the first registry write and names the `chown`; transferring a tree
 recursively needs an authority this CLI does not hold, and is deliberately not built.
 
+**The project root is outside every operator's configuration directory.** An enrolled operator's `~/.config/ai-tools`
+holds the registry and secret patterns the root helpers read as trusted input, and root relabels it
+with `restorecon -FR` by path (`ai_tools_relabel__label_operator_conf`), a walk that does not hold entries
+by descriptor. `require_outside_operator_config` refuses a claim or a create of that directory or a path under it
+(`MSG-U4F6`) before the first write, reading the operators from `OPERATORS` with the invoker and the target added,
+so a tree the sandbox account writes does not sit under that walk.
+
 **The project root must carry a group or other bit.** The same helpers leave an owner-only path as it is
 ([ref-definition-e3h3](secret-handling.rule.md#ref-definition-e3h3)), so a root at `700`, `600` or `500` would take
 the registry steps and no grant, and no session could start there. `require_open_project_root` reads the mode

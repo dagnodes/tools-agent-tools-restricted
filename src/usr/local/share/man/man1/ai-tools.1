@@ -348,8 +348,12 @@ pin are not checked: each is printed as an
 line with the command that finishes it, and the claim exits 5.
 .IP
 On a disabled project the claim offers the re-enable first, defaulting to no.
-It refuses an excluded path, and a path a disabled, excluded or glob line
-covers.
+It refuses an excluded path, a path a disabled, excluded or glob line
+covers, and an enrolled operator's
+.I ~/.config/ai-tools
+or a path under it, as
+.B "projects create"
+does.
 It refuses a directory whose own mode has no group or other bit, such as 700,
 600 or 500, before it writes anything and before the re-enable offer:
 the claim leaves an owner-only mode as it is and does not add a grant under it,
