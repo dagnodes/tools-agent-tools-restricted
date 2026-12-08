@@ -1009,9 +1009,9 @@ recursively needs an authority this CLI does not hold, and is deliberately not b
 **The project root is outside every operator's configuration directory.** An enrolled operator's `~/.config/ai-tools`
 holds the registry and secret patterns the root helpers read as trusted input, and root relabels it
 with `restorecon -FR` by path (`ai_tools_relabel__label_operator_conf`), a walk that does not hold entries
-by descriptor. `_ai_tools_ai_tools__require_outside_operator_config` refuses a claim or a create of that directory,
-a path under it, or a directory holding it, which would take it into the claim's walks (`MSG-U4F6`), before the first
-write, so a tree the sandbox account writes does not sit under that walk. The reading is
+by descriptor. `_ai_tools_ai_tools__require_outside_operator_config` refuses a claim, a create or an enable
+of that directory, a path under it, or a directory holding it, which would take it into the claim's walks (`MSG-U4F6`),
+before the first write, so a tree the sandbox account writes does not sit under that walk. The reading is
 [ref-section-u8s7](safe-paths.rule.md#ref-section-u8s7)'s, over `OPERATORS` with the invoker and the target added:
 an `operator.conf` the reader could not read, and an `OPERATORS` value it marks invalid, refuse (`MSG-E2N5`), since
 the set of operators is then not known; a name the account database does not hold has no configuration to guard, and any

@@ -257,12 +257,18 @@ reader_home="${TESTDIR}/reader-home"; reader_target="${TESTDIR}/reader-target"
 mkdir -p "${reader_home}/.config/ai-tools/inner" "${reader_home}/.config/ai-tools-sibling" "${reader_target}"
 linked_home="${TESTDIR}/linked-home"; mkdir -p "${linked_home}" "${TESTDIR}/linked-config/ai-tools"
 ln -s "${TESTDIR}/linked-config" "${linked_home}/.config"
+# A ~/.config that is a link to a directory whose name ends in a line feed: a bare capture of the target strips it
+# and reads the sibling without one.
+newline_home="${TESTDIR}/newline-home"; newline_config="${TESTDIR}/config"$'\n'
+mkdir -p "${newline_home}" "${newline_config}/ai-tools/inner" "${TESTDIR}/config/ai-tools"
+ln -s "${newline_config}" "${newline_home}/.config"
 # reader_run <path> [<operator>...] : the reader over <path>; READ_STATUS, LIST_INVALID and NO_CONF shape the list read,
 # and READER_HOME moves alpha's home.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
 reader_run() {
     env READ_STATUS="${READ_STATUS:-0}" LIST_INVALID="${LIST_INVALID:-0}" NO_CONF="${NO_CONF:-0}" \
-        LIST="${LIST:-alpha}" READER_HOME="${READER_HOME:-${reader_home}}" LINKED_HOME="${linked_home}" "${BASH}" -c '
+        LIST="${LIST:-alpha}" READER_HOME="${READER_HOME:-${reader_home}}" LINKED_HOME="${linked_home}" \
+        NEWLINE_HOME="${newline_home}" "${BASH}" -c '
         set -euo pipefail
         source "$1"
         (( NO_CONF )) || ai_tools_conf__read_list() {
@@ -273,6 +279,7 @@ reader_run() {
         getent() { case "$2" in
                        alpha)    printf "alpha:x:1:1::%s:/bin/bash\n" "${READER_HOME}" ;;
                        linked)   printf "linked:x:2:2::%s:/bin/bash\n" "${LINKED_HOME}" ;;
+                       newline)  printf "newline:x:4:4::%s:/bin/bash\n" "${NEWLINE_HOME}" ;;
                        relative) printf "relative:x:3:3::relative-home:/bin/bash\n" ;;
                        broken)   return 1 ;;
                        *)        return 2 ;; esac; }
@@ -298,6 +305,14 @@ else
     [[ "${out}" == "overlap linked ${TESTDIR}/linked-config/ai-tools|rc=0" ]] \
         && pass "a configuration directory reached through a link the caller can follow is found where the link points" \
         || fail "the linked configuration: $(_san "${out}")"
+    out="$(reader_run "${newline_config}/ai-tools/inner" newline)"
+    [[ "${out}" == "overlap newline "*"|rc=0" ]] \
+        && pass "a configuration directory whose real name ends in a line feed is found where the link points" \
+        || fail "the line-feed configuration: $(_san "${out}")"
+    out="$(reader_run "${TESTDIR}/config/ai-tools/inner" newline)"
+    [[ "${out}" == "|rc=1" ]] \
+        && pass "the sibling without the line feed is not read as that directory (the control a bare capture fails)" \
+        || fail "the line-feed sibling: $(_san "${out}")"
     out="$(LIST="alpha absent" reader_run "${reader_target}")"
     [[ "${out}" == "|rc=1" ]] && pass "a name the account database does not hold is passed over" \
         || fail "an absent account: $(_san "${out}")"
@@ -316,6 +331,21 @@ else
     [[ "${out}" == "overlap alpha ${reader_home}/.config/ai-tools|rc=0" ]] \
         && pass "an absent OPERATORS key is an empty list, and an operator the caller names is still read" \
         || fail "an absent key: $(_san "${out}")"
+
+    # The absence reading of a failed stat: only the text after the last `': ` decides, so a denied name carrying
+    # the absence words is not read as absent.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    classified="$("${BASH}" -c '
+        source "$1"
+        for stat_stderr in "stat: cannot statx '"'"'/home/op/.config/ai-tools'"'"': No such file or directory" \
+                "stat: cannot statx '"'"'/srv/No such file or directory/ai-tools'"'"': Permission denied" \
+                "stat: cannot statx '"'"'/srv/a'"'"': No such file or directory'"'"': Permission denied" \
+                "No such file or directory" ""; do
+            _ai_tools_safe_paths__is_stat_output_absent "${stat_stderr}" && printf "absent " || printf "other "
+        done' _ "${checkout_lib}" 2>&1)"
+    [[ "${classified}" == "absent other other other other " ]] \
+        && pass "a failed stat reads as absent only where its errno text says so, whatever the name carries" \
+        || fail "the stat classification: $(_san "${classified}")"
 
     # The refusal each record selects, through the assert: the code on a line of its own, and status 1.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one

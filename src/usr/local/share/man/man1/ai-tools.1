@@ -493,6 +493,11 @@ line becomes an
 line again, keeping its comment, and the whole file is rewritten in canonical
 order.
 Sessions may start there again.
+A path that overlaps an enrolled operator's
+.I ~/.config/ai-tools
+is refused, as
+.B "projects claim"
+refuses it.
 .IP
 It does not grant any access that was not already granted \(em the tree's permissions never
 changed \(em so it does not run a secret scan and does not prompt. A path the registry does

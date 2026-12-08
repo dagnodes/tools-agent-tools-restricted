@@ -2920,8 +2920,9 @@ is_project_tree_pristine() {
 # ~/.config/ai-tools, a path under it, or a directory holding it. That directory holds the operator's project registry
 # and secret patterns, which the root helpers read as trusted input, and root relabels it with `restorecon -FR` by path
 # (ai_tools_relabel__label_operator_conf), so a project there would put a tree the sandbox account writes under a root
-# walk that follows paths; a project holding it would take it into the claim's ACL, setgid and label walks. The reading
-# is ai_tools_safe_paths__find_operator_config_overlap's, over OPERATORS with the invoker and the target added, made
+# walk that follows paths; a project holding it would take it into the claim's ACL, setgid and label walks. The claim,
+# the create and the enable call it before their first write. The reading is
+# ai_tools_safe_paths__find_operator_config_overlap's, over OPERATORS with the invoker and the target added, made
 # as the invoker: an operator.conf that does not read as a list refuses (MSG-E2N5), a failed lookup refuses (MSG-M2F2),
 # and a home the invoker cannot enter is read as written, so a link inside it is not followed here. <dir> is canonical.
 _ai_tools_ai_tools__require_outside_operator_config() {
@@ -2934,7 +2935,7 @@ _ai_tools_ai_tools__require_outside_operator_config() {
     case "${overlap_status}:${record_kind}:${operator_name}" in
         0:overlap:*)
             die MSG-U4F6 "cannot ${verb} a project that overlaps ${operator_name}'s ai-tools configuration: $(ai_tools_log__sanitize "${project_dir}")" \
-                "${config_dir} holds that operator's project registry and secret patterns, which the root helpers read as trusted input and root relabels by path, so a project neither sits in it nor holds it." \
+                "$(ai_tools_log__sanitize "${config_dir}") holds that operator's project registry and secret patterns, which the root helpers read as trusted input and root relabels by path, so a project neither sits in it nor holds it." \
                 "Put the project in a directory of its own, such as one under ${SANDBOX_ROOT}." ;;
         2:unknown:list)
             die MSG-E2N5 "cannot ${verb} the project: OPERATORS in ${operator_config_file} did not read as a list, so the project cannot be checked against every operator's ai-tools configuration" \
@@ -5848,6 +5849,8 @@ cmd_project_enable() {
     [[ -n "${d}" ]] || die_path_required enable
     d="$(resolve_existing_path "${d}")"
     [[ -d "${d}" ]] || die "not a directory: ${d}"
+    # Enabling lets a session start there, so the path is held to the claim's overlap check first.
+    _ai_tools_ai_tools__require_outside_operator_config "${d}" enable
     load_target_registry_snapshot
 
     read_path_class "${d}"

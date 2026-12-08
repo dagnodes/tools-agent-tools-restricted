@@ -545,6 +545,12 @@ if command -v runuser >/dev/null 2>&1; then
         else
             pass "the refused claim over ${PROJECTS_HOME}/.config wrote no registry line"
         fi
+        # An enable lets a session start there, so it takes the same check ahead of the registry.
+        spell ai-tools.projects.enable
+        out="$(runuser -u "${PROJECTS_USER}" -- env HOME="${PROJECTS_HOME}" \
+                AI_TOOLS_OPERATOR_CONF="${oconf}" AI_TOOLS_ALLOWLIST="${emptyal}" \
+                setsid "${CLI}" "${CLI_ARGV[@]}" "${PROJECTS_HOME}/.config" 2>&1)" && rc=0 || rc=$?
+        refused "ai-tools.projects.enable refuses a project holding the operator's ai-tools configuration" MSG-U4F6 1
     else
         skip "the claim over the operator's configuration" "${PROJECTS_HOME}/.config/ai-tools does not exist on this host"
     fi
