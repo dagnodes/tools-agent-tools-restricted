@@ -116,9 +116,9 @@ or a grant for this one command. The grant comes as four lines, in the order
 you run them:
 
 ```text
-    setfacl -m u:you:--x /home/svc-ci
+    setfacl -n -m u:you:--x -m m::--x -- /home/svc-ci
     atr projects create --for svc-ci /home/svc-ci/api
-    setfacl -x u:you /home/svc-ci
+    setfacl -x u:you -- /home/svc-ci
     getfacl -p /home/svc-ci
 ```
 
@@ -127,12 +127,13 @@ can reach a path inside the home by name, and still cannot list the home. It is
 printed only for a directory the account itself owns. The command needs it
 while it runs, since the tree itself is read as the account it belongs
 to, and no session needs it afterwards; a later `--for` command on that path
-prints the same four lines. Once the grant is removed, `getfacl -p` does not
-list a `user:you` entry on the directory.
+prints the same four lines. The restore puts your entry and the directory's
+mask back as they were before the grant, and `getfacl -p` shows the result.
 
 A project deeper in the home can sit behind a second directory you cannot
-enter, such as `~svc-ci/.config`, and the re-run then names that one. Remove
-every grant you added. To find one an earlier run left, read each directory
+enter, such as `~svc-ci/.config`, and the re-run then prints a grant
+and a restore for that one. Keep every grant until the command completes, then
+run each restore. To find a grant an earlier run left, read each directory
 from the home down to the project:
 
 ```bash

@@ -255,9 +255,9 @@ example, and then the traverse-only
 .B setfacl
 that lets you enter the directory for this command, where it belongs to the
 other operator and is not a protected system directory, followed by the
-command again, the grant's removal, and the
+command again, the restore of the directory's ACL, and the
 .B getfacl
-that shows it gone.
+that shows it.
 Every refusal fires before the directory
 is made; a step that fails after it leaves the directory in place, and the run
 names the directory and the
@@ -350,8 +350,8 @@ line with the command that finishes it, and the claim exits 5.
 On a disabled project the claim offers the re-enable first, defaulting to no.
 It refuses an excluded path, a path a disabled, excluded or glob line
 covers, and an enrolled operator's
-.I ~/.config/ai-tools
-or a path under it, as
+.I ~/.config/ai-tools ,
+a path under it, or a directory holding it, as
 .B "projects create"
 does.
 It refuses a directory whose own mode has no group or other bit, such as 700,
@@ -833,7 +833,7 @@ a cache holding symbolic links its producer does not write.
 .B OVERDUE
 is informational and does not count: npx's or node's cache that no launch
 has cleaned for two weeks, because another session was always running,
-a launch could not tell whether one was, or no session started.
+a launch could not tell whether one was, or no launch recorded a cleanup.
 A launch cleans those two caches
 at most once a week, and only while no other session runs.
 .PP

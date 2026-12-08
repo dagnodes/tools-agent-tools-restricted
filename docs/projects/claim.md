@@ -206,9 +206,10 @@ A claim refuses, before it writes anything:
   is yours to keep or change. On a project already listed or disabled,
   the refusal keeps its line, and `atr projects list` marks the row
   with the mode;
-- a path inside an operator's `~/.config/ai-tools`, or that directory itself,
-  which holds the operator's project registry and secret patterns. The same
-  holds for `atr projects create`.
+- a path inside an operator's `~/.config/ai-tools`, that directory itself,
+  or a directory holding it, such as `~/.config`, which holds the operator's
+  project registry and secret patterns. The same holds
+  for `atr projects create`.
 
 A directory with registered projects under it is claimed as one project,
 and the Review block names the projects it holds.
@@ -231,8 +232,8 @@ The claim resolves the path as you, with or without `--for`, so a project
 under a directory you cannot enter is refused, naming that directory.
 Under `--for` the refusal also names a location both accounts reach
 and, where the directory belongs to the target, the traverse-only `setfacl`
-that lets you enter it for this command, the command again, the grant's
-removal, and the `getfacl` that shows it gone ([Service
+that lets you enter it for this command, the command again, the restore
+of the directory's ACL, and the `getfacl` that shows it ([Service
 accounts](../operators/service-accounts.md)). The tree itself is read
 as `svc-ci`, through `sudo -u svc-ci`, so a claim over a tree only that account
 can read completes; one more password prompt can precede the review on a host

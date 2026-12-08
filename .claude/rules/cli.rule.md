@@ -473,11 +473,11 @@ being the authoritative one.
   under it are `cache-cleanup.lib.sh`'s (`ai_tools_cache_cleanup__list_group_statuses`,
   `ai_tools_cache_cleanup__get_status_remedy`), so the two reports cannot word one state two ways. `failed` and `links`
   count toward exit 4. `overdue` is shown with its line and not counted, since a cache no launch has cleaned is a valid
-  state: every launch found another session or could not tell, or no session started, and the line follows the reason
-  the last launch recorded, naming the end of the sessions, gracefully or with `atr stop`, for `sessions`, and the next
-  session start where the last record is a removal, which no launch since has followed. An empty state file reads `?`,
-  as the empty stamp does, and so does a file the caller cannot read; neither counts. `AI_TOOLS_CACHE_CLEANUP_STATE`
-  moves the file the section reads, a hook [tests](tests.rule.md) lists.
+  state: every launch found another session or could not tell, or no launch recorded a cleanup, and the line follows
+  the reason the last launch recorded, naming the end of the sessions, gracefully or with `atr stop`, for `sessions`,
+  and the next session start where the last record is a removal, which no later record has followed. An empty state file
+  reads `?`, as the empty stamp does, and so does a file the caller cannot read; neither counts.
+  `AI_TOOLS_CACHE_CLEANUP_STATE` moves the file the section reads, a hook [tests](tests.rule.md) lists.
 
   **The launch attestation is reported where SELinux is active**, in both reports, from the shim's own reader
   and verdict: whether `ai_tools_t` is a permissive domain and each Boolean that widens it
@@ -743,8 +743,11 @@ home therefore needs the invoker to hold traverse on that home, so the refusal (
 accounts reach first, for a create or a claim, the clone area as the example, and then the traverse-only grant
 that opens the directory, where the predicate the claim's own traverse grant passes permits one
 ([safe-paths](safe-paths.rule.md)); with that grant the claim completes. The invoker needs the grant for the run alone,
-since every later read of the tree is the target's, so the refusal prints it as a round trip: the grant, the command
-again (`format_current_command`), the grant's removal, and the `getfacl` that shows the directory without it.
+since every later read of the tree is the target's, so the refusal prints it as a round trip: `traverse_grant_plan`'s
+grant for the invoker, the command again (`_ai_tools_ai_tools__format_current_command`), the restore of the invoker's
+entry and the mask as read before the grant (`_ai_tools_ai_tools__plan_traverse_restore`), and the `getfacl` that shows
+the result. A re-run that names a further directory prints its own pair, and each grant stays until the command
+completes.
 
 **It uses a grant the caller already holds.** `sudo -u <target>` rides the caller's **general** sudo grant, the axis
 [ref-section-e7n8](../../CLAUDE.md#ref-section-e7n8) names, so an operator who reaches it could already act
@@ -814,16 +817,17 @@ for another operator](#acting-for-another-operator---for)).
 The required verbs — `create`, `clone`, `claim`, `remove`, `unclaim`, `enable`, `disable` — refuse a missing path
 under `MSG-K7D9` (`create` under `MSG-A7D3`) with exit 2, naming `.` as the spelling for the current directory,
 and refuse a path that does not exist under `MSG-Z3B2`; for a verb that acts on a registered project the refusal names
-the listing, since a line whose directory was deleted is removed by the commands its cleanup section prints. Every verb
-refuses an `excluded` path (`MSG-W4S7`, or `MSG-R8C7` naming the line for the file verbs), and every verb that would act
-under a covering line refuses the path it blocks (`MSG-R8C7`, its remedy by kind through `format_blocking_line_remedy`:
-the enable of the disabled project, or the edit of the line). The clone kind of `remove` decides from none of these
-states, authorizing a recognized clone by its place in `SANDBOX_ROOT` ([Remove](#remove)), and reads the record
-for what its failed-deletion warning names alone. A path `inside` a project is refused naming that project (`MSG-T5A3`)
-by every verb but `claim`, which claims a nested project, and the file verbs, which act on the subtree. The rows a verb
-takes for each state are its case statement, and the reasons a refusal fires before a write are the root helpers': each
-resolves a path's owner through the same allow/exclude matcher, so under a covering line it acts on no path and a verb
-proceeding over one would report steps that did not run.
+the listing, whose cleanup section prints the commands that remove a line whose directory was deleted where it can read
+the path, and otherwise names the account whose own listing reads it. Every verb refuses an `excluded` path (`MSG-W4S7`,
+or `MSG-R8C7` naming the line for the file verbs), and every verb that would act under a covering line refuses the path
+it blocks (`MSG-R8C7`, its remedy by kind through `format_blocking_line_remedy`: the enable of the disabled project,
+or the edit of the line). The clone kind of `remove` decides from none of these states, authorizing a recognized clone
+by its place in `SANDBOX_ROOT` ([Remove](#remove)), and reads the record for what its failed-deletion warning names
+alone. A path `inside` a project is refused naming that project (`MSG-T5A3`) by every verb but `claim`, which claims
+a nested project, and the file verbs, which act on the subtree. The rows a verb takes for each state are its case
+statement, and the reasons a refusal fires before a write are the root helpers': each resolves a path's owner
+through the same allow/exclude matcher, so under a covering line it acts on no path and a verb proceeding over one would
+report steps that did not run.
 
 **The exit rule:** 0 when the verb did what it was asked, and also when the path's own entry is already in the state it
 asks for (`already enabled`, `already disabled`); 1 for a refusal, and a path without an entry of its own is a refusal
@@ -1003,9 +1007,10 @@ recursively needs an authority this CLI does not hold, and is deliberately not b
 **The project root is outside every operator's configuration directory.** An enrolled operator's `~/.config/ai-tools`
 holds the registry and secret patterns the root helpers read as trusted input, and root relabels it
 with `restorecon -FR` by path (`ai_tools_relabel__label_operator_conf`), a walk that does not hold entries
-by descriptor. `require_outside_operator_config` refuses a claim or a create of that directory or a path under it
-(`MSG-U4F6`) before the first write, reading the operators from `OPERATORS` with the invoker and the target added,
-so a tree the sandbox account writes does not sit under that walk.
+by descriptor. `_ai_tools_ai_tools__require_outside_operator_config` refuses a claim or a create of that directory,
+a path under it, or a directory holding it, which would take it into the claim's walks (`MSG-U4F6`) before the first
+write, reading the operators from `OPERATORS` with the invoker and the target added, so a tree the sandbox account
+writes does not sit under that walk.
 
 **The project root must carry a group or other bit.** The same helpers leave an owner-only path as it is
 ([ref-definition-e3h3](secret-handling.rule.md#ref-definition-e3h3)), so a root at `700`, `600` or `500` would take

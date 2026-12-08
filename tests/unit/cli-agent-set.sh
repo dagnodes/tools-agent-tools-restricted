@@ -913,8 +913,8 @@ else
         "$(stamp_days_ago 49)" "$(stamp_days_ago 49)" > "${CACHE_STATE}"
     rc=0; out="$(call_caches)" || rc=$?
     (( rc == 0 )) && grep -qE '\.npm/_npx +OVERDUE .*absent' <<<"${out}" \
-        && grep -qF 'no session has started since this cache came due' <<<"${out}" && ! grep -qF '`atr stop`' <<<"${out}" \
-        && pass "a launch group last removed 49 days ago with no launch since names the next session start, not the stop" \
+        && grep -qF 'no launch has recorded a cleanup since this cache came due' <<<"${out}" && ! grep -qF '`atr stop`' <<<"${out}" \
+        && pass "a launch group last removed 49 days ago with no record since names the next session start, not the stop" \
         || fail "overdue no-launch state: rc ${rc}: $(tr '\n' '|' <<<"${out}")"
     printf 'NPM_CACHE_RESULT=partial\nNPM_CACHE_CHECKED=%s\nNPM_CACHE_BYTES=1\nNPM_CACHE_LINKS=0\nNPM_CACHE_REASON=eacces\n' \
         "$(stamp_days_ago 0)" > "${CACHE_STATE}"

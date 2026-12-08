@@ -45,7 +45,7 @@ to close, is
 | a path the registry does not cover, without any agent permissions on it | refused: no part of this tree was claimed |
 | a path the registry does not cover, still carrying agent permissions | reported, and `--force` offered |
 | any target, while another line of your registry cannot be written back | refused before any change, naming the line |
-| a claimed project whose directory was deleted | refused: `atr projects list` names its line under Suggested cleanup, with the commands that remove it |
+| a claimed project whose directory was deleted | refused: `atr projects list` names its line under Suggested cleanup, with the commands that remove it where it can read the path |
 
 The codes behind each outcome are
 [ref-table-d9g9](../../.claude/rules/cli.rule.md#ref-table-d9g9).

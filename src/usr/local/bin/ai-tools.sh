@@ -807,10 +807,10 @@ _quote_path() {
     printf '%q' "$1"
 }
 
-# format_current_command  -- print this run's command line as an operator retypes it: `atr`, the command words,
-# `--for <target>` where the run has one, and the command's own arguments, each in bash's %q encoding under the C
-# locale, so a path carrying a space or a byte outside printable ASCII pastes as the word that was typed.
-format_current_command() {
+# _ai_tools_ai_tools__format_current_command  -- print this run's command line as an operator retypes it: `atr`,
+# the command words, `--for <target>` where the run has one, and the command's own arguments, each in bash's %q encoding
+# under the C locale, so a path carrying a space or a byte outside printable ASCII pastes as the word that was typed.
+_ai_tools_ai_tools__format_current_command() {
     local word LC_ALL=C
     printf 'atr'
     for word in "${COMMAND_LINE[@]:0:COMMAND_TOKENS}"; do printf ' %s' "${word}"; done
@@ -818,40 +818,78 @@ format_current_command() {
     for word in "${COMMAND_LINE[@]:COMMAND_TOKENS}"; do printf ' %q' "${word}"; done
 }
 
+# _ai_tools_ai_tools__plan_traverse_restore <dir> <account> <argv-var>  -- set <argv-var> to the setfacl arguments
+# that return <dir>'s access ACL to the state read now once traverse_grant_plan's grant for <account> has been applied:
+# the account's own entry back to the permissions it holds now, or removed, and the mask back to what it is now.
+# Where <dir> has no mask, the removal is made without -n, so setfacl recalculates the mask from the entries left,
+# which then equals the owning group's permissions, as before the grant. Returns 1, with <argv-var> empty, where the ACL
+# could not be read or an entry the restore names is outside the shape setfacl writes back, so no grant is offered
+# whose restore is not known.
+_ai_tools_ai_tools__plan_traverse_restore() {
+    local dir="$1" account="$2"
+    local -n _restore_argv="$3"
+    local acl_text line tag name perms mask_perms="" account_perms=""
+    _restore_argv=()
+    acl_text="$(getfacl -p -c -E -- "${dir}" 2>/dev/null)" || return 1
+    while IFS= read -r line; do
+        IFS=: read -r tag name perms <<< "${line}"
+        case "${tag}:${name}" in
+            "mask:")           mask_perms="${perms}" ;;
+            "user:${account}") account_perms="${perms}" ;;
+        esac
+    done <<< "${acl_text}"
+    [[ -z "${mask_perms}" || "${mask_perms}" =~ ^[r-][w-][x-]$ ]] || return 1
+    [[ -z "${account_perms}" || "${account_perms}" =~ ^[r-][w-][x-]$ ]] || return 1
+    if [[ -n "${account_perms}" ]]; then
+        _restore_argv=(-n -m "u:${account}:${account_perms}")
+    elif [[ -n "${mask_perms}" ]]; then
+        _restore_argv=(-n -x "u:${account}")
+    else
+        _restore_argv=(-x "u:${account}")
+    fi
+    [[ -z "${mask_perms}" ]] || _restore_argv+=(-m "m::${mask_perms}")
+    return 0
+}
+
 # refuse_unreachable_path <path> <ancestor>  -- die naming <ancestor>, an ancestor of <path> the invoking user cannot
 # enter. The CLI resolves a project's path as the invoker, a `--for` run included, so a project under such a directory
 # cannot be named from this account at all. On a `--for` run the refusal names the remedies under its frame:
 # for `projects create` and `projects claim`, a location both accounts reach, the clone area as the example;
 # and, where grantable_ancestor permits a grant on the directory -- the predicate the claim's own traverse grant passes,
-# so a protected system directory and any home root but the target's own are never offered -- the traverse-only grant,
-# this command again, the grant's removal and the getfacl that shows it gone. The grant serves this one run: the path is
-# resolved at the CLI alone, and the tree is read and written as the target. The walk reads as the invoker, so it names
-# the first directory it cannot enter, and a re-run names the next.
+# so a protected system directory and any home root but the target's own are never offered -- the traverse grant, this
+# command again, the restore of the directory's ACL, and the getfacl that shows it. The grant is traverse_grant_plan's
+# for the invoker, `-n` with the mask raised to carry execute, since a recalculated mask would widen every masked entry;
+# the restore puts back the invoker's entry and the mask as read before the grant. The invoker reads that ACL, since
+# <ancestor>'s parent is one it enters. The grant serves the run alone: the path is resolved at the CLI, and the tree is
+# read and written as the target. The walk names the first directory the invoker cannot enter, so a re-run names
+# the next, and each grant stays until the command completes.
 refuse_unreachable_path() {
     local path blocked_ancestor quoted_ancestor
     path="$(ai_tools_log__sanitize "$1")"
     blocked_ancestor="$(ai_tools_log__sanitize "$2")"
-    local -a why=("ai-tools resolves a project's path as the account that runs it, ${INVOKING_USER}, so every directory on the path to the project has to be one ${INVOKING_USER} can enter.")
-    local -a remedy=() commands=()
+    local -a explanation_lines=("ai-tools resolves a project's path as the account that runs it, ${INVOKING_USER}, so every directory on the path to the project has to be one ${INVOKING_USER} can enter.")
+    local -a remedy_lines=() command_lines=() grant_argv=() grant_widened=() restore_argv=()
     if [[ -n "${FOR_OPERATOR}" ]]; then
-        why+=("A --for run resolves the path as ${INVOKING_USER} and then reads and writes the tree as ${FOR_OPERATOR}.")
+        explanation_lines+=("A --for run resolves the path as ${INVOKING_USER} and then reads and writes the tree as ${FOR_OPERATOR}.")
         case "${COMMAND}" in
             "projects create"|"projects claim")
-                remedy+=("Put the project in a directory both ${INVOKING_USER} and ${FOR_OPERATOR} reach, such as one under ${SANDBOX_ROOT}.") ;;
+                remedy_lines+=("Put the project in a directory both ${INVOKING_USER} and ${FOR_OPERATOR} reach, such as one under ${SANDBOX_ROOT}.") ;;
         esac
-        if grantable_ancestor "$2"; then
+        if grantable_ancestor "$2" \
+                && traverse_grant_plan "$2" grant_argv grant_widened "${INVOKING_USER}" \
+                && _ai_tools_ai_tools__plan_traverse_restore "$2" "${INVOKING_USER}" restore_argv; then
             quoted_ancestor="$(_quote_path "$2")"
-            remedy+=("${blocked_ancestor} belongs to ${OWNER_USER}, so root or ${OWNER_USER} can let ${INVOKING_USER} pass through it for this command: add the traverse-only grant, run the command again as ${INVOKING_USER}, then remove the grant. Once it is removed, getfacl does not list a user:${INVOKING_USER} entry. A run that names a further directory takes a grant of its own, removed the same way.")
+            remedy_lines+=("${blocked_ancestor} belongs to ${OWNER_USER}, so root or ${OWNER_USER} can let ${INVOKING_USER} pass through it for this command: add the traverse-only grant, run the command again as ${INVOKING_USER}, then restore the directory's ACL. getfacl then shows the ACL as it was before the grant. A re-run that names a further directory prints a grant and a restore of its own: keep every grant until the command completes, then run each restore.")
             # Each command is an indented line, which die()'s emitter prints under the frame unwrapped
             # (messaging.rule.md).
-            commands=("    setfacl -m u:${INVOKING_USER}:--x ${quoted_ancestor}" \
-                      "    $(format_current_command)" \
-                      "    setfacl -x u:${INVOKING_USER} ${quoted_ancestor}" \
-                      "    getfacl -p ${quoted_ancestor}")
+            command_lines=("    setfacl $(join_words "${grant_argv[@]}") -- ${quoted_ancestor}" \
+                           "    $(_ai_tools_ai_tools__format_current_command)" \
+                           "    setfacl $(join_words "${restore_argv[@]}") -- ${quoted_ancestor}" \
+                           "    getfacl -p ${quoted_ancestor}")
         fi
     fi
     die MSG-D4Z6 "cannot enter ${blocked_ancestor} as ${INVOKING_USER}, so ${path} cannot be reached from this account" \
-        "${why[@]}" "${remedy[@]+"${remedy[@]}"}" "${commands[@]+"${commands[@]}"}"
+        "${explanation_lines[@]}" "${remedy_lines[@]+"${remedy_lines[@]}"}" "${command_lines[@]+"${command_lines[@]}"}"
 }
 
 # resolve_existing_path <path>  -- canonicalize <path> (realpath -e) to stdout; die if it is absent, if it sits
@@ -872,7 +910,7 @@ resolve_existing_path() {
         local -a stale_line_hint=()
         case "${COMMAND}" in
             "projects unclaim"|"projects remove"|"projects enable"|"projects disable"|"projects handback"|"projects lockdown")
-                stale_line_hint=("A project whose directory was deleted keeps its registry line, and this command does not act on a line without its directory. The listing names such a line under Suggested cleanup, with the commands that remove it:" \
+                stale_line_hint=("A project whose directory was deleted keeps its registry line, and this command does not act on a line without its directory. The listing names such a line under Suggested cleanup, with the commands that remove it where it can read the path, and otherwise names the account whose own listing reads it:" \
                                  "       $(format_projects_command "" "")") ;;
         esac
         die MSG-Z3B2 "path not found: $(ai_tools_log__sanitize "$1")" "${stale_line_hint[@]+"${stale_line_hint[@]}"}"
@@ -1950,21 +1988,22 @@ confirm_ancestor_traversal() {
         say "    reach: left as-is -- the agent may be unable to enter ${dir}"
         have_tty || for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do
             traverse_grant_plan "${a}" grant_argv grant_widened || grant_argv=(-n -m "u:${SANDBOX_USER}:--x")
-            say "      ${C_BOLD}setfacl ${grant_argv[*]} -- ${a}${C_RST}"
+            say "      ${C_BOLD}setfacl $(join_words "${grant_argv[@]}") -- $(_quote_path "${a}")${C_RST}"
         done
     fi
 }
 
-# traverse_grant_plan <dir> <argv-var> <widened-var>  -- compute the setfacl arguments that give the sandbox account
-# traverse on <dir> without raising the mask past execute, and the entries that gain traverse alongside it. `setfacl -m`
-# recalculates the mask to the union of every group-class entry, so a directory holding `group:devs:rwx`
-# under `mask::---` would end with `mask::rwx` and that group at full access; `-n` keeps the mask as it is, which leaves
-# the new entry with no effect where the mask lacks execute. So the call is `-n` with the mask set explicitly to what it
-# was -- `group::` where the directory has no mask, as setfacl derives one -- plus execute. Every other masked entry
-# that holds execute then gains it in effect, and <widened-var> names each as `<tag>:<name> <perms>` for the prompt.
-# Returns 1 with both empty where the ACL could not be read, so no call is made on a state that was not read.
+# traverse_grant_plan <dir> <argv-var> <widened-var> [<account>]  -- compute the setfacl arguments that give <account>,
+# the sandbox account by default, traverse on <dir> without raising the mask past execute, and the entries that gain
+# traverse alongside it. `setfacl -m` recalculates the mask to the union of every group-class entry, so a directory
+# holding `group:devs:rwx` under `mask::---` would end with `mask::rwx` and that group at full access; `-n` keeps
+# the mask as it is, which leaves the new entry with no effect where the mask lacks execute. So the call is `-n`
+# with the mask set explicitly to what it was -- `group::` where the directory has no mask, as setfacl derives one --
+# plus execute. Every other masked entry that holds execute then gains it in effect, and <widened-var> names each
+# as `<tag>:<name> <perms>` for the prompt. Returns 1 with both empty where the ACL could not be read, so no call is
+# made on a state that was not read.
 traverse_grant_plan() {
-    local dir="$1"
+    local dir="$1" account="${4:-${SANDBOX_USER}}"
     local -n _plan_argv="$2" _plan_widened="$3"
     local acl line tag name perms mask="" owning_group_perms="" base
     local -a masked=()
@@ -1975,14 +2014,14 @@ traverse_grant_plan() {
         case "${tag}:${name}" in
             "mask:")                mask="${perms}" ;;
             "group:")               owning_group_perms="${perms}"; masked+=("${tag}:${name} ${perms}") ;;
-            "user:${SANDBOX_USER}") ;;
+            "user:${account}")      ;;
             user:|other:|default*)  ;;
             user:*|group:*)         masked+=("${tag}:${name} ${perms}") ;;
         esac
     done <<< "${acl}"
     base="${mask:-${owning_group_perms}}"
     [[ "${base}" =~ ^[r-][w-][x-]$ ]] || return 1
-    _plan_argv=(-n -m "u:${SANDBOX_USER}:--x" -m "m::${base:0:2}x")
+    _plan_argv=(-n -m "u:${account}:--x" -m "m::${base:0:2}x")
     [[ "${base}" == *x* ]] && return 0
     for line in "${masked[@]}"; do
         [[ "${line##* }" == *x* ]] && _plan_widened+=("${line}")
@@ -2870,25 +2909,28 @@ is_project_tree_pristine() {
     [[ -z "${hit}" ]]
 }
 
-# require_outside_operator_config <dir> <verb>  -- die when <dir> is an enrolled operator's ~/.config/ai-tools or a path
-# under it. That directory holds the operator's project registry and secret patterns, which the root helpers read
-# as trusted input, and root relabels it with `restorecon -FR` by path (ai_tools_relabel__label_operator_conf),
-# so a project there would put a tree the sandbox account writes under a root walk that follows paths. The operators
-# come from OPERATORS, with the invoker and the target added, so an operator.conf this account cannot read still guards
-# the two accounts the run names. <dir> is canonical; each config directory is resolved with `realpath -m`, which reads
-# a home this account cannot enter as written.
-require_outside_operator_config() {
-    local d="$1" verb="$2" op home config conf="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
-    local -a ops=()
-    ai_tools_conf__read_list ops "${conf}" OPERATORS 2>/dev/null || ops=()
-    for op in "${ops[@]+"${ops[@]}"}" "${INVOKING_USER}" "${OWNER_USER}"; do
-        [[ -n "${op}" ]] || continue
-        home="$(getent passwd "${op}" 2>/dev/null | cut -d: -f6)" || home=""
-        [[ "${home}" == /* ]] || continue
-        config="$(realpath -m -- "${home}/.config/ai-tools" 2>/dev/null)" || continue
-        [[ "${d}" == "${config}" || "${d}" == "${config}/"* ]] || continue
-        die MSG-U4F6 "cannot ${verb} a project inside ${op}'s ai-tools configuration: $(ai_tools_log__sanitize "${d}")" \
-            "${config} holds that operator's project registry and secret patterns, which the root helpers read as trusted input and root relabels by path, so a tree the agent writes does not go there." \
+# _ai_tools_ai_tools__require_outside_operator_config <dir> <verb>  -- die when <dir> is an enrolled operator's
+# ~/.config/ai-tools, a path under it, or a directory holding it. That directory holds the operator's project registry
+# and secret patterns, which the root helpers read as trusted input, and root relabels it with `restorecon -FR` by path
+# (ai_tools_relabel__label_operator_conf), so a project there would put a tree the sandbox account writes under a root
+# walk that follows paths; a project holding it would take it into the claim's ACL, setgid and label walks.
+# The operators come from OPERATORS, with the invoker and the target added, so an operator.conf this account cannot read
+# still guards the two accounts the run names. <dir> is canonical; each config directory is resolved with `realpath -m`,
+# which reads a home this account cannot enter as written.
+_ai_tools_ai_tools__require_outside_operator_config() {
+    local project_dir="$1" verb="$2" operator_name operator_home config_dir
+    local operator_config_file="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
+    local -a operators=()
+    ai_tools_conf__read_list operators "${operator_config_file}" OPERATORS 2>/dev/null || operators=()
+    for operator_name in "${operators[@]+"${operators[@]}"}" "${INVOKING_USER}" "${OWNER_USER}"; do
+        [[ -n "${operator_name}" ]] || continue
+        operator_home="$(getent passwd "${operator_name}" 2>/dev/null | cut -d: -f6)" || operator_home=""
+        [[ "${operator_home}" == /* ]] || continue
+        config_dir="$(realpath -m -- "${operator_home}/.config/ai-tools" 2>/dev/null)" || continue
+        [[ "${project_dir}" == "${config_dir}" || "${project_dir}" == "${config_dir}/"* \
+            || "${config_dir}" == "${project_dir%/}/"* ]] || continue
+        die MSG-U4F6 "cannot ${verb} a project that overlaps ${operator_name}'s ai-tools configuration: $(ai_tools_log__sanitize "${project_dir}")" \
+            "${config_dir} holds that operator's project registry and secret patterns, which the root helpers read as trusted input and root relabels by path, so a project neither sits in it nor holds it." \
             "Put the project in a directory of its own, such as one under ${SANDBOX_ROOT}."
     done
 }
@@ -3477,7 +3519,7 @@ cmd_project_claim() {
     [[ -d "${d}" ]] || die "not a directory: ${d}"
     claim_load_libraries
     ai_tools_safe_paths__assert_safe_target "${d}" "project claim" || exit 3
-    require_outside_operator_config "${d}" claim
+    _ai_tools_ai_tools__require_outside_operator_config "${d}" claim
     require_claimable_owner "${d}"
 
     # The path's state decides whether a claim applies at all, before any write (cli.rule.md). A path a `%`, `!`
@@ -4163,7 +4205,7 @@ cmd_project_create() {
     # a project nested INSIDE a protected tree -- descendants pass by design here exactly as they do for a claim, or no
     # project under a home would work.
     ai_tools_safe_paths__assert_safe_target "${d}" "project create" || exit 3
-    require_outside_operator_config "${d}" create
+    _ai_tools_ai_tools__require_outside_operator_config "${d}" create
     # The target's registry is read once the create's own refusals have run (load_target_registry_snapshot), and
     # the claim it runs finds the snapshot loaded.
     load_target_registry_snapshot
