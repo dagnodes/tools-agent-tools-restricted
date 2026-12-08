@@ -846,6 +846,44 @@ else
                 || fail "a step that activates a package no longer reads the held state: ${gate}"
         done
     fi
+    # The load block, read out of the helper, over fixture libraries that define every function it probes: one that then
+    # returns non-zero refuses as a missing one does, beside both returning 0 as the control.
+    load_block="$(awk '/^_providers_lib=/{on=1} on{print} on&&/^_providers_loaded=1$/{exit}' "${SCRIPT}")"
+    if ! grep -q 'die MSG-D6Q3 ' <<<"${load_block}"; then
+        fail "the library load block is no longer where this reads it"
+    else
+        printf '%s\n' 'ai_tools_providers__list_enabled_agents() { :; }' > "${TESTDIR}/providers-ok.lib.sh"
+        printf '%s\n' 'ai_tools_npm_verify__verify_signatures() { :; }' \
+            'ai_tools_npm_verify__is_signature_required() { :; }' > "${TESTDIR}/verify-ok.lib.sh"
+        { cat "${TESTDIR}/providers-ok.lib.sh"; printf 'return 1\n'; } > "${TESTDIR}/providers-fails.lib.sh"
+        { cat "${TESTDIR}/verify-ok.lib.sh"; printf 'return 1\n'; } > "${TESTDIR}/verify-fails.lib.sh"
+        # run_load <providers-fixture> <verifier-fixture>: the block with its two paths replaced; prints what it said
+        # and `loaded=<_providers_loaded>`.
+        run_load() {
+            # shellcheck disable=SC2016  # the inner shell expands these, not this one
+            bash -c '
+                set -euo pipefail
+                die() { printf "%s\n" "$1"; exit 1; }
+                eval "$1"
+                printf "loaded=%s\n" "${_providers_loaded}"
+            ' _ "$(sed -e "s|^_providers_lib=.*|_providers_lib=$1|" -e "s|^_verify_lib=.*|_verify_lib=$2|" \
+                <<<"${load_block}")" 2>&1 || true
+        }
+        out="$(run_load "${TESTDIR}/providers-ok.lib.sh" "${TESTDIR}/verify-ok.lib.sh")"
+        grep -qx 'loaded=1' <<<"${out}" && ! grep -q 'MSG-D6Q3' <<<"${out}" \
+            && pass "control: both libraries load and return 0 -> the run goes on" \
+            || fail "control: the load block refused libraries that loaded: $(tr '\n' '|' <<<"${out}")"
+        for failing in providers verify; do
+            if [[ "${failing}" == providers ]]; then
+                out="$(run_load "${TESTDIR}/providers-fails.lib.sh" "${TESTDIR}/verify-ok.lib.sh")"
+            else
+                out="$(run_load "${TESTDIR}/providers-ok.lib.sh" "${TESTDIR}/verify-fails.lib.sh")"
+            fi
+            grep -qx 'MSG-D6Q3' <<<"${out}" && ! grep -q '^loaded=' <<<"${out}" \
+                && pass "a ${failing} library that defines its functions and returns non-zero refuses under MSG-D6Q3" \
+                || fail "a ${failing} library that returned non-zero passed the load: $(tr '\n' '|' <<<"${out}")"
+        done
+    fi
     # A resolver or verifier library that does not load refuses before the run's first change to the host.
     load_line="$(grep -n -m1 -F 'die MSG-D6Q3 ' "${SCRIPT}" | cut -d: -f1)" || true
     if [[ -z "${load_line}" || -z "${useradd_line:-}" ]]; then

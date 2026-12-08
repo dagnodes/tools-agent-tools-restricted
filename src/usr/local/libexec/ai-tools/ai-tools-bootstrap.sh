@@ -716,15 +716,16 @@ cd /
 # (npm-verify.lib.sh), which step 2a gates activation on. Both ship in ai-tools-base, which this helper's package
 # requires, so one that does not load is a broken install and the run ends here, before it changes the toolchain.
 # providers.lib.sh returns non-zero without defining a resolver when its own dependency (conf.lib.sh) is missing,
-# so each load is probed by the function it provides.
+# so each load is checked by its status and probed by the function it provides.
 _providers_lib=/usr/local/lib/ai-tools/providers.lib.sh
 _verify_lib=/usr/local/lib/ai-tools/npm-verify.lib.sh
 _providers_loaded=0
+_libraries_sourced=1
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/providers.lib.sh
-source "${_providers_lib}" 2>/dev/null || true
+source "${_providers_lib}" 2>/dev/null || _libraries_sourced=0
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/npm-verify.lib.sh
-source "${_verify_lib}" 2>/dev/null || true
-if ! declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 \
+source "${_verify_lib}" 2>/dev/null || _libraries_sourced=0
+if (( ! _libraries_sourced )) || ! declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 \
         || ! declare -F ai_tools_npm_verify__verify_signatures >/dev/null 2>&1 \
         || ! declare -F ai_tools_npm_verify__is_signature_required >/dev/null 2>&1; then
     die MSG-D6Q3 "cannot provision the toolchain: ${_providers_lib} or ${_verify_lib} did not load -- nothing was installed; reinstall ai-tools-base, then re-run: atr admin system bootstrap"
