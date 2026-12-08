@@ -32,7 +32,7 @@ export PATH
 # Every disclosure this helper prints goes through warn, so the component prefix is stated once here instead of at each
 # site. A leading message code (msg.lib.sh states the form) is printed on its own line ahead of the message, the shape
 # tests/lib/harness.sh's assert_msg reads. Matched inline, since this helper reports before msg.lib.sh is loaded. Its
-# one refusal exits 3 at its own site, so there is no status for a die() to carry. The code it printed is left
+# refusals exit 3 at their own sites, so there is no status for a die() to carry. The code it printed is left
 # in _warn_code, so a site that also RECORDS the situation passes the variable and the code literal stays at the emit
 # call the reference index reads as its definition (messaging.rule.md).
 _warn_code=""
@@ -104,6 +104,9 @@ canonical="$(realpath -e "${TARGET}" 2>/dev/null)" || exit 0
 [[ -d "${canonical}" ]] || exit 0
 # Refuse the whole pass if the project root is a protected system directory.
 ai_tools_safe_paths__assert_safe_target "${canonical}" "setgid normalization" || exit 3
+# Refuse the whole pass if the root overlaps an enrolled operator's ~/.config/ai-tools, or that reading is not known,
+# read as root (safe-paths.rule.md, ref-section-u8s7).
+ai_tools_safe_paths__assert_outside_operator_config "${canonical}" "setgid normalization" || exit 3
 
 # Resolve the operator that owns this project (operator.lib.sh); no owner -> exit without acting. The owner guard then
 # acts only on dirs the resolved operator or the sandbox account hold.

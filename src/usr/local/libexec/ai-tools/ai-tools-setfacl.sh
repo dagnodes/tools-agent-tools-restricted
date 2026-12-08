@@ -36,10 +36,11 @@ export PATH
 # instead of at each site. A leading message code (msg.lib.sh states the form) is printed on its own line ahead
 # of the message, the shape tests/lib/harness.sh's assert_msg reads. Matched inline, since this helper reports
 # before msg.lib.sh is loaded. Each refusal exits at its own site: this helper's statuses are 2 (usage), 3 (an unusable
-# library) and 0 (a completed walk, and a target it declines silently), so there is no one status for a die() to carry.
-# The printed text is left in _warn_text, and the code it printed in _warn_code, for a site that also records
-# the situation through log.lib.sh: the log call passes the variable, so the code literal stays at the emit call
-# the reference index reads as its definition (messaging.rule.md).
+# library, a protected root, or a root overlapping an operator's configuration) and 0 (a completed walk, and a target it
+# declines silently), so there is no one status for a die() to carry. The printed text is left in _warn_text,
+# and the code it printed in _warn_code, for a site that also records the situation through log.lib.sh: the log call
+# passes the variable, so the code literal stays at the emit call the reference index reads as its definition
+# (messaging.rule.md).
 _warn_text="" _warn_code=""
 warn() {
     local IFS=' ' code=""
@@ -144,6 +145,9 @@ canonical="$(realpath -e "${TARGET}" 2>/dev/null)" || exit 0
 [[ -d "${canonical}" ]] || exit 0
 # Refuse the whole pass if the project root is a protected system directory.
 ai_tools_safe_paths__assert_safe_target "${canonical}" "ACL grant" || exit 3
+# Refuse the whole pass if the root overlaps an enrolled operator's ~/.config/ai-tools, or that reading is not known,
+# read as root (safe-paths.rule.md, ref-section-u8s7).
+ai_tools_safe_paths__assert_outside_operator_config "${canonical}" "ACL grant" || exit 3
 
 # Resolve the operator that owns this project (operator.lib.sh); no owner -> exit without acting. The guard then acts
 # only on paths the resolved operator or the sandbox account hold.

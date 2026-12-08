@@ -221,7 +221,8 @@ ai_tools_safe_paths__report_operator_config_refusal() {
     third_field="$(_ai_tools_safe_paths__get_printable "${third_field}")"
     case "${kind}:${first_field}" in
         overlap:*)
-            printf 'MSG-U4F6\n%s\n' "Refusing the ${operation}: ${path} overlaps ${first_field}'s ai-tools configuration ${second_field}, which holds that operator's project registry and secret patterns." >&2 ;;
+            printf 'MSG-U4F6\n%s\n%s\n' "Refusing the ${operation}: ${path} overlaps ${first_field}'s ai-tools configuration ${second_field}, which holds that operator's project registry and secret patterns." \
+                "A registry line a claim wrote for it stays; atr projects unclaim removes it." >&2 ;;
         unknown:list)
             printf 'MSG-E2N5\n%s\n' "Refusing the ${operation}: OPERATORS in ${second_field} did not read as a list, so ${path} cannot be checked against every operator's ai-tools configuration." >&2 ;;
         unknown:lookup)

@@ -140,8 +140,14 @@ Two layers, both fail-closed:
   access to a tree refuse an overlap, and a reading that is not known,
   from `ai_tools_safe_paths__assert_outside_operator_config`, beside the backstop and before their first write:
   `ai-tools-allowlist --add` and `--enable`, after the backstop and ahead of the edit, exit `1` with the registry
-  byte-identical, and on a `--for` claim that edit precedes every write the claim makes. A helper that takes access away
-  does not read it: an unclaim is the way out of a tree that overlaps.
+  byte-identical, and on a `--for` claim that edit precedes every write the claim makes; `ai-tools-setfacl`,
+  `ai-tools-setgid` and `ai-tools-relabel` in the label direction refuse the whole pass beside the backstop, ahead
+  of the owner resolution, with exit `3` and the tree as it was. On a plain claim the operator's own registry line is
+  written ahead of the first of them, so a refusal there leaves that line and no grant, and the claim ends as it does
+  for any failed root step ([cli](cli.rule.md)); the session-start normalization ignores the setgid helper's status,
+  so the session starts and the tree keeps its group. A helper that takes access away -- `ai-tools-lockdown`,
+  `-unclaim`, `-reclaim`, `-chown`, `ai-tools-relabel --remove`, and the allowlist's `--remove`, `--disable`
+  and `--print` -- does not read it: an unclaim is the way out of a tree that overlaps.
 
 Refusal exits `3` in the helpers (distinct from usage `2` and the silent skips) and `1` in the launch wrapper (matching
 its `die`), and a load failure in the launch wrapper takes the same `1`. In a root helper a library that loads without

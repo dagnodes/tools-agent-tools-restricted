@@ -1017,7 +1017,9 @@ an `operator.conf` the reader could not read, and an `OPERATORS` value it marks 
 the set of operators is then not known; a name the account database does not hold has no configuration to guard, and any
 other failed lookup refuses (`MSG-M2F2`), since the location the check needs is not known. The guard reads
 as the invoker, so a home the invoker cannot enter is read as written past the last component it reaches,
-and a configuration directory reached through a symbolic link inside it is not seen by this check.
+and a configuration directory reached through a symbolic link inside it is not seen by this check. The registry write
+for another operator and the root helpers that grant access read the same overlap as root, which follows that link,
+before their own first write ([ref-section-u8s7](safe-paths.rule.md#ref-section-u8s7)).
 
 **The project root must carry a group or other bit.** The same helpers leave an owner-only path as it is
 ([ref-definition-e3h3](secret-handling.rule.md#ref-definition-e3h3)), so a root at `700`, `600` or `500` would take
