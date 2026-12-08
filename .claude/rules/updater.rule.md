@@ -280,9 +280,10 @@ would report as unknown and leave `ai_tools_services__is_attention_needed` unmov
 and the fault class does not: a broken toolchain or a failed signature check will fail the same way on a retry,
 and neither should churn against the registry. Retries are bounded by the unit's start limit, which `nvm-update.service`
 states with the outage it recovers, and then stop, leaving the stamp to age into `STALE` for an outage that lasts
-longer. A unit that spent its start limit refuses every start, a manual one included, until
-`systemctl --user -M ai-tools@.host reset-failed nvm-update.service` clears it, so both status reports print that line
-ahead of the restart they name ([cli](cli.rule.md)).
+longer. A unit that spent its start limit refuses every start, a manual one included, until its interval has passed,
+which `systemd.unit(5)` states and the next daily window clears,
+or `systemctl --user -M ai-tools@.host reset-failed nvm-update.service` clears it at once, so both status reports print
+that line ahead of the restart they name ([cli](cli.rule.md)).
 
 The units are `--user` units, and the systemd file triggers reload the system manager alone, so a running user manager
 keeps the unit text it loaded until it is told. The `ai-tools-integration-nodejs` `%posttrans` and `install.sh` reload
@@ -328,11 +329,15 @@ the inference is bounded to systemd-started runs, not to scheduled ones. `NODE` 
 the status reports read the active version off the stable launcher links, which every writer of Node repoints, and print
 `NODE` beside it only where the two differ, which says the toolchain changed after this run
 ([ref-section-q8z7](cli.rule.md#ref-section-q8z7)). `REASON` is written only on a skip and says which transient
-condition ended the run — `offline`, or `clock` when a file this host wrote (the updater itself, the previous stamp,
+condition ended the run: `offline`; `clock` when a file this host wrote (the updater itself, the previous stamp,
 an entrypoint pin) is dated after the system clock (`ai_tools_conf__find_paths_ahead_of_clock`, `conf.lib.sh`),
-the state a host with no battery-backed clock boots into until it reaches a time source — so the report can state
-why a run made no change instead of leaving the operator to infer it. The `clock` skip runs before anything is
-downloaded or written, and its stamp keeps the previous run's `FINISHED` rather than dating a run with the wrong time,
+the state a host with no battery-backed clock boots into until it reaches a time source; `unverified` for an agent
+entrypoint held back ([Two tiers](#two-tiers-and-what-each-one-claims)); and `npm-unverified`
+and `npm-unverified-installed` for an npm audit that could not complete before and after the install ([Toolchain
+provenance](#toolchain-provenance)). The reports word each through `ai_tools_services__format_skip_reason`, which states
+what the run held back and its remedy, and an exit `3` without a reason stamps `RESULT=failed`, since a skip the reports
+cannot word is not one an operator can read as a correct decline. The `clock` skip runs before anything is downloaded
+or written, and its stamp keeps the previous run's `FINISHED` rather than dating a run with the wrong time,
 so the record ages into `STALE` as the condition persists. The launch wrapper and `ai-tools-run` make the same read
 and refuse a session under it ([launch](launch.rule.md)).
 

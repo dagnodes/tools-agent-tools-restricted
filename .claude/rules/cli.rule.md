@@ -360,14 +360,15 @@ being the authoritative one.
   readable unprivileged — whether the unit **file** is installed — and it is checked first, so a unit an optional
   package never shipped (the `nvm-update` pair without the nodejs integration) reads as not-installed rather than as one
   this host cannot see, and a stamp an uninstall left behind cannot make a gone unit look present. A run
-  that **correctly declined to act** reads `SKIPPED` with its reason (the updater against an unreachable registry,
-  or under a clock behind a file it wrote, [ref-section-r3m8](updater.rule.md#ref-section-r3m8)): it is dim rather than
-  yellow and does not count as a fault, so a disconnected laptop does not make `status` exit non-zero every night,
-  and the stamp still ages into `STALE`. The root vantage reads such a run the same way, through the tie on the run's
-  exit code that `ai_tools_services__evaluate_stamp` states in `services.lib.sh`. The account's own
-  `~/.config/systemd/user` is not searched: it sits inside a home the operator cannot traverse, and every unit
-  the registry names ships to the system-wide user-unit directory. A stamped unit's OK carries the time of that run, not
-  a claim that it is running now, and a `FAILED` carries the run's exit code.
+  that **correctly declined to act** reads `SKIPPED` with the line its reason selects, what the run held back
+  and the remedy, worded once for both reports (`ai_tools_services__format_skip_reason`,
+  [ref-section-r3m8](updater.rule.md#ref-section-r3m8)): it is dim rather than yellow and does not count as a fault,
+  so a disconnected laptop does not make `status` exit non-zero every night, and the stamp still ages into `STALE`.
+  The root vantage reads such a run the same way, through the tie on the run's exit code
+  that `ai_tools_services__evaluate_stamp` states in `services.lib.sh`. The account's own `~/.config/systemd/user` is
+  not searched: it sits inside a home the operator cannot traverse, and every unit the registry names ships
+  to the system-wide user-unit directory. A stamped unit's OK carries the time of that run, not a claim that it is
+  running now, and a `FAILED` carries the run's exit code.
 
   The `?` line is not a problem report — it says only that this vantage point cannot tell — so it stays a single line
   naming the one command that can, the multi-command diagnostic block is reserved for a unit reported broken, and it
@@ -503,13 +504,12 @@ being the authoritative one.
   names the sandbox **account**, and `services.lib.sh` is deployed with no `@SANDBOX_USER@` substitution. Status,
   reset-failed and restart use the **machine transport**, which reaches that manager over the system bus where root is
   authorized, where a plain `sudo -u` gets its own bus refused (`services.lib.sh`'s header). The reset precedes
-  the restart, since a unit that spent its start limit refuses every start until it is reset. Where the live reading
-  of that manager can be made — a root caller — and it reports the unit file changed since it was loaded, the remedy
-  line names that manager's `daemon-reload` ahead of both (`ai_tools_services__read_remedy`). The journal query cannot
-  use either:
-  `journalctl --user-unit` as root reads **root's** user units, so the unit is selected by the journal fields instead
-  (`sudo journalctl _SYSTEMD_USER_UNIT=<unit> _UID=<sandbox uid>`), which ANDs across the two field names and catches
-  both the unit's own output and the `systemd-cat` lines its script emits.
+  the restart, since a unit that spent its start limit refuses a start until its interval passes or it is reset.
+  Where the live reading of that manager can be made — a root caller — and it reports the unit file changed since it was
+  loaded, the remedy line names that manager's `daemon-reload` ahead of both (`ai_tools_services__read_remedy`).
+  The journal query cannot use either: `journalctl --user-unit` as root reads **root's** user units, so the unit is
+  selected by the journal fields instead (`sudo journalctl _SYSTEMD_USER_UNIT=<unit> _UID=<sandbox uid>`), which ANDs
+  across the two field names and catches both the unit's own output and the `systemd-cat` lines its script emits.
 - `projects list` — report every line of the registry by its kind (`project` / `sandbox` / `disabled`, with the enable
   command that restores it / `exclude` for an excluded path) with each project's git `safe.directory` status, then
   a **Suggested cleanup** section flagging inconsistent hand-edited lines, each with a copy-paste remediation carrying

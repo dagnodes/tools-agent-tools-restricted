@@ -114,9 +114,10 @@ skip() {
 # there anyway, the reader sees an unparseable RESULT and reports the unit unknown, never a wrong verdict.
 write_stamp() {
     local rc="$1" result=failed node_version=unknown trigger=manual reason="" text
+    # The reports word a skip by its reason, so an exit 3 skip() did not set a reason for reads as a failure.
     case "${rc}" in
         0)                   result=ok ;;
-        "${EXIT_TRANSIENT}") result=skipped; reason="${_run_skip_reason:-transient}" ;;
+        "${EXIT_TRANSIENT}") [[ -z "${_run_skip_reason}" ]] || { result=skipped; reason="${_run_skip_reason}"; } ;;
     esac
     [[ -n "${INVOCATION_ID:-}" ]] && trigger=unit
 

@@ -236,4 +236,29 @@ expect_load "entrypoint-verify.lib.sh does not load" entrypoint-verify \
 expect_load "control: providers.lib.sh loads" control-providers "${TESTDIR}/home-with-nvm" none - '^MSG-H4R7$'
 expect_load "providers.lib.sh does not load" providers "${TESTDIR}/home-with-nvm" providers MSG-X4S2 '^MSG-H4R7$'
 
+section "nvm-update: the stamp reads a skip only where the run named its reason (unit)"
+# A skipped stamp is what the status reports word as a run that correctly declined to act, so an exit 3 without a reason
+# must not read as one.
+stamp_body="$(extract_function "${UPDATER}" write_stamp)"
+# stamp_after <exit-status> <reason>: write_stamp over a fixture stamp; prints the stamp's RESULT and REASON lines.
+stamp_after() {
+    : > "${TESTDIR}/write.status"
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    bash -c '
+        NVM_UPDATE_STAMP="$2"; EXIT_TRANSIENT=3; _run_skip_reason="$4"; AI_TOOLS_NVM_UPDATE__BIN_DIR=/opt/ai-tools/bin
+        warn() { printf "WARN : %s\n" "$*"; }
+        eval "$1"; write_stamp "$3"
+    ' _ "${stamp_body}" "${TESTDIR}/write.status" "$1" "$2" >/dev/null 2>&1
+    grep -E '^(RESULT|REASON)=' "${TESTDIR}/write.status" | tr '\n' ' '
+}
+for row in "0||RESULT=ok " "3|offline|RESULT=skipped REASON=offline " \
+        "3|npm-unverified-installed|RESULT=skipped REASON=npm-unverified-installed " "3||RESULT=failed " \
+        "1||RESULT=failed "; do
+    IFS='|' read -r status reason expected <<<"${row}"
+    got="$(stamp_after "${status}" "${reason}")"
+    [[ "${got}" == "${expected}" ]] \
+        && pass "exit ${status}${reason:+ with reason ${reason}} stamps ${expected% }" \
+        || fail "exit ${status}${reason:+ with reason ${reason}} stamped '${got}', expected '${expected}'"
+done
+
 finish

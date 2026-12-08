@@ -897,4 +897,32 @@ else
     fi
 fi
 
+section "services: a skipped run's reason is worded as what it held back (unit)"
+# Both status reports render a skipped line from ai_tools_services__format_skip_reason. A run that held an agent back
+# updated the rest, so its line does not say otherwise; a run whose audit could not complete names the registry
+# and the key that declares one that does not sign, and does not send the operator to a restart.
+if ! declare -F ai_tools_services__format_skip_reason >/dev/null 2>&1; then
+    skip "the skip reason's wording" "the library at ${LIB} predates ai_tools_services__format_skip_reason"
+else
+    for reason in offline clock unverified npm-unverified npm-unverified-installed; do
+        IFS=$'\t' read -r outcome remedy <<<"$(ai_tools_services__format_skip_reason "${reason}")" || true
+        case "${reason}" in
+            offline|clock) [[ "${outcome}" == *"nothing was changed"* ]] \
+                               && pass "${reason}: the line says nothing was changed" \
+                               || fail "${reason}: '${outcome}'" ;;
+            unverified)    [[ -n "${outcome}" && "${outcome}" != *"nothing was changed"* && "${outcome}" != unverified ]] \
+                               && pass "unverified: the line names what was held back and does not say nothing was changed" \
+                               || fail "unverified: '${outcome}'" ;;
+            npm-*)         [[ "${outcome}" != "${reason}" && "${remedy}" == *AI_TOOLS_REQUIRE_NPM_SIGNATURES=no* \
+                                  && "${remedy}" == *registry* && "${remedy}" != *restart* ]] \
+                               && pass "${reason}: the remedy names the registry and the key, not a restart" \
+                               || fail "${reason}: '${outcome}' / '${remedy}'" ;;
+        esac
+    done
+    IFS=$'\t' read -r outcome remedy <<<"$(ai_tools_services__format_skip_reason some-token)" || true
+    [[ "${outcome}" == some-token && -z "${remedy}" ]] \
+        && pass "a reason this library does not word prints as itself" \
+        || fail "an unworded reason printed '${outcome}' / '${remedy}'"
+fi
+
 finish

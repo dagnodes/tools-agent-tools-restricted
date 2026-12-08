@@ -2565,7 +2565,7 @@ STATUS_UNREADABLE=0
 # to stdout and counts the units needing attention in STATUS_PROBLEMS.
 status_services() {
     heading "Services"
-    local rec unit scope stamp mode state age when exit_code reason remedy uid
+    local rec unit scope stamp mode state age when exit_code reason remedy uid skip_outcome skip_remedy
     while IFS= read -r rec; do
         unit="$(ai_tools_services__get_field "${rec}" 1)"
         scope="$(ai_tools_services__get_field "${rec}" 2)"
@@ -2581,7 +2581,10 @@ status_services() {
             active)  st OK "${unit}${when:+  ${when}}" ;;
             down)    st DOWN "${unit}" ;;
             skipped) reason="$(ai_tools_services__read_stamp_field "${stamp}" REASON)"
-                     st SKIPPED "${unit}  ${when:-last run at an unknown time}${reason:+, ${reason}} -- nothing was changed" ;;
+                     IFS=$'\t' read -r skip_outcome skip_remedy \
+                         <<<"$(ai_tools_services__format_skip_reason "${reason}")" || true
+                     st SKIPPED "${unit}  ${when:-last run at an unknown time}: ${skip_outcome}"
+                     [[ -z "${skip_remedy}" ]] || detail "${skip_remedy}" ;;
             failed)  if [[ -n "${stamp}" ]]; then
                          exit_code="$(ai_tools_services__read_stamp_field "${stamp}" EXIT_CODE)"
                          st FAILED "${unit}  ${when:-last run at an unknown time}, exit ${exit_code:-?}"
@@ -2613,8 +2616,8 @@ status_services() {
         # A sandbox-user unit's commands name the sandbox ACCOUNT, and services.lib.sh is deployed with no
         # @SANDBOX_USER@ substitution, so they are composed here -- the same split the CLI makes, and the reason
         # the registry's remedy field is empty for those units. The remedy, which names the manager's daemon-reload
-        # where the unit's file changed since it was loaded, precedes the restart, and reset-failed precedes that:
-        # a unit whose retries spent its start limit refuses every start until it is reset.
+        # where the unit's file changed since it was loaded, precedes the restart, and reset-failed precedes
+        # that: a unit whose retries spent its start limit refuses a start until its interval passes or it is reset.
         remedy="$(ai_tools_services__read_remedy "${rec}")"
         if [[ "${scope}" != system ]]; then
             detail "sudo systemctl --user -M ${SANDBOX_USER}@.host status ${unit}"
@@ -3580,7 +3583,7 @@ status() {
         "sudo systemctl start ai-tools-relabel.service" "run the relabel now; a FAILED above clears with a run that succeeds" \
         "sudo systemctl --user -M ${SANDBOX_USER}@.host status nvm-update.timer nvm-update.service" "the updater's schedule and its last run" \
         "sudo journalctl _SYSTEMD_USER_UNIT=nvm-update.service _UID=${sandbox_uid} -n 50" "what the updater printed" \
-        "sudo systemctl --user -M ${SANDBOX_USER}@.host reset-failed nvm-update.service" "clear a failed run and a spent start limit, which refuses every start" \
+        "sudo systemctl --user -M ${SANDBOX_USER}@.host reset-failed nvm-update.service" "clear a failed run and a spent start limit" \
         "sudo systemctl --user -M ${SANDBOX_USER}@.host start nvm-update.service" "run the update now" \
         "sudo systemctl --user -M ${SANDBOX_USER}@.host daemon-reload" "reload that manager after a unit file changed on disk"
     printf '\n'

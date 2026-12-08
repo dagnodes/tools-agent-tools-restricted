@@ -6089,8 +6089,8 @@ status_fmt_age() {
 #     _SYSTEMD_USER_UNIT and narrowed to the sandbox account by _UID (different field names AND
 #     together). This catches the unit's own output and the `systemd-cat` lines its script emits,
 #     since both are logged from the same cgroup.
-#   * reset-failed precedes the restart: a unit whose retries spent its start limit refuses every
-#     start until it is reset, and the reset is a no-op on a unit that has not failed.
+#   * reset-failed precedes the restart: a unit whose retries spent its start limit refuses a
+#     start until its interval passes or it is reset, and the reset is a no-op on a unit that has not failed.
 # [remedy] is ai_tools_services__read_remedy's line for the record, printed ahead of the restart:
 # where it names a daemon-reload, a restart before it runs the unit text the manager holds.
 # Composed here rather than stored in services.lib.sh because each names the sandbox account, and
@@ -6892,7 +6892,7 @@ cmd_status() {
 # status_services -- each unit the registry names, with its consequence and remedy where one needs attention. Runs
 # in the report's own shell so its fold reaches the report state; requires the registry readers cmd_status checked.
 status_services() {
-    local rec unit scope stamp mode state age when exit_code reason remedy
+    local rec unit scope stamp mode state age when exit_code reason remedy skip_outcome skip_remedy
     while IFS= read -r rec; do
         unit="$(ai_tools_services__get_field "${rec}" 1)"
         scope="$(ai_tools_services__get_field "${rec}" 2)"
@@ -6921,9 +6921,12 @@ status_services() {
             # and the next run will try again. A persisting condition ages into STALE (updater.rule.md,
             # ref-section-r3m8).
             skipped) reason="$(ai_tools_services__read_stamp_field "${stamp}" REASON)"
-                    printf '  %-28s %sSKIPPED%s %s(last run %s%s -- nothing was changed)%s\n' \
+                    IFS=$'\t' read -r skip_outcome skip_remedy \
+                        <<<"$(ai_tools_services__format_skip_reason "${reason}")" || true
+                    printf '  %-28s %sSKIPPED%s %s(last run %s: %s)%s\n' \
                         "${unit}" "${C_DIM}" "${C_RST}" "${C_DIM}" "${age:-at an unknown time}" \
-                        "${reason:+, ${reason}}" "${C_RST}" ;;
+                        "${skip_outcome}" "${C_RST}"
+                    [[ -z "${skip_remedy}" ]] || say "      ${skip_remedy}" ;;
             # Two forms, because the two kinds of failed unit know different things about the run. A stamped unit
             # records when it ran; a system oneshot's result comes from systemd, which knows the exit status but is read
             # here without a time, so the line does not claim one.
