@@ -114,6 +114,21 @@ else
 fi
 chmod 0755 "${TESTDIR}/unlisted/bin"
 
+# A listing that fails past the directory's permission bits -- an I/O error, an entry whose lstat fails -- is find's
+# exit status, which a glob would read as a directory without links. The stub fails after the link it would have named.
+mkdir -p "${TESTDIR}/list-fails/home/.nvm/versions/node/v22.1.0" "${TESTDIR}/list-fails/home/.nvm/versions/node/v22.2.0" \
+    "${TESTDIR}/list-fails/bin"
+ln -s "${TESTDIR}/list-fails/home/.nvm/versions/node/v22.1.0/bin/acme" "${TESTDIR}/list-fails/bin/acme"
+out="$(
+    HOME="${TESTDIR}/list-fails/home"; AI_TOOLS_NVM_UPDATE__BIN_DIR="${TESTDIR}/list-fails/bin"
+    nvm() { case "$1" in version) printf 'v22.2.0\n' ;; uninstall) printf 'nvm-uninstall %s\n' "$2" ;; esac; }
+    find() { return 1; }
+    prune_versions default 2>&1
+)"
+! grep -q 'nvm-uninstall' <<<"${out}" && grep -q 'skipping the prune' <<<"${out}" \
+    && pass "a launcher directory whose listing fails skips the prune and says so" \
+    || fail "a failed listing of the launcher directory did not skip the prune: $(tr '\n' '|' <<<"${out}")"
+
 section "nvm-update: an audit that does not verify ends the run before anything is activated (unit)"
 # verify_toolchain_signatures, skip and die are the updater's own, read out of it; the verifier and the requirement
 # reader are stubs a case sets, and the steps main runs after the audit are recorders. The program exits

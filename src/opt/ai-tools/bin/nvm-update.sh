@@ -432,14 +432,19 @@ prune_versions() {
     done < <(nvm alias 2>/dev/null)
     keep["${active_version}"]=1
 
-    # Each stable launcher link names the version its next launch execs from, read as the launch wrapper reads it.
-    if [[ ! -d "${AI_TOOLS_NVM_UPDATE__BIN_DIR}" || ! -r "${AI_TOOLS_NVM_UPDATE__BIN_DIR}" \
-            || ! -x "${AI_TOOLS_NVM_UPDATE__BIN_DIR}" ]]; then
+    # Each stable launcher link names the version its next launch execs from, read as the launch wrapper reads it. find
+    # lists the links, so a directory read or an entry's lstat that fails is its exit status, which the listing carries
+    # as its last field; a glob would read either failure as no link.
+    local -a links=()
+    mapfile -d '' -t links < <(list_status=0
+        find "${AI_TOOLS_NVM_UPDATE__BIN_DIR}" -mindepth 1 -maxdepth 1 -type l -print0 2>/dev/null || list_status=$?
+        printf '%s' "${list_status}")
+    if (( ${#links[@]} == 0 )) || [[ "${links[-1]}" != 0 ]]; then
         warn "could not list ${AI_TOOLS_NVM_UPDATE__BIN_DIR} -- skipping the prune, which keeps each version a launcher link names"
         return 0
     fi
-    for link in "${AI_TOOLS_NVM_UPDATE__BIN_DIR}"/*; do
-        [[ -L "${link}" ]] || continue
+    unset 'links[-1]'
+    for link in "${links[@]}"; do
         target="$(readlink -- "${link}" 2>/dev/null)" || target=""
         if [[ "${target}" =~ ^"${nvm_dir}"/versions/node/(v[0-9]+\.[0-9]+\.[0-9]+)/bin/[^/]+$ ]]; then
             keep["${BASH_REMATCH[1]}"]=1
