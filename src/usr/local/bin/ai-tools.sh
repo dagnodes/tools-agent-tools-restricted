@@ -841,9 +841,8 @@ refuse_unreachable_path() {
         esac
         if grantable_ancestor "$2"; then
             quoted_ancestor="$(_quote_path "$2")"
-            remedy+=("${blocked_ancestor} belongs to ${OWNER_USER}, so root or ${OWNER_USER} can let ${INVOKING_USER} pass through it for this command: add the traverse-only grant, run the command again as ${INVOKING_USER}, then remove the grant. getfacl then lists no user:${INVOKING_USER} entry. A run that names a further directory takes a grant of its own, removed the same way.")
-            # Each command is an indented line, which die()'s emitter prints under the frame, so a wrap does not split
-            # it
+            remedy+=("${blocked_ancestor} belongs to ${OWNER_USER}, so root or ${OWNER_USER} can let ${INVOKING_USER} pass through it for this command: add the traverse-only grant, run the command again as ${INVOKING_USER}, then remove the grant. Once it is removed, getfacl does not list a user:${INVOKING_USER} entry. A run that names a further directory takes a grant of its own, removed the same way.")
+            # Each command is an indented line, which die()'s emitter prints under the frame unwrapped
             # (messaging.rule.md).
             commands=("    setfacl -m u:${INVOKING_USER}:--x ${quoted_ancestor}" \
                       "    $(format_current_command)" \
@@ -857,8 +856,9 @@ refuse_unreachable_path() {
 
 # resolve_existing_path <path>  -- canonicalize <path> (realpath -e) to stdout; die if it is absent, if it sits
 # under a directory the invoking user cannot enter (refuse_unreachable_path), or if its canonical form holds a control
-# character. The walk reads the leaf too, so a leaf that is a link into a directory the invoker cannot enter names that
-# directory.
+# character. The walk reads the leaf too, so a leaf that is a link into a directory the invoker cannot enter names
+# that directory. For a verb that acts on a registered project, the absent-path refusal names the listing, whose cleanup
+# section carries the commands that remove a registry line whose directory was deleted.
 resolve_existing_path() {
     local p blocked_ancestor LC_ALL=C
     # realpath ends its answer with one line feed; the sentinel keeps a line feed that is part of the name, which a bare
@@ -869,7 +869,13 @@ resolve_existing_path() {
         if find_invoker_traversal_blocker "${typed}/" blocked_ancestor; then
             refuse_unreachable_path "$1" "${blocked_ancestor}"
         fi
-        die "path not found: $(ai_tools_log__sanitize "$1")"
+        local -a stale_line_hint=()
+        case "${COMMAND}" in
+            "projects unclaim"|"projects remove"|"projects enable"|"projects disable"|"projects handback"|"projects lockdown")
+                stale_line_hint=("A project whose directory was deleted keeps its registry line, and this command does not act on a line without its directory. The listing names such a line under Suggested cleanup, with the commands that remove it:" \
+                                 "       $(format_projects_command "" "")") ;;
+        esac
+        die MSG-Z3B2 "path not found: $(ai_tools_log__sanitize "$1")" "${stale_line_hint[@]+"${stale_line_hint[@]}"}"
     fi
     p="${p%x}"
     p="${p%$'\n'}"

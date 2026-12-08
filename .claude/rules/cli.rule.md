@@ -812,17 +812,18 @@ for another operator](#acting-for-another-operator---for)).
 ### What each verb does with a state
 
 The required verbs — `create`, `clone`, `claim`, `remove`, `unclaim`, `enable`, `disable` — refuse a missing path
-under `MSG-K7D9` (`create` under `MSG-A7D3`) with exit 2, naming `.` as the spelling for the current directory. Every
-verb refuses an `excluded` path (`MSG-W4S7`, or `MSG-R8C7` naming the line for the file verbs), and every verb
-that would act under a covering line refuses the path it blocks (`MSG-R8C7`, its remedy by kind
-through `format_blocking_line_remedy`: the enable of the disabled project, or the edit of the line). The clone kind
-of `remove` decides from none of these states, authorizing a recognized clone by its place in `SANDBOX_ROOT`
-([Remove](#remove)), and reads the record for what its failed-deletion warning names alone. A path `inside` a project
-is refused naming that project (`MSG-T5A3`) by every verb but `claim`, which claims a nested project, and the file
-verbs, which act on the subtree. The rows a verb takes for each state are its case statement, and the reasons
-a refusal fires before a write are the root helpers': each resolves a path's owner
-through the same allow/exclude matcher, so under a covering line it acts on no path and a verb proceeding over one would
-report steps that did not run.
+under `MSG-K7D9` (`create` under `MSG-A7D3`) with exit 2, naming `.` as the spelling for the current directory,
+and refuse a path that does not exist under `MSG-Z3B2`; for a verb that acts on a registered project the refusal names
+the listing, since a line whose directory was deleted is removed by the commands its cleanup section prints. Every verb
+refuses an `excluded` path (`MSG-W4S7`, or `MSG-R8C7` naming the line for the file verbs), and every verb that would act
+under a covering line refuses the path it blocks (`MSG-R8C7`, its remedy by kind through `format_blocking_line_remedy`:
+the enable of the disabled project, or the edit of the line). The clone kind of `remove` decides from none of these
+states, authorizing a recognized clone by its place in `SANDBOX_ROOT` ([Remove](#remove)), and reads the record
+for what its failed-deletion warning names alone. A path `inside` a project is refused naming that project (`MSG-T5A3`)
+by every verb but `claim`, which claims a nested project, and the file verbs, which act on the subtree. The rows a verb
+takes for each state are its case statement, and the reasons a refusal fires before a write are the root helpers': each
+resolves a path's owner through the same allow/exclude matcher, so under a covering line it acts on no path and a verb
+proceeding over one would report steps that did not run.
 
 **The exit rule:** 0 when the verb did what it was asked, and also when the path's own entry is already in the state it
 asks for (`already enabled`, `already disabled`); 1 for a refusal, and a path without an entry of its own is a refusal

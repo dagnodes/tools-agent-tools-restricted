@@ -4,7 +4,8 @@
 # Hermetic check of what the claim reports ahead of its first write. The owner-only refusal reads the owner-side read's
 # mode of the project root and refuses a mode without a group or other bit, under one code for a root no registry line
 # names and another for a listed one. The refusal of a path under a directory the operator cannot enter names,
-# on a `--for` run, the traverse grant, the command again, the grant's removal and the getfacl that shows it gone.
+# on a `--for` run, the traverse grant, the command again, the grant's removal and the getfacl that shows it gone,
+# and the refusal of a path that does not exist names the listing to a verb that acts on a registered project.
 #
 # Each function is read out of the checkout's ai-tools.sh as text, through extract_function, and run in a fresh shell
 # with die stubbed; a 750 root passing and a run without `--for` are the controls. Pure: no install, no root, no command
@@ -139,6 +140,38 @@ if [[ "$(head -n 1 <<<"${out}")" == MSG-D4Z6 ]] && ! grep -qF "setfacl" <<<"${ou
     pass "a run without --for is refused under MSG-D4Z6 with no remedy for another account"
 else
     fail "the refusal without --for: $(_san "${out}")"
+fi
+
+section "ai-tools projects: a path that does not exist names the listing to a verb that acts on a registered project (unit)"
+# resolve_existing_path read as text, with the walk finding no directory the operator cannot enter, die printing its
+# arguments and format_projects_command the composer's own text.
+missing_text="$(extract_function "${CLI}" resolve_existing_path)"$'\n'"$(extract_function "${CLI}" format_projects_command)"
+# missing_run <command> <for-operator> : the refusal of /nonexistent/p.
+# shellcheck disable=SC2016  # the inner shell expands these, not this one
+missing_run() {
+    "${BASH}" -c '
+        set -euo pipefail
+        IFS=$'"'"'\n\t'"'"'
+        COMMAND="$2" FOR_OPERATOR="$3"; FOR_ALLOWED_VERBS=("projects list" "projects unclaim")
+        ai_tools_log__sanitize() { printf "%s" "$1"; }
+        find_invoker_traversal_blocker() { return 1; }
+        refuse_control_character_path() { :; }
+        die() { printf "%s\n" "$@"; exit 1; }
+        eval "$1"
+        resolve_existing_path /nonexistent/p
+    ' _ "${missing_text}" "$1" "$2" 2>/dev/null || true
+}
+out="$(missing_run "projects unclaim" svc)"
+if [[ "$(head -n 1 <<<"${out}")" == MSG-Z3B2 ]] && grep -qxF "       atr projects --for svc" <<<"${out}"; then
+    pass "a --for unclaim of a path that does not exist is refused under MSG-Z3B2, naming the listing with --for"
+else
+    fail "the unclaim of a missing path: $(_san "${out}")"
+fi
+out="$(missing_run "projects claim" "")"
+if [[ "$(head -n 1 <<<"${out}")" == MSG-Z3B2 ]] && ! grep -qF "atr projects" <<<"${out}"; then
+    pass "a claim of a path that does not exist is refused under MSG-Z3B2 without naming the listing"
+else
+    fail "the claim of a missing path: $(_san "${out}")"
 fi
 
 finish
