@@ -114,4 +114,126 @@ else
 fi
 chmod 0755 "${TESTDIR}/unlisted/bin"
 
+section "nvm-update: an audit that does not verify ends the run before anything is activated (unit)"
+# verify_toolchain_signatures, skip and die are the updater's own, read out of it; the verifier and the requirement
+# reader are stubs a case sets, and the steps main runs after the audit are recorders. The program exits
+# where the updater would, so a recorder it reaches is a step the run would have taken.
+audit_body="$(for f in skip die verify_toolchain_signatures; do extract_function "${UPDATER}" "${f}"; done)"
+if ! grep -q '^verify_toolchain_signatures() {' <<<"${audit_body}" || ! grep -q '^skip() {' <<<"${audit_body}"; then
+    fail "verify_toolchain_signatures or skip is no longer a function this file can read out of ${UPDATER}"
+    finish; exit
+fi
+# run_audit <stage> <verifier-status> <required: yes|no>: the audit, then the steps that follow it in main. Prints
+# what the run said and reached, and `exit=<status> reason=<stamp reason>`.
+run_audit() {
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    bash -c '
+        set -euo pipefail
+        EXIT_TRANSIENT=3; _run_skip_reason=""; verifier_status="$2"; required="$3"
+        systemd-cat() { cat >/dev/null; }
+        log()  { printf "INFO : %s\n" "$*"; }
+        warn() { printf "WARN : %s\n" "$*"; }
+        ai_tools_npm_verify__verify_signatures() { return "${verifier_status}"; }
+        ai_tools_npm_verify__is_signature_required() { [[ "${required}" == yes ]]; }
+        trap '"'"'printf "exit=%s reason=%s\n" "$?" "${_run_skip_reason}"'"'"' EXIT
+        eval "$1"
+        verify_toolchain_signatures "$4"
+        for step in run_install_scripts relink_agent_launchers verify_agent_entrypoints repoint prune_versions; do
+            printf "reached %s\n" "${step}"
+        done
+    ' _ "${audit_body}" "$2" "$3" "$1" 2>&1
+}
+# expect_audit <description> <stage> <status> <required> <exit> <reason|-> [<line pattern the run prints>]
+expect_audit() {
+    local desc="$1" out reached
+    out="$(run_audit "$2" "$3" "$4")" || true
+    reached="$(grep -c '^reached ' <<<"${out}" || true)"
+    if [[ "$5" == 0 ]]; then
+        if grep -qx "exit=0 reason=" <<<"${out}" && [[ "${reached}" -eq 5 ]]; then
+            pass "${desc} -> the run continues"
+        else
+            fail "${desc}: the run did not continue: $(tr '\n' '|' <<<"${out}")"
+        fi
+        return 0
+    fi
+    if grep -qx "exit=$5 reason=${6/#-/}" <<<"${out}" && [[ "${reached}" -eq 0 ]] \
+            && { [[ -z "${7:-}" ]] || grep -qE "$7" <<<"${out}"; }; then
+        pass "${desc} -> exit $5${7:+ under ${7//[\^\$]/}}, no later step reached"
+    else
+        fail "${desc}: expected exit $5 reason '${6/#-/}'${7:+ and $7}, no later step: $(tr '\n' '|' <<<"${out}")"
+    fi
+}
+for stage in in-use installed; do
+    expect_audit "control: ${stage} audit verified" "${stage}" 0 yes 0 -
+    expect_audit "control: ${stage} audit unable to verify, the registry declared unsigned" "${stage}" 2 no 0 -
+    expect_audit "${stage} audit returning a status outside the contract" "${stage}" 127 no 1 - '^MSG-A5S8$'
+done
+for required in yes no; do
+    expect_audit "in-use audit with an invalid signature (required=${required})" in-use 1 "${required}" 1 - '^MSG-V5U4$'
+    expect_audit "installed audit with an invalid signature (required=${required})" installed 1 "${required}" 1 - \
+        '^ERROR: npm signature verification FAILED'
+done
+expect_audit "in-use audit unable to verify" in-use 2 yes 3 npm-unverified '^MSG-H4R7$'
+expect_audit "installed audit unable to verify" installed 2 yes 3 npm-unverified-installed '^MSG-M7K4$'
+
+section "nvm-update: a verifier or resolver library that does not load is a fault before the first install (unit)"
+# A copy of the updater whose library paths name the checkout's libraries, or a path that does not exist, with its
+# identity library a stub that confirms the sandbox account and its stamp a fixture. Each control is the same copy
+# with every library present, which the run passes to stop at the next refusal ahead of any install.
+CHECKOUT_LIB="${REPO_ROOT}/src/usr/local/lib/ai-tools"
+printf 'ai_tools_sandbox_exec__is_sandbox_account() { return 0; }\n' > "${TESTDIR}/sandbox-exec-stub.lib.sh"
+mkdir -p "${TESTDIR}/home-without-nvm" "${TESTDIR}/home-with-nvm/.nvm"
+# The fixture nvm answers the current version and records every other verb, which is where an install would show.
+printf '%s\n' 'nvm() { case "$1" in version) printf "v22.1.0\n" ;; *) printf "nvm-called %s\n" "$*" ;; esac; }' \
+    > "${TESTDIR}/home-with-nvm/.nvm/nvm.sh"
+systemd-cat() { cat >/dev/null; }
+export -f systemd-cat
+# run_updater_copy <case> <home> <missing: none|npm-verify|entrypoint-verify|providers>: run the copy; prints its
+# output, `exit=<status>`, and the stamp's RESULT line.
+run_updater_copy() {
+    local copy="${TESTDIR}/$1-updater.sh" stamp="${TESTDIR}/$1.status" missing="${TESTDIR}/not-installed.lib.sh"
+    sed -e "s|/usr/local/lib/ai-tools/sandbox-exec.lib.sh|${TESTDIR}/sandbox-exec-stub.lib.sh|" \
+        -e "s|/usr/local/lib/ai-tools/|${CHECKOUT_LIB}/|g" \
+        -e "s|/var/opt/ai-tools/state/nvm-update.status|${stamp}|" "${UPDATER}" > "${copy}"
+    case "$3" in
+        npm-verify)        sed -i "s|${CHECKOUT_LIB}/npm-verify.lib.sh|${missing}|" "${copy}" ;;
+        entrypoint-verify) sed -i "s|${CHECKOUT_LIB}/entrypoint-verify.lib.sh|${missing}|" "${copy}" ;;
+        providers)         sed -i "s|${CHECKOUT_LIB}/providers.lib.sh|${missing}|" "${copy}" ;;
+    esac
+    : > "${stamp}"
+    local status=0
+    env -u INVOCATION_ID HOME="$2" AI_TOOLS_AGENTS_DIR="${TESTDIR}/agents.d" \
+        AI_TOOLS_OPERATOR_CONF="${TESTDIR}/operator.conf" bash "${copy}" v22.1.0 2>&1 || status=$?
+    printf 'exit=%s\n' "${status}"
+    grep '^RESULT=' "${stamp}" || printf 'RESULT=none\n'
+}
+# expect_load <description> <case> <home> <missing> <code|-> <the next refusal, which a failed load must not reach>
+expect_load() {
+    local out
+    out="$(run_updater_copy "$2" "$3" "$4")"
+    if [[ "$5" == - ]]; then
+        if ! grep -q '^MSG-G4D8$\|^MSG-X4S2$' <<<"${out}" && grep -q "$6" <<<"${out}" \
+                && ! grep -q '^nvm-called install' <<<"${out}"; then
+            pass "$1 -> the run passes the load and stops at the next refusal, ahead of any install"
+        else
+            fail "$1: the run did not pass the load: $(tr '\n' '|' <<<"${out}")"
+        fi
+    elif grep -qx "$5" <<<"${out}" && grep -qx 'exit=1' <<<"${out}" && grep -qx 'RESULT=failed' <<<"${out}" \
+            && ! grep -q "$6" <<<"${out}" && ! grep -q '^nvm-called' <<<"${out}"; then
+        pass "$1 -> exit 1 under $5, the stamp FAILED, no nvm verb reached"
+    else
+        fail "$1: expected exit 1 under $5 with a FAILED stamp ahead of '$6': $(tr '\n' '|' <<<"${out}")"
+    fi
+}
+expect_load "control: every verifier library loads" control-verify "${TESTDIR}/home-without-nvm" none - \
+    'nvm not found'
+expect_load "npm-verify.lib.sh does not load" npm-verify "${TESTDIR}/home-without-nvm" npm-verify MSG-G4D8 \
+    'nvm not found'
+expect_load "entrypoint-verify.lib.sh does not load" entrypoint-verify \
+    "${TESTDIR}/home-without-nvm" entrypoint-verify MSG-G4D8 'nvm not found'
+# With the resolver loaded, the fixture's absent manifest directory is a configuration without an agent, so the run
+# reaches the audit of the tree in use, which the checkout's verifier cannot make (its account name is not substituted).
+expect_load "control: providers.lib.sh loads" control-providers "${TESTDIR}/home-with-nvm" none - '^MSG-H4R7$'
+expect_load "providers.lib.sh does not load" providers "${TESTDIR}/home-with-nvm" providers MSG-X4S2 '^MSG-H4R7$'
+
 finish

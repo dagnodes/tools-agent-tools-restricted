@@ -30,6 +30,31 @@ until you add it once:
 rpm -q ai-tools-selinux || sudo dnf install ai-tools-selinux
 ```
 
+## A registry that does not sign after 0.32
+
+```bash
+sudo journalctl _SYSTEMD_USER_UNIT=nvm-update.service _UID="$(id -u ai-tools)" \
+    --grep 'could not verify npm signatures'
+```
+
+From 0.32, the toolchain update and `atr admin system bootstrap` stop
+where the npm registry signatures of the toolchain cannot be verified,
+where an earlier release went on with a warning. A host where that command
+finds the line before the upgrade stops updating at this release: `atr status`
+reports the update skipped and names the reason. Where the registry
+or the mirror the host installs from does not sign its packages, declare it
+in `/etc/ai-tools/operator.conf` before the upgrade:
+
+```text
+AI_TOOLS_REQUIRE_NPM_SIGNATURES=no
+```
+
+A run that stops this way leaves each agent's launcher where it was,
+so an agent that launched before the run launches after it. The one exception
+is an agent the run updated in place before an audit it could not complete,
+which that run's message names. An invalid signature stops a run at either
+setting.
+
 ## A host without SELinux confinement after 0.30
 
 ```bash
@@ -158,21 +183,22 @@ so an install runs the enable once ([Install](index.md)).
 Node and each enabled agent's npm package are updated on a daily timer running
 in the sandbox account's own systemd instance. That is a separate mechanism
 from `dnf upgrade`, which moves this project's own packages: the timer moves
-the toolchain they run the agent with. Each run installs the current release
+the toolchain they run the agent with. Each run verifies the npm registry
+signatures of the toolchain in use, installs the current release
 under `/opt/ai-tools` with every package's install scripts held back, verifies
-the toolchain's npm registry signatures, and only once that verification passes
-runs those scripts and repoints each agent's launcher at the new binary —
-so a toolchain that does not verify leaves the previous, verified one in place,
-and no code from the unverified one has run.
+its signatures again, and only once that verification passes runs those scripts
+and repoints each agent's launcher at the new binary — so a run that cannot
+verify leaves each launcher where it was, and no code from the unverified
+packages has run.
 
 Two consequences reach an operator:
 
 - **A session already running stays on the version it launched with**,
   for the whole of its lifetime. The next session you start resolves
   the repointed launcher and runs the new Node.
-- **A Node version some live process is still running from is kept.** The prune
-  defers it to the next cycle rather than removing a toolchain tree
-  out from under a running session.
+- **A Node version a launcher or a live process still runs from is kept.**
+  The prune keeps it for a later run, so no agent or running session loses
+  the toolchain it runs from.
 
 `atr status` reports when the update last ran and how it ended
 ([System](../system/index.md)).

@@ -39,8 +39,8 @@
 #   1  at least one signature is INVALID -- treat as tamper; the caller MUST fail closed
 #      (do NOT repoint the stable launcher symlink / do NOT activate the new toolchain)
 #   2  unable to verify (not root-eligible, npm too old, offline, no global packages, or an
-#      unsigned-registry package) -- not a tamper signal; the caller WARNS and continues,
-#      matching the best-effort posture of the rest of the updater
+#      unsigned-registry package) -- not a tamper signal; what a caller does with it is that
+#      caller's, stated in updater.rule.md (Toolchain provenance)
 # Detail goes to stderr, which both callers route to the journal: the packages that failed, and for each invalid
 # signature (the first 20) npm's own `code`, `keyid`, `integrity` and `message`: the inputs npm checked, which a reader
 # compares with the registry's keys endpoint and the package's published integrity, and npm's account of the failure.

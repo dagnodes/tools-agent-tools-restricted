@@ -24,11 +24,13 @@
 # The exit status classifies the run for the two readers that act on it -- that stamp, and the unit's Restart= policy:
 #   0  the toolchain is current.
 #   1  a fault on this host: something is broken or untrustworthy and it will still be broken on a
-#      retry (no nvm, no curl, an unset alias, a failed signature check, a provider input the
-#      trust predicate refused so that no agent resolved).
-#   3  transient: the registry could not be reached, so the toolchain was left alone and the previous,
-#      trusted toolchain stays active and installed. The unit retries this one; the stamp records
-#      it as `skipped`, and `ai-tools status` reports it stale once it persists past its grace.
+#      retry (no nvm, no curl, an unset alias, a failed signature check, a verifier or resolver
+#      library that did not load, a provider input the trust predicate refused so that no agent
+#      resolved).
+#   3  transient: a condition a retry may clear -- the registry unreachable, the clock behind, an
+#      audit that could not complete -- ended the run before it activated anything it installed.
+#      The unit retries this one; the stamp records it as `skipped` with its reason, and
+#      `ai-tools status` reports it stale once it persists past its grace.
 # Why the split is coarse and why an offline run is not a failure: updater.rule.md (ref-section-z2h7).
 
 set -euo pipefail
@@ -76,14 +78,18 @@ die() {
     exit 1
 }
 
-# skip <reason-token> <message> : end the run as TRANSIENT (see the header) -- the counterpart to die for a condition
-# this host did not cause and cannot fix, where the correct outcome is that the toolchain is left alone. It is a notice,
-# not an error: it exits EXIT_TRANSIENT, so the unit retries it, and records <reason-token> in the stamp,
-# so `atr status` can say WHY a run made no change instead of reporting a failure the operator would go looking
-# for.
-skip() { _run_skip_reason="$1"; shift
-         echo "SKIP : $*" >&2; printf '%s\n' "$*" | systemd-cat -t "nvm-update-ai" -p notice 2>/dev/null || true
-         exit "${EXIT_TRANSIENT}"; }
+# skip [<code>] <message> <reason-token> : end the run as TRANSIENT (see the header) -- the counterpart to die
+# for a condition a retry may clear, where the run stops short of activating anything. It is a notice, not an error: it
+# exits EXIT_TRANSIENT, so the unit retries it, and records <reason-token> in the stamp, so `atr status` can say
+# WHY the run stopped instead of reporting a failure the operator would go looking for. The token follows the message,
+# so a code is followed by the message it labels, the shape every emitter here takes.
+skip() {
+    local code=""
+    if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then code="$1"; shift; printf '%s\n' "${code}" >&2; fi
+    _run_skip_reason="$2"
+    echo "SKIP : $1" >&2; printf '%s\n' "${code:+${code} }$1" | systemd-cat -t "nvm-update-ai" -p notice 2>/dev/null || true
+    exit "${EXIT_TRANSIENT}"
+}
 
 # write_stamp <exit-code>: record this run's outcome where the operator can read it, in the
 # KEY=value grammar services.lib.sh parses (RESULT, EXIT_CODE, FINISHED, TRIGGER, NODE, and REASON
@@ -208,41 +214,45 @@ npm_output() {
     fi
 }
 
-# npm signature verifier (npm-verify.lib.sh). Best-effort source: the lib is root-owned, so a missing one is a broken
-# install, not agent action -- degrade to "unable to verify" (a warn, never a blocked update), matching the check's own
-# can't-verify posture. The lib refuses to run as root; this updater runs as the sandbox account, which is the required
-# principal.
+# The two verifiers the run gates activation on: the npm registry signatures (npm-verify.lib.sh) and each agent's
+# entrypoint against its vendor's signed release (entrypoint-verify.lib.sh). Each is root-owned, so one that does not
+# load is a broken install a retry reads the same way: the run ends as a fault here, before its first install.
 readonly NPM_VERIFY_LIB="/usr/local/lib/ai-tools/npm-verify.lib.sh"
+readonly ENTRYPOINT_VERIFY_LIB="/usr/local/lib/ai-tools/entrypoint-verify.lib.sh"
 # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/npm-verify.lib.sh
-if ! source "${NPM_VERIFY_LIB}" 2>/dev/null \
-        || ! declare -F ai_tools_npm_verify__verify_signatures >/dev/null 2>&1; then
-    warn "signature-verification library unavailable (${NPM_VERIFY_LIB}) -- skipping the check"
-    ai_tools_npm_verify__verify_signatures() { return 2; }
+source "${NPM_VERIFY_LIB}" 2>/dev/null || true
+# shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/entrypoint-verify.lib.sh
+source "${ENTRYPOINT_VERIFY_LIB}" 2>/dev/null || true
+if ! declare -F ai_tools_npm_verify__verify_signatures >/dev/null 2>&1 \
+        || ! declare -F ai_tools_npm_verify__is_signature_required >/dev/null 2>&1 \
+        || ! declare -F ai_tools_entrypoint_verify__verify_release >/dev/null 2>&1 \
+        || ! declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1; then
+    die MSG-G4D8 "cannot verify what this run would activate: ${NPM_VERIFY_LIB} or ${ENTRYPOINT_VERIFY_LIB} did not load -- nothing was installed; reinstall ai-tools-base"
 fi
 
-# verify_toolchain_signatures: run the signature check and apply the fail-closed policy. rc 0 verified; rc 1 TAMPER ->
-# die BEFORE the install scripts, the prune and the repoint, so no code of the installed tree has run and the previous
-# trusted version stays active and installed; rc 2 unable to verify -> warn and proceed (the toolchain is installed
-# regardless, and the check is best-effort against offline/unsupported hosts).
+# verify_toolchain_signatures <in-use|installed>: audit the npm registry signatures of the active global tree,
+# before the run changes it (in-use) or once it has installed into it (installed). Returns where the audit verified,
+# or could not complete on a host whose operator.conf declares a registry that does not sign
+# (AI_TOOLS_REQUIRE_NPM_SIGNATURES=no); every other outcome ends the run here, before an install script runs
+# or a launcher moves.
 verify_toolchain_signatures() {
-    local rc=0
+    local stage="$1" rc=0 operator_conf="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
     ai_tools_npm_verify__verify_signatures || rc=$?
     case "${rc}" in
-        0) log "npm registry signatures verified for the installed toolchain" ;;
-        1) die "npm signature verification FAILED (possible registry tampering) -- refusing to activate the new toolchain; the previous version stays in use" ;;
-        *) warn "could not verify npm signatures (the npm-verify line states why) -- proceeding; the toolchain is updated but unverified" ;;
+        0) log "npm registry signatures verified for the toolchain ${stage}" ;;
+        1) [[ "${stage}" == installed ]] \
+               || die MSG-V5U4 "a package of the toolchain in use does not verify against the npm registry's signature (the npm-verify lines name it and the integrity npm checked) -- nothing was installed or updated, and each run stops here until it verifies; once the registry serves it under a valid signature, remove that package's directory from the toolchain and run: atr admin system bootstrap"
+           die "npm signature verification FAILED (possible registry tampering) -- refusing to activate the new toolchain; the previous version stays in use" ;;
+        2) if ! ai_tools_npm_verify__is_signature_required "${operator_conf}"; then
+               warn "could not verify npm signatures (the npm-verify line states why) -- proceeding; the toolchain is updated but unverified"
+               return 0
+           fi
+           [[ "${stage}" == installed ]] \
+               || skip MSG-H4R7 "could not verify the npm registry signatures of the toolchain in use (the npm-verify line states why) -- nothing was installed or updated; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}" npm-unverified
+           skip MSG-M7K4 "could not verify the npm registry signatures of the packages this run installed (the npm-verify line states why) -- they stay installed with their install scripts not run and no launcher repointed, and an agent this run updated in place is refused at launch until a run verifies; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}" npm-unverified-installed ;;
+        *) die MSG-A5S8 "the npm signature verifier returned ${rc}, outside its contract -- nothing this run installed was activated; reinstall ai-tools-base" ;;
     esac
 }
-
-# Entrypoint verifier (entrypoint-verify.lib.sh). Best-effort source, same posture as the npm verifier: a missing lib is
-# a broken install, and degrades to "unable to verify".
-readonly ENTRYPOINT_VERIFY_LIB="/usr/local/lib/ai-tools/entrypoint-verify.lib.sh"
-# shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/entrypoint-verify.lib.sh
-if ! source "${ENTRYPOINT_VERIFY_LIB}" 2>/dev/null \
-        || ! declare -F ai_tools_entrypoint_verify__verify_release >/dev/null 2>&1; then
-    warn "entrypoint verifier unavailable (${ENTRYPOINT_VERIFY_LIB}) -- skipping the release-checksum check"
-    ai_tools_entrypoint_verify__verify_release() { return 2; }
-fi
 
 # The cache remover (cache-cleanup.lib.sh), which prune_npm_cache empties npm's cache through. Best-effort source:
 # emptying the cache is housekeeping, so a library that did not load leaves the cache in place with a warning rather
@@ -545,12 +555,13 @@ prune_npm_cache() {
     return 0
 }
 
-# main: resolve the latest LTS in the vMAJOR series (or take it from $1), install it under /opt/ai-tools if not already
-# active, remove a disabled agent's package left in the toolchain, refresh the sandbox global tools -- reinstalling
-# rather than updating an enabled agent's package that does not hold the entrypoint its manifest declares -- with every
-# install script held back, verify the installed tree's registry signatures, run the scripts, re-link each versioned
-# launcher at the target its manifest declares, repoint each enabled agent's stable /opt/ai-tools/bin/<launcher> symlink
-# at the versioned binary, prune superseded versions, and empty npm's content cache.
+# main: resolve the latest LTS in the vMAJOR series (or take it from $1), remove a disabled agent's package left
+# in the toolchain, audit the registry signatures of the tree in use, install the target under /opt/ai-tools if not
+# already active, refresh the sandbox global tools -- reinstalling rather than updating an enabled agent's package
+# that does not hold the entrypoint its manifest declares -- with every install script held back, verify the installed
+# tree's registry signatures, run the scripts, re-link each versioned launcher at the target its manifest declares,
+# repoint each enabled agent's stable /opt/ai-tools/bin/<launcher> symlink at the versioned binary, prune superseded
+# versions, and empty npm's content cache.
 # args:  optional target Node version override (e.g. v22.15.0)
 main() {
     local target_version="${1:-}"
@@ -569,7 +580,7 @@ main() {
         warn "the clock was not checked: ${CONF_LIB} did not load -- reinstall ai-tools-base"
     elif ! clock_behind_lines="$(ai_tools_conf__find_paths_ahead_of_clock "$0" "${NVM_UPDATE_STAMP}" \
                 "${AI_TOOLS_ENTRYPOINT_PIN_DIR:-/var/opt/ai-tools/state/entrypoint-pin.d}"/* 2>/dev/null)"; then
-        skip clock "the system clock reads $(date '+%Y-%m-%d %H:%M:%S'), earlier than a file this host wrote (${clock_behind_lines//$'\n'/; }) -- set the clock first (timedatectl set-time, or chronyc makestep once a time source is reachable); nothing was changed"
+        skip "the system clock reads $(date '+%Y-%m-%d %H:%M:%S'), earlier than a file this host wrote (${clock_behind_lines//$'\n'/; }) -- set the clock first (timedatectl set-time, or chronyc makestep once a time source is reachable); nothing was changed" clock
     fi
 
     [[ -s "${nvm_dir}/nvm.sh" ]] || die "nvm not found at ${nvm_dir}/nvm.sh"
@@ -583,12 +594,9 @@ main() {
 
     # The enabled agents -- their npm packages (installed by this run) and their launchers (repointed at the end) --
     # come from the manifests via providers.lib.sh, the same seam ai-tools-bootstrap uses, so this updater is
-    # agent-agnostic. Guarded load: providers.lib.sh returns non-zero and does not define its resolvers when its own
-    # dependency (conf.lib.sh, the shared
-    # KEY=value grammar) is missing, so probe the resolver rather than assume the source
-    # succeeded -- a bare `source` under `set -e` would abort the run instead of degrading. A missing lib is a broken
-    # install (root-owned, so not agent action): existing agents keep working, they are simply not refreshed
-    # or repointed this run.
+    # agent-agnostic. providers.lib.sh returns non-zero and does not define its resolvers when its own dependency
+    # (conf.lib.sh) is missing, so the load is probed by its resolver; a run without one does not know which agents it
+    # maintains, and ends as a fault before its first install.
     local providers_lib=/usr/local/lib/ai-tools/providers.lib.sh
     local -a agent_packages=() agent_launchers=()
     # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/providers.lib.sh
@@ -615,7 +623,7 @@ main() {
             esac
         fi
     else
-        warn "provider resolver unavailable (${providers_lib}) -- updating npm only; enabled agents are unrefreshed and their launchers unrepointed this run"
+        die MSG-X4S2 "cannot resolve the enabled agents: ${providers_lib} did not load -- nothing was installed; reinstall ai-tools-base"
     fi
 
     # A transfer of the tree can leave a regular-file copy in bin/ where npm keeps a symlink, and npm does not start
@@ -652,8 +660,24 @@ main() {
         # Transient, not a fault: no component here is broken, the registry was not reachable, and the host keeps
         # the toolchain it already has. See the header's exit-status contract.
         [[ -n "${target_version}" ]] \
-            || skip offline "could not resolve the latest v${major} from nvm ls-remote (registry unreachable) -- keeping ${current_version}; nothing was changed"
+            || skip "could not resolve the latest v${major} from nvm ls-remote (registry unreachable) -- keeping ${current_version}; nothing was changed" offline
     fi
+
+    # The tree in use is audited before the run installs into it, so a run whose audit cannot verify stops
+    # with the toolchain as it was. Residue goes first: every launch refuses while it is in the tree, and a run
+    # that stops at the audit still removes it.
+    nvm use "${node_alias}" >/dev/null
+    # The residue routine is a guarded load: a library that will not load leaves residue in place and says so, and every
+    # launch goes on refusing until a run that can read it.
+    local toolchain_lib=/usr/local/lib/ai-tools/toolchain.lib.sh
+    # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/toolchain.lib.sh
+    if source "${toolchain_lib}" 2>/dev/null && declare -F ai_tools_toolchain__find_agent_residue >/dev/null 2>&1; then
+        remove_residue "${nvm_dir}"
+    else
+        warn "toolchain library unavailable (${toolchain_lib}) -- a disabled agent's package left in the toolchain is not removed this run"
+    fi
+
+    verify_toolchain_signatures in-use
 
     log "Current: ${current_version}  ->  target: ${target_version}"
 
@@ -676,16 +700,6 @@ main() {
     fi
 
     nvm use "${node_alias}"
-
-    # The residue routine, from the library the resolver came from. Same guarded load: a library that will not load
-    # leaves residue in place and says so, and every launch goes on refusing until a run that can read it.
-    local toolchain_lib=/usr/local/lib/ai-tools/toolchain.lib.sh
-    # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/toolchain.lib.sh
-    if source "${toolchain_lib}" 2>/dev/null && declare -F ai_tools_toolchain__find_agent_residue >/dev/null 2>&1; then
-        remove_residue "${nvm_dir}"
-    else
-        warn "toolchain library unavailable (${toolchain_lib}) -- a disabled agent's package left in the toolchain is not removed this run"
-    fi
 
     # The managed tool set: an explicit AI_TOOLS_GLOBAL_TOOLS (unit Environment= or manual) overrides; otherwise npm
     # (self-update) plus each enabled agent's package.
@@ -718,14 +732,10 @@ main() {
     log "Packages: ${tools[*]}"
     install_packages "${allow_csv}" "${repair_csv}" "${tools[@]}"
 
-    # Fail-closed signature gate BEFORE the install scripts, the prune and the repoint: a detected tamper (die) leaves
-    # the tree installed with no script of it run, the previous version un-pruned and the launcher symlink un-repointed,
-    # so the trusted toolchain stays active. Runs against the just-installed global tree as the sandbox
-    # account.
-    verify_toolchain_signatures
+    # The same audit over what this run installed, before any of its install scripts runs and before a launcher moves.
+    verify_toolchain_signatures installed
 
-    # The install scripts, once the gate has returned verified or unable to verify; a tamper ended the run
-    # in verify_toolchain_signatures (see the function).
+    # The install scripts, once the audit has returned (see the function).
     unset npm_config_ignore_scripts
     run_install_scripts "${version_dir}" "${tools[@]}"
 
@@ -802,7 +812,7 @@ main() {
         || die MSG-U5N2 "the install left ${incomplete_after} enabled agent(s) without the entrypoint their manifest declares (above, with npm's reason) -- every launch of them is refused until that executable is installed; fix what npm names, then run: atr admin system bootstrap"
     # TRANSIENT rather than failed: no component is broken and that agent is left as it was.
     (( entrypoint_unverified == 0 )) \
-        || skip unverified "${entrypoint_unverified} agent entrypoint(s) could not be verified against their vendor's signed release manifest -- not activated; the previously verified version stays in use"
+        || skip "${entrypoint_unverified} agent entrypoint(s) could not be verified against their vendor's signed release manifest -- not activated; the previously verified version stays in use" unverified
 }
 
 main "$@"

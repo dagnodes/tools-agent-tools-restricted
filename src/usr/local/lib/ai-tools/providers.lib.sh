@@ -12,9 +12,8 @@
 #
 # Manifests and operator.conf are DATA, parsed through conf.lib.sh and never sourced, so a malformed or tampered file
 # yields a bad value rather than code running in the scripts that read it. conf.lib.sh is therefore a hard dependency:
-# a load failure leaves this file defining NO RESOLVER and returning non-zero, so a provisioner falls back (Node-only
-# bootstrap, npm-only update) and a launch refuses (ai-tools-run sources this file bare under `set -e`, and the launch
-# wrapper refuses too) rather than guessing which providers it has. The pure verdicts (ai_tools_providers__is_enabled,
+# a load failure leaves this file defining NO RESOLVER and returning non-zero, so a caller cannot guess which providers
+# it has; providers.rule.md names what each caller does then. The pure verdicts (ai_tools_providers__is_enabled,
 # ai_tools_providers__is_exit_sweep_required) take no input but their arguments, and ai_tools_providers__read_gate reads
 # operator.conf without a side effect, so tests/unit/providers.sh drives them over the truth table; the resolvers
 # around them read the files and print data-only stdout, with every refusal on stderr and in journald, naming the owner
