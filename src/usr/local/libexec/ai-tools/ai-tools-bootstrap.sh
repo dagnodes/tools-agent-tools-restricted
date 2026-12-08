@@ -1167,9 +1167,9 @@ else
 fi
 
 # A run whose audit held activation ends on it, after every other step: no install script ran and no launcher was
-# pointed at a new package, and a package npm updated in place is refused at launch by its pin until a run verifies.
+# pointed at a new package.
 if [[ "${_activation_held}" == unverified ]]; then
-    die MSG-P4S4 "could not verify the npm registry signatures of the installed toolchain (the npm-verify line above states why) -- no install script ran and no launcher was pointed at a new package, and an agent this run updated in place is refused at launch until a run verifies; re-run once the registry answers: atr admin system bootstrap, or, where the registry or mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} first"
+    die MSG-P4S4 "could not verify the npm registry signatures of the installed toolchain (the npm-verify line above states why) -- no install script ran and no launcher was pointed at a new package; re-run once the registry answers: atr admin system bootstrap, or, where the registry or mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} first"
 elif [[ "${_activation_held}" == not-run ]]; then
     die MSG-N5T3 "the npm signature check did not run (status ${_vrc}; the line before it names why) -- no install script ran and no launcher was pointed at a new package; fix what that line names, then re-run: atr admin system bootstrap"
 fi

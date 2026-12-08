@@ -288,7 +288,7 @@ ai_tools_services__format_skip_reason() {
     local unsigned='the npm-verify line in the unit'\''s journal states why; where the registry or the mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in /etc/ai-tools/operator.conf'
     case "${1:-}" in
         offline)
-            printf 'the registry was unreachable -- nothing was changed\t' ;;
+            printf 'the registry was unreachable -- nothing was installed or updated\t' ;;
         clock)
             printf '%s\t%s' 'the system clock read earlier than a file this host wrote -- nothing was changed' \
                 'set the clock: timedatectl set-time, or chronyc makestep once a time source is reachable' ;;
@@ -297,7 +297,7 @@ ai_tools_services__format_skip_reason() {
         npm-unverified)
             printf '%s\t%s' 'the npm registry signatures of the toolchain in use could not be verified -- nothing was installed or updated' "${unsigned}" ;;
         npm-unverified-installed)
-            printf '%s\t%s' 'the npm registry signatures of the packages the run installed could not be verified -- their install scripts did not run and no launcher was repointed; an agent the run updated in place is refused at launch until a run verifies' "${unsigned}" ;;
+            printf '%s\t%s' 'the npm registry signatures of the packages the run installed could not be verified -- their install scripts did not run and no launcher was repointed' "${unsigned}" ;;
         *)
             printf '%s\t' "${1:-no reason recorded}" ;;
     esac

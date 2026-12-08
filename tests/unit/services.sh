@@ -907,9 +907,12 @@ else
     for reason in offline clock unverified npm-unverified npm-unverified-installed; do
         IFS=$'\t' read -r outcome remedy <<<"$(ai_tools_services__format_skip_reason "${reason}")" || true
         case "${reason}" in
-            offline|clock) [[ "${outcome}" == *"nothing was changed"* ]] \
-                               && pass "${reason}: the line says nothing was changed" \
-                               || fail "${reason}: '${outcome}'" ;;
+            offline)       [[ "${outcome}" == *"nothing was installed or updated"* ]] \
+                               && pass "offline: the line says nothing was installed or updated" \
+                               || fail "offline: '${outcome}'" ;;
+            clock)         [[ "${outcome}" == *"nothing was changed"* ]] \
+                               && pass "clock: the line says nothing was changed" \
+                               || fail "clock: '${outcome}'" ;;
             unverified)    [[ -n "${outcome}" && "${outcome}" != *"nothing was changed"* && "${outcome}" != unverified ]] \
                                && pass "unverified: the line names what was held back and does not say nothing was changed" \
                                || fail "unverified: '${outcome}'" ;;

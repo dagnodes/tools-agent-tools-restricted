@@ -49,11 +49,8 @@ in `/etc/ai-tools/operator.conf` before the upgrade:
 AI_TOOLS_REQUIRE_NPM_SIGNATURES=no
 ```
 
-A run that stops this way leaves each agent's launcher where it was,
-so an agent that launched before the run launches after it. The one exception
-is an agent the run updated in place before an audit it could not complete,
-which that run's message names. An invalid signature stops a run at either
-setting.
+A run that stops this way leaves each agent's launcher where it was. An invalid
+signature stops a run at either setting.
 
 ## A host without SELinux confinement after 0.30
 

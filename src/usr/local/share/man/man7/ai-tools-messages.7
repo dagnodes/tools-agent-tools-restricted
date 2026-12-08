@@ -1367,7 +1367,7 @@ could not write ${key}=${answer} into ${conf} \-\- set the line by hand
 .TP
 .B MSG-P4S4
 ERROR.
-could not verify the npm registry signatures of the installed toolchain (the npm\-verify line above states why) \-\- no install script ran and no launcher was pointed at a new package, and an agent this run updated in place is refused at launch until a run verifies; re\-run once the registry answers: atr admin system bootstrap, or, where the registry or mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} first
+could not verify the npm registry signatures of the installed toolchain (the npm\-verify line above states why) \-\- no install script ran and no launcher was pointed at a new package; re\-run once the registry answers: atr admin system bootstrap, or, where the registry or mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} first
 .TP
 .B MSG-Q3P4
 ERROR.
@@ -2867,7 +2867,7 @@ could not verify the npm registry signatures of the toolchain in use (the npm\-v
 .TP
 .B MSG-M7K4
 NOTICE.
-could not verify the npm registry signatures of the packages this run installed (the npm\-verify line states why) \-\- they stay installed with their install scripts not run and no launcher repointed, and an agent this run updated in place is refused at launch until a run verifies; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}
+could not verify the npm registry signatures of the packages this run installed (the npm\-verify line states why) \-\- they stay installed with their install scripts not run and no launcher repointed; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}
 .TP
 .B MSG-T2F4
 ERROR.

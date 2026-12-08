@@ -250,7 +250,7 @@ verify_toolchain_signatures() {
            fi
            [[ "${stage}" == installed ]] \
                || skip MSG-H4R7 "could not verify the npm registry signatures of the toolchain in use (the npm-verify line states why) -- nothing was installed or updated; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}" npm-unverified
-           skip MSG-M7K4 "could not verify the npm registry signatures of the packages this run installed (the npm-verify line states why) -- they stay installed with their install scripts not run and no launcher repointed, and an agent this run updated in place is refused at launch until a run verifies; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}" npm-unverified-installed ;;
+           skip MSG-M7K4 "could not verify the npm registry signatures of the packages this run installed (the npm-verify line states why) -- they stay installed with their install scripts not run and no launcher repointed; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}" npm-unverified-installed ;;
         *) die MSG-A5S8 "the npm signature verifier returned ${rc}, outside its contract -- nothing this run installed was activated; reinstall ai-tools-base" ;;
     esac
 }
@@ -661,7 +661,7 @@ main() {
         # Transient, not a fault: no component here is broken, the registry was not reachable, and the host keeps
         # the toolchain it already has. See the header's exit-status contract.
         [[ -n "${target_version}" ]] \
-            || skip "could not resolve the latest v${major} from nvm ls-remote (registry unreachable) -- keeping ${current_version}; nothing was changed" offline
+            || skip "could not resolve the latest v${major} from nvm ls-remote (registry unreachable) -- keeping ${current_version}; nothing was installed or updated" offline
     fi
 
     # The tree in use is audited before the run installs into it, so a run whose audit cannot verify stops
