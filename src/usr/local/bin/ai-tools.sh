@@ -2921,18 +2921,22 @@ is_project_tree_pristine() {
 # and secret patterns, which the root helpers read as trusted input, and root relabels it with `restorecon -FR` by path
 # (ai_tools_relabel__label_operator_conf), so a project there would put a tree the sandbox account writes under a root
 # walk that follows paths; a project holding it would take it into the claim's ACL, setgid and label walks.
-# The operators come from OPERATORS, with the invoker and the target added, so an operator.conf this account cannot read
-# still guards the two accounts the run names. A name the account database does not hold (getent exit 2) has no
-# configuration to guard; any other failed lookup, and a home that is not an absolute path, refuse (MSG-M2F2), since
-# the location the check needs is not known. <dir> is canonical; each config directory is resolved with `realpath -e`,
-# and with `realpath -m` where a component does not resolve, which reads a home this account cannot enter as written:
-# a symbolic link inside such a home is not followed there, and the check does not see a configuration directory reached
-# through one.
+# The operators come from OPERATORS, with the invoker and the target added. An operator.conf the reader could not read
+# whole refuses (MSG-E2N5), since the set of operators is then not known; an absent key is an empty set. A name
+# the account database does not hold (getent exit 2) has no configuration to guard; any other failed lookup, and a home
+# that is not an absolute path, refuse (MSG-M2F2), since the location the check needs is not known. <dir> is canonical;
+# each config directory is resolved with `realpath -e`, and with `realpath -m` where a component does not resolve,
+# which reads a home this account cannot enter as written: a symbolic link inside such a home is not followed there,
+# and the check does not see a configuration directory reached through one.
 _ai_tools_ai_tools__require_outside_operator_config() {
     local project_dir="$1" verb="$2" operator_name operator_home config_dir passwd_entry lookup_status
     local operator_config_file="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
     local -a operators=()
-    ai_tools_conf__read_list operators "${operator_config_file}" OPERATORS 2>/dev/null || operators=()
+    lookup_status=0
+    ai_tools_conf__read_list operators "${operator_config_file}" OPERATORS 2>/dev/null || lookup_status=$?
+    (( lookup_status <= 1 )) \
+        || die MSG-E2N5 "cannot ${verb} the project: ${operator_config_file} could not be read, so the project cannot be checked against every operator's ai-tools configuration" \
+            "Re-run once the file reads; ls -l ${operator_config_file} shows its owner and mode."
     for operator_name in "${operators[@]+"${operators[@]}"}" "${INVOKING_USER}" "${OWNER_USER}"; do
         [[ -n "${operator_name}" ]] || continue
         lookup_status=0

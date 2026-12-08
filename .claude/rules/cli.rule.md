@@ -1012,7 +1012,8 @@ with `restorecon -FR` by path (`ai_tools_relabel__label_operator_conf`), a walk 
 by descriptor. `_ai_tools_ai_tools__require_outside_operator_config` refuses a claim or a create of that directory,
 a path under it, or a directory holding it, which would take it into the claim's walks (`MSG-U4F6`) before the first
 write, reading the operators from `OPERATORS` with the invoker and the target added, so a tree the sandbox account
-writes does not sit under that walk. A name the account database does not hold has no configuration to guard; any other
+writes does not sit under that walk. An `operator.conf` the reader could not read refuses (`MSG-E2N5`), since the set
+of operators is then not known. A name the account database does not hold has no configuration to guard; any other
 failed lookup refuses (`MSG-M2F2`), since the location the check needs is not known. A home the invoker cannot enter is
 read as written past the last component it reaches, so a configuration directory reached through a symbolic link inside
 it is not seen by the check.

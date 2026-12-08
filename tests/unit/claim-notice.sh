@@ -270,8 +270,9 @@ fi
 
 section "ai-tools projects claim and create: a path overlapping an operator's ai-tools configuration is refused (unit)"
 # _ai_tools_ai_tools__require_outside_operator_config read as text, with OPERATORS stubbed to the case's list, getent
-# answering from a table -- `gone` absent (exit 2), `broken` a failed lookup (exit 1), `relative` a home that is not
-# an absolute path, `linked` a home in the testdir whose .config is a symbolic link -- and die printing its code.
+# answering from a table, the list read failing with CONFIG_READ_STATUS where set -- `gone` absent (exit 2), `broken`
+# a failed lookup (exit 1), `relative` a home that is not an absolute path, `linked` a home in the testdir whose .config
+# is a symbolic link -- and die printing its code.
 config_text="$(extract_function "${CLI}" _ai_tools_ai_tools__require_outside_operator_config)"
 mkdir -p "${TESTDIR}/linked-home" "${TESTDIR}/elsewhere/ai-tools/project"
 ln -s "${TESTDIR}/elsewhere" "${TESTDIR}/linked-home/.config"
@@ -283,7 +284,9 @@ config_run() {
         IFS=$'"'"'\n\t'"'"'
         FIXTURE_OPERATORS=("${@:4}") LINKED_HOME="$3"
         INVOKING_USER=op OWNER_USER=svc SANDBOX_ROOT=/var/opt/ai-tools/sandbox-projects
-        ai_tools_conf__read_list() { local -n _listed_operators="$1"; _listed_operators=("${FIXTURE_OPERATORS[@]}"); }
+        READ_STATUS="${CONFIG_READ_STATUS:-0}"
+        ai_tools_conf__read_list() { (( READ_STATUS == 0 )) || return "${READ_STATUS}"
+                                     local -n _listed_operators="$1"; _listed_operators=("${FIXTURE_OPERATORS[@]}"); }
         getent() { case "$2" in op) printf "op:x:1:1::/nonexistent-home/op:/bin/bash\n" ;;
                                 svc) printf "svc:x:2:2::/nonexistent-home/svc:/bin/bash\n" ;;
                                 relative) printf "relative:x:3:3::relative-home:/bin/bash\n" ;;
@@ -314,6 +317,13 @@ for operator in broken relative; do
     [[ "${out}" == "MSG-M2F2"$'\n'"rc=1" ]] && pass "an operator whose lookup gives no absolute home (${operator}) refuses under MSG-M2F2" \
         || fail "the ${operator} operator: expected MSG-M2F2 and rc=1, got $(_san "${out}")"
 done
+out="$(CONFIG_READ_STATUS=2 config_run /nonexistent-home/svc/projects/api op svc)"
+[[ "${out}" == "MSG-E2N5"$'\n'"rc=1" ]] && pass "an operator.conf the reader could not read refuses under MSG-E2N5" \
+    || fail "an unreadable operator.conf: expected MSG-E2N5 and rc=1, got $(_san "${out}")"
+out="$(CONFIG_READ_STATUS=1 config_run /nonexistent-home/svc/.config/ai-tools/p op svc)"
+[[ "${out}" == "MSG-U4F6"$'\n'"rc=1" ]] \
+    && pass "an absent OPERATORS key is an empty set, and the target's configuration is still refused" \
+    || fail "an absent OPERATORS key: expected MSG-U4F6 and rc=1, got $(_san "${out}")"
 out="$(config_run "${TESTDIR}/elsewhere/ai-tools/project" op svc linked)"
 [[ "${out}" == "MSG-U4F6"$'\n'"rc=1" ]] \
     && pass "a configuration directory reached through a symbolic link in a home this account enters is refused" \
