@@ -2920,45 +2920,33 @@ is_project_tree_pristine() {
 # ~/.config/ai-tools, a path under it, or a directory holding it. That directory holds the operator's project registry
 # and secret patterns, which the root helpers read as trusted input, and root relabels it with `restorecon -FR` by path
 # (ai_tools_relabel__label_operator_conf), so a project there would put a tree the sandbox account writes under a root
-# walk that follows paths; a project holding it would take it into the claim's ACL, setgid and label walks.
-# The operators come from OPERATORS, with the invoker and the target added. An operator.conf the reader could not read
-# whole, and a value the reader marks invalid (ai_tools_conf__list_invalid), refuse (MSG-E2N5), since the set
-# of operators is then not known; an absent key is an empty set. A name the account database does not hold (getent exit
-# 2) has no configuration to guard; any other failed lookup, and a home that is not an absolute path, refuse (MSG-M2F2),
-# since the location the check needs is not known. <dir> is canonical; each config directory is resolved
-# with `realpath -e`, and with `realpath -m` where a component does not resolve, which reads a home this account cannot
-# enter as written: a symbolic link inside such a home is not followed there, and the check does not see a configuration
-# directory reached through one.
+# walk that follows paths; a project holding it would take it into the claim's ACL, setgid and label walks. The reading
+# is ai_tools_safe_paths__find_operator_config_overlap's, over OPERATORS with the invoker and the target added, made
+# as the invoker: an operator.conf that does not read as a list refuses (MSG-E2N5), a failed lookup refuses (MSG-M2F2),
+# and a home the invoker cannot enter is read as written, so a link inside it is not followed here. <dir> is canonical.
 _ai_tools_ai_tools__require_outside_operator_config() {
-    local project_dir="$1" verb="$2" operator_name operator_home config_dir passwd_entry lookup_status
+    local project_dir="$1" verb="$2" record overlap_status=0 record_kind operator_name config_dir
     local operator_config_file="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
-    local -a operators=()
-    lookup_status=0
-    ai_tools_conf__read_list operators "${operator_config_file}" OPERATORS 2>/dev/null || lookup_status=$?
-    (( lookup_status == 1 || (lookup_status == 0 && ! ${ai_tools_conf__list_invalid:-0}) )) \
-        || die MSG-E2N5 "cannot ${verb} the project: OPERATORS in ${operator_config_file} did not read as a list, so the project cannot be checked against every operator's ai-tools configuration" \
-            "Re-run once the file reads; ls -l ${operator_config_file} shows its owner and mode."
-    for operator_name in "${operators[@]+"${operators[@]}"}" "${INVOKING_USER}" "${OWNER_USER}"; do
-        [[ -n "${operator_name}" ]] || continue
-        lookup_status=0
-        passwd_entry="$(getent passwd "${operator_name}" 2>/dev/null)" || lookup_status=$?
-        (( lookup_status != 2 )) || continue
-        operator_home=""
-        (( lookup_status != 0 )) || operator_home="$(cut -d: -f6 <<< "${passwd_entry}")"
-        config_dir=""
-        if [[ "${operator_home}" == /* ]]; then
-            config_dir="$(realpath -e -- "${operator_home}/.config/ai-tools" 2>/dev/null)" \
-                || config_dir="$(realpath -m -- "${operator_home}/.config/ai-tools" 2>/dev/null)" || config_dir=""
-        fi
-        [[ -n "${config_dir}" ]] \
-            || die MSG-M2F2 "cannot ${verb} the project: the account database does not give ${operator_name}'s home, so the project cannot be checked against that operator's ai-tools configuration" \
-                "getent passwd ${operator_name} shows the entry the check reads."
-        [[ "${project_dir}" == "${config_dir}" || "${project_dir}" == "${config_dir}/"* \
-            || "${config_dir}" == "${project_dir%/}/"* ]] || continue
-        die MSG-U4F6 "cannot ${verb} a project that overlaps ${operator_name}'s ai-tools configuration: $(ai_tools_log__sanitize "${project_dir}")" \
-            "${config_dir} holds that operator's project registry and secret patterns, which the root helpers read as trusted input and root relabels by path, so a project neither sits in it nor holds it." \
-            "Put the project in a directory of its own, such as one under ${SANDBOX_ROOT}."
-    done
+    record="$(ai_tools_safe_paths__find_operator_config_overlap "${project_dir}" "${INVOKING_USER}" "${OWNER_USER}")" \
+        || overlap_status=$?
+    (( overlap_status != 1 )) || return 0
+    IFS=$'\t' read -r record_kind operator_name config_dir _ <<< "${record}"
+    case "${overlap_status}:${record_kind}:${operator_name}" in
+        0:overlap:*)
+            die MSG-U4F6 "cannot ${verb} a project that overlaps ${operator_name}'s ai-tools configuration: $(ai_tools_log__sanitize "${project_dir}")" \
+                "${config_dir} holds that operator's project registry and secret patterns, which the root helpers read as trusted input and root relabels by path, so a project neither sits in it nor holds it." \
+                "Put the project in a directory of its own, such as one under ${SANDBOX_ROOT}." ;;
+        2:unknown:list)
+            die MSG-E2N5 "cannot ${verb} the project: OPERATORS in ${operator_config_file} did not read as a list, so the project cannot be checked against every operator's ai-tools configuration" \
+                "Re-run once the file reads; ls -l ${operator_config_file} shows its owner and mode." ;;
+        2:unknown:lookup)
+            operator_name="${config_dir}"
+            die MSG-M2F2 "cannot ${verb} the project: the account database does not give ${operator_name}'s home, so the project cannot be checked against that operator's ai-tools configuration" \
+                "getent passwd ${operator_name} shows the entry the check reads." ;;
+        *)
+            ai_tools_safe_paths__report_operator_config_refusal "${record}" "${verb}" "${project_dir}"
+            exit 1 ;;
+    esac
 }
 
 # require_claimable_owner <dir>  -- die unless <dir> is held by the operator this run acts FOR or by the sandbox

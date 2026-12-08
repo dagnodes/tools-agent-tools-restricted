@@ -269,10 +269,11 @@ else
 fi
 
 section "ai-tools projects claim and create: a path overlapping an operator's ai-tools configuration is refused (unit)"
-# _ai_tools_ai_tools__require_outside_operator_config read as text, with OPERATORS stubbed to the case's list, getent
-# answering from a table, the list read failing with CONFIG_READ_STATUS or marked invalid with CONFIG_LIST_INVALID
-# where set -- `gone` absent (exit 2), `broken` a failed lookup (exit 1), `relative` a home that is not an absolute
-# path, `linked` a home in the testdir whose .config is a symbolic link -- and die printing its code.
+# _ai_tools_ai_tools__require_outside_operator_config read as text over the checkout's safe-paths.lib.sh, whose reader
+# makes the decision, with OPERATORS stubbed to the case's list, getent answering from a table, the list read failing
+# with CONFIG_READ_STATUS or marked invalid with CONFIG_LIST_INVALID where set -- `gone` absent (exit 2), `broken`
+# a failed lookup (exit 1), `relative` a home that is not an absolute path, `linked` a home in the testdir whose .config
+# is a symbolic link -- and die printing its code.
 config_text="$(extract_function "${CLI}" _ai_tools_ai_tools__require_outside_operator_config)"
 mkdir -p "${TESTDIR}/linked-home" "${TESTDIR}/elsewhere/ai-tools/project"
 ln -s "${TESTDIR}/elsewhere" "${TESTDIR}/linked-home/.config"
@@ -282,7 +283,8 @@ config_run() {
     "${BASH}" -c '
         set -euo pipefail
         IFS=$'"'"'\n\t'"'"'
-        FIXTURE_OPERATORS=("${@:4}") LINKED_HOME="$3"
+        FIXTURE_OPERATORS=("${@:5}") LINKED_HOME="$3"
+        source "$4"
         INVOKING_USER=op OWNER_USER=svc SANDBOX_ROOT=/var/opt/ai-tools/sandbox-projects
         READ_STATUS="${CONFIG_READ_STATUS:-0}"
         ai_tools_conf__read_list() { (( READ_STATUS == 0 )) || return "${READ_STATUS}"
@@ -299,7 +301,8 @@ config_run() {
         eval "$1"
         rc=0; ( _ai_tools_ai_tools__require_outside_operator_config "$2" claim ) || rc=$?
         printf "rc=%s\n" "${rc}"
-    ' _ "${config_text}" "$1" "${TESTDIR}/linked-home" "${@:2}" 2>/dev/null
+    ' _ "${config_text}" "$1" "${TESTDIR}/linked-home" "${ROOT}/src/usr/local/lib/ai-tools/safe-paths.lib.sh" "${@:2}" \
+        2>/dev/null
 }
 for path in /nonexistent-home/svc/.config/ai-tools-other /nonexistent-home/svc/projects/api /nonexistent-home/svc/.configx; do
     out="$(config_run "${path}" op svc)"
