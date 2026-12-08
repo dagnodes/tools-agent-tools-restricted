@@ -194,13 +194,17 @@ expect_audit "installed audit unable to verify" installed 2 yes 3 npm-unverified
 section "nvm-update: a verifier or resolver library that does not load is a fault before the first install (unit)"
 # A copy of the updater whose library paths name the checkout's libraries, or a path that does not exist, with its
 # identity library a stub that confirms the sandbox account and its stamp a fixture. Each control is the same copy
-# with every library present, which the run passes to stop at the next refusal ahead of any install.
+# with every library present, which the run passes to stop at the next refusal ahead of any install. The identity stub
+# lets the copy run as root, so nothing it can reach is the host's: npm is a recorder that fails, defined in the fixture
+# nvm.sh the copy sources, the cache remover does not load, and the launcher and pin directories are the testdir's.
 CHECKOUT_LIB="${REPO_ROOT}/src/usr/local/lib/ai-tools"
 printf 'ai_tools_sandbox_exec__is_sandbox_account() { return 0; }\n' > "${TESTDIR}/sandbox-exec-stub.lib.sh"
 mkdir -p "${TESTDIR}/home-without-nvm" "${TESTDIR}/home-with-nvm/.nvm"
-# The fixture nvm answers the current version and records every other verb, which is where an install would show.
+# The fixture nvm answers the current version and records every other verb, which is where an install would show; npm
+# records each call and fails, so the verifier reads it as an npm that does not start.
 printf '%s\n' 'nvm() { case "$1" in version) printf "v22.1.0\n" ;; *) printf "nvm-called %s\n" "$*" ;; esac; }' \
-    > "${TESTDIR}/home-with-nvm/.nvm/nvm.sh"
+    'npm() { printf "npm-called %s\n" "$*"; return 1; }' > "${TESTDIR}/home-with-nvm/.nvm/nvm.sh"
+mkdir -p "${TESTDIR}/launchers" "${TESTDIR}/pins"
 systemd-cat() { cat >/dev/null; }
 export -f systemd-cat
 # run_updater_copy <case> <home> <missing: none|npm-verify|entrypoint-verify|providers>: run the copy; prints its
@@ -208,7 +212,9 @@ export -f systemd-cat
 run_updater_copy() {
     local copy="${TESTDIR}/$1-updater.sh" stamp="${TESTDIR}/$1.status" missing="${TESTDIR}/not-installed.lib.sh"
     sed -e "s|/usr/local/lib/ai-tools/sandbox-exec.lib.sh|${TESTDIR}/sandbox-exec-stub.lib.sh|" \
+        -e "s|/usr/local/lib/ai-tools/cache-cleanup.lib.sh|${missing}|" \
         -e "s|/usr/local/lib/ai-tools/|${CHECKOUT_LIB}/|g" \
+        -e "s|^readonly AI_TOOLS_NVM_UPDATE__BIN_DIR=.*|readonly AI_TOOLS_NVM_UPDATE__BIN_DIR=\"${TESTDIR}/launchers\"|" \
         -e "s|/var/opt/ai-tools/state/nvm-update.status|${stamp}|" "${UPDATER}" > "${copy}"
     case "$3" in
         npm-verify)        sed -i "s|${CHECKOUT_LIB}/npm-verify.lib.sh|${missing}|" "${copy}" ;;
@@ -217,7 +223,7 @@ run_updater_copy() {
     esac
     : > "${stamp}"
     local status=0
-    env -u INVOCATION_ID HOME="$2" AI_TOOLS_AGENTS_DIR="${TESTDIR}/agents.d" \
+    env -u INVOCATION_ID HOME="$2" AI_TOOLS_AGENTS_DIR="${TESTDIR}/agents.d" AI_TOOLS_ENTRYPOINT_PIN_DIR="${TESTDIR}/pins" \
         AI_TOOLS_OPERATOR_CONF="${TESTDIR}/operator.conf" bash "${copy}" v22.1.0 2>&1 || status=$?
     printf 'exit=%s\n' "${status}"
     grep '^RESULT=' "${stamp}" || printf 'RESULT=none\n'
@@ -228,13 +234,13 @@ expect_load() {
     out="$(run_updater_copy "$2" "$3" "$4")"
     if [[ "$5" == - ]]; then
         if ! grep -q '^MSG-G4D8$\|^MSG-X4S2$' <<<"${out}" && grep -q "$6" <<<"${out}" \
-                && ! grep -q '^nvm-called install' <<<"${out}"; then
+                && ! grep -q '^nvm-called install\|^npm-called install\|^npm-called update' <<<"${out}"; then
             pass "$1 -> the run passes the load and stops at the next refusal, ahead of any install"
         else
             fail "$1: the run did not pass the load: $(tr '\n' '|' <<<"${out}")"
         fi
     elif grep -qx "$5" <<<"${out}" && grep -qx 'exit=1' <<<"${out}" && grep -qx 'RESULT=failed' <<<"${out}" \
-            && ! grep -q "$6" <<<"${out}" && ! grep -q '^nvm-called' <<<"${out}"; then
+            && ! grep -q "$6" <<<"${out}" && ! grep -q '^nvm-called\|^npm-called' <<<"${out}"; then
         pass "$1 -> exit 1 under $5, the stamp FAILED, no nvm verb reached"
     else
         fail "$1: expected exit 1 under $5 with a FAILED stamp ahead of '$6': $(tr '\n' '|' <<<"${out}")"
