@@ -929,7 +929,7 @@ EOSU
 #     the run ends non-zero as its last line, so an offline repair still applies what does not
 #     activate a package. AI_TOOLS_REQUIRE_NPM_SIGNATURES=no declares a registry that does not sign,
 #     under which an audit that cannot complete proceeds; updater.rule.md (Toolchain provenance).
-_activation_held=""
+_activation_hold_reason=""
 _vrc=0
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
 ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" env \
@@ -945,12 +945,12 @@ case "${_vrc}" in
     0) log "npm registry signatures verified for the installed toolchain" ;;
     1) die MSG-F3Y2 "npm signature verification FAILED (possible registry tampering) -- aborting before any install script of the toolchain runs and before wiring the launcher; the installed package is left unactivated" ;;
     2) if ai_tools_npm_verify__is_signature_required "${AI_TOOLS_OPERATOR_CONF}"; then
-           _activation_held=unverified
+           _activation_hold_reason=unverified
            log "the toolchain's signatures could not be verified -- holding its install scripts and launchers back; the run ends on this after its other steps"
        else
            warn MSG-H6A8 "could not verify npm signatures (the npm-verify line states why) -- proceeding unverified, as AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} declares a registry that does not sign"
        fi ;;
-    *) _activation_held=not-run
+    *) _activation_hold_reason=not-run
        log "the signature check did not run (status ${_vrc}) -- holding the toolchain's install scripts and launchers back; the run ends on this after its other steps" ;;
 esac
 
@@ -965,7 +965,7 @@ esac
 #     relabel (3b) follow this step. A script that fails ends the run: the package is installed
 #     without it, and a launch of an agent whose entrypoint a script places is refused until a run
 #     completes it. An offline run made no install, so this step has no package to complete.
-if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 && -z "${_activation_held}" ]]; then
+if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" env \
         NVM_DIR="${NVM_DIR}" HOME="${SANDBOX_HOME}" AGENT_PACKAGES="${_agent_packages[*]}" \
@@ -1004,7 +1004,7 @@ _node_version="$(ai_tools_toolchain__read_nvm_default_version "${NVM_DIR}")"
 # as root, which traverses the 0750 toolchain, through the library the residue step sourced: a run that did not reach
 # that step says nothing here.
 _incomplete_agents=0
-if [[ -n "${_node_version}" && -z "${_activation_held}" ]] \
+if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] \
         && declare -F ai_tools_toolchain__find_incomplete_agents >/dev/null 2>&1; then
     _version_dir="${NVM_DIR}/versions/node/${_node_version}"
     while IFS=$'\t' read -r _agent _package; do
@@ -1014,7 +1014,7 @@ if [[ -n "${_node_version}" && -z "${_activation_held}" ]] \
     done < <(ai_tools_toolchain__find_incomplete_agents "${_version_dir}")
 fi
 
-if [[ -n "${_node_version}" && -z "${_activation_held}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1
+if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1
 then
     while IFS=$'\t' read -r _agent _ _launcher; do
         [[ -n "${_agent}" && -n "${_launcher}" ]] || continue
@@ -1038,7 +1038,7 @@ fi
 #    Agent runtime state is not seeded here: ai-tools-run pins CLAUDE_CONFIG_DIR to the
 #    group-writable .claude dir, where claude creates its own state files (.claude.json
 #    included).
-if [[ ${#_agent_launchers[@]} -gt 0 && -z "${_activation_held}" ]]; then
+if [[ ${#_agent_launchers[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then
     if [[ -n "${_node_version}" ]]; then
         install -d -o root -g "${SANDBOX_GROUP}" -m 0551 "${SANDBOX_HOME}/bin"
         for _launcher in "${_agent_launchers[@]}"; do
@@ -1059,7 +1059,7 @@ fi
 #     DAC-only host; best-effort -- a relabel gap degrades to ai-tools-run's refusal, not a failed
 #     bootstrap. See .claude/rules/updater.rule.md.
 _relabel_helper=/usr/local/libexec/ai-tools/ai-tools-relabel-agent
-if [[ -x "${_relabel_helper}" && -z "${_activation_held}" ]]; then
+if [[ -x "${_relabel_helper}" && -z "${_activation_hold_reason}" ]]; then
     "${_relabel_helper}" \
         || warn MSG-C7C8 "entrypoint relabel did not complete -- run 'atr admin system entrypoints relabel' before launching claude"
     # The same relabel once more through its unit, queued: the unit keeps the result of its last run, which is
@@ -1131,7 +1131,7 @@ else
     warn MSG-C8M9 "could not start nvm-update.timer (${_start_out:-no output}) -- once the manager runs, start it with: sudo systemctl --user -M ${SANDBOX_USER}@.host start nvm-update.timer"
 fi
 
-[[ -n "${_activation_held}" ]] || log "toolchain ready under ${SANDBOX_HOME}"
+[[ -n "${_activation_hold_reason}" ]] || log "toolchain ready under ${SANDBOX_HOME}"
 
 # Managed agents/skills (control-plane .claude). Seeded/updated here from the pristine datadir copies; skipped cleanly
 # when the control plane is not yet in place.
@@ -1168,9 +1168,9 @@ fi
 
 # A run whose audit held activation ends on it, after every other step: no install script ran and no launcher was
 # pointed at a new package.
-if [[ "${_activation_held}" == unverified ]]; then
+if [[ "${_activation_hold_reason}" == unverified ]]; then
     die MSG-P4S4 "could not verify the npm registry signatures of the installed toolchain (the npm-verify line above states why) -- no install script ran and no launcher was pointed at a new package; re-run once the registry answers: atr admin system bootstrap, or, where the registry or mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} first"
-elif [[ "${_activation_held}" == not-run ]]; then
+elif [[ "${_activation_hold_reason}" == not-run ]]; then
     die MSG-N5T3 "the npm signature check did not run (status ${_vrc}; the line before it names why) -- no install script ran and no launcher was pointed at a new package; fix what that line names, then re-run: atr admin system bootstrap"
 fi
 

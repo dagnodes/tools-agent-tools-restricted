@@ -797,7 +797,7 @@ if [[ ! -d "${ROOT}/.git" || ! -r "${SCRIPT}" ]]; then
 else
     check_block="$(sed -n '/^# 2a\. Verify the installed toolchain/,/^# 2b\. /p' "${SCRIPT}" | sed '$d')"
     close_block="$(sed -n '/^# A run whose audit held activation ends on it/,/^fi$/p' "${SCRIPT}")"
-    if ! grep -q '_activation_held=' <<<"${check_block}" || ! grep -q 'MSG-P4S4' <<<"${close_block}"; then
+    if ! grep -q '_activation_hold_reason=' <<<"${check_block}" || ! grep -q 'MSG-P4S4' <<<"${close_block}"; then
         fail "step 2a or the block that ends the run on it is no longer where this reads it"
     else
         # run_check <verifier-status> <required: yes|no>: step 2a, then the closing block; prints what the run said,
@@ -812,7 +812,7 @@ else
                 AI_TOOLS_OPERATOR_CONF=/nonexistent/operator.conf
                 _verify_lib=/nonexistent/npm-verify.lib.sh
                 trap '"'"'printf "exit=%s\n" "$?"'"'"' EXIT
-                set -e; eval "$2"; printf "held=%s\n" "${_activation_held}"; eval "$3"
+                set -e; eval "$2"; printf "held=%s\n" "${_activation_hold_reason}"; eval "$3"
             ' _ "${SCRIPT}" "${check_block}" "${close_block}" "$1" "$2" 2>&1
         }
         # expect_check <description> <status> <required> <held|-> <exit> [<line the run prints>]
@@ -836,11 +836,11 @@ else
             expect_check "a verifier its bound ended (required=${required})" 124 "${required}" not-run 1 MSG-N5T3
         done
         # Each step that would run or wire a package the audit did not clear reads the held state.
-        for gate in 'if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 && -z "${_activation_held}" ]]; then' \
-                'if [[ -n "${_node_version}" && -z "${_activation_held}" ]] \' \
-                'if [[ -n "${_node_version}" && -z "${_activation_held}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1' \
-                'if [[ ${#_agent_launchers[@]} -gt 0 && -z "${_activation_held}" ]]; then' \
-                'if [[ -x "${_relabel_helper}" && -z "${_activation_held}" ]]; then'; do
+        for gate in 'if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then' \
+                'if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] \' \
+                'if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1' \
+                'if [[ ${#_agent_launchers[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then' \
+                'if [[ -x "${_relabel_helper}" && -z "${_activation_hold_reason}" ]]; then'; do
             grep -qxF "${gate}" "${SCRIPT}" \
                 && pass "a held audit gates: ${gate:0:72}" \
                 || fail "a step that activates a package no longer reads the held state: ${gate}"
