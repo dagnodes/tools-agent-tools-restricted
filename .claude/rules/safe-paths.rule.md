@@ -136,6 +136,13 @@ Two layers, both fail-closed:
   after resolving their canonical target, before any mutation. The walkers (`reclaim`, `setgid`, `setfacl`, `unclaim`)
   refuse the whole pass at the project root, before descending.
 
+- **The operator-configuration reading** — the helpers that register a project for another operator or grant the agent
+  access to a tree refuse an overlap, and a reading that is not known,
+  from `ai_tools_safe_paths__assert_outside_operator_config`, beside the backstop and before their first write:
+  `ai-tools-allowlist --add` and `--enable`, after the backstop and ahead of the edit, exit `1` with the registry
+  byte-identical, and on a `--for` claim that edit precedes every write the claim makes. A helper that takes access away
+  does not read it: an unclaim is the way out of a tree that overlaps.
+
 Refusal exits `3` in the helpers (distinct from usage `2` and the silent skips) and `1` in the launch wrapper (matching
 its `die`), and a load failure in the launch wrapper takes the same `1`. In a root helper a library that loads without
 the guard takes the `3` at the call site, apart from `ai-tools-allowlist`, which exits `1` under `MSG-E8H6`; a library

@@ -32,6 +32,8 @@
 #   - for `--add` and `--enable`, the path is not a directory;    -> refuse, write no entry
 #     for every action, it is a protected system directory
 #     (safe-paths backstop)
+#   - for `--add` and `--enable`, the path overlaps an enrolled   -> refuse, write no entry
+#     operator's ~/.config/ai-tools, or that reading is not known
 #   - a required library will not load                            -> refuse, write no entry
 # A refused run leaves the target's registry byte-identical, so a failure can only ever leave the agent with fewer
 # places to launch than the operator intended, never more. Every refusal exits 1, a protected system directory 3 (the
@@ -280,6 +282,12 @@ case "${ACTION}" in
         canonical="$(realpath -m -- "${entry_path}" 2>/dev/null)" || canonical="${entry_path}" ;;
 esac
 ai_tools_safe_paths__assert_safe_target "${canonical}" "allowlist ${ACTION}" || exit 3
+# The two actions that widen the gate refuse a path that overlaps an enrolled operator's ~/.config/ai-tools, and one
+# whose reading is not known, read as root (safe-paths.rule.md, ref-section-u8s7): this is a `--for` claim's first
+# write.
+case "${ACTION}" in
+    add|enable) ai_tools_safe_paths__assert_outside_operator_config "${canonical}" "allowlist ${ACTION}" || exit 1 ;;
+esac
 readonly canonical entry_path
 
 # This run edits one operator's allowlist for one project, so the operator and the project ride as per-run log context

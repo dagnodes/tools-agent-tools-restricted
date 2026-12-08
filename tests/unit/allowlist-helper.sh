@@ -5,8 +5,9 @@
 # `ai-tools ... --for <operator>`, which reads and edits ANOTHER enrolled operator's project registry. Because that file
 # is a LAUNCH GATE, every gate on the way to it is asserted to fire and to leave the registry byte-identical: an absent
 # sudo context, an unenrolled caller, an unenrolled or non-operator target, a target with no registry file (refused
-# for --print as for an edit), a target whose registry is a legacy allowed-projects or holds a refused line,
-# and a protected system directory as the path.
+# for --print as for an edit), a target whose registry is a legacy allowed-projects or holds a refused line, a protected
+# system directory as the path, and, for --add and --enable, a path overlapping the operator's
+# ~/.config/ai-tools.
 #
 # This is the runtime half of the pair -- that each refusal actually fires. The boundary half, that the sandbox account
 # cannot reach the helper at all, is in tests/boundary/access.sh.
@@ -102,6 +103,27 @@ refuses "refuses the sandbox account as the target" MSG-Y3B2 \
 # (5) Protected-paths backstop: a system directory is refused as a target even for a fully authorized caller and target.
 refuses "refuses a protected system directory as the path" MSG-Q6H3 \
     "${OPERATOR_UID}" --operator "${PROJECTS_USER}" --add /etc
+
+# (5b) The operator's own ~/.config/ai-tools, and the ~/.config holding it, read as root: `--add` and `--enable` each
+#      refuse before the edit. The paths are the projects user's real ones; the fixture registry does not list them,
+#      so a helper that did not refuse would edit the fixture alone, and `--enable` would exit 0, the path
+#      not being disabled there.
+operator_config="${PROJECTS_HOME}/.config/ai-tools"
+if [[ -d "${operator_config}" ]]; then
+    for overlap_action in --add --enable; do
+        refuses "${overlap_action} refuses the operator's own ai-tools configuration directory" MSG-U4F6 \
+            "${OPERATOR_UID}" --operator "${PROJECTS_USER}" "${overlap_action}" "${operator_config}"
+        refuses "${overlap_action} refuses a directory holding the operator's ai-tools configuration" MSG-U4F6 \
+            "${OPERATOR_UID}" --operator "${PROJECTS_USER}" "${overlap_action}" "${PROJECTS_HOME}/.config"
+    done
+    # `--remove` narrows the gate, so it acts on such a path as on any other: here the registry does not list it.
+    out="$(run_helper "${OPERATOR_UID}" --operator "${PROJECTS_USER}" --remove "${operator_config}")" && rc=0 || rc=$?
+    (( rc == 0 )) && ! grep -qx MSG-U4F6 <<<"${out}" \
+        && pass "--remove is not refused on the operator's ai-tools configuration directory" \
+        || fail "--remove on the operator's configuration directory (rc=${rc}): ${out}"
+else
+    skip "the operator-configuration refusal" "${operator_config} does not exist on this host"
+fi
 
 # (6) A path that does not exist cannot be canonicalized, so it never reaches the registry.
 refuses "refuses a non-existent path" MSG-Q5X7 \
