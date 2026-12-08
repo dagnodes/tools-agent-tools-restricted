@@ -473,8 +473,9 @@ being the authoritative one.
   under it are `cache-cleanup.lib.sh`'s (`ai_tools_cache_cleanup__list_group_statuses`,
   `ai_tools_cache_cleanup__get_status_remedy`), so the two reports cannot word one state two ways. `failed` and `links`
   count toward exit 4. `overdue` is shown with its line and not counted, since a cache no launch has cleaned is a valid
-  state: every launch found another session or could not tell, and the line follows the reason the last launch recorded,
-  naming the end of the sessions, gracefully or with `atr stop`, for `sessions`. An empty state file reads `?`,
+  state: every launch found another session or could not tell, or no session started, and the line follows the reason
+  the last launch recorded, naming the end of the sessions, gracefully or with `atr stop`, for `sessions`, and the next
+  session start where the last record is a removal, which no launch since has followed. An empty state file reads `?`,
   as the empty stamp does, and so does a file the caller cannot read; neither counts. `AI_TOOLS_CACHE_CLEANUP_STATE`
   moves the file the section reads, a hook [tests](tests.rule.md) lists.
 
