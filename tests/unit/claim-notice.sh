@@ -23,6 +23,8 @@ if [[ ! -r "${CLI}" ]]; then
     finish; exit
 fi
 
+mktestdir
+
 section "ai-tools projects claim: an owner-only project root is refused before the first write (unit)"
 refusal_text="$(extract_function "${CLI}" require_open_project_root)"
 if [[ -z "${refusal_text}" ]]; then
@@ -130,13 +132,23 @@ unreachable_round_trip() {
 }
 
 out="$(unreachable_run "projects unclaim" svc 0 "user::rwx,group::---,other::---")"
-unreachable_round_trip "${out}" "-n -m u:op:--x -m m::--x" "-x u:op" \
-    && pass "a directory with no ACL takes the grant under -n with the mask set, and the restore removes the entry" \
+unreachable_round_trip "${out}" "-n -m u:op:--x -m m::--x" "-n -x u:op,m::" \
+    && pass "a directory with no ACL takes the grant under -n with the mask set, and the restore removes the entry and the mask" \
     || fail "the round trip over a directory with no ACL: $(_san "${out}")"
 out="$(unreachable_run "projects unclaim" svc 0 "user::rwx,user:12345:rwx,group::---,mask::---,other::---")"
 unreachable_round_trip "${out}" "-n -m u:op:--x -m m::--x" "-n -x u:op -m m::---" \
     && pass "a masked entry of another account: the grant keeps -n, and the restore sets the mask back to ---" \
     || fail "the round trip over a masked entry: $(_san "${out}")"
+if grep -qF "these entries can pass through it too:" <<<"${out}" && grep -qxF "      user:12345 rwx" <<<"${out}" \
+        && (( $(unreachable_line_number "${out}" "      user:12345 rwx") \
+              < $(unreachable_line_number "${out}" "    setfacl -n -m u:op:--x -m m::--x -- /home/svc/.config") )); then
+    pass "the masked entry that holds execute is named ahead of the grant as one the raised mask lets pass"
+else
+    fail "the refusal did not name the entry the raised mask lets pass: $(_san "${out}")"
+fi
+out="$(unreachable_run "projects unclaim" svc 0 "user::rwx,user:12345:r--,group::---,mask::---,other::---")"
+grep -qF "can pass through it too" <<<"${out}" && fail "an entry without execute was named as one that passes: $(_san "${out}")" \
+    || pass "a masked entry without execute is not named as one the raised mask lets pass"
 out="$(unreachable_run "projects unclaim" svc 0 "user::rwx,user:op:r--,group::---,mask::r--,other::---")"
 unreachable_round_trip "${out}" "-n -m u:op:--x -m m::r-x" "-n -m u:op:r-- -m m::r--" \
     && pass "an entry the operator already holds is restored to its permissions, not removed" \
@@ -177,7 +189,6 @@ fi
 # entry and, in the second case, the invoker's own entry: the ACL after the restore must equal the ACL before the grant.
 # `getfacl -c -E` reads each entry's permissions as written, so a mask a recalculation raised shows as a changed line.
 if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; then
-    mktestdir
     invoker="$(id -un)"
     # acl_round_trip <dir> <setup-spec> : apply <setup-spec>, plan the grant and the restore for the invoker
     #   through the extracted functions, apply both, and print `same` where the ACL is back, else both readings.
@@ -201,7 +212,7 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
             [[ "${after}" == "${before}" ]] && printf "same\n" || printf "before: %s | after: %s\n" "${before}" "${after}"
         ' _ "${unreachable_text}" "$1" "$2" "${invoker}" 2>&1 || true
     }
-    mkdir "${TESTDIR}/control" "${TESTDIR}/masked" "${TESTDIR}/own-entry"
+    mkdir "${TESTDIR}/control" "${TESTDIR}/basic" "${TESTDIR}/masked" "${TESTDIR}/own-entry"
     # The control: `setfacl -m` and `setfacl -x` without `-n` recalculate the mask, so the same fixture does not come
     # back.
     setfacl -n --set "u::rwx,u:12345:rwx,g::---,m::---,o::---" -- "${TESTDIR}/control"
@@ -212,6 +223,9 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
     else
         fail "control: the recalculating grant left the ACL as it was, so the rows below prove nothing"
     fi
+    out="$(acl_round_trip "${TESTDIR}/basic" "u::rwx,g::r-x,o::---")"
+    [[ "${out}" == same ]] && pass "real setfacl: a directory with no ACL is back without a mask entry after the round trip" \
+        || fail "real setfacl over a directory with no ACL: $(_san "${out}")"
     out="$(acl_round_trip "${TESTDIR}/masked" "u::rwx,u:12345:rwx,g::---,m::---,o::---")"
     [[ "${out}" == same ]] && pass "real setfacl: another account's masked entry is back at --- after the round trip" \
         || fail "real setfacl over a masked entry: $(_san "${out}")"
@@ -255,36 +269,54 @@ else
 fi
 
 section "ai-tools projects claim and create: a path overlapping an operator's ai-tools configuration is refused (unit)"
-# _ai_tools_ai_tools__require_outside_operator_config read as text, with OPERATORS stubbed to two operators, getent
-# answering their homes from a table, and die printing its code. The homes need not exist: each config directory is
-# resolved with `realpath -m`.
+# _ai_tools_ai_tools__require_outside_operator_config read as text, with OPERATORS stubbed to the case's list, getent
+# answering from a table -- `gone` absent (exit 2), `broken` a failed lookup (exit 1), `relative` a home that is not
+# an absolute path, `linked` a home in the testdir whose .config is a symbolic link -- and die printing its code.
 config_text="$(extract_function "${CLI}" _ai_tools_ai_tools__require_outside_operator_config)"
-# config_run <path> : prints the stubbed die's code where the guard refuses, then `rc=<status>`.
+mkdir -p "${TESTDIR}/linked-home" "${TESTDIR}/elsewhere/ai-tools/project"
+ln -s "${TESTDIR}/elsewhere" "${TESTDIR}/linked-home/.config"
+# config_run <path> [<operator>...] : prints the stubbed die's code where the guard refuses, then `rc=<status>`.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
 config_run() {
     "${BASH}" -c '
         set -euo pipefail
         IFS=$'"'"'\n\t'"'"'
+        FIXTURE_OPERATORS=("${@:4}") LINKED_HOME="$3"
         INVOKING_USER=op OWNER_USER=svc SANDBOX_ROOT=/var/opt/ai-tools/sandbox-projects
-        ai_tools_conf__read_list() { local -n _listed_operators="$1"; _listed_operators=(op svc); }
+        ai_tools_conf__read_list() { local -n _listed_operators="$1"; _listed_operators=("${FIXTURE_OPERATORS[@]}"); }
         getent() { case "$2" in op) printf "op:x:1:1::/nonexistent-home/op:/bin/bash\n" ;;
-                                svc) printf "svc:x:2:2::/nonexistent-home/svc:/bin/bash\n" ;; *) return 2 ;; esac; }
+                                svc) printf "svc:x:2:2::/nonexistent-home/svc:/bin/bash\n" ;;
+                                relative) printf "relative:x:3:3::relative-home:/bin/bash\n" ;;
+                                linked) printf "linked:x:4:4::%s:/bin/bash\n" "${LINKED_HOME}" ;;
+                                broken) return 1 ;; *) return 2 ;; esac; }
         ai_tools_log__sanitize() { printf "%s" "$1"; }
         die() { printf "%s\n" "$1"; exit 1; }
         eval "$1"
         rc=0; ( _ai_tools_ai_tools__require_outside_operator_config "$2" claim ) || rc=$?
         printf "rc=%s\n" "${rc}"
-    ' _ "${config_text}" "$1" 2>/dev/null
+    ' _ "${config_text}" "$1" "${TESTDIR}/linked-home" "${@:2}" 2>/dev/null
 }
 for path in /nonexistent-home/svc/.config/ai-tools-other /nonexistent-home/svc/projects/api /nonexistent-home/svc/.configx; do
-    out="$(config_run "${path}")"
+    out="$(config_run "${path}" op svc)"
     [[ "${out}" == "rc=0" ]] && pass "${path#/nonexistent-home/} passes" || fail "${path} was refused: $(_san "${out}")"
 done
 for path in /nonexistent-home/svc/.config/ai-tools/llamacpp /nonexistent-home/svc/.config/ai-tools /nonexistent-home/op/.config/ai-tools/a/b \
             /nonexistent-home/svc/.config; do
-    out="$(config_run "${path}")"
+    out="$(config_run "${path}" op svc)"
     [[ "${out}" == "MSG-U4F6"$'\n'"rc=1" ]] && pass "${path#/nonexistent-home/} is refused under MSG-U4F6" \
         || fail "${path}: expected MSG-U4F6 and rc=1, got $(_san "${out}")"
 done
+out="$(config_run /nonexistent-home/svc/projects/api op svc gone)"
+[[ "${out}" == "rc=0" ]] && pass "an operator the account database does not hold has no configuration to guard" \
+    || fail "an absent operator: $(_san "${out}")"
+for operator in broken relative; do
+    out="$(config_run /nonexistent-home/svc/projects/api op svc "${operator}")"
+    [[ "${out}" == "MSG-M2F2"$'\n'"rc=1" ]] && pass "an operator whose lookup gives no absolute home (${operator}) refuses under MSG-M2F2" \
+        || fail "the ${operator} operator: expected MSG-M2F2 and rc=1, got $(_san "${out}")"
+done
+out="$(config_run "${TESTDIR}/elsewhere/ai-tools/project" op svc linked)"
+[[ "${out}" == "MSG-U4F6"$'\n'"rc=1" ]] \
+    && pass "a configuration directory reached through a symbolic link in a home this account enters is refused" \
+    || fail "the linked configuration: expected MSG-U4F6 and rc=1, got $(_san "${out}")"
 
 finish

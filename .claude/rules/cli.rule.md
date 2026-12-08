@@ -510,7 +510,8 @@ being the authoritative one.
   loaded, the remedy line names that manager's `daemon-reload` ahead of both (`ai_tools_services__read_remedy`).
   The journal query cannot use either: `journalctl --user-unit` as root reads **root's** user units, so the unit is
   selected by the journal fields instead (`sudo journalctl _SYSTEMD_USER_UNIT=<unit> _UID=<sandbox uid>`), which ANDs
-  across the two field names and catches both the unit's own output and the `systemd-cat` lines its script emits.
+  across the two field names and selects the unit's own output; the copies a script sends through `systemd-cat` have
+  been read without the unit field, and the query does not select those.
 - `projects list` — report every line of the registry by its kind (`project` / `sandbox` / `disabled`, with the enable
   command that restores it / `exclude` for an excluded path) with each project's git `safe.directory` status, then
   a **Suggested cleanup** section flagging inconsistent hand-edited lines, each with a copy-paste remediation carrying
@@ -745,9 +746,10 @@ that opens the directory, where the predicate the claim's own traverse grant pas
 ([safe-paths](safe-paths.rule.md)); with that grant the claim completes. The invoker needs the grant for the run alone,
 since every later read of the tree is the target's, so the refusal prints it as a round trip: `traverse_grant_plan`'s
 grant for the invoker, the command again (`_ai_tools_ai_tools__format_current_command`), the restore of the invoker's
-entry and the mask as read before the grant (`_ai_tools_ai_tools__plan_traverse_restore`), and the `getfacl` that shows
-the result. A re-run that names a further directory prints its own pair, and each grant stays until the command
-completes.
+entry and the mask as read before the grant, a mask the directory did not have removed
+(`_ai_tools_ai_tools__plan_traverse_restore`), and the `getfacl` that shows the result. The refusal lists each entry
+the raised mask lets pass while the grant stands, as the claim's prompt does. A re-run that names a further directory
+prints its own pair, and each grant stays until the command completes.
 
 **It uses a grant the caller already holds.** `sudo -u <target>` rides the caller's **general** sudo grant, the axis
 [ref-section-e7n8](../../CLAUDE.md#ref-section-e7n8) names, so an operator who reaches it could already act
@@ -1010,7 +1012,10 @@ with `restorecon -FR` by path (`ai_tools_relabel__label_operator_conf`), a walk 
 by descriptor. `_ai_tools_ai_tools__require_outside_operator_config` refuses a claim or a create of that directory,
 a path under it, or a directory holding it, which would take it into the claim's walks (`MSG-U4F6`) before the first
 write, reading the operators from `OPERATORS` with the invoker and the target added, so a tree the sandbox account
-writes does not sit under that walk.
+writes does not sit under that walk. A name the account database does not hold has no configuration to guard; any other
+failed lookup refuses (`MSG-M2F2`), since the location the check needs is not known. A home the invoker cannot enter is
+read as written past the last component it reaches, so a configuration directory reached through a symbolic link inside
+it is not seen by the check.
 
 **The project root must carry a group or other bit.** The same helpers leave an owner-only path as it is
 ([ref-definition-e3h3](secret-handling.rule.md#ref-definition-e3h3)), so a root at `700`, `600` or `500` would take

@@ -820,11 +820,10 @@ _ai_tools_ai_tools__format_current_command() {
 
 # _ai_tools_ai_tools__plan_traverse_restore <dir> <account> <argv-var>  -- set <argv-var> to the setfacl arguments
 # that return <dir>'s access ACL to the state read now once traverse_grant_plan's grant for <account> has been applied:
-# the account's own entry back to the permissions it holds now, or removed, and the mask back to what it is now.
-# Where <dir> has no mask, the removal is made without -n, so setfacl recalculates the mask from the entries left,
-# which then equals the owning group's permissions, as before the grant. Returns 1, with <argv-var> empty, where the ACL
-# could not be read or an entry the restore names is outside the shape setfacl writes back, so no grant is offered
-# whose restore is not known.
+# the account's own entry back to the permissions it holds now, or removed, and the mask back to what it is now,
+# or removed where <dir> has no mask now, which is the case where it does not carry a named entry either. Returns 1,
+# with <argv-var> empty, where the ACL could not be read or an entry the restore names is outside the shape setfacl
+# writes back, so no grant is offered whose restore is not known.
 _ai_tools_ai_tools__plan_traverse_restore() {
     local dir="$1" account="$2"
     local -n _restore_argv="$3"
@@ -840,14 +839,13 @@ _ai_tools_ai_tools__plan_traverse_restore() {
     done <<< "${acl_text}"
     [[ -z "${mask_perms}" || "${mask_perms}" =~ ^[r-][w-][x-]$ ]] || return 1
     [[ -z "${account_perms}" || "${account_perms}" =~ ^[r-][w-][x-]$ ]] || return 1
-    if [[ -n "${account_perms}" ]]; then
-        _restore_argv=(-n -m "u:${account}:${account_perms}")
-    elif [[ -n "${mask_perms}" ]]; then
-        _restore_argv=(-n -x "u:${account}")
+    if [[ -z "${mask_perms}" ]]; then
+        _restore_argv=(-n -x "u:${account},m::")
+    elif [[ -n "${account_perms}" ]]; then
+        _restore_argv=(-n -m "u:${account}:${account_perms}" -m "m::${mask_perms}")
     else
-        _restore_argv=(-x "u:${account}")
+        _restore_argv=(-n -x "u:${account}" -m "m::${mask_perms}")
     fi
-    [[ -z "${mask_perms}" ]] || _restore_argv+=(-m "m::${mask_perms}")
     return 0
 }
 
@@ -860,15 +858,17 @@ _ai_tools_ai_tools__plan_traverse_restore() {
 # command again, the restore of the directory's ACL, and the getfacl that shows it. The grant is traverse_grant_plan's
 # for the invoker, `-n` with the mask raised to carry execute, since a recalculated mask would widen every masked entry;
 # the restore puts back the invoker's entry and the mask as read before the grant. The invoker reads that ACL, since
-# <ancestor>'s parent is one it enters. The grant serves the run alone: the path is resolved at the CLI, and the tree is
-# read and written as the target. The walk names the first directory the invoker cannot enter, so a re-run names
-# the next, and each grant stays until the command completes.
+# <ancestor>'s parent is one it enters, and the refusal names each entry the raised mask gives traverse while the grant
+# stands. The grant serves the run alone: the path is resolved at the CLI, and the tree is read and written
+# as the target. The walk names the first directory the invoker cannot enter, so a re-run names the next, and each grant
+# stays until the command completes.
 refuse_unreachable_path() {
     local path blocked_ancestor quoted_ancestor
     path="$(ai_tools_log__sanitize "$1")"
     blocked_ancestor="$(ai_tools_log__sanitize "$2")"
     local -a explanation_lines=("ai-tools resolves a project's path as the account that runs it, ${INVOKING_USER}, so every directory on the path to the project has to be one ${INVOKING_USER} can enter.")
-    local -a remedy_lines=() command_lines=() grant_argv=() grant_widened=() restore_argv=()
+    local -a remedy_lines=() command_lines=() widened_lines=() grant_argv=() grant_widened=() restore_argv=()
+    local widened_entry
     if [[ -n "${FOR_OPERATOR}" ]]; then
         explanation_lines+=("A --for run resolves the path as ${INVOKING_USER} and then reads and writes the tree as ${FOR_OPERATOR}.")
         case "${COMMAND}" in
@@ -880,9 +880,16 @@ refuse_unreachable_path() {
                 && _ai_tools_ai_tools__plan_traverse_restore "$2" "${INVOKING_USER}" restore_argv; then
             quoted_ancestor="$(_quote_path "$2")"
             remedy_lines+=("${blocked_ancestor} belongs to ${OWNER_USER}, so root or ${OWNER_USER} can let ${INVOKING_USER} pass through it for this command: add the traverse-only grant, run the command again as ${INVOKING_USER}, then restore the directory's ACL. getfacl then shows the ACL as it was before the grant. A re-run that names a further directory prints a grant and a restore of its own: keep every grant until the command completes, then run each restore.")
+            if (( ${#grant_widened[@]} )); then
+                remedy_lines+=("Until the restore, the directory's mask carries execute, so these entries can pass through it too:")
+                for widened_entry in "${grant_widened[@]}"; do
+                    widened_lines+=("      $(ai_tools_log__sanitize "${widened_entry}")")
+                done
+            fi
             # Each command is an indented line, which die()'s emitter prints under the frame unwrapped
             # (messaging.rule.md).
-            command_lines=("    setfacl $(join_words "${grant_argv[@]}") -- ${quoted_ancestor}" \
+            command_lines=("${widened_lines[@]+"${widened_lines[@]}"}" \
+                           "    setfacl $(join_words "${grant_argv[@]}") -- ${quoted_ancestor}" \
                            "    $(_ai_tools_ai_tools__format_current_command)" \
                            "    setfacl $(join_words "${restore_argv[@]}") -- ${quoted_ancestor}" \
                            "    getfacl -p ${quoted_ancestor}")
@@ -2048,7 +2055,7 @@ grant_ancestor_traversal() {
             failed=true
             (( ${#grant_argv[@]} )) || grant_argv=(-n -m "u:${SANDBOX_USER}:--x")
             warn "reach: could not grant on ${a} -- run it as ${OWNER_USER} or as root:"
-            say  "      ${C_BOLD}setfacl ${grant_argv[*]} -- ${a}${C_RST}"
+            say  "      ${C_BOLD}setfacl $(join_words "${grant_argv[@]}") -- $(_quote_path "${a}")${C_RST}"
         fi
     done
     ! ${failed}
@@ -2915,18 +2922,32 @@ is_project_tree_pristine() {
 # (ai_tools_relabel__label_operator_conf), so a project there would put a tree the sandbox account writes under a root
 # walk that follows paths; a project holding it would take it into the claim's ACL, setgid and label walks.
 # The operators come from OPERATORS, with the invoker and the target added, so an operator.conf this account cannot read
-# still guards the two accounts the run names. <dir> is canonical; each config directory is resolved with `realpath -m`,
-# which reads a home this account cannot enter as written.
+# still guards the two accounts the run names. A name the account database does not hold (getent exit 2) has no
+# configuration to guard; any other failed lookup, and a home that is not an absolute path, refuse (MSG-M2F2), since
+# the location the check needs is not known. <dir> is canonical; each config directory is resolved with `realpath -e`,
+# and with `realpath -m` where a component does not resolve, which reads a home this account cannot enter as written:
+# a symbolic link inside such a home is not followed there, and the check does not see a configuration directory reached
+# through one.
 _ai_tools_ai_tools__require_outside_operator_config() {
-    local project_dir="$1" verb="$2" operator_name operator_home config_dir
+    local project_dir="$1" verb="$2" operator_name operator_home config_dir passwd_entry lookup_status
     local operator_config_file="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
     local -a operators=()
     ai_tools_conf__read_list operators "${operator_config_file}" OPERATORS 2>/dev/null || operators=()
     for operator_name in "${operators[@]+"${operators[@]}"}" "${INVOKING_USER}" "${OWNER_USER}"; do
         [[ -n "${operator_name}" ]] || continue
-        operator_home="$(getent passwd "${operator_name}" 2>/dev/null | cut -d: -f6)" || operator_home=""
-        [[ "${operator_home}" == /* ]] || continue
-        config_dir="$(realpath -m -- "${operator_home}/.config/ai-tools" 2>/dev/null)" || continue
+        lookup_status=0
+        passwd_entry="$(getent passwd "${operator_name}" 2>/dev/null)" || lookup_status=$?
+        (( lookup_status != 2 )) || continue
+        operator_home=""
+        (( lookup_status != 0 )) || operator_home="$(cut -d: -f6 <<< "${passwd_entry}")"
+        config_dir=""
+        if [[ "${operator_home}" == /* ]]; then
+            config_dir="$(realpath -e -- "${operator_home}/.config/ai-tools" 2>/dev/null)" \
+                || config_dir="$(realpath -m -- "${operator_home}/.config/ai-tools" 2>/dev/null)" || config_dir=""
+        fi
+        [[ -n "${config_dir}" ]] \
+            || die MSG-M2F2 "cannot ${verb} the project: the account database does not give ${operator_name}'s home, so the project cannot be checked against that operator's ai-tools configuration" \
+                "getent passwd ${operator_name} shows the entry the check reads."
         [[ "${project_dir}" == "${config_dir}" || "${project_dir}" == "${config_dir}/"* \
             || "${config_dir}" == "${project_dir%/}/"* ]] || continue
         die MSG-U4F6 "cannot ${verb} a project that overlaps ${operator_name}'s ai-tools configuration: $(ai_tools_log__sanitize "${project_dir}")" \
@@ -6183,8 +6204,8 @@ status_fmt_age() {
 #   * the journal query matches on the JOURNAL FIELDS instead: `journalctl --user-unit` as root
 #     reads ROOT's user units, never another account's, so the unit is selected by
 #     _SYSTEMD_USER_UNIT and narrowed to the sandbox account by _UID (different field names AND
-#     together). This catches the unit's own output and the `systemd-cat` lines its script emits,
-#     since both are logged from the same cgroup.
+#     together). That selects the unit's own output; the copies a script sends through `systemd-cat` have been
+#     read without the unit field, and the query does not select those.
 #   * reset-failed precedes the restart: a unit whose retries spent its start limit refuses a
 #     start until its interval passes or it is reset, and the reset is a no-op on a unit that has not failed.
 # [remedy] is ai_tools_services__read_remedy's line for the record, printed ahead of the restart:

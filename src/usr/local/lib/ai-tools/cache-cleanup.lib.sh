@@ -548,7 +548,7 @@ ai_tools_cache_cleanup__get_remedy() {
         unknown)          printf 'no launch could tell whether another session was running, so the cache was left in place' ;;
         links)            printf 'each was removed as a link and its target left alone; a process of the sandbox account planted it, or a copy of the home broke it -- `sudo atr audit` names what ran in the sessions since' ;;
         overdue)          printf 'another session was active at every launch for two weeks: end them all gracefully or with `atr stop`, and the cleanup runs at the next session start' ;;
-        no-record)        printf 'no launch has recorded a cleanup since this cache came due: the next session start with no other session running removes it' ;;
+        no-record)        printf 'no launch has recorded a cleanup since this cache came due: a session start removes it when no other session is running and it takes the lock on the state file' ;;
         *)                printf 'the cache stays as it is until a run removes it' ;;
     esac
 }

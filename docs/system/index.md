@@ -62,8 +62,9 @@ could not tell whether one was, or no launch recorded a cleanup. It does not
 change the exit status. Where an `OVERDUE` line reads `SKIPPED (sessions)`, end
 every session — let each finish, or `atr stop` ends them all — and the next
 session start cleans it. Where it reads `absent` or `cleaned`, no launch has
-recorded a cleanup since, and the next session start with no other session
-running cleans it. `atr admin status` also shows how much each cache holds now.
+recorded a cleanup since; a session start cleans it when no other session is
+running and it takes the lock on the state file. `atr admin status` also shows
+how much each cache holds now.
 
 `atr audit` is the other starting point — it reads the trails and reports
 what refused, was rejected, was stranded, or was flagged over a window you give
