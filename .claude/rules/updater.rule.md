@@ -903,23 +903,25 @@ operation.
 behind an `--allow-scripts` allowlist scoped to the named managed tools (never a blanket allow-all). `npm install`
 verifies each package's registry integrity hash, so a corrupted download is rejected.
 
-**No package code runs before the signature verdict.** Both provisioners set `npm_config_ignore_scripts` for every
-install of the run. npm reads it from the environment, so the installs `nvm install` and `nvm reinstall-packages` make
-are covered with `install_packages`'s. The scripts run afterwards, once the audit has verified the tree, or could not
-on a host that declares a registry that does not sign; every other verdict ends the run ahead of them. Each managed
-package's own `preinstall`, `install` and `postinstall` run through `npm run --if-present` in that package's directory
-(`run_install_scripts` in `nvm-update.sh`; in `ai-tools-bootstrap` the same loop runs as `SANDBOX_USER` between its
-signature check and its launcher re-link), so the packages named are the set whose scripts run and a dependency's script
-does not run, as at install. `npm rebuild` under the `--allow-scripts` allowlist does not serve here: its gate reads
-a package's identity from the registry URL a lockfile records, and a global tree does not carry a hidden lockfile, so it
-blocks every script. The scripts run in the sandbox account's own `--user` manager, outside `ai_tools_t`,
-where the account's DAC reach is the boundary: each enabled agent's credential files, every claimed project
-and the TypeSafe key. A package the registry signature does not cover is therefore on disk when the gate dies and has
-not run any code as that account. The scripts are what complete a package — `@anthropic-ai/claude-code`'s postinstall
-copies its native binary over the `bin/claude.exe` placeholder — so the launcher re-link, the entrypoint verifier
-and the incomplete-package read run after them. A script that fails ends the run as a fault naming the provisioning
-command: the package is installed without it, and a launch of such an agent is refused at the pin until a run completes
-it. `tests/unit/toolchain.sh` reads both provisioners for the order.
+**No package's install script runs before the signature verdict.** Both provisioners set `npm_config_ignore_scripts`
+for every install of the run. npm reads it from the environment, so the installs `nvm install`
+and `nvm reinstall-packages` make are covered with `install_packages`'s. The scripts run afterwards, once the audit has
+verified the tree, or could not on a host that declares a registry that does not sign; every other verdict ends the run
+ahead of them. Each managed package's own `preinstall`, `install` and `postinstall` run through `npm run --if-present`
+in that package's directory (`run_install_scripts` in `nvm-update.sh`; in `ai-tools-bootstrap` the same loop runs
+as `SANDBOX_USER` between its signature check and its launcher re-link), so the packages named are the set whose scripts
+run and a dependency's script does not run, as at install. `npm rebuild` under the `--allow-scripts` allowlist does not
+serve here: its gate reads a package's identity from the registry URL a lockfile records, and a global tree does not
+carry a hidden lockfile, so it blocks every script. The scripts run in the sandbox account's own `--user` manager,
+outside `ai_tools_t`, where the account's DAC reach is the boundary: each enabled agent's credential files, every
+claimed project and the TypeSafe key. A package the registry signature does not cover is therefore on disk when the gate
+dies and has not run its install scripts as that account. npm is the exception: each provisioner updates it first
+and runs it for the other installs and for the audit, so the npm a run installs runs as that account before its own
+verdict. The scripts are what complete a package — `@anthropic-ai/claude-code`'s postinstall copies its native binary
+over the `bin/claude.exe` placeholder — so the launcher re-link, the entrypoint verifier and the incomplete-package read
+run after them. A script that fails ends the run as a fault naming the provisioning command: the package is installed
+without it, and a launch of such an agent is refused at the pin until a run completes it. `tests/unit/toolchain.sh`
+reads both provisioners for the order.
 
 The integrity hash proves only that the download matches what the registry advertised, so npm registry **signature**
 verification closes the compromised-registry/mirror vector. `npm-verify.lib.sh` runs `npm audit signatures` (the
@@ -952,13 +954,14 @@ to verify.
 
 **The verdict gates activation: an audit that does not verify leaves the enabled agents' stable launchers where they
 were.** The updater audits twice: the tree in use before it installs into it, and what it installed before any
-of that runs. An **invalid** signature ends the run as a fault at either audit, with none of the refused tree's code
-run. An audit that **cannot complete** — a registry or a mirror that does not sign, an npm that cannot run the audit,
-a host that does not reach the keys endpoint — ends the run at the same point as a skip, since a later run may complete
-it. Where `operator.conf` sets `AI_TOOLS_REQUIRE_NPM_SIGNATURES` to a no value, that outcome warns and proceeds: it is
-the declaration of a registry that does not sign, read through `ai_tools_npm_verify__is_signature_required`, so a read
-that fails keeps the requirement, and it does not change what an invalid signature does. A verifier library that does
-not load is a fault before the run's first install, since a retry reads the same broken install.
+of that runs. An **invalid** signature ends the run as a fault at either audit, with none of the refused tree's install
+scripts run. An audit that **cannot complete** — a registry or a mirror that does not sign, an npm that cannot run
+the audit, a host that does not reach the keys endpoint — ends the run at the same point as a skip, since a later run
+may complete it. Where `operator.conf` sets `AI_TOOLS_REQUIRE_NPM_SIGNATURES` to a no value, that outcome warns
+and proceeds: it is the declaration of a registry that does not sign, read
+through `ai_tools_npm_verify__is_signature_required`, so a read that fails keeps the requirement, and it does not change
+what an invalid signature does. A verifier library that does not load is a fault before the run's first install, since
+a retry reads the same broken install.
 
 `ai-tools-bootstrap` takes the second audit alone, since its installs are the repair the operator asked for. An audit
 there that cannot complete, or a verifier that did not run, holds back every step that would run or wire a new package

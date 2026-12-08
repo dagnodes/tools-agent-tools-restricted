@@ -185,8 +185,8 @@ signatures of the toolchain in use, installs the current release
 under `/opt/ai-tools` with every package's install scripts held back, verifies
 its signatures again, and only once that verification passes runs those scripts
 and repoints each agent's launcher at the new binary — so a run that cannot
-verify leaves each enabled agent's launcher where it was, and no code
-from the unverified packages has run.
+verify leaves each enabled agent's launcher where it was, and none
+of the unverified packages' install scripts has run.
 
 Two consequences reach an operator:
 

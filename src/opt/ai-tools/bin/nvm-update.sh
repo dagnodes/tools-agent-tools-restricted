@@ -13,9 +13,9 @@
 #                            (npm plus each enabled agent's npm package, resolved from the
 #                            agent manifests via providers.lib.sh -- see main)
 #
-# No package code runs before the registry signature over the installed tree is checked: every npm install of the run
-# skips the packages' install scripts (npm_config_ignore_scripts, set in main), and run_install_scripts runs each
-# managed package's own once verify_toolchain_signatures has passed. updater.rule.md states what that covers.
+# No package's install script runs before the registry signature over the installed tree is checked: every npm install
+# of the run skips the packages' install scripts (npm_config_ignore_scripts, set in main), and run_install_scripts runs
+# each managed package's own once verify_toolchain_signatures has passed. updater.rule.md states what that covers.
 #
 # Every run records its outcome in a last-run stamp (see write_stamp), the only evidence an operator has of this unit's
 # health: it lives in the sandbox account's own `systemd --user` manager, which `atr status` cannot query
@@ -687,9 +687,9 @@ main() {
 
     log "Current: ${current_version}  ->  target: ${target_version}"
 
-    # Every npm install from here to the signature gate skips the packages' install scripts, so no package code runs
-    # as this account before the registry signature over the installed tree is checked. npm reads the variable
-    # from the environment, which covers the installs nvm makes (`nvm install` over the default packages,
+    # Every npm install from here to the signature gate skips the packages' install scripts, so no package's install
+    # script runs as this account before the registry signature over the installed tree is checked. npm reads
+    # the variable from the environment, which covers the installs nvm makes (`nvm install` over the default packages,
     # `nvm reinstall-packages` over the previous version's) as well as install_packages. run_install_scripts runs them
     # after the gate.
     export npm_config_ignore_scripts=true

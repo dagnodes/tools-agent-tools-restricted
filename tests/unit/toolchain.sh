@@ -567,8 +567,8 @@ else
         fail "the bootstrap installs at line ${first_install_line}, ahead of its cache removal at ${remover_line}"
     fi
 
-    # No package code runs before the signature verdict: every install of a run holds the install scripts back
-    # (npm_config_ignore_scripts, set ahead of the Node install so nvm's own installs are covered),
+    # No package's install script runs before the signature verdict: every install of a run holds the install scripts
+    # back (npm_config_ignore_scripts, set ahead of the Node install so nvm's own installs are covered),
     # and run_install_scripts runs each managed package's own through `npm run` after verify_toolchain_signatures, ahead
     # of the re-link, which needs the executable a script puts in place, and of the entrypoint verifier, which hashes
     # what a script put in place. The bootstrap keeps the same order around its verifier.
