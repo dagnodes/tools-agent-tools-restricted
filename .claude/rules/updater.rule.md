@@ -968,9 +968,10 @@ there that cannot complete, or a verifier that did not run, holds back every ste
 and applies the rest, ending the run non-zero, so an offline repair still applies what does not activate a package.
 
 On an update that leaves Node at its version, the second audit reads packages already in the version directory
-the stable links resolve into: an agent entrypoint there is refused at launch by the pin ([Two
-tiers](#two-tiers-and-what-each-one-claims)), and `npm` itself is not pinned, which [Deferred](#deferred) states.
-The first audit narrows that case to the packages the run itself brought in, and does not close it.
+the stable links resolve into: an agent entrypoint there that carries a pin is refused at launch by it ([Two
+tiers](#two-tiers-and-what-each-one-claims)), one without a pin only where the host requires verification, and `npm`
+itself is not pinned, which [Deferred](#deferred) states. The first audit narrows that case to the packages the run
+itself brought in, and does not close it.
 
 **The audit is not a check against the sandbox account.** It is npm's own report over a tree that account can rewrite,
 npm included, so what it decides is whether the registry or mirror answers the signature question; the check
