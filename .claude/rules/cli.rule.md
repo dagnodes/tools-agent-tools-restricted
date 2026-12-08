@@ -736,13 +736,15 @@ on a `--for` run, and `reg_filemode` for the `core.filemode` pin it writes into 
 pointing at the **invoker's** home, so the `git init` inside a create would configure the target's repository
 from the invoker's `~/.gitconfig`.
 
-**The path is resolved as the invoker, and the tree is read as its owner.** The invoker names the path, so resolving
-it, the ancestors' readings for the traverse grant, and every read of the registry run as the invoking operator;
-every read of the tree's interior runs through the seam, in the claim's owner-side read. A `create --for` into
-the target's private home therefore needs the invoker to hold traverse on that home, so its refusal names a location
-both accounts reach first, the clone area as the example, and then the traverse-only grant that opens the directory,
-where the predicate the claim's own traverse grant passes permits one ([safe-paths](safe-paths.rule.md)); with that
-grant the claim completes.
+**The path is resolved as the invoker, and the tree is read as its owner.** The invoker names the path, so resolving it,
+the ancestors' readings for the traverse grant, and every read of the registry run as the invoking operator; every read
+of the tree's interior runs through the seam, in the claim's owner-side read. A `create --for` into the target's private
+home therefore needs the invoker to hold traverse on that home, so the refusal (`MSG-D4Z6`) names a location both
+accounts reach first, for a create or a claim, the clone area as the example, and then the traverse-only grant
+that opens the directory, where the predicate the claim's own traverse grant passes permits one
+([safe-paths](safe-paths.rule.md)); with that grant the claim completes. The invoker needs the grant for the run alone,
+since every later read of the tree is the target's, so the refusal prints it as a round trip: the grant, the command
+again (`format_current_command`), the grant's removal, and the `getfacl` that shows the directory without it.
 
 **It uses a grant the caller already holds.** `sudo -u <target>` rides the caller's **general** sudo grant, the axis
 [ref-section-e7n8](../../CLAUDE.md#ref-section-e7n8) names, so an operator who reaches it could already act

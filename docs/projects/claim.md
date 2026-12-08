@@ -228,9 +228,11 @@ The claim resolves the path as you, with or without `--for`, so a project
 under a directory you cannot enter is refused, naming that directory.
 Under `--for` the refusal also names a location both accounts reach
 and, where the directory belongs to the target, the traverse-only `setfacl`
-that lets you enter it. The tree itself is read as `svc-ci`,
-through `sudo -u svc-ci`, so a claim over a tree only that account can read
-completes; one more password prompt can precede the review on a host
+that lets you enter it for this command, the command again, the grant's
+removal, and the `getfacl` that shows it gone ([Service
+accounts](../operators/service-accounts.md)). The tree itself is read
+as `svc-ci`, through `sudo -u svc-ci`, so a claim over a tree only that account
+can read completes; one more password prompt can precede the review on a host
 whose `sudo` does not cache the password ([Service
 accounts](../operators/service-accounts.md)). A refusal names `svc-ci`'s
 registry as `~svc-ci/.config/ai-tools/project-registry`, and each command it

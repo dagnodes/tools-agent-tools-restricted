@@ -253,8 +253,11 @@ under a directory you cannot enter is refused, naming that directory; under
 the refusal names a location both accounts reach, the clone area as the
 example, and then the traverse-only
 .B setfacl
-that lets you enter the directory, where it belongs to the other operator
-and is not a protected system directory.
+that lets you enter the directory for this command, where it belongs to the
+other operator and is not a protected system directory, followed by the
+command again, the grant's removal, and the
+.B getfacl
+that shows it gone.
 Every refusal fires before the directory
 is made; a step that fails after it leaves the directory in place, and the run
 names the directory and the

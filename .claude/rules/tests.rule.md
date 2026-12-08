@@ -1020,7 +1020,10 @@ that place the gzip reader's tools ahead of it.
 the owner-only refusal over a table of root modes: each mode without a group or other bit refused under the code
 for a first claim or for a listed project, with exit 1, beside a `750` root that passes as the control, a mode
 the owner-side read could not make passing, and the leftover-directory name of `projects create` cleared for that root
-alone.
+alone. It runs `refuse_unreachable_path` the same way: on a `--for` run the refusal names the traverse grant,
+the command again with `--for`, the grant's removal and the `getfacl`, in that order, offers a location only to a create
+or a claim, and offers no grant on a directory `grantable_ancestor` refuses, beside a run without `--for` that names
+neither.
 
 `postupgrade.sh` is that same reconciliation seen from the RPM side: `atr admin system post-upgrade` end to end,
 from dispatch through the registry to each treatment (see [providers](providers.rule.md)

@@ -3,11 +3,12 @@
 # tests/unit/claim-notice.sh
 # Hermetic check of what the claim reports ahead of its first write. The owner-only refusal reads the owner-side read's
 # mode of the project root and refuses a mode without a group or other bit, under one code for a root no registry line
-# names and another for a listed one.
+# names and another for a listed one. The refusal of a path under a directory the operator cannot enter names,
+# on a `--for` run, the traverse grant, the command again, the grant's removal and the getfacl that shows it gone.
 #
-# require_open_project_root is read out of the checkout's ai-tools.sh as text, through extract_function, and run
-# in a fresh shell with die stubbed to print its code and exit 1; a 750 root passing is its control. Pure: no install,
-# no root, no command of the CLI's. Skips outside a checkout.
+# Each function is read out of the checkout's ai-tools.sh as text, through extract_function, and run in a fresh shell
+# with die stubbed; a 750 root passing and a run without `--for` are the controls. Pure: no install, no root, no command
+# of the CLI's. Skips outside a checkout.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -80,5 +81,64 @@ out="$(refusal_left 700 false /p)"
 out="$(refusal_left 700 false /other)"
 [[ "${out}" == "left=/other" ]] && pass "a leftover-directory name for another directory is kept" \
     || fail "the refusal changed another directory's leftover-directory name: $(_san "${out}")"
+
+section "ai-tools projects: a path under a directory the operator cannot enter names the grant's whole round trip (unit)"
+# refuse_unreachable_path and the two formatters it calls, read as text and run with die stubbed to print its arguments
+# one per line, the sanitizer an identity and grantable_ancestor answering the case's status.
+unreachable_text=""
+for fn in _quote_path format_current_command refuse_unreachable_path; do
+    unreachable_text+="$(extract_function "${CLI}" "${fn}")"$'\n'
+done
+# unreachable_run <command> <for-operator> <grant-status> : the refusal of /home/svc/a dir/p under /home/svc/.config.
+# shellcheck disable=SC2016  # the inner shell expands these, not this one
+unreachable_run() {
+    "${BASH}" -c '
+        set -euo pipefail
+        IFS=$'"'"'\n\t'"'"'
+        GRANT_STATUS="$4" INVOKING_USER=op OWNER_USER=svc FOR_OPERATOR="$3" SANDBOX_ROOT=/var/opt/ai-tools/sandbox-projects
+        COMMAND="$2"; COMMAND_TOKENS=2
+        IFS=" " read -r -a COMMAND_LINE <<<"${COMMAND}"; COMMAND_LINE+=("/home/svc/a dir/p")
+        ai_tools_log__sanitize() { printf "%s" "$1"; }
+        grantable_ancestor() { return "${GRANT_STATUS}"; }
+        die() { printf "%s\n" "$@"; exit 1; }
+        eval "$1"
+        refuse_unreachable_path "/home/svc/a dir/p" /home/svc/.config
+    ' _ "${unreachable_text}" "$1" "$2" "$3" 2>/dev/null || true
+}
+# unreachable_line_number <output> <line> : the number of the line equal to <line>, or 0.
+unreachable_line_number() { grep -nxF -- "$2" <<<"$1" | awk -F: 'NR == 1 { print $1 }' || true; }
+
+out="$(unreachable_run "projects unclaim" svc 0)"
+grant="$(unreachable_line_number "${out}" '    setfacl -m u:op:--x /home/svc/.config')"
+rerun="$(unreachable_line_number "${out}" '    atr projects unclaim --for svc /home/svc/a\ dir/p')"
+revoke="$(unreachable_line_number "${out}" '    setfacl -x u:op /home/svc/.config')"
+check="$(unreachable_line_number "${out}" '    getfacl -p /home/svc/.config')"
+if [[ "$(head -n 1 <<<"${out}")" == MSG-D4Z6 ]] && (( ${grant:-0} > 0 && rerun > grant && revoke > rerun && check > revoke )); then
+    pass "a --for unclaim names the grant, the same command again with --for, the grant's removal and the getfacl, in that order"
+else
+    fail "the --for unclaim refusal did not name the round trip in order: $(_san "${out}")"
+fi
+if (( ${grant:-0} > 0 )) && ! grep -qF "Put the project in a directory" <<<"${out}"; then
+    pass "a --for unclaim does not offer a location for a project it releases"
+else
+    fail "a --for unclaim offers moving a project it releases, or was not refused: $(_san "${out}")"
+fi
+out="$(unreachable_run "projects claim" svc 0)"
+grep -qF "Put the project in a directory both op and svc reach" <<<"${out}" \
+    && (( $(unreachable_line_number "${out}" '    atr projects claim --for svc /home/svc/a\ dir/p') > 0 )) \
+    && pass "a --for claim offers a location both accounts reach beside the grant's round trip" \
+    || fail "the --for claim refusal: $(_san "${out}")"
+out="$(unreachable_run "projects claim" svc 1)"
+if [[ "$(head -n 1 <<<"${out}")" == MSG-D4Z6 ]] && ! grep -qF "setfacl" <<<"${out}"; then
+    pass "a directory grantable_ancestor refuses is refused under MSG-D4Z6 and not offered a grant"
+else
+    fail "a directory no grant may cover: $(_san "${out}")"
+fi
+out="$(unreachable_run "projects claim" "" 0)"
+if [[ "$(head -n 1 <<<"${out}")" == MSG-D4Z6 ]] && ! grep -qF "setfacl" <<<"${out}" && ! grep -qF "Put the project" <<<"${out}"; then
+    pass "a run without --for is refused under MSG-D4Z6 with no remedy for another account"
+else
+    fail "the refusal without --for: $(_san "${out}")"
+fi
 
 finish

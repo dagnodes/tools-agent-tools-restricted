@@ -807,29 +807,52 @@ _quote_path() {
     printf '%q' "$1"
 }
 
+# format_current_command  -- print this run's command line as an operator retypes it: `atr`, the command words,
+# `--for <target>` where the run has one, and the command's own arguments, each in bash's %q encoding under the C
+# locale, so a path carrying a space or a byte outside printable ASCII pastes as the word that was typed.
+format_current_command() {
+    local word LC_ALL=C
+    printf 'atr'
+    for word in "${COMMAND_LINE[@]:0:COMMAND_TOKENS}"; do printf ' %s' "${word}"; done
+    [[ -z "${FOR_OPERATOR}" ]] || printf ' --for %q' "${FOR_OPERATOR}"
+    for word in "${COMMAND_LINE[@]:COMMAND_TOKENS}"; do printf ' %q' "${word}"; done
+}
+
 # refuse_unreachable_path <path> <ancestor>  -- die naming <ancestor>, an ancestor of <path> the invoking user cannot
 # enter. The CLI resolves a project's path as the invoker, a `--for` run included, so a project under such a directory
-# cannot be named from this account at all. On a `--for` run the remedies print ahead of the refusal: a location
-# both accounts reach first, the clone area as the example, then the traverse-only grant that opens the directory
-# where grantable_ancestor permits a grant on it -- the predicate the claim's own traverse grant passes, so a protected
-# system directory and any home root but the target's own are never offered.
+# cannot be named from this account at all. On a `--for` run the refusal names the remedies under its frame:
+# for `projects create` and `projects claim`, a location both accounts reach, the clone area as the example;
+# and, where grantable_ancestor permits a grant on the directory -- the predicate the claim's own traverse grant passes,
+# so a protected system directory and any home root but the target's own are never offered -- the traverse-only grant,
+# this command again, the grant's removal and the getfacl that shows it gone. The grant serves this one run: the path is
+# resolved at the CLI alone, and the tree is read and written as the target. The walk reads as the invoker, so it names
+# the first directory it cannot enter, and a re-run names the next.
 refuse_unreachable_path() {
-    local path blocked_ancestor
+    local path blocked_ancestor quoted_ancestor
     path="$(ai_tools_log__sanitize "$1")"
     blocked_ancestor="$(ai_tools_log__sanitize "$2")"
     local -a why=("ai-tools resolves a project's path as the account that runs it, ${INVOKING_USER}, so every directory on the path to the project has to be one ${INVOKING_USER} can enter.")
+    local -a remedy=() commands=()
     if [[ -n "${FOR_OPERATOR}" ]]; then
         why+=("A --for run resolves the path as ${INVOKING_USER} and then reads and writes the tree as ${FOR_OPERATOR}.")
-        # Remedies print plain ahead of die(), whose emitter would wrap a command across lines (messaging.rule.md).
-        local -a remedy=("Put the project in a directory both ${INVOKING_USER} and ${FOR_OPERATOR} reach, such as one under ${SANDBOX_ROOT}.")
+        case "${COMMAND}" in
+            "projects create"|"projects claim")
+                remedy+=("Put the project in a directory both ${INVOKING_USER} and ${FOR_OPERATOR} reach, such as one under ${SANDBOX_ROOT}.") ;;
+        esac
         if grantable_ancestor "$2"; then
-            remedy+=("" "Or, since ${blocked_ancestor} belongs to ${OWNER_USER}, let ${INVOKING_USER} enter it without listing it -- run as root or as ${OWNER_USER}:" "" \
-                     "    setfacl -m u:${INVOKING_USER}:--x $(_quote_path "$2")")
+            quoted_ancestor="$(_quote_path "$2")"
+            remedy+=("${blocked_ancestor} belongs to ${OWNER_USER}, so root or ${OWNER_USER} can let ${INVOKING_USER} pass through it for this command: add the traverse-only grant, run the command again as ${INVOKING_USER}, then remove the grant. getfacl then lists no user:${INVOKING_USER} entry. A run that names a further directory takes a grant of its own, removed the same way.")
+            # Each command is an indented line, which die()'s emitter prints under the frame, so a wrap does not split
+            # it
+            # (messaging.rule.md).
+            commands=("    setfacl -m u:${INVOKING_USER}:--x ${quoted_ancestor}" \
+                      "    $(format_current_command)" \
+                      "    setfacl -x u:${INVOKING_USER} ${quoted_ancestor}" \
+                      "    getfacl -p ${quoted_ancestor}")
         fi
-        printf '\n' >&2
-        printf '  %s\n' "${remedy[@]}" >&2
     fi
-    die MSG-D4Z6 "cannot enter ${blocked_ancestor} as ${INVOKING_USER}, so ${path} cannot be reached from this account" "${why[@]}"
+    die MSG-D4Z6 "cannot enter ${blocked_ancestor} as ${INVOKING_USER}, so ${path} cannot be reached from this account" \
+        "${why[@]}" "${remedy[@]+"${remedy[@]}"}" "${commands[@]+"${commands[@]}"}"
 }
 
 # resolve_existing_path <path>  -- canonicalize <path> (realpath -e) to stdout; die if it is absent, if it sits
