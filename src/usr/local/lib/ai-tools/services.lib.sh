@@ -280,6 +280,29 @@ ai_tools_services__format_age() {
     fi
 }
 
+# ai_tools_services__format_skip_reason <reason>  -- print `<outcome><TAB><remedy>` for a skipped run's REASON token:
+# what the run held back or left, then what the operator does about it, empty where the unit's own retry is the remedy.
+# A token this function does not word prints as itself. Both status reports render a skipped line from it, so they word
+# one reason alike; updater.rule.md lists the reasons nvm-update writes.
+ai_tools_services__format_skip_reason() {
+    local unsigned='the npm-verify line in the unit'\''s journal states why; where the registry or the mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in /etc/ai-tools/operator.conf'
+    case "${1:-}" in
+        offline)
+            printf 'the registry was unreachable -- nothing was installed or updated\t' ;;
+        clock)
+            printf '%s\t%s' 'the system clock read earlier than a file this host wrote -- nothing was changed' \
+                'set the clock: timedatectl set-time, or chronyc makestep once a time source is reachable' ;;
+        unverified)
+            printf "%s\t" "an agent's new release could not be verified against its vendor's signed manifest -- its launcher was not repointed" ;;
+        npm-unverified)
+            printf '%s\t%s' 'the npm registry signatures of the toolchain in use could not be verified -- nothing was installed or updated' "${unsigned}" ;;
+        npm-unverified-installed)
+            printf '%s\t%s' 'the npm registry signatures of the packages the run installed could not be verified -- their install scripts did not run and no launcher was repointed' "${unsigned}" ;;
+        *)
+            printf '%s\t' "${1:-no reason recorded}" ;;
+    esac
+}
+
 # _ai_tools_services__is_user_unit_installed <unit>  -- 0 when a system-wide `systemd --user unit` FILE of that name
 # exists. This is the one question about a sandbox-user unit the operator's session CAN answer: the unit files are
 # world-readable even though the manager that runs them is unreachable. It separates "installed but unqueryable"

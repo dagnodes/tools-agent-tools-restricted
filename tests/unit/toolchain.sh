@@ -471,8 +471,8 @@ updater="${REPO_ROOT}/src/opt/ai-tools/bin/nvm-update.sh"
 if [[ ! -d "${REPO_ROOT}/.git" || ! -r "${updater}" ]]; then
     skip "the updater's use of the readers" "not a checkout, so the updater cannot be read from the repository"
 else
-    remove_line="$(grep -n -m1 -E '^[[:space:]]+remove_residue "\$\{nvm_dir\}"' "${updater}" | cut -d: -f1)"
-    install_line="$(grep -n -m1 -E '^[[:space:]]+install_packages "\$\{allow_csv\}"' "${updater}" | cut -d: -f1)"
+    remove_line="$(grep -n -m1 -E '^[[:space:]]+remove_residue "\$\{nvm_dir\}"' "${updater}" | cut -d: -f1)" || true
+    install_line="$(grep -n -m1 -E '^[[:space:]]+install_packages "\$\{allow_csv\}"' "${updater}" | cut -d: -f1)" || true
     if [[ -z "${remove_line}" || -z "${install_line}" ]]; then
         fail "the updater's removal or install call is no longer where this reads it (removal -> ${remove_line:-none}, install -> ${install_line:-none})"
     elif (( remove_line < install_line )); then
@@ -483,9 +483,9 @@ else
 
     # The agent set is classified before the run's first write to the toolchain, so a fault ends the run with no Node
     # version installed and no package reinstalled.
-    classify_line="$(grep -n -m1 -F '< <(ai_tools_providers__evaluate_empty_agents)' "${updater}" | cut -d: -f1)"
-    node_install_line="$(grep -n -m1 -E '^[^#]*nvm install "\$\{target_version\}"' "${updater}" | cut -d: -f1)"
-    relink_copies_line="$(grep -n -m1 -F 'done < <(ai_tools_toolchain__relink_copies ' "${updater}" | cut -d: -f1)"
+    classify_line="$(grep -n -m1 -F '< <(ai_tools_providers__evaluate_empty_agents)' "${updater}" | cut -d: -f1)" || true
+    node_install_line="$(grep -n -m1 -E '^[^#]*nvm install "\$\{target_version\}"' "${updater}" | cut -d: -f1)" || true
+    relink_copies_line="$(grep -n -m1 -F 'done < <(ai_tools_toolchain__relink_copies ' "${updater}" | cut -d: -f1)" || true
     if [[ -z "${classify_line}" || -z "${node_install_line}" || -z "${relink_copies_line}" ]]; then
         fail "the updater's classification, Node install or copy repair is no longer where this reads it (classify -> ${classify_line:-none}, nvm install -> ${node_install_line:-none}, repair -> ${relink_copies_line:-none})"
     elif (( classify_line < relink_copies_line && classify_line < node_install_line )); then
@@ -494,7 +494,7 @@ else
         fail "the updater writes the toolchain before it classifies the agent set (classify -> ${classify_line}, repair -> ${relink_copies_line}, nvm install -> ${node_install_line})"
     fi
 
-    incomplete_line="$(grep -n -m1 -E 'ai_tools_toolchain__find_incomplete_agents "' "${updater}" | cut -d: -f1)"
+    incomplete_line="$(grep -n -m1 -E 'ai_tools_toolchain__find_incomplete_agents "' "${updater}" | cut -d: -f1)" || true
     if [[ -z "${incomplete_line}" || -z "${install_line}" ]]; then
         fail "the updater no longer reads ai_tools_toolchain__find_incomplete_agents before install_packages (read -> ${incomplete_line:-none}, install -> ${install_line:-none})"
     elif (( incomplete_line < install_line )) \
@@ -516,9 +516,9 @@ else
 
     # A package still incomplete after the install ends the run as a fault -- decided after the repoint loop, so one
     # incomplete agent never strands another's update, and ahead of the transient skip, which a reader takes as a retry.
-    fault_line="$(grep -n -m1 -F 'die MSG-U5N2 ' "${updater}" | cut -d: -f1)"
-    repoint_line="$(grep -n -m1 -F 'ai-tools-handback-client SYMLINK "' "${updater}" | cut -d: -f1)"
-    skip_line="$(grep -n -m1 -E '^[[:space:]]+\|\| skip unverified ' "${updater}" | cut -d: -f1)"
+    fault_line="$(grep -n -m1 -F 'die MSG-U5N2 ' "${updater}" | cut -d: -f1)" || true
+    repoint_line="$(grep -n -m1 -F 'ai-tools-handback-client SYMLINK "' "${updater}" | cut -d: -f1)" || true
+    skip_line="$(grep -n -m1 -F '|| skip "${entrypoint_unverified} agent entrypoint' "${updater}" | cut -d: -f1)" || true
     if [[ -z "${fault_line}" || -z "${repoint_line}" || -z "${skip_line}" ]]; then
         fail "the updater's incomplete-package fault, repoint or transient skip is no longer where this reads it (fault -> ${fault_line:-none}, repoint -> ${repoint_line:-none}, skip -> ${skip_line:-none})"
     elif (( repoint_line < fault_line && fault_line < skip_line )); then
@@ -532,10 +532,10 @@ else
     # has the space, and the bootstrap ahead of its first install, so a repair run does not fetch through a cache
     # a failed install left inconsistent.
     bootstrap="${REPO_ROOT}/src/usr/local/libexec/ai-tools/ai-tools-bootstrap.sh"
-    prune_line="$(grep -n -m1 -E '^[[:space:]]+prune_npm_cache$' "${updater}" | cut -d: -f1)"
-    remover_line="$(grep -n -m1 -F 'ai_tools_cache_cleanup__remove_group "${AI_TOOLS_CACHE_CLEANUP__SANDBOX_HOME}" npm-cache' "${bootstrap}" | cut -d: -f1)"
+    prune_line="$(grep -n -m1 -E '^[[:space:]]+prune_npm_cache$' "${updater}" | cut -d: -f1)" || true
+    remover_line="$(grep -n -m1 -F 'ai_tools_cache_cleanup__remove_group "${AI_TOOLS_CACHE_CLEANUP__SANDBOX_HOME}" npm-cache' "${bootstrap}" | cut -d: -f1)" || true
     first_install_line="$(grep -n -m1 -E 'npm (install|update) -g --allow-scripts="\$\{allow_scripts\}"' "${bootstrap}" \
-        | cut -d: -f1)"
+        | cut -d: -f1)" || true
     if grep -qE '^[^#]*npm cache clean' "${updater}" "${bootstrap}"; then
         fail "a provisioner still runs npm cache clean: $(grep -nE '^[^#]*npm cache clean' "${updater}" "${bootstrap}" | tr '\n' '|')"
     else
@@ -549,6 +549,16 @@ else
     else
         fail "the updater's cache removal (line ${prune_line}) does not follow the repoint (line ${repoint_line}) through the remover"
     fi
+    # The version prune reads the stable launcher links (unit/nvm-update.sh drives what it keeps), so it follows
+    # the repoint loop: a link that loop repointed names the new version, and one it held back still names the old.
+    prune_versions_line="$(grep -n -m1 -E '^[[:space:]]+prune_versions "\$\{node_alias\}"$' "${updater}" | cut -d: -f1)" || true
+    if [[ -z "${prune_versions_line}" || -z "${repoint_line}" ]]; then
+        fail "the updater's version prune or repoint is no longer where this reads it (prune -> ${prune_versions_line:-none}, repoint -> ${repoint_line:-none})"
+    elif (( repoint_line < prune_versions_line )); then
+        pass "the updater prunes Node versions after the repoint loop"
+    else
+        fail "the updater prunes Node versions at line ${prune_versions_line}, ahead of the repoint at ${repoint_line}"
+    fi
     if [[ -z "${remover_line}" || -z "${first_install_line}" ]]; then
         fail "the bootstrap's cache removal or first install is no longer where this reads it (removal -> ${remover_line:-none}, install -> ${first_install_line:-none})"
     elif (( remover_line < first_install_line )); then
@@ -557,17 +567,17 @@ else
         fail "the bootstrap installs at line ${first_install_line}, ahead of its cache removal at ${remover_line}"
     fi
 
-    # No package code runs before the signature verdict: every install of a run holds the install scripts back
-    # (npm_config_ignore_scripts, set ahead of the Node install so nvm's own installs are covered),
+    # No package's install script runs before the signature verdict: every install of a run holds the install scripts
+    # back (npm_config_ignore_scripts, set ahead of the Node install so nvm's own installs are covered),
     # and run_install_scripts runs each managed package's own through `npm run` after verify_toolchain_signatures, ahead
     # of the re-link, which needs the executable a script puts in place, and of the entrypoint verifier, which hashes
     # what a script put in place. The bootstrap keeps the same order around its verifier.
-    ignore_line="$(grep -n -m1 -E '^[[:space:]]+export npm_config_ignore_scripts=true$' "${updater}" | cut -d: -f1)"
-    verify_line="$(grep -n -m1 -E '^[[:space:]]+verify_toolchain_signatures$' "${updater}" | cut -d: -f1)"
-    unset_line="$(grep -n -m1 -E '^[[:space:]]+unset npm_config_ignore_scripts$' "${updater}" | cut -d: -f1)"
-    scripts_line="$(grep -n -m1 -E '^[[:space:]]+run_install_scripts "\$\{version_dir\}"' "${updater}" | cut -d: -f1)"
-    relink_line="$(grep -n -m1 -E '^[[:space:]]+relink_agent_launchers "\$\{target_version\}"' "${updater}" | cut -d: -f1)"
-    entrypoint_line="$(grep -n -m1 -E '^[[:space:]]+verify_agent_entrypoints "\$\{target_version\}"' "${updater}" | cut -d: -f1)"
+    ignore_line="$(grep -n -m1 -E '^[[:space:]]+export npm_config_ignore_scripts=true$' "${updater}" | cut -d: -f1)" || true
+    verify_line="$(grep -n -m1 -E '^[[:space:]]+verify_toolchain_signatures installed$' "${updater}" | cut -d: -f1)" || true
+    unset_line="$(grep -n -m1 -E '^[[:space:]]+unset npm_config_ignore_scripts$' "${updater}" | cut -d: -f1)" || true
+    scripts_line="$(grep -n -m1 -E '^[[:space:]]+run_install_scripts "\$\{version_dir\}"' "${updater}" | cut -d: -f1)" || true
+    relink_line="$(grep -n -m1 -E '^[[:space:]]+relink_agent_launchers "\$\{target_version\}"' "${updater}" | cut -d: -f1)" || true
+    entrypoint_line="$(grep -n -m1 -E '^[[:space:]]+verify_agent_entrypoints "\$\{target_version\}"' "${updater}" | cut -d: -f1)" || true
     if [[ -z "${ignore_line}" || -z "${verify_line}" || -z "${unset_line}" || -z "${scripts_line}" \
             || -z "${relink_line}" || -z "${entrypoint_line}" || -z "${node_install_line}" || -z "${install_line}" ]]; then
         fail "the updater's script hold-back, signature gate, rebuild, re-link or entrypoint check is no longer where this reads it (hold-back -> ${ignore_line:-none}, gate -> ${verify_line:-none}, unset -> ${unset_line:-none}, rebuild -> ${scripts_line:-none}, re-link -> ${relink_line:-none}, entrypoints -> ${entrypoint_line:-none})"
@@ -578,6 +588,25 @@ else
     else
         fail "the updater's order is not hold-back (${ignore_line}) < installs (${node_install_line}, ${install_line}) < gate (${verify_line}) < unset (${unset_line}) < rebuild (${scripts_line}) < re-link (${relink_line}), entrypoints (${entrypoint_line})"
     fi
+    # The tree in use is audited before the run installs into it, after the residue removal, so a run that stops there
+    # has still removed residue, and after the offline skip, which does not read a tree; the audit of what the run
+    # installed precedes every step that activates it. unit/nvm-update.sh drives what each audit's outcome does.
+    first_audit_line="$(grep -n -m1 -E '^[[:space:]]+verify_toolchain_signatures in-use$' "${updater}" | cut -d: -f1)" || true
+    offline_line="$(grep -n -m1 -F '|| skip "could not resolve the latest' "${updater}" | cut -d: -f1)" || true
+    if [[ -z "${first_audit_line}" || -z "${offline_line}" || -z "${remove_line}" || -z "${verify_line}" ]]; then
+        fail "the updater's audits, offline skip or residue removal are no longer where this reads them (in-use -> ${first_audit_line:-none}, installed -> ${verify_line:-none}, offline -> ${offline_line:-none}, removal -> ${remove_line:-none})"
+    elif (( offline_line < first_audit_line && remove_line < first_audit_line && first_audit_line < node_install_line \
+            && first_audit_line < install_line && verify_line < entrypoint_line && entrypoint_line < repoint_line \
+            && repoint_line < prune_versions_line )); then
+        pass "the updater audits the tree in use ahead of every install, and what it installed ahead of every step that activates it"
+    else
+        fail "the updater's audit order is not offline (${offline_line}), removal (${remove_line}) < in-use audit (${first_audit_line}) < installs (${node_install_line}, ${install_line}), installed audit (${verify_line}) < entrypoints (${entrypoint_line}) < repoint (${repoint_line}) < prune (${prune_versions_line})"
+    fi
+    # A verifier or resolver library that does not load ends the run: the updater does not define a function of one.
+    stub_lines="$(grep -nE '^[[:space:]]*ai_tools_[a-z0-9_]+__[a-z0-9_]+\(\)' "${updater}" || true)"
+    [[ -z "${stub_lines}" ]] \
+        && pass "the updater does not define a function of a library it loads" \
+        || fail "the updater defines a library function: $(tr '\n' '|' <<<"${stub_lines}")"
     # The scripts run per named package, in its own directory, so the set whose scripts run is the managed set itself;
     # `npm rebuild` is not used -- its allow-scripts gate reads an identity a global tree does not record.
     scripts_body="$(sed -n '/^run_install_scripts() {/,/^}/p' "${updater}")"
@@ -588,11 +617,11 @@ else
     else
         fail "run_install_scripts does not run each package's lifecycle scripts with npm run: '$(tr '\n' '|' <<<"${scripts_body}")'"
     fi
-    bootstrap_ignore_line="$(grep -n -m1 -E '^export npm_config_ignore_scripts=true$' "${bootstrap}" | cut -d: -f1)"
-    bootstrap_node_line="$(grep -n -m1 -E '^nvm install "\$\{NODE_MAJOR\}"$' "${bootstrap}" | cut -d: -f1)"
-    bootstrap_verify_line="$(grep -n -m1 -E '^[[:space:]]+ai_tools_npm_verify__verify_signatures$' "${bootstrap}" | cut -d: -f1)"
-    bootstrap_rebuild_line="$(grep -n -m1 -E '^[^#]*npm run --if-present "\$\{script\}"' "${bootstrap}" | cut -d: -f1)"
-    bootstrap_relink_line="$(grep -n -m1 -F 'ai_tools_providers__relink_launcher "$@"' "${bootstrap}" | cut -d: -f1)"
+    bootstrap_ignore_line="$(grep -n -m1 -E '^export npm_config_ignore_scripts=true$' "${bootstrap}" | cut -d: -f1)" || true
+    bootstrap_node_line="$(grep -n -m1 -E '^nvm install "\$\{NODE_MAJOR\}"$' "${bootstrap}" | cut -d: -f1)" || true
+    bootstrap_verify_line="$(grep -n -m1 -E '^[[:space:]]+ai_tools_npm_verify__verify_signatures$' "${bootstrap}" | cut -d: -f1)" || true
+    bootstrap_rebuild_line="$(grep -n -m1 -E '^[^#]*npm run --if-present "\$\{script\}"' "${bootstrap}" | cut -d: -f1)" || true
+    bootstrap_relink_line="$(grep -n -m1 -F 'ai_tools_providers__relink_launcher "$@"' "${bootstrap}" | cut -d: -f1)" || true
     if [[ -z "${bootstrap_ignore_line}" || -z "${bootstrap_node_line}" || -z "${bootstrap_verify_line}" \
             || -z "${bootstrap_rebuild_line}" || -z "${bootstrap_relink_line}" || -z "${first_install_line}" ]]; then
         fail "the bootstrap's script hold-back, installs, verifier, rebuild or re-link is no longer where this reads it (hold-back -> ${bootstrap_ignore_line:-none}, nvm install -> ${bootstrap_node_line:-none}, install -> ${first_install_line:-none}, verifier -> ${bootstrap_verify_line:-none}, rebuild -> ${bootstrap_rebuild_line:-none}, re-link -> ${bootstrap_relink_line:-none})"

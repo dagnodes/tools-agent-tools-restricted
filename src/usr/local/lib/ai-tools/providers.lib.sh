@@ -12,9 +12,8 @@
 #
 # Manifests and operator.conf are DATA, parsed through conf.lib.sh and never sourced, so a malformed or tampered file
 # yields a bad value rather than code running in the scripts that read it. conf.lib.sh is therefore a hard dependency:
-# a load failure leaves this file defining NO RESOLVER and returning non-zero, so a provisioner falls back (Node-only
-# bootstrap, npm-only update) and a launch refuses (ai-tools-run sources this file bare under `set -e`, and the launch
-# wrapper refuses too) rather than guessing which providers it has. The pure verdicts (ai_tools_providers__is_enabled,
+# a load failure leaves this file defining NO RESOLVER and returning non-zero, so a caller cannot guess which providers
+# it has; providers.rule.md names what each caller does then. The pure verdicts (ai_tools_providers__is_enabled,
 # ai_tools_providers__is_exit_sweep_required) take no input but their arguments, and ai_tools_providers__read_gate reads
 # operator.conf without a side effect, so tests/unit/providers.sh drives them over the truth table; the resolvers
 # around them read the files and print data-only stdout, with every refusal on stderr and in journald, naming the owner
@@ -749,6 +748,7 @@ ai_tools_providers__is_entrypoint_fcontext_valid() {
 ai_tools_providers__relink_launcher() {
     local version_dir="${1:-}" launcher="${2:-}" target="${3:-}" fcontext="${4:-}"
     local link="${version_dir}/bin/${launcher}" real_version_dir="" resolved="" containment_root pattern reason tmp
+    local temporary_link_created=0
     if ! ai_tools_providers__is_launcher_target_valid "${target}"; then
         _ai_tools_providers__warn MSG-J5C3 "refusing the launcher target for ${launcher}: $(printf '%q' "${target}") is not a relative path inside the version directory -- leaving ${link} as it is"
         return 1
@@ -788,8 +788,10 @@ ai_tools_providers__relink_launcher() {
         return 0
     fi
     tmp="$(mktemp -u "${version_dir}/bin/.${launcher}.XXXXXX" 2>/dev/null)" || tmp=""
-    if [[ -z "${tmp}" ]] || ! ln -s "../${target}" "${tmp}" 2>/dev/null || ! mv -Tf "${tmp}" "${link}" 2>/dev/null; then
-        [[ -n "${tmp}" ]] && rm -f -- "${tmp}" 2>/dev/null
+    # The temporary name is this call's only once `ln -s` created it; a name it found taken is left as it is.
+    if [[ -n "${tmp}" ]] && ln -s "../${target}" "${tmp}" 2>/dev/null; then temporary_link_created=1; fi
+    if (( ! temporary_link_created )) || ! mv -Tf "${tmp}" "${link}" 2>/dev/null; then
+        if (( temporary_link_created )); then rm -f -- "${tmp}" 2>/dev/null || true; fi
         _ai_tools_providers__warn MSG-A3S3 "could not write ${link} -> ../${target} -- leaving the launcher as it was"
         return 1
     fi

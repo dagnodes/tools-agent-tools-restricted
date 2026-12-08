@@ -39,8 +39,8 @@
 #   1  at least one signature is INVALID -- treat as tamper; the caller MUST fail closed
 #      (do NOT repoint the stable launcher symlink / do NOT activate the new toolchain)
 #   2  unable to verify (not root-eligible, npm too old, offline, no global packages, or an
-#      unsigned-registry package) -- not a tamper signal; the caller WARNS and continues,
-#      matching the best-effort posture of the rest of the updater
+#      unsigned-registry package) -- not a tamper signal; what a caller does with it is that
+#      caller's, stated in updater.rule.md (Toolchain provenance)
 # Detail goes to stderr, which both callers route to the journal: the packages that failed, and for each invalid
 # signature (the first 20) npm's own `code`, `keyid`, `integrity` and `message`: the inputs npm checked, which a reader
 # compares with the registry's keys endpoint and the package's published integrity, and npm's account of the failure.
@@ -249,4 +249,16 @@ ai_tools_npm_verify__verify_signatures() {
         *)       printf '%s could not read audit output -- unable to verify\n' "${_p}" >&2 ;;
     esac
     return "${rc}"
+}
+
+# ai_tools_npm_verify__is_signature_required <operator-conf> -- return 1 when <operator-conf> passes
+# ai_tools_conf__is_trusted and sets AI_TOOLS_REQUIRE_NPM_SIGNATURES to a no value (ai_tools_conf__is_no), 0 otherwise,
+# so a read that fails leaves the requirement in force. The requirement decides what a caller does with status 2 alone.
+# conf.lib.sh is the caller's to load; without it the requirement stands.
+ai_tools_npm_verify__is_signature_required() {
+    if ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 || ! declare -F ai_tools_conf__is_no >/dev/null 2>&1; then
+        return 0
+    fi
+    ai_tools_conf__is_trusted "$1" 2>/dev/null || return 0
+    ! ai_tools_conf__is_no "$1" AI_TOOLS_REQUIRE_NPM_SIGNATURES
 }

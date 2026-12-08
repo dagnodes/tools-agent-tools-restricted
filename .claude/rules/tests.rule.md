@@ -1202,6 +1202,13 @@ file in its fail direction — a disabled agent's link, a target outside the ver
 and an absent link each yield no version — and the pure verdict both status reports render their Node line from is
 driven over its table, the stamp's version carried only where it differs from the links'.
 
+`nvm-update.sh` drives the updater's own functions, read out of the checkout as text with `nvm` and the libraries they
+call stubbed, since the updater runs `main` on its last line and cannot be sourced; `toolchain.sh` reads the order
+`main` calls them in. Each case asserts the function moves toward keeping the toolchain as it was, beside a control
+that takes the other branch. The audit rows prove what a run does with each verdict and not what a verdict is worth:
+the audit is npm's report over a tree the sandbox account can rewrite ([updater](updater.rule.md)). It runs without
+root.
+
 `cache-cleanup.sh` pins the cache remover and the launch step (`cache-cleanup.lib.sh`,
 [ref-section-z4t8](updater.rule.md#ref-section-z4t8)). The remover runs outside the confined domain, so every case keeps
 a canary directory outside the fixture home, owned by the sandbox account, and asserts it intact: a link as the target,

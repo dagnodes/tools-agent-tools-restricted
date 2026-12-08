@@ -72,7 +72,7 @@ arrange that improves its own position, only states that shut it down.
 | which shared skills and subagents it loads | `AI_TOOLS_ASSETS`, and each set's signature by the key its package pins | the set is not linked |
 | which files the handback may change | the sandbox account's ownership, checked again as root | the file is left as it is |
 | which names count as secrets | your `secret-patterns` file, or the shipped baseline where you have none | an unreadable file keeps the baseline, and every command that changes a tree refuses |
-| which toolchain is activated | npm registry signatures | the previous version stays |
+| which toolchain is activated | npm registry signatures (required unless `operator.conf` declares a registry that does not sign with `AI_TOOLS_REQUIRE_NPM_SIGNATURES=no`) | the previous version stays; an update that keeps Node at its version installs in place, where an agent's entrypoint pin is what holds back its new binary |
 | which agent binary may start a session | its checksum against a root-owned pin | no launch |
 
 The predicate behind each row is

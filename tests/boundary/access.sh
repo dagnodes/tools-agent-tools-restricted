@@ -643,6 +643,18 @@ for opallow in "${PROJECTS_HOME}/.config/ai-tools/project-registry" "${PROJECTS_
 done
 (( opallow_seen )) || skip "operator registry not agent-writable" "neither ${PROJECTS_HOME}/.config/ai-tools/project-registry nor ${PROJECTS_HOME}/.config/ai-tools/allowed-projects"
 
+# ── The npm signature gate: the agent must not be able to rewrite the verifier the provisioners gate on ───────────
+# The verifier and the requirement reader beside it decide whether a toolchain the audit could not verify is activated;
+# operator.conf, which carries the requirement, is probed with the OPERATORS row.
+_npm_verify_lib=/usr/local/lib/ai-tools/npm-verify.lib.sh
+if [[ ! -e "${_npm_verify_lib}" ]]; then
+    skip "the npm signature verifier not agent-writable" "${_npm_verify_lib} not installed"
+elif runuser -u "${SANDBOX_USER}" -- test -w "${_npm_verify_lib}" 2>/dev/null; then
+    fail "the agent can write ${_npm_verify_lib} -- it could have the provisioners activate a toolchain no audit verified"
+else
+    pass "the agent cannot write ${_npm_verify_lib}"
+fi
+
 # ── Entrypoint verification: the agent must not be able to bless its own binary ───────────────
 # The pin is only worth comparing against while the account it constrains cannot write it -- nor the key that decided
 # what went into it. Probed rather than inferred from modes, so an ACL that contradicts a correct-looking mode still

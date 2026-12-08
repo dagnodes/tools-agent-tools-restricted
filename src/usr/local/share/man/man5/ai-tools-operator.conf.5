@@ -14,9 +14,10 @@ directories the maintenance walks skip.
 .PP
 Every option is optional, and the shipped file sets
 .BR OPERATORS ,
-.B AI_TOOLS_REQUIRE_SELINUX
+.BR AI_TOOLS_REQUIRE_SELINUX ,
+.B AI_TOOLS_SELINUX_BOOLEANS
 and
-.BR AI_TOOLS_SELINUX_BOOLEANS .
+.BR AI_TOOLS_REQUIRE_NPM_SIGNATURES .
 An absent key keeps its default, so a fresh install runs unedited and a file
 written for an earlier version keeps working unchanged when a new option
 appears. Each option states what its absence means, since the defaults
@@ -396,6 +397,25 @@ offers this key on an enforcing host with the policy loaded, while the key is
 absent and every enabled agent carries a pin; the offer defaults to yes, a run
 with no terminal takes it, and a declined offer writes
 .BR no .
+.TP
+.BR AI_TOOLS_REQUIRE_NPM_SIGNATURES=yes | no
+npm registry signature strictness. The toolchain updater and
+.B atr admin system bootstrap
+audit the npm registry signatures of the installed toolchain before any
+package's install script runs. An invalid signature refuses at every
+setting. This key governs the other failure, an audit that cannot complete:
+a registry or a mirror that does not sign its packages, an npm that cannot
+run the audit, or a host that does not reach the registry's keys.
+.B Default
+(key absent):
+.BR yes ,
+which the shipped file also writes.
+.B Set to yes
+(or absent): each stops before any install script runs and before it points
+a launcher at a new package, and the updater reports the run as skipped.
+.B Set to no:
+each warns and activates the toolchain unverified. A file its reader does not
+trust, or cannot read, keeps the requirement.
 .TP
 .BI CLAUDE_SYSTEM_PROMPT_FILE= FILE
 A custom system prompt for Claude Code sessions (requires the

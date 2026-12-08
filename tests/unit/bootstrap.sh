@@ -786,6 +786,115 @@ else
     fi
 fi
 
+# ── step 2a: an audit that does not verify holds activation ──────────────────────────────────────────────────────
+# Step 2a and the closing block that ends the run on it are top-level code, so each is read out of the checkout helper
+# and run in a bash that sourced the helper (which stops at its guard, with its emitters defined), the execution route
+# and the requirement reader stubbed. An audit that cannot complete, and a verifier that did not run, must hold every
+# step that would run or wire the new packages and end the run non-zero; a tamper ends it at once.
+section "ai-tools-admin system bootstrap: the signature check holds activation (unit)"
+if [[ ! -d "${ROOT}/.git" || ! -r "${SCRIPT}" ]]; then
+    skip "the signature check's step" "not a checkout, so the helper cannot be read from the repository"
+else
+    check_block="$(sed -n '/^# 2a\. Verify the installed toolchain/,/^# 2b\. /p' "${SCRIPT}" | sed '$d')"
+    close_block="$(sed -n '/^# A run whose audit held activation ends on it/,/^fi$/p' "${SCRIPT}")"
+    if ! grep -q '_activation_hold_reason=' <<<"${check_block}" || ! grep -q 'MSG-P4S4' <<<"${close_block}"; then
+        fail "step 2a or the block that ends the run on it is no longer where this reads it"
+    else
+        # run_check <verifier-status> <required: yes|no>: step 2a, then the closing block; prints what the run said,
+        # `held=<state>` once 2a has returned, and `exit=<status>`.
+        run_check() {
+            # shellcheck disable=SC2016  # the inner shell expands these, not this one
+            bash -c '
+                source "$1"; set +e
+                verifier_status="$4"; required="$5"
+                ai_tools_sandbox_exec__run_as_sandbox() { return "${verifier_status}"; }
+                ai_tools_npm_verify__is_signature_required() { [[ "${required}" == yes ]]; }
+                AI_TOOLS_OPERATOR_CONF=/nonexistent/operator.conf
+                _verify_lib=/nonexistent/npm-verify.lib.sh
+                trap '"'"'printf "exit=%s\n" "$?"'"'"' EXIT
+                set -e; eval "$2"; printf "held=%s\n" "${_activation_hold_reason}"; eval "$3"
+            ' _ "${SCRIPT}" "${check_block}" "${close_block}" "$1" "$2" 2>&1
+        }
+        # expect_check <description> <status> <required> <held|-> <exit> [<line the run prints>]
+        expect_check() {
+            local out
+            out="$(run_check "$2" "$3")" || true
+            if grep -qx "exit=$5" <<<"${out}" \
+                    && { [[ "$4" == - ]] && ! grep -q '^held=' <<<"${out}" || grep -qx "held=${4/#none/}" <<<"${out}"; } \
+                    && { [[ -z "${6:-}" ]] || grep -qx "$6" <<<"${out}"; }; then
+                pass "$1 -> held: $4, exit $5${6:+ under $6}"
+            else
+                fail "$1: expected held '$4', exit $5${6:+ and $6}: $(tr '\n' '|' <<<"${out}")"
+            fi
+        }
+        expect_check "control: the audit verifies" 0 yes none 0
+        expect_check "control: the audit cannot complete on a host that declared its registry unsigned" 2 no none 0 \
+            MSG-H6A8
+        expect_check "an invalid signature" 1 yes - 1 MSG-F3Y2
+        expect_check "an audit that cannot complete" 2 yes unverified 1 MSG-P4S4
+        for required in yes no; do
+            expect_check "a verifier its bound ended (required=${required})" 124 "${required}" not-run 1 MSG-N5T3
+        done
+        # Each step that would run or wire a package the audit did not clear reads the held state.
+        for gate in 'if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then' \
+                'if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] \' \
+                'if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1' \
+                'if [[ ${#_agent_launchers[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then' \
+                'if [[ -x "${_relabel_helper}" && -z "${_activation_hold_reason}" ]]; then'; do
+            grep -qxF "${gate}" "${SCRIPT}" \
+                && pass "a held audit gates: ${gate:0:72}" \
+                || fail "a step that activates a package no longer reads the held state: ${gate}"
+        done
+    fi
+    # The load block, read out of the helper, over fixture libraries that define every function it probes: one that then
+    # returns non-zero refuses as a missing one does, beside both returning 0 as the control.
+    load_block="$(awk '/^_providers_lib=/{on=1} on{print} on&&/^_providers_loaded=1$/{exit}' "${SCRIPT}")"
+    if ! grep -q 'die MSG-D6Q3 ' <<<"${load_block}"; then
+        fail "the library load block is no longer where this reads it"
+    else
+        printf '%s\n' 'ai_tools_providers__list_enabled_agents() { :; }' > "${TESTDIR}/providers-ok.lib.sh"
+        printf '%s\n' 'ai_tools_npm_verify__verify_signatures() { :; }' \
+            'ai_tools_npm_verify__is_signature_required() { :; }' > "${TESTDIR}/verify-ok.lib.sh"
+        { cat "${TESTDIR}/providers-ok.lib.sh"; printf 'return 1\n'; } > "${TESTDIR}/providers-fails.lib.sh"
+        { cat "${TESTDIR}/verify-ok.lib.sh"; printf 'return 1\n'; } > "${TESTDIR}/verify-fails.lib.sh"
+        # run_load <providers-fixture> <verifier-fixture>: the block with its two paths replaced; prints what it said
+        # and `loaded=<_providers_loaded>`.
+        run_load() {
+            # shellcheck disable=SC2016  # the inner shell expands these, not this one
+            bash -c '
+                set -euo pipefail
+                die() { printf "%s\n" "$1"; exit 1; }
+                eval "$1"
+                printf "loaded=%s\n" "${_providers_loaded}"
+            ' _ "$(sed -e "s|^_providers_lib=.*|_providers_lib=$1|" -e "s|^_verify_lib=.*|_verify_lib=$2|" \
+                <<<"${load_block}")" 2>&1 || true
+        }
+        out="$(run_load "${TESTDIR}/providers-ok.lib.sh" "${TESTDIR}/verify-ok.lib.sh")"
+        grep -qx 'loaded=1' <<<"${out}" && ! grep -q 'MSG-D6Q3' <<<"${out}" \
+            && pass "control: both libraries load and return 0 -> the run goes on" \
+            || fail "control: the load block refused libraries that loaded: $(tr '\n' '|' <<<"${out}")"
+        for failing in providers verify; do
+            if [[ "${failing}" == providers ]]; then
+                out="$(run_load "${TESTDIR}/providers-fails.lib.sh" "${TESTDIR}/verify-ok.lib.sh")"
+            else
+                out="$(run_load "${TESTDIR}/providers-ok.lib.sh" "${TESTDIR}/verify-fails.lib.sh")"
+            fi
+            grep -qx 'MSG-D6Q3' <<<"${out}" && ! grep -q '^loaded=' <<<"${out}" \
+                && pass "a ${failing} library that defines its functions and returns non-zero refuses under MSG-D6Q3" \
+                || fail "a ${failing} library that returned non-zero passed the load: $(tr '\n' '|' <<<"${out}")"
+        done
+    fi
+    # A resolver or verifier library that does not load refuses before the run's first change to the host.
+    load_line="$(grep -n -m1 -F 'die MSG-D6Q3 ' "${SCRIPT}" | cut -d: -f1)" || true
+    if [[ -z "${load_line}" || -z "${useradd_line:-}" ]]; then
+        fail "the library refusal or the account creation is no longer where this reads it (refusal -> ${load_line:-none}, account -> ${useradd_line:-none})"
+    elif (( load_line < useradd_line )) && ! grep -qE '^[^#]*\[\[ -r "\$\{_verify_lib\}" \]\]' "${SCRIPT}"; then
+        pass "a resolver or verifier library that does not load refuses before the run changes the host, and the check is not gated on the library"
+    else
+        fail "the library refusal (line ${load_line}) does not precede the account creation (${useradd_line}), or the check is still gated on the library being readable"
+    fi
+fi
+
 # ── configure_git_identity: the gitconfig's attributes after the identity write ─────────────────────────────────
 # The write is `git config --file` over /opt/ai-tools/.gitconfig, a readonly path this file cannot redirect,
 # so the order is read from the function's text: the control-plane applier follows the last write, and no bare chown

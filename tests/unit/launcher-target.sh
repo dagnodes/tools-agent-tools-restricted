@@ -337,6 +337,34 @@ else fail "a dangling launcher link: rc ${RC}, stdout '${OUT}'"; fi
 reset_npm_link
 
 # A bin directory this account has no write permission on refuses at the write, reporting it, with the link as it was.
+# ── A file at the composed temporary name is left as it is ────────────────────────────────────────────────────────
+# `mktemp -u` composes a name without creating it, and `ln -s` is what reserves it, so a file already at that name is
+# not this call's to remove. mktemp is a shell function here, which the library's call resolves to ahead of the binary.
+taken="${VERSION_DIR}/bin/.${LAUNCHER}.taken"
+printf 'placed\n' > "${taken}"
+mktemp() { printf '%s' "${taken}"; }
+relink "${ELF_TARGET}" "${FCONTEXT}"
+unset -f mktemp
+if [[ "${RC}" -eq 1 && -z "${OUT}" && "$(readlink -- "${LINK}")" == "${SHIM_TARGET}" \
+        && "$(cat -- "${taken}" 2>/dev/null)" == placed ]]; then
+    pass "a file at the temporary name: refused, npm's link and the file left as they were"
+else
+    fail "a file at the temporary name: rc ${RC}, link $(readlink -- "${LINK}" || echo '<gone>'), file '$(cat -- "${taken}" 2>/dev/null || echo '<removed>')'"
+fi
+assert_msg MSG-A3S3 "${ERR}" "a file at the temporary name: reports its code"
+rm -f -- "${taken}"
+reset_npm_link
+mktemp() { printf '%s' "${VERSION_DIR}/bin/.${LAUNCHER}.free"; }
+relink "${ELF_TARGET}" "${FCONTEXT}"
+unset -f mktemp
+if [[ "${RC}" -eq 0 && "${OUT}" == linked && ! -e "${VERSION_DIR}/bin/.${LAUNCHER}.free" \
+        && ! -L "${VERSION_DIR}/bin/.${LAUNCHER}.free" ]]; then
+    pass "control: a free temporary name is created and renamed over the launcher"
+else
+    fail "control: rc ${RC}, stdout '${OUT}', the temporary name $(ls -la -- "${VERSION_DIR}/bin/.${LAUNCHER}.free" 2>&1)"
+fi
+reset_npm_link
+
 #
 # Driven AS THE PROJECTS USER when this suite runs as root, which it does for a full install: root ignores a directory's
 # write bit, so the very write the case is about would succeed and the case would assert none of what it exists for.

@@ -280,9 +280,10 @@ would report as unknown and leave `ai_tools_services__is_attention_needed` unmov
 and the fault class does not: a broken toolchain or a failed signature check will fail the same way on a retry,
 and neither should churn against the registry. Retries are bounded by the unit's start limit, which `nvm-update.service`
 states with the outage it recovers, and then stop, leaving the stamp to age into `STALE` for an outage that lasts
-longer. A unit that spent its start limit refuses every start, a manual one included, until
-`systemctl --user -M ai-tools@.host reset-failed nvm-update.service` clears it, so both status reports print that line
-ahead of the restart they name ([cli](cli.rule.md)).
+longer. A unit that spent its start limit refuses every start, a manual one included, until its interval has passed,
+which `systemd.unit(5)` states and the next daily window clears,
+or `systemctl --user -M ai-tools@.host reset-failed nvm-update.service` clears it at once, so both status reports print
+that line ahead of the restart they name ([cli](cli.rule.md)).
 
 The units are `--user` units, and the systemd file triggers reload the system manager alone, so a running user manager
 keeps the unit text it loaded until it is told. The `ai-tools-integration-nodejs` `%posttrans` and `install.sh` reload
@@ -328,11 +329,15 @@ the inference is bounded to systemd-started runs, not to scheduled ones. `NODE` 
 the status reports read the active version off the stable launcher links, which every writer of Node repoints, and print
 `NODE` beside it only where the two differ, which says the toolchain changed after this run
 ([ref-section-q8z7](cli.rule.md#ref-section-q8z7)). `REASON` is written only on a skip and says which transient
-condition ended the run — `offline`, or `clock` when a file this host wrote (the updater itself, the previous stamp,
+condition ended the run: `offline`; `clock` when a file this host wrote (the updater itself, the previous stamp,
 an entrypoint pin) is dated after the system clock (`ai_tools_conf__find_paths_ahead_of_clock`, `conf.lib.sh`),
-the state a host with no battery-backed clock boots into until it reaches a time source — so the report can state
-why a run made no change instead of leaving the operator to infer it. The `clock` skip runs before anything is
-downloaded or written, and its stamp keeps the previous run's `FINISHED` rather than dating a run with the wrong time,
+the state a host with no battery-backed clock boots into until it reaches a time source; `unverified` for an agent
+entrypoint held back ([Two tiers](#two-tiers-and-what-each-one-claims)); and `npm-unverified`
+and `npm-unverified-installed` for an npm audit that could not complete before and after the install ([Toolchain
+provenance](#toolchain-provenance)). The reports word each through `ai_tools_services__format_skip_reason`, which states
+what the run held back and its remedy, and an exit `3` without a reason stamps `RESULT=failed`, since a skip the reports
+cannot word is not one an operator can read as a correct decline. The `clock` skip runs before anything is downloaded
+or written, and its stamp keeps the previous run's `FINISHED` rather than dating a run with the wrong time,
 so the record ages into `STALE` as the condition persists. The launch wrapper and `ai-tools-run` make the same read
 and refuse a session under it ([launch](launch.rule.md)).
 
@@ -368,8 +373,10 @@ Fedora) and `var_t` where it does not (EL9), on which the domain holds directory
 
 `nvm-update.sh` resolves the latest LTS in the `NVM_NODE_MAJOR` series itself (`nvm ls-remote --lts | sort -V | tail -1`
 selects the highest semver, not "first match" or "currently active"); an explicit version argument overrides the lookup.
-Prune logic collects all versions referenced by any named alias into an associative array before removing anything,
-so a version another alias points to is retained, as is any version a live session still runs from.
+The prune does not remove a version a launch can still exec from: one a named alias points to, one a stable launcher
+link names, read as the launch wrapper reads it, or one a live session runs from. A run that leaves an agent's link
+on the old version therefore leaves that agent launching from it, and a link the prune cannot read as a version skips
+the prune.
 
 A version counts as in use when some live process's `/proc/<pid>/exe` resolves into that version's tree
 (`version_in_use`). The scan runs as `SANDBOX_USER`, which may `readlink` that link only for its **own** processes —
@@ -378,7 +385,8 @@ as that account — and an exited or unreadable PID is skipped, so the scan is b
 A version found in use is **deferred to the next prune cycle** rather than removed: uninstalling the tree a running
 session executes from would break it at the next lazy `require()` or `node`/`npm`/`npx` spawn, which resolves
 against the removed tree and fails `ENOENT`. The prune is housekeeping, so it also skips rather than aborts
-when the alias it is given resolves to no version, and each outcome is logged.
+when the alias it is given resolves to no version, and each outcome is logged. `tests/unit/nvm-update.sh` drives what it
+keeps over a fixture tree.
 
 ## A disabled agent's package is residue
 
@@ -895,23 +903,25 @@ operation.
 behind an `--allow-scripts` allowlist scoped to the named managed tools (never a blanket allow-all). `npm install`
 verifies each package's registry integrity hash, so a corrupted download is rejected.
 
-**No package code runs before the signature verdict.** Both provisioners set `npm_config_ignore_scripts` for every
-install of the run. npm reads it from the environment, so the installs `nvm install` and `nvm reinstall-packages` make
-are covered with `install_packages`'s. The scripts run afterwards, once `ai_tools_npm_verify__verify_signatures` has
-returned verified or unable to verify; a tamper ends the run ahead of them. Each managed package's own `preinstall`,
-`install` and `postinstall` run through `npm run --if-present` in that package's directory (`run_install_scripts`
-in `nvm-update.sh`; in `ai-tools-bootstrap` the same loop runs as `SANDBOX_USER` between its signature check and its
-launcher re-link), so the packages named are the set whose scripts run and a dependency's script does not run,
-as at install. `npm rebuild` under the `--allow-scripts` allowlist does not serve here: its gate reads a package's
-identity from the registry URL a lockfile records, and a global tree does not carry a hidden lockfile, so it blocks
-every script. The scripts run in the sandbox account's own `--user` manager, outside `ai_tools_t`, where the account's
-DAC reach is the boundary: each enabled agent's credential files, every claimed project and the TypeSafe key. A package
-the registry signature does not cover is therefore on disk when the gate dies and has not run any code as that account.
-The scripts are what complete a package — `@anthropic-ai/claude-code`'s postinstall copies its native binary
+**No package's install script runs before the signature verdict.** Both provisioners set `npm_config_ignore_scripts`
+for every install of the run. npm reads it from the environment, so the installs `nvm install`
+and `nvm reinstall-packages` make are covered with `install_packages`'s. The scripts run afterwards, once the audit has
+verified the tree, or could not on a host that declares a registry that does not sign; every other verdict ends the run
+ahead of them. Each managed package's own `preinstall`, `install` and `postinstall` run through `npm run --if-present`
+in that package's directory (`run_install_scripts` in `nvm-update.sh`; in `ai-tools-bootstrap` the same loop runs
+as `SANDBOX_USER` between its signature check and its launcher re-link), so the packages named are the set whose scripts
+run and a dependency's script does not run, as at install. `npm rebuild` under the `--allow-scripts` allowlist does not
+serve here: its gate reads a package's identity from the registry URL a lockfile records, and a global tree does not
+carry a hidden lockfile, so it blocks every script. The scripts run in the sandbox account's own `--user` manager,
+outside `ai_tools_t`, where the account's DAC reach is the boundary: each enabled agent's credential files, every
+claimed project and the TypeSafe key. A package the registry signature does not cover is therefore on disk when the gate
+dies and has not run its install scripts as that account. npm is the exception: each provisioner updates it first
+and runs it for the other installs and for the audit, so the npm a run installs runs as that account before its own
+verdict. The scripts are what complete a package — `@anthropic-ai/claude-code`'s postinstall copies its native binary
 over the `bin/claude.exe` placeholder — so the launcher re-link, the entrypoint verifier and the incomplete-package read
 run after them. A script that fails ends the run as a fault naming the provisioning command: the package is installed
-without it, and a launch of such an agent is refused at the pin until a run completes it. An unverifiable tree runs its
-scripts, the posture the install already takes. `tests/unit/toolchain.sh` reads both provisioners for the order.
+without it, and a launch of such an agent is refused at the pin until a run completes it. `tests/unit/toolchain.sh`
+reads both provisioners for the order.
 
 The integrity hash proves only that the download matches what the registry advertised, so npm registry **signature**
 verification closes the compromised-registry/mirror vector. `npm-verify.lib.sh` runs `npm audit signatures` (the
@@ -942,17 +952,33 @@ every installed package verified against the registry's key, which a tampered ta
 answer keeps the invalid verdict, so an audit that cannot run the second time does not move a tamper to unable
 to verify.
 
-The verdict gates activation fail-closed. An **invalid** signature (tamper) aborts before the install scripts, the prune
-and the launcher-symlink repoint, so the previous, trusted version stays active and the tampered tree is left unwired
-with none of its code run. On an update that leaves Node at its version, the tampered packages sit in the version
-directory the stable links already resolve into: the agent entrypoints there are refused at launch by the pin ([Two
-tiers](#two-tiers-and-what-each-one-claims)), and `npm` itself is not pinned, which [Deferred](#deferred) states.
-An **inability to verify** — offline, an npm without `audit signatures`, an npm that does not start, or a missing
-library (root-owned, so a missing one is a broken install, not agent action) — warns and proceeds, since the update
-itself is not the danger and the check is best-effort against such hosts. The verifier asks `npm --version` first
-and names an npm that does not start with npm's own error line, since every later query would otherwise return an empty
-result and read as an empty tree; the callers' warning defers to that line rather than guessing a cause. The signing
-keys are fetched from the registry keys endpoint (`<registry>/-/npm/v1/keys`) over HTTPS on each run.
+**The verdict gates activation: an audit that does not verify leaves the enabled agents' stable launchers where they
+were.** The updater audits twice: the tree in use before it installs into it, and what it installed before any
+of that runs. An **invalid** signature ends the run as a fault at either audit, with none of the refused tree's install
+scripts run. An audit that **cannot complete** — a registry or a mirror that does not sign, an npm that cannot run
+the audit, a host that does not reach the keys endpoint — ends the run at the same point as a skip, since a later run
+may complete it. Where `operator.conf` sets `AI_TOOLS_REQUIRE_NPM_SIGNATURES` to a no value, that outcome warns
+and proceeds: it is the declaration of a registry that does not sign, read
+through `ai_tools_npm_verify__is_signature_required`, so a read that fails keeps the requirement, and it does not change
+what an invalid signature does. A verifier library that does not load is a fault before the run's first install, since
+a retry reads the same broken install.
+
+`ai-tools-bootstrap` takes the second audit alone, since its installs are the repair the operator asked for. An audit
+there that cannot complete, or a verifier that did not run, holds back every step that would run or wire a new package
+and applies the rest, ending the run non-zero, so an offline repair still applies what does not activate a package.
+
+On an update that leaves Node at its version, the second audit reads packages already in the version directory
+the stable links resolve into: an agent entrypoint there that carries a pin is refused at launch by it ([Two
+tiers](#two-tiers-and-what-each-one-claims)), one without a pin only where the host requires verification, and `npm`
+itself is not pinned, which [Deferred](#deferred) states. The first audit narrows that case to the packages the run
+itself brought in, and does not close it.
+
+**The audit is not a check against the sandbox account.** It is npm's own report over a tree that account can rewrite,
+npm included, so what it decides is whether the registry or mirror answers the signature question; the check
+against that account is the entrypoint pin. The verifier asks `npm --version` first and names an npm that does not start
+with npm's own error line, since every later query would otherwise return an empty result and read as an empty tree;
+each caller's message defers to that line rather than guessing a cause. The signing keys are fetched from the registry
+keys endpoint (`<registry>/-/npm/v1/keys`) over HTTPS on each run.
 
 ## Entrypoint verification and the pin
 
