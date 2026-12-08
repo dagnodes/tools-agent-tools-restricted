@@ -950,15 +950,15 @@ every installed package verified against the registry's key, which a tampered ta
 answer keeps the invalid verdict, so an audit that cannot run the second time does not move a tamper to unable
 to verify.
 
-**The verdict gates activation: an audit that does not verify leaves the stable launchers where they were.** The updater
-audits twice: the tree in use before it installs into it, and what it installed before any of that runs. An **invalid**
-signature ends the run as a fault at either audit, with none of the refused tree's code run. An audit that **cannot
-complete** — a registry or a mirror that does not sign, an npm that cannot run the audit, a host that does not reach
-the keys endpoint — ends the run at the same point as a skip, since a later run may complete it. Where `operator.conf`
-sets `AI_TOOLS_REQUIRE_NPM_SIGNATURES` to a no value, that outcome warns and proceeds: it is the declaration
-of a registry that does not sign, read through `ai_tools_npm_verify__is_signature_required`, so a read that fails keeps
-the requirement, and it does not change what an invalid signature does. A verifier library that does not load is a fault
-before the run's first install, since a retry reads the same broken install.
+**The verdict gates activation: an audit that does not verify leaves the enabled agents' stable launchers where they
+were.** The updater audits twice: the tree in use before it installs into it, and what it installed before any
+of that runs. An **invalid** signature ends the run as a fault at either audit, with none of the refused tree's code
+run. An audit that **cannot complete** — a registry or a mirror that does not sign, an npm that cannot run the audit,
+a host that does not reach the keys endpoint — ends the run at the same point as a skip, since a later run may complete
+it. Where `operator.conf` sets `AI_TOOLS_REQUIRE_NPM_SIGNATURES` to a no value, that outcome warns and proceeds: it is
+the declaration of a registry that does not sign, read through `ai_tools_npm_verify__is_signature_required`, so a read
+that fails keeps the requirement, and it does not change what an invalid signature does. A verifier library that does
+not load is a fault before the run's first install, since a retry reads the same broken install.
 
 `ai-tools-bootstrap` takes the second audit alone, since its installs are the repair the operator asked for. An audit
 there that cannot complete, or a verifier that did not run, holds back every step that would run or wire a new package

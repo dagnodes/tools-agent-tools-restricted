@@ -49,8 +49,8 @@ in `/etc/ai-tools/operator.conf` before the upgrade:
 AI_TOOLS_REQUIRE_NPM_SIGNATURES=no
 ```
 
-A run that stops this way leaves each agent's launcher where it was. An invalid
-signature stops a run at either setting.
+A run that stops this way leaves each enabled agent's launcher where it was.
+An invalid signature stops a run at either setting.
 
 ## A host without SELinux confinement after 0.30
 
@@ -185,8 +185,8 @@ signatures of the toolchain in use, installs the current release
 under `/opt/ai-tools` with every package's install scripts held back, verifies
 its signatures again, and only once that verification passes runs those scripts
 and repoints each agent's launcher at the new binary — so a run that cannot
-verify leaves each launcher where it was, and no code from the unverified
-packages has run.
+verify leaves each enabled agent's launcher where it was, and no code
+from the unverified packages has run.
 
 Two consequences reach an operator:
 

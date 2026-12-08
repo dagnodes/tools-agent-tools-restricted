@@ -293,7 +293,7 @@ ai_tools_services__format_skip_reason() {
             printf '%s\t%s' 'the system clock read earlier than a file this host wrote -- nothing was changed' \
                 'set the clock: timedatectl set-time, or chronyc makestep once a time source is reachable' ;;
         unverified)
-            printf "%s\t" "an agent's new release could not be verified against its vendor's signed manifest -- that agent stays on the version it ran, and the rest were updated" ;;
+            printf "%s\t" "an agent's new release could not be verified against its vendor's signed manifest -- its launcher was not repointed" ;;
         npm-unverified)
             printf '%s\t%s' 'the npm registry signatures of the toolchain in use could not be verified -- nothing was installed or updated' "${unsigned}" ;;
         npm-unverified-installed)
