@@ -736,9 +736,8 @@ unsets them before its first source.
 `conf.lib.sh` is a **required** dependency: without it `providers.lib.sh` can neither parse a manifest nor tell
 a trusted input from a planted one, and guessing either is the fail-open this seam exists to prevent. It therefore
 returns non-zero and does not define any resolver. `ai-tools-run` sources it bare under `set -e` and refuses the launch,
-as the launch wrapper does (`MSG-C2M7`, `MSG-C2C9`); `nvm-update` loads it as `source … && declare -F <resolver>`
-and ends the run as a fault before its first install where that fails, and `ai-tools-bootstrap` falls back to Node
-alone.
+as the launch wrapper does (`MSG-C2M7`, `MSG-C2C9`); `nvm-update` and `ai-tools-bootstrap` load it
+as `source … && declare -F <resolver>` and end the run before their first change to the toolchain where that fails.
 
 ## The `session-env.d` seam
 

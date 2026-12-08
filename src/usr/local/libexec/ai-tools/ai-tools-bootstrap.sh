@@ -712,20 +712,24 @@ cd /
 
 # The provider resolver -- providers.lib.sh, the seam that keeps this toolchain step agent-agnostic: which agents are
 # installed, which are enabled, and what each one's npm package and launcher are, read from the manifests (agents.d)
-# gated by operator.conf AI_TOOLS_AGENTS. The lib is control-plane, so a bootstrap that PRECEDES control-plane install
-# has none yet: Node is provisioned bare and a re-run picks up the agents. Guarded load: providers.lib.sh returns
-# non-zero without defining a resolver when its own dependency (conf.lib.sh, the shared KEY=value grammar) is missing,
-# so probe the resolver rather than assume the source succeeded -- a bare `source` under `set -e` would abort
-# the provision instead of falling back to Node-only.
+# gated by operator.conf AI_TOOLS_AGENTS -- and the npm signature verifier with the requirement reader beside it
+# (npm-verify.lib.sh), which step 2a gates activation on. Both ship in ai-tools-base, which this helper's package
+# requires, so one that does not load is a broken install and the run ends here, before it changes the toolchain.
+# providers.lib.sh returns non-zero without defining a resolver when its own dependency (conf.lib.sh) is missing,
+# so each load is probed by the function it provides.
 _providers_lib=/usr/local/lib/ai-tools/providers.lib.sh
+_verify_lib=/usr/local/lib/ai-tools/npm-verify.lib.sh
 _providers_loaded=0
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/providers.lib.sh
-if source "${_providers_lib}" 2>/dev/null \
-        && declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1; then
-    _providers_loaded=1
-else
-    log "provider resolver unavailable -- provisioning Node only; re-run after the control plane and an ai-tools-agents-* package are installed to provision agents"
+source "${_providers_lib}" 2>/dev/null || true
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/npm-verify.lib.sh
+source "${_verify_lib}" 2>/dev/null || true
+if ! declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 \
+        || ! declare -F ai_tools_npm_verify__verify_signatures >/dev/null 2>&1 \
+        || ! declare -F ai_tools_npm_verify__is_signature_required >/dev/null 2>&1; then
+    die MSG-D6Q3 "cannot provision the toolchain: ${_providers_lib} or ${_verify_lib} did not load -- nothing was installed; reinstall ai-tools-base, then re-run: atr admin system bootstrap"
 fi
+_providers_loaded=1
 
 # The execution boundary (sandbox-exec.lib.sh): ai_tools_sandbox_exec__run_as_sandbox, the one route by which this root
 # helper runs a file the sandbox account can write -- nvm, npm, and what they run -- with no controlling terminal, no
@@ -918,41 +922,41 @@ done
 EOSU
 
 # 2a. Verify the installed toolchain's npm registry signatures BEFORE any of its install scripts
-#     runs and before wiring the launcher, so a compromised registry serving a tampered package is
-#     caught before any code of it runs as ${SANDBOX_USER} and before the first launch can use it.
-#     Runs as ${SANDBOX_USER} (the verifier refuses root: it audits the sandbox-owned global tree
-#     and as root would resolve the wrong prefix). nvm is re-sourced so npm/node are on PATH.
-#     Gated on the lib being deployed: a bootstrap that precedes the control plane has no lib yet
-#     -- the nvm-update timer verifies on its first run instead. A tamper aborts the bootstrap
-#     here, leaving the tampered tree installed with none of its scripts run and unwired; an
-#     inability to verify (offline/unsupported) warns and proceeds, matching the check's
-#     best-effort posture.
-_verify_lib=/usr/local/lib/ai-tools/npm-verify.lib.sh
-if [[ -r "${_verify_lib}" ]]; then
-    _vrc=0
-    # shellcheck disable=SC2016  # the inner shell expands these, not this one
-    ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" env \
-        NVM_DIR="${NVM_DIR}" HOME="${SANDBOX_HOME}" VERIFY_LIB="${_verify_lib}" \
-        bash -c '
-            set -euo pipefail
-            . "${NVM_DIR}/nvm.sh" >/dev/null 2>&1
-            nvm use default >/dev/null 2>&1 || true
-            . "${VERIFY_LIB}"
-            ai_tools_npm_verify__verify_signatures
-        ' || _vrc=$?
-    case "${_vrc}" in
-        0) log "npm registry signatures verified for the installed toolchain" ;;
-        1) die MSG-F3Y2 "npm signature verification FAILED (possible registry tampering) -- aborting before any install script of the toolchain runs and before wiring the launcher; the installed package is left unactivated" ;;
-        *) warn MSG-H6A8 "could not verify npm signatures (the npm-verify line states why) -- proceeding; the toolchain is installed but unverified" ;;
-    esac
-else
-    warn MSG-P9Q6 "signature-verification library not deployed yet -- skipping the check; the nvm-update timer verifies on its first run"
-fi
+#     runs and before a launcher is wired, as ${SANDBOX_USER} (the verifier refuses root: as root
+#     it would audit root's global prefix). A tamper ends the run here. An audit that cannot
+#     complete, and a verifier that did not run, hold activation instead: the steps that would run
+#     or wire the new packages (2b, 2c, 3, 3b) are skipped, every other step is applied, and
+#     the run ends non-zero as its last line, so an offline repair still applies what does not
+#     activate a package. AI_TOOLS_REQUIRE_NPM_SIGNATURES=no declares a registry that does not sign,
+#     under which an audit that cannot complete proceeds; updater.rule.md (Toolchain provenance).
+_activation_held=""
+_vrc=0
+# shellcheck disable=SC2016  # the inner shell expands these, not this one
+ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" env \
+    NVM_DIR="${NVM_DIR}" HOME="${SANDBOX_HOME}" VERIFY_LIB="${_verify_lib}" \
+    bash -c '
+        set -euo pipefail
+        . "${NVM_DIR}/nvm.sh" >/dev/null 2>&1
+        nvm use default >/dev/null 2>&1 || true
+        . "${VERIFY_LIB}"
+        ai_tools_npm_verify__verify_signatures
+    ' || _vrc=$?
+case "${_vrc}" in
+    0) log "npm registry signatures verified for the installed toolchain" ;;
+    1) die MSG-F3Y2 "npm signature verification FAILED (possible registry tampering) -- aborting before any install script of the toolchain runs and before wiring the launcher; the installed package is left unactivated" ;;
+    2) if ai_tools_npm_verify__is_signature_required "${AI_TOOLS_OPERATOR_CONF}"; then
+           _activation_held=unverified
+           log "the toolchain's signatures could not be verified -- holding its install scripts and launchers back; the run ends on this after its other steps"
+       else
+           warn MSG-H6A8 "could not verify npm signatures (the npm-verify line states why) -- proceeding; the toolchain is installed but unverified"
+       fi ;;
+    *) _activation_held=not-run
+       log "the signature check did not run (status ${_vrc}) -- holding the toolchain's install scripts and launchers back; the run ends on this after its other steps" ;;
+esac
 
-# 2b. The install scripts of the agents' packages, once the verifier has returned verified or
-#     unable to verify (a tamper ended the run in 2a). Every install in step 2 held them back
-#     (npm_config_ignore_scripts); here each agent package's own preinstall, install and
-#     postinstall run through `npm run --if-present` in that package's directory, as
+# 2b. The install scripts of the agents' packages, once 2a has not held activation back. Every
+#     install in step 2 held them back (npm_config_ignore_scripts); here each agent package's own
+#     preinstall, install and postinstall run through `npm run --if-present` in that package's directory, as
 #     ${SANDBOX_USER}, so the packages named are the set whose scripts run and no dependency's
 #     script runs, as at install. `npm rebuild` under `--allow-scripts` does not serve: its gate
 #     reads a package's identity from the registry URL a lockfile records, and a global tree
@@ -961,7 +965,7 @@ fi
 #     relabel (3b) follow this step. A script that fails ends the run: the package is installed
 #     without it, and a launch of an agent whose entrypoint a script places is refused until a run
 #     completes it. An offline run made no install, so this step has no package to complete.
-if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 ]]; then
+if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 && -z "${_activation_held}" ]]; then
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" env \
         NVM_DIR="${NVM_DIR}" HOME="${SANDBOX_HOME}" AGENT_PACKAGES="${_agent_packages[*]}" \
@@ -1000,7 +1004,8 @@ _node_version="$(ai_tools_toolchain__read_nvm_default_version "${NVM_DIR}")"
 # as root, which traverses the 0750 toolchain, through the library the residue step sourced: a run that did not reach
 # that step says nothing here.
 _incomplete_agents=0
-if [[ -n "${_node_version}" ]] && declare -F ai_tools_toolchain__find_incomplete_agents >/dev/null 2>&1; then
+if [[ -n "${_node_version}" && -z "${_activation_held}" ]] \
+        && declare -F ai_tools_toolchain__find_incomplete_agents >/dev/null 2>&1; then
     _version_dir="${NVM_DIR}/versions/node/${_node_version}"
     while IFS=$'\t' read -r _agent _package; do
         _incomplete_agents=$(( _incomplete_agents + 1 ))
@@ -1009,7 +1014,8 @@ if [[ -n "${_node_version}" ]] && declare -F ai_tools_toolchain__find_incomplete
     done < <(ai_tools_toolchain__find_incomplete_agents "${_version_dir}")
 fi
 
-if [[ -n "${_node_version}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1; then
+if [[ -n "${_node_version}" && -z "${_activation_held}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1
+then
     while IFS=$'\t' read -r _agent _ _launcher; do
         [[ -n "${_agent}" && -n "${_launcher}" ]] || continue
         _launcher_target="$(ai_tools_providers__read_agent_manifest_field "${_agent}" launcher_target || true)"
@@ -1032,7 +1038,7 @@ fi
 #    Agent runtime state is not seeded here: ai-tools-run pins CLAUDE_CONFIG_DIR to the
 #    group-writable .claude dir, where claude creates its own state files (.claude.json
 #    included).
-if [[ ${#_agent_launchers[@]} -gt 0 ]]; then
+if [[ ${#_agent_launchers[@]} -gt 0 && -z "${_activation_held}" ]]; then
     if [[ -n "${_node_version}" ]]; then
         install -d -o root -g "${SANDBOX_GROUP}" -m 0551 "${SANDBOX_HOME}/bin"
         for _launcher in "${_agent_launchers[@]}"; do
@@ -1053,7 +1059,7 @@ fi
 #     DAC-only host; best-effort -- a relabel gap degrades to ai-tools-run's refusal, not a failed
 #     bootstrap. See .claude/rules/updater.rule.md.
 _relabel_helper=/usr/local/libexec/ai-tools/ai-tools-relabel-agent
-if [[ -x "${_relabel_helper}" ]]; then
+if [[ -x "${_relabel_helper}" && -z "${_activation_held}" ]]; then
     "${_relabel_helper}" \
         || warn MSG-C7C8 "entrypoint relabel did not complete -- run 'atr admin system entrypoints relabel' before launching claude"
     # The same relabel once more through its unit, queued: the unit keeps the result of its last run, which is
@@ -1125,7 +1131,7 @@ else
     warn MSG-C8M9 "could not start nvm-update.timer (${_start_out:-no output}) -- once the manager runs, start it with: sudo systemctl --user -M ${SANDBOX_USER}@.host start nvm-update.timer"
 fi
 
-log "toolchain ready under ${SANDBOX_HOME}"
+[[ -n "${_activation_held}" ]] || log "toolchain ready under ${SANDBOX_HOME}"
 
 # Managed agents/skills (control-plane .claude). Seeded/updated here from the pristine datadir copies; skipped cleanly
 # when the control plane is not yet in place.
@@ -1158,6 +1164,14 @@ if [[ -x /usr/local/bin/ai-tools ]]; then
     fi
 else
     log "next: deploy the control plane -- sudo ./install.sh install   (or install the RPM)"
+fi
+
+# A run whose audit held activation ends on it, after every other step: no install script ran and no launcher was
+# pointed at a new package, and a package npm updated in place is refused at launch by its pin until a run verifies.
+if [[ "${_activation_held}" == unverified ]]; then
+    die MSG-P4S4 "could not verify the npm registry signatures of the installed toolchain (the npm-verify line above states why) -- no install script ran and no launcher was pointed at a new package, and an agent this run updated in place is refused at launch until a run verifies; re-run once the registry answers: atr admin system bootstrap, or, where the registry or mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} first"
+elif [[ "${_activation_held}" == not-run ]]; then
+    die MSG-N5T3 "the npm signature check did not run (status ${_vrc}; the line before it names why) -- no install script ran and no launcher was pointed at a new package; fix what that line names, then re-run: atr admin system bootstrap"
 fi
 
 # An enabled agent whose package npm left without the entrypoint its manifest declares cannot launch, so a run that left

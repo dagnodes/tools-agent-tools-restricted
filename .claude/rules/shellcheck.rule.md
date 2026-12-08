@@ -48,25 +48,26 @@ The `source` directives are lint-only; the runtime load gates. A missing critica
 shows the three shapes that takes, chosen by what the consumer loses without it: `providers.lib.sh` **requires** it
 (without the shared grammar and the trust predicate it can neither parse a manifest nor tell a trusted input
 from a planted one), so it returns non-zero and does not define any resolver, and a program that loads it probes
-for a resolver before it resolves a provider — `ai-tools-bootstrap` provisions Node alone, `ai-tools-launcher-symlink`
-refuses to repoint ([providers](providers.rule.md) names how each program loads it); `operator.lib.sh` fails closed *by
-consequence* — no parser means no operators resolved, and "no owner" already stops a handback; `skip-dirs.lib.sh` fails
-**soft**, keeping its compiled-in defaults, because a skip list is a walk-cost optimization and not an access boundary,
-so the worst case is a slower walk rather than a widened boundary. The launch wrapper and the CLI verify
-`safe-paths.lib.sh`'s guard functions and `die` otherwise; the root helpers bare-`source` it under `set -e`; every
-helper that changes a tree refuses when `secret-patterns.lib.sh` will not load or the operator's pattern file cannot be
-read, each at the status [ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6) states; and `msg.lib.sh` is
-required the same way — it carries the yes/no decisions (`ai_tools_msg__confirm`), so its consumers refuse rather than
-run through a private fallback, apart from the best-effort loads [ref-section-k3m9](messaging.rule.md#ref-section-k3m9)
-names, `session-sweep.lib.sh` and `ai-tools-stop` among them (see [safe-paths](safe-paths.rule.md),
-[secret-handling](secret-handling.rule.md), [messaging](messaging.rule.md), and the fail-closed invariant in the root
-`CLAUDE.md`). The logger (`log.lib.sh`) and the owner resolver (`operator.lib.sh`) carry faithful fallbacks for their
-pure-logging/resolving consumers, because they log or resolve rather than gate — a missing one degrades output or yields
-"no owner" (which stops the operation), never a bypassed security decision. A program that prints agent-influenced text
-to a terminal also needs the input sanitizer `log.lib.sh` supplies (`ai_tools_log__sanitize`), a security function:
-`ai-tools-chown`, `ai-tools-lockdown`, `ai-tools-reclaim`, `ai-tools-audit` and `ai-tools-bootstrap` require the library
-fail-closed (`exit 1` if it will not load), so none of them emits a path raw, and `ai-tools-stop` and the CLI load it
-best-effort and carry a sanitizer inline — see [logging](logging.rule.md).
+for a resolver before it resolves a provider — `ai-tools-bootstrap` and `nvm-update` end the run,
+`ai-tools-launcher-symlink` refuses to repoint ([providers](providers.rule.md) names how each program loads it);
+`operator.lib.sh` fails closed *by consequence* — no parser means no operators resolved, and "no owner" already stops
+a handback; `skip-dirs.lib.sh` fails **soft**, keeping its compiled-in defaults, because a skip list is a walk-cost
+optimization and not an access boundary, so the worst case is a slower walk rather than a widened boundary. The launch
+wrapper and the CLI verify `safe-paths.lib.sh`'s guard functions and `die` otherwise; the root helpers bare-`source` it
+under `set -e`; every helper that changes a tree refuses when `secret-patterns.lib.sh` will not load or the operator's
+pattern file cannot be read, each at the status [ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6) states;
+and `msg.lib.sh` is required the same way — it carries the yes/no decisions (`ai_tools_msg__confirm`), so its consumers
+refuse rather than run through a private fallback, apart from the best-effort loads
+[ref-section-k3m9](messaging.rule.md#ref-section-k3m9) names, `session-sweep.lib.sh` and `ai-tools-stop` among them (see
+[safe-paths](safe-paths.rule.md), [secret-handling](secret-handling.rule.md), [messaging](messaging.rule.md),
+and the fail-closed invariant in the root `CLAUDE.md`). The logger (`log.lib.sh`) and the owner resolver
+(`operator.lib.sh`) carry faithful fallbacks for their pure-logging/resolving consumers, because they log or resolve
+rather than gate — a missing one degrades output or yields "no owner" (which stops the operation), never a bypassed
+security decision. A program that prints agent-influenced text to a terminal also needs the input sanitizer `log.lib.sh`
+supplies (`ai_tools_log__sanitize`), a security function: `ai-tools-chown`, `ai-tools-lockdown`, `ai-tools-reclaim`,
+`ai-tools-audit` and `ai-tools-bootstrap` require the library fail-closed (`exit 1` if it will not load), so none
+of them emits a path raw, and `ai-tools-stop` and the CLI load it best-effort and carry a sanitizer inline — see
+[logging](logging.rule.md).
 
 ## Accepted findings
 

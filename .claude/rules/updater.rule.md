@@ -955,6 +955,10 @@ of a registry that does not sign, read through `ai_tools_npm_verify__is_signatur
 the requirement, and it does not change what an invalid signature does. A verifier library that does not load is a fault
 before the run's first install, since a retry reads the same broken install.
 
+`ai-tools-bootstrap` takes the second audit alone, since its installs are the repair the operator asked for. An audit
+there that cannot complete, or a verifier that did not run, holds back every step that would run or wire a new package
+and applies the rest, ending the run non-zero, so an offline repair still applies what does not activate a package.
+
 On an update that leaves Node at its version, the second audit reads packages already in the version directory
 the stable links resolve into: an agent entrypoint there is refused at launch by the pin ([Two
 tiers](#two-tiers-and-what-each-one-claims)), and `npm` itself is not pinned, which [Deferred](#deferred) states.
