@@ -132,15 +132,17 @@ _ai_tools_safe_paths__get_error_reason() {
 # own location without following its own link -- and <destination-variable> to where the walk ends. Return 0. Each entry
 # is read with `readlink`, whose C-locale error tells a component that exists and is not a link (`Invalid argument`)
 # and one that is absent (`No such file or directory`) without a getattr on it, so the walk makes the reading
-# the handback domain's search permission allows; past an absent component the rest is taken as written. Every other
-# reading -- a link the caller's domain may not read, a component under a non-directory, more than 40 links -- returns 1
-# for root, and any other caller takes the rest as written, so a home it lacks search on reads as written. The locals
-# carry the function's prefix, since the two variables name the caller's through namerefs.
+# the handback domain's search permission allows; past an absent component the rest is taken as written. A non-root
+# caller takes the rest as written past `Permission denied` too, so a home it lacks search on reads as written; for root
+# that reading returns 1, as every other one does for any caller -- a component under a non-directory, more than 40
+# links, and a `readlink` that did not run, which bash reports with exit 126 or 127 where `readlink` exits 1, since
+# a blocked executable's text also ends in `Permission denied`. The locals carry the function's prefix, since the two
+# variables name the caller's through namerefs.
 _ai_tools_safe_paths__walk_operator_config_path() {
     local -n _ai_tools_safe_paths__walk_entries="$2" _ai_tools_safe_paths__walk_destination="$3"
     local _ai_tools_safe_paths__walk_current=/ _ai_tools_safe_paths__walk_component _ai_tools_safe_paths__walk_entry
     local _ai_tools_safe_paths__walk_output _ai_tools_safe_paths__walk_target _ai_tools_safe_paths__walk_as_written=false
-    local -i _ai_tools_safe_paths__walk_links=0
+    local -i _ai_tools_safe_paths__walk_links=0 _ai_tools_safe_paths__walk_status
     local -a _ai_tools_safe_paths__walk_pending=() _ai_tools_safe_paths__walk_parts=()
     _ai_tools_safe_paths__walk_entries=()
     _ai_tools_safe_paths__walk_destination=""
@@ -160,8 +162,10 @@ _ai_tools_safe_paths__walk_operator_config_path() {
             _ai_tools_safe_paths__walk_current="${_ai_tools_safe_paths__walk_entry}"
             continue
         fi
-        if _ai_tools_safe_paths__walk_output="$(LC_ALL=C readlink -v -- "${_ai_tools_safe_paths__walk_entry}" 2>&1 \
-                && printf x)"; then
+        _ai_tools_safe_paths__walk_status=0
+        _ai_tools_safe_paths__walk_output="$(LC_ALL=C readlink -v -- "${_ai_tools_safe_paths__walk_entry}" 2>&1 \
+            && printf x)" || _ai_tools_safe_paths__walk_status=$?
+        if (( _ai_tools_safe_paths__walk_status == 0 )); then
             (( ++_ai_tools_safe_paths__walk_links <= 40 )) || return 1
             _ai_tools_safe_paths__walk_target="${_ai_tools_safe_paths__walk_output%x}"
             _ai_tools_safe_paths__walk_target="${_ai_tools_safe_paths__walk_target%$'\n'}"
@@ -172,11 +176,13 @@ _ai_tools_safe_paths__walk_operator_config_path() {
             [[ "${_ai_tools_safe_paths__walk_target}" != /* ]] || _ai_tools_safe_paths__walk_current=/
             continue
         fi
+        (( _ai_tools_safe_paths__walk_status == 1 )) || return 1
         case "$(_ai_tools_safe_paths__get_error_reason "${_ai_tools_safe_paths__walk_output}")" in
             "Invalid argument") ;;
             "No such file or directory") _ai_tools_safe_paths__walk_as_written=true ;;
-            *) (( EUID != 0 )) || return 1
-               _ai_tools_safe_paths__walk_as_written=true ;;
+            "Permission denied") (( EUID != 0 )) || return 1
+                                 _ai_tools_safe_paths__walk_as_written=true ;;
+            *) return 1 ;;
         esac
         _ai_tools_safe_paths__walk_current="${_ai_tools_safe_paths__walk_entry}"
     done
@@ -290,7 +296,7 @@ ai_tools_safe_paths__report_operator_config_refusal() {
             printf 'MSG-M2F2\n%s\n' "Refusing the ${operation}: the account database does not give ${operator_name}'s home, so ${path} cannot be checked against that operator's ai-tools configuration." >&2 ;;
         *)
             IFS=$'\t' read -r _ _ operator_name config_path <<< "${overlap_record}"
-            _ai_tools_safe_paths__print_refusal MSG-W9D7 "Refusing the ${operation}: ${config_path} did not resolve, so ${path} cannot be checked against ${operator_name}'s ai-tools configuration; readlink each component of it as root to find the one that does not read." ;;
+            _ai_tools_safe_paths__print_refusal MSG-W9D7 "Refusing the ${operation}: ${config_path} did not resolve, so ${path} cannot be checked against ${operator_name}'s ai-tools configuration; readlink each component of it to find the one that does not read." ;;
     esac
     declare -F ai_tools_log__warn >/dev/null 2>&1 \
         && ai_tools_log__warn "refused ${operation} on ${path}: ${overlap_record//$'\t'/ }"

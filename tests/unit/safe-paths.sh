@@ -280,9 +280,14 @@ reader_run() {
     env READ_STATUS="${READ_STATUS:-0}" LIST_INVALID="${LIST_INVALID:-0}" NO_CONF="${NO_CONF:-0}" \
         LIST="${LIST:-alpha}" READER_HOME="${READER_HOME:-${reader_home}}" LINKED_HOME="${linked_home}" \
         NEWLINE_HOME="${newline_home}" STOW_HOME="${stow_home}" INTER_HOME="${inter_home}" \
-        BRIDGED_HOME="${TESTDIR}/shared/bridge/bob" "${BASH}" -c '
+        BRIDGED_HOME="${TESTDIR}/shared/bridge/bob" READLINK_STUB="${READLINK_STUB:-}" \
+        TESTDIR_BIN="${TESTDIR_BIN:-}" "${BASH}" -c '
         set -euo pipefail
         source "$1"
+        case "${READLINK_STUB}" in
+            absent)  PATH="${TESTDIR_BIN}" ;;
+            blocked) readlink() { printf "bash: line 1: /usr/bin/readlink: Permission denied\n" >&2; return 126; } ;;
+        esac
         (( NO_CONF )) || ai_tools_conf__read_list() {
             (( READ_STATUS == 0 )) || return "${READ_STATUS}"
             local -n _reader_list="$1"; IFS=" " read -r -a _reader_list <<<"${LIST}"
@@ -337,6 +342,26 @@ else
         out="$(reader_run "${row_path}" "${row_operator}")"
         [[ "${out}" == "overlap ${row_operator} "*"|rc=0" ]] && pass "overlap: ${row_what}" \
             || fail "overlap: ${row_what}: $(_san "${out}")"
+    done
+    # A readlink that did not run is a reading that is not known for every caller, the blocked one whose text ends
+    # in the invoker's fallback reason included; the control is the same path read with readlink in place.
+    mkdir -p "${TESTDIR}/no-readlink-bin"
+    for tool in cut tr; do ln -s "$(command -v "${tool}")" "${TESTDIR}/no-readlink-bin/${tool}"; done
+    [[ ! -e "${TESTDIR}/no-readlink-bin/readlink" ]] || fail "the fixture PATH holds a readlink"
+    out="$(reader_run "${TESTDIR}/stow-target" stow)"
+    if [[ "${out}" == "overlap stow "*"|rc=0" ]]; then
+        pass "control: the link's destination is found with readlink in place"
+    else
+        fail "the readlink control: $(_san "${out}")"
+    fi
+    for row in "absent|a readlink absent from PATH" "blocked|a readlink bash could not execute (exit 126)"; do
+        out="$(TESTDIR_BIN="${TESTDIR}/no-readlink-bin" READLINK_STUB="${row%%|*}" \
+            reader_run "${TESTDIR}/stow-target" stow)"
+        if [[ "${out}" == "unknown resolve alpha ${reader_home}/.config/ai-tools|rc=2" ]]; then
+            pass "not known: ${row#*|}, not the rest read as written"
+        else
+            fail "not known: ${row#*|}: $(_san "${out}")"
+        fi
     done
     for row in "${stow_home}/.config/other|stow|a directory beside the ai-tools link in .config" \
                "${stow_home}/projects|stow|a project in the home beside .config" \

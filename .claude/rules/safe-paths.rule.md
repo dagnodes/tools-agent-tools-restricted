@@ -107,15 +107,17 @@ as a list, `conf.lib.sh` not loaded, a lookup that fails for any reason but an a
 an absolute path, and a directory that does not resolve. A name the account database does not hold has no directory
 and is passed over. **How far a home reads is the caller's own capability**, read where the path is resolved: the walk
 reads each entry with `readlink`, whose errno tells an entry that exists and is not a link from an absent one without
-a `getattr` on it, and takes the rest as written past an absent one. Root refuses on every other reading: a link its
-domain may not read, which is the handback domain's case for a link under `config_home_t` or `user_home_t`
-under the shipped policy, a component under a non-directory, or more than 40 links. Any other caller reads a home it
-cannot enter as written, so a link inside it is not followed there. That is the claim CLI's reading, made
-as the invoker, and refusing where the invoker cannot enter a home would refuse every `--for` claim into a private home,
-the case `--for` exists for.
+a `getattr` on it, and takes the rest as written past an absent one. A caller other than root takes the rest as written
+past a permission denial too, so it reads a home it cannot enter as written and does not follow a link inside it.
+That is the claim CLI's reading, made as the invoker, and refusing where the invoker cannot enter a home would refuse
+every `--for` claim into a private home, the case `--for` exists for. Root refuses on that reading, which is
+the handback domain's for a link under `config_home_t` or `user_home_t` under the shipped policy, and every caller
+refuses on each other one: a component under a non-directory, more than 40 links, and a `readlink` that did not run,
+told apart by its exit status, since a blocked executable's message also ends in `Permission denied`.
 
-The overlap and the invoker's two readings are the claim CLI's codes, cited where a helper reports them; the reading
-only root makes is this library's. Which consumers refuse on it is in [Where the guard runs](#where-the-guard-runs).
+The overlap, the operator list and the account lookup are the claim CLI's codes, cited where a helper reports them;
+the directory that does not resolve is this library's. Which consumers refuse on it is in [Where the guard
+runs](#where-the-guard-runs).
 
 ## Where the guard runs
 
