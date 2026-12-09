@@ -2926,13 +2926,13 @@ is_project_tree_pristine() {
 # as the invoker: an operator.conf that does not read as a list refuses (MSG-E2N5), a failed lookup refuses (MSG-M2F2),
 # and a home the invoker cannot enter is read as written, so a link inside it is not followed here. <dir> is canonical.
 _ai_tools_ai_tools__require_outside_operator_config() {
-    local project_dir="$1" verb="$2" record overlap_status=0 record_kind operator_name config_dir
+    local project_dir="$1" verb="$2" overlap_record overlap_status=0 result_kind operator_name config_dir
     local operator_config_file="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
-    record="$(ai_tools_safe_paths__find_operator_config_overlap "${project_dir}" "${INVOKING_USER}" "${OWNER_USER}")" \
+    overlap_record="$(ai_tools_safe_paths__find_operator_config_overlap "${project_dir}" "${INVOKING_USER}" "${OWNER_USER}")" \
         || overlap_status=$?
     (( overlap_status != 1 )) || return 0
-    IFS=$'\t' read -r record_kind operator_name config_dir _ <<< "${record}"
-    case "${overlap_status}:${record_kind}:${operator_name}" in
+    IFS=$'\t' read -r result_kind operator_name config_dir _ <<< "${overlap_record}"
+    case "${overlap_status}:${result_kind}:${operator_name}" in
         0:overlap:*)
             die MSG-U4F6 "cannot ${verb} a project that overlaps ${operator_name}'s ai-tools configuration: $(ai_tools_log__sanitize "${project_dir}")" \
                 "$(ai_tools_log__sanitize "${config_dir}") holds that operator's project registry and secret patterns, which the root helpers read as trusted input and root relabels by path, so a project neither sits in it nor holds it." \
@@ -2945,7 +2945,7 @@ _ai_tools_ai_tools__require_outside_operator_config() {
             die MSG-M2F2 "cannot ${verb} the project: the account database does not give ${operator_name}'s home, so the project cannot be checked against that operator's ai-tools configuration" \
                 "getent passwd ${operator_name} shows the entry the check reads." ;;
         *)
-            ai_tools_safe_paths__report_operator_config_refusal "${record}" "${verb}" "${project_dir}"
+            ai_tools_safe_paths__report_operator_config_refusal "${overlap_record}" "${verb}" "${project_dir}"
             exit 1 ;;
     esac
 }

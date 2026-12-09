@@ -262,13 +262,19 @@ ln -s "${TESTDIR}/linked-config" "${linked_home}/.config"
 newline_home="${TESTDIR}/newline-home"; newline_config="${TESTDIR}/real-config"$'\n'
 mkdir -p "${newline_home}/.config" "${newline_config}/inner" "${TESTDIR}/real-config/inner"
 ln -s "${newline_config}" "${newline_home}/.config/ai-tools"
+# Links on the written path whose destinations sit elsewhere: an ai-tools link out of a real .config (stow's layout),
+# and a .config link out of the home. A project holding the link holds the entry root reads the registry through.
+stow_home="${TESTDIR}/stow-home"; mkdir -p "${stow_home}/.config/other" "${TESTDIR}/stow-target" "${stow_home}/projects"
+ln -s "${TESTDIR}/stow-target" "${stow_home}/.config/ai-tools"
+inter_home="${TESTDIR}/inter-home"; mkdir -p "${inter_home}/projects" "${TESTDIR}/inter-config/ai-tools"
+ln -s "${TESTDIR}/inter-config" "${inter_home}/.config"
 # reader_run <path> [<operator>...] : the reader over <path>; READ_STATUS, LIST_INVALID and NO_CONF shape the list read,
 # and READER_HOME moves alpha's home.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
 reader_run() {
     env READ_STATUS="${READ_STATUS:-0}" LIST_INVALID="${LIST_INVALID:-0}" NO_CONF="${NO_CONF:-0}" \
         LIST="${LIST:-alpha}" READER_HOME="${READER_HOME:-${reader_home}}" LINKED_HOME="${linked_home}" \
-        NEWLINE_HOME="${newline_home}" "${BASH}" -c '
+        NEWLINE_HOME="${newline_home}" STOW_HOME="${stow_home}" INTER_HOME="${inter_home}" "${BASH}" -c '
         set -euo pipefail
         source "$1"
         (( NO_CONF )) || ai_tools_conf__read_list() {
@@ -280,6 +286,8 @@ reader_run() {
                        alpha)    printf "alpha:x:1:1::%s:/bin/bash\n" "${READER_HOME}" ;;
                        linked)   printf "linked:x:2:2::%s:/bin/bash\n" "${LINKED_HOME}" ;;
                        newline)  printf "newline:x:4:4::%s:/bin/bash\n" "${NEWLINE_HOME}" ;;
+                       stow)     printf "stow:x:5:5::%s:/bin/bash\n" "${STOW_HOME}" ;;
+                       inter)    printf "inter:x:6:6::%s:/bin/bash\n" "${INTER_HOME}" ;;
                        relative) printf "relative:x:3:3::relative-home:/bin/bash\n" ;;
                        broken)   return 1 ;;
                        *)        return 2 ;; esac; }
@@ -313,6 +321,22 @@ else
     [[ "${out}" == "|rc=1" ]] \
         && pass "the sibling without the line feed is not read as that directory (the control a bare capture fails)" \
         || fail "the line-feed sibling: $(_san "${out}")"
+    for row in "${stow_home}/.config|stow|the .config holding an ai-tools link whose destination is elsewhere" \
+               "${TESTDIR}/stow-target|stow|the ai-tools link's destination" \
+               "${inter_home}|inter|a home holding a .config link whose destination is elsewhere"; do
+        IFS='|' read -r row_path row_operator row_what <<<"${row}"
+        out="$(reader_run "${row_path}" "${row_operator}")"
+        [[ "${out}" == "overlap ${row_operator} "*"|rc=0" ]] && pass "overlap: ${row_what}" \
+            || fail "overlap: ${row_what}: $(_san "${out}")"
+    done
+    for row in "${stow_home}/.config/other|stow|a directory beside the ai-tools link in .config" \
+               "${stow_home}/projects|stow|a project in the home beside .config" \
+               "${inter_home}/projects|inter|a project in the home beside the .config link"; do
+        IFS='|' read -r row_path row_operator row_what <<<"${row}"
+        out="$(reader_run "${row_path}" "${row_operator}")"
+        [[ "${out}" == "|rc=1" ]] && pass "no overlap (control): ${row_what}" \
+            || fail "no overlap (control): ${row_what}: $(_san "${out}")"
+    done
     out="$(LIST="alpha absent" reader_run "${reader_target}")"
     [[ "${out}" == "|rc=1" ]] && pass "a name the account database does not hold is passed over" \
         || fail "an absent account: $(_san "${out}")"
@@ -341,7 +365,7 @@ else
                 "stat: cannot statx '"'"'/srv/No such file or directory/ai-tools'"'"': Permission denied" \
                 "stat: cannot statx '"'"'/srv/a'"'"': No such file or directory'"'"': Permission denied" \
                 "No such file or directory" ""; do
-            _ai_tools_safe_paths__is_stat_output_absent "${stat_stderr}" && printf "absent " || printf "other "
+            _ai_tools_safe_paths__is_stat_missing_error "${stat_stderr}" && printf "absent " || printf "other "
         done' _ "${checkout_lib}" 2>&1)"
     [[ "${classified}" == "absent other other other other " ]] \
         && pass "a failed stat reads as absent only where its errno text says so, whatever the name carries" \

@@ -94,9 +94,12 @@ function on the swapped state ([tests](tests.rule.md)).
 
 An enrolled operator's `~/.config/ai-tools` holds the project registry and the secret patterns the root helpers read
 as trusted input, and root relabels it by path, so a project does not overlap it: the path is not the directory, does
-not sit in it and does not hold it. The reader answers that over the operators `OPERATORS` names and each name its
-caller adds, with a record and one of three statuses, overlap, none, or a reading that is not known; its doc comment
-holds the record. `ai_tools_safe_paths__assert_outside_operator_config` refuses the first and the third.
+not sit in it and does not hold it. Root reads that input through the written path, so the project is also not, and does
+not hold, an entry on it -- the home, `.config`, `ai-tools` -- each read at its own location without following its final
+link: a project holding a link there could replace it, wherever the link points. The reader answers
+that over the operators `OPERATORS` names and each name its caller adds, with a record and one of three statuses,
+overlap, none, or a reading that is not known; its doc comment holds the record.
+`ai_tools_safe_paths__assert_outside_operator_config` refuses the first and the third.
 
 **Every way the reading can fail is a reading that is not known, and a refusal**: an `operator.conf` that does not read
 as a list, `conf.lib.sh` not loaded, a lookup that fails for any reason but an absent name, a home that is not
