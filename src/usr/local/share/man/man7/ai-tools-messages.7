@@ -134,6 +134,10 @@ projects handback takes a single path
 ERROR.
 projects list takes no arguments
 .TP
+.B MSG-E2N5
+ERROR.
+cannot ${verb} the project: OPERATORS in ${operator_config_file} did not read as a list, so the project cannot be checked against every operator's ai\-tools configuration
+.TP
 .B MSG-E3D2
 ERROR.
 not a configured ai\-tools operator: ${FOR_OPERATOR} \-\- enrol it first with:
@@ -257,6 +261,10 @@ the registry was not updated \-\- ${dir} is still registered
 .B MSG-K9T3
 WARNING.
 the provider library did not load its managed\-files reader \-\- the managed files of ${agent} were not compared; reinstall the ai\-tools package
+.TP
+.B MSG-M2F2
+ERROR.
+cannot ${verb} the project: the account database does not give ${operator_name}'s home, so the project cannot be checked against that operator's ai\-tools configuration
 .TP
 .B MSG-M2U9
 ERROR.
@@ -402,6 +410,10 @@ could not remove the inherited default ACL from ${dst} \-\- the clone was not cr
 ERROR.
 unknown projects handback option: ${a} (allowed: \-\-full)
 .TP
+.B MSG-U4F6
+ERROR.
+cannot ${verb} a project that overlaps ${operator_name}'s ai\-tools configuration: $(ai_tools_log__sanitize "${project_dir}")
+.TP
 .B MSG-U7R7
 ERROR.
 \-\-for is not accepted on ${COMMAND}
@@ -483,6 +495,10 @@ the project registry ${REGISTRY_DISPLAY_PATH} holds a line named above that no r
 .B MSG-Y7P8
 WARNING.
 the read of the tree's hardlinked files before the deletion did not complete, so this removal does not list the other names of a file it did not reach; those names keep the SELinux type they carry, and the type they take is yours to decide
+.TP
+.B MSG-Z3B2
+ERROR.
+path not found: $(ai_tools_log__sanitize "$1")
 .TP
 .B MSG-Z5V5
 ERROR.
@@ -2975,6 +2991,10 @@ enabled with nothing installed: $(printf '%q' "${item}") is enabled in operator.
 .B MSG-Q6H3
 ERROR.
 Refusing the ${operation}: the target is a protected system directory.
+.TP
+.B MSG-W9D7
+ERROR.
+Refusing the ${operation}: ${config_path} did not resolve, so ${path} cannot be checked against ${operator_name}'s ai\-tools configuration; readlink each component of it to find the one that does not read.
 .SS sandbox-exec.lib.sh
 .TP
 .B MSG-Q2K6

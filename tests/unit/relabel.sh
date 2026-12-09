@@ -1342,6 +1342,27 @@ else
     assert_msg MSG-P8J7 "${out}" "the unlisted-path refusal is the one reported"
 fi
 
+# A label of a root holding an operator's ~/.config/ai-tools refuses ahead of the registry gate and of the check
+# for a host with no label to apply, so it is driven on every host: the projects user's real ~/.config, read as root.
+# A helper that did not refuse would meet the registry gate (MSG-P8J7) or exit 5, before any policy write.
+section "relabel: the deployed helper refuses a root overlapping an operator's ai-tools configuration (unit)"
+overlap_root="${PROJECTS_HOME}/.config"
+if [[ ! -x "${RELABEL_BIN}" ]]; then
+    skip "relabel operator-configuration refusal" "${RELABEL_BIN} not installed"
+elif [[ "${EUID}" -ne 0 ]]; then
+    skip "relabel operator-configuration refusal" "needs root (the helper refuses a non-root caller first)"
+elif [[ ! -d "${overlap_root}/ai-tools" ]]; then
+    skip "relabel operator-configuration refusal" "${overlap_root}/ai-tools does not exist on this host"
+else
+    # The operator list is the fixture naming the projects user, so the host's own enrolment does not decide the case.
+    [[ -n "${TESTDIR:-}" ]] || mktestdir
+    mk_operator
+    out="$("${RELABEL_BIN}" "${overlap_root}" 2>&1)" && rc=0 || rc=$?
+    (( rc == 3 )) && pass "a label of a root holding the operator's ai-tools configuration exits 3" \
+        || fail "the overlapping label (rc=${rc}): $(_san "${out}")"
+    assert_msg MSG-U4F6 "${out}" "the overlap refusal is the one reported"
+fi
+
 # ── The helper's `--remove` form ─────────────────────────────────────────────────────────────
 # A revert may name a tree a removal has deleted, so `--remove` resolves its path with `realpath -m` and a label keeps
 # `realpath -e`; the resolved path must be absolute and free of `.` and `..` components before the protected-paths

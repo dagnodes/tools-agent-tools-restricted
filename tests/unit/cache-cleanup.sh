@@ -123,8 +123,8 @@ launch|expected|removed|0|$(( 13 * day ))|-|ok|one cleaned 13 days ago does not
 nightly|none|removed|0|$(( 30 * day ))|-|ok|the nightly group is not judged by age
 launch|none|skipped|0|-|sessions|ok|an unknown age does not make a group overdue
 ROWS
-# The remedy a status line shows: an overdue group the launches skipped as `unknown` takes that reason's remedy, since
-# ending sessions does not clear an absent lock file or an unreadable listing.
+# The remedy a status line shows: an overdue group takes the one its last record selects, since ending sessions clears
+# neither an absent lock file, an unreadable listing, nor a launch that did not record a cleanup after the last removal.
 while IFS='|' read -r verdict reason want what; do
     [[ -n "${what}" ]] || continue
     got="$(ai_tools_cache_cleanup__get_status_remedy "${verdict}" "${reason}")"
@@ -135,6 +135,8 @@ failed|home-untrusted|home-untrusted|failed takes its record's reason
 links|-|links|links takes the links remedy
 overdue|sessions|overdue|overdue beside sessions names ending them
 overdue|unknown|unknown|overdue beside an unknown skip says the launches could not tell, not the sessions
+overdue|timeout|timeout|overdue beside a skip the bound cut short says the next run removes the rest
+overdue|-|no-record|overdue beside a removal says no launch recorded a cleanup since, not the sessions
 ROWS
 [[ -z "$(ai_tools_cache_cleanup__get_status_remedy ok -)" && -z "$(ai_tools_cache_cleanup__get_status_remedy unknown -)" ]] \
     && pass "status remedy: ok and unknown print none" || fail "status remedy: ok or unknown printed a remedy"

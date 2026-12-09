@@ -529,6 +529,41 @@ if command -v runuser >/dev/null 2>&1; then
         fail "the sealed-parent fixture did not set up: ${sealed} is enterable by ${PROJECTS_USER} or inner is missing"
     fi
 
+    # A claim whose project holds the operator's ~/.config/ai-tools, through the claim itself: the projects user's real
+    # ~/.config, as that user with no terminal, so a claim the guard let through would stop at its proceed confirm
+    # before a write. The refusal is MSG-U4F6 at exit 1, ahead of the first registry write, so the fixture registry is
+    # read afterwards.
+    if [[ -d "${PROJECTS_HOME}/.config/ai-tools" ]]; then
+        printf '%s\n' "${REG_MARKER}" > "${emptyal}"
+        spell ai-tools.projects.claim
+        out="$(runuser -u "${PROJECTS_USER}" -- env HOME="${PROJECTS_HOME}" \
+                AI_TOOLS_OPERATOR_CONF="${oconf}" AI_TOOLS_ALLOWLIST="${emptyal}" \
+                setsid "${CLI}" "${CLI_ARGV[@]}" "${PROJECTS_HOME}/.config" 2>&1)" && rc=0 || rc=$?
+        refused "ai-tools.projects.claim refuses a project holding the operator's ai-tools configuration" MSG-U4F6 1
+        if grep -q '^[^#]' "${emptyal}"; then
+            fail "the refused claim over ${PROJECTS_HOME}/.config wrote a registry line: $(brief "${out}")"
+        else
+            pass "the refused claim over ${PROJECTS_HOME}/.config wrote no registry line"
+        fi
+        # An enable lets a session start there, so it takes the same check ahead of the registry: over a `%` line
+        # the enable would otherwise lift, the refusal leaves the file byte-identical.
+        printf '%s\n%% %s\n' "${REG_MARKER}" "${PROJECTS_HOME}/.config" > "${emptyal}"
+        registry_before="$(md5sum < "${emptyal}")"
+        spell ai-tools.projects.enable
+        out="$(runuser -u "${PROJECTS_USER}" -- env HOME="${PROJECTS_HOME}" \
+                AI_TOOLS_OPERATOR_CONF="${oconf}" AI_TOOLS_ALLOWLIST="${emptyal}" \
+                setsid "${CLI}" "${CLI_ARGV[@]}" "${PROJECTS_HOME}/.config" 2>&1)" && rc=0 || rc=$?
+        refused "ai-tools.projects.enable refuses a project holding the operator's ai-tools configuration" MSG-U4F6 1
+        if [[ "$(md5sum < "${emptyal}")" == "${registry_before}" ]]; then
+            pass "the refused enable left the disabled line in ${emptyal##*/} as it was"
+        else
+            fail "the refused enable changed the registry: $(tr '\n' '|' < "${emptyal}")"
+        fi
+        printf '%s\n' "${REG_MARKER}" > "${emptyal}"
+    else
+        skip "the claim over the operator's configuration" "${PROJECTS_HOME}/.config/ai-tools does not exist on this host"
+    fi
+
     # The protected-paths backstop on the target: a create must not be able to MANUFACTURE a protected directory. Exits
     # 3, the backstop's own code. Driven against a protected path this host does not have; if it has all of them there
     # is no path to assert and the case skips.

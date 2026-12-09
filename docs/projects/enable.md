@@ -14,14 +14,16 @@ entry.
 atr projects enable ~/src/api
 ```
 
-Turns the `%` that opens the project's line in your project registry back into
-an `@`, so sessions may start there again. The tree's permissions did not
-change while it was disabled, so the command does not grant any access that
-was not already granted, does not run a secret scan, and does not prompt.
-A project already enabled succeeds and says so; a path the registry does not
-name is refused and pointed at `atr projects claim`, since registering
-a project is a claim, and a claim scans for secrets first ([Claim](claim.md)).
-A project nested inside another one is enabled on its own line like any other.
+Turns the `%` that opens the project's line in your project registry back
+into an `@`, so sessions may start there again. The tree's permissions did not
+change while it was disabled, so the command does not grant any access that was
+not already granted, does not run a secret scan, and does not prompt. A project
+already enabled succeeds and says so; a path the registry does not name is
+refused and pointed at `atr projects claim`, since registering a project is
+a claim, and a claim scans for secrets first ([Claim](claim.md)). A project
+nested inside another one is enabled on its own line like any other. A path
+that overlaps an operator's `~/.config/ai-tools` is refused, as a claim refuses
+it ([Claim](claim.md)).
 
 Enabling is not an access boundary, as disabling is not
 ([Disable](disable.md)): it decides where a session may start, and the agent's

@@ -90,6 +90,35 @@ so no boundary probe asserts the state is unreachable. `tests/unit/safe-paths.sh
 showing the identity reads agreeing on the outside inode, and each helper's unit file drives its pinned-descriptor
 function on the swapped state ([tests](tests.rule.md)).
 
+### `ai_tools_safe_paths__find_operator_config_overlap <path> [<operator>...]` — the operator-configuration reading <a id="ref-section-u8s7"></a>
+
+An enrolled operator's `~/.config/ai-tools` holds the project registry and the secret patterns the root helpers read
+as trusted input, and root relabels it by path, so a project does not overlap it: the path is not the directory, does
+not sit in it and does not hold it. Root reads that input through the written path, so the project is also not, and does
+not hold, an entry the path's resolution meets -- each component from `/` down to `ai-tools`, and each component
+of a link target on the way -- read at its own location without following its own link: a project holding a link there
+could replace it, wherever the link points. The reader walks the path component by component, as path resolution does,
+to collect those entries and the directory they end at. It answers that over the operators `OPERATORS` names and each
+name its caller adds, with a record and one of three statuses, overlap, none, or a reading that is not known; its doc
+comment holds the record. `ai_tools_safe_paths__assert_outside_operator_config` refuses the first and the third.
+
+**Every way the reading can fail is a reading that is not known, and a refusal**: an `operator.conf` that does not read
+as a list, `conf.lib.sh` not loaded, a lookup that fails for any reason but an absent name, a home that is not
+an absolute path, and a directory that does not resolve. A name the account database does not hold has no directory
+and is passed over. **How far a home reads is the caller's own capability**, read where the path is resolved: the walk
+reads each entry with `readlink`, whose errno tells an entry that exists and is not a link from an absent one without
+a `getattr` on it, and takes the rest as written past an absent one. A caller other than root takes the rest as written
+past a permission denial too, so it reads a home it cannot enter as written and does not follow a link inside it.
+That is the claim CLI's reading, made as the invoker, and refusing where the invoker cannot enter a home would refuse
+every `--for` claim into a private home, the case `--for` exists for. Root refuses on that reading, which is
+the handback domain's for a link under `config_home_t` or `user_home_t` under the shipped policy, and every caller
+refuses on each other one: a component under a non-directory, more than 40 links, and a `readlink` that did not run,
+told apart by its exit status, since a blocked executable's message also ends in `Permission denied`.
+
+The overlap, the operator list and the account lookup are the claim CLI's codes, cited where a helper reports them;
+the directory that does not resolve is this library's. Which consumers refuse on it is in [Where the guard
+runs](#where-the-guard-runs).
+
 ## Where the guard runs
 
 Two layers, both fail-closed:
@@ -114,6 +143,19 @@ Two layers, both fail-closed:
 - **Last line** — `ai-tools-{chown,reclaim,setgid,setfacl,unclaim,lockdown,relabel,allowlist}` each call the guard right
   after resolving their canonical target, before any mutation. The walkers (`reclaim`, `setgid`, `setfacl`, `unclaim`)
   refuse the whole pass at the project root, before descending.
+
+- **The operator-configuration reading** — the helpers that register a project for another operator or grant the agent
+  access to a tree refuse an overlap, and a reading that is not known,
+  from `ai_tools_safe_paths__assert_outside_operator_config`, beside the backstop and before their first write:
+  `ai-tools-allowlist --add` and `--enable`, after the backstop and ahead of the edit, exit `1` with the registry
+  byte-identical, and on a `--for` claim that edit precedes every write the claim makes; `ai-tools-setfacl`,
+  `ai-tools-setgid` and `ai-tools-relabel` in the label direction refuse the whole pass beside the backstop, ahead
+  of the owner resolution, with exit `3` and the tree as it was. On a plain claim the operator's own registry line is
+  written ahead of the first of them, so a refusal there leaves that line and no grant, and the claim ends as it does
+  for any failed root step ([cli](cli.rule.md)); the session-start normalization ignores the setgid helper's status,
+  so the session starts and the tree keeps its group. A helper that takes access away -- `ai-tools-lockdown`,
+  `-unclaim`, `-reclaim`, `-chown`, `ai-tools-relabel --remove`, and the allowlist's `--remove`, `--disable`
+  and `--print` -- does not read it: an unclaim is the way out of a tree that overlaps.
 
 Refusal exits `3` in the helpers (distinct from usage `2` and the silent skips) and `1` in the launch wrapper (matching
 its `die`), and a load failure in the launch wrapper takes the same `1`. In a root helper a library that loads without

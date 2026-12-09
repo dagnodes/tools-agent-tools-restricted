@@ -473,10 +473,11 @@ being the authoritative one.
   under it are `cache-cleanup.lib.sh`'s (`ai_tools_cache_cleanup__list_group_statuses`,
   `ai_tools_cache_cleanup__get_status_remedy`), so the two reports cannot word one state two ways. `failed` and `links`
   count toward exit 4. `overdue` is shown with its line and not counted, since a cache no launch has cleaned is a valid
-  state: every launch found another session or could not tell, and the line follows the reason the last launch recorded,
-  naming the end of the sessions, gracefully or with `atr stop`, for `sessions`. An empty state file reads `?`,
-  as the empty stamp does, and so does a file the caller cannot read; neither counts. `AI_TOOLS_CACHE_CLEANUP_STATE`
-  moves the file the section reads, a hook [tests](tests.rule.md) lists.
+  state: every launch found another session or could not tell, or no launch recorded a cleanup, and the line follows
+  the reason the last launch recorded, naming the end of the sessions, gracefully or with `atr stop`, for `sessions`,
+  and the next session start where the last record is a removal, which no later record has followed. An empty state file
+  reads `?`, as the empty stamp does, and so does a file the caller cannot read; neither counts.
+  `AI_TOOLS_CACHE_CLEANUP_STATE` moves the file the section reads, a hook [tests](tests.rule.md) lists.
 
   **The launch attestation is reported where SELinux is active**, in both reports, from the shim's own reader
   and verdict: whether `ai_tools_t` is a permissive domain and each Boolean that widens it
@@ -509,7 +510,8 @@ being the authoritative one.
   loaded, the remedy line names that manager's `daemon-reload` ahead of both (`ai_tools_services__read_remedy`).
   The journal query cannot use either: `journalctl --user-unit` as root reads **root's** user units, so the unit is
   selected by the journal fields instead (`sudo journalctl _SYSTEMD_USER_UNIT=<unit> _UID=<sandbox uid>`), which ANDs
-  across the two field names and catches both the unit's own output and the `systemd-cat` lines its script emits.
+  across the two field names and selects the unit's own output; the copies a script sends through `systemd-cat` have
+  been read without the unit field, and the query does not select those.
 - `projects list` — report every line of the registry by its kind (`project` / `sandbox` / `disabled`, with the enable
   command that restores it / `exclude` for an excluded path) with each project's git `safe.directory` status, then
   a **Suggested cleanup** section flagging inconsistent hand-edited lines, each with a copy-paste remediation carrying
@@ -735,13 +737,19 @@ on a `--for` run, and `reg_filemode` for the `core.filemode` pin it writes into 
 pointing at the **invoker's** home, so the `git init` inside a create would configure the target's repository
 from the invoker's `~/.gitconfig`.
 
-**The path is resolved as the invoker, and the tree is read as its owner.** The invoker names the path, so resolving
-it, the ancestors' readings for the traverse grant, and every read of the registry run as the invoking operator;
-every read of the tree's interior runs through the seam, in the claim's owner-side read. A `create --for` into
-the target's private home therefore needs the invoker to hold traverse on that home, so its refusal names a location
-both accounts reach first, the clone area as the example, and then the traverse-only grant that opens the directory,
-where the predicate the claim's own traverse grant passes permits one ([safe-paths](safe-paths.rule.md)); with that
-grant the claim completes.
+**The path is resolved as the invoker, and the tree is read as its owner.** The invoker names the path, so resolving it,
+the ancestors' readings for the traverse grant, and every read of the registry run as the invoking operator; every read
+of the tree's interior runs through the seam, in the claim's owner-side read. A `create --for` into the target's private
+home therefore needs the invoker to hold traverse on that home, so the refusal (`MSG-D4Z6`) names a location both
+accounts reach first, for a create or a claim, the clone area as the example, and then the traverse-only grant
+that opens the directory, where the predicate the claim's own traverse grant passes permits one
+([safe-paths](safe-paths.rule.md)); with that grant the claim completes. The invoker needs the grant for the run alone,
+since every later read of the tree is the target's, so the refusal prints it as a round trip: `traverse_grant_plan`'s
+grant for the invoker, the command again (`_ai_tools_ai_tools__format_current_command`), the restore of the invoker's
+entry and the mask as read before the grant, a mask the directory did not have removed
+(`_ai_tools_ai_tools__plan_traverse_restore`), and the `getfacl` that shows the result. The refusal lists each entry
+the raised mask lets pass while the grant stands, as the claim's prompt does. A re-run that names a further directory
+prints its own pair, and each grant stays until the command completes.
 
 **It uses a grant the caller already holds.** `sudo -u <target>` rides the caller's **general** sudo grant, the axis
 [ref-section-e7n8](../../CLAUDE.md#ref-section-e7n8) names, so an operator who reaches it could already act
@@ -809,15 +817,17 @@ for another operator](#acting-for-another-operator---for)).
 ### What each verb does with a state
 
 The required verbs — `create`, `clone`, `claim`, `remove`, `unclaim`, `enable`, `disable` — refuse a missing path
-under `MSG-K7D9` (`create` under `MSG-A7D3`) with exit 2, naming `.` as the spelling for the current directory. Every
-verb refuses an `excluded` path (`MSG-W4S7`, or `MSG-R8C7` naming the line for the file verbs), and every verb
-that would act under a covering line refuses the path it blocks (`MSG-R8C7`, its remedy by kind
-through `format_blocking_line_remedy`: the enable of the disabled project, or the edit of the line). The clone kind
-of `remove` decides from none of these states, authorizing a recognized clone by its place in `SANDBOX_ROOT`
-([Remove](#remove)), and reads the record for what its failed-deletion warning names alone. A path `inside` a project
-is refused naming that project (`MSG-T5A3`) by every verb but `claim`, which claims a nested project, and the file
-verbs, which act on the subtree. The rows a verb takes for each state are its case statement, and the reasons
-a refusal fires before a write are the root helpers': each resolves a path's owner
+under `MSG-K7D9` (`create` under `MSG-A7D3`) with exit 2, naming `.` as the spelling for the current directory,
+and refuse a path that does not exist under `MSG-Z3B2`; for a verb that acts on a registered project the refusal names
+the listing, whose cleanup section prints the commands that remove a line whose directory was deleted where it can read
+the path, and otherwise names the account whose own listing reads it. Every verb refuses an `excluded` path (`MSG-W4S7`,
+or `MSG-R8C7` naming the line for the file verbs), and every verb that would act under a covering line refuses the path
+it blocks (`MSG-R8C7`, its remedy by kind through `format_blocking_line_remedy`: the enable of the disabled project,
+or the edit of the line). The clone kind of `remove` decides from none of these states, authorizing a recognized clone
+by its place in `SANDBOX_ROOT` ([Remove](#remove)), and reads the record for what its failed-deletion warning names
+alone. A path `inside` a project is refused naming that project (`MSG-T5A3`) by every verb but `claim`, which claims
+a nested project, and the file verbs, which act on the subtree. The rows a verb takes for each state are its case
+statement, and the reasons a refusal fires before a write are the root helpers': each resolves a path's owner
 through the same allow/exclude matcher, so under a covering line it acts on no path and a verb proceeding over one would
 report steps that did not run.
 
@@ -995,6 +1005,21 @@ while the registries, the `safe.directory` entry and the label apply regardless,
 take every step that registers a project and none that grants access, and close with a ✓ over a tree the agent cannot
 enter. `require_claimable_owner` refuses before the first registry write and names the `chown`; transferring a tree
 recursively needs an authority this CLI does not hold, and is deliberately not built.
+
+**The project root is outside every operator's configuration directory.** An enrolled operator's `~/.config/ai-tools`
+holds the registry and secret patterns the root helpers read as trusted input, and root relabels it
+with `restorecon -FR` by path (`ai_tools_relabel__label_operator_conf`), a walk that does not hold entries
+by descriptor. `_ai_tools_ai_tools__require_outside_operator_config` refuses a claim, a create or an enable
+of that directory, a path under it, or a directory holding it, which would take it into the claim's walks (`MSG-U4F6`),
+before the first write, so a tree the sandbox account writes does not sit under that walk. The reading is
+[ref-section-u8s7](safe-paths.rule.md#ref-section-u8s7)'s, over `OPERATORS` with the invoker and the target added:
+an `operator.conf` the reader could not read, and an `OPERATORS` value it marks invalid, refuse (`MSG-E2N5`), since
+the set of operators is then not known; a name the account database does not hold has no configuration to guard, and any
+other failed lookup refuses (`MSG-M2F2`), since the location the check needs is not known. The guard reads
+as the invoker, so a home the invoker cannot enter is read as written past the last component it reaches,
+and a configuration directory reached through a symbolic link inside it is not seen by this check. The registry write
+for another operator and the root helpers that grant access read the same overlap as root, which follows that link,
+before their own first write ([ref-section-u8s7](safe-paths.rule.md#ref-section-u8s7)).
 
 **The project root must carry a group or other bit.** The same helpers leave an owner-only path as it is
 ([ref-definition-e3h3](secret-handling.rule.md#ref-definition-e3h3)), so a root at `700`, `600` or `500` would take

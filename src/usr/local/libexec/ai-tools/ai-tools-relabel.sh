@@ -28,9 +28,9 @@
 # Exits 0 on success, a label that left hardlinked paths at their type included; 5 where this host has no label to apply
 # (SELinux disabled, or no ai_tools policy installed), named on stderr; 4 when a revert left hardlinked paths at their
 # current type, the first 20 named with the count of the rest; 6 when the tree walker could not run, so no path was
-# walked; 3 on a protected target; and 1 on every other refusal or failure, restorecon missing while SELinux is enabled
-# and a tree moved or deleted during a revert among them. The CLI discards this helper's stdout, so every outcome it
-# reads is on stderr.
+# walked; 3 on a protected target, and on a label of a target overlapping an operator's configuration; and 1 on every
+# other refusal or failure, restorecon missing while SELinux is enabled and a tree moved or deleted during a revert
+# among them. The CLI discards this helper's stdout, so every outcome it reads is on stderr.
 #
 # Installed 750 root:root, so only root runs it. Its domain rule is cli.rule.md.
 
@@ -147,6 +147,9 @@ root_present_at_start=false
 [[ -d "${dir}" ]] || { ${remove} && ! ${root_present_at_start}; } || die MSG-S3E7 "not a directory: ${dir}"
 # Refuse to (un)label a protected system directory.
 ai_tools_safe_paths__assert_safe_target "${dir}" "relabel" || exit 3
+# A label refuses a project overlapping an enrolled operator's ~/.config/ai-tools, or one whose reading is not known,
+# read as root (safe-paths.rule.md, ref-section-u8s7); a revert takes the type away, so it does not read it.
+${remove} || ai_tools_safe_paths__assert_outside_operator_config "${dir}" relabel || exit 3
 
 # Every record past this point is about one project, so it rides as per-run log context (logging.rule.md) instead
 # of being named at each site.

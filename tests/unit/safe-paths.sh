@@ -249,4 +249,215 @@ else
     fail "a closed descriptor or an empty argument passed"
 fi
 
+section "operator-configuration overlap: ai_tools_safe_paths__find_operator_config_overlap (unit)"
+# The checkout's library, in a fresh shell per case, with getent answering from a table of homes in the testdir
+# (`absent` exit 2, `broken` exit 1, `relative` a home that is not absolute) and ai_tools_conf__read_list
+# from the case's list, exit status and invalid mark. Prints the record and `rc=<status>`.
+reader_home="${TESTDIR}/reader-home"; reader_target="${TESTDIR}/reader-target"
+mkdir -p "${reader_home}/.config/ai-tools/inner" "${reader_home}/.config/ai-tools-sibling" "${reader_target}"
+linked_home="${TESTDIR}/linked-home"; mkdir -p "${linked_home}" "${TESTDIR}/linked-config/ai-tools"
+ln -s "${TESTDIR}/linked-config" "${linked_home}/.config"
+# A ~/.config/ai-tools that is a link to a directory whose own name ends in a line feed, so the resolved configuration
+# directory ends in one: a bare capture strips it and reads the sibling without one.
+newline_home="${TESTDIR}/newline-home"; newline_config="${TESTDIR}/real-config"$'\n'
+mkdir -p "${newline_home}/.config" "${newline_config}/inner" "${TESTDIR}/real-config/inner"
+ln -s "${newline_config}" "${newline_home}/.config/ai-tools"
+# Links on the written path whose destinations sit elsewhere: an ai-tools link out of a real .config (stow's layout),
+# and a .config link out of the home. A project holding the link holds the entry root reads the registry through.
+stow_home="${TESTDIR}/stow-home"; mkdir -p "${stow_home}/.config/other" "${TESTDIR}/stow-target" "${stow_home}/projects"
+ln -s "${TESTDIR}/stow-target" "${stow_home}/.config/ai-tools"
+inter_home="${TESTDIR}/inter-home"; mkdir -p "${inter_home}/projects" "${TESTDIR}/inter-config/ai-tools"
+ln -s "${TESTDIR}/inter-config" "${inter_home}/.config"
+# A link among the home's own ancestors, and one met inside another link's target: bridge points out of shared, and its
+# target is reached through a second link, relay, in mid.
+mkdir -p "${TESTDIR}/shared/other" "${TESTDIR}/mid" "${TESTDIR}/far/bob/.config/ai-tools"
+ln -s "${TESTDIR}/far" "${TESTDIR}/mid/relay"
+ln -s "${TESTDIR}/mid/relay" "${TESTDIR}/shared/bridge"
+# reader_run <path> [<operator>...] : the reader over <path>; READ_STATUS, LIST_INVALID and NO_CONF shape the list read,
+# and READER_HOME moves alpha's home.
+# shellcheck disable=SC2016  # the inner shell expands these, not this one
+reader_run() {
+    env READ_STATUS="${READ_STATUS:-0}" LIST_INVALID="${LIST_INVALID:-0}" NO_CONF="${NO_CONF:-0}" \
+        LIST="${LIST:-alpha}" READER_HOME="${READER_HOME:-${reader_home}}" LINKED_HOME="${linked_home}" \
+        NEWLINE_HOME="${newline_home}" STOW_HOME="${stow_home}" INTER_HOME="${inter_home}" \
+        BRIDGED_HOME="${TESTDIR}/shared/bridge/bob" READLINK_STUB="${READLINK_STUB:-}" \
+        TESTDIR_BIN="${TESTDIR_BIN:-}" "${BASH}" -c '
+        set -euo pipefail
+        source "$1"
+        case "${READLINK_STUB}" in
+            absent)  PATH="${TESTDIR_BIN}" ;;
+            blocked) readlink() { printf "bash: line 1: /usr/bin/readlink: Permission denied\n" >&2; return 126; } ;;
+        esac
+        (( NO_CONF )) || ai_tools_conf__read_list() {
+            (( READ_STATUS == 0 )) || return "${READ_STATUS}"
+            local -n _reader_list="$1"; IFS=" " read -r -a _reader_list <<<"${LIST}"
+            ai_tools_conf__list_invalid="${LIST_INVALID}"
+            (( ! ai_tools_conf__list_invalid )) || _reader_list=(); }
+        getent() { case "$2" in
+                       alpha)    printf "alpha:x:1:1::%s:/bin/bash\n" "${READER_HOME}" ;;
+                       linked)   printf "linked:x:2:2::%s:/bin/bash\n" "${LINKED_HOME}" ;;
+                       newline)  printf "newline:x:4:4::%s:/bin/bash\n" "${NEWLINE_HOME}" ;;
+                       stow)     printf "stow:x:5:5::%s:/bin/bash\n" "${STOW_HOME}" ;;
+                       inter)    printf "inter:x:6:6::%s:/bin/bash\n" "${INTER_HOME}" ;;
+                       bridged)  printf "bridged:x:7:7::%s:/bin/bash\n" "${BRIDGED_HOME}" ;;
+                       relative) printf "relative:x:3:3::relative-home:/bin/bash\n" ;;
+                       broken)   return 1 ;;
+                       *)        return 2 ;; esac; }
+        rc=0; record="$(ai_tools_safe_paths__find_operator_config_overlap "${@:2}")" || rc=$?
+        printf "%s|rc=%s\n" "${record//$'"'"'\t'"'"'/ }" "${rc}"
+    ' _ "${checkout_lib}" "$@" 2>&1
+}
+if [[ ! -r "${checkout_lib}" ]]; then
+    skip "operator-configuration overlap" "no checkout library at ${checkout_lib}"
+else
+    for row in "${reader_home}/.config/ai-tools|the directory itself" "${reader_home}/.config/ai-tools/inner|a path in it" \
+               "${reader_home}/.config|a directory holding it" "${reader_home}|the home, which holds it"; do
+        out="$(reader_run "${row%%|*}")"
+        [[ "${out}" == "overlap alpha ${reader_home}/.config/ai-tools|rc=0" ]] && pass "overlap: ${row#*|}" \
+            || fail "overlap: ${row#*|}: $(_san "${out}")"
+    done
+    for row in "${reader_home}/.config/ai-tools-sibling|a sibling sharing the name's prefix" \
+               "${reader_target}|a directory elsewhere"; do
+        out="$(reader_run "${row%%|*}")"
+        [[ "${out}" == "|rc=1" ]] && pass "no overlap: ${row#*|}" || fail "no overlap: ${row#*|}: $(_san "${out}")"
+    done
+    out="$(reader_run "${TESTDIR}/linked-config/ai-tools/p" linked)"
+    [[ "${out}" == "overlap linked ${TESTDIR}/linked-config/ai-tools|rc=0" ]] \
+        && pass "a configuration directory reached through a link the caller can follow is found where the link points" \
+        || fail "the linked configuration: $(_san "${out}")"
+    out="$(reader_run "${newline_config}/inner" newline)"
+    [[ "${out}" == "overlap newline "*"|rc=0" ]] \
+        && pass "a configuration directory whose real name ends in a line feed is found where the link points" \
+        || fail "the line-feed configuration: $(_san "${out}")"
+    out="$(reader_run "${TESTDIR}/real-config/inner" newline)"
+    [[ "${out}" == "|rc=1" ]] \
+        && pass "the sibling without the line feed is not read as that directory (the control a bare capture fails)" \
+        || fail "the line-feed sibling: $(_san "${out}")"
+    for row in "${stow_home}/.config|stow|the .config holding an ai-tools link whose destination is elsewhere" \
+               "${TESTDIR}/stow-target|stow|the ai-tools link's destination" \
+               "${inter_home}|inter|a home holding a .config link whose destination is elsewhere" \
+               "${TESTDIR}/shared|bridged|a directory holding a link among the home's ancestors" \
+               "${TESTDIR}/mid|bridged|a directory holding a link met inside another link's target"; do
+        IFS='|' read -r row_path row_operator row_what <<<"${row}"
+        out="$(reader_run "${row_path}" "${row_operator}")"
+        [[ "${out}" == "overlap ${row_operator} "*"|rc=0" ]] && pass "overlap: ${row_what}" \
+            || fail "overlap: ${row_what}: $(_san "${out}")"
+    done
+    # A readlink that did not run is a reading that is not known for every caller, the blocked one whose text ends
+    # in the invoker's fallback reason included; the control is the same path read with readlink in place.
+    mkdir -p "${TESTDIR}/no-readlink-bin"
+    for tool in cut tr; do ln -s "$(command -v "${tool}")" "${TESTDIR}/no-readlink-bin/${tool}"; done
+    [[ ! -e "${TESTDIR}/no-readlink-bin/readlink" ]] || fail "the fixture PATH holds a readlink"
+    out="$(reader_run "${TESTDIR}/stow-target" stow)"
+    if [[ "${out}" == "overlap stow "*"|rc=0" ]]; then
+        pass "control: the link's destination is found with readlink in place"
+    else
+        fail "the readlink control: $(_san "${out}")"
+    fi
+    for row in "absent|a readlink absent from PATH" "blocked|a readlink bash could not execute (exit 126)"; do
+        out="$(TESTDIR_BIN="${TESTDIR}/no-readlink-bin" READLINK_STUB="${row%%|*}" \
+            reader_run "${TESTDIR}/stow-target" stow)"
+        if [[ "${out}" == "unknown resolve alpha ${reader_home}/.config/ai-tools|rc=2" ]]; then
+            pass "not known: ${row#*|}, not the rest read as written"
+        else
+            fail "not known: ${row#*|}: $(_san "${out}")"
+        fi
+    done
+    for row in "${stow_home}/.config/other|stow|a directory beside the ai-tools link in .config" \
+               "${stow_home}/projects|stow|a project in the home beside .config" \
+               "${inter_home}/projects|inter|a project in the home beside the .config link" \
+               "${TESTDIR}/shared/other|bridged|a directory beside the ancestor link"; do
+        IFS='|' read -r row_path row_operator row_what <<<"${row}"
+        out="$(reader_run "${row_path}" "${row_operator}")"
+        [[ "${out}" == "|rc=1" ]] && pass "no overlap (control): ${row_what}" \
+            || fail "no overlap (control): ${row_what}: $(_san "${out}")"
+    done
+    out="$(LIST="alpha absent" reader_run "${reader_target}")"
+    [[ "${out}" == "|rc=1" ]] && pass "a name the account database does not hold is passed over" \
+        || fail "an absent account: $(_san "${out}")"
+    for row in "broken|a lookup that fails" "relative|a home that is not an absolute path"; do
+        out="$(LIST="alpha ${row%%|*}" reader_run "${reader_target}")"
+        [[ "${out}" == "unknown lookup ${row%%|*}|rc=2" ]] && pass "not known: ${row#*|}" \
+            || fail "not known: ${row#*|}: $(_san "${out}")"
+    done
+    for row in "READ_STATUS=2|an operator.conf not read whole" "LIST_INVALID=1|a value the reader marks invalid" \
+               "NO_CONF=1|conf.lib.sh not loaded"; do
+        out="$(export "${row%%|*}"; reader_run "${reader_target}")"
+        [[ "${out}" == "unknown list "* && "${out}" == *"|rc=2" ]] && pass "not known: ${row#*|}" \
+            || fail "not known: ${row#*|}: $(_san "${out}")"
+    done
+    out="$(READ_STATUS=1 reader_run "${reader_home}/.config/ai-tools" alpha)"
+    [[ "${out}" == "overlap alpha ${reader_home}/.config/ai-tools|rc=0" ]] \
+        && pass "an absent OPERATORS key is an empty list, and an operator the caller names is still read" \
+        || fail "an absent key: $(_san "${out}")"
+
+    # The reason a failed readlink gives: only the text after the last `: ` decides, so a name carrying the words
+    # of another reason does not change it, and a line of another shape gives none.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    classified="$("${BASH}" -c '
+        source "$1"
+        for readlink_stderr in "readlink: /home/op/.config: Invalid argument" \
+                "readlink: /home/op/.config/ai-tools: No such file or directory" \
+                "readlink: /srv/a: No such file or directory: Permission denied" \
+                "readlink: /srv/a: Invalid argument: Not a directory" "no separator"; do
+            printf "[%s]" "$(_ai_tools_safe_paths__get_error_reason "${readlink_stderr}")"
+        done' _ "${checkout_lib}" 2>&1)"
+    [[ "${classified}" == "[Invalid argument][No such file or directory][Permission denied][Not a directory][]" ]] \
+        && pass "a failed readlink is read by its errno text alone, whatever the name carries" \
+        || fail "the readlink reason: $(_san "${classified}")"
+
+    # The refusal each record selects, through the assert: the code on a line of its own, and status 1.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    assert_out="$(env READER_HOME="${reader_home}" "${BASH}" -c '
+        set -euo pipefail
+        source "$1"
+        ai_tools_conf__read_list() { local -n _reader_list="$1"; _reader_list=(alpha); ai_tools_conf__list_invalid=0; }
+        getent() { printf "alpha:x:1:1::%s:/bin/bash\n" "${READER_HOME}"; }
+        rc=0; ai_tools_safe_paths__assert_outside_operator_config "$2" "ACL grant" || rc=$?
+        printf "rc=%s\n" "${rc}"
+        rc=0; ai_tools_safe_paths__assert_outside_operator_config "$3" "ACL grant" || rc=$?
+        printf "rc=%s\n" "${rc}"
+    ' _ "${checkout_lib}" "${reader_home}/.config" "${reader_target}" 2>&1)"
+    if grep -qx "MSG-U4F6" <<<"${assert_out}" && [[ "$(grep -c '^rc=' <<<"${assert_out}")" == 2 ]] \
+            && [[ "$(grep '^rc=' <<<"${assert_out}" | tr '\n' ' ')" == "rc=1 rc=0 " ]]; then
+        pass "the assert refuses an overlap under MSG-U4F6 with status 1, and passes a path elsewhere silently"
+    else
+        fail "the assert: $(_san "${assert_out}")"
+    fi
+
+    # Root, unconfined here: a component readlink reports absent is taken as written with the rest, a link is followed,
+    # and a component under a regular file is a reading that is not known. In the handback domain a link the policy does
+    # not let it read is not known too, which an unconfined run does not reach.
+    if (( EUID == 0 )); then
+        mkdir -p "${TESTDIR}/absent-home"
+        file_home="${TESTDIR}/file-home"; mkdir -p "${file_home}"; : > "${file_home}/.config"
+        link_home="${TESTDIR}/link-home"; mkdir -p "${link_home}" "${TESTDIR}/link-target"
+        ln -s "${TESTDIR}/link-target" "${link_home}/.config"
+        for row in "${TESTDIR}/absent-home|${TESTDIR}/absent-home/.config/ai-tools|overlap|a missing ~/.config read as written under a home that exists" \
+                   "${link_home}|${TESTDIR}/link-target|overlap|a ~/.config link whose target holds no ai-tools, followed by root" \
+                   "${file_home}|${file_home}/.config/ai-tools/p|unknown|a ~/.config that is a regular file"; do
+            IFS='|' read -r row_home row_path row_want row_what <<<"${row}"
+            out="$(READER_HOME="${row_home}" reader_run "${row_path}")"
+            case "${row_want}" in
+                overlap) [[ "${out}" == "overlap alpha "*"|rc=0" ]] ;;
+                unknown) [[ "${out}" == "unknown resolve alpha ${row_home}/.config/ai-tools|rc=2" ]] ;;
+            esac && pass "root: ${row_what}" || fail "root: ${row_what}: $(_san "${out}")"
+        done
+        # shellcheck disable=SC2016  # the inner shell expands these, not this one
+        out="$(env READER_HOME="${file_home}" "${BASH}" -c '
+            set -euo pipefail
+            source "$1"
+            ai_tools_conf__read_list() { local -n _reader_list="$1"; _reader_list=(alpha); ai_tools_conf__list_invalid=0; }
+            getent() { printf "alpha:x:1:1::%s:/bin/bash\n" "${READER_HOME}"; }
+            rc=0; ai_tools_safe_paths__assert_outside_operator_config "$2" relabel || rc=$?
+            printf "rc=%s\n" "${rc}"
+        ' _ "${checkout_lib}" "${reader_target}" 2>&1)"
+        grep -qx "MSG-W9D7" <<<"${out}" && grep -qx "rc=1" <<<"${out}" \
+            && pass "root: the assert refuses a reading only root makes under MSG-W9D7" \
+            || fail "root: the unresolved reading's refusal: $(_san "${out}")"
+    else
+        skip "operator-configuration overlap as root" "the reading root makes needs root; run under sudo"
+    fi
+fi
+
 finish

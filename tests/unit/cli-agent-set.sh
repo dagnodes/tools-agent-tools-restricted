@@ -909,6 +909,13 @@ else
         && grep -qF 'no launch could tell whether another session' <<<"${out}" && ! grep -qF 'another session was active' <<<"${out}" \
         && pass "a launch group overdue because no launch could tell whether a session ran says so, not the sessions, and is not counted" \
         || fail "overdue unknown state: rc ${rc}: $(tr '\n' '|' <<<"${out}")"
+    printf 'NPX_RESULT=absent\nNPX_CHECKED=%s\nNPX_CLEANED=%s\nNPX_BYTES=0\nNPX_LINKS=0\n' \
+        "$(stamp_days_ago 49)" "$(stamp_days_ago 49)" > "${CACHE_STATE}"
+    rc=0; out="$(call_caches)" || rc=$?
+    (( rc == 0 )) && grep -qE '\.npm/_npx +OVERDUE .*absent' <<<"${out}" \
+        && grep -qF 'no launch has recorded a cleanup since this cache came due' <<<"${out}" && ! grep -qF '`atr stop`' <<<"${out}" \
+        && pass "a launch group last removed 49 days ago with no record since names the next session start, not the stop" \
+        || fail "overdue no-launch state: rc ${rc}: $(tr '\n' '|' <<<"${out}")"
     printf 'NPM_CACHE_RESULT=partial\nNPM_CACHE_CHECKED=%s\nNPM_CACHE_BYTES=1\nNPM_CACHE_LINKS=0\nNPM_CACHE_REASON=eacces\n' \
         "$(stamp_days_ago 0)" > "${CACHE_STATE}"
     rc=0; out="$(call_caches)" || rc=$?

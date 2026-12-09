@@ -291,4 +291,23 @@ else
     fail "the walk under a cleared VCS list reached the project's .git: ${gitdir_state}"
 fi
 
+
+section "ai-tools-setgid: a root overlapping an operator's ai-tools configuration is refused"
+# The projects user's real ~/.config, which holds ~/.config/ai-tools, read as root. The fixture registry does not list
+# it, so a helper that did not refuse would exit 0 without acting; the first section's walk over a listed root is
+# the control.
+overlap_root="${PROJECTS_HOME}/.config"
+if [[ -d "${overlap_root}/ai-tools" ]]; then
+    overlap_before="$(stat -c '%U:%G %a' "${overlap_root}")|$(getfacl -p -c "${overlap_root}" 2>/dev/null)"
+    overlap_out="$(setsid "${HELPER}" "${overlap_root}" < /dev/null 2>&1)" && overlap_rc=0 || overlap_rc=$?
+    overlap_after="$(stat -c '%U:%G %a' "${overlap_root}")|$(getfacl -p -c "${overlap_root}" 2>/dev/null)"
+    if (( overlap_rc == 3 )) && grep -qx MSG-U4F6 <<<"${overlap_out}" && [[ "${overlap_before}" == "${overlap_after}" ]]; then
+        pass "a root holding the operator's ai-tools configuration is refused under MSG-U4F6 with exit 3, left as it was"
+    else
+        fail "the overlapping root (rc=${overlap_rc}): $(_san "${overlap_out}")"
+    fi
+else
+    skip "the operator-configuration refusal" "${overlap_root}/ai-tools does not exist on this host"
+fi
+
 finish

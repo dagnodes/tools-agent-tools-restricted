@@ -111,25 +111,39 @@ for.
 The account's own home is the other usual target, and the opposite case: there
 the account can write, and **you** cannot enter. The create and every later
 claim resolve the path as you, so the run is refused before anything exists,
-naming the directory and both ways past it:
+naming the directory and both ways past it: a directory both accounts reach,
+or a grant for this one command. The grant comes as four lines, in the order
+you run them:
 
 ```text
-  Put the project in a directory both you and svc-ci reach, such as one
-  under /var/opt/ai-tools/sandbox-projects.
-
-  Or, since /home/svc-ci belongs to svc-ci, let you enter it without listing
-  it -- run as root or as svc-ci:
-
-    setfacl -m u:you:--x /home/svc-ci
-
-ai-tools: cannot enter /home/svc-ci as you, so /home/svc-ci/api cannot be
-reached from this account
+    setfacl -n -m u:you:--x -m m::--x -- /home/svc-ci
+    atr projects create --for svc-ci /home/svc-ci/api
+    setfacl -n -x u:you,m:: -- /home/svc-ci
+    getfacl -p /home/svc-ci
 ```
 
-The `setfacl` line grants traverse alone: you can then reach a path inside
-the home by name, and still cannot list the home. It is printed only
-for a directory the account itself owns. With it in place the create
-completes, since the tree itself is read as the account it belongs to.
+Root or `svc-ci` runs the two `setfacl` lines. The grant is traverse alone: you
+can reach a path inside the home by name, and still cannot list the home. It is
+printed only for a directory the account itself owns. The command needs it
+while it runs, since the tree itself is read as the account it belongs
+to, and no session needs it afterwards; a later `--for` command on that path
+prints the same four lines. The restore puts your entry and the directory's
+mask back as they were before the grant, and `getfacl -p` shows the result.
+The grant raises the mask to carry execute, so where another entry
+on the directory holds execute under its mask, the refusal lists it: that entry
+can pass through the directory too until the restore.
+
+A project deeper in the home can sit behind a second directory you cannot
+enter, such as `~svc-ci/.config`, and the re-run then prints a grant
+and a restore for that one. Keep every grant until the command completes, then
+run each restore. To find a grant an earlier run left, read each directory
+from the home down to the project:
+
+```bash
+sudo getfacl -p /home/svc-ci /home/svc-ci/.config | grep -e '^# file' -e '^user:you'
+```
+
+A `user:you` line under a `# file` line is a grant still in place there.
 
 ## What every operator shares
 

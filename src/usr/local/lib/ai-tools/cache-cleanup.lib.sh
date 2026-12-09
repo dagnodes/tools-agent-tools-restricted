@@ -548,20 +548,24 @@ ai_tools_cache_cleanup__get_remedy() {
         unknown)          printf 'no launch could tell whether another session was running, so the cache was left in place' ;;
         links)            printf 'each was removed as a link and its target left alone; a process of the sandbox account planted it, or a copy of the home broke it -- `sudo atr audit` names what ran in the sessions since' ;;
         overdue)          printf 'another session was active at every launch for two weeks: end them all gracefully or with `atr stop`, and the cleanup runs at the next session start' ;;
+        no-record)        printf 'no launch has recorded a cleanup since this cache came due: a session start removes it when no other session is running and it takes the lock on the state file' ;;
         *)                printf 'the cache stays as it is until a run removes it' ;;
     esac
 }
 
 # ai_tools_cache_cleanup__get_status_remedy <verdict> <reason> : print the line a status report shows under a verdict
-#   other than ok and unknown: the record's <reason>'s for failed, the verdict's for links, and for overdue
-#   the verdict's, or the reason's where the launches skipped the group as `unknown`, since ending sessions does not
-#   clear that cause. Empty for ok and unknown.
+#   other than ok and unknown: the record's <reason>'s for failed, the verdict's for links, and for overdue the one
+#   the last launch-timed record selects -- the verdict's where launches skipped the group for `sessions`, the reason's
+#   for `unknown` and `timeout`, and `no-record` where the last record is a removal, which does not carry a reason: no
+#   launch has written a record since the group came due, whether no session started or a launch could not take
+#   or rewrite the state file (ai_tools_cache_cleanup__remove_due_groups). Empty for ok and unknown.
 ai_tools_cache_cleanup__get_status_remedy() {
     case "${1:-}:${2:-}" in
-        failed:*)        ai_tools_cache_cleanup__get_remedy "${2:-}" ;;
-        links:*)         ai_tools_cache_cleanup__get_remedy links ;;
-        overdue:unknown) ai_tools_cache_cleanup__get_remedy unknown ;;
-        overdue:*)       ai_tools_cache_cleanup__get_remedy overdue ;;
+        failed:*)         ai_tools_cache_cleanup__get_remedy "${2:-}" ;;
+        links:*)          ai_tools_cache_cleanup__get_remedy links ;;
+        overdue:sessions) ai_tools_cache_cleanup__get_remedy overdue ;;
+        overdue:unknown|overdue:timeout) ai_tools_cache_cleanup__get_remedy "${2:-}" ;;
+        overdue:*)        ai_tools_cache_cleanup__get_remedy no-record ;;
     esac
     return 0
 }

@@ -117,6 +117,209 @@ ai_tools_safe_paths__is_pinned_fd_at_path() {
     [[ "${descriptor_path}" == "${expected_path}" ]]
 }
 
+# _ai_tools_safe_paths__get_error_reason <stderr> : print the text after the last `: ` of a coreutils error line read
+# in the C locale, the errno text, which follows the name, so a name carrying the same words does not decide it; print
+# nothing for a line of any other shape.
+_ai_tools_safe_paths__get_error_reason() {
+    local error_text="${1%$'\n'}"
+    [[ "${error_text}" == *": "* ]] || return 0
+    printf '%s' "${error_text##*: }"
+}
+
+# _ai_tools_safe_paths__walk_operator_config_path <written-path> <entries-variable> <destination-variable> : walk
+# <written-path> from / as path resolution does, following each link, and set <entries-variable> to the canonical
+# location of every entry the walk meets -- each component of the path and of each link target it follows, held at its
+# own location without following its own link -- and <destination-variable> to where the walk ends. Return 0. Each entry
+# is read with `readlink`, whose C-locale error tells a component that exists and is not a link (`Invalid argument`)
+# and one that is absent (`No such file or directory`) without a getattr on it, so the walk makes the reading
+# the handback domain's search permission allows; past an absent component the rest is taken as written. A non-root
+# caller takes the rest as written past `Permission denied` too, so a home it lacks search on reads as written; for root
+# that reading returns 1, as every other one does for any caller -- a component under a non-directory, more than 40
+# links, and a `readlink` that did not run, which bash reports with exit 126 or 127 where `readlink` exits 1, since
+# a blocked executable's text also ends in `Permission denied`. The locals carry the function's prefix, since the two
+# variables name the caller's through namerefs.
+_ai_tools_safe_paths__walk_operator_config_path() {
+    local -n _ai_tools_safe_paths__walk_entries="$2" _ai_tools_safe_paths__walk_destination="$3"
+    local _ai_tools_safe_paths__walk_current=/ _ai_tools_safe_paths__walk_component _ai_tools_safe_paths__walk_entry
+    local _ai_tools_safe_paths__walk_output _ai_tools_safe_paths__walk_target _ai_tools_safe_paths__walk_as_written=false
+    local -i _ai_tools_safe_paths__walk_links=0 _ai_tools_safe_paths__walk_status
+    local -a _ai_tools_safe_paths__walk_pending=() _ai_tools_safe_paths__walk_parts=()
+    _ai_tools_safe_paths__walk_entries=()
+    _ai_tools_safe_paths__walk_destination=""
+    mapfile -d / -t _ai_tools_safe_paths__walk_pending < <(printf '%s' "$1")
+    while (( ${#_ai_tools_safe_paths__walk_pending[@]} )); do
+        _ai_tools_safe_paths__walk_component="${_ai_tools_safe_paths__walk_pending[0]}"
+        _ai_tools_safe_paths__walk_pending=("${_ai_tools_safe_paths__walk_pending[@]:1}")
+        case "${_ai_tools_safe_paths__walk_component}" in
+            ''|.) continue ;;
+            ..)   _ai_tools_safe_paths__walk_current="${_ai_tools_safe_paths__walk_current%/*}"
+                  [[ -n "${_ai_tools_safe_paths__walk_current}" ]] || _ai_tools_safe_paths__walk_current=/
+                  continue ;;
+        esac
+        _ai_tools_safe_paths__walk_entry="${_ai_tools_safe_paths__walk_current%/}/${_ai_tools_safe_paths__walk_component}"
+        _ai_tools_safe_paths__walk_entries+=("${_ai_tools_safe_paths__walk_entry}")
+        if ${_ai_tools_safe_paths__walk_as_written}; then
+            _ai_tools_safe_paths__walk_current="${_ai_tools_safe_paths__walk_entry}"
+            continue
+        fi
+        _ai_tools_safe_paths__walk_status=0
+        _ai_tools_safe_paths__walk_output="$(LC_ALL=C readlink -v -- "${_ai_tools_safe_paths__walk_entry}" 2>&1 \
+            && printf x)" || _ai_tools_safe_paths__walk_status=$?
+        if (( _ai_tools_safe_paths__walk_status == 0 )); then
+            (( ++_ai_tools_safe_paths__walk_links <= 40 )) || return 1
+            _ai_tools_safe_paths__walk_target="${_ai_tools_safe_paths__walk_output%x}"
+            _ai_tools_safe_paths__walk_target="${_ai_tools_safe_paths__walk_target%$'\n'}"
+            mapfile -d / -t _ai_tools_safe_paths__walk_parts < <(printf '%s' "${_ai_tools_safe_paths__walk_target}")
+            _ai_tools_safe_paths__walk_pending=(
+                "${_ai_tools_safe_paths__walk_parts[@]+"${_ai_tools_safe_paths__walk_parts[@]}"}"
+                "${_ai_tools_safe_paths__walk_pending[@]+"${_ai_tools_safe_paths__walk_pending[@]}"}")
+            [[ "${_ai_tools_safe_paths__walk_target}" != /* ]] || _ai_tools_safe_paths__walk_current=/
+            continue
+        fi
+        (( _ai_tools_safe_paths__walk_status == 1 )) || return 1
+        case "$(_ai_tools_safe_paths__get_error_reason "${_ai_tools_safe_paths__walk_output}")" in
+            "Invalid argument") ;;
+            "No such file or directory") _ai_tools_safe_paths__walk_as_written=true ;;
+            "Permission denied") (( EUID != 0 )) || return 1
+                                 _ai_tools_safe_paths__walk_as_written=true ;;
+            *) return 1 ;;
+        esac
+        _ai_tools_safe_paths__walk_current="${_ai_tools_safe_paths__walk_entry}"
+    done
+    _ai_tools_safe_paths__walk_destination="${_ai_tools_safe_paths__walk_current}"
+}
+
+# _ai_tools_safe_paths__sanitize_for_display <text> : print <text> through log.lib.sh's allowlist sanitizer where it is
+# loaded, and with every byte outside printable ASCII removed where it is not, since a path a session names reaches
+# a terminal and the journal here.
+_ai_tools_safe_paths__sanitize_for_display() {
+    if declare -F ai_tools_log__sanitize >/dev/null 2>&1; then
+        ai_tools_log__sanitize "$1"
+    else
+        printf '%s' "$1" | LC_ALL=C tr -cd '[:print:]'
+    fi
+}
+
+# ai_tools_safe_paths__find_operator_config_overlap <path> [<operator>...] : decide whether the canonical <path>
+# overlaps an operator's ~/.config/ai-tools -- equals it, sits in it, or holds it, or is or holds an entry the walk
+# to it meets, every link on the way and in a link's target included, at that entry's own location -- over the operators
+# OPERATORS names in operator.conf and each <operator> given. That directory holds the project registry and the secret
+# patterns the root helpers read as trusted input. Prints one TAB-separated record, each field through the display
+# sanitizer, so the record is one line however the paths are spelled, and returns:
+#   0  `overlap <operator> <directory>`
+#   1  no record: no operator's directory overlaps <path>
+#   2  `unknown list <file>`: OPERATORS did not read as a list -- the file not read whole, a value the reader marks
+#      invalid (ai_tools_conf__list_invalid), or conf.lib.sh not loaded; an absent key is an empty list
+#   2  `unknown lookup <operator>`: the account database lookup failed for a reason other than an absent name, or gave
+#      a home that is not an absolute path
+#   2  `unknown resolve <operator> <directory-as-written>`: the walk to the directory did not complete
+#      (_ai_tools_safe_paths__walk_operator_config_path), which for root is any reading but a complete one
+# A name the account database does not hold (getent exit 2) has no directory and is passed over. How far the walk reads
+# is the caller's own, read where the path is resolved: root follows every link its domain may read and refuses
+# where a link it meets does not read, as in the handback domain under its policy, and any other caller reads a home it
+# cannot enter as written, so a link inside it is not followed there.
+ai_tools_safe_paths__find_operator_config_overlap() {
+    local project_path="${1:-}" operator_name passwd_entry operator_list_status=0 account_lookup_status
+    local operator_home config_directory entry_location
+    local -a config_entries=()
+    local operator_config_file="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
+    local -a operators=()
+    shift
+    if ! declare -F ai_tools_conf__read_list >/dev/null 2>&1; then
+        _ai_tools_safe_paths__print_record unknown list "${operator_config_file}"
+        return 2
+    fi
+    ai_tools_conf__read_list operators "${operator_config_file}" OPERATORS 2>/dev/null || operator_list_status=$?
+    if (( operator_list_status > 1 || (operator_list_status == 0 && ${ai_tools_conf__list_invalid:-0}) )); then
+        _ai_tools_safe_paths__print_record unknown list "${operator_config_file}"
+        return 2
+    fi
+    for operator_name in "${operators[@]+"${operators[@]}"}" "$@"; do
+        [[ -n "${operator_name}" ]] || continue
+        account_lookup_status=0
+        passwd_entry="$(getent passwd "${operator_name}" 2>/dev/null)" || account_lookup_status=$?
+        (( account_lookup_status != 2 )) || continue
+        operator_home=""
+        (( account_lookup_status != 0 )) || operator_home="$(cut -d: -f6 <<< "${passwd_entry}")"
+        if [[ "${operator_home}" != /* ]]; then
+            _ai_tools_safe_paths__print_record unknown lookup "${operator_name}"
+            return 2
+        fi
+        if ! _ai_tools_safe_paths__walk_operator_config_path "${operator_home%/}/.config/ai-tools" config_entries \
+                config_directory; then
+            _ai_tools_safe_paths__print_record unknown resolve "${operator_name}" "${operator_home%/}/.config/ai-tools"
+            return 2
+        fi
+        if [[ "${project_path}" == "${config_directory}" || "${project_path}" == "${config_directory}/"* \
+                || "${config_directory}" == "${project_path%/}/"* ]]; then
+            _ai_tools_safe_paths__print_record overlap "${operator_name}" "${config_directory}"
+            return 0
+        fi
+        # Root reads the registry and the patterns through the written path, so each entry the walk met is held too,
+        # at its own location: a project that is such an entry or holds it could replace it, a link among them.
+        for entry_location in "${config_entries[@]+"${config_entries[@]}"}"; do
+            if [[ "${project_path}" == "${entry_location}" || "${entry_location}" == "${project_path%/}/"* ]]; then
+                _ai_tools_safe_paths__print_record overlap "${operator_name}" "${entry_location}"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
+# _ai_tools_safe_paths__print_record <field>... : print the fields as one TAB-separated line, each through the display
+# sanitizer.
+_ai_tools_safe_paths__print_record() {
+    local field record=""
+    for field in "$@"; do record+="${record:+$'\t'}$(_ai_tools_safe_paths__sanitize_for_display "${field}")"; done
+    printf '%s\n' "${record}"
+}
+
+# ai_tools_safe_paths__report_operator_config_refusal <record> <operation> <path> : print the refusal
+# ai_tools_safe_paths__find_operator_config_overlap's <record> selects for <operation> on <path> to stderr, in plain
+# mode's shape -- the code on a line of its own, then the message -- and log it at WARNING. The overlap and the two
+# readings an invoker can make are the claim CLI's codes, cited here; the reading root alone makes is this library's.
+ai_tools_safe_paths__report_operator_config_refusal() {
+    local overlap_record="${1:-}" operation="${2:-operation}" path result_kind operator_name result_detail config_path
+    path="$(_ai_tools_safe_paths__sanitize_for_display "${3:-}")"
+    IFS=$'\t' read -r result_kind result_detail _ <<< "${overlap_record}"
+    case "${result_kind}:${result_detail}" in
+        overlap:*)
+            IFS=$'\t' read -r _ operator_name config_path <<< "${overlap_record}"
+            printf 'MSG-U4F6\n%s\n%s\n' "Refusing the ${operation}: ${path} overlaps ${operator_name}'s ai-tools configuration ${config_path}, which holds that operator's project registry and secret patterns." \
+                "A registry line a claim wrote for it stays; atr projects unclaim removes it." >&2 ;;
+        unknown:list)
+            IFS=$'\t' read -r _ _ config_path <<< "${overlap_record}"
+            printf 'MSG-E2N5\n%s\n' "Refusing the ${operation}: OPERATORS in ${config_path} did not read as a list, so ${path} cannot be checked against every operator's ai-tools configuration." >&2 ;;
+        unknown:lookup)
+            IFS=$'\t' read -r _ _ operator_name <<< "${overlap_record}"
+            printf 'MSG-M2F2\n%s\n' "Refusing the ${operation}: the account database does not give ${operator_name}'s home, so ${path} cannot be checked against that operator's ai-tools configuration." >&2 ;;
+        *)
+            IFS=$'\t' read -r _ _ operator_name config_path <<< "${overlap_record}"
+            _ai_tools_safe_paths__print_refusal MSG-W9D7 "Refusing the ${operation}: ${config_path} did not resolve, so ${path} cannot be checked against ${operator_name}'s ai-tools configuration; readlink each component of it to find the one that does not read." ;;
+    esac
+    declare -F ai_tools_log__warn >/dev/null 2>&1 \
+        && ai_tools_log__warn "refused ${operation} on ${path}: ${overlap_record//$'\t'/ }"
+    return 0
+}
+
+# _ai_tools_safe_paths__print_refusal <code> <message> : print <code> and <message> to stderr, each on a line of its
+# own.
+_ai_tools_safe_paths__print_refusal() { printf '%s\n%s\n' "$1" "$2" >&2; }
+
+# ai_tools_safe_paths__assert_outside_operator_config <path> <operation> [<operator>...] : return 0
+# when ai_tools_safe_paths__find_operator_config_overlap does not find an operator's ~/.config/ai-tools overlapping
+# the canonical <path>; otherwise print the refusal its record selects and return 1, so the caller refuses before it
+# writes. An overlap and a reading that is not known refuse alike.
+ai_tools_safe_paths__assert_outside_operator_config() {
+    local path="${1:-}" operation="${2:-operation}" overlap_record overlap_status=0
+    shift 2
+    overlap_record="$(ai_tools_safe_paths__find_operator_config_overlap "${path}" "$@")" || overlap_status=$?
+    (( overlap_status != 1 )) || return 0
+    ai_tools_safe_paths__report_operator_config_refusal "${overlap_record}" "${operation}" "${path}"
+    return 1
+}
+
 # msg.lib is REQUIRED (the refusal renders through it, and the sourcing helpers rely on its ai_tools_msg__confirm):
 # a bare source, so a missing lib fails this library's own load and the consumer's fail-closed handling takes over.
 # msg.lib carries an include guard, so a consumer that already sourced it re-sources a no-op. The sibling path loads
