@@ -270,9 +270,9 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
   made for another operator and each root helper that grants the agent access to a tree refuse a target that is
   the directory, sits in it, or holds it, reading every enrolled operator's location as root, and refuse
   where a location cannot be read. The claim, create and enable verbs refuse the same overlap first, as the invoker,
-  which reads a home the invoker cannot enter as written, so a plain claim there can leave a registry line with no
-  grant; an unclaim removes it. A helper that takes access away acts on such a tree as on any other. See
-  [ref-section-u8s7](.claude/rules/safe-paths.rule.md#ref-section-u8s7).
+  which reads a home the invoker cannot enter as written, so a plain claim there can leave a registry line with no grant
+  a root helper makes; an unclaim removes the line. A helper that takes access away acts on such a tree as on any other.
+  See [ref-section-u8s7](.claude/rules/safe-paths.rule.md#ref-section-u8s7).
 
 ### What is expected of the agent where a control leaves a choice <a id="ref-section-g6c4"></a>
 

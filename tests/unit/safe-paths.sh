@@ -257,11 +257,11 @@ reader_home="${TESTDIR}/reader-home"; reader_target="${TESTDIR}/reader-target"
 mkdir -p "${reader_home}/.config/ai-tools/inner" "${reader_home}/.config/ai-tools-sibling" "${reader_target}"
 linked_home="${TESTDIR}/linked-home"; mkdir -p "${linked_home}" "${TESTDIR}/linked-config/ai-tools"
 ln -s "${TESTDIR}/linked-config" "${linked_home}/.config"
-# A ~/.config that is a link to a directory whose name ends in a line feed: a bare capture of the target strips it
-# and reads the sibling without one.
-newline_home="${TESTDIR}/newline-home"; newline_config="${TESTDIR}/config"$'\n'
-mkdir -p "${newline_home}" "${newline_config}/ai-tools/inner" "${TESTDIR}/config/ai-tools"
-ln -s "${newline_config}" "${newline_home}/.config"
+# A ~/.config/ai-tools that is a link to a directory whose own name ends in a line feed, so the resolved configuration
+# directory ends in one: a bare capture strips it and reads the sibling without one.
+newline_home="${TESTDIR}/newline-home"; newline_config="${TESTDIR}/real-config"$'\n'
+mkdir -p "${newline_home}/.config" "${newline_config}/inner" "${TESTDIR}/real-config/inner"
+ln -s "${newline_config}" "${newline_home}/.config/ai-tools"
 # reader_run <path> [<operator>...] : the reader over <path>; READ_STATUS, LIST_INVALID and NO_CONF shape the list read,
 # and READER_HOME moves alpha's home.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
@@ -305,11 +305,11 @@ else
     [[ "${out}" == "overlap linked ${TESTDIR}/linked-config/ai-tools|rc=0" ]] \
         && pass "a configuration directory reached through a link the caller can follow is found where the link points" \
         || fail "the linked configuration: $(_san "${out}")"
-    out="$(reader_run "${newline_config}/ai-tools/inner" newline)"
+    out="$(reader_run "${newline_config}/inner" newline)"
     [[ "${out}" == "overlap newline "*"|rc=0" ]] \
         && pass "a configuration directory whose real name ends in a line feed is found where the link points" \
         || fail "the line-feed configuration: $(_san "${out}")"
-    out="$(reader_run "${TESTDIR}/config/ai-tools/inner" newline)"
+    out="$(reader_run "${TESTDIR}/real-config/inner" newline)"
     [[ "${out}" == "|rc=1" ]] \
         && pass "the sibling without the line feed is not read as that directory (the control a bare capture fails)" \
         || fail "the line-feed sibling: $(_san "${out}")"
