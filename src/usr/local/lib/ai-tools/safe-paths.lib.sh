@@ -117,53 +117,70 @@ ai_tools_safe_paths__is_pinned_fd_at_path() {
     [[ "${descriptor_path}" == "${expected_path}" ]]
 }
 
-# _ai_tools_safe_paths__is_stat_missing_error <stat-stderr> : succeed when <stat-stderr>, the C-locale stderr
-# of a `stat` that failed, reports the path absent. Only the text after the last `': ` is read: stat quotes the path
-# ahead of it, so a name carrying the same words does not decide the reading, and output of any other shape is not
-# an absence.
-_ai_tools_safe_paths__is_stat_missing_error() {
-    local stat_stderr="${1%$'\n'}"
-    [[ "${stat_stderr}" == *"': "* && "${stat_stderr##*\': }" == "No such file or directory" ]]
+# _ai_tools_safe_paths__get_error_reason <stderr> : print the text after the last `: ` of a coreutils error line read
+# in the C locale, the errno text, which follows the name, so a name carrying the same words does not decide it; print
+# nothing for a line of any other shape.
+_ai_tools_safe_paths__get_error_reason() {
+    local error_text="${1%$'\n'}"
+    [[ "${error_text}" == *": "* ]] || return 0
+    printf '%s' "${error_text##*: }"
 }
 
-# _ai_tools_safe_paths__resolve_operator_config_path <written-path> <variable> : set <variable> to the canonical form
-# of a path on the way to an operator's ~/.config/ai-tools, given as written, and return 0; return 1 with <variable>
-# empty where it does not resolve. `realpath -e` decides where the path exists. Where it does not, a caller other than
-# root takes the `realpath -m` form, which reads a home it cannot enter as written; root takes it only where `stat`
-# reports each component from the end back to the deepest existing one absent, and that one a directory, and returns 1
-# for every other reading: a component that exists and does not resolve, or whose existence `stat` could not read,
-# as under a denial that `realpath -m` reads past. Each capture keeps a name that ends in a line feed,
-# through a sentinel. The locals carry the function's prefix, since <variable> names the caller's variable
-# through a nameref.
-_ai_tools_safe_paths__resolve_operator_config_path() {
-    local _ai_tools_safe_paths__resolve_written="$1" _ai_tools_safe_paths__resolve_real
-    local _ai_tools_safe_paths__resolve_existing _ai_tools_safe_paths__resolve_stat_output
-    local -n _ai_tools_safe_paths__resolve_result="$2"
-    _ai_tools_safe_paths__resolve_result=""
-    if _ai_tools_safe_paths__resolve_real="$(realpath -e -- "${_ai_tools_safe_paths__resolve_written}" 2>/dev/null \
-            && printf x)"; then
-        _ai_tools_safe_paths__resolve_real="${_ai_tools_safe_paths__resolve_real%x}"
-        _ai_tools_safe_paths__resolve_result="${_ai_tools_safe_paths__resolve_real%$'\n'}"
-        return 0
-    fi
-    _ai_tools_safe_paths__resolve_real="$(realpath -m -- "${_ai_tools_safe_paths__resolve_written}" 2>/dev/null \
-        && printf x)" || return 1
-    _ai_tools_safe_paths__resolve_real="${_ai_tools_safe_paths__resolve_real%x}"
-    _ai_tools_safe_paths__resolve_real="${_ai_tools_safe_paths__resolve_real%$'\n'}"
-    if (( EUID != 0 )); then
-        _ai_tools_safe_paths__resolve_result="${_ai_tools_safe_paths__resolve_real}"
-        return 0
-    fi
-    _ai_tools_safe_paths__resolve_existing="${_ai_tools_safe_paths__resolve_real}"
-    until _ai_tools_safe_paths__resolve_stat_output="$(LC_ALL=C stat -c '%F' -- \
-            "${_ai_tools_safe_paths__resolve_existing}" 2>&1)"; do
-        _ai_tools_safe_paths__is_stat_missing_error "${_ai_tools_safe_paths__resolve_stat_output}" || return 1
-        _ai_tools_safe_paths__resolve_existing="${_ai_tools_safe_paths__resolve_existing%/*}"
-        [[ -n "${_ai_tools_safe_paths__resolve_existing}" ]] || _ai_tools_safe_paths__resolve_existing=/
+# _ai_tools_safe_paths__walk_operator_config_path <written-path> <entries-variable> <destination-variable> : walk
+# <written-path> from / as path resolution does, following each link, and set <entries-variable> to the canonical
+# location of every entry the walk meets -- each component of the path and of each link target it follows, held at its
+# own location without following its own link -- and <destination-variable> to where the walk ends. Return 0. Each entry
+# is read with `readlink`, whose C-locale error tells a component that exists and is not a link (`Invalid argument`)
+# and one that is absent (`No such file or directory`) without a getattr on it, so the walk makes the reading
+# the handback domain's search permission allows; past an absent component the rest is taken as written. Every other
+# reading -- a link the caller's domain may not read, a component under a non-directory, more than 40 links -- returns 1
+# for root, and any other caller takes the rest as written, so a home it lacks search on reads as written. The locals
+# carry the function's prefix, since the two variables name the caller's through namerefs.
+_ai_tools_safe_paths__walk_operator_config_path() {
+    local -n _ai_tools_safe_paths__walk_entries="$2" _ai_tools_safe_paths__walk_destination="$3"
+    local _ai_tools_safe_paths__walk_current=/ _ai_tools_safe_paths__walk_component _ai_tools_safe_paths__walk_entry
+    local _ai_tools_safe_paths__walk_output _ai_tools_safe_paths__walk_target _ai_tools_safe_paths__walk_as_written=false
+    local -i _ai_tools_safe_paths__walk_links=0
+    local -a _ai_tools_safe_paths__walk_pending=() _ai_tools_safe_paths__walk_parts=()
+    _ai_tools_safe_paths__walk_entries=()
+    _ai_tools_safe_paths__walk_destination=""
+    mapfile -d / -t _ai_tools_safe_paths__walk_pending < <(printf '%s' "$1")
+    while (( ${#_ai_tools_safe_paths__walk_pending[@]} )); do
+        _ai_tools_safe_paths__walk_component="${_ai_tools_safe_paths__walk_pending[0]}"
+        _ai_tools_safe_paths__walk_pending=("${_ai_tools_safe_paths__walk_pending[@]:1}")
+        case "${_ai_tools_safe_paths__walk_component}" in
+            ''|.) continue ;;
+            ..)   _ai_tools_safe_paths__walk_current="${_ai_tools_safe_paths__walk_current%/*}"
+                  [[ -n "${_ai_tools_safe_paths__walk_current}" ]] || _ai_tools_safe_paths__walk_current=/
+                  continue ;;
+        esac
+        _ai_tools_safe_paths__walk_entry="${_ai_tools_safe_paths__walk_current%/}/${_ai_tools_safe_paths__walk_component}"
+        _ai_tools_safe_paths__walk_entries+=("${_ai_tools_safe_paths__walk_entry}")
+        if ${_ai_tools_safe_paths__walk_as_written}; then
+            _ai_tools_safe_paths__walk_current="${_ai_tools_safe_paths__walk_entry}"
+            continue
+        fi
+        if _ai_tools_safe_paths__walk_output="$(LC_ALL=C readlink -v -- "${_ai_tools_safe_paths__walk_entry}" 2>&1 \
+                && printf x)"; then
+            (( ++_ai_tools_safe_paths__walk_links <= 40 )) || return 1
+            _ai_tools_safe_paths__walk_target="${_ai_tools_safe_paths__walk_output%x}"
+            _ai_tools_safe_paths__walk_target="${_ai_tools_safe_paths__walk_target%$'\n'}"
+            mapfile -d / -t _ai_tools_safe_paths__walk_parts < <(printf '%s' "${_ai_tools_safe_paths__walk_target}")
+            _ai_tools_safe_paths__walk_pending=(
+                "${_ai_tools_safe_paths__walk_parts[@]+"${_ai_tools_safe_paths__walk_parts[@]}"}"
+                "${_ai_tools_safe_paths__walk_pending[@]+"${_ai_tools_safe_paths__walk_pending[@]}"}")
+            [[ "${_ai_tools_safe_paths__walk_target}" != /* ]] || _ai_tools_safe_paths__walk_current=/
+            continue
+        fi
+        case "$(_ai_tools_safe_paths__get_error_reason "${_ai_tools_safe_paths__walk_output}")" in
+            "Invalid argument") ;;
+            "No such file or directory") _ai_tools_safe_paths__walk_as_written=true ;;
+            *) (( EUID != 0 )) || return 1
+               _ai_tools_safe_paths__walk_as_written=true ;;
+        esac
+        _ai_tools_safe_paths__walk_current="${_ai_tools_safe_paths__walk_entry}"
     done
-    [[ "${_ai_tools_safe_paths__resolve_stat_output}" == directory \
-        && "${_ai_tools_safe_paths__resolve_existing}" != "${_ai_tools_safe_paths__resolve_real}" ]] || return 1
-    _ai_tools_safe_paths__resolve_result="${_ai_tools_safe_paths__resolve_real}"
+    _ai_tools_safe_paths__walk_destination="${_ai_tools_safe_paths__walk_current}"
 }
 
 # _ai_tools_safe_paths__sanitize_for_display <text> : print <text> through log.lib.sh's allowlist sanitizer where it is
@@ -178,25 +195,27 @@ _ai_tools_safe_paths__sanitize_for_display() {
 }
 
 # ai_tools_safe_paths__find_operator_config_overlap <path> [<operator>...] : decide whether the canonical <path>
-# overlaps an operator's ~/.config/ai-tools -- equals it, sits in it, or holds it, or is or holds an entry on the path
-# to it (the home, .config, ai-tools) at that entry's own location -- over the operators OPERATORS names
-# in operator.conf and each <operator> given. That directory holds the project registry and the secret patterns the root
-# helpers read as trusted input. Prints one TAB-separated record, each field through the display sanitizer,
-# so the record is one line however the paths are spelled, and returns:
+# overlaps an operator's ~/.config/ai-tools -- equals it, sits in it, or holds it, or is or holds an entry the walk
+# to it meets, every link on the way and in a link's target included, at that entry's own location -- over the operators
+# OPERATORS names in operator.conf and each <operator> given. That directory holds the project registry and the secret
+# patterns the root helpers read as trusted input. Prints one TAB-separated record, each field through the display
+# sanitizer, so the record is one line however the paths are spelled, and returns:
 #   0  `overlap <operator> <directory>`
 #   1  no record: no operator's directory overlaps <path>
 #   2  `unknown list <file>`: OPERATORS did not read as a list -- the file not read whole, a value the reader marks
 #      invalid (ai_tools_conf__list_invalid), or conf.lib.sh not loaded; an absent key is an empty list
 #   2  `unknown lookup <operator>`: the account database lookup failed for a reason other than an absent name, or gave
 #      a home that is not an absolute path
-#   2  `unknown resolve <operator> <directory-as-written>`: the directory did not resolve
-#      (_ai_tools_safe_paths__resolve_operator_config_path), which for root is any reading but a completed one
-# A name the account database does not hold (getent exit 2) has no directory and is passed over. The capability
-# that decides how far a home reads is the caller's own, read where the path is resolved: root follows every link,
-# and any other caller reads a home it cannot enter as written, so a link inside it is not followed there.
+#   2  `unknown resolve <operator> <directory-as-written>`: the walk to the directory did not complete
+#      (_ai_tools_safe_paths__walk_operator_config_path), which for root is any reading but a complete one
+# A name the account database does not hold (getent exit 2) has no directory and is passed over. How far the walk reads
+# is the caller's own, read where the path is resolved: root follows every link its domain may read and refuses
+# where a link it meets does not read, as in the handback domain under its policy, and any other caller reads a home it
+# cannot enter as written, so a link inside it is not followed there.
 ai_tools_safe_paths__find_operator_config_overlap() {
     local project_path="${1:-}" operator_name passwd_entry operator_list_status=0 account_lookup_status
-    local operator_home config_directory written_entry entry_parent entry_location
+    local operator_home config_directory entry_location
+    local -a config_entries=()
     local operator_config_file="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"
     local -a operators=()
     shift
@@ -220,8 +239,9 @@ ai_tools_safe_paths__find_operator_config_overlap() {
             _ai_tools_safe_paths__print_record unknown lookup "${operator_name}"
             return 2
         fi
-        if ! _ai_tools_safe_paths__resolve_operator_config_path "${operator_home}/.config/ai-tools" config_directory; then
-            _ai_tools_safe_paths__print_record unknown resolve "${operator_name}" "${operator_home}/.config/ai-tools"
+        if ! _ai_tools_safe_paths__walk_operator_config_path "${operator_home%/}/.config/ai-tools" config_entries \
+                config_directory; then
+            _ai_tools_safe_paths__print_record unknown resolve "${operator_name}" "${operator_home%/}/.config/ai-tools"
             return 2
         fi
         if [[ "${project_path}" == "${config_directory}" || "${project_path}" == "${config_directory}/"* \
@@ -229,16 +249,9 @@ ai_tools_safe_paths__find_operator_config_overlap() {
             _ai_tools_safe_paths__print_record overlap "${operator_name}" "${config_directory}"
             return 0
         fi
-        # Root reads the registry and the patterns through the written path, so each entry on it -- the home, .config,
-        # ai-tools -- is held too, at its own canonical location without following its final link: a project that is
-        # such an entry or holds it could replace it, a link among them.
-        for written_entry in "${operator_home%/}" "${operator_home%/}/.config" "${operator_home%/}/.config/ai-tools"; do
-            entry_parent="${written_entry%/*}"
-            if ! _ai_tools_safe_paths__resolve_operator_config_path "${entry_parent:-/}" entry_parent; then
-                _ai_tools_safe_paths__print_record unknown resolve "${operator_name}" "${written_entry%/*}"
-                return 2
-            fi
-            entry_location="${entry_parent%/}/${written_entry##*/}"
+        # Root reads the registry and the patterns through the written path, so each entry the walk met is held too,
+        # at its own location: a project that is such an entry or holds it could replace it, a link among them.
+        for entry_location in "${config_entries[@]+"${config_entries[@]}"}"; do
             if [[ "${project_path}" == "${entry_location}" || "${entry_location}" == "${project_path%/}/"* ]]; then
                 _ai_tools_safe_paths__print_record overlap "${operator_name}" "${entry_location}"
                 return 0
@@ -277,7 +290,7 @@ ai_tools_safe_paths__report_operator_config_refusal() {
             printf 'MSG-M2F2\n%s\n' "Refusing the ${operation}: the account database does not give ${operator_name}'s home, so ${path} cannot be checked against that operator's ai-tools configuration." >&2 ;;
         *)
             IFS=$'\t' read -r _ _ operator_name config_path <<< "${overlap_record}"
-            _ai_tools_safe_paths__print_refusal MSG-W9D7 "Refusing the ${operation}: ${config_path} did not resolve, so ${path} cannot be checked against ${operator_name}'s ai-tools configuration; stat each component of it as root to find the one that does not read." ;;
+            _ai_tools_safe_paths__print_refusal MSG-W9D7 "Refusing the ${operation}: ${config_path} did not resolve, so ${path} cannot be checked against ${operator_name}'s ai-tools configuration; readlink each component of it as root to find the one that does not read." ;;
     esac
     declare -F ai_tools_log__warn >/dev/null 2>&1 \
         && ai_tools_log__warn "refused ${operation} on ${path}: ${overlap_record//$'\t'/ }"

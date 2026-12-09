@@ -268,13 +268,19 @@ stow_home="${TESTDIR}/stow-home"; mkdir -p "${stow_home}/.config/other" "${TESTD
 ln -s "${TESTDIR}/stow-target" "${stow_home}/.config/ai-tools"
 inter_home="${TESTDIR}/inter-home"; mkdir -p "${inter_home}/projects" "${TESTDIR}/inter-config/ai-tools"
 ln -s "${TESTDIR}/inter-config" "${inter_home}/.config"
+# A link among the home's own ancestors, and one met inside another link's target: bridge points out of shared, and its
+# target is reached through a second link, relay, in mid.
+mkdir -p "${TESTDIR}/shared/other" "${TESTDIR}/mid" "${TESTDIR}/far/bob/.config/ai-tools"
+ln -s "${TESTDIR}/far" "${TESTDIR}/mid/relay"
+ln -s "${TESTDIR}/mid/relay" "${TESTDIR}/shared/bridge"
 # reader_run <path> [<operator>...] : the reader over <path>; READ_STATUS, LIST_INVALID and NO_CONF shape the list read,
 # and READER_HOME moves alpha's home.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
 reader_run() {
     env READ_STATUS="${READ_STATUS:-0}" LIST_INVALID="${LIST_INVALID:-0}" NO_CONF="${NO_CONF:-0}" \
         LIST="${LIST:-alpha}" READER_HOME="${READER_HOME:-${reader_home}}" LINKED_HOME="${linked_home}" \
-        NEWLINE_HOME="${newline_home}" STOW_HOME="${stow_home}" INTER_HOME="${inter_home}" "${BASH}" -c '
+        NEWLINE_HOME="${newline_home}" STOW_HOME="${stow_home}" INTER_HOME="${inter_home}" \
+        BRIDGED_HOME="${TESTDIR}/shared/bridge/bob" "${BASH}" -c '
         set -euo pipefail
         source "$1"
         (( NO_CONF )) || ai_tools_conf__read_list() {
@@ -288,6 +294,7 @@ reader_run() {
                        newline)  printf "newline:x:4:4::%s:/bin/bash\n" "${NEWLINE_HOME}" ;;
                        stow)     printf "stow:x:5:5::%s:/bin/bash\n" "${STOW_HOME}" ;;
                        inter)    printf "inter:x:6:6::%s:/bin/bash\n" "${INTER_HOME}" ;;
+                       bridged)  printf "bridged:x:7:7::%s:/bin/bash\n" "${BRIDGED_HOME}" ;;
                        relative) printf "relative:x:3:3::relative-home:/bin/bash\n" ;;
                        broken)   return 1 ;;
                        *)        return 2 ;; esac; }
@@ -323,7 +330,9 @@ else
         || fail "the line-feed sibling: $(_san "${out}")"
     for row in "${stow_home}/.config|stow|the .config holding an ai-tools link whose destination is elsewhere" \
                "${TESTDIR}/stow-target|stow|the ai-tools link's destination" \
-               "${inter_home}|inter|a home holding a .config link whose destination is elsewhere"; do
+               "${inter_home}|inter|a home holding a .config link whose destination is elsewhere" \
+               "${TESTDIR}/shared|bridged|a directory holding a link among the home's ancestors" \
+               "${TESTDIR}/mid|bridged|a directory holding a link met inside another link's target"; do
         IFS='|' read -r row_path row_operator row_what <<<"${row}"
         out="$(reader_run "${row_path}" "${row_operator}")"
         [[ "${out}" == "overlap ${row_operator} "*"|rc=0" ]] && pass "overlap: ${row_what}" \
@@ -331,7 +340,8 @@ else
     done
     for row in "${stow_home}/.config/other|stow|a directory beside the ai-tools link in .config" \
                "${stow_home}/projects|stow|a project in the home beside .config" \
-               "${inter_home}/projects|inter|a project in the home beside the .config link"; do
+               "${inter_home}/projects|inter|a project in the home beside the .config link" \
+               "${TESTDIR}/shared/other|bridged|a directory beside the ancestor link"; do
         IFS='|' read -r row_path row_operator row_what <<<"${row}"
         out="$(reader_run "${row_path}" "${row_operator}")"
         [[ "${out}" == "|rc=1" ]] && pass "no overlap (control): ${row_what}" \
@@ -356,20 +366,20 @@ else
         && pass "an absent OPERATORS key is an empty list, and an operator the caller names is still read" \
         || fail "an absent key: $(_san "${out}")"
 
-    # The absence reading of a failed stat: only the text after the last `': ` decides, so a denied name carrying
-    # the absence words is not read as absent.
+    # The reason a failed readlink gives: only the text after the last `: ` decides, so a name carrying the words
+    # of another reason does not change it, and a line of another shape gives none.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     classified="$("${BASH}" -c '
         source "$1"
-        for stat_stderr in "stat: cannot statx '"'"'/home/op/.config/ai-tools'"'"': No such file or directory" \
-                "stat: cannot statx '"'"'/srv/No such file or directory/ai-tools'"'"': Permission denied" \
-                "stat: cannot statx '"'"'/srv/a'"'"': No such file or directory'"'"': Permission denied" \
-                "No such file or directory" ""; do
-            _ai_tools_safe_paths__is_stat_missing_error "${stat_stderr}" && printf "absent " || printf "other "
+        for readlink_stderr in "readlink: /home/op/.config: Invalid argument" \
+                "readlink: /home/op/.config/ai-tools: No such file or directory" \
+                "readlink: /srv/a: No such file or directory: Permission denied" \
+                "readlink: /srv/a: Invalid argument: Not a directory" "no separator"; do
+            printf "[%s]" "$(_ai_tools_safe_paths__get_error_reason "${readlink_stderr}")"
         done' _ "${checkout_lib}" 2>&1)"
-    [[ "${classified}" == "absent other other other other " ]] \
-        && pass "a failed stat reads as absent only where its errno text says so, whatever the name carries" \
-        || fail "the stat classification: $(_san "${classified}")"
+    [[ "${classified}" == "[Invalid argument][No such file or directory][Permission denied][Not a directory][]" ]] \
+        && pass "a failed readlink is read by its errno text alone, whatever the name carries" \
+        || fail "the readlink reason: $(_san "${classified}")"
 
     # The refusal each record selects, through the assert: the code on a line of its own, and status 1.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one

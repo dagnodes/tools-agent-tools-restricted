@@ -95,19 +95,22 @@ function on the swapped state ([tests](tests.rule.md)).
 An enrolled operator's `~/.config/ai-tools` holds the project registry and the secret patterns the root helpers read
 as trusted input, and root relabels it by path, so a project does not overlap it: the path is not the directory, does
 not sit in it and does not hold it. Root reads that input through the written path, so the project is also not, and does
-not hold, an entry on it -- the home, `.config`, `ai-tools` -- each read at its own location without following its final
-link: a project holding a link there could replace it, wherever the link points. The reader answers
-that over the operators `OPERATORS` names and each name its caller adds, with a record and one of three statuses,
-overlap, none, or a reading that is not known; its doc comment holds the record.
-`ai_tools_safe_paths__assert_outside_operator_config` refuses the first and the third.
+not hold, an entry the path's resolution meets -- each component from `/` down to `ai-tools`, and each component
+of a link target on the way -- read at its own location without following its own link: a project holding a link there
+could replace it, wherever the link points. The reader walks the path component by component, as path resolution does,
+to collect those entries and the directory they end at. It answers that over the operators `OPERATORS` names and each
+name its caller adds, with a record and one of three statuses, overlap, none, or a reading that is not known; its doc
+comment holds the record. `ai_tools_safe_paths__assert_outside_operator_config` refuses the first and the third.
 
 **Every way the reading can fail is a reading that is not known, and a refusal**: an `operator.conf` that does not read
 as a list, `conf.lib.sh` not loaded, a lookup that fails for any reason but an absent name, a home that is not
 an absolute path, and a directory that does not resolve. A name the account database does not hold has no directory
-and is passed over. **How far a home reads is the caller's own capability**, read where the path is resolved: root
-follows every link, and takes a missing directory as written only where `stat` reports each missing component absent
-from a directory that exists, so a denial `realpath -m` reads past is not taken for an absence; any other caller reads
-a home it cannot enter as written, so a link inside it is not followed there. That is the claim CLI's reading, made
+and is passed over. **How far a home reads is the caller's own capability**, read where the path is resolved: the walk
+reads each entry with `readlink`, whose errno tells an entry that exists and is not a link from an absent one without
+a `getattr` on it, and takes the rest as written past an absent one. Root refuses on every other reading: a link its
+domain may not read, which is the handback domain's case for a link under `config_home_t` or `user_home_t`
+under the shipped policy, a component under a non-directory, or more than 40 links. Any other caller reads a home it
+cannot enter as written, so a link inside it is not followed there. That is the claim CLI's reading, made
 as the invoker, and refusing where the invoker cannot enter a home would refuse every `--for` claim into a private home,
 the case `--for` exists for.
 
