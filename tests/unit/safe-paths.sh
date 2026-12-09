@@ -425,8 +425,9 @@ else
         fail "the assert: $(_san "${assert_out}")"
     fi
 
-    # Root reads every home: a missing directory is taken as written only where stat reports it absent from a directory
-    # that exists, and a component that exists and does not resolve is a reading that is not known.
+    # Root, unconfined here: a component readlink reports absent is taken as written with the rest, a link is followed,
+    # and a component under a regular file is a reading that is not known. In the handback domain a link the policy does
+    # not let it read is not known too, which an unconfined run does not reach.
     if (( EUID == 0 )); then
         mkdir -p "${TESTDIR}/absent-home"
         file_home="${TESTDIR}/file-home"; mkdir -p "${file_home}"; : > "${file_home}/.config"
