@@ -91,7 +91,7 @@ if ! source "${LOG_LIB}"; then
     die_unsourced "${LOG_LIB}"
 fi
 
-# Shared secret-name matcher, sourced (not executed) so every helper classifies a basename by the same patterns
+# Shared secret-name matcher, sourced (not executed) so every helper classifies a path by the same set
 # from the same config file (the operator's secret-patterns, resolved via the operator identity). Required
 # and fail-closed: exiting non-zero here skips this path's handback, which secret-handling.rule.md states is the safe
 # outcome -- the path stays ai-tools-owned instead of being handed back unclassified.
@@ -167,16 +167,21 @@ readonly SECRET_OWNER="${PROJECTS_USER}:${PROJECTS_GROUP}"
 # once a path matches an allowlist entry.
 AI_TOOLS_LOG_OPERATOR="${PROJECTS_USER}"
 
-# Classify the basename against the shared secret-name patterns, which the library reads from the operator's own config
-# (secret-handling.rule.md covers the set, the load order and what each loader outcome does). Read after the resolve
-# that names the file; a present file the loader cannot read refuses the handback, so the path stays sandbox-owned.
-# A match sets is_secret, which selects the quarantine branch and the NOTICE further down.
+# Classify the canonical path against the shared secret-name set, which the library reads from the operator's own config
+# (secret-handling.rule.md covers the set, the load order and what each loader outcome does): a secret-named path no '!'
+# line exempts. Read after the resolve that names the file; a file the loader refuses refuses the handback, so the path
+# stays sandbox-owned, and so does a match the library could not make. A match sets is_secret, which selects
+# the quarantine branch and the NOTICE further down.
 ai_tools_secret_patterns__load \
     || die "the operator's secret-patterns file could not be read -- ${canonical} stays sandbox-owned until it is fixed"
 is_secret=false
-if ai_tools_secret_patterns__is_secret_basename "$(basename "${canonical}")"; then
-    is_secret=true
-fi
+secret_rc=0
+ai_tools_secret_patterns__is_secret_path "${canonical}" || secret_rc=$?
+case "${secret_rc}" in
+    0) is_secret=true ;;
+    1) ;;
+    *) die "the secret match failed (status ${secret_rc}) -- ${canonical} stays sandbox-owned until the config library is reinstalled" ;;
+esac
 
 declare -a allowed_directories=()
 # shellcheck disable=SC2034  # filled and read through its name by the conf.lib.sh loader and matcher
