@@ -3,7 +3,8 @@
 # /usr/local/libexec/ai-tools/ai-tools-lockdown
 # Revokes ai-tools' read access to credential files under a project ahead of a session. Walks the project directory --
 # the DIRECTORY argument, or the working directory without one -- and, for every path whose basename matches a secret
-# pattern -- the set ai-tools-chown uses, from the shared library and the operator's config file -- applies:
+# pattern and no '!' line exempts -- the set ai-tools-chown uses, from the shared library and the operator's config
+# file -- applies:
 #       regular file -> 600        directory -> 700        owner -> <you>:<you>
 # and strips the path's sandbox residue (owner-only.lib.sh). A second pass strips the same residue from every path
 # already owner-only under the target, whatever its name, without a confirmation, since it removes the sandbox's reach
@@ -257,6 +258,16 @@ fi
 # locked (secret-handling.rule.md).
 ai_tools_secret_patterns__load || die "the operator's secret-patterns file could not be read, so no path was scanned or locked"
 
+# _is_secret <abs-path>: 0 for a secret-named path no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
+# 1 otherwise. A match the library could not make ends the run with exit 1 before the path is locked or sealed: read
+# either way, it would leave a secret open or seal a path the operator exempted.
+_is_secret() {
+    local -i secret_rc=0
+    ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
+    (( secret_rc <= 1 )) || die "the secret match failed (status ${secret_rc}) for $(ai_tools_log__sanitize "$1") -- no path was locked; reinstall ai-tools-base"
+    return "${secret_rc}"
+}
+
 # _scan <list-file> <find-arg...>: run find into <list-file> with its stderr apart, and die when find does not exit 0
 # or writes to stderr. A walk that could not read part of the tree has not found every secret in it, and a scan read
 # as complete when it was not is how a caller would expose one.
@@ -281,7 +292,7 @@ declare -a hits=()
 _scan "${SCAN_DIR}/hits" "${expr[@]}"
 while IFS= read -r -d '' path; do
     _is_excluded "${path}" && continue
-    ai_tools_secret_patterns__is_secret_basename "${path##*/}" || continue
+    _is_secret "${path}" || continue
     hits+=("${path}")
 done < "${SCAN_DIR}/hits"
 
@@ -293,7 +304,8 @@ done < "${SCAN_DIR}/hits"
 # `! -perm /077` selects "no group and no other bit set", the owner-only predicate, in the kernel -- so the filter
 # avoids a stat per path. A sealed DIRECTORY is printed and then pruned, taking its subtree with it exactly
 # as `ai-tools-{setgid,setfacl}` do: the sandbox account cannot enter it, so no path inside is reachable through it.
-# Secret-named paths are left to the lock pass, which seals them itself.
+# Secret-named paths are left to the lock pass, which seals them itself; a path a '!' line exempts is not one of them,
+# so an owner-only one is sealed here as any other.
 #
 # The target itself is left out of the list. The seal exists for a private path inside a shared tree, and the walk's
 # root is the registered project directory, whose reachability is the claim's own question. `atr projects clone` creates
@@ -311,7 +323,7 @@ _scan "${SCAN_DIR}/sealed" "${target}" -xdev "${git_prune[@]}" \
 while IFS= read -r -d '' path; do
     [[ "${path}" == "${target}" ]] && continue
     _is_excluded "${path}" && continue
-    ai_tools_secret_patterns__is_secret_basename "${path##*/}" && continue
+    _is_secret "${path}" && continue
     sealed+=("${path}")
 done < "${SCAN_DIR}/sealed"
 

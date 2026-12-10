@@ -78,6 +78,11 @@ chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${clone}"
 chmod 2700 "${clone}" "${clone}/src"
 chmod 0600 "${clone}/.env"
 mk_allowlist "@ ${proj}" "! ${proj}/vendor" "@ ${clone}"
+# The shipped secret set classifies every case: the loader's file hook names a path that does not exist, so no case
+# reads the projects user's own secret-patterns. A case that drives a file of its own sets the hook for that run
+# and restores this one.
+readonly SHIPPED_SET_FILE="${TESTDIR}/no-secret-patterns"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
 # Run the deployed helper in <cwd> (it acts on pwd), non-interactive (`--yes`), never aborting the suite. Captures
 # combined output to <outfile>; sets the global LD_RC to its exit code.
@@ -347,7 +352,7 @@ mk_secret "${unread}/.env"
 mkdir -p "${TESTDIR}/patterns-dir"
 export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-dir"
 run_ld "${unread}" "${TESTDIR}/unread-out" --yes
-unset AI_TOOLS_SECRET_PATTERNS_FILE
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 if (( LD_RC == 1 )) && [[ "$(perm "${unread}/.env")" == 644 ]]; then
     pass "an unreadable secret-patterns file refuses the sweep (exit 1) and locks no path"
 else
@@ -480,5 +485,44 @@ if (( LD_RC == 0 )) && [[ "$(perm "${ir}/.env")" == 600 ]]; then
 else
     fail "control: rc=${LD_RC}, .env is $(perm "${ir}/.env") -- the refusal above is not evidence"
 fi
+
+
+# ── A '!' line in the operator's secret-patterns ─────────────────────────
+# An exempt path is not locked: a secret-named file under the '!' line keeps its mode while the same name beside it is
+# locked, the control. The seal pass takes an exempt owner-only file as it takes any owner-only path, so the preview
+# lists it under [seal] and not among the secret-matching paths. A file the loader refuses for a '!' line refuses
+# the sweep before its first write, under the line's code.
+ex="${TESTDIR}/exempt"; ex_dir="${ex}/fixtures"
+mkdir -p "${ex_dir}"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ex}" "${ex_dir}"; chmod 0755 "${ex}" "${ex_dir}"
+mk_secret "${ex}/.env"; mk_secret "${ex_dir}/.env"
+: > "${ex_dir}/.env.sealed"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ex_dir}/.env.sealed"; chmod 0600 "${ex_dir}/.env.sealed"
+mk_allowlist "@ ${ex}"
+printf '.env*\n!%s\n' "${ex_dir}" > "${TESTDIR}/patterns-exempt"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exempt"
+run_ld "${ex}" "${TESTDIR}/exempt-dry" --dry-run
+if (( LD_RC == 0 )) && grep -qF "[file] ${ex}/.env" "${TESTDIR}/exempt-dry" \
+        && ! grep -qF "[file] ${ex_dir}/" "${TESTDIR}/exempt-dry" \
+        && grep -qF "[seal] ${ex_dir}/.env.sealed" "${TESTDIR}/exempt-dry"; then
+    pass "the preview lists the secret beside the exemption, not the ones under it, and seals the exempt owner-only file"
+else
+    fail "the preview over a '!' line: rc=${LD_RC}: $(tr '\n' '|' < "${TESTDIR}/exempt-dry")"
+fi
+run_ld "${ex}" "${TESTDIR}/exempt-apply" --yes
+if (( LD_RC == 0 )) && [[ "$(perm "${ex}/.env")" == 600 && "$(perm "${ex_dir}/.env")" == 644 ]]; then
+    pass "a secret-named file under a '!' line is not locked, beside a locked control"
+else
+    fail "the apply over a '!' line: rc=${LD_RC}, .env $(perm "${ex}/.env"), fixtures/.env $(perm "${ex_dir}/.env") (want 0, 600, 644)"
+fi
+mk_secret "${ex}/.env"
+printf '.env*\n!fixtures\n' > "${TESTDIR}/patterns-relative"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-relative"
+run_ld "${ex}" "${TESTDIR}/exempt-refused" --yes
+if (( LD_RC == 1 )) && [[ "$(perm "${ex}/.env")" == 644 ]]; then
+    pass "a file refused for a relative '!' line refuses the sweep (exit 1) and locks no path"
+else
+    fail "a relative '!' line: rc=${LD_RC}, .env $(perm "${ex}/.env") (want 1, 644)"
+fi
+assert_msg MSG-R2N8 "$(cat "${TESTDIR}/exempt-refused")" "the refusal names the '!' line under the library's code"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
 finish
