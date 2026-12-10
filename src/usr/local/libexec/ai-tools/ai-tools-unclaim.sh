@@ -225,7 +225,7 @@ if ! source "${SECRET_PATTERNS_LIB}" 2>/dev/null || ! declare -F ai_tools_secret
     die MSG-P5R2 "cannot load ${SECRET_PATTERNS_LIB}, which decides which paths are secrets -- nothing under ${canonical} was changed; reinstall the ai-tools package"
 fi
 ai_tools_secret_patterns__load \
-    || die "the operator's secret-patterns file could not be read, so nothing under ${canonical} was changed"
+    || die "the operator's secret-patterns file is refused, as the line above states, so nothing under ${canonical} was changed"
 # _is_secret_name <abs-path>: 0 for a secret-named path no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
 # 1 otherwise. A match the library could not make ends the run before the path is changed: read as "not secret" it
 # would regroup a locked secret.

@@ -256,7 +256,7 @@ fi
 # Read after the operator is bound, which names the file. A present file the loader returns 1 for refuses the run:
 # a sweep on the baseline would skip the names that operator wrote, and a `--gate` caller reads exit 0 as every secret
 # locked (secret-handling.rule.md).
-ai_tools_secret_patterns__load || die "the operator's secret-patterns file could not be read, so no path was scanned or locked"
+ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
 
 # _is_secret <abs-path>: 0 for a secret-named path no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
 # 1 otherwise. A match the library could not make ends the run with exit 1 before the path is locked or sealed: read

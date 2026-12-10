@@ -173,7 +173,7 @@ AI_TOOLS_LOG_OPERATOR="${PROJECTS_USER}"
 # stays sandbox-owned, and so does a match the library could not make. A match sets is_secret, which selects
 # the quarantine branch and the NOTICE further down.
 ai_tools_secret_patterns__load \
-    || die "the operator's secret-patterns file could not be read -- ${canonical} stays sandbox-owned until it is fixed"
+    || die "the operator's secret-patterns file is refused, as the line above states -- ${canonical} stays sandbox-owned until it is fixed"
 is_secret=false
 secret_rc=0
 ai_tools_secret_patterns__is_secret_path "${canonical}" || secret_rc=$?

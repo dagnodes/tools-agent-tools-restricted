@@ -136,7 +136,7 @@ if ! source "${SECRET_PATTERNS_LIB}" 2>/dev/null || ! declare -F ai_tools_secret
     exit 3
 fi
 if ! ai_tools_secret_patterns__load; then
-    warn "the operator's secret-patterns file could not be read, so no directory under ${canonical} was normalized"
+    warn "the operator's secret-patterns file is refused, as the line above states, so no directory under ${canonical} was normalized"
     exit 3
 fi
 # _is_secret_name <abs-path>: 0 for a secret-named directory no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
