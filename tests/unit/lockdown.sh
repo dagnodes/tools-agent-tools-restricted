@@ -527,9 +527,9 @@ export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
 
 # ── A project directory named like a secret ───────────────────────────────
-# A registered project whose own name is secret-named is refused before the scan, under its code, with every mode
-# as it was: the lock pass would otherwise seal the root itself. Two controls: the same tree under another name is
-# locked, and the same project with a '!' line for its root passes and locks the secret inside.
+# A registered project whose own name is secret-named is refused before the scan, under its code, with every mode as it
+# was: the lock pass would otherwise seal the root itself. Two controls: the same tree under another name is locked,
+# and the same project with a '!' line for its root passes and locks the secret inside.
 named_tree() {  # <root> -- a project holding a secret file and a plain one
     mkdir -p "$1/src"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1" "$1/src"; chmod 0755 "$1" "$1/src"
     mk_secret "$1/.env"; mk_secret "$1/src/app.py"

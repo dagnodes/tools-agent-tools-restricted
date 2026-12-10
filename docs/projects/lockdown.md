@@ -15,11 +15,12 @@ atr projects lockdown ~/src/api   # scan for secret-named files and lock what it
 ```
 
 Lists every file under the project whose name matches a secret pattern, outside
-the paths you exempt, asks `Lock down these secrets now?` (default Yes), and
-makes each one yours alone, which takes the agent's read away. It runs through `sudo` and asks before it
-changes a file. Run it after adding a credential file to a claimed tree,
-or before re-running a claim that stopped. Without a directory it acts
-on the project the current directory is in, named on its first line.
+the paths you exempt, asks `Lock down these secrets now?` (default Yes),
+and makes each one yours alone, which takes the agent's read away. It runs
+through `sudo` and asks before it changes a file. Run it after adding
+a credential file to a claimed tree, or before re-running a claim that stopped.
+Without a directory it acts on the project the current directory is in, named
+on its first line.
 
 ## A secret-named file is locked, not shared
 
@@ -42,10 +43,11 @@ The walk enters the heavy trees a claim's own walks skip — `.venv`, caches —
 since a secret under one of them is otherwise reachable through the tree's own
 permissions. The shipped set exempts the package trees a registry publishes,
 `node_modules` and a venv's `site-packages`, whose files match the patterns
-by name and hold no secret of yours, so the walk leaves them unlocked. Under `.git` it skips `objects`, `refs`
-and `logs`, the subtrees git names itself and where no file lands
-by an operator's choice, and walks the rest, where a hook template or a resumed
-clone puts an operator-written file such as `hooks/deploy.pem`. The walk is
+by name and hold no secret of yours, so the walk leaves them unlocked.
+Under `.git` it skips `objects`, `refs` and `logs`, the subtrees git names
+itself and where no file lands by an operator's choice, and walks the rest,
+where a hook template or a resumed clone puts an operator-written file such
+as `hooks/deploy.pem`. The walk is
 [ref-section-g6s6](../../.claude/rules/secret-handling.rule.md#ref-section-g6s6).
 
 ```bash
@@ -104,18 +106,18 @@ id_rsa_always_locked*.example
 ```
 
 Your own list lives at `~/.config/ai-tools/secret-patterns` and **replaces**
-the shipped set, so only what it lists is sealed.
-A file of `!` lines alone is refused, so the example that opens this section writes
-one pattern beside them: `id_rsa_always_locked*.example` is a name no file carries, which
-keeps the file a list of exemptions and, on purpose, seals none of the shipped
-names. To keep the shipped names sealed, copy the patterns and the two
-`!` lines from `man 5 ai-tools-secret-patterns` and write yours beside them;
-a name the shipped set lacks, such as a key saved under another `id_` name,
-takes a line there too. A file written once holds this host to the set it named
-then, and each launch records to journald the shipped lines your file drops.
+the shipped set, so only what it lists is sealed. A file of `!` lines alone is
+refused, so the example that opens this section writes one pattern beside them:
+`id_rsa_always_locked*.example` is a name no file carries, which keeps the file
+a list of exemptions and, on purpose, seals none of the shipped names. To keep
+the shipped names sealed, copy the patterns and the two `!` lines
+from `man 5 ai-tools-secret-patterns` and write yours beside them; a name
+the shipped set lacks, such as a key saved under another `id_` name, takes
+a line there too. A file written once holds this host to the set it named then,
+and each launch records to journald the shipped lines your file drops.
 
-A `!` line here and one in your project registry have opposite effects: in
-`project-registry` it narrows what the agent reaches, and here it widens it.
+A `!` line here and one in your project registry have opposite effects:
+in `project-registry` it narrows what the agent reaches, and here it widens it.
 
 A file the loader refuses — a `!` line that is not an absolute path, or `!`
 lines and no pattern — stops every launch and every command that changes
@@ -131,15 +133,15 @@ a tree, naming the line and what to write instead. Fix it, then run
 A pattern also matches some files a build or a run reads. A web project's
 `appsettings.Development.json` is one: `dotnet build` copies it into `bin/`,
 and the app reads it when it starts in Development, so with the file locked
-both fail inside a session with `Access to the path … is denied`. The line
-this section opens with, in your `secret-patterns`, exempts that file, and a claim, a clone and
-`projects lockdown` then leave it shared. A `!` line on a directory exempts
-everything under it.
+both fail inside a session with `Access to the path … is denied`. The line this
+section opens with, in your `secret-patterns`, exempts that file, and a claim,
+a clone and `projects lockdown` then leave it shared. A `!` line on a directory
+exempts everything under it.
 
-Exempt a file only after reading it. What the agent reads can reach
-the model provider with its requests, so the file should hold only settings you
-are content to send there. These files hold no secret under their framework's
-own guidance, and each fails a build or a run while it is locked:
+Exempt a file only after reading it. What the agent reads can reach the model
+provider with its requests, so the file should hold only settings you are
+content to send there. These files hold no secret under their framework's own
+guidance, and each fails a build or a run while it is locked:
 
 | File | Why it does not hold a secret | Locked |
 |---|---|---|
@@ -151,8 +153,8 @@ own guidance, and each fails a build or a run while it is locked:
 A real secret stays out of those files. For .NET, `dotnet user-secrets` keeps
 it under `~/.microsoft/usersecrets/` in the home of the account that runs
 the app; a session runs as the `ai-tools` account, so its build does not read
-yours. For npm, the token goes in your own `~/.npmrc`. A session that runs or
-debugs such a project gets throwaway development values: whatever its
+yours. For npm, the token goes in your own `~/.npmrc`. A session that runs
+or debugs such a project gets throwaway development values: whatever its
 environment or the `ai-tools` home holds is readable by the agent, the same
 exposure as an exempted file.
 
@@ -165,18 +167,18 @@ sudo chgrp ai-tools ~/src/api/appsettings.Development.json
 chmod 660 ~/src/api/appsettings.Development.json
 ```
 
-The `chgrp` runs under `sudo` because your account is not a member of
-the `ai-tools` group. With the `!` line in place, the next claim, clone
-or `projects lockdown` leaves the file as it is; without one, it locks
-the file again.
+The `chgrp` runs under `sudo` because your account is not a member
+of the `ai-tools` group. With the `!` line in place, the next claim, clone
+or `projects lockdown` leaves the file as it is; without one, it locks the file
+again.
 
 ## A project directory named like a secret
 
 A project whose own directory matches a pattern, such as `~/src/tokens`, is
 refused by `projects lockdown` and so by every claim and clone, with no file
-changed. Write a `!` line for the directory in your `secret-patterns`, which
-exempts every path under it, so what sits there is what the agent may read; or
-rename the directory.
+changed. Write a `!` line for the directory in your `secret-patterns`,
+which exempts every path under it, so what sits there is what the agent may
+read; or rename the directory.
 
 ## Git history is a separate exposure
 
@@ -187,9 +189,8 @@ what a claim's `.git` question ([Claim](claim.md)) and the shallow clone
 
 ## Exit status
 
-0 when the files are locked or none matched; 1 when your `secret-patterns`
-is refused or the project directory is named like a secret, with no file
-changed; 2 for a rejected command line (`-y` with `--dry-run`); 3 when the path
-is a protected system directory or a home root; 6 when you declined, with no
-file changed. `man ai-tools` has
-the full list.
+0 when the files are locked or none matched; 1 when your `secret-patterns` is
+refused or the project directory is named like a secret, with no file changed;
+2 for a rejected command line (`-y` with `--dry-run`); 3 when the path is
+a protected system directory or a home root; 6 when you declined, with no file
+changed. `man ai-tools` has the full list.

@@ -11,9 +11,9 @@ paths:
 
 # Secret-named file handling
 
-Two consumers classify paths against one shared set and revoke `SANDBOX_USER`'s read: `ai-tools-chown` reactively
-(per agent-written path, see [ownership-and-hooks](ownership-and-hooks.rule.md)) and `ai-tools-lockdown` proactively
-(over a whole project). A path is secret-named when its basename matches a pattern of the set and no `!` line of the set
+Two consumers classify paths against one shared set and revoke `SANDBOX_USER`'s read: `ai-tools-chown` reactively (per
+agent-written path, see [ownership-and-hooks](ownership-and-hooks.rule.md)) and `ai-tools-lockdown` proactively (over
+a whole project). A path is secret-named when its basename matches a pattern of the set and no `!` line of the set
 exempts it ([Shared secret-pattern set](#shared-secret-pattern-set-one-source-one-matcher)).
 
 ## Reactive: `ai-tools-chown`
@@ -72,9 +72,9 @@ header is a pointer) — so the baseline stays in force and each upgrade's addit
 a pattern of their own.
 
 **The library.** Every component that classifies a path sources `/usr/local/lib/ai-tools/secret-patterns.lib.sh`
-(`644 root:root`, in a directory `SANDBOX_USER` cannot write) for one loader and one classifier over that file, so no two
-of them drift apart. Its built-in list is the **public baseline** — the credential names software writes in general —
-and ships in the source repo, so read is open: the installed copy holds only what is already published. Root-only
+(`644 root:root`, in a directory `SANDBOX_USER` cannot write) for one loader and one classifier over that file, so no
+two of them drift apart. Its built-in list is the **public baseline** — the credential names software writes in general
+— and ships in the source repo, so read is open: the installed copy holds only what is already published. Root-only
 **write** is the boundary, since an agent that could edit the matcher would decide its own classification;
 `tests/boundary/access.sh` asserts that as the agent. `ai-tools-chown` reads it from `ai_tools_handback_t` (inherited
 from the handback daemon, no transition), which the policy grants `libs_read_lib_files` for the `lib_t`-labelled
@@ -88,21 +88,20 @@ A pattern is taken literally, a basename glob matched case-insensitively. An exe
 registry's parser for a `!` line (`ai_tools_conf__parse_exclusion_line`), so a path takes one quote layer and the line
 may end in a comment, and it covers its path and every path under it, matched case-sensitively
 (`ai_tools_conf__find_covering_path`). Its path is absolute: one file serves every project of its operator. A path
-holding a glob character is matched as written against the path and each of its ancestors, `*` spanning `/`;
-a glob-free one is resolved once at load and matches by its real path alone, since every consumer hands
-the classifier a canonical path and an exemption grants access. The resolution follows a symbolic link only where
-the sandbox account can neither remove, replace nor move it (`ai_tools_conf__resolve_exclusion_path`, which reads
-a registry exclusion the same way). `ai_tools_secret_patterns__is_secret_path` returns 0 for a path whose basename
-matches a pattern and that no exemption covers, 1 for every other path, and a status that is neither where the match fails, which every
-consumer refuses the path or the run on. The shipped set carries two exemptions,
-`!/*/node_modules` and `!/*/lib/python*/site-packages`, for the package trees a registry publishes, which hold names
-the patterns match and no operator's secret; a venv's own root is not covered, since `!/*/env` would exempt every `env`
-directory.
+holding a glob character is matched as written against the path and each of its ancestors, `*` spanning `/`; a glob-free
+one is resolved once at load and matches by its real path alone, since every consumer hands the classifier a canonical
+path and an exemption grants access. The resolution follows a symbolic link only where the sandbox account can neither
+remove, replace nor move it (`ai_tools_conf__resolve_exclusion_path`, which reads a registry exclusion the same way).
+`ai_tools_secret_patterns__is_secret_path` returns 0 for a path whose basename matches a pattern and that no exemption
+covers, 1 for every other path, and a status that is neither where the match fails, which every consumer refuses
+the path or the run on. The shipped set carries two exemptions, `!/*/node_modules` and `!/*/lib/python*/site-packages`,
+for the package trees a registry publishes, which hold names the patterns match and no operator's secret; a venv's own
+root is not covered, since `!/*/env` would exempt every `env` directory.
 
 **The file is validated whole, and it replaces the baseline.** `ai_tools_secret_patterns__load` builds the file's path
-from the resolved operator's home, so every consumer calls it after the owner resolve (its doc comment states what
-a load made earlier reads), and reads the file through one open descriptor before it publishes a line. An operator's file
-**replaces** the shipped set, its two exemptions included, rather than adding to it:
+from the resolved operator's home, so every consumer calls it after the owner resolve (its doc comment states
+what a load made earlier reads), and reads the file through one open descriptor before it publishes a line.
+An operator's file **replaces** the shipped set, its two exemptions included, rather than adding to it:
 
 **The set in force, by the state of the operator's file**
 
@@ -119,19 +118,19 @@ a load made earlier reads), and reads the file through one open descriptor befor
 A refused file leaves `AI_TOOLS_SECRET_PATTERNS__REFUSAL` holding the message, and the classifier returns 3 for every
 path until a load succeeds, so a caller that ignores the load's status refuses as one that reads it. A file of `!` lines
 alone is refused because it would replace the shipped set with an empty one; the operator's form is a pattern beside
-the `!` lines, which `ai-tools-secret-patterns(5)` shows. **Every helper that changes a tree reads the status and refuses
-before its first write**, and refuses the same way when the library itself does not load, since a walk with no matcher
-would give the agent's group every path the operator named. `ai-tools-chown` leaves the path sandbox-owned rather than
-handing a possible secret back as an ordinary file, `ai-tools-lockdown` does not lock a path (a `--gate` caller reads
-exit 0 as every secret locked), `ai-tools-setgid` and `ai-tools-setfacl` do not write a group change or an ACL entry
-under the project, and `ai-tools-unclaim` does not regroup a path. The launch wrapper loads the file as the operator,
-before the drop, and refuses the launch on a refused file ([launch](launch.rule.md)), so the state shows before
-a session starts and no session leaves its files sandbox-owned on it; an edit that breaks the file during a session leaves
-that session's later writes sandbox-owned, and each handback repeats the loader's line, until the file is fixed
-and `atr projects handback` runs. The claim's `[secret]` mark ([cli](cli.rule.md)) is advisory and does not mark
-a path on a refused file. `tests/unit/secret-patterns.sh` drives the loader through each row and each helper's unit test drives
-its refusal; the boundary half is the `700` directory `tests/boundary/access.sh` probes, which keeps the sandbox account
-from putting the file into any of those states.
+the `!` lines, which `ai-tools-secret-patterns(5)` shows. **Every helper that changes a tree reads the status
+and refuses before its first write**, and refuses the same way when the library itself does not load, since a walk
+with no matcher would give the agent's group every path the operator named. `ai-tools-chown` leaves the path
+sandbox-owned rather than handing a possible secret back as an ordinary file, `ai-tools-lockdown` does not lock a path
+(a `--gate` caller reads exit 0 as every secret locked), `ai-tools-setgid` and `ai-tools-setfacl` do not write a group
+change or an ACL entry under the project, and `ai-tools-unclaim` does not regroup a path. The launch wrapper loads
+the file as the operator, before the drop, and refuses the launch on a refused file ([launch](launch.rule.md)),
+so the state shows before a session starts and no session leaves its files sandbox-owned on it; an edit that breaks
+the file during a session leaves that session's later writes sandbox-owned, and each handback repeats the loader's line,
+until the file is fixed and `atr projects handback` runs. The claim's `[secret]` mark ([cli](cli.rule.md)) is advisory
+and does not mark a path on a refused file. `tests/unit/secret-patterns.sh` drives the loader through each row and each
+helper's unit test drives its refusal; the boundary half is the `700` directory `tests/boundary/access.sh` probes,
+which keeps the sandbox account from putting the file into any of those states.
 
 **Replacing rather than extending has a cost the launch wrapper reports.** A file written once holds this host
 to the set it listed then, and every line added upstream since is absent from it — a narrowing that goes unnoticed,
@@ -141,9 +140,9 @@ by its path as written, and prints one line naming the file, what it adds, and �
 lines it drops, up to its cap, with their count: a dropped pattern is a credential name this host no longer quarantines,
 and a dropped `!` line a package tree its lockdowns seal. The launch wrapper logs that line to journald once per launch,
 for every agent ([launch](launch.rule.md)): the wrapper runs as the operator before the privilege drop, so it is the one
-point per session where the file is both readable and attributable to a launch, and the line is a record to act on
-later, so it goes to the journal and not the terminal. A missing or empty file is the shipped set itself, and
-the wrapper does not write a line for it.
+point per session where the file is both readable and attributable to a launch, and the line is a record to act
+on later, so it goes to the journal and not the terminal. A missing or empty file is the shipped set itself,
+and the wrapper does not write a line for it.
 
 **The patterns are name- or environment-anchored** (`appsettings.*.json`, `web.*.config`, `*.Production.*`, …), **not**
 broad `*.*.json`/`*.*.config` catch-alls: those would also match build artifacts the toolchain must read (`*.deps.json`,
@@ -153,20 +152,20 @@ basename-safe globs only, no bare `config`.
 ## Quirks
 
 A file the agent writes whose basename matches the secret patterns, outside every `!` line, is quarantined the instant
-it is written —
-`ai-tools-chown` chowns it to `<you>:<you> 600`, which also catches files merely *named* after the topic, not just real
-secrets: a doc or rule file called `secrets.md` matches `secrets.*` and becomes unreadable to the agent. This is
-why rule files use a non-matching stem (`secret-handling.rule.md`, not `secrets.rule.md`; see
-[authoring](authoring.rule.md)) and docs pages are named for their verb ([docs-pages](docs-pages.rule.md)).
+it is written — `ai-tools-chown` chowns it to `<you>:<you> 600`, which also catches files merely *named*
+after the topic, not just real secrets: a doc or rule file called `secrets.md` matches `secrets.*` and becomes
+unreadable to the agent. This is why rule files use a non-matching stem (`secret-handling.rule.md`, not
+`secrets.rule.md`; see [authoring](authoring.rule.md)) and docs pages are named for their verb
+([docs-pages](docs-pages.rule.md)).
 
 ## Proactive: `ai-tools-lockdown` <a id="ref-section-g6s6"></a>
 
 `ai-tools-chown` is reactive — it acts only on `SANDBOX_USER`-owned paths, so it never touches a pre-existing user-owned
 secret the agent could already read. `ai-tools-lockdown` (`/usr/local/libexec/ai-tools/ai-tools-lockdown`, run
 `atr projects lockdown <project>` or `sudo ai-tools-lockdown <project>`) is the proactive counterpart: it walks
-the project directory its argument names, or the current directory without one, and, for every secret-named path,
-sets regular files `600`, directories `700`, and owner `<you>:<you>` — revoking `SANDBOX_USER`'s read
-regardless of who created the path. The owner's own private group is the target, the same one `ai-tools-chown` gives
+the project directory its argument names, or the current directory without one, and, for every secret-named path, sets
+regular files `600`, directories `700`, and owner `<you>:<you>` — revoking `SANDBOX_USER`'s read regardless
+of who created the path. The owner's own private group is the target, the same one `ai-tools-chown` gives
 an agent-written secret, so a secret ends up identically owned whether it was locked down proactively or quarantined
 on write; leaving the group as `SANDBOX_GROUP` would re-expose it the moment the mode was widened. Each locked path also
 has its sandbox residue stripped. The seal pass that follows covers the owner-only paths **under** the target and leaves

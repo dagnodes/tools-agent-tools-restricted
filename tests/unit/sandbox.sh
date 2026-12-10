@@ -1539,8 +1539,8 @@ fi
 
 
 section "is_secret_drift_path: the claim's [secret] mark reads the '!' exemptions (unit)"
-# The mark the owner-side read puts on a drift path: a path under a secret-named directory, or secret-named itself,
-# is marked, and one a '!' line exempts, or that sits under an exempt directory, is not. Driven over the operator's own
+# The mark the owner-side read puts on a drift path: a path under a secret-named directory, or secret-named itself, is
+# marked, and one a '!' line exempts, or that sits under an exempt directory, is not. Driven over the operator's own
 # file shape through the loader's file hook; the unmarked plain path is the control that the mark is not on every path.
 mark_root="${TESTDIR}/mark-root"; mkdir -p "${mark_root}"
 mark_patterns="${TESTDIR}/mark-patterns"

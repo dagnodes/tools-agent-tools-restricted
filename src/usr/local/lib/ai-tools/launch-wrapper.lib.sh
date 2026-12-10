@@ -735,8 +735,8 @@ ai_tools_launch_wrapper__guard_claim() {
 }
 
 # ai_tools_launch_wrapper__gate_secret_patterns -- load the operator's secret-patterns file as the operator, with its
-# status checked, and refuse the launch on a file the loader refuses or a library that does not load. Every helper that
-# changes a tree refuses on that file, the handback among them, so a session started on it would leave each file it
+# status checked, and refuse the launch on a file the loader refuses or a library that does not load. Every helper
+# that changes a tree refuses on that file, the handback among them, so a session started on it would leave each file it
 # writes sandbox-owned (secret-handling.rule.md). The loader prints the file and the reason under its own code ahead
 # of the refusal, which names the command that hands back what a session wrote while the file was refused. It does not
 # depend on `logger`. The set it loads is what the drift line in _ai_tools_launch_wrapper__print_notices compares.
@@ -763,7 +763,8 @@ ai_tools_launch_wrapper__gate_secret_patterns() {
 # list would read as "not enabled" and name the wrong remedy), the launcher gate before any path is built from the name,
 # the residue gate before the launcher is resolved (a print-and-exit run execs the shim too, which refuses residue
 # on its own), the launcher is resolved before the print-and-exit short-circuit can exec it, the CWD gates run only
-# for a real project launch, and the secret-patterns gate follows them, since its refusal names the project. A wrapper calls this once with its arguments and does not reorder or omit a gate.
+# for a real project launch, and the secret-patterns gate follows them, since its refusal names the project. A wrapper
+# calls this once with its arguments and does not reorder or omit a gate.
 ai_tools_launch_wrapper__run_gates() {
     ai_tools_launch_wrapper__gate_operator
     ai_tools_launch_wrapper__gate_clock

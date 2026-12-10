@@ -6,12 +6,13 @@
 # advisory mark and the launch wrapper's gate and drift line -- so the matcher cannot drift between them. Which consumer
 # refuses on which loader outcome, and why the operator's file replaces the shipped set, are secret-handling.rule.md's.
 #
-# The set is the operator's `<PROJECTS_HOME>/.config/ai-tools/secret-patterns`, owned by the operator 600 inside
-# the 700 .config/ai-tools (PROJECTS_HOME comes from the operator identity the caller resolves via operator.lib.sh),
-# which the root helpers read on the operator's behalf. It REPLACES the shipped set in _AI_TOOLS_SECRET_PATTERNS__DEFAULTS
-# rather than adding to it, the shipped exemptions included. The loader validates the whole file before it publishes
-# a line of it, and a file it refuses does not leave a set in force: the loader returns 1 and the classifier returns a failure
-# status for every path, so a consumer refuses the path or the run whether or not it read the load's status.
+# The set is the operator's `<PROJECTS_HOME>/.config/ai-tools/secret-patterns`, owned by the operator 600 inside the 700
+# .config/ai-tools (PROJECTS_HOME comes from the operator identity the caller resolves via operator.lib.sh),
+# which the root helpers read on the operator's behalf. It REPLACES the shipped set
+# in _AI_TOOLS_SECRET_PATTERNS__DEFAULTS rather than adding to it, the shipped exemptions included. The loader validates
+# the whole file before it publishes a line of it, and a file it refuses does not leave a set in force: the loader
+# returns 1 and the classifier returns a failure status for every path, so a consumer refuses the path or the run
+# whether or not it read the load's status.
 #
 # Do not edit these defaults on a deployed host. The file is rpm-owned and not %config, so an upgrade overwrites it
 # and a local edit is lost without a .rpmsave copy. The list is the PUBLIC baseline -- the names credential files carry
@@ -20,8 +21,8 @@
 # upstream as a pull request.
 #
 # Config-file format, one entry per line, surrounding whitespace trimmed, blank lines and whole-line '#' comments
-# skipped. A line that opens with '!' is an exemption: an absolute path, or an absolute glob whose '*' spans '/',
-# read with the project registry's line parser (ai_tools_conf__parse_exclusion_line), so a path takes one quote layer
+# skipped. A line that opens with '!' is an exemption: an absolute path, or an absolute glob whose '*' spans '/', read
+# with the project registry's line parser (ai_tools_conf__parse_exclusion_line), so a path takes one quote layer
 # and the line may end in a '#' comment; it covers its path and everything under it, matched case-sensitively. Every
 # other line is a pattern, taken literally: a basename glob matched case-insensitively (.ENV, Server.KEY, ID_RSA, …).
 
@@ -37,8 +38,8 @@ readonly _AI_TOOLS_SECRET_PATTERNS__LOADED=1
 # on a host where that operator has never written a line. Basename-safe globs only (no bare 'config' that would match
 # innocuous files); matching is case-insensitive, so one stem covers its case variants. The .NET entries are anchored
 # to a name (appsettings/web/connectionstrings/…) or an environment segment rather than to an extension --
-# secret-handling.rule.md states what a broad '*.*.json' catch-all would quarantine. The two '!' lines exempt the package
-# trees a registry publishes, which hold names the patterns match and no operator's secret.
+# secret-handling.rule.md states what a broad '*.*.json' catch-all would quarantine. The two '!' lines exempt
+# the package trees a registry publishes, which hold names the patterns match and no operator's secret.
 readonly -a _AI_TOOLS_SECRET_PATTERNS__DEFAULTS=(
     '.env' '.env.*' '*.env' 'env' '.envrc' '.environment' '.environment.*' 'environment'
     'secret' 'secrets' 'usersecrets' 'private' 'secret.*' 'secrets.*' '*.secret'
@@ -73,16 +74,16 @@ readonly -a _AI_TOOLS_SECRET_PATTERNS__CONF_FUNCTIONS=(
 )
 
 # _ai_tools_secret_patterns__error <code> <message>: keep <message> in AI_TOOLS_SECRET_PATTERNS__REFUSAL, then print
-# the code on its own line and the message under this library's prefix to stderr -- the plain-mode shape every
-# helper's warn() prints and assert_msg reads (messaging.rule.md). This library has no msg.lib.sh: it is sourced by root
-# helpers that report before any library loads.
+# the code on its own line and the message under this library's prefix to stderr -- the plain-mode shape every helper's
+# warn() prints and assert_msg reads (messaging.rule.md). This library has no msg.lib.sh: it is sourced by root helpers
+# that report before any library loads.
 _ai_tools_secret_patterns__error() {
     AI_TOOLS_SECRET_PATTERNS__REFUSAL="$2"
     printf '%s\nsecret-patterns: %s\n' "$1" "$2" >&2
 }
 
-# _ai_tools_secret_patterns__sanitize <text>: set _AI_TOOLS_SECRET_PATTERNS__SANITIZED to <text> with every byte
-# outside printable ASCII shown as `?`, the allowlist ai_tools_log__sanitize applies, for a line a refusal prints.
+# _ai_tools_secret_patterns__sanitize <text>: set _AI_TOOLS_SECRET_PATTERNS__SANITIZED to <text> with every byte outside
+# printable ASCII shown as `?`, the allowlist ai_tools_log__sanitize applies, for a line a refusal prints.
 _ai_tools_secret_patterns__sanitize() {
     local LC_ALL=C
     _AI_TOOLS_SECRET_PATTERNS__SANITIZED="${1//[^[:print:]]/?}"
@@ -105,20 +106,21 @@ _ai_tools_secret_patterns__publish_defaults() {
 
 # ai_tools_secret_patterns__load: read the operator's secret-patterns config and publish the set in force:
 # AI_TOOLS_SECRET_PATTERNS__PATTERNS, the basename globs, and AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS, the paths the '!'
-# lines exempt -- a glob as written, a glob-free path resolved through ai_tools_conf__resolve_exclusion_path with
-# the file's owner, so it matches by its real path alone. The config path is resolved at the call:
+# lines exempt -- a glob as written, a glob-free path resolved through ai_tools_conf__resolve_exclusion_path
+# with the file's owner, so it matches by its real path alone. The config path is resolved at the call:
 # AI_TOOLS_SECRET_PATTERNS_FILE overrides it (a test hook), else `<PROJECTS_HOME>/.config/ai-tools/secret-patterns`,
 # so a caller resolves the operator first (ai_tools_operator__resolve_owner for the path's owner,
 # or ai_tools_operator__load_operator) -- a load made before the resolve reads the shipped set and marks the set loaded,
 # so the operator's file is never read.
 #
-# Returns 0 with the file's set, or with the shipped set when the file is absent or does not hold an entry. Returns 1 with
-# no set published, AI_TOOLS_SECRET_PATTERNS__REFUSAL set to the message naming the file and the reason, and that
-# message printed under its code, when the file is refused: present and not a readable regular file -- a directory,
-# a dangling symlink, a FIFO, a read access(2) refuses (MSG-S4T9); a '!' line the registry's parser refuses, a NUL byte included (MSG-R2N8); a '!' line whose path crosses
-# a symbolic link the sandbox account can change, or a directory the caller cannot search (MSG-W2N2); exemptions and
-# no pattern, which would replace the shipped set with an empty one (MSG-J7A5); or conf.lib.sh not loaded, so a '!'
-# line cannot be read (MSG-X6V8). The file is opened once, and both passes read that open file. Re-callable: each call
+# Returns 0 with the file's set, or with the shipped set when the file is absent or does not hold an entry. Returns 1
+# with no set published, AI_TOOLS_SECRET_PATTERNS__REFUSAL set to the message naming the file and the reason,
+# and that message printed under its code, when the file is refused: present and not a readable regular file --
+# a directory, a dangling symlink, a FIFO, a read access(2) refuses (MSG-S4T9); a '!' line the registry's parser
+# refuses, a NUL byte included (MSG-R2N8); a '!' line whose path crosses a symbolic link the sandbox account can change,
+# or a directory the caller cannot search (MSG-W2N2); exemptions and no pattern, which would replace the shipped set
+# with an empty one (MSG-J7A5); or conf.lib.sh not loaded, so a '!' line cannot be read (MSG-X6V8). The file is opened
+# once, and both passes read that open file. Re-callable: each call
 # reloads.
 ai_tools_secret_patterns__load() {
     local file="${AI_TOOLS_SECRET_PATTERNS_FILE:-${PROJECTS_HOME:-}/.config/ai-tools/secret-patterns}"
@@ -219,14 +221,14 @@ ai_tools_secret_patterns__get_file_path() {
 # ai_tools_secret_patterns__format_drift: print how the set in force differs from the shipped set, as one line naming
 # the file, what it ADDS, and what of the shipped set it DROPS, the shipped '!' lines among them. Prints nothing
 # and returns 1 when the two agree -- which is also the missing-file and empty-file case, since the loader falls back
-# to the shipped set there, so a host that has written no line is silent. What the difference costs a host, and where
-# the launch wrapper records it, are secret-handling.rule.md's.
+# to the shipped set there, so a host that has written no line is silent. What the difference costs a host,
+# and where the launch wrapper records it, are secret-handling.rule.md's.
 #
-# Compared as a SET of lines (sorted, de-duplicated), a '!' line by its path as written with the quotes off, so
-# a reordered or repeated copy of the shipped set reads as agreement. Each list is capped and carries its count,
-# because the report is a prompt to re-read the file rather than a replacement for reading it. A file the loader
-# refuses prints the loader's message and returns 0: no set is in force, and every helper that acts on that operator's
-# trees is refusing until it is fixed.
+# Compared as a SET of lines (sorted, de-duplicated), a '!' line by its path as written with the quotes
+# off, so a reordered or repeated copy of the shipped set reads as agreement. Each list is capped and carries its count,
+# because the report is a prompt to re-read the file rather than a replacement for reading it. A file the loader refuses
+# prints the loader's message and returns 0: no set is in force, and every helper that acts on that operator's trees is
+# refusing until it is fixed.
 ai_tools_secret_patterns__format_drift() {
     [[ -n "${_AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED:-}" ]] || ai_tools_secret_patterns__load 2>/dev/null || true
     if [[ -n "${AI_TOOLS_SECRET_PATTERNS__REFUSAL:-}" ]]; then
@@ -264,10 +266,11 @@ _ai_tools_secret_patterns__format_list() {
 # ai_tools_secret_patterns__is_secret_path <path>: return 0 when the basename of <path> matches a loaded pattern
 # (case-insensitive glob) and no loaded exemption covers <path> or an ancestor of it (ai_tools_conf__find_covering_path,
 # case-sensitive), 1 otherwise; return 3 while the loaded file is refused, and the finder's own status, neither 0 nor 1,
-# for a match the library could not make -- every caller refuses the path or the run on either. <path> is the canonical absolute path the caller holds:
-# a glob-free exemption is matched by its real path alone. Loads the set on first call. The basename match runs first,
-# so a path no pattern names does not walk its ancestors. Both matches run in this shell, and the caller's nocasematch
-# setting is restored after each, so a caller relying on a case-sensitive [[ ]] or case statement is unaffected.
+# for a match the library could not make -- every caller refuses the path or the run on either. <path> is the canonical
+# absolute path the caller holds: a glob-free exemption is matched by its real path alone. Loads the set on first call.
+# The basename match runs first, so a path no pattern names does not walk its ancestors. Both matches run in this shell,
+# and the caller's nocasematch setting is restored after each, so a caller relying on a case-sensitive [[ ]] or case
+# statement is unaffected.
 ai_tools_secret_patterns__is_secret_path() {
     local path="$1" base pat entry nocasematch_was_on=false
     local -i rc=1 covering_rc

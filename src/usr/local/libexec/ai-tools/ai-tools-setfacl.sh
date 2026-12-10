@@ -162,12 +162,12 @@ readonly ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}" PROJECTS_UID
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
 source /usr/local/lib/ai-tools/conf.lib.sh
 
-# Secret-name matcher (defense in depth): the walk skips every path whose basename matches the secret patterns and that
-# no '!' line in the operator's secret-patterns exempts (_is_secret_name), so a private file such as .env is not re-exposed to the agent group even if the operator forgot
-# to '!'-exclude it. Loaded after the owner resolve, which names the operator's file (ai_tools_secret_patterns__load
-# states what an earlier load reads). Fail-closed: a walk with no matcher would grant the agent's group every path
-# the operator named, so a library that does not load and a present file the loader cannot read each refuse
-# before the first grant (secret-handling.rule.md).
+# Secret-name matcher (defense in depth): the walk skips every path whose basename matches the secret patterns
+# and that no '!' line in the operator's secret-patterns exempts (_is_secret_name), so a private file such as .env is
+# not re-exposed to the agent group even if the operator forgot to '!'-exclude it. Loaded after the owner resolve,
+# which names the operator's file (ai_tools_secret_patterns__load states what an earlier load reads). Fail-closed:
+# a walk with no matcher would grant the agent's group every path the operator named, so a library that does not load
+# and a present file the loader cannot read each refuse before the first grant (secret-handling.rule.md).
 readonly SECRET_PATTERNS_LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/secret-patterns.lib.sh
 if ! source "${SECRET_PATTERNS_LIB}" 2>/dev/null || ! declare -F ai_tools_secret_patterns__load >/dev/null 2>&1; then

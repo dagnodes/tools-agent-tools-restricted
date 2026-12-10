@@ -6,8 +6,8 @@
 # the shipped set through the loader with an absent file (independent of the operator's live secret-patterns config),
 # then asserts the security-critical properties -- credential names match, matching is case-insensitive,
 # and environment/name-anchored .NET configs match while plain configs and build artifacts the toolchain must read do
-# NOT (a false positive quarantines a build input and breaks the build). It then drives the loader through each file
-# it refuses and the classifier through the '!' exemptions. Run as root via sudo (the suite contract); does not need
+# NOT (a false positive quarantines a build input and breaks the build). It then drives the loader through each file it
+# refuses and the classifier through the '!' exemptions. Run as root via sudo (the suite contract); does not need
 # privilege of its own.
 
 set -euo pipefail
@@ -25,8 +25,8 @@ if ! source "${CONF_LIB}" || ! source "${LIB}"; then
     skip "secret classifier" "could not source ${CONF_LIB} and ${LIB}"; finish; exit
 fi
 
-# force_shipped_set: load the SHIPPED set through the loader, with the file pointed at a path that does not exist, so
-# no case reads the operator's own secret-patterns.
+# force_shipped_set: load the SHIPPED set through the loader, with the file pointed at a path that does not exist, so no
+# case reads the operator's own secret-patterns.
 force_shipped_set() {
     AI_TOOLS_SECRET_PATTERNS_FILE="/nonexistent/secret-patterns"
     ai_tools_secret_patterns__load
@@ -181,8 +181,8 @@ else
     skip "secret-pattern drift report" "the library defines no ai_tools_secret_patterns__format_drift"
 fi
 
-# (7) The classifier restores the caller's nocasematch setting (it flips it on internally).
-# Each setting is driven, since the path match turns the option off where the basename match turned it on.
+# (7) The classifier restores the caller's nocasematch setting (it flips it on internally). Each setting is driven,
+# since the path match turns the option off where the basename match turned it on.
 shopt -u nocasematch
 is_secret .env >/dev/null || true
 if ! shopt -q nocasematch; then
@@ -200,15 +200,15 @@ fi
 shopt -u nocasematch
 
 # (8) A configured file that is PRESENT and the loader refuses to read is a third state, apart from absent and empty:
-# the loader returns 1 under its code with no set in force, so the classifier refuses every path and a helper that
-# reads either refuses. The suite is root, which DAC lets read a file
-# of any mode; the states a root reader meets are a directory, a dangling symlink and a FIFO, which the `-f` check
-# refuses before an open that would block. Absent and empty stay status 0, which is what keeps a fresh enrolment
+# the loader returns 1 under its code with no set in force, so the classifier refuses every path and a helper that reads
+# either refuses. The suite is root, which DAC lets read a file of any mode; the states a root reader meets are
+# a directory, a dangling symlink and a FIFO, which the `-f` check refuses before an open that would block. Absent
+# and empty stay status 0, which is what keeps a fresh enrolment
 # walking.
 [[ -n "${TESTDIR:-}" ]] || mktestdir
 # refused_case <label> <code> <path> -- drive the loader at <path>, expect status 1, <code>, the refusal naming
-# the file, no set published, and the classifier refusing a path the shipped set names (status 3) -- so a caller that
-# ignores the load's status still refuses.
+# the file, no set published, and the classifier refusing a path the shipped set names (status 3) -- so a caller
+# that ignores the load's status still refuses.
 refused_case() {
     local label="$1" code="$2" path="$3" rc=0 err classify_rc=0
     AI_TOOLS_SECRET_PATTERNS_FILE="${path}"
@@ -261,8 +261,8 @@ if declare -F ai_tools_secret_patterns__format_drift >/dev/null 2>&1; then
 fi
 
 # (9) A file the loader refuses for a '!' line, or for holding '!' lines alone, is refused WHOLE: status 1, the line's
-# code, and no set in force, none of the file's lines published, the valid ones included. Each row has a valid
-# control beside it, so a refusal is the line's and not the fixture's.
+# code, and no set in force, none of the file's lines published, the valid ones included. Each row has a valid control
+# beside it, so a refusal is the line's and not the fixture's.
 printf '.env.local\n! /srv/control\n!"/srv/a b" # why\n' > "${TESTDIR}/patterns-valid"
 AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-valid"
 if ai_tools_secret_patterns__load 2>/dev/null && [[ "${AI_TOOLS_SECRET_PATTERNS__PATTERNS[*]}" == .env.local ]] \
@@ -296,8 +296,9 @@ else
 fi
 
 # (10) A glob-free '!' line is resolved once, through a symbolic link only where the sandbox account can neither remove,
-# replace nor move it (ai_tools_conf__resolve_exclusion_path). The control is a link in this 0755 testdir under the
-# sticky /tmp, which resolves; the same link in a directory with group write and no sticky bit refuses the file.
+# replace nor move it (ai_tools_conf__resolve_exclusion_path). The control is a link in this 0755 testdir
+# under the sticky /tmp, which resolves; the same link in a directory with group write and no sticky bit refuses
+# the file.
 mkdir -p "${TESTDIR}/real/vendor" "${TESTDIR}/shared"
 chmod 0755 "${TESTDIR}/real" "${TESTDIR}/real/vendor"
 chmod 0775 "${TESTDIR}/shared"
@@ -337,8 +338,8 @@ for sealed in /srv/app/.env /srv/app/configuration/.env /srv/app/Config/.env /sr
 done
 ${match_ok} && pass "an exemption covers its path and what is under it, case-sensitively; a glob spans '/'"
 
-# (12) A match the library could not make is returned as the finder's status, not as "not secret". The finder
-# is stubbed to fail with the status a library without the glob predicate returns.
+# (12) A match the library could not make is returned as the finder's status, not as "not secret". The finder is stubbed
+# to fail with the status a library without the glob predicate returns.
 rc=0
 ( ai_tools_conf__find_covering_path() { return 2; }
   ai_tools_secret_patterns__is_secret_path /srv/app/config/.env ) || rc=$?
@@ -359,9 +360,9 @@ fi
 assert_msg MSG-X6V8 "${err}" "a load without conf.lib.sh names the library under its code"
 
 
-# (13) The shipped set's two '!' lines exempt the package trees a registry publishes: a name the patterns match under
-# a node_modules directory or a venv's site-packages is not secret, wherever the tree sits. A venv's root, a JS monorepo's
-# packages and a __pycache__ outside site-packages are not covered, and stay secret-named.
+# (13) The shipped set's two '!' lines exempt the package trees a registry publishes: a name the patterns match
+# under a node_modules directory or a venv's site-packages is not secret, wherever the tree sits. A venv's root, a JS
+# monorepo's packages and a __pycache__ outside site-packages are not covered, and stay secret-named.
 force_shipped_set
 shipped_ok=true
 for exempt in /home/op/web/node_modules/@angular/build/private /home/op/web/node_modules/environment \

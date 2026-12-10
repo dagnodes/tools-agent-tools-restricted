@@ -2549,10 +2549,10 @@ path_detail_lines() {
 
 # is_secret_drift_path <root> <path>  -- 0 when <path>, or a directory on the way to it under the project root <root>,
 # is secret-named and no '!' line exempts it (ai_tools_secret_patterns__is_secret_path over each of them from the root
-# down), the match ai-tools-lockdown makes before any repair runs; 1 when none is or the patterns library is not
-# loaded. A match the library could not make reads as secret-named, so the mark errs toward the gate. The owner-side
-# read calls it only once its load of the owner's own patterns file succeeded, the file ai-tools-lockdown reads for
-# that owner's project.
+# down), the match ai-tools-lockdown makes before any repair runs; 1 when none is or the patterns library is not loaded.
+# A match the library could not make reads as secret-named, so the mark errs toward the gate. The owner-side read calls
+# it only once its load of the owner's own patterns file succeeded, the file ai-tools-lockdown reads for that owner's
+# project.
 is_secret_drift_path() {
     declare -F ai_tools_secret_patterns__is_secret_path >/dev/null 2>&1 || return 1
     local _part _path="$1"

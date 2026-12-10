@@ -36,17 +36,17 @@ by `ai_tools_conf__find_paths_ahead_of_clock` over the library, the wrapper, the
 stamp and the entrypoint pins, says the clock is behind, and every record a session leaves would carry the wrong time,
 so the launch is refused naming the file and the command that sets the clock; `ai-tools-run` makes the same read
 as the sandbox account under `MSG-Z9C8`, so the boundary does not rest on the wrapper's), then the list, launcher,
-residue, CWD and secret-patterns gates; `ai_tools_launch_wrapper__append_agent_args`, the agent's launch hook ([Operator-configured
-launch inputs](#operator-configured-launch-inputs)); and `ai_tools_launch_wrapper__launch_session <arg>...`,
-the pre-launch notices and the `exec`. A new agent therefore ships a manifest and a symlink, and a launch hook only
-for launch-time arguments of its own; a change to a gate lands for every agent at once. The wrapper's own inline checks
-are the guards the library cannot carry: it refuses (`MSG-T9H5`) while `/usr/local/lib/ai-tools` is a symlink, is not
-root-owned, or is writable by group or other, or cannot be read by a `stat` that completes, the check `ai-tools-run`
-makes before its own first source under the same code, and refuses (`MSG-R3Q4`) when the library will not load or lacks
-the functions it calls, each in the plain form, since the message library is loaded by the library they come before.
-`ai_tools_launch_wrapper__launch_session` refuses (`MSG-B6G2`) when it is reached without the gates' two results,
-so the wrapper cannot skip to the `exec`. These gates are what the security model rests on, and every one of them
-refuses toward *less* access:
+residue, CWD and secret-patterns gates; `ai_tools_launch_wrapper__append_agent_args`, the agent's launch hook
+([Operator-configured launch inputs](#operator-configured-launch-inputs));
+and `ai_tools_launch_wrapper__launch_session <arg>...`, the pre-launch notices and the `exec`. A new agent therefore
+ships a manifest and a symlink, and a launch hook only for launch-time arguments of its own; a change to a gate lands
+for every agent at once. The wrapper's own inline checks are the guards the library cannot carry: it refuses
+(`MSG-T9H5`) while `/usr/local/lib/ai-tools` is a symlink, is not root-owned, or is writable by group or other,
+or cannot be read by a `stat` that completes, the check `ai-tools-run` makes before its own first source under the same
+code, and refuses (`MSG-R3Q4`) when the library will not load or lacks the functions it calls, each in the plain form,
+since the message library is loaded by the library they come before. `ai_tools_launch_wrapper__launch_session` refuses
+(`MSG-B6G2`) when it is reached without the gates' two results, so the wrapper cannot skip to the `exec`. These gates
+are what the security model rests on, and every one of them refuses toward *less* access:
 
 1. **Operator gate first** — a caller not in the `ai-ops` operators group is refused before anything else happens,
    with a framed `msg.lib` message naming the fix for its case — `atr admin operators add` for a non-member, a fresh
@@ -87,8 +87,9 @@ refuses toward *less* access:
    `${AI_TOOLS_LAUNCHER_DIR:-/opt/ai-tools/bin}`, the hook [tests](tests.rule.md) lists: a value there moves which link
    is read and not what it may resolve to, since the shape check and the shim's re-validation both stand.
 6. **Print-and-exit short-circuit** — `--version`/`-v`/`--help`/`-h` as the *sole* argument skips the CWD gates
-   (backstop, allowlist, secret patterns, claim): such a run stays out of the working tree, so no project grant is implied. It still
-   launches the same validated binary confined as `SANDBOX_USER`, with the sandbox home as `WorkingDirectory`.
+   (backstop, allowlist, secret patterns, claim): such a run stays out of the working tree, so no project grant is
+   implied. It still launches the same validated binary confined as `SANDBOX_USER`, with the sandbox home
+   as `WorkingDirectory`.
 7. **Protected-paths backstop, then the allowlist**, both on the `realpath -e`-canonicalized CWD. A session starts only
    inside an allowed project and never in a CWD a `!` excluded line or a `%` disabled line covers. A canonical CWD
    holding a control character is refused first (`MSG-P5X5`), the path printed in its C-locale `%q` form: the gate's
@@ -109,8 +110,9 @@ refuses toward *less* access:
 8. **Secret-patterns gate** — the operator's `secret-patterns` file, loaded as the operator with its status checked,
    refuses the launch (`MSG-G3J8`) where the loader refuses it, after the loader's line names the file and the reason,
    and names the handback of the project; a library that does not load refuses too (`MSG-Q2K9`). It does not depend
-   on `logger`. Every helper that changes a tree refuses on that file ([ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6)),
-   so a session started on it would leave its files sandbox-owned.
+   on `logger`. Every helper that changes a tree refuses on that file
+   ([ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6)), so a session started on it would leave its files
+   sandbox-owned.
 9. **Claim guard** — the project's ownership, label and `safe.directory` gaps, detected read-only.
 
 The agent's launch hook then appends its arguments, and the launch ends

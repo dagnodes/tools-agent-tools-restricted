@@ -91,10 +91,10 @@ if ! source "${LOG_LIB}"; then
     die_unsourced "${LOG_LIB}"
 fi
 
-# Shared secret-name matcher, sourced (not executed) so every helper classifies a path by the same set
-# from the same config file (the operator's secret-patterns, resolved via the operator identity). Required
-# and fail-closed: exiting non-zero here skips this path's handback, which secret-handling.rule.md states is the safe
-# outcome -- the path stays ai-tools-owned instead of being handed back unclassified.
+# Shared secret-name matcher, sourced (not executed) so every helper classifies a path by the same set from the same
+# config file (the operator's secret-patterns, resolved via the operator identity). Required and fail-closed: exiting
+# non-zero here skips this path's handback, which secret-handling.rule.md states is the safe outcome -- the path stays
+# ai-tools-owned instead of being handed back unclassified.
 readonly SECRET_PATTERNS_LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/secret-patterns.lib.sh
 if ! source "${SECRET_PATTERNS_LIB}"; then

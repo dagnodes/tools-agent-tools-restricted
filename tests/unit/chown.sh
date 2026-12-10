@@ -405,8 +405,8 @@ assert_msg MSG-S4T9 "${err}" "the refusal names the unreadable file under the li
 
 # A '!' line in the operator's file exempts its path and what is under it: a secret-named file the agent wrote there is
 # handed back shared, as any other file, with no NOTICE, while the same name outside the exemption is sealed in the same
-# file's run, the control. A file the loader refuses for a '!' line refuses the handback before the first write, under
-# the line's code, and the path stays sandbox-owned.
+# file's run, the control. A file the loader refuses for a '!' line refuses the handback before the first write,
+# under the line's code, and the path stays sandbox-owned.
 exempt_dir="${proj}/fixtures"; mkdir -p "${exempt_dir}"
 chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${exempt_dir}"; chmod 0755 "${exempt_dir}"
 printf '.env*\n!%s\n' "${exempt_dir}" > "${TESTDIR}/patterns-exempt"

@@ -3,8 +3,8 @@
 # /usr/local/libexec/ai-tools/ai-tools-lockdown
 # Revokes ai-tools' read access to credential files under a project ahead of a session. Walks the project directory --
 # the DIRECTORY argument, or the working directory without one -- and, for every path whose basename matches a secret
-# pattern and no '!' line exempts -- the set ai-tools-chown uses, from the shared library and the operator's config
-# file -- applies:
+# pattern and no '!' line exempts -- the set ai-tools-chown uses, from the shared library and the operator's config file
+# -- applies:
 #       regular file -> 600        directory -> 700        owner -> <you>:<you>
 # and strips the path's sandbox residue (owner-only.lib.sh). A second pass strips the same residue from every path
 # already owner-only under the target, whatever its name, without a confirmation, since it removes the sandbox's reach
@@ -12,14 +12,15 @@
 # and how this sweep relates to ai-tools-chown's per-write quarantine, are secret-handling.rule.md's.
 #
 # Run by YOU, as root via sudo, on an allowed project named by its argument or, without one, by the working directory
-# (usage() states the options); a '!'-excluded target is refused, and so is one whose own name is secret-named. The argument adds a way to name the target and does
-# not widen a predicate: root resolves it, the registry decides whose project it is, and the backstop still refuses
-# a system directory, as for the working directory. A caller that cannot enter the project passes the path, which is why
-# the claim's gate does. A declined confirmation exits 6, so a caller tells a decline from a lockdown that ran. `--gate`
-# is the claim's and the clone's secret gate in one call -- the CLI's calling contract, so not in usage(): one sudo,
-# so a host whose sudo asks for the password on every invocation asks once. It lists each path relative to the project,
-# asks with a default of yes (the answer without a terminal), summarizes the lock in one line, and writes every
-# secret-matching path NUL-terminated to stdout, which does not carry any other byte.
+# (usage() states the options); a '!'-excluded target is refused, and so is one whose own name is secret-named.
+# The argument adds a way to name the target and does not widen a predicate: root resolves it, the registry decides
+# whose project it is, and the backstop still refuses a system directory, as for the working directory. A caller
+# that cannot enter the project passes the path, which is why the claim's gate does. A declined confirmation exits 6,
+# so a caller tells a decline from a lockdown that ran. `--gate` is the claim's and the clone's secret gate in one call
+# -- the CLI's calling contract, so not in usage(): one sudo, so a host whose sudo asks for the password on every
+# invocation asks once. It lists each path relative to the project, asks with a default of yes (the answer without
+# a terminal), summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout,
+# which does not carry any other byte.
 #
 # The walk does not take a skip list: a secret under a heavy tree such as `node_modules` is reached through the project
 # root's traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree do
@@ -258,8 +259,8 @@ fi
 # locked (secret-handling.rule.md).
 ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
 
-# _is_secret <abs-path>: 0 for a secret-named path no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
-# 1 otherwise. A match the library could not make ends the run with exit 1 before the path is locked or sealed: read
+# _is_secret <abs-path>: 0 for a secret-named path no '!' line exempts (ai_tools_secret_patterns__is_secret_path), 1
+# otherwise. A match the library could not make ends the run with exit 1 before the path is locked or sealed: read
 # either way, it would leave a secret open or seal a path the operator exempted.
 _is_secret() {
     local -i secret_rc=0

@@ -298,8 +298,8 @@ else
 fi
 
 # A '!' line for the secret-named directory decides the start as the walk from the root decides that directory: a start
-# under it is taken and normalized, and so is the directory itself in the walk from the root. The start refusals of this section are
-# the control, under the shipped set.
+# under it is taken and normalized, and so is the directory itself in the walk from the root. The start refusals of this
+# section are the control, under the shipped set.
 mk_allowlist "@ ${st}"
 printf '.env*\n!%s/.env\n' "${st}" > "${TESTDIR}/patterns-exempt"
 start_rc=0

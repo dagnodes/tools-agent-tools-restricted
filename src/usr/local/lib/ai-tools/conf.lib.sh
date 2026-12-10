@@ -1044,9 +1044,9 @@ _ai_tools_conf__format_registry_fault_remedy() {
 
 # ai_tools_conf__parse_exclusion_line <line> : read <line> as the current registry grammar reads an excluded-path line,
 #   for a file outside the registry that takes the registry's `!` line (secret-patterns.lib.sh). Set
-#   ai_tools_conf__value to the path with the quotes and an end-of-line comment off, and return 0; return 1 with
-#   ai_tools_conf__fault set to the reason token the registry's validator refuses the line with -- unknown-form for
-#   a line that does not open with `!`, empty-entry, unmatched-quote, text-after-quote, control-character
+#   ai_tools_conf__value to the path with the quotes and an end-of-line comment off, and return 0; return 1
+#   with ai_tools_conf__fault set to the reason token the registry's validator refuses the line with -- unknown-form
+#   for a line that does not open with `!`, empty-entry, unmatched-quote, text-after-quote, control-character
 #   or relative-path. A glob is accepted, as on a registry `!` line. The registry's own reading does not call it.
 ai_tools_conf__parse_exclusion_line() {
     ai_tools_conf__fault=""
@@ -1200,12 +1200,12 @@ ai_tools_conf__has_glob_characters() { [[ "${1-}" == *[*?[]* ]]; }
 #   unless the sticky bit is set (the reads that make the link one the sandbox account cannot remove, replace or move
 #   aside). Return 1 for a relative path, and -- with ai_tools_conf__resolve_refusal set to the reason, naming the link
 #   -- for a symlink or a directory on the way to it held by any other account, such a directory with a group or other
-#   write bit and no sticky bit, a link `stat` or `readlink` does not return, more than 40 links (a loop), or
-#   a directory on the way that the calling process cannot search. A component that does not exist is kept as written.
-#   Root searches every directory, so for a path crossing a directory its operator cannot enter, root's report reads
-#   the file as standing where that operator's gate refuses it: the report under-reports a refusal. Results travel
-#   in globals rather than on stdout, so the caller reads them without a subshell. secret-patterns.lib.sh resolves
-#   a glob-free `!` exemption through it with the patterns file's owner, the one other caller.
+#   write bit and no sticky bit, a link `stat` or `readlink` does not return, more than 40 links (a loop),
+#   or a directory on the way that the calling process cannot search. A component that does not exist is kept
+#   as written. Root searches every directory, so for a path crossing a directory its operator cannot enter, root's
+#   report reads the file as standing where that operator's gate refuses it: the report under-reports a refusal. Results
+#   travel in globals rather than on stdout, so the caller reads them without a subshell. secret-patterns.lib.sh
+#   resolves a glob-free `!` exemption through it with the patterns file's owner, the one other caller.
 ai_tools_conf__resolve_exclusion_path() {
     local remaining_path="${1-}" allowlist_owner_uid="${2-}" resolved_path="" component link symlink_target
     local symlink_owner_uid symlink_count=0 ancestor_directory ancestor_owner_uid ancestor_mode checked_directories=""
@@ -1278,12 +1278,12 @@ ai_tools_conf__resolve_exclusion_path() {
 #   from <registry-file> as the section comment states -- allow entries resolved; exclusions as written, plus
 #   the resolved form of a glob-free one whose symlinks the sandbox account can neither remove nor replace -- and return
 #   0. <kinds-array>, when named, is filled parallel to <excluded-array> with `excluded` or `disabled` per element,
-#   so a caller words a refusal from the line that matched. Every array is empty on a non-zero return: 1 when
-#   <registry-file> is missing, is a directory or another non-regular file, cannot be read, or has no readable owner; 3
-#   when ai_tools_conf__validate_registry refuses a line (MSG-B8U2 on stderr), or, in a format 1.0 file, when lines of
-#   different kinds name one directory through different spellings, which the validator reads as two paths (MSG-E3W3 on
-#   stderr); 2, with MSG-Y5N6 on stderr naming the entry and the link, when a glob-free exclusion meets a symlink
-#   ai_tools_conf__resolve_exclusion_path refuses.
+#   so a caller words a refusal from the line that matched. Every array is empty on a non-zero return: 1
+#   when <registry-file> is missing, is a directory or another non-regular file, cannot be read, or has no readable
+#   owner; 3 when ai_tools_conf__validate_registry refuses a line (MSG-B8U2 on stderr), or, in a format 1.0 file,
+#   when lines of different kinds name one directory through different spellings, which the validator reads as two paths
+#   (MSG-E3W3 on stderr); 2, with MSG-Y5N6 on stderr naming the entry and the link, when a glob-free exclusion meets
+#   a symlink ai_tools_conf__resolve_exclusion_path refuses.
 ai_tools_conf__load_allowlist() {
     local -a _ai_tools_conf__load_no_kinds=()
     local -n _ai_tools_conf__load_allowed="$2" _ai_tools_conf__load_excluded="$3"

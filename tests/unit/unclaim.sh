@@ -383,8 +383,8 @@ fi
 assert_msg MSG-S4T9 "${err}" "the refusal names the unreadable file under the library's code"
 
 # A '!' line in the operator's secret-patterns exempts its path: a claimed secret-named directory under one is reverted
-# with the rest of the tree, while the same name beside it keeps its claimed group, the control. A file refused for
-# a '!' line refuses the reversal before the first write.
+# with the rest of the tree, while the same name beside it keeps its claimed group, the control. A file refused
+# for a '!' line refuses the reversal before the first write.
 section "ai-tools-unclaim: a path a '!' line exempts is reverted"
 ex="${TESTDIR}/exempt"
 mkdir -p "${ex}/.env" "${ex}/fixtures/.env"

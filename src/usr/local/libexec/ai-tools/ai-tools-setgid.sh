@@ -117,17 +117,17 @@ readonly ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}" PROJECTS_UID
 # Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
 # end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
 # the bare source under `set -e` aborts if it is missing, rather than leaving a bare filter that would mis-read an entry
-# ai-tools-chown reads correctly, so a path this walk skips is one the handback still acts on. Include-guarded. Loaded ahead of the secret-name
-# matcher, whose loader reads a '!' line with it.
+# ai-tools-chown reads correctly, so a path this walk skips is one the handback still acts on. Include-guarded. Loaded
+# ahead of the secret-name matcher, whose loader reads a '!' line with it.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
 source /usr/local/lib/ai-tools/conf.lib.sh
 
-# Secret-name matcher (defense in depth): the walk skips a dir whose basename looks like a secret (e.g. .env) and that
-# no '!' line in the operator's secret-patterns exempts, so a private dir is not exposed to the agent group when
-# the operator did not '!'-exclude it. Loaded after the owner
-# resolve, which names the operator's file (ai_tools_secret_patterns__load states what an earlier load reads).
-# Fail-closed: a walk with no matcher would give the agent's group every directory the operator named, so a library
-# that does not load and a present file the loader cannot read each refuse before the first change
+# Secret-name matcher (defense in depth): the walk skips a dir whose basename looks like a secret (e.g. .env)
+# and that no '!' line in the operator's secret-patterns exempts, so a private dir is not exposed to the agent group
+# when the operator did not '!'-exclude it. Loaded after the owner resolve, which names the operator's file
+# (ai_tools_secret_patterns__load states what an earlier load reads). Fail-closed: a walk with no matcher would give
+# the agent's group every directory the operator named, so a library that does not load and a present file the loader
+# cannot read each refuse before the first change
 # (secret-handling.rule.md).
 readonly SECRET_PATTERNS_LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/secret-patterns.lib.sh
@@ -139,9 +139,10 @@ if ! ai_tools_secret_patterns__load; then
     warn "the operator's secret-patterns file is refused, as the line above states, so no directory under ${canonical} was normalized"
     exit 3
 fi
-# _is_secret_name <abs-path>: 0 for a secret-named directory no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
-# 1 otherwise. A match the library could not make ends the run with exit 1 before the directory is normalized: read
-# as "not secret" it would pull a secret-named directory into the agent's group.
+# _is_secret_name <abs-path>: 0 for a secret-named directory no '!' line exempts
+# (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run with exit 1
+# before the directory is normalized: read as "not secret" it would pull a secret-named directory into the agent's
+# group.
 _is_secret_name() {
     local -i secret_rc=0
     ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
@@ -200,8 +201,8 @@ _ai_tools_setgid__find_skipped_start_component() {
             if [[ "${component}" == "${root}/.git" ]]; then
                 printf '%s\tthe project'"'"'s .git\n' "${component}"; return 0
             fi
-            # The classifier is called here rather than through _is_secret_name, whose exit would end this
-            # command substitution alone and read as no skip; a match it could not make is a skip.
+            # The classifier is called here rather than through _is_secret_name, whose exit would end this command
+            # substitution alone and read as no skip; a match it could not make is a skip.
             secret_rc=0
             ai_tools_secret_patterns__is_secret_path "${component}" || secret_rc=$?
             if (( secret_rc == 0 )); then

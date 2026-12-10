@@ -274,8 +274,8 @@ assert_msg MSG-S4T9 "${err}" "the refusal names the unreadable file under the li
 
 # A '!' line in the operator's secret-patterns exempts its path: a secret-named directory under one is walked
 # and granted, and the same name beside it is skipped, the control. An exempt directory that is owner-only is still
-# skipped, since a '!' line does not re-open a sealed path. A file refused for a '!' line refuses the grant before
-# the first write.
+# skipped, since a '!' line does not re-open a sealed path. A file refused for a '!' line refuses the grant
+# before the first write.
 ex="${TESTDIR}/exempt"
 mkdir -p "${ex}/.env" "${ex}/fixtures/.env" "${ex}/sealed/.env"
 : > "${ex}/fixtures/.env/key.txt"
