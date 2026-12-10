@@ -38,7 +38,8 @@ readonly _AI_TOOLS_SECRET_PATTERNS__LOADED=1
 # on a host where that operator has never written a line. Basename-safe globs only (no bare 'config' that would match
 # innocuous files); matching is case-insensitive, so one stem covers its case variants. The .NET entries are anchored
 # to a name (appsettings/web/connectionstrings/…) or an environment segment rather than to an extension --
-# secret-handling.rule.md states what a broad '*.*.json' catch-all would quarantine.
+# secret-handling.rule.md states what a broad '*.*.json' catch-all would quarantine. The two '!' lines exempt the package
+# trees a registry publishes, which hold names the patterns match and no operator's secret.
 readonly -a _AI_TOOLS_SECRET_PATTERNS__DEFAULTS=(
     '.env' '.env.*' '*.env' 'env' '.envrc' '.environment' '.environment.*' 'environment'
     'secret' 'secrets' 'usersecrets' 'private' 'secret.*' 'secrets.*' '*.secret'
@@ -62,6 +63,7 @@ readonly -a _AI_TOOLS_SECRET_PATTERNS__DEFAULTS=(
     'appsettings.*.json' 'AppSettings.*.config' 'web.*.config' 'App.*.config'
     '*.DEV.*' '*.STAGE.*' '*.PROD.*'
     '*.Development.*' '*.Staging.*' '*.Production.*'
+    '!/*/node_modules' '!/*/lib/python*/site-packages'
 )
 
 # The conf.lib.sh functions a '!' line is read and matched with. The loader refuses without them, so no consumer

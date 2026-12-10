@@ -357,6 +357,24 @@ else
 fi
 assert_msg MSG-X6V8 "${err}" "a load without conf.lib.sh names the library under its code"
 
+
+# (13) The shipped set's two '!' lines exempt the package trees a registry publishes: a name the patterns match under
+# a node_modules directory or a venv's site-packages is not secret, wherever the tree sits. A venv's root, a JS monorepo's
+# packages and a __pycache__ outside site-packages are not covered, and stay secret-named.
+force_shipped_set
+shipped_ok=true
+for exempt in /home/op/web/node_modules/@angular/build/private /home/op/web/node_modules/environment \
+              /home/op/web/node_modules/@inquirer/password /home/op/web/sub/node_modules/x/.env \
+              /home/op/api/env/lib/python3.12/site-packages/certifi/cacert.pem \
+              /home/op/api/.venv/lib/python3.9/site-packages/botocore/credentials.py; do
+    if ai_tools_secret_patterns__is_secret_path "${exempt}"; then fail "shipped exemption missed: ${exempt}"; shipped_ok=false; fi
+done
+for sealed in /home/op/api/env /home/op/api/env/lib/python3.12/cacert.pem /home/op/web/packages/app/.env \
+              /home/op/api/src/__pycache__/credentials.cpython-312.pyc /home/op/web/node_modules_old/.env; do
+    ai_tools_secret_patterns__is_secret_path "${sealed}" || { fail "secret-named path read as exempt: ${sealed}"; shipped_ok=false; }
+done
+${shipped_ok} && pass "the shipped '!' lines exempt node_modules and site-packages, and nothing beside them"
+
 unset AI_TOOLS_SECRET_PATTERNS_FILE
 
 finish
