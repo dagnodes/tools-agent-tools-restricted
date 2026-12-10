@@ -24,9 +24,9 @@ directory is handed back shared like any directory the agent creates, since the 
 one is the operator's act, `ai-tools-lockdown` run by `atr projects lockdown` or the claim's secret gate. `<you>` is
 the operator that owns the path: `ai-tools-chown` resolves it per path via `operator.lib.sh`
 (`ai_tools_operator__resolve_owner`) and loads that operator's pattern set, so a secret returns to its project's
-operator at `600`, where only that operator can read it. It writes a NOTICE to stderr, which claude-code's `PostToolUse`
-hook hands the model as context beside the tool result ([ownership-and-hooks](ownership-and-hooks.rule.md) states
-the route), and, at `WARNING` level, to the operation log (`/var/log/ai-tools/chown.log` and journald; see
+operator, where only that operator can read it. It writes a NOTICE to stderr, which claude-code's `PostToolUse` hook
+hands the model as context beside the tool result ([ownership-and-hooks](ownership-and-hooks.rule.md) states the route),
+and, at `WARNING` level, to the operation log (`/var/log/ai-tools/chown.log` and journald; see
 [logging](logging.rule.md)).
 
 The revocation applies to an open made after it. The kernel checks owner and mode when a file is opened, so a descriptor

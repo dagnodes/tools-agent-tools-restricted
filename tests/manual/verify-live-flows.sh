@@ -532,8 +532,9 @@ fi
 # The boundary half of the setgid start refusal (ownership-and-hooks.rule.md, ref-section-y9z4): the socket is
 # the sandbox account's one route to the helper, so the refusal is read where the session meets it.
 HBC=/usr/local/bin/ai-tools-handback-client
-SGD="${FIX}/.env/inner"; mkdir -p "${SGD}"
-chgrp -R "${OPGRP}" "${FIX}/.env"; chmod 0750 "${FIX}/.env" "${SGD}"
+SGD="${FIX}/.env.socket/inner"; mkdir -p "${SGD}"
+chgrp -R "${OPGRP}" "${FIX}/.env.socket"; chmod 0750 "${FIX}/.env.socket" "${SGD}"
+check "the socket fixture is a directory in ${OPGRP}" test -d "${SGD}" -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"
 SG_OUT="$(runuser -u "${SBX}" -g "${SBX}" -- "${HBC}" SETGID "${SGD}" 2>&1)" && SG_RC=0 || SG_RC=$?
 check "SETGID with a start inside a secret-named directory is refused through the bridge (rc=${SG_RC}, group $(stat -c '%G' "${SGD}"))" \
     test "${SG_RC}" -ne 0 -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"

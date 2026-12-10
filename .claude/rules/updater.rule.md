@@ -853,13 +853,13 @@ its modules are loaded — and so does `system post-upgrade` after it rewrites `
   entrypoint, so a Node bump runs without operator action and one watch covers any number of agents. Only root writes
   that directory, so a trigger is always a control-plane change, and the service is idempotent, so an unrelated one
   costs a no-op pass. `ai-tools-launcher-symlink` is idempotent too: it skips the repoint (and so the watcher) only
-  when the link is already current **and** it has confirmed the target entrypoint carries `ai_tools_exec_t`, or the host
-  has no such type to assign (SELinux off, its tools absent, the core module not loaded), so a repoint that would drive
-  a needed relabel — a version bump, a same-version reinstall that reminted the entrypoint at `bin_t`, or an entrypoint
-  no rule maps yet, whose rule that relabel registers — always fires, while a daily no-op run stops churning the link.
-  The repoint is the sole trigger: the sandbox updater does not hold any relabel rights and reaches root only
-  through the handback bridge, whose domain deliberately holds none either, so a repoint that does not land (handback
-  down in a manual run) leaves the relabel to `ai-tools-run`'s fail-closed preflight and the operator's
+  when the link is already current **and** either it has confirmed the target entrypoint carries `ai_tools_exec_t`,
+  or the host has no such type to assign (SELinux off, its tools absent, the core module not loaded), so a repoint
+  that would drive a needed relabel — a version bump, a same-version reinstall that reminted the entrypoint at `bin_t`,
+  or an entrypoint no rule maps yet, whose rule that relabel registers — always fires, while a daily no-op run stops
+  churning the link. The repoint is the sole trigger: the sandbox updater does not hold any relabel rights and reaches
+  root only through the handback bridge, whose domain deliberately holds none either, so a repoint that does not land
+  (handback down in a manual run) leaves the relabel to `ai-tools-run`'s fail-closed preflight and the operator's
   `atr admin system entrypoints relabel`. The watcher is **enabled by default** on install through the shipped systemd
   preset — `%systemd_post ai-tools-relabel.path` applies `85-ai-tools.preset`, which lists it beside the handback
   socket; without that explicit line the distribution's `disable *` default would leave `%systemd_post` a no-op (the

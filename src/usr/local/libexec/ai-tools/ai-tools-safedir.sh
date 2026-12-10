@@ -101,11 +101,6 @@ source /usr/local/lib/ai-tools/msg.lib.sh
 # Fixed 80-column frame for any box this helper renders, aligned with the CLI's.
 export AI_TOOLS_MSG_FULLWIDTH=1
 
-# The add form's path guards (safe-paths.lib.sh). Required like msg.lib.sh: the bare source under `set -e` aborts if it
-# is missing.
-# shellcheck source=SCRIPTDIR/../../lib/ai-tools/safe-paths.lib.sh
-source /usr/local/lib/ai-tools/safe-paths.lib.sh
-
 # The control plane's applier for a file a root writer replaced by rename (control-plane.lib.sh), the one this helper's
 # write takes. Required: without it the file would keep the group, mode and SELinux type the rename gave the new inode,
 # which the installed layout reports as drift.
@@ -200,6 +195,11 @@ if ${REMOVE}; then
     fi
     exit 0
 fi
+
+# The add form's path guards, loaded past the removal so that a removal does not depend on them. Required: the bare
+# source under `set -e` aborts if it is missing.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/safe-paths.lib.sh
+source /usr/local/lib/ai-tools/safe-paths.lib.sh
 
 # ADD. The path must be a real directory an operator's allowlist covers. Each refusal is reported as well as recorded:
 # a direct `sudo ai-tools-safedir` that declined the path would otherwise exit 0 with no account of itself,
