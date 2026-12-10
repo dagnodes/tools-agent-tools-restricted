@@ -200,26 +200,27 @@ fi
 shopt -u nocasematch
 
 # (8) A configured file that is PRESENT and the loader refuses to read is a third state, apart from absent and empty:
-# the loader returns 1 under its code with the baseline loaded, so a caller ignoring the status classifies
-# on the baseline (never an empty set) and a helper that reads it refuses. The suite is root, which DAC lets read a file
+# the loader returns 1 under its code with no set in force, so the classifier refuses every path and a helper that
+# reads either refuses. The suite is root, which DAC lets read a file
 # of any mode; the states a root reader meets are a directory, a dangling symlink and a FIFO, which the `-f` check
 # refuses before an open that would block. Absent and empty stay status 0, which is what keeps a fresh enrolment
 # walking.
 [[ -n "${TESTDIR:-}" ]] || mktestdir
 # refused_case <label> <code> <path> -- drive the loader at <path>, expect status 1, <code>, the refusal naming
-# the file, and the shipped set published, exemptions included.
+# the file, no set published, and the classifier refusing a path the shipped set names (status 3) -- so a caller that
+# ignores the load's status still refuses.
 refused_case() {
-    local label="$1" code="$2" path="$3" rc=0 err
+    local label="$1" code="$2" path="$3" rc=0 err classify_rc=0
     AI_TOOLS_SECRET_PATTERNS_FILE="${path}"
     # Run in this shell, not a `$(...)`: the loader publishes its result in variables a subshell would lose.
     ai_tools_secret_patterns__load 2>"${TESTDIR}/loader-err" >/dev/null || rc=$?
     err="$(cat "${TESTDIR}/loader-err")"
-    if (( rc == 1 )) && [[ "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" == *"${path}"* ]] \
-            && (( ${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]} == shipped_pattern_count )) && is_secret .env \
-            && [[ "${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[*]-}" != *"${TESTDIR}"* ]]; then
-        pass "${label}: the loader returns 1 with the shipped set published"
+    is_secret .env || classify_rc=$?
+    if (( rc == 1 && classify_rc == 3 )) && [[ "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" == *"${path}"* ]] \
+            && (( ${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]} == 0 && ${#AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]} == 0 )); then
+        pass "${label}: the loader returns 1 with no set in force, and the classifier refuses"
     else
-        fail "${label}: rc=${rc} refusal='${AI_TOOLS_SECRET_PATTERNS__REFUSAL}' patterns=${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]} exemptions='${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[*]-}' (want 1, the path, ${shipped_pattern_count}, none of the file's)"
+        fail "${label}: rc=${rc} classify=${classify_rc} refusal='${AI_TOOLS_SECRET_PATTERNS__REFUSAL}' patterns=${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]} exemptions=${#AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]} (want 1, 3, the path, 0, 0)"
     fi
     assert_msg "${code}" "${err}" "${label}: the loader names the file under ${code}"
 }
@@ -260,7 +261,7 @@ if declare -F ai_tools_secret_patterns__format_drift >/dev/null 2>&1; then
 fi
 
 # (9) A file the loader refuses for a '!' line, or for holding '!' lines alone, is refused WHOLE: status 1, the line's
-# code, and the shipped set published with none of the file's lines, the valid ones included. Each row has a valid
+# code, and no set in force, none of the file's lines published, the valid ones included. Each row has a valid
 # control beside it, so a refusal is the line's and not the fixture's.
 printf '.env.local\n! /srv/control\n!"/srv/a b" # why\n' > "${TESTDIR}/patterns-valid"
 AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-valid"

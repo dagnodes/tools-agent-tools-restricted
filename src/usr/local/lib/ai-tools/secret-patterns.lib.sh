@@ -10,9 +10,8 @@
 # the 700 .config/ai-tools (PROJECTS_HOME comes from the operator identity the caller resolves via operator.lib.sh),
 # which the root helpers read on the operator's behalf. It REPLACES the shipped set in _AI_TOOLS_SECRET_PATTERNS__DEFAULTS
 # rather than adding to it, the shipped exemptions included. The loader validates the whole file before it publishes
-# a line of it, and a file it refuses publishes the shipped set and returns 1, so a consumer that ignores the status
-# never classifies on an empty set, and a helper that changes a tree refuses rather than walking it on a set
-# the operator did not write.
+# a line of it, and a file it refuses leaves no set in force: the loader returns 1 and the classifier returns a failure
+# status for every path, so a consumer refuses the path or the run whether or not it read the load's status.
 #
 # Do not edit these defaults on a deployed host. The file is rpm-owned and not %config, so an upgrade overwrites it
 # and a local edit is lost without a .rpmsave copy. The list is the PUBLIC baseline -- the names credential files carry
@@ -34,7 +33,7 @@ if [[ -n "${_AI_TOOLS_SECRET_PATTERNS__LOADED:-}" ]]; then
 fi
 readonly _AI_TOOLS_SECRET_PATTERNS__LOADED=1
 
-# The shipped set, in force whenever the operator's config file is missing, holds no entry, or is refused -- the state
+# The shipped set, in force whenever the operator's config file is missing or holds no entry -- the state
 # on a host where that operator has never written a line. Basename-safe globs only (no bare 'config' that would match
 # innocuous files); matching is case-insensitive, so one stem covers its case variants. The .NET entries are anchored
 # to a name (appsettings/web/connectionstrings/…) or an environment segment rather than to an extension --
@@ -114,8 +113,8 @@ _ai_tools_secret_patterns__publish_defaults() {
 # so the operator's file is never read.
 #
 # Returns 0 with the file's set, or with the shipped set when the file is absent or holds no entry. Returns 1 with
-# the shipped set published, AI_TOOLS_SECRET_PATTERNS__REFUSAL set to the message naming the file and the reason,
-# and that message printed under its code, when the file is refused: present and not a readable regular file
+# no set published, AI_TOOLS_SECRET_PATTERNS__REFUSAL set to the message naming the file and the reason, and that
+# message printed under its code, when the file is refused: present and not a readable regular file
 # (MSG-S4T9); a '!' line the registry's parser refuses, a NUL byte included (MSG-R2N8); a '!' line whose path crosses
 # a symbolic link the sandbox account can change, or a directory the caller cannot search (MSG-W2N2); exemptions and
 # no pattern, which would replace the shipped set with an empty one (MSG-J7A5); or conf.lib.sh not loaded, so a '!'
@@ -128,7 +127,7 @@ ai_tools_secret_patterns__load() {
     local -i number=0
     AI_TOOLS_SECRET_PATTERNS__REFUSAL=""
     if ! declare -F "${_AI_TOOLS_SECRET_PATTERNS__CONF_FUNCTIONS[@]}" >/dev/null 2>&1; then
-        _ai_tools_secret_patterns__error MSG-X6V8 "the config library that reads a '!' line in ${file} is not loaded (conf.lib.sh) -- the shipped set classifies instead, and a helper that changes a tree refuses; reinstall ai-tools-base"
+        _ai_tools_secret_patterns__error MSG-X6V8 "the config library that reads a '!' line in ${file} is not loaded (conf.lib.sh) -- no path is classified, and every helper that changes a tree refuses; reinstall ai-tools-base"
     elif [[ -e "${file}" || -L "${file}" ]]; then
         # `-f` before the open: a FIFO at the path would block the open, and a directory or a dangling link is refused
         # for what it is, with no read error to interpret.
@@ -175,18 +174,20 @@ ai_tools_secret_patterns__load() {
                 _ai_tools_secret_patterns__sanitize "${line}"
             fi
             if [[ -n "${line_fault}" ]]; then
-                _ai_tools_secret_patterns__error MSG-R2N8 "a '!' line is refused (${line_fault}) -- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}; the shipped set classifies instead, and a helper that changes a tree refuses; $(_ai_tools_secret_patterns__format_line_remedy "${line_fault}")"
+                _ai_tools_secret_patterns__error MSG-R2N8 "a '!' line is refused (${line_fault}) -- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}; no path is classified, and every helper that changes a tree refuses; $(_ai_tools_secret_patterns__format_line_remedy "${line_fault}")"
             elif [[ -n "${link_fault}" ]]; then
-                _ai_tools_secret_patterns__error MSG-W2N2 "a '!' line cannot be resolved -- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}: ${link_fault}; the shipped set classifies instead, and a helper that changes a tree refuses; write the exemption as the real path, since a link the sandbox account can change does not decide what it opens"
+                _ai_tools_secret_patterns__error MSG-W2N2 "a '!' line cannot be resolved -- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}: ${link_fault}; no path is classified, and every helper that changes a tree refuses; write the exemption as the real path, since a link the sandbox account can change does not decide what it opens"
             elif (( ${#exemptions[@]} && ! ${#patterns[@]} )); then
-                _ai_tools_secret_patterns__error MSG-J7A5 "the secret-patterns file ${file} holds '!' lines and no pattern -- the shipped set classifies instead, and a helper that changes a tree refuses; this file replaces the shipped set, so add a pattern beside the '!' lines"
+                _ai_tools_secret_patterns__error MSG-J7A5 "the secret-patterns file ${file} holds '!' lines and no pattern -- no path is classified, and every helper that changes a tree refuses; this file replaces the shipped set, so add a pattern beside the '!' lines"
             fi
         else
-            _ai_tools_secret_patterns__error MSG-S4T9 "the secret-patterns file ${file} is present and cannot be read as a regular file -- the shipped set classifies instead, and a helper that changes a tree refuses; make it a readable file, or remove it to keep the shipped set"
+            _ai_tools_secret_patterns__error MSG-S4T9 "the secret-patterns file ${file} is present and cannot be read as a regular file -- no path is classified, and every helper that changes a tree refuses; make it a readable file, or remove it to keep the shipped set"
         fi
     fi
     _AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED=1
-    if [[ -n "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" ]] || (( ! ${#lines[@]} )); then
+    if [[ -n "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" ]]; then
+        AI_TOOLS_SECRET_PATTERNS__PATTERNS=(); AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS=(); _AI_TOOLS_SECRET_PATTERNS__LINES=()
+    elif (( ! ${#lines[@]} )); then
         _ai_tools_secret_patterns__publish_defaults
     else
         AI_TOOLS_SECRET_PATTERNS__PATTERNS=("${patterns[@]}")
@@ -224,8 +225,8 @@ ai_tools_secret_patterns__get_file_path() {
 # Compared as a SET of lines (sorted, de-duplicated), a '!' line by its path as written with the quotes off, so
 # a reordered or repeated copy of the shipped set reads as agreement. Each list is capped and carries its count,
 # because the report is a prompt to re-read the file rather than a replacement for reading it. A file the loader
-# refuses prints the loader's message and returns 0: the shipped set is in force, which is not what the operator wrote,
-# and every helper that acts on that operator's trees is refusing until it is fixed.
+# refuses prints the loader's message and returns 0: no set is in force, and every helper that acts on that operator's
+# trees is refusing until it is fixed.
 ai_tools_secret_patterns__format_drift() {
     [[ -n "${_AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED:-}" ]] || ai_tools_secret_patterns__load 2>/dev/null || true
     if [[ -n "${AI_TOOLS_SECRET_PATTERNS__REFUSAL:-}" ]]; then
@@ -262,8 +263,8 @@ _ai_tools_secret_patterns__format_list() {
 
 # ai_tools_secret_patterns__is_secret_path <path>: return 0 when the basename of <path> matches a loaded pattern
 # (case-insensitive glob) and no loaded exemption covers <path> or an ancestor of it (ai_tools_conf__find_covering_path,
-# case-sensitive), 1 otherwise; return the finder's own status, neither 0 nor 1, for a match the library could not
-# make, which every caller refuses the path or the run on. <path> is the canonical absolute path the caller holds:
+# case-sensitive), 1 otherwise; return 3 while the loaded file is refused, and the finder's own status, neither 0 nor 1,
+# for a match the library could not make -- every caller refuses the path or the run on either. <path> is the canonical absolute path the caller holds:
 # a glob-free exemption is matched by its real path alone. Loads the set on first call. The basename match runs first,
 # so a path no pattern names does not walk its ancestors. Both matches run in this shell, and the caller's nocasematch
 # setting is restored after each, so a caller relying on a case-sensitive [[ ]] or case statement is unaffected.
@@ -272,6 +273,7 @@ ai_tools_secret_patterns__is_secret_path() {
     local -i rc=1 covering_rc
     base="${path##*/}"
     [[ -n "${_AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED:-}" ]] || ai_tools_secret_patterns__load || true
+    [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL:-}" ]] || return 3
     shopt -q nocasematch && nocasematch_was_on=true
     shopt -s nocasematch
     for pat in "${AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}"; do
