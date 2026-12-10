@@ -467,7 +467,8 @@ fi
 # call sudo, and none may put sudo under `timeout`: timeout runs its command in a background process group,
 # where a password read on the tty stops the job.
 section "2c. the ownership-handback hooks, end to end"
-if ! grep -qxF "${PROJ}" "$(registry_path)" 2>/dev/null; then
+# A project line as the CLI writes it, `@ <path>`; a legacy file holds the bare path.
+if ! grep -qxF -e "@ ${PROJ}" -e "${PROJ}" "$(registry_path)" 2>/dev/null; then
     skip "handback hooks (the claim in section 1 did not register ${PROJ}, so the daemon would refuse it)"
 else
     # The fixture directory, named by the suite's fixture rule so a leftover reads as the suite's. 2770: the hook stats
@@ -757,7 +758,7 @@ if grep -qi 'unbound variable' <<<"${UNCLAIM_OUT}"; then
 else
     pass "the unclaim ran through its hand-back without an unbound-variable abort"
 fi
-if grep -qxF "${PROJ}" "$(registry_path)" 2>/dev/null; then
+if grep -qxF -e "@ ${PROJ}" -e "% ${PROJ}" -e "${PROJ}" "$(registry_path)" 2>/dev/null; then
     fail "the allowlist entry survived the unclaim"
 else
     pass "the allowlist entry is gone"
