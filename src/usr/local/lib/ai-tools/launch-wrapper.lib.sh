@@ -8,7 +8,7 @@
 # distinguishes, and the two variables the exec carries through sudo are in launch.rule.md; the wrapper contract each
 # agent package holds to is stated there too.
 #
-# The library reads the operator's project registry off ${HOME} and the stable launcher symlinks
+# The library reads the operator's project registry and secret-patterns off ${HOME} and the stable launcher symlinks
 # under ${AI_TOOLS_LAUNCHER_DIR:-/opt/ai-tools/bin}, the hook ai-tools.sh and relabel.lib.sh already read for the same
 # directory; neither moves an access decision, since the resolved path must still match the versioned shape here
 # and ai-tools-run re-validates it against the enabled manifests after the drop. The residue gate reads the same
@@ -30,6 +30,7 @@ readonly OPERATOR_CONF="/etc/ai-tools/operator.conf"
 readonly MSG_LIB="/usr/local/lib/ai-tools/msg.lib.sh"
 readonly SAFE_PATHS_LIB="/usr/local/lib/ai-tools/safe-paths.lib.sh"
 readonly CONF_LIB="/usr/local/lib/ai-tools/conf.lib.sh"
+readonly SECRET_PATTERNS_LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 readonly TOOLCHAIN_LIB="/usr/local/lib/ai-tools/toolchain.lib.sh"
 readonly PROVIDERS_LIB="/usr/local/lib/ai-tools/providers.lib.sh"
 readonly LAUNCH_HOOK_DIR="/usr/local/lib/ai-tools/launch.d"
@@ -733,12 +734,36 @@ ai_tools_launch_wrapper__guard_claim() {
     fi
 }
 
+# ai_tools_launch_wrapper__gate_secret_patterns -- load the operator's secret-patterns file as the operator, with its
+# status checked, and refuse the launch on a file the loader refuses or a library that does not load. Every helper that
+# changes a tree refuses on that file, the handback among them, so a session started on it would leave each file it
+# writes sandbox-owned (secret-handling.rule.md). The loader prints the file and the reason under its own code ahead
+# of the refusal, which names the command that hands back what a session wrote while the file was refused. It does not
+# depend on `logger`. The set it loads is what the drift line in _ai_tools_launch_wrapper__print_notices compares.
+ai_tools_launch_wrapper__gate_secret_patterns() {
+    local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}"
+    # shellcheck source=SCRIPTDIR/secret-patterns.lib.sh
+    if ! source "${SECRET_PATTERNS_LIB}" 2>/dev/null || ! declare -F ai_tools_secret_patterns__load >/dev/null 2>&1; then
+        ai_tools_launch_wrapper__die MSG-Q2K9 "refusing to launch -- the secret-patterns library cannot be loaded: ${SECRET_PATTERNS_LIB}" \
+            "${name}: it decides which files the handback seals, and every helper that changes a tree refuses without it; reinstall ai-tools-base, then start again"
+    fi
+    # The loader resolves the file under PROJECTS_HOME; the wrapper runs as the operator, so their own ${HOME} is
+    # the operator whose set this launch is classified against.
+    PROJECTS_HOME="${HOME}"
+    if ! ai_tools_secret_patterns__load; then
+        ai_tools_launch_wrapper__die MSG-G3J8 "refusing to launch -- your secret-patterns file is refused" \
+            "${name}: the line above names the file and the reason; every helper that changes a tree refuses on it, the handback included, so files a session wrote would stay sandbox-owned" \
+            "${name}: fix the file, then start again; hand back what a session wrote while it was refused with:" \
+            "         ${CLI_CMD} projects handback $(_ai_tools_launch_wrapper__format_shell_word "${AI_TOOLS_LAUNCH_WRAPPER__PROJECT_DIR}")"
+    fi
+}
+
 # ai_tools_launch_wrapper__run_gates "$@" -- run the gates in the order the security model rests on. The operator gate
 # answers before any other read, the provider-list gate before the launcher gate reads the enabled set (an unmigrated
 # list would read as "not enabled" and name the wrong remedy), the launcher gate before any path is built from the name,
 # the residue gate before the launcher is resolved (a print-and-exit run execs the shim too, which refuses residue
-# on its own), the launcher is resolved before the print-and-exit short-circuit can exec it, and the CWD gates run only
-# for a real project launch. A wrapper calls this once with its arguments and does not reorder or omit a gate.
+# on its own), the launcher is resolved before the print-and-exit short-circuit can exec it, the CWD gates run only
+# for a real project launch, and the secret-patterns gate follows them, since its refusal names the project. A wrapper calls this once with its arguments and does not reorder or omit a gate.
 ai_tools_launch_wrapper__run_gates() {
     ai_tools_launch_wrapper__gate_operator
     ai_tools_launch_wrapper__gate_clock
@@ -748,6 +773,7 @@ ai_tools_launch_wrapper__run_gates() {
     ai_tools_launch_wrapper__resolve_executable
     ai_tools_launch_wrapper__print_and_exit "$@"
     ai_tools_launch_wrapper__gate_project
+    ai_tools_launch_wrapper__gate_secret_patterns
     ai_tools_launch_wrapper__guard_claim
 }
 
@@ -760,13 +786,12 @@ ai_tools_launch_wrapper__run_gates() {
 # on a healthy host. Each down service names its consequence (framed) and its exact remedy (plain, under the box
 # so the command stays copy-pasteable -- see messaging.rule.md).
 #
-# Secret-pattern drift, journald only: the operator's own file REPLACES the shipped baseline (secret-handling.rule.md
-# states the cost), and the wrapper is the one point per session where that file is both readable (it runs
-# as the operator, before the drop) and attributable to a launch, so the difference is recorded here -- to the journal,
-# never to the terminal, since it is not a launch decision and the operator did not ask a question. A missing lib
-# or an absent `logger` skips it; an empty or missing file is the baseline in force and does not print a line; a present
-# file the loader cannot read prints a line saying so, since the baseline then classifies for this session while
-# the operator's helpers refuse.
+# Secret-pattern drift, journald only: the operator's own file REPLACES the shipped set (secret-handling.rule.md states
+# the cost), and the wrapper is the one point per session where that file is both readable (it runs as the operator,
+# before the drop) and attributable to a launch, so the difference is recorded here -- to the journal, never
+# to the terminal, since it is not a launch decision and the operator did not ask a question. The file was loaded
+# and validated by ai_tools_launch_wrapper__gate_secret_patterns, which refuses the launch on a file the loader refuses;
+# an absent `logger` skips the line, and an empty or missing file is the shipped set in force and does not print one.
 #
 # Unreadable ancestor configuration: a build toolchain collects configuration from a project's ancestor directories,
 # and a file it opens there that the DAC mode or the SELinux label denies the sandbox account fails the build
@@ -787,13 +812,9 @@ _ai_tools_launch_wrapper__print_notices() {
         done
     fi
 
-    # shellcheck source=SCRIPTDIR/secret-patterns.lib.sh
+    # The set ai_tools_launch_wrapper__gate_secret_patterns loaded, compared with the shipped one.
     if command -v logger >/dev/null 2>&1 \
-            && source /usr/local/lib/ai-tools/secret-patterns.lib.sh 2>/dev/null \
             && declare -F ai_tools_secret_patterns__format_drift >/dev/null 2>&1; then
-        # The loader resolves the config under PROJECTS_HOME; the wrapper runs as the operator, so their own ${HOME} is
-        # the operator whose set this launch will be classified against.
-        PROJECTS_HOME="${HOME}"
         drift="$(ai_tools_secret_patterns__format_drift 2>/dev/null)" || drift=""
         # A plain `[[ ]] && cmd` as the block's last command would exit the wrapper under `set -e` whenever the test is
         # false -- which is the healthy host, every launch.
