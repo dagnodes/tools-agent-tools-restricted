@@ -266,6 +266,34 @@ else
     fail "control: ${ir}/sub is $(stat -c '%G %a' "${ir}/sub") -- the refusal above is not evidence"
 fi
 
+# ── A start inside a directory the walk skips ────────────────────────────────────────────────
+# The runtime half of the start refusal (ownership-and-hooks.rule.md, ref-section-y9z4); the boundary half, the verb
+# through the live socket, is manual/verify-live-flows.sh section 2c. An ordinary start is the control.
+section "ai-tools-setgid: a start inside a directory the walk skips is refused"
+st="${TESTDIR}/start"
+mkdir -p "${st}/.git/objects" "${st}/.env/inside/nested" "${st}/sealed/inside" "${st}/plain/inside"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${st}"
+chmod -R 0750 "${st}"
+chmod 0700 "${st}/sealed"
+# A project nested inside the outer one's secret-named directory: the outer root's components still decide.
+mk_allowlist "@ ${st}" "@ ${st}/.env/inside"
+for start_rel in .git .git/objects .env .env/inside .env/inside/nested sealed sealed/inside; do
+    start_before="$(stat -c '%G %a' "${st}/${start_rel}")"
+    start_out="$(setsid "${HELPER}" "${st}/${start_rel}" < /dev/null 2>&1)" && start_rc=0 || start_rc=$?
+    start_after="$(stat -c '%G %a' "${st}/${start_rel}")"
+    if (( start_rc == 3 )) && grep -qx MSG-J8R9 <<<"${start_out}" && [[ "${start_before}" == "${start_after}" ]]; then
+        pass "a start at ${start_rel} is refused under MSG-J8R9 with exit 3, left at ${start_after}"
+    else
+        fail "the start at ${start_rel} (rc=${start_rc}, ${start_before} -> ${start_after}): $(_san "${start_out}")"
+    fi
+done
+setsid "${HELPER}" "${st}/plain" < /dev/null > /dev/null 2>&1 || true
+if [[ "$(stat -c '%G' "${st}/plain/inside")" == "${SANDBOX_GROUP}" ]]; then
+    pass "control: a start at an ordinary directory of the project is normalized"
+else
+    fail "control: ${st}/plain/inside is $(stat -c '%G' "${st}/plain/inside") -- the refusals above are not evidence"
+fi
+
 # ── The project's `.git` with the VCS skip list cleared ──────────────────────────────────
 # `SKIP_VCS_DIRS=[]` takes `.git` off the skip list, and the walk still leaves the project's own `.git` in its group
 # without setgid: sharing it is ai-tools-setfacl `--with-git`'s. A `.git` nested deeper is walked under the override,

@@ -14,11 +14,12 @@
 # owner, mode and SELinux type through control-plane.lib.sh, whose contract states the condition that keeps a by-path
 # label write sound.
 #
-# ADD requires the path to be a registered project (resolve_owner); `--remove` does not take a registry gate,
-# so an entry is removable whatever the registry holds for the path, before or after its de-list, and it removes
-# the value as git holds it where the argument is that spelling, the canonical path of the directory otherwise. Both are
-# idempotent; the path defaults to cwd. A list git cannot read, and an entry the list still holds after its removal,
-# exit 1, so a caller does not report a trust entry gone that is still there.
+# ADD requires the path to be a registered project (resolve_owner) and passes the protected-paths backstop
+# and the operator-configuration reading (safe-paths.rule.md); `--remove` takes none of these gates, so an entry is
+# removable whatever the registry holds for the path, before or after its de-list, and it removes the value as git holds
+# it where the argument is that spelling, the canonical path of the directory otherwise. Both are idempotent; the path
+# defaults to cwd. A list git cannot read, and an entry the list still holds after its removal, exit 1, so a caller does
+# not report a trust entry gone that is still there.
 #
 # Usage:  ai-tools-safedir [--remove] [<absolute-project-path>]
 #
@@ -195,6 +196,11 @@ if ${REMOVE}; then
     exit 0
 fi
 
+# The add form's path guards, loaded past the removal so that a removal does not depend on them. Required: the bare
+# source under `set -e` aborts if it is missing.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/safe-paths.lib.sh
+source /usr/local/lib/ai-tools/safe-paths.lib.sh
+
 # ADD. The path must be a real directory an operator's allowlist covers. Each refusal is reported as well as recorded:
 # a direct `sudo ai-tools-safedir` that declined the path would otherwise exit 0 with no account of itself,
 # and the CLI's own report says only that the step ran.
@@ -208,6 +214,8 @@ canonical="$(realpath -e -- "${TARGET}" 2>/dev/null)" || {
     ai_tools_log__coded warning "${_warn_code}" "${_warn_text}" "AI_TOOLS_RESULT=refused"
     exit 0
 }
+ai_tools_safe_paths__assert_safe_target "${canonical}" "safe.directory registration" || exit 3
+ai_tools_safe_paths__assert_outside_operator_config "${canonical}" "safe.directory registration" || exit 3
 # resolve_owner succeeds only when some operator's allowlist covers the (non-excluded) path; otherwise leave the file
 # untouched (fail-closed, mirrors the sibling helpers).
 ai_tools_operator__resolve_owner "${canonical}" || {

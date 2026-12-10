@@ -12,7 +12,8 @@
 # (session-hook.sh session-start) sends a SETGID request over the handback socket. The handback path runs
 # IN ai_tools_handback_t (inherited from the daemon, no domain transition); the claim path runs as root
 # in the operator's sudo context. The agent that triggers it cannot read the registry, so the project path it passes is
-# UNTRUSTED and re-validated here against the same allow/exclude rules.
+# UNTRUSTED: re-validated here against the same allow/exclude rules, and refused where it would start the walk inside
+# a directory the walk skips (ownership-and-hooks.rule.md, ref-section-y9z4).
 #
 # Owner-only directories are the exception: the operator sealed them, so they are left out of the agent's group,
 # the sandbox residue they carry is stripped, and their subtree is skipped with them -- see owner-only.lib.sh,
@@ -177,6 +178,43 @@ _is_allowed() {
 # The passed project root must itself be an allowed, non-excluded path.
 _is_excluded "${canonical}" && exit 0
 _is_allowed  "${canonical}" || exit 0
+
+# _ai_tools_setgid__find_skipped_start_component: print "<directory>\t<reason>" for the first directory the walk skips,
+# read from each allowed root covering the start down to the start, and return 1 where none is. A mode that does not
+# read counts as a skip, since the seal it would show is not ruled out.
+_ai_tools_setgid__find_skipped_start_component() {
+    local root component rest segment mode
+    for root in "${allowed_directories[@]}"; do
+        [[ "${canonical}" == "${root}" || "${canonical}" == "${root}/"* ]] || continue
+        component="${root}" rest="${canonical#"${root}"}"
+        while :; do
+            if [[ "${component}" == "${root}/.git" ]]; then
+                printf '%s\tthe project'"'"'s .git\n' "${component}"; return 0
+            fi
+            if _is_secret_name "${component}"; then
+                printf '%s\ta secret-named directory\n' "${component}"; return 0
+            fi
+            if ! mode="$(stat -c '%a' -- "${component}" 2>/dev/null)"; then
+                printf '%s\ta directory whose mode did not read\n' "${component}"; return 0
+            fi
+            if ai_tools_owner_only__is_owner_only "${mode}"; then
+                printf '%s\tan owner-only directory\n' "${component}"; return 0
+            fi
+            [[ -n "${rest}" ]] || break
+            rest="${rest#/}" segment="${rest%%/*}"
+            component="${component}/${segment}"
+            if [[ "${rest}" == */* ]]; then rest="/${rest#*/}"; else rest=""; fi
+        done
+    done
+    return 1
+}
+if skipped_start="$(_ai_tools_setgid__find_skipped_start_component)"; then
+    warn MSG-J8R9 "refused the start ${canonical}: it is at or under ${skipped_start%%$'\t'*} (${skipped_start#*$'\t'}), which a walk from the project root skips -- no directory was normalized"
+    ai_tools_log__coded warning "${_warn_code}" \
+        "refused the start ${canonical}: at or under ${skipped_start%%$'\t'*} (${skipped_start#*$'\t'})" \
+        "AI_TOOLS_RESULT=refused"
+    exit 3
+fi
 
 # _safe_setgid <dir>: chgrp GROUP (only if it differs) and ensure the setgid bit, TOCTOU-safe. The agent is
 # a group-writer on project dirs and could swap a subdir for a symlink between the find that enumerates it and the chmod

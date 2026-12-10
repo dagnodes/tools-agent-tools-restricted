@@ -139,19 +139,35 @@ else
     fail ".git not fully reverted: objects/o group $(stat -c '%G' "${proj}/.git/objects/o"), .git $(stat -c '%a %G' "${proj}/.git")"
 fi
 
-# (H) a target NOT in allowed-projects is a no-op: unclaim must never modify permissions outside the allowlist.
-# The dummy allowlist lists only ${proj}, so a sibling tree is unlisted -- resolve_owner and _is_allowed both gate
-# on membership and leave it untouched.
+# (H) a target NOT in allowed-projects is refused and left untouched: unclaim must never modify permissions outside
+# the allowlist. The dummy allowlist lists only ${proj}, so a sibling tree is unlisted; (A) is the control the listed
+# target is reverted.
 unlisted="${TESTDIR}/unlisted"
 mkdir -p "${unlisted}"
 : > "${unlisted}/f"; chmod 0660 "${unlisted}/f"
 chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${unlisted}"
 setfacl -m "g:${SANDBOX_GROUP}:rwX" "${unlisted}/f" 2>/dev/null || true
-"${HELPER}" "${unlisted}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || true
+unlisted_out="$("${HELPER}" "${unlisted}" "${PROJECTS_GROUP}" < /dev/null 2>&1 > /dev/null)" && unlisted_rc=0 \
+    || unlisted_rc=$?
 if [[ "$(stat -c '%G' "${unlisted}/f")" == "${SANDBOX_GROUP}" ]] && agentacl "${unlisted}/f"; then
     pass "a target outside allowed-projects is left untouched (allowlist backstop)"
 else
     fail "unlisted target was modified: f is $(stat -c '%a %G' "${unlisted}/f") (want ${SANDBOX_GROUP} + agent ACL)"
+fi
+if (( unlisted_rc == 1 )) && grep -qx MSG-C7J6 <<<"${unlisted_out}"; then
+    pass "a target outside allowed-projects is refused under MSG-C7J6 with exit 1"
+else
+    fail "the unlisted target (rc=${unlisted_rc}): $(_san "${unlisted_out}")"
+fi
+# The same under `--unlisted` for a target the caller's own '!' line covers: the exclusion is refused, not walked.
+vendor_before="$(stat -c '%G %a' "${proj}/vendor/v")"
+vendor_out="$(setsid "${HELPER}" "${proj}/vendor" "${PROJECTS_GROUP}" --unlisted < /dev/null 2>&1 > /dev/null)" \
+    && vendor_rc=0 || vendor_rc=$?
+if (( vendor_rc == 1 )) && grep -qx MSG-X3Z5 <<<"${vendor_out}" \
+        && [[ "$(stat -c '%G %a' "${proj}/vendor/v")" == "${vendor_before}" ]]; then
+    pass "--unlisted on an excluded path is refused under MSG-X3Z5 with exit 1, the tree as it was"
+else
+    fail "--unlisted on the excluded ${proj}/vendor (rc=${vendor_rc}): $(_san "${vendor_out}")"
 fi
 
 # ── `--unlisted`: the residue gate replaces the allowlist gate ─────────────────────────────

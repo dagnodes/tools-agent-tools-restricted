@@ -157,4 +157,31 @@ run --remove "${proj}" || true
 if ! listed "${proj}"; then pass "control: the same removal with the lock gone drops the entry"
 else fail "control: --remove with the lock gone left ${proj} registered"; fi
 
+# (K) The add form's path guards (safe-paths.rule.md): a protected path is refused ahead of the owner resolve,
+# which would otherwise answer MSG-P5B5, and an operator's configuration directory is refused as root reads it. (A) is
+# the control the add registers. `--remove` takes neither guard, so a protected entry stays removable.
+guard_out="$(AI_TOOLS_GITCONFIG="${gc}" setsid "${HELPER}" /etc < /dev/null 2>&1 > /dev/null)" && guard_rc=0 \
+    || guard_rc=$?
+if (( guard_rc == 3 )) && grep -qx MSG-Q6H3 <<<"${guard_out}" && ! listed /etc; then
+    pass "add of a protected path is refused under MSG-Q6H3 with exit 3, the list unchanged"
+else
+    fail "add of /etc (rc=${guard_rc}): $(_san "${guard_out}")"
+fi
+overlap_root="${PROJECTS_HOME}/.config"
+if [[ -d "${overlap_root}/ai-tools" ]]; then
+    guard_out="$(AI_TOOLS_GITCONFIG="${gc}" setsid "${HELPER}" "${overlap_root}" < /dev/null 2>&1 > /dev/null)" \
+        && guard_rc=0 || guard_rc=$?
+    if (( guard_rc == 3 )) && grep -qx MSG-U4F6 <<<"${guard_out}" && ! listed "${overlap_root}"; then
+        pass "add of a directory holding the operator's ai-tools configuration is refused under MSG-U4F6 with exit 3"
+    else
+        fail "add of ${overlap_root} (rc=${guard_rc}): $(_san "${guard_out}")"
+    fi
+else
+    skip "the operator-configuration refusal" "${overlap_root}/ai-tools does not exist on this host"
+fi
+git config --file "${gc}" --add safe.directory /etc
+run --remove /etc || true
+if ! listed /etc; then pass "--remove drops an entry naming a protected path"
+else fail "--remove left the protected entry /etc in the list"; fi
+
 finish

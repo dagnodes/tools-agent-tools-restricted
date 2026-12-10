@@ -1293,8 +1293,8 @@ die_inside() {
 # offer_reenable <dir> <what>  -- the shared disabled-project gate: report that <dir> is disabled, show the line, ask
 # (default NO) whether to re-enable it, and return 0 only once it is listed again. Every verb that needs the project
 # REACHABLE goes through it, because the root helpers resolve a path's owner through the same allow/exclude matcher
-# the launch gate uses: while the '%' stands, ai-tools-unclaim, -chown, -setfacl and -setgid resolve no owner and exit 0
-# having done NOTHING, and ai-tools-lockdown refuses outright. Proceeding over that would report steps as applied
+# the launch gate uses: while the '%' stands, ai-tools-chown, -setfacl and -setgid resolve no owner and exit 0 having
+# done NOTHING, and ai-tools-unclaim and ai-tools-lockdown refuse. Proceeding over that would report steps as applied
 # that never ran -- the one thing these flows may not do. <what> is named in the message; a THIRD argument makes
 # a declined confirm return non-zero instead of aborting the command, for the one caller whose remaining work is still
 # worth doing.
@@ -4901,12 +4901,12 @@ cmd_project_unclaim() {
         die "projects unclaim stopped before any change -- change the registry line named above first"
     fi
 
-    # A disabled target is answered up front (offer_reenable), since under its `%` the hand-back would exit 0 without
-    # handing back a path; a target a `%`, `!` or glob line covers without naming it cannot be handed back
-    # either. The covering line is read first, so the re-enable is not offered where that line decides the outcome
-    # whatever the answer. Declining, or a covering line, does not abort: the hand-back alone is given up, the line is
-    # left disabled, and the close names the reason and this unclaim run again as what completes the reversal, with
-    # a non-zero exit (unclaim_one, cli.rule.md).
+    # A disabled target is answered up front (offer_reenable), since under its `%` the hand-back refuses without handing
+    # back a path; a target a `%`, `!` or glob line covers without naming it cannot be handed back either. The covering
+    # line is read first, so the re-enable is not offered where that line decides the outcome whatever the answer.
+    # Declining, or a covering line, does not abort: the hand-back alone is given up, the line is left disabled,
+    # and the close names the reason and this unclaim run again as what completes the reversal, with a non-zero exit
+    # (unclaim_one, cli.rule.md).
     local -A handback_hint=()
     for target in "${targets[@]}"; do
         read_path_class "${target}"
