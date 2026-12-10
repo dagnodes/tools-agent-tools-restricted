@@ -107,8 +107,8 @@ ${sec_ok} && pass "secret-named files -> ${PROJECTS_USER}:${PROJECTS_GROUP} 600 
 # reported at all), the code is which situation reported it.
 assert_msg MSG-A6D8 "$(cat "${err}")" "the breach NOTICE carries its message code"
 
-# (3b) The seal is 600 whatever mode the session wrote (secret-handling.rule.md): owner execute goes, owner write is
-# given back, and the NOTICE reports the mode the file ends at.
+# (3b) The seal is 600 whatever mode the session wrote (secret-handling.rule.md): one mode loses owner execute, one
+# gains owner write, and the NOTICE names the mode each ends at.
 for sealed_from in 0755 0400; do
     s="${proj}/.env.from-${sealed_from}"; : > "${s}"
     chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${s}"; chmod "${sealed_from}" "${s}"
@@ -121,9 +121,8 @@ for sealed_from in 0755 0400; do
     fi
 done
 
-# (3c) A secret-named directory the session created is handed back shared like any directory it made: sealing one is
-# the lockdown's and the claim gate's. The secret-named file in it is sealed, and a file of another name beside it is
-# handed back shared.
+# (3c) A secret-named directory the session created is handed back shared (secret-handling.rule.md), and the files in it
+# by their own names: the secret-named one sealed, the other shared.
 sd="${proj}/.env.d"; mkdir "${sd}"; : > "${sd}/.env.local"; : > "${sd}/notes.txt"
 chown -R "${SANDBOX_USER}:${SANDBOX_GROUP}" "${sd}"; chmod 0755 "${sd}"; chmod 0644 "${sd}/.env.local" "${sd}/notes.txt"
 run "${sd}/.env.local"; run "${sd}/notes.txt"; run "${sd}"

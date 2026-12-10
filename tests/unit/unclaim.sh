@@ -139,9 +139,9 @@ else
     fail ".git not fully reverted: objects/o group $(stat -c '%G' "${proj}/.git/objects/o"), .git $(stat -c '%a %G' "${proj}/.git")"
 fi
 
-# (H) a target NOT in allowed-projects is refused: unclaim must never modify permissions outside the allowlist,
-# and the CLI reads exit 0 as the hand-back done. The dummy allowlist lists only ${proj}, so a sibling tree is unlisted;
-# (A) is the control the listed target is reverted.
+# (H) a target NOT in allowed-projects is refused and left untouched: unclaim must never modify permissions outside
+# the allowlist. The dummy allowlist lists only ${proj}, so a sibling tree is unlisted; (A) is the control the listed
+# target is reverted.
 unlisted="${TESTDIR}/unlisted"
 mkdir -p "${unlisted}"
 : > "${unlisted}/f"; chmod 0660 "${unlisted}/f"

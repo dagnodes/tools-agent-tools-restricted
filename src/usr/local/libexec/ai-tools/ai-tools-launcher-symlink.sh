@@ -222,8 +222,7 @@ entrypoint_relabel_pending() {
     module_present="$(ai_tools_confinement__read_module_present "${AI_TOOLS_CONFINEMENT__MODULE_PROBE_PATH}")" \
         || return 0
     [[ "${module_present}" == yes ]] || return 1
-    # The path the containment check resolved, so the file whose label is read is the file that was checked. A path no
-    # rule maps yet is pending: the relabel the watcher runs registers its rule.
+    # The path the containment check resolved, so the file whose label is read is the file that was checked.
     want="$(matchpathcon -n "${real}" 2>/dev/null | awk -F: '{print $3}' || true)"
     [[ "${want}" == "ai_tools_exec_t" ]] || return 0
     have="$(stat -c '%C' -- "${real}" 2>/dev/null | awk -F: '{print $3}' || true)"
