@@ -107,6 +107,34 @@ ${sec_ok} && pass "secret-named files -> ${PROJECTS_USER}:${PROJECTS_GROUP} 600 
 # reported at all), the code is which situation reported it.
 assert_msg MSG-A6D8 "$(cat "${err}")" "the breach NOTICE carries its message code"
 
+# (3b) The seal is 600 whatever mode the session wrote (secret-handling.rule.md): owner execute goes, owner write is
+# given back, and the NOTICE reports the mode the file ends at.
+for sealed_from in 0755 0400; do
+    s="${proj}/.env.from-${sealed_from}"; : > "${s}"
+    chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${s}"; chmod "${sealed_from}" "${s}"
+    err="${TESTDIR}/err-${sealed_from}"; run "${s}" "${err}"
+    if [[ "$(stat -c '%U:%G %a' "${s}")" == "${PROJECTS_USER}:${PROJECTS_GROUP} 600" ]] \
+            && grep -qF "mode ${sealed_from#0} -> 600" "${err}"; then
+        pass "a secret-named file written ${sealed_from} is sealed 600, and the NOTICE says so"
+    else
+        fail "a secret-named file written ${sealed_from}: $(stat -c '%U:%G %a' "${s}"), NOTICE: $(_san "$(cat "${err}")")"
+    fi
+done
+
+# (3c) A secret-named directory the session created is handed back shared like any directory it made: sealing one is
+# the lockdown's and the claim gate's. The secret-named file in it is sealed, and a file of another name beside it is
+# handed back shared.
+sd="${proj}/.env.d"; mkdir "${sd}"; : > "${sd}/.env.local"; : > "${sd}/notes.txt"
+chown -R "${SANDBOX_USER}:${SANDBOX_GROUP}" "${sd}"; chmod 0755 "${sd}"; chmod 0644 "${sd}/.env.local" "${sd}/notes.txt"
+run "${sd}/.env.local"; run "${sd}/notes.txt"; run "${sd}"
+sd_state="$(stat -c '%U:%G %a' "${sd}")|$(stat -c '%U:%G %a' "${sd}/.env.local")|$(stat -c '%U:%G %a' "${sd}/notes.txt")"
+sd_want="${PROJECTS_USER}:${SANDBOX_GROUP} 770|${PROJECTS_USER}:${PROJECTS_GROUP} 600|${PROJECTS_USER}:${SANDBOX_GROUP} 640"
+if [[ "${sd_state}" == "${sd_want}" ]]; then
+    pass "a secret-named directory is handed back shared, its secret-named file sealed and its other file shared"
+else
+    fail "the secret-named directory: ${sd_state} (want ${sd_want})"
+fi
+
 # (4) The agent cannot read a quarantined secret -- asserted against the deployed file rather than inferred from its
 # mode.
 qs="${proj}/.env.local"

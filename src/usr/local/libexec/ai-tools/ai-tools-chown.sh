@@ -237,8 +237,8 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
                 new_mode="$(printf '%o' "$(( (8#${current_mode} | 070) & ~7 ))")"
             elif ${is_secret}; then
                 target_owner="${SECRET_OWNER}"
-                chmod_arg="go="
-                new_mode="$(printf '%o' "$(( 8#${current_mode} & ~077 ))")"
+                chmod_arg="600"
+                new_mode="600"
             elif (( ( 8#${current_mode} >> 6 ) & 1 )); then
                 target_owner="${OWNER}"        # owner executes -> genuine script, keep group r-x
                 chmod_arg="o="
@@ -315,7 +315,7 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
             /usr/bin/chown -- "${target_owner}" "/proc/self/fd/${fd}"
             /usr/bin/chmod -- "${chmod_arg}"    "/proc/self/fd/${fd}"
             # A quarantined secret is owner-only now, so strip the residue the mode only masks: a file born in a claimed
-            # tree carries the project's inherited group ACL entry, and `go=` leaves it in place, dormant
+            # tree carries the project's inherited group ACL entry, and the chmod leaves it in place, masked
             # (owner-only.lib.sh). Ordinary files keep theirs -- the agent is meant to go on co-writing those. Every
             # value handed to the strip is read from the PINNED inode, ${got_ftype} included: the strip acts
             # through that descriptor, so what describes it comes from it. The pre-open ${ftype} is a second read
