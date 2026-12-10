@@ -179,10 +179,10 @@ _is_allowed() {
 _is_excluded "${canonical}" && exit 0
 _is_allowed  "${canonical}" || exit 0
 
-# _find_skipped_start_component: print "<directory>\t<reason>" for the first directory the walk skips, read from each
-# allowed root covering the start down to the start, and return 1 where none is. A mode that does not read counts
-# as a skip, since the seal it would show is not ruled out.
-_find_skipped_start_component() {
+# _ai_tools_setgid__find_skipped_start_component: print "<directory>\t<reason>" for the first directory the walk skips,
+# read from each allowed root covering the start down to the start, and return 1 where none is. A mode that does not
+# read counts as a skip, since the seal it would show is not ruled out.
+_ai_tools_setgid__find_skipped_start_component() {
     local root component rest segment mode
     for root in "${allowed_directories[@]}"; do
         [[ "${canonical}" == "${root}" || "${canonical}" == "${root}/"* ]] || continue
@@ -208,7 +208,7 @@ _find_skipped_start_component() {
     done
     return 1
 }
-if skipped_start="$(_find_skipped_start_component)"; then
+if skipped_start="$(_ai_tools_setgid__find_skipped_start_component)"; then
     warn MSG-J8R9 "refused the start ${canonical}: it is at or under ${skipped_start%%$'\t'*} (${skipped_start#*$'\t'}), which a walk from the project root skips -- no directory was normalized"
     ai_tools_log__coded warning "${_warn_code}" \
         "refused the start ${canonical}: at or under ${skipped_start%%$'\t'*} (${skipped_start#*$'\t'})" \
