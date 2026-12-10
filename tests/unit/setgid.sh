@@ -17,6 +17,9 @@ if [[ ! -x "${HELPER}" ]]; then
 fi
 
 mktestdir
+# The shipped secret set classifies every case: the loader's file hook names a path that does not exist, so no case
+# reads the projects user's own secret-patterns. A case that drives a file of its own sets the hook for that run.
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns"
 proj="${TESTDIR}/proj"
 mkdir -p "${proj}/sub" "${proj}/.env/inside"
 mk_allowlist "@ ${proj}"
@@ -293,6 +296,37 @@ if [[ "$(stat -c '%G' "${st}/plain/inside")" == "${SANDBOX_GROUP}" ]]; then
 else
     fail "control: ${st}/plain/inside is $(stat -c '%G' "${st}/plain/inside") -- the refusals above are not evidence"
 fi
+
+# A '!' line for the secret-named directory decides the start as the walk from the root decides that directory: a start
+# under it is taken and normalized, and so is the directory itself in the walk from the root. The refusals above are
+# the control, under the shipped set.
+mk_allowlist "@ ${st}"
+printf '.env*\n!%s/.env\n' "${st}" > "${TESTDIR}/patterns-exempt"
+start_rc=0
+start_out="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exempt" setsid "${HELPER}" "${st}/.env/inside" < /dev/null 2>&1)" \
+    || start_rc=$?
+if (( start_rc == 0 )) && [[ "$(stat -c '%G' "${st}/.env/inside/nested")" == "${SANDBOX_GROUP}" ]]; then
+    pass "a start under a directory a '!' line exempts is taken and normalized"
+else
+    fail "a start under an exempt directory (rc=${start_rc}, nested is $(stat -c '%G' "${st}/.env/inside/nested")): $(_san "${start_out}")"
+fi
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exempt" setsid "${HELPER}" "${st}" < /dev/null > /dev/null 2>&1 || true
+if [[ "$(stat -c '%G' "${st}/.env")" == "${SANDBOX_GROUP}" ]]; then
+    pass "the walk from the root normalizes a secret-named directory a '!' line exempts"
+else
+    fail "the exempt directory ${st}/.env is $(stat -c '%G' "${st}/.env") after the walk from the root"
+fi
+printf '.env*\n!.env\n' > "${TESTDIR}/patterns-relative"
+chgrp -R "${PROJECTS_GROUP}" "${st}/plain"; chmod -R g-s "${st}/plain"
+rc=0
+err="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-relative" setsid "${HELPER}" "${st}/plain" < /dev/null 2>&1 >/dev/null)" \
+    || rc=$?
+if (( rc == 3 )) && [[ "$(stat -c '%G' "${st}/plain/inside")" == "${PROJECTS_GROUP}" ]]; then
+    pass "a file refused for a relative '!' line refuses the walk (exit 3) before the first change"
+else
+    fail "a relative '!' line: rc=${rc}, plain/inside is $(stat -c '%G' "${st}/plain/inside") (want 3, ${PROJECTS_GROUP})"
+fi
+assert_msg MSG-R2N8 "${err}" "the refusal names the '!' line under the library's code"
 
 # ── The project's `.git` with the VCS skip list cleared ──────────────────────────────────
 # `SKIP_VCS_DIRS=[]` takes `.git` off the skip list, and the walk still leaves the project's own `.git` in its group

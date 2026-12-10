@@ -114,8 +114,17 @@ ai_tools_safe_paths__assert_outside_operator_config "${canonical}" "setgid norma
 ai_tools_operator__resolve_owner "${canonical}" || exit 0
 readonly ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}" PROJECTS_UID
 
-# Secret-name matcher (defense in depth): the walk skips a dir whose basename looks like a secret (e.g. .env),
-# so a private dir is not exposed to the agent group when the operator did not '!'-exclude it. Loaded after the owner
+# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
+# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
+# the bare source under `set -e` aborts if it is missing, rather than leaving a bare filter that would mis-read an entry
+# ai-tools-chown reads correctly, so a path this walk skips is one the handback still acts on. Include-guarded. Loaded ahead of the secret-name
+# matcher, whose loader reads a '!' line with it.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
+source /usr/local/lib/ai-tools/conf.lib.sh
+
+# Secret-name matcher (defense in depth): the walk skips a dir whose basename looks like a secret (e.g. .env) and that
+# no '!' line in the operator's secret-patterns exempts, so a private dir is not exposed to the agent group when
+# the operator did not '!'-exclude it. Loaded after the owner
 # resolve, which names the operator's file (ai_tools_secret_patterns__load states what an earlier load reads).
 # Fail-closed: a walk with no matcher would give the agent's group every directory the operator named, so a library
 # that does not load and a present file the loader cannot read each refuse before the first change
@@ -130,21 +139,20 @@ if ! ai_tools_secret_patterns__load; then
     warn "the operator's secret-patterns file could not be read, so no directory under ${canonical} was normalized"
     exit 3
 fi
+# _is_secret_name <abs-path>: 0 for a secret-named directory no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
+# 1 otherwise. A match the library could not make ends the run with exit 1 before the directory is normalized: read
+# as "not secret" it would pull a secret-named directory into the agent's group.
 _is_secret_name() {
-    ai_tools_secret_patterns__is_secret_basename "$(basename -- "$1")"
+    local -i secret_rc=0
+    ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
+    (( secret_rc <= 1 )) || { warn "the secret match failed (status ${secret_rc}) for $1 -- the walk stopped; reinstall ai-tools-base"; exit 1; }
+    return "${secret_rc}"
 }
 
 # This run normalizes one project for one operator, so the operator and the project ride as per-run log context
 # (logging.rule.md).
 AI_TOOLS_LOG_OPERATOR="${PROJECTS_USER}"
 AI_TOOLS_LOG_PROJECT="${canonical}"
-
-# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
-# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
-# the bare source under `set -e` aborts if it is missing, rather than leaving a bare filter that would mis-read an entry
-# ai-tools-chown reads correctly, so a path this walk skips is one the handback still acts on. Include-guarded.
-# shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
-source /usr/local/lib/ai-tools/conf.lib.sh
 
 declare -a allowed_directories=()
 # shellcheck disable=SC2034  # filled and read through its name by the conf.lib.sh loader and matcher
@@ -184,6 +192,7 @@ _is_allowed  "${canonical}" || exit 0
 # read counts as a skip, since the seal it would show is not ruled out.
 _ai_tools_setgid__find_skipped_start_component() {
     local root component rest segment mode
+    local -i secret_rc
     for root in "${allowed_directories[@]}"; do
         [[ "${canonical}" == "${root}" || "${canonical}" == "${root}/"* ]] || continue
         component="${root}" rest="${canonical#"${root}"}"
@@ -191,8 +200,14 @@ _ai_tools_setgid__find_skipped_start_component() {
             if [[ "${component}" == "${root}/.git" ]]; then
                 printf '%s\tthe project'"'"'s .git\n' "${component}"; return 0
             fi
-            if _is_secret_name "${component}"; then
+            # The classifier is called here rather than through _is_secret_name, whose exit would end this
+            # command substitution alone and read as no skip; a match it could not make is a skip.
+            secret_rc=0
+            ai_tools_secret_patterns__is_secret_path "${component}" || secret_rc=$?
+            if (( secret_rc == 0 )); then
                 printf '%s\ta secret-named directory\n' "${component}"; return 0
+            elif (( secret_rc != 1 )); then
+                printf '%s\ta directory whose secret match failed\n' "${component}"; return 0
             fi
             if ! mode="$(stat -c '%a' -- "${component}" 2>/dev/null)"; then
                 printf '%s\ta directory whose mode did not read\n' "${component}"; return 0
