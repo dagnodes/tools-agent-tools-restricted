@@ -9,6 +9,8 @@ paths:
   - "src/usr/local/libexec/ai-tools/ai-tools-lockdown.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-relabel.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-allowlist.sh"
+  - "src/usr/local/libexec/ai-tools/ai-tools-safedir.sh"
+  - "src/usr/local/libexec/ai-tools/ai-tools-launcher-symlink.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-stop.sh"
 ---
 
@@ -140,9 +142,11 @@ Two layers, both fail-closed:
   `require_sandbox_clone_shape` calls the backstop **and** requires a direct child of `SANDBOX_ROOT` held by the acting
   owner or the invoker, with a `.git` directory holding a `HEAD` file, so the shared clone-area root — a *descendant*
   of the protected `/var`, hence not caught by the backstop alone — is never a removal target.
-- **Last line** — `ai-tools-{chown,reclaim,setgid,setfacl,unclaim,lockdown,relabel,allowlist}` each call the guard right
-  after resolving their canonical target, before any mutation. The walkers (`reclaim`, `setgid`, `setfacl`, `unclaim`)
-  refuse the whole pass at the project root, before descending.
+- **Last line** — `ai-tools-{chown,reclaim,setgid,setfacl,unclaim,lockdown,relabel,allowlist,launcher-symlink}`
+  and the add form of `ai-tools-safedir` each call the guard right after resolving their canonical target, before any
+  mutation. The walkers (`reclaim`, `setgid`, `setfacl`, `unclaim`) refuse the whole pass at the project root,
+  before descending. `ai-tools-safedir --remove` does not call it: it edits the git trust list alone and only narrows
+  it, so an entry naming a protected path stays removable.
 
 - **The operator-configuration reading** — the helpers that register a project for another operator or grant the agent
   access to a tree refuse an overlap, and a reading that is not known,
@@ -150,12 +154,14 @@ Two layers, both fail-closed:
   `ai-tools-allowlist --add` and `--enable`, after the backstop and ahead of the edit, exit `1` with the registry
   byte-identical, and on a `--for` claim that edit precedes every write the claim makes; `ai-tools-setfacl`,
   `ai-tools-setgid` and `ai-tools-relabel` in the label direction refuse the whole pass beside the backstop, ahead
-  of the owner resolution, with exit `3` and the tree as it was. On a plain claim the operator's own registry line is
-  written ahead of the first of them, so a refusal there leaves that line and no grant, and the claim ends as it does
-  for any failed root step ([cli](cli.rule.md)); the session-start normalization ignores the setgid helper's status,
-  so the session starts and the tree keeps its group. A helper that takes access away -- `ai-tools-lockdown`,
-  `-unclaim`, `-reclaim`, `-chown`, `ai-tools-relabel --remove`, and the allowlist's `--remove`, `--disable`
-  and `--print` -- does not read it: an unclaim is the way out of a tree that overlaps.
+  of the owner resolution, with exit `3` and the tree as it was; and `ai-tools-safedir`'s add form, whose entry has
+  the agent's git trust the tree, refuses the same way with the trust list as it was. On a plain claim the operator's
+  own registry line is written ahead of the first of them, so a refusal there leaves that line and no grant,
+  and the claim ends as it does for any failed root step ([cli](cli.rule.md)); the session-start normalization ignores
+  the setgid helper's status, so the session starts and the tree keeps its group. A helper that takes access away --
+  `ai-tools-lockdown`, `-unclaim`, `-reclaim`, `-chown`, `ai-tools-relabel --remove`, `ai-tools-safedir --remove`,
+  and the allowlist's `--remove`, `--disable` and `--print` -- does not read it: an unclaim is the way out of a tree
+  that overlaps.
 
 Refusal exits `3` in the helpers (distinct from usage `2` and the silent skips) and `1` in the launch wrapper (matching
 its `die`), and a load failure in the launch wrapper takes the same `1`. In a root helper a library that loads without

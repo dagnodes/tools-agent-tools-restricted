@@ -14,11 +14,12 @@
 # owner, mode and SELinux type through control-plane.lib.sh, whose contract states the condition that keeps a by-path
 # label write sound.
 #
-# ADD requires the path to be a registered project (resolve_owner); `--remove` does not take a registry gate,
-# so an entry is removable whatever the registry holds for the path, before or after its de-list, and it removes
-# the value as git holds it where the argument is that spelling, the canonical path of the directory otherwise. Both are
-# idempotent; the path defaults to cwd. A list git cannot read, and an entry the list still holds after its removal,
-# exit 1, so a caller does not report a trust entry gone that is still there.
+# ADD requires the path to be a registered project (resolve_owner) and passes the protected-paths backstop
+# and the operator-configuration reading (safe-paths.rule.md); `--remove` takes none of these gates, so an entry is
+# removable whatever the registry holds for the path, before or after its de-list, and it removes the value as git holds
+# it where the argument is that spelling, the canonical path of the directory otherwise. Both are idempotent; the path
+# defaults to cwd. A list git cannot read, and an entry the list still holds after its removal, exit 1, so a caller does
+# not report a trust entry gone that is still there.
 #
 # Usage:  ai-tools-safedir [--remove] [<absolute-project-path>]
 #
@@ -99,6 +100,11 @@ fi
 source /usr/local/lib/ai-tools/msg.lib.sh
 # Fixed 80-column frame for any box this helper renders, aligned with the CLI's.
 export AI_TOOLS_MSG_FULLWIDTH=1
+
+# The add form's path guards (safe-paths.lib.sh). Required like msg.lib.sh: the bare source under `set -e` aborts if it
+# is missing.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/safe-paths.lib.sh
+source /usr/local/lib/ai-tools/safe-paths.lib.sh
 
 # The control plane's applier for a file a root writer replaced by rename (control-plane.lib.sh), the one this helper's
 # write takes. Required: without it the file would keep the group, mode and SELinux type the rename gave the new inode,
@@ -208,6 +214,8 @@ canonical="$(realpath -e -- "${TARGET}" 2>/dev/null)" || {
     ai_tools_log__coded warning "${_warn_code}" "${_warn_text}" "AI_TOOLS_RESULT=refused"
     exit 0
 }
+ai_tools_safe_paths__assert_safe_target "${canonical}" "safe.directory registration" || exit 3
+ai_tools_safe_paths__assert_outside_operator_config "${canonical}" "safe.directory registration" || exit 3
 # resolve_owner succeeds only when some operator's allowlist covers the (non-excluded) path; otherwise leave the file
 # untouched (fail-closed, mirrors the sibling helpers).
 ai_tools_operator__resolve_owner "${canonical}" || {
