@@ -207,24 +207,27 @@ fi
 [[ -d "${BIN_DIR}" ]] || err MSG-Q9M3 "the launcher directory is missing: ${BIN_DIR}"
 
 # Idempotency guard. The repoint is also the sole trigger for the ai-tools-relabel.path watcher (the rename changes
-# an entry in the watched bin directory), so skipping it when no change changed must not skip a pending relabel:
-# entrypoint_relabel_pending reports whether the binary the link resolves to still needs its ai_tools_exec_t label --
-# true for a freshly (re)minted entrypoint, including a same-version reinstall. Any uncertainty answers "pending",
-# so the guard falls through to a repoint.
+# an entry in the watched bin directory), so skipping it when no change changed must not skip a pending relabel
+# (updater.rule.md states when it is skipped).
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/confinement.lib.sh
+source /usr/local/lib/ai-tools/confinement.lib.sh 2>/dev/null || true
+# entrypoint_relabel_pending: return 0 when the entrypoint still needs its ai_tools_exec_t label, or the module's state
+# does not read; return 1 when it carries the label or the host has no such type to assign.
 entrypoint_relabel_pending() {
-    # 0 = relabel pending (or unknowable) -> must repoint to trip the watcher. 1 = entrypoint already correctly
-    # labelled, or SELinux/the module inactive -> may skip.
     command -v selinuxenabled >/dev/null 2>&1 || return 1
     selinuxenabled 2>/dev/null || return 1
     command -v matchpathcon >/dev/null 2>&1 || return 1
-    # The path the containment check resolved: one resolution per run, so the file this guard reads the label of is
-    # the file that was checked.
-    local real="${resolved}" want have
+    declare -F ai_tools_confinement__read_module_present >/dev/null 2>&1 || return 0
+    local module_present real="${resolved}" want have
+    module_present="$(ai_tools_confinement__read_module_present "${AI_TOOLS_CONFINEMENT__MODULE_PROBE_PATH}")" \
+        || return 0
+    [[ "${module_present}" == yes ]] || return 1
+    # The path the containment check resolved, so the file whose label is read is the file that was checked. A path no
+    # rule maps yet is pending: the relabel the watcher runs registers its rule.
     want="$(matchpathcon -n "${real}" 2>/dev/null | awk -F: '{print $3}' || true)"
-    [[ "${want}" == "ai_tools_exec_t" ]] || return 1            # no rule governs this path
+    [[ "${want}" == "ai_tools_exec_t" ]] || return 0
     have="$(stat -c '%C' -- "${real}" 2>/dev/null | awk -F: '{print $3}' || true)"
-    [[ "${have}" == "ai_tools_exec_t" ]] && return 1            # already labelled -> skip
-    return 0                                                    # mislabelled -> repoint to relabel
+    [[ "${have}" != "ai_tools_exec_t" ]]
 }
 
 # Skip the repoint only when the stable link already points at TARGET AND no relabel is pending: no work to do,

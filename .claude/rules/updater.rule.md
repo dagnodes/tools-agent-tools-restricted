@@ -853,31 +853,32 @@ its modules are loaded — and so does `system post-upgrade` after it rewrites `
   entrypoint, so a Node bump runs without operator action and one watch covers any number of agents. Only root writes
   that directory, so a trigger is always a control-plane change, and the service is idempotent, so an unrelated one
   costs a no-op pass. `ai-tools-launcher-symlink` is idempotent too: it skips the repoint (and so the watcher) only
-  when the link is already current **and** it has confirmed the target entrypoint carries `ai_tools_exec_t`,
-  so a repoint that would drive a needed relabel — a version bump, or a same-version reinstall that reminted
-  the entrypoint at `bin_t` — always fires, while a daily no-op run stops churning the link. The repoint is the sole
-  trigger: the sandbox updater does not hold any relabel rights and reaches root only through the handback bridge,
-  whose domain deliberately holds none either, so a repoint that does not land (handback down in a manual run) leaves
-  the relabel to `ai-tools-run`'s fail-closed preflight and the operator's `atr admin system entrypoints relabel`.
-  The watcher is **enabled by default** on install through the shipped systemd preset —
-  `%systemd_post ai-tools-relabel.path` applies `85-ai-tools.preset`, which lists it beside the handback socket; without
-  that explicit line the distribution's `disable *` default would leave `%systemd_post` a no-op (the same enablement
-  the socket needs). Enabling a `.path` unit does not start it, so the `ai-tools-integration-nodejs` `%posttrans` starts
-  it — the twin of `ai-tools-base`'s `%posttrans` starting the handback socket — making the watcher live on a fresh
-  install without a reboot; it is also restarted across upgrades (`%postun_with_restart`), so it runs without a manual
-  bootstrap. Across a package transaction the watcher is **stopped**: `ai-tools-base`'s `%pretrans` stops it before any
-  file is placed, and its `%posttrans` starts it again and runs the service once, since a run inside the transaction
-  executes the helper of one release against the libraries of another. The service is stopped with it, because stopping
-  a `.path` does not end a run it already started, and a oneshot still active at the closing start absorbs that start
-  rather than running again. `install.sh` stops both the same way for its run, and an `EXIT` trap starts the watcher
-  again whatever ends that run wherever the unit is enabled, so a watcher an earlier run left down comes back too.
-  The service unit **wants** the path unit, so a start of the service — by hand, by the `%posttrans`, by the bootstrap
-  or by `install.sh`, each of which runs it once after its own relabel so the unit's recorded result is that run's —
-  brings the watcher up with it. Should it be down anyway, `services.lib.sh` surfaces it before the next Node bump would
-  fail-close a launch on a mislabelled entrypoint: proactively at launch (`launch-wrapper.lib.sh` warns, warn-not-block,
-  from the same registry) and in `atr status` (see [cli](cli.rule.md)), with a remedy that leads
-  with `systemctl daemon-reload` where the manager reports the unit file changed since it loaded it
-  (`ai_tools_services__read_remedy`).
+  when the link is already current **and** it has confirmed the target entrypoint carries `ai_tools_exec_t`, or the host
+  has no such type to assign (SELinux off, its tools absent, the core module not loaded), so a repoint that would drive
+  a needed relabel — a version bump, a same-version reinstall that reminted the entrypoint at `bin_t`, or an entrypoint
+  no rule maps yet, whose rule that relabel registers — always fires, while a daily no-op run stops churning the link.
+  The repoint is the sole trigger: the sandbox updater does not hold any relabel rights and reaches root only
+  through the handback bridge, whose domain deliberately holds none either, so a repoint that does not land (handback
+  down in a manual run) leaves the relabel to `ai-tools-run`'s fail-closed preflight and the operator's
+  `atr admin system entrypoints relabel`. The watcher is **enabled by default** on install through the shipped systemd
+  preset — `%systemd_post ai-tools-relabel.path` applies `85-ai-tools.preset`, which lists it beside the handback
+  socket; without that explicit line the distribution's `disable *` default would leave `%systemd_post` a no-op (the
+  same enablement the socket needs). Enabling a `.path` unit does not start it, so the `ai-tools-integration-nodejs`
+  `%posttrans` starts it — the twin of `ai-tools-base`'s `%posttrans` starting the handback socket — making the watcher
+  live on a fresh install without a reboot; it is also restarted across upgrades (`%postun_with_restart`), so it runs
+  without a manual bootstrap. Across a package transaction the watcher is **stopped**: `ai-tools-base`'s `%pretrans`
+  stops it before any file is placed, and its `%posttrans` starts it again and runs the service once, since a run inside
+  the transaction executes the helper of one release against the libraries of another. The service is stopped with it,
+  because stopping a `.path` does not end a run it already started, and a oneshot still active at the closing start
+  absorbs that start rather than running again. `install.sh` stops both the same way for its run, and an `EXIT` trap
+  starts the watcher again whatever ends that run wherever the unit is enabled, so a watcher an earlier run left
+  down comes back too. The service unit **wants** the path unit, so a start of the service — by hand,
+  by the `%posttrans`, by the bootstrap or by `install.sh`, each of which runs it once after its own relabel
+  so the unit's recorded result is that run's — brings the watcher up with it. Should it be down anyway,
+  `services.lib.sh` surfaces it before the next Node bump would fail-close a launch on a mislabelled entrypoint:
+  proactively at launch (`launch-wrapper.lib.sh` warns, warn-not-block, from the same registry) and in `atr status` (see
+  [cli](cli.rule.md)), with a remedy that leads with `systemctl daemon-reload` where the manager reports the unit file
+  changed since it loaded it (`ai_tools_services__read_remedy`).
 - **On demand**, through `atr admin system entrypoints relabel`, which runs the same helper as root. It is
   an administrator command rather than an operator one: it carries no `%ai-ops` NOPASSWD rule and is reached
   through the host's own general sudo grant, the axis [CLAUDE.md](../../CLAUDE.md) names (see
