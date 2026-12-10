@@ -525,4 +525,41 @@ fi
 assert_msg MSG-R2N8 "$(cat "${TESTDIR}/exempt-refused")" "the refusal names the '!' line under the library's code"
 export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
+
+# ── A project directory named like a secret ───────────────────────────────
+# A registered project whose own name is secret-named is refused before the scan, under its code, with every mode
+# as it was: the lock pass would otherwise seal the root itself. Two controls: the same tree under another name is
+# locked, and the same project with a '!' line for its root passes and locks the secret inside.
+named_tree() {  # <root> -- a project holding a secret file and a plain one
+    mkdir -p "$1/src"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1" "$1/src"; chmod 0755 "$1" "$1/src"
+    mk_secret "$1/.env"; mk_secret "$1/src/app.py"
+}
+modes_of() { stat -c '%n %U:%G %a' "$1" "$1/src" "$1/.env" "$1/src/app.py"; }
+tokens_root="${TESTDIR}/tokens"; named_tree "${tokens_root}"
+other_root="${TESTDIR}/plain-name"; named_tree "${other_root}"
+mk_allowlist "@ ${tokens_root}" "@ ${other_root}"
+before="$(modes_of "${tokens_root}")"
+run_ld "${tokens_root}" "${TESTDIR}/tokens-out" --yes
+if (( LD_RC == 1 )) && [[ "$(modes_of "${tokens_root}")" == "${before}" ]]; then
+    pass "a project directory named like a secret is refused (exit 1) with every mode as it was"
+else
+    fail "a project named tokens: rc=${LD_RC}, modes now: $(modes_of "${tokens_root}" | tr '\n' '|') (want 1, ${before//$'\n'/|})"
+fi
+assert_msg MSG-X6F8 "$(cat "${TESTDIR}/tokens-out")" "the refusal names the secret-named project directory under its code"
+run_ld "${other_root}" "${TESTDIR}/plain-name-out" --yes
+if (( LD_RC == 0 )) && [[ "$(perm "${other_root}")" == 755 && "$(perm "${other_root}/.env")" == 600 ]]; then
+    pass "control: the same tree under another name is locked, its root left as it was"
+else
+    fail "control: rc=${LD_RC}, root $(perm "${other_root}"), .env $(perm "${other_root}/.env") (want 0, 755, 600)"
+fi
+printf 'tokens\n.env*\n!%s\n' "${tokens_root}" > "${TESTDIR}/patterns-root"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-root"
+run_ld "${tokens_root}" "${TESTDIR}/tokens-exempt-out" --yes
+if (( LD_RC == 0 )) && [[ "$(perm "${tokens_root}")" == 755 && "$(perm "${tokens_root}/.env")" == 644 ]]; then
+    pass "control: a '!' line for the root passes the gate, and the paths under it are not locked"
+else
+    fail "a '!' line for the root: rc=${LD_RC}, root $(perm "${tokens_root}"), .env $(perm "${tokens_root}/.env") (want 0, 755, 644)"
+fi
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
+
 finish

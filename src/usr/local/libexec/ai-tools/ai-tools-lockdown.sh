@@ -12,7 +12,7 @@
 # and how this sweep relates to ai-tools-chown's per-write quarantine, are secret-handling.rule.md's.
 #
 # Run by YOU, as root via sudo, on an allowed project named by its argument or, without one, by the working directory
-# (usage() states the options); a '!'-excluded target is refused. The argument adds a way to name the target and does
+# (usage() states the options); a '!'-excluded target is refused, and so is one whose own name is secret-named. The argument adds a way to name the target and does
 # not widen a predicate: root resolves it, the registry decides whose project it is, and the backstop still refuses
 # a system directory, as for the working directory. A caller that cannot enter the project passes the path, which is why
 # the claim's gate does. A declined confirmation exits 6, so a caller tells a decline from a lockdown that ran. `--gate`
@@ -267,6 +267,13 @@ _is_secret() {
     (( secret_rc <= 1 )) || die "the secret match failed (status ${secret_rc}) for $(ai_tools_log__sanitize "$1") -- no path was locked; reinstall ai-tools-base"
     return "${secret_rc}"
 }
+
+# A project directory whose own name is secret-named is refused before the scan, with no mode changed: the lock pass
+# would seal the root itself, and every claim walk skips it, so no claim grants a path under it
+# (secret-handling.rule.md). A '!' line for the directory passes it.
+if _is_secret "${target}"; then
+    die MSG-X6F8 "refused: the project directory ${target} is named like a secret -- its name matches a pattern of the secret-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai-tools/secret-patterns, which opens every path under it to the agent, or rename the directory"
+fi
 
 # _scan <list-file> <find-arg...>: run find into <list-file> with its stderr apart, and die when find does not exit 0
 # or writes to stderr. A walk that could not read part of the tree has not found every secret in it, and a scan read

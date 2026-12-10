@@ -1589,6 +1589,10 @@ not an allowed project: ${target} (see ${ALLOWLIST})
 ERROR.
 the scan of ${target} could not read the whole tree (find exit ${rc}): $(ai_tools_log__sanitize "$(head \-c 300 "${SCAN_DIR}/find.err")")
 .TP
+.B MSG-X6F8
+ERROR.
+refused: the project directory ${target} is named like a secret \-\- its name matches a pattern of the secret\-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai\-tools/secret\-patterns, which opens every path under it to the agent, or rename the directory
+.TP
 .B MSG-Y5H5
 WARNING.
 could not lock ${path} to ${OWNER} ${mode}
