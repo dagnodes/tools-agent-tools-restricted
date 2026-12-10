@@ -2022,6 +2022,10 @@ cannot load ${SECRET_PATTERNS_LIB}, which decides which directories are secrets 
 WARNING.
 left ${thirdparty} director(ies) owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@ untouched \-\- the agent gets no access to them
 .TP
+.B MSG-J8R9
+WARNING.
+refused the start ${canonical}: it is at or under ${skipped_start%%$'\et'*} (${skipped_start#*$'\et'}), which a walk from the project root skips \-\- no directory was normalized
+.TP
 .B MSG-V6Q7
 WARNING.
 the project directory itself is owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@ \-\- nothing was normalized, and the agent gets no access to this tree

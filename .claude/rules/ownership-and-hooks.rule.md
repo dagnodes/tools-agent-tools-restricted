@@ -230,6 +230,11 @@ a per-host perf opt-in (`SKIP_ARTIFACT_DIRS="bin obj"`), with root-relative exem
 from the walk, not hidden from the agent — a skipped tree's files stay agent-owned. A Stop sweep that hands back
 an unusually large batch logs a journald hint naming the artifact opt-in.
 
+The session chooses where the walk starts (the handback socket's `SETGID` verb), and the walk makes the project `.git`
+prune, the secret-name skip and the owner-only seal only at and under that start, so a start that is, or sits inside,
+one of those directories is refused (`MSG-J8R9`, exit 3) before the first change: a start the session names does not
+reach a directory a walk from the project root leaves alone.
+
 Setgid handles group *ownership* inheritance; a POSIX ACL handles *permission* inheritance in both directions. The root
 helper `ai-tools-setfacl` (run at project claim, see [cli](cli.rule.md)) applies a **default** ACL
 `user:<operator>:rwx,g:SANDBOX_GROUP:rwx,o::-` to every project directory, plus the matching **access** ACL on existing
