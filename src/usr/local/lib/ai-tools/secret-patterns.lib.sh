@@ -290,19 +290,3 @@ ai_tools_secret_patterns__is_secret_path() {
     ! ${nocasematch_was_on} || shopt -s nocasematch
     return "${rc}"
 }
-
-# ai_tools_secret_patterns__is_secret_basename <basename>: return 0 if the basename matches any loaded pattern
-# (case-insensitive glob), 1 otherwise, without reading an exemption. Kept for the callers that have not moved
-# to ai_tools_secret_patterns__is_secret_path.
-ai_tools_secret_patterns__is_secret_basename() {
-    local base="$1" pat rc=1 nocasematch_was_on=false
-    [[ -n "${_AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED:-}" ]] || ai_tools_secret_patterns__load || true
-    shopt -q nocasematch && nocasematch_was_on=true
-    shopt -s nocasematch
-    for pat in "${AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}"; do
-        # shellcheck disable=SC2053  # the unquoted side is the operator's glob, matched as a pattern
-        if [[ "${base}" == ${pat} ]]; then rc=0; break; fi
-    done
-    ${nocasematch_was_on} || shopt -u nocasematch
-    return "${rc}"
-}
