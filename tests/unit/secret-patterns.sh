@@ -34,10 +34,10 @@ force_shipped_set() {
 }
 force_shipped_set
 shipped_pattern_count="${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}"
-if (( shipped_pattern_count > 0 )) && [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" ]]; then
+if (( shipped_pattern_count > 0 )) && [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}" ]]; then
     pass "an absent file loads the shipped set (${shipped_pattern_count} patterns) at status 0"
 else
-    fail "the shipped set did not load: ${shipped_pattern_count} patterns, refusal '${AI_TOOLS_SECRET_PATTERNS__REFUSAL}'"
+    fail "the shipped set did not load: ${shipped_pattern_count} patterns, refusal '${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}'"
 fi
 
 # is_secret <name>: classify <name> as the basename of a path under a directory no exemption covers.
@@ -216,11 +216,11 @@ refused_case() {
     ai_tools_secret_patterns__load 2>"${TESTDIR}/loader-err" >/dev/null || rc=$?
     err="$(cat "${TESTDIR}/loader-err")"
     is_secret .env || classify_rc=$?
-    if (( rc == 1 && classify_rc == 3 )) && [[ "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" == *"${path}"* ]] \
+    if (( rc == 1 && classify_rc == 3 )) && [[ "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}" == *"${path}"* ]] \
             && (( ${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]} == 0 && ${#AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]} == 0 )); then
         pass "${label}: the loader returns 1 with no set in force, and the classifier refuses"
     else
-        fail "${label}: rc=${rc} classify=${classify_rc} refusal='${AI_TOOLS_SECRET_PATTERNS__REFUSAL}' patterns=${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]} exemptions=${#AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]} (want 1, 3, the path, 0, 0)"
+        fail "${label}: rc=${rc} classify=${classify_rc} refusal='${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}' patterns=${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]} exemptions=${#AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]} (want 1, 3, the path, 0, 0)"
     fi
     assert_msg "${code}" "${err}" "${label}: the loader names the file under ${code}"
 }
@@ -236,11 +236,11 @@ else
 fi
 # The two readable states stay status 0: absent and empty load the baseline, a real file loads its own patterns.
 AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-such-file"
-if ai_tools_secret_patterns__load 2>/dev/null && [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" ]] \
+if ai_tools_secret_patterns__load 2>/dev/null && [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}" ]] \
         && (( ${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]} == shipped_pattern_count )); then
     pass "an absent file loads the shipped set at status 0"
 else
-    fail "an absent file: rc=$? refusal='${AI_TOOLS_SECRET_PATTERNS__REFUSAL}' patterns=${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}"
+    fail "an absent file: rc=$? refusal='${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}' patterns=${#AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}"
 fi
 printf 'only-this\n' > "${TESTDIR}/patterns-one"
 AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-one"
@@ -322,6 +322,55 @@ else
     fail "the link refusal does not name the link: $(cat "${TESTDIR}/loader-err")"
 fi
 
+# (10b) A glob-free '!' line through a held link whose real path holds a glob character covers that directory alone:
+# the resolved path is matched literally, so a sibling the characters would match as a pattern stays secret.
+mkdir -p "${TESTDIR}/real[x]" "${TESTDIR}/realx"; chmod 0755 "${TESTDIR}/real[x]" "${TESTDIR}/realx"
+ln -s "${TESTDIR}/real[x]" "${TESTDIR}/held-bracket"
+printf '.env\n!%s/held-bracket\n' "${TESTDIR}" > "${TESTDIR}/patterns-bracket"
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-bracket"
+if ai_tools_secret_patterns__load 2>/dev/null && ! ai_tools_secret_patterns__is_secret_path "${TESTDIR}/real[x]/.env" \
+        && ai_tools_secret_patterns__is_secret_path "${TESTDIR}/realx/.env"; then
+    pass "a '!' line resolved to a real path holding '[' covers that path, and not the sibling '[x]' would match"
+else
+    fail "a resolved path holding '[': exemptions='${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[*]-}'"
+fi
+
+# A real path holding bash's extended pattern syntax as well: `[[ == ]]` reads `@(alpha|beta)` as a pattern whatever
+# extglob is set to, so the exemption is matched as a path, and the names the pattern would match stay secret.
+ext_real="${TESTDIR}/@(alpha|beta)/literal[x]"
+mkdir -p "${ext_real}" "${TESTDIR}/alpha/literal[x]" "${TESTDIR}/alpha/literalx"
+find "${TESTDIR}/@(alpha|beta)" "${TESTDIR}/alpha" -type d -exec chmod 0755 {} +
+ln -s "${ext_real}" "${TESTDIR}/held-extglob"
+printf '.env\n!%s/held-extglob\n' "${TESTDIR}" > "${TESTDIR}/patterns-extglob"
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-extglob"
+if ai_tools_secret_patterns__load 2>/dev/null && ! ai_tools_secret_patterns__is_secret_path "${ext_real}/.env" \
+        && ai_tools_secret_patterns__is_secret_path "${TESTDIR}/alpha/literal[x]/.env" \
+        && ai_tools_secret_patterns__is_secret_path "${TESTDIR}/alpha/literalx/.env"; then
+    pass "a '!' line resolved to a real path holding '@(alpha|beta)' and '[' covers that path alone"
+else
+    fail "a resolved path holding extended pattern syntax: exemptions='${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[*]-}' kinds='${AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS[*]-}'"
+fi
+
+# (10c) Each directory on the way to a link is checked by its whole path: a directory whose name ends in a space does
+# not stand in for another one. The first link sits under a held path that spells, after its space, the absolute path
+# of a group-writable directory holding the second link; that directory is refused. The same directory at 0755 is
+# the control.
+spaced="${TESTDIR}/a ${TESTDIR}/w"; writable="${TESTDIR}/w"
+mkdir -p "${spaced}" "${writable}" "${TESTDIR}/real/vendor"
+find "${TESTDIR}/a " -type d -exec chmod 0755 {} +
+ln -s "${writable}/l2" "${spaced}/l1"; ln -s "${TESTDIR}/real" "${writable}/l2"
+printf '.env\n!"%s/l1/vendor"\n' "${spaced}" > "${TESTDIR}/patterns-spaced"
+chmod 0775 "${writable}"
+refused_case "a link under a group-writable directory a spaced path names" MSG-W2N2 "${TESTDIR}/patterns-spaced"
+chmod 0755 "${writable}"
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-spaced"
+if ai_tools_secret_patterns__load 2>/dev/null \
+        && [[ "${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[*]-}" == "${TESTDIR}/real/vendor" ]]; then
+    pass "control: the same links with the directory at 0755 resolve to the real path"
+else
+    fail "control: the spaced links at 0755: rc=$? exemptions='${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[*]-}'"
+fi
+
 # (11) What an exemption covers: its path and every path under it, matched case-sensitively; a glob's '*' spans '/'.
 # A sibling, a secret-named path outside every exemption, and the same name in another case stay secret.
 printf '.env\n*.pem\n!/srv/app/config\n!/*/node_modules\n' > "${TESTDIR}/patterns-match"
@@ -339,14 +388,23 @@ done
 ${match_ok} && pass "an exemption covers its path and what is under it, case-sensitively; a glob spans '/'"
 
 # (12) A match the library could not make is returned as the finder's status, not as "not secret". The finder is stubbed
-# to fail with the status a library without the glob predicate returns.
+# to fail with the status a library without the glob predicate returns, over a path only the glob exemption of the (11)
+# set covers; an exemption of a kind the loader does not write fails the same way.
 rc=0
 ( ai_tools_conf__find_covering_path() { return 2; }
-  ai_tools_secret_patterns__is_secret_path /srv/app/config/.env ) || rc=$?
+  ai_tools_secret_patterns__is_secret_path /srv/app/node_modules/x/.env ) || rc=$?
 if (( rc == 2 )); then
     pass "the finder's failure status is returned as it is"
 else
     fail "a failed finder: rc=${rc} (want 2)"
+fi
+rc=0
+( AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS[0]=unknown
+  ai_tools_secret_patterns__is_secret_path /srv/app/config/.env ) || rc=$?
+if (( rc == 2 )); then
+    pass "an exemption of a kind the loader does not write fails the match"
+else
+    fail "an exemption of an unknown kind: rc=${rc} (want 2)"
 fi
 # A shell without the conf.lib.sh functions a '!' line is read with refuses the load under its own code.
 rc=0

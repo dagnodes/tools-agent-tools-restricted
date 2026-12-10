@@ -90,8 +90,9 @@ may end in a comment, and it covers its path and every path under it, matched ca
 (`ai_tools_conf__find_covering_path`). Its path is absolute: one file serves every project of its operator. A path
 holding a glob character is matched as written against the path and each of its ancestors, `*` spanning `/`; a glob-free
 one is resolved once at load and matches by its real path alone, since every consumer hands the classifier a canonical
-path and an exemption grants access. The resolution follows a symbolic link only where the sandbox account can neither
-remove, replace nor move it (`ai_tools_conf__resolve_exclusion_path`, which reads a registry exclusion the same way).
+path and an exemption grants access, and it is compared as a path, so no character of the real path is read
+as a pattern. The resolution follows a symbolic link only where the sandbox account can neither remove, replace nor move
+it (`ai_tools_conf__resolve_exclusion_path`, which reads a registry exclusion the same way).
 `ai_tools_secret_patterns__is_secret_path` returns 0 for a path whose basename matches a pattern and that no exemption
 covers, 1 for every other path, and a status that is neither where the match fails, which every consumer refuses
 the path or the run on. The shipped set carries two exemptions, `!/*/node_modules` and `!/*/lib/python*/site-packages`,
@@ -115,12 +116,12 @@ An operator's file **replaces** the shipped set, its two exemptions included, ra
 | holds `!` lines and no pattern | none, `MSG-J7A5` | 1 |
 | read in a shell without `conf.lib.sh`'s `!` line functions | none, `MSG-X6V8` | 1 |
 
-A refused file leaves `AI_TOOLS_SECRET_PATTERNS__REFUSAL` holding the message, and the classifier returns 3 for every
-path until a load succeeds, so a caller that ignores the load's status refuses as one that reads it. A file of `!` lines
-alone is refused because it would replace the shipped set with an empty one; the operator's form is a pattern beside
-the `!` lines, which `ai-tools-secret-patterns(5)` shows. **Every helper that changes a tree reads the status
-and refuses before its first write**, and refuses the same way when the library itself does not load, since a walk
-with no matcher would give the agent's group every path the operator named. `ai-tools-chown` leaves the path
+A refused file leaves `AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE` holding the message, and the classifier returns 3
+for every path until a load succeeds, so a caller that ignores the load's status refuses as one that reads it. A file
+of `!` lines alone is refused because it would replace the shipped set with an empty one; the operator's form is
+a pattern beside the `!` lines, which `ai-tools-secret-patterns(5)` shows. **Every helper that changes a tree reads
+the status and refuses before its first write**, and refuses the same way when the library itself does not load, since
+a walk with no matcher would give the agent's group every path the operator named. `ai-tools-chown` leaves the path
 sandbox-owned rather than handing a possible secret back as an ordinary file, `ai-tools-lockdown` does not lock a path
 (a `--gate` caller reads exit 0 as every secret locked), `ai-tools-setgid` and `ai-tools-setfacl` do not write a group
 change or an ACL entry under the project, and `ai-tools-unclaim` does not regroup a path. The launch wrapper loads

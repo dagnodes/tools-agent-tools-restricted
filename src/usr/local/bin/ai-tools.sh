@@ -1685,7 +1685,7 @@ narrow_acl_entry_scan() {
                    || _narrow_acl_scan_detail="whether a registry line covers a path could not be read: $(ai_tools_log__sanitize "${path}")"
                continue ;;
         esac
-        [[ "${secret_patterns_loaded:-false}" == true ]] && is_secret_drift_path "${dir}" "${path}" && continue
+        [[ "${secret_patterns_loaded:-false}" == true ]] && _ai_tools_ai_tools__is_secret_drift_path "${dir}" "${path}" && continue
         _narrow_acl_scan_paths+=("${path}")
     done
     [[ -z "${_narrow_acl_scan_detail}" ]]
@@ -2547,13 +2547,14 @@ path_detail_lines() {
     done
 }
 
-# is_secret_drift_path <root> <path>  -- 0 when <path>, or a directory on the way to it under the project root <root>,
-# is secret-named and no '!' line exempts it (ai_tools_secret_patterns__is_secret_path over each of them from the root
-# down), the match ai-tools-lockdown makes before any repair runs; 1 when none is or the patterns library is not loaded.
+# _ai_tools_ai_tools__is_secret_drift_path <root> <path>  -- 0 when <path>, or a directory on the way to it
+# under the project root <root>, is secret-named and no '!' line exempts it (ai_tools_secret_patterns__is_secret_path
+# over each of them from the root down), the match ai-tools-lockdown makes before any repair runs; 1 when none is
+# or the patterns library is not loaded.
 # A match the library could not make reads as secret-named, so the mark errs toward the gate. The owner-side read calls
 # it only once its load of the owner's own patterns file succeeded, the file ai-tools-lockdown reads for that owner's
 # project.
-is_secret_drift_path() {
+_ai_tools_ai_tools__is_secret_drift_path() {
     declare -F ai_tools_secret_patterns__is_secret_path >/dev/null 2>&1 || return 1
     local _part _path="$1"
     local -i _secret_rc
@@ -3179,7 +3180,7 @@ inspect_write_tree_records() {
                 skipped_count=$(( skipped_count + 1 ))
             fi
             owner_group_mode_before="$(stat -c '%U:%G %a' -- "${scanned_path}" 2>/dev/null)" || owner_group_mode_before='?'
-            secret=-; ${secret_patterns_loaded} && is_secret_drift_path "${d}" "${scanned_path}" && secret=secret
+            secret=-; ${secret_patterns_loaded} && _ai_tools_ai_tools__is_secret_drift_path "${d}" "${scanned_path}" && secret=secret
             inspect_write_record group-drift "${scanned_path}" "${owner_group_mode_before}" \
                 "$(claim_subject_type "${scanned_path}")" "${repair_reach}" "${secret}"
         done
@@ -3212,7 +3213,7 @@ inspect_write_tree_records() {
             (( written <= CLAIM_SCAN_CAP )) || break
             written=$(( written + 1 ))
             types_text="${label_drift_types[${scanned_path}]:-? -> ?}"
-            secret=-; ${secret_patterns_loaded} && is_secret_drift_path "${d}" "${scanned_path}" && secret=secret
+            secret=-; ${secret_patterns_loaded} && _ai_tools_ai_tools__is_secret_drift_path "${d}" "${scanned_path}" && secret=secret
             inspect_write_record label-drift "${scanned_path}" "${types_text%% -> *}" "${types_text#* -> }" \
                 "$(claim_subject_type "${scanned_path}")" "${secret}"
         done

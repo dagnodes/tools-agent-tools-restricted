@@ -228,10 +228,10 @@ if ! source "${SECRET_PATTERNS_LIB}" 2>/dev/null || ! declare -F ai_tools_secret
 fi
 ai_tools_secret_patterns__load \
     || die "the operator's secret-patterns file is refused, as the line above states, so nothing under ${canonical} was changed"
-# _is_secret_name <abs-path>: 0 for a secret-named path no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
-# 1 otherwise. A match the library could not make ends the run before the path is changed: read as "not secret" it would
-# regroup a locked secret.
-_is_secret_name() {
+# _ai_tools_unclaim__is_secret_path <abs-path>: 0 for a secret-named path no '!' line exempts
+# (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run
+# before the path is changed: read as "not secret" it would regroup a locked secret.
+_ai_tools_unclaim__is_secret_path() {
     local -i secret_rc=0
     ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
     (( secret_rc <= 1 )) || die "the secret match failed (status ${secret_rc}) for $1 -- the walk stopped; reinstall ai-tools-base"
@@ -398,7 +398,7 @@ find "${expr[@]}" 2>/dev/null \
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
         while IFS= read -r -d '' p; do
             _under_skip "${p}" && continue
-            if _is_excluded "${p}" || _is_secret_name "${p}"; then
+            if _is_excluded "${p}" || _ai_tools_unclaim__is_secret_path "${p}"; then
                 [[ -d "${p}" ]] && skip+=("${p}")
                 continue
             fi
@@ -440,7 +440,7 @@ if [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
         [[ -n "${q}" && ( "$1" == "${q}" || "$1" == "${q}/"* ) ]] && return 0; done; return 1; }
     while IFS= read -r -d '' p; do
         _under_gskip "${p}" && continue
-        if _is_excluded "${p}" || _is_secret_name "${p}"; then
+        if _is_excluded "${p}" || _ai_tools_unclaim__is_secret_path "${p}"; then
             [[ -d "${p}" ]] && gskip+=("${p}")
             continue
         fi

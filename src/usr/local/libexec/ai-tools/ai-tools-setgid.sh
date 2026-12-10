@@ -139,11 +139,11 @@ if ! ai_tools_secret_patterns__load; then
     warn "the operator's secret-patterns file is refused, as the line above states, so no directory under ${canonical} was normalized"
     exit 3
 fi
-# _is_secret_name <abs-path>: 0 for a secret-named directory no '!' line exempts
+# _ai_tools_setgid__is_secret_path <abs-path>: 0 for a secret-named directory no '!' line exempts
 # (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run with exit 1
 # before the directory is normalized: read as "not secret" it would pull a secret-named directory into the agent's
 # group.
-_is_secret_name() {
+_ai_tools_setgid__is_secret_path() {
     local -i secret_rc=0
     ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
     (( secret_rc <= 1 )) || { warn "the secret match failed (status ${secret_rc}) for $1 -- the walk stopped; reinstall ai-tools-base"; exit 1; }
@@ -201,8 +201,8 @@ _ai_tools_setgid__find_skipped_start_component() {
             if [[ "${component}" == "${root}/.git" ]]; then
                 printf '%s\tthe project'"'"'s .git\n' "${component}"; return 0
             fi
-            # The classifier is called here rather than through _is_secret_name, whose exit would end this command
-            # substitution alone and read as no skip; a match it could not make is a skip.
+            # The classifier is called here rather than through _ai_tools_setgid__is_secret_path, whose exit would end
+            # this command substitution alone and read as no skip; a match it could not make is a skip.
             secret_rc=0
             ai_tools_secret_patterns__is_secret_path "${component}" || secret_rc=$?
             if (( secret_rc == 0 )); then
@@ -318,7 +318,7 @@ find "${expr[@]}" 2>/dev/null \
             # whatever the skip list holds, since an operator may clear SKIP_VCS_DIRS and a skip list that did not load
             # is empty.
             if [[ "${d}" == "${canonical}/.git" ]]; then skip+=("${d}"); continue; fi
-            if _is_excluded "${d}" || _is_secret_name "${d}"; then
+            if _is_excluded "${d}" || _ai_tools_setgid__is_secret_path "${d}"; then
                 skip+=("${d}"); continue
             fi
             rc=0; _safe_setgid "${d}" || rc=$?

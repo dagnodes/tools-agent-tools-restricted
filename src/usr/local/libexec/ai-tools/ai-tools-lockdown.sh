@@ -259,10 +259,11 @@ fi
 # locked (secret-handling.rule.md).
 ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
 
-# _is_secret <abs-path>: 0 for a secret-named path no '!' line exempts (ai_tools_secret_patterns__is_secret_path), 1
-# otherwise. A match the library could not make ends the run with exit 1 before the path is locked or sealed: read
-# either way, it would leave a secret open or seal a path the operator exempted.
-_is_secret() {
+# _ai_tools_lockdown__is_secret_path <abs-path>: 0 for a secret-named path no '!' line exempts
+# (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run with exit 1
+# before the path is locked or sealed: read either way, it would leave a secret open or seal a path the operator
+# exempted.
+_ai_tools_lockdown__is_secret_path() {
     local -i secret_rc=0
     ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
     (( secret_rc <= 1 )) || die "the secret match failed (status ${secret_rc}) for $(ai_tools_log__sanitize "$1") -- no path was locked; reinstall ai-tools-base"
@@ -272,7 +273,7 @@ _is_secret() {
 # A project directory whose own name is secret-named is refused before the scan, with no mode changed: the lock pass
 # would seal the root itself, and every claim walk skips it, so no claim grants a path under it
 # (secret-handling.rule.md). A '!' line for the directory passes it.
-if _is_secret "${target}"; then
+if _ai_tools_lockdown__is_secret_path "${target}"; then
     die MSG-X6F8 "refused: the project directory ${target} is named like a secret -- its name matches a pattern of the secret-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai-tools/secret-patterns, which opens every path under it to the agent, or rename the directory"
 fi
 
@@ -300,7 +301,7 @@ declare -a hits=()
 _scan "${SCAN_DIR}/hits" "${expr[@]}"
 while IFS= read -r -d '' path; do
     _is_excluded "${path}" && continue
-    _is_secret "${path}" || continue
+    _ai_tools_lockdown__is_secret_path "${path}" || continue
     hits+=("${path}")
 done < "${SCAN_DIR}/hits"
 
@@ -331,7 +332,7 @@ _scan "${SCAN_DIR}/sealed" "${target}" -xdev "${git_prune[@]}" \
 while IFS= read -r -d '' path; do
     [[ "${path}" == "${target}" ]] && continue
     _is_excluded "${path}" && continue
-    _is_secret "${path}" && continue
+    _ai_tools_lockdown__is_secret_path "${path}" && continue
     sealed+=("${path}")
 done < "${SCAN_DIR}/sealed"
 

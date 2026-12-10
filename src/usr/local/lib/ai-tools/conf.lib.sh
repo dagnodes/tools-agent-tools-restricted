@@ -1207,10 +1207,12 @@ ai_tools_conf__has_glob_characters() { [[ "${1-}" == *[*?[]* ]]; }
 #   travel in globals rather than on stdout, so the caller reads them without a subshell. secret-patterns.lib.sh
 #   resolves a glob-free `!` exemption through it with the patterns file's owner, the one other caller.
 ai_tools_conf__resolve_exclusion_path() {
-    local remaining_path="${1-}" allowlist_owner_uid="${2-}" resolved_path="" component link symlink_target
-    local symlink_owner_uid symlink_count=0 ancestor_directory ancestor_owner_uid ancestor_mode checked_directories=""
+    local remaining_path="${1-}" config_owner_uid="${2-}" resolved_path="" component link symlink_target
+    local symlink_owner_uid symlink_count=0 ancestor_directory ancestor_owner_uid ancestor_mode
+    # Keyed by the whole path, so a directory whose name holds a space is not read as having checked another one.
+    local -A checked_directory_paths=()
     ai_tools_conf__value=""; ai_tools_conf__resolve_refusal=""
-    [[ "${remaining_path}" == /* && -n "${allowlist_owner_uid}" ]] || return 1
+    [[ "${remaining_path}" == /* && -n "${config_owner_uid}" ]] || return 1
     remaining_path="${remaining_path#/}"
     while [[ -n "${remaining_path}" ]]; do
         component="${remaining_path%%/*}"
@@ -1234,8 +1236,8 @@ ai_tools_conf__resolve_exclusion_path() {
             if ! symlink_owner_uid="$(stat -c '%u' -- "${link}" 2>/dev/null)"; then
                 ai_tools_conf__resolve_refusal="${link} is a symbolic link whose owner cannot be read"; return 1
             fi
-            if [[ "${symlink_owner_uid}" != "${allowlist_owner_uid}" && "${symlink_owner_uid}" != 0 ]]; then
-                ai_tools_conf__resolve_refusal="${link} is a symbolic link held by uid ${symlink_owner_uid}, not by the file's owner (uid ${allowlist_owner_uid}) or root"; return 1
+            if [[ "${symlink_owner_uid}" != "${config_owner_uid}" && "${symlink_owner_uid}" != 0 ]]; then
+                ai_tools_conf__resolve_refusal="${link} is a symbolic link held by uid ${symlink_owner_uid}, not by the file's owner (uid ${config_owner_uid}) or root"; return 1
             fi
             # Every directory on the way to the link, the holding one included, and each read once per call: write
             # on any of them lets the sandbox account rename the link's own directory aside, after which the written
@@ -1246,18 +1248,18 @@ ai_tools_conf__resolve_exclusion_path() {
             # variable together and the owner comparison refuse every link.
             ancestor_directory="${resolved_path:-/}"
             while :; do
-                if [[ " ${checked_directories} " != *" ${ancestor_directory} "* ]]; then
+                if [[ -z "${checked_directory_paths[${ancestor_directory}]+set}" ]]; then
                     if ! IFS=' ' read -r ancestor_owner_uid ancestor_mode \
                             < <(stat -c '%u %a' -- "${ancestor_directory}" 2>/dev/null); then
                         ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, whose owner and mode cannot be read"; return 1
                     fi
-                    if [[ "${ancestor_owner_uid}" != "${allowlist_owner_uid}" && "${ancestor_owner_uid}" != 0 ]]; then
-                        ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory held by uid ${ancestor_owner_uid}, not by the file's owner (uid ${allowlist_owner_uid}) or root"; return 1
+                    if [[ "${ancestor_owner_uid}" != "${config_owner_uid}" && "${ancestor_owner_uid}" != 0 ]]; then
+                        ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory held by uid ${ancestor_owner_uid}, not by the file's owner (uid ${config_owner_uid}) or root"; return 1
                     fi
                     if (( 8#${ancestor_mode} & 8#022 )) && ! (( 8#${ancestor_mode} & 8#1000 )); then
                         ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory with a group or other write bit and no sticky bit (mode ${ancestor_mode}), so an account other than its owner can move the link or a directory above it"; return 1
                     fi
-                    checked_directories+=" ${ancestor_directory}"
+                    checked_directory_paths["${ancestor_directory}"]=1
                 fi
                 [[ "${ancestor_directory}" == / ]] && break
                 ancestor_directory="${ancestor_directory%/*}"; ancestor_directory="${ancestor_directory:-/}"

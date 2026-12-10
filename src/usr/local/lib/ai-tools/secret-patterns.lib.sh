@@ -73,12 +73,12 @@ readonly -a _AI_TOOLS_SECRET_PATTERNS__CONF_FUNCTIONS=(
     ai_tools_conf__resolve_exclusion_path ai_tools_conf__find_covering_path
 )
 
-# _ai_tools_secret_patterns__error <code> <message>: keep <message> in AI_TOOLS_SECRET_PATTERNS__REFUSAL, then print
-# the code on its own line and the message under this library's prefix to stderr -- the plain-mode shape every helper's
-# warn() prints and assert_msg reads (messaging.rule.md). This library has no msg.lib.sh: it is sourced by root helpers
-# that report before any library loads.
+# _ai_tools_secret_patterns__error <code> <message>: keep <message> in AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE, then
+# print the code on its own line and the message under this library's prefix to stderr -- the plain-mode shape every
+# helper's warn() prints and assert_msg reads (messaging.rule.md). This library has no msg.lib.sh: it is sourced by root
+# helpers that report before any library loads.
 _ai_tools_secret_patterns__error() {
-    AI_TOOLS_SECRET_PATTERNS__REFUSAL="$2"
+    AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE="$2"
     printf '%s\nsecret-patterns: %s\n' "$1" "$2" >&2
 }
 
@@ -94,10 +94,12 @@ _ai_tools_secret_patterns__sanitize() {
 _ai_tools_secret_patterns__publish_defaults() {
     local entry
     AI_TOOLS_SECRET_PATTERNS__PATTERNS=(); AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS=()
+    AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS=()
     _AI_TOOLS_SECRET_PATTERNS__LINES=("${_AI_TOOLS_SECRET_PATTERNS__DEFAULTS[@]}")
     for entry in "${_AI_TOOLS_SECRET_PATTERNS__DEFAULTS[@]}"; do
         if [[ "${entry}" == '!'* ]]; then
             AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS+=("${entry#!}")
+            AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS+=(glob)
         else
             AI_TOOLS_SECRET_PATTERNS__PATTERNS+=("${entry}")
         fi
@@ -106,15 +108,16 @@ _ai_tools_secret_patterns__publish_defaults() {
 
 # ai_tools_secret_patterns__load: read the operator's secret-patterns config and publish the set in force:
 # AI_TOOLS_SECRET_PATTERNS__PATTERNS, the basename globs, and AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS, the paths the '!'
-# lines exempt -- a glob as written, a glob-free path resolved through ai_tools_conf__resolve_exclusion_path
-# with the file's owner, so it matches by its real path alone. The config path is resolved at the call:
-# AI_TOOLS_SECRET_PATTERNS_FILE overrides it (a test hook), else `<PROJECTS_HOME>/.config/ai-tools/secret-patterns`,
-# so a caller resolves the operator first (ai_tools_operator__resolve_owner for the path's owner,
-# or ai_tools_operator__load_operator) -- a load made before the resolve reads the shipped set and marks the set loaded,
-# so the operator's file is never read.
+# lines exempt, with AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS parallel to it: `glob` for a line written with a glob
+# character, kept as written, and `path` for a glob-free line, resolved through ai_tools_conf__resolve_exclusion_path
+# with the file's owner, so it matches by its real path alone and as a path, whatever characters that path holds.
+# The config path is resolved at the call: AI_TOOLS_SECRET_PATTERNS_FILE overrides it (a test hook), else
+# `<PROJECTS_HOME>/.config/ai-tools/secret-patterns`, so a caller resolves the operator first
+# (ai_tools_operator__resolve_owner for the path's owner, or ai_tools_operator__load_operator) -- a load made
+# before the resolve reads the shipped set and marks the set loaded, so the operator's file is never read.
 #
 # Returns 0 with the file's set, or with the shipped set when the file is absent or does not hold an entry. Returns 1
-# with no set published, AI_TOOLS_SECRET_PATTERNS__REFUSAL set to the message naming the file and the reason,
+# with no set published, AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE set to the message naming the file and the reason,
 # and that message printed under its code, when the file is refused: present and not a readable regular file --
 # a directory, a dangling symlink, a FIFO, a read access(2) refuses (MSG-S4T9); a '!' line the registry's parser
 # refuses, a NUL byte included (MSG-R2N8); a '!' line whose path crosses a symbolic link the sandbox account can change,
@@ -124,10 +127,10 @@ _ai_tools_secret_patterns__publish_defaults() {
 # reloads.
 ai_tools_secret_patterns__load() {
     local file="${AI_TOOLS_SECRET_PATTERNS_FILE:-${PROJECTS_HOME:-}/.config/ai-tools/secret-patterns}"
-    local -a patterns=() exemptions=() lines=()
+    local -a patterns=() exemptions=() exemption_kinds=() lines=()
     local line path fd="" read_path nul_prefix newlines owner_uid="" line_fault="" link_fault=""
     local -i number=0
-    AI_TOOLS_SECRET_PATTERNS__REFUSAL=""
+    AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE=""
     if ! declare -F "${_AI_TOOLS_SECRET_PATTERNS__CONF_FUNCTIONS[@]}" >/dev/null 2>&1; then
         _ai_tools_secret_patterns__error MSG-X6V8 "the config library that reads a '!' line in ${file} is not loaded (conf.lib.sh) -- no path is classified, and every helper that changes a tree refuses; reinstall ai-tools-base"
     elif [[ -e "${file}" || -L "${file}" ]]; then
@@ -159,7 +162,7 @@ ai_tools_secret_patterns__load() {
                 path="${ai_tools_conf__value}"
                 lines+=("!${path}")
                 if ai_tools_conf__has_glob_characters "${path}"; then
-                    exemptions+=("${path}")
+                    exemptions+=("${path}"); exemption_kinds+=(glob)
                     continue
                 fi
                 if [[ -z "${owner_uid}" ]] && ! owner_uid="$(stat -L -c '%u' -- "${read_path}" 2>/dev/null)"; then
@@ -169,7 +172,7 @@ ai_tools_secret_patterns__load() {
                     link_fault="${ai_tools_conf__resolve_refusal:-the owner of the file cannot be read}"
                     break
                 fi
-                exemptions+=("${ai_tools_conf__value}")
+                exemptions+=("${ai_tools_conf__value}"); exemption_kinds+=(path)
             done < "${read_path}"
             exec {fd}<&-
             if [[ -n "${line_fault}${link_fault}" ]]; then
@@ -187,16 +190,18 @@ ai_tools_secret_patterns__load() {
         fi
     fi
     _AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED=1
-    if [[ -n "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" ]]; then
-        AI_TOOLS_SECRET_PATTERNS__PATTERNS=(); AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS=(); _AI_TOOLS_SECRET_PATTERNS__LINES=()
+    if [[ -n "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}" ]]; then
+        AI_TOOLS_SECRET_PATTERNS__PATTERNS=(); AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS=()
+        AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS=(); _AI_TOOLS_SECRET_PATTERNS__LINES=()
     elif (( ! ${#lines[@]} )); then
         _ai_tools_secret_patterns__publish_defaults
     else
         AI_TOOLS_SECRET_PATTERNS__PATTERNS=("${patterns[@]}")
         AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS=(${exemptions[@]+"${exemptions[@]}"})
+        AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS=(${exemption_kinds[@]+"${exemption_kinds[@]}"})
         _AI_TOOLS_SECRET_PATTERNS__LINES=("${lines[@]}")
     fi
-    [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" ]]
+    [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}" ]]
 }
 
 # _ai_tools_secret_patterns__format_line_remedy <reason>: print the remedy the operator writes for a '!' line
@@ -231,8 +236,8 @@ ai_tools_secret_patterns__get_file_path() {
 # refusing until it is fixed.
 ai_tools_secret_patterns__format_drift() {
     [[ -n "${_AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED:-}" ]] || ai_tools_secret_patterns__load 2>/dev/null || true
-    if [[ -n "${AI_TOOLS_SECRET_PATTERNS__REFUSAL:-}" ]]; then
-        printf 'secret patterns: %s\n' "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}"
+    if [[ -n "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE:-}" ]]; then
+        printf 'secret patterns: %s\n' "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}"
         return 0
     fi
     local -a live baseline added dropped
@@ -264,36 +269,44 @@ _ai_tools_secret_patterns__format_list() {
 }
 
 # ai_tools_secret_patterns__is_secret_path <path>: return 0 when the basename of <path> matches a loaded pattern
-# (case-insensitive glob) and no loaded exemption covers <path> or an ancestor of it (ai_tools_conf__find_covering_path,
-# case-sensitive), 1 otherwise; return 3 while the loaded file is refused, and the finder's own status, neither 0 nor 1,
-# for a match the library could not make -- every caller refuses the path or the run on either. <path> is the canonical
-# absolute path the caller holds: a glob-free exemption is matched by its real path alone. Loads the set on first call.
-# The basename match runs first, so a path no pattern names does not walk its ancestors. Both matches run in this shell,
+# (case-insensitive glob) and no loaded exemption covers <path> or an ancestor of it, 1 otherwise; return 3 while
+# the loaded file is refused, and the finder's own status, neither 0 nor 1, for a match the library could not make --
+# every caller refuses the path or the run on either, and on an exemption of any other kind. A `glob` exemption covers
+# through ai_tools_conf__find_covering_path; a `path` exemption covers itself and the paths under it by string
+# comparison, so no character of a real path is read as a pattern, bash's extended patterns among them, which `[[ == ]]`
+# matches whatever extglob is set to. Each kind matches case-sensitively. <path> is the canonical absolute path
+# the caller holds: a glob-free exemption is matched by its real path alone. Loads the set on first call. The basename
+# match runs first, so a path no pattern names does not walk its ancestors. Both matches run in this shell,
 # and the caller's nocasematch setting is restored after each, so a caller relying on a case-sensitive [[ ]] or case
 # statement is unaffected.
 ai_tools_secret_patterns__is_secret_path() {
-    local path="$1" base pat entry nocasematch_was_on=false
-    local -i rc=1 covering_rc
+    local path="$1" base pattern entry nocasematch_was_on=false
+    local -i classification_status=1 covering_status index
     base="${path##*/}"
     [[ -n "${_AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED:-}" ]] || ai_tools_secret_patterns__load || true
-    [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL:-}" ]] || return 3
+    [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE:-}" ]] || return 3
     shopt -q nocasematch && nocasematch_was_on=true
     shopt -s nocasematch
-    for pat in "${AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}"; do
+    for pattern in "${AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}"; do
         # shellcheck disable=SC2053  # the unquoted side is the operator's glob, matched as a pattern
-        if [[ "${base}" == ${pat} ]]; then rc=0; break; fi
+        if [[ "${base}" == ${pattern} ]]; then classification_status=0; break; fi
     done
     ${nocasematch_was_on} || shopt -u nocasematch
-    (( rc == 0 )) || return 1
+    (( classification_status == 0 )) || return 1
     shopt -u nocasematch
-    for entry in ${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]+"${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]}"}; do
-        covering_rc=0
-        ai_tools_conf__find_covering_path "${path}" "${entry}" >/dev/null || covering_rc=$?
-        if (( covering_rc != 1 )); then
-            rc=$(( covering_rc == 0 ? 1 : covering_rc ))
+    for index in ${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]+"${!AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]}"}; do
+        entry="${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[index]}"
+        covering_status=0
+        case "${AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS[index]-}" in
+            path) [[ "${path}" == "${entry}" || "${path}" == "${entry%/}/"* ]] || covering_status=1 ;;
+            glob) ai_tools_conf__find_covering_path "${path}" "${entry}" >/dev/null || covering_status=$? ;;
+            *)    covering_status=2 ;;
+        esac
+        if (( covering_status != 1 )); then
+            classification_status=$(( covering_status == 0 ? 1 : covering_status ))
             break
         fi
     done
     ! ${nocasematch_was_on} || shopt -s nocasematch
-    return "${rc}"
+    return "${classification_status}"
 }

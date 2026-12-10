@@ -1538,7 +1538,7 @@ else
 fi
 
 
-section "is_secret_drift_path: the claim's [secret] mark reads the '!' exemptions (unit)"
+section "_ai_tools_ai_tools__is_secret_drift_path: the claim's [secret] mark reads the '!' exemptions (unit)"
 # The mark the owner-side read puts on a drift path: a path under a secret-named directory, or secret-named itself, is
 # marked, and one a '!' line exempts, or that sits under an exempt directory, is not. Driven over the operator's own
 # file shape through the loader's file hook; the unmarked plain path is the control that the mark is not on every path.
@@ -1550,7 +1550,7 @@ chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mark_root}" "${mark_patterns}"
 mark_result="$(call_script '
     source "${SECRET_PATTERNS_LIB}" && AI_TOOLS_SECRET_PATTERNS_FILE="${args[0]}" ai_tools_secret_patterns__load || exit 98
     for p in .env secrets/notes.md fixtures/.env fixtures/secrets/key.txt src/main.c; do
-        if is_secret_drift_path "${args[1]}" "${args[1]}/${p}"; then echo "marked ${p}"; else echo "open ${p}"; fi
+        if _ai_tools_ai_tools__is_secret_drift_path "${args[1]}" "${args[1]}/${p}"; then echo "marked ${p}"; else echo "open ${p}"; fi
     done' "${mark_patterns}" "${mark_root}" 2>&1)" || true
 mark_want=$'marked .env\nmarked secrets/notes.md\nopen fixtures/.env\nopen fixtures/secrets/key.txt\nopen src/main.c'
 if [[ "${mark_result}" == "${mark_want}" ]]; then
