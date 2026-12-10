@@ -146,7 +146,8 @@ Two layers, both fail-closed:
   and the add form of `ai-tools-safedir` each call the guard right after resolving their canonical target, before any
   mutation. The walkers (`reclaim`, `setgid`, `setfacl`, `unclaim`) refuse the whole pass at the project root,
   before descending. `ai-tools-safedir --remove` does not call it: it edits the git trust list alone and only narrows
-  it, so an entry naming a protected path stays removable.
+  it, so an entry naming a protected path stays removable, and `ai-tools-launcher-symlink --remove` checks the directory
+  holding the link, since it unlinks the link and does not act on what the link names.
 
 - **The operator-configuration reading** — the helpers that register a project for another operator or grant the agent
   access to a tree refuse an overlap, and a reading that is not known,

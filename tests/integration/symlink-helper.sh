@@ -350,5 +350,16 @@ else
         fail "a second removal did not report already absent at exit 0: ${out}"
     fi
 fi
+# A link whose destination is a protected directory stays removable: the removal unlinks the link and does not follow
+# it. The accepted removal is the control.
+if [[ "${read_back}" == 1 ]]; then
+    ln -sfn /etc "${fixture_link}"
+    if out="$(env AI_TOOLS_AGENTS_DIR="${remove_agents}" "${helper}" --remove "${fixture_link}" 2>&1)" \
+            && [[ ! -L "${fixture_link}" ]]; then
+        pass "helper --remove removes a link that resolves to a protected directory"
+    else
+        fail "helper --remove on a link to /etc: $(_san "${out}")"
+    fi
+fi
 
 finish

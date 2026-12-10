@@ -77,14 +77,18 @@ warn() {
     _warn_code="${code}"
     printf 'ai-tools-unclaim: %s\n' "$*" >&2
 }
-# die records the refusal as well as reporting it, so a run the CLI only sees fail leaves the reason in the trail. It
-# therefore runs only after log.lib.sh has loaded, which every refusal that uses it does; the option refusal
-# in the argument parse reports through warn and exits 2 at its own site.
+# die records the refusal as well as reporting it, under its code where it has one (logging.rule.md), so a run the CLI
+# only sees fail leaves the reason in the trail. It therefore runs only after log.lib.sh has loaded, which every refusal
+# that uses it does; the option refusal in the argument parse reports through warn and exits 2 at its own site.
 die() {
     local IFS=' '
     warn "$@"
     if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then shift; fi
-    ai_tools_log__error "$*"
+    if [[ -n "${_warn_code}" ]]; then
+        ai_tools_log__coded error "${_warn_code}" "$*"
+    else
+        ai_tools_log__error "$*"
+    fi
     exit 1
 }
 

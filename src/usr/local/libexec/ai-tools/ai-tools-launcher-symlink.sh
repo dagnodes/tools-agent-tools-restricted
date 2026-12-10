@@ -82,12 +82,15 @@ readonly LAUNCHER="${BASH_REMATCH[1]}"
 # one agent's stable link at another binary.
 readonly LINK="${BIN_DIR}/${LAUNCHER}"
 
-# The protected-paths backstop over the path either form takes (safe-paths.rule.md). Every path the shape check accepts
+# The protected-paths backstop over the path each form acts on (safe-paths.rule.md). Every path the shape check accepts
 # sits inside /opt/ai-tools and passes; the call keeps a later change to that check from reaching a system directory.
-# Required: the bare source under `set -e` aborts if it is missing.
+# The removal checks the launcher directory, since the guard resolves its argument and a link the sandbox account aimed
+# elsewhere must stay removable. Required: the bare source under `set -e` aborts if it is missing.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/safe-paths.lib.sh
 source /usr/local/lib/ai-tools/safe-paths.lib.sh
-ai_tools_safe_paths__assert_safe_target "${TARGET}" "launcher symlink change" || exit 3
+guarded_path="${TARGET}"
+[[ "${MODE}" == remove ]] && guarded_path="${BIN_DIR}"
+ai_tools_safe_paths__assert_safe_target "${guarded_path}" "launcher symlink change" || exit 3
 
 # ...and that name must belong to an ENABLED agent: without this, any binary sitting in a versioned bin/ could be given
 # a stable link in the locked control-plane dir. An unresolvable allowlist REFUSES rather than degrading to "allow

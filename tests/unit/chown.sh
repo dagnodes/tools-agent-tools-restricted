@@ -108,11 +108,25 @@ ${sec_ok} && pass "secret-named files -> ${PROJECTS_USER}:${PROJECTS_GROUP} 600 
 assert_msg MSG-A6D8 "$(cat "${err}")" "the breach NOTICE carries its message code"
 
 # (3b) The seal is 600 whatever mode the session wrote (secret-handling.rule.md): one mode loses owner execute, one
-# gains owner write, and the NOTICE names the mode each ends at.
+# gains owner write, and the NOTICE names the mode each ends at. Each file carries the sandbox group's entry a claimed
+# tree gives it, which the seal masks and the strip removes.
 for sealed_from in 0755 0400; do
     s="${proj}/.env.from-${sealed_from}"; : > "${s}"
-    chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${s}"; chmod "${sealed_from}" "${s}"
+    chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${s}"
+    sealed_acl=false
+    if setfacl -m "g:${SANDBOX_GROUP}:rw" "${s}" 2>/dev/null \
+            && grep -q "^group:${SANDBOX_GROUP}:" <<<"$(getfacl -c -- "${s}" 2>/dev/null)"; then
+        sealed_acl=true
+    fi
+    chmod "${sealed_from}" "${s}"
     err="${TESTDIR}/err-${sealed_from}"; run "${s}" "${err}"
+    if ! ${sealed_acl}; then
+        skip "the sandbox group entry on a sealed secret" "setfacl did not plant the entry"
+    elif grep -q "^group:${SANDBOX_GROUP}:" <<<"$(getfacl -c -- "${s}" 2>/dev/null)"; then
+        fail "a secret-named file written ${sealed_from} keeps the sandbox group's ACL entry after the seal"
+    else
+        pass "a secret-named file written ${sealed_from} loses the sandbox group's ACL entry with the seal"
+    fi
     if [[ "$(stat -c '%U:%G %a' "${s}")" == "${PROJECTS_USER}:${PROJECTS_GROUP} 600" ]] \
             && grep -qF "mode ${sealed_from#0} -> 600" "${err}"; then
         pass "a secret-named file written ${sealed_from} is sealed 600, and the NOTICE says so"

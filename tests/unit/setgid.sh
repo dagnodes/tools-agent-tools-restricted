@@ -271,12 +271,13 @@ fi
 # through the live socket, is manual/verify-live-flows.sh section 2c. An ordinary start is the control.
 section "ai-tools-setgid: a start inside a directory the walk skips is refused"
 st="${TESTDIR}/start"
-mkdir -p "${st}/.git/objects" "${st}/.env/inside" "${st}/sealed/inside" "${st}/plain/inside"
+mkdir -p "${st}/.git/objects" "${st}/.env/inside/nested" "${st}/sealed/inside" "${st}/plain/inside"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${st}"
 chmod -R 0750 "${st}"
 chmod 0700 "${st}/sealed"
-mk_allowlist "@ ${st}"
-for start_rel in .git .git/objects .env .env/inside sealed sealed/inside; do
+# A project nested inside the outer one's secret-named directory: the outer root's components still decide.
+mk_allowlist "@ ${st}" "@ ${st}/.env/inside"
+for start_rel in .git .git/objects .env .env/inside .env/inside/nested sealed sealed/inside; do
     start_before="$(stat -c '%G %a' "${st}/${start_rel}")"
     start_out="$(setsid "${HELPER}" "${st}/${start_rel}" < /dev/null 2>&1)" && start_rc=0 || start_rc=$?
     start_after="$(stat -c '%G %a' "${st}/${start_rel}")"

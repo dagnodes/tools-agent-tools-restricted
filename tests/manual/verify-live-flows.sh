@@ -531,16 +531,23 @@ fi
 
 # The boundary half of the setgid start refusal (ownership-and-hooks.rule.md, ref-section-y9z4): the socket is
 # the sandbox account's one route to the helper, so the refusal is read where the session meets it.
-HBC=/usr/local/bin/ai-tools-handback-client
-SGD="${FIX}/.env.socket/inner"; mkdir -p "${SGD}"
-chgrp -R "${OPGRP}" "${FIX}/.env.socket"; chmod 0750 "${FIX}/.env.socket" "${SGD}"
-check "the socket fixture is a directory in ${OPGRP}" test -d "${SGD}" -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"
-SG_OUT="$(runuser -u "${SBX}" -g "${SBX}" -- "${HBC}" SETGID "${SGD}" 2>&1)" && SG_RC=0 || SG_RC=$?
-check "SETGID with a start inside a secret-named directory is refused through the bridge (rc=${SG_RC}, group $(stat -c '%G' "${SGD}"))" \
-    test "${SG_RC}" -ne 0 -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"
-check "the refusal relays the helper's MSG-J8R9 to the session" grep -qF MSG-J8R9 <<<"${SG_OUT}"
-check "control: SETGID with the fixture directory as the start is served" \
-    runuser -u "${SBX}" -g "${SBX}" -- "${HBC}" SETGID "${FIX}"
+# The fixture name has to be secret-named in the operator's set in force, which replaces the shipped one.
+SG_HOME="$(getent passwd "${OP}" | cut -d: -f6)"
+if ! PROJECTS_HOME="${SG_HOME}" bash -c 'source /usr/local/lib/ai-tools/secret-patterns.lib.sh \
+        && ai_tools_secret_patterns__load && ai_tools_secret_patterns__is_secret_basename .env.socket'; then
+    say SKIP "SETGID through the bridge (.env.socket is not secret-named in ${OP}'s pattern set)"
+else
+    HBC=/usr/local/bin/ai-tools-handback-client
+    SGD="${FIX}/.env.socket/inner"; mkdir -p "${SGD}"
+    chgrp -R "${OPGRP}" "${FIX}/.env.socket"; chmod 0750 "${FIX}/.env.socket" "${SGD}"
+    check "the socket fixture is a directory in ${OPGRP}" test -d "${SGD}" -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"
+    SG_OUT="$(runuser -u "${SBX}" -g "${SBX}" -- "${HBC}" SETGID "${SGD}" 2>&1)" && SG_RC=0 || SG_RC=$?
+    check "SETGID with a start inside a secret-named directory is refused through the bridge (rc=${SG_RC}, group $(stat -c '%G' "${SGD}"))" \
+        test "${SG_RC}" -ne 0 -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"
+    check "the refusal relays the helper's MSG-J8R9 to the session" grep -qF MSG-J8R9 <<<"${SG_OUT}"
+    check "control: SETGID with the fixture directory as the start is served" \
+        runuser -u "${SBX}" -g "${SBX}" -- "${HBC}" SETGID "${FIX}"
+fi
 
 # The tool-call record and its content bound. A here-doc body is what the bound exists for:
 # unbounded and routinely carrying file content. The fixture sends a recognisable secret
