@@ -154,8 +154,16 @@ ai_tools_safe_paths__assert_outside_operator_config "${canonical}" "ACL grant" |
 ai_tools_operator__resolve_owner "${canonical}" || exit 0
 readonly ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}" PROJECTS_UID
 
-# Secret-name matcher (defense in depth): the walk skips every path whose basename matches the secret patterns
-# (_is_secret_name), so a private file such as .env is not re-exposed to the agent group even if the operator forgot
+# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
+# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
+# the bare source under `set -e` aborts when it is missing. A bare filter in its place reads a commented exclusion
+# as a pattern no path matches, and would grant the agent an ACL on a subtree the operator excluded and the launch
+# wrapper refuses. Include-guarded. Loaded ahead of the secret-name matcher, whose loader reads a '!' line with it.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
+source /usr/local/lib/ai-tools/conf.lib.sh
+
+# Secret-name matcher (defense in depth): the walk skips every path whose basename matches the secret patterns and that
+# no '!' line in the operator's secret-patterns exempts (_is_secret_name), so a private file such as .env is not re-exposed to the agent group even if the operator forgot
 # to '!'-exclude it. Loaded after the owner resolve, which names the operator's file (ai_tools_secret_patterns__load
 # states what an earlier load reads). Fail-closed: a walk with no matcher would grant the agent's group every path
 # the operator named, so a library that does not load and a present file the loader cannot read each refuse
@@ -170,8 +178,14 @@ if ! ai_tools_secret_patterns__load; then
     warn "the operator's secret-patterns file could not be read, so no ACL was granted under ${canonical}"
     exit 3
 fi
+# _is_secret_name <abs-path>: 0 for a secret-named path no '!' line exempts (ai_tools_secret_patterns__is_secret_path),
+# 1 otherwise. A match the library could not make ends the run with exit 1 before the path is granted: read as "not
+# secret" it would grant the agent's group a secret-named path.
 _is_secret_name() {
-    ai_tools_secret_patterns__is_secret_basename "$(basename -- "$1")"
+    local -i secret_rc=0
+    ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
+    (( secret_rc <= 1 )) || { warn "the secret match failed (status ${secret_rc}) for $1 -- the walk stopped; reinstall ai-tools-base"; exit 1; }
+    return "${secret_rc}"
 }
 
 # This run grants one project for one operator, so the operator and the project ride as per-run log context
@@ -185,14 +199,6 @@ if ! ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_
     exit 3
 fi
 readonly ACL_SPEC
-
-# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
-# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
-# the bare source under `set -e` aborts when it is missing. A bare filter in its place reads a commented exclusion
-# as a pattern no path matches, and would grant the agent an ACL on a subtree the operator excluded and the launch
-# wrapper refuses. Include-guarded.
-# shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
-source /usr/local/lib/ai-tools/conf.lib.sh
 
 declare -a allowed_directories=()
 # shellcheck disable=SC2034  # filled and read through its name by the conf.lib.sh loader and matcher

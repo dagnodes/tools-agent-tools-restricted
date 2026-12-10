@@ -20,6 +20,9 @@ elif ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&
 fi
 
 mktestdir
+# The shipped secret set classifies every case: the loader's file hook names a path that does not exist, so no case
+# reads the projects user's own secret-patterns. A case that drives a file of its own sets the hook for that run.
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns"
 proj="${TESTDIR}/proj"
 mkdir -p "${proj}/sub" "${proj}/noted" "${proj}/.git/objects" "${proj}/.env/inside" "${proj}/private/nested"
 # Pin the fixture's directory modes. mktestdir chmods only TESTDIR, so these would otherwise inherit the RUNNER's umask
@@ -268,6 +271,39 @@ else
     fail "an unreadable secret-patterns file: rc=${rc} (want 3), ACL: $(getfacl -p "${proj2}/plain.txt" 2>/dev/null | tr '\n' ' ')"
 fi
 assert_msg MSG-S4T9 "${err}" "the refusal names the unreadable file under the library's code"
+
+# A '!' line in the operator's secret-patterns exempts its path: a secret-named directory under one is walked
+# and granted, and the same name beside it is skipped, the control. An exempt directory that is owner-only is still
+# skipped, since a '!' line does not re-open a sealed path. A file refused for a '!' line refuses the grant before
+# the first write.
+ex="${TESTDIR}/exempt"
+mkdir -p "${ex}/.env" "${ex}/fixtures/.env" "${ex}/sealed/.env"
+: > "${ex}/fixtures/.env/key.txt"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ex}"
+find "${ex}" -type d -exec chmod 0750 {} +; chmod 0640 "${ex}/fixtures/.env/key.txt"; chmod 0700 "${ex}/sealed/.env"
+mk_allowlist "@ ${ex}"
+printf '.env*\n!%s/fixtures\n!%s/sealed\n' "${ex}" "${ex}" > "${TESTDIR}/patterns-exempt"
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exempt" setsid "${HELPER}" "${ex}" < /dev/null > /dev/null 2>&1 || true
+has_sandbox_entry() { grep -q "^group:${SANDBOX_GROUP}:" <<<"$(getfacl -p "$1" 2>/dev/null)"; }
+if has_sandbox_entry "${ex}/fixtures/.env/key.txt" && ! has_sandbox_entry "${ex}/.env" \
+        && ! has_sandbox_entry "${ex}/sealed/.env" && [[ "$(perm "${ex}/sealed/.env")" == 700 ]]; then
+    pass "a secret-named path under a '!' line is granted, the one beside it and an owner-only exempt one are not"
+else
+    fail "the grant over '!' lines: fixtures/.env/key.txt $(getfacl -pc "${ex}/fixtures/.env/key.txt" 2>/dev/null | tr '\n' ' '), .env $(getfacl -pc "${ex}/.env" 2>/dev/null | tr '\n' ' '), sealed/.env $(perm "${ex}/sealed/.env")"
+fi
+ex2="${TESTDIR}/exempt-refused"; mkdir -p "${ex2}"; : > "${ex2}/plain.txt"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ex2}"; chmod 0750 "${ex2}"; chmod 0640 "${ex2}/plain.txt"
+mk_allowlist "@ ${ex2}"
+printf '.env*\n!fixtures\n' > "${TESTDIR}/patterns-relative"
+rc=0
+err="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-relative" setsid "${HELPER}" "${ex2}" < /dev/null 2>&1 >/dev/null)" || rc=$?
+if (( rc == 3 )) && ! has_sandbox_entry "${ex2}/plain.txt"; then
+    pass "a file refused for a relative '!' line refuses the grant (exit 3) and leaves the tree without an ACL"
+else
+    fail "a relative '!' line: rc=${rc} (want 3), ACL: $(getfacl -p "${ex2}/plain.txt" 2>/dev/null | tr '\n' ' ')"
+fi
+assert_msg MSG-R2N8 "${err}" "the refusal names the '!' line under the library's code"
+mk_allowlist "@ ${proj}" "@ ${proj2}"
 
 # ── A pinned path whose ancestor is a symlink ────────────────────────────────
 # The state ai_tools_safe_paths__is_pinned_fd_at_path refuses (safe-paths.lib.sh), driven through _safe_setfacl read
