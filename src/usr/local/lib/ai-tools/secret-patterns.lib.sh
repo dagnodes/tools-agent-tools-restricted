@@ -10,7 +10,7 @@
 # the 700 .config/ai-tools (PROJECTS_HOME comes from the operator identity the caller resolves via operator.lib.sh),
 # which the root helpers read on the operator's behalf. It REPLACES the shipped set in _AI_TOOLS_SECRET_PATTERNS__DEFAULTS
 # rather than adding to it, the shipped exemptions included. The loader validates the whole file before it publishes
-# a line of it, and a file it refuses leaves no set in force: the loader returns 1 and the classifier returns a failure
+# a line of it, and a file it refuses does not leave a set in force: the loader returns 1 and the classifier returns a failure
 # status for every path, so a consumer refuses the path or the run whether or not it read the load's status.
 #
 # Do not edit these defaults on a deployed host. The file is rpm-owned and not %config, so an upgrade overwrites it
@@ -33,7 +33,7 @@ if [[ -n "${_AI_TOOLS_SECRET_PATTERNS__LOADED:-}" ]]; then
 fi
 readonly _AI_TOOLS_SECRET_PATTERNS__LOADED=1
 
-# The shipped set, in force whenever the operator's config file is missing or holds no entry -- the state
+# The shipped set, in force whenever the operator's config file is missing or does not hold an entry -- the state
 # on a host where that operator has never written a line. Basename-safe globs only (no bare 'config' that would match
 # innocuous files); matching is case-insensitive, so one stem covers its case variants. The .NET entries are anchored
 # to a name (appsettings/web/connectionstrings/…) or an environment segment rather than to an extension --
@@ -112,10 +112,10 @@ _ai_tools_secret_patterns__publish_defaults() {
 # or ai_tools_operator__load_operator) -- a load made before the resolve reads the shipped set and marks the set loaded,
 # so the operator's file is never read.
 #
-# Returns 0 with the file's set, or with the shipped set when the file is absent or holds no entry. Returns 1 with
+# Returns 0 with the file's set, or with the shipped set when the file is absent or does not hold an entry. Returns 1 with
 # no set published, AI_TOOLS_SECRET_PATTERNS__REFUSAL set to the message naming the file and the reason, and that
-# message printed under its code, when the file is refused: present and not a readable regular file
-# (MSG-S4T9); a '!' line the registry's parser refuses, a NUL byte included (MSG-R2N8); a '!' line whose path crosses
+# message printed under its code, when the file is refused: present and not a readable regular file -- a directory,
+# a dangling symlink, a FIFO, a read access(2) refuses (MSG-S4T9); a '!' line the registry's parser refuses, a NUL byte included (MSG-R2N8); a '!' line whose path crosses
 # a symbolic link the sandbox account can change, or a directory the caller cannot search (MSG-W2N2); exemptions and
 # no pattern, which would replace the shipped set with an empty one (MSG-J7A5); or conf.lib.sh not loaded, so a '!'
 # line cannot be read (MSG-X6V8). The file is opened once, and both passes read that open file. Re-callable: each call
@@ -197,7 +197,7 @@ ai_tools_secret_patterns__load() {
     [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL}" ]]
 }
 
-# _ai_tools_secret_patterns__format_line_remedy <reason>: print what the operator writes instead of a '!' line
+# _ai_tools_secret_patterns__format_line_remedy <reason>: print the remedy the operator writes for a '!' line
 # ai_tools_conf__parse_exclusion_line refused for <reason>.
 _ai_tools_secret_patterns__format_line_remedy() {
     case "$1" in

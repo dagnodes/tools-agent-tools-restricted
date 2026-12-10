@@ -459,8 +459,10 @@ and why that guarantee carries a runtime half alone is [ref-section-u5h4](safe-p
 daemon, no SELinux dependency, no wrapper. Run as root (needed to set arbitrary ownership and create third-party-owned
 fixtures). A fixture tree is `chown`ed to the projects user before the run, or the owner guard skips it.
 `secret-patterns.sh` is the odd one out: it sources the shared classifier library (`secret-patterns.lib.sh`) and forces
-the built-in default pattern set, pinning the matcher itself — credential names match case-insensitively, while plain
-configs and build artifacts the toolchain must read do not. `control-plane.sh` pins the two unit-search-path readers
+the shipped set through the loader, pinning the classifier itself — credential names match case-insensitively, while
+plain configs and build artifacts the toolchain must read do not — then drives each file the loader refuses beside
+a valid control and the paths a `!` line covers. Every helper file that classifies a fixture forces the shipped set
+through the loader's file hook as well, so no case reads the projects user's own `secret-patterns`. `control-plane.sh` pins the two unit-search-path readers
 `ai-tools-admin status` reports from: the drift reader tells a clean chain from a failed reading by status,
 and the unexpected-entry reader leaves the entry in place and clamps a name the account chose.
 

@@ -280,7 +280,7 @@ refused "the residue gate refuses when toolchain.lib.sh will not load (fail clos
 # ── (1d2) The secret-patterns gate: a file the loader refuses refuses the launch ── The gate loads the operator's own
 # secret-patterns (off ${HOME}) with its status checked: a refused file refuses under the gate's code, after the loader's
 # line, and names the handback of the project; an absent file and a valid one pass. The refusal runs with a PATH that
-# finds no `logger`, read first as the case's setup, since the gate does not depend on it. A copy of the library
+# does not find `logger`, read first as the case's setup, since the gate does not depend on it. A copy of the library
 # repointed at a missing secret-patterns library refuses.
 patterns_file="${home}/.config/ai-tools/secret-patterns"
 patterns() {  # patterns <line>... : the operator's secret-patterns, one line per argument; no argument removes it

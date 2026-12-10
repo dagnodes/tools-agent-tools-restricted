@@ -81,7 +81,7 @@ else
     fail "can write ${splib} -- agent can edit the secret-pattern matcher and avoid triggering it"
 fi
 # conf.lib.sh parses and resolves every '!' line, the shipped ones and the operator's, so the agent writing it would
-# decide what an exemption covers. The directory holding both is root's, so neither is replaced by a rename either
+# decide what an exemption covers. The directory holding these libraries is root's, so a rename does not replace one either
 # (boundary/providers.sh probes the directory).
 splib_conf=/usr/local/lib/ai-tools/conf.lib.sh
 if ! runuser -u "${SANDBOX_USER}" -- test -w "${splib_conf}" 2>/dev/null; then

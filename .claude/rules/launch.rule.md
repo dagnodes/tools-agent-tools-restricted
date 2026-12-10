@@ -36,7 +36,7 @@ by `ai_tools_conf__find_paths_ahead_of_clock` over the library, the wrapper, the
 stamp and the entrypoint pins, says the clock is behind, and every record a session leaves would carry the wrong time,
 so the launch is refused naming the file and the command that sets the clock; `ai-tools-run` makes the same read
 as the sandbox account under `MSG-Z9C8`, so the boundary does not rest on the wrapper's), then the list, launcher,
-residue and CWD gates; `ai_tools_launch_wrapper__append_agent_args`, the agent's launch hook ([Operator-configured
+residue, CWD and secret-patterns gates; `ai_tools_launch_wrapper__append_agent_args`, the agent's launch hook ([Operator-configured
 launch inputs](#operator-configured-launch-inputs)); and `ai_tools_launch_wrapper__launch_session <arg>...`,
 the pre-launch notices and the `exec`. A new agent therefore ships a manifest and a symlink, and a launch hook only
 for launch-time arguments of its own; a change to a gate lands for every agent at once. The wrapper's own inline checks
@@ -87,7 +87,7 @@ refuses toward *less* access:
    `${AI_TOOLS_LAUNCHER_DIR:-/opt/ai-tools/bin}`, the hook [tests](tests.rule.md) lists: a value there moves which link
    is read and not what it may resolve to, since the shape check and the shim's re-validation both stand.
 6. **Print-and-exit short-circuit** — `--version`/`-v`/`--help`/`-h` as the *sole* argument skips the CWD gates
-   (backstop, allowlist, claim): such a run stays out of the working tree, so no project grant is implied. It still
+   (backstop, allowlist, secret patterns, claim): such a run stays out of the working tree, so no project grant is implied. It still
    launches the same validated binary confined as `SANDBOX_USER`, with the sandbox home as `WorkingDirectory`.
 7. **Protected-paths backstop, then the allowlist**, both on the `realpath -e`-canonicalized CWD. A session starts only
    inside an allowed project and never in a CWD a `!` excluded line or a `%` disabled line covers. A canonical CWD
@@ -106,7 +106,12 @@ refuses toward *less* access:
    no entry lists reaches the setup menu without the claim, offering the clone, which leaves the source as it is,
    and Cancel; that screen states the mode and what `projects clone` needs, since the clone is its one remedy. A mode
    the operator cannot read leaves the CWD to the screens as they are.
-8. **Claim guard** — the project's ownership, label and `safe.directory` gaps, detected read-only.
+8. **Secret-patterns gate** — the operator's `secret-patterns` file, loaded as the operator with its status checked,
+   refuses the launch (`MSG-G3J8`) where the loader refuses it, after the loader's line names the file and the reason,
+   and names the handback of the project; a library that does not load refuses too (`MSG-Q2K9`). It does not depend
+   on `logger`. Every helper that changes a tree refuses on that file ([ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6)),
+   so a session started on it would leave its files sandbox-owned.
+9. **Claim guard** — the project's ownership, label and `safe.directory` gaps, detected read-only.
 
 The agent's launch hook then appends its arguments, and the launch ends
 in **`exec sudo -u SANDBOX_USER -g SANDBOX_GROUP -- /opt/ai-tools/bin/ai-tools-run`**, carrying exactly
@@ -311,11 +316,11 @@ by `atr projects claim`, which does not close this one. The print-and-exit path 
 [ref-section-t8k3](dotnet.rule.md#ref-section-t8k3).
 
 **A secret-pattern drift line (wrapper-side, journald only).** Beside those two, the wrapper logs once per launch
-how the operator's own `secret-patterns` file differs from the shipped baseline, and names a file the loader cannot
-read. The wrapper runs as the operator, so it is the one point per session where that file is readable and the record is
-attributable to a launch; the line is a record and not a launch decision, so it goes to the journal and never
-the terminal, and a missing library or `logger` skips it. What the comparison is for, and what an unreadable file does
-to the operator's helpers, is [ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6).
+how the operator's own `secret-patterns` file differs from the shipped set, over the set the secret-patterns gate
+loaded, naming the shipped lines the file drops up to its cap, with their count. The wrapper runs as the operator, so it
+is the one point per session where that file is readable and the record is attributable to a launch; the line is
+a record and not a launch decision, so it goes to the journal and never the terminal, and an absent `logger` skips it.
+What the comparison is for is [ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6).
 
 **`WorkingDirectory` is the validated project directory.** A transient unit defaults its cwd to `/`. The wrapper exports
 the realpath'd, allowlist- and claim-validated project directory as `AI_TOOLS_PROJECT_DIR`, carried through sudo

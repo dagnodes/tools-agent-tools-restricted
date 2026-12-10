@@ -337,7 +337,7 @@ for sealed in /srv/app/.env /srv/app/configuration/.env /srv/app/Config/.env /sr
 done
 ${match_ok} && pass "an exemption covers its path and what is under it, case-sensitively; a glob spans '/'"
 
-# (12) A match the library cannot make is returned as the finder's status, never read as "not secret". The finder
+# (12) A match the library could not make is returned as the finder's status, not as "not secret". The finder
 # is stubbed to fail with the status a library without the glob predicate returns.
 rc=0
 ( ai_tools_conf__find_covering_path() { return 2; }
