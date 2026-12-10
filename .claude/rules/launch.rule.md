@@ -107,12 +107,12 @@ are what the security model rests on, and every one of them refuses toward *less
    no entry lists reaches the setup menu without the claim, offering the clone, which leaves the source as it is,
    and Cancel; that screen states the mode and what `projects clone` needs, since the clone is its one remedy. A mode
    the operator cannot read leaves the CWD to the screens as they are.
-8. **Secret-patterns gate** — the operator's `secret-patterns` file, loaded as the operator with its status checked,
-   refuses the launch (`MSG-G3J8`) where the loader refuses it, after the loader's line names the file and the reason,
-   and names the handback of the project; a library that does not load refuses too (`MSG-Q2K9`). It does not depend
-   on `logger`. Every helper that changes a tree refuses on that file
-   ([ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6)), so a session started on it would leave its files
-   sandbox-owned.
+8. **Secret-patterns gate** — the invoking operator's `secret-patterns` file, loaded with its status checked, refuses
+   the launch (`MSG-G3J8`) where the loader refuses it, after the loader's line names the file and the reason, and names
+   the handback of the project; a library that does not load refuses too (`MSG-Q2K9`). It does not depend on `logger`.
+   Every helper that changes a tree refuses on the file of the project's operator
+   ([ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6)), so a session started on a refused one would leave its
+   files sandbox-owned; the gate reads that file where the invoking operator is the project's.
 9. **Claim guard** — the project's ownership, label and `safe.directory` gaps, detected read-only.
 
 The agent's launch hook then appends its arguments, and the launch ends

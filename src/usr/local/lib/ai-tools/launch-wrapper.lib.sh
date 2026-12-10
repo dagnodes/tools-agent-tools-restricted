@@ -747,8 +747,9 @@ ai_tools_launch_wrapper__gate_secret_patterns() {
         ai_tools_launch_wrapper__die MSG-Q2K9 "refusing to launch -- the secret-patterns library cannot be loaded: ${SECRET_PATTERNS_LIB}" \
             "${name}: it decides which files the handback seals, and every helper that changes a tree refuses without it; reinstall ai-tools-base, then start again"
     fi
-    # The loader resolves the file under PROJECTS_HOME; the wrapper runs as the operator, so their own ${HOME} is
-    # the operator whose set this launch is classified against.
+    # The loader resolves the file under PROJECTS_HOME; the wrapper runs as the invoking operator, so it reads their own
+    # ${HOME}. A root helper classifies with the file of the operator the project resolves to, which this read does not
+    # reach where that is another operator.
     PROJECTS_HOME="${HOME}"
     if ! ai_tools_secret_patterns__load; then
         ai_tools_launch_wrapper__die MSG-G3J8 "refusing to launch -- your secret-patterns file is refused" \

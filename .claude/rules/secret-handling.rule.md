@@ -96,8 +96,9 @@ it (`ai_tools_conf__resolve_exclusion_path`, which reads a registry exclusion th
 `ai_tools_secret_patterns__is_secret_path` returns 0 for a path whose basename matches a pattern and that no exemption
 covers, 1 for every other path, and a status that is neither where the match fails, which every consumer refuses
 the path or the run on. The shipped set carries two exemptions, `!/*/node_modules` and `!/*/lib/python*/site-packages`,
-for the package trees a registry publishes, which hold names the patterns match and no operator's secret; a venv's own
-root is not covered, since `!/*/env` would exempt every `env` directory.
+for the package trees a registry publishes, whose files carry names the patterns match. Each covers every directory its
+glob matches, whoever wrote what is under it, so an operator's credential kept there is not sealed; a file that replaces
+the set without the line seals it. A venv's own root is not covered, since `!/*/env` would exempt every `env` directory.
 
 **The file is validated whole, and it replaces the baseline.** `ai_tools_secret_patterns__load` builds the file's path
 from the resolved operator's home, so every consumer calls it after the owner resolve (its doc comment states
@@ -125,13 +126,14 @@ a walk with no matcher would give the agent's group every path the operator name
 sandbox-owned rather than handing a possible secret back as an ordinary file, `ai-tools-lockdown` does not lock a path
 (a `--gate` caller reads exit 0 as every secret locked), `ai-tools-setgid` and `ai-tools-setfacl` do not write a group
 change or an ACL entry under the project, and `ai-tools-unclaim` does not regroup a path. The launch wrapper loads
-the file as the operator, before the drop, and refuses the launch on a refused file ([launch](launch.rule.md)),
-so the state shows before a session starts and no session leaves its files sandbox-owned on it; an edit that breaks
-the file during a session leaves that session's later writes sandbox-owned, and each handback repeats the loader's line,
-until the file is fixed and `atr projects handback` runs. The claim's `[secret]` mark ([cli](cli.rule.md)) is advisory
-and does not mark a path on a refused file. `tests/unit/secret-patterns.sh` drives the loader through each row and each
-helper's unit test drives its refusal; the boundary half is the `700` directory `tests/boundary/access.sh` probes,
-which keeps the sandbox account from putting the file into any of those states.
+the invoking operator's file, before the drop, and refuses the launch on a refused file ([launch](launch.rule.md)).
+A root helper classifies a path with the file of the operator its project resolves
+to ([ownership-and-hooks](ownership-and-hooks.rule.md)), which the wrapper cannot read where that is another operator.
+There, and where an edit breaks the file during a session, the session's later writes stay sandbox-owned, each handback
+repeating the loader's line, until the file is fixed and `atr projects handback` runs. The claim's `[secret]` mark
+([cli](cli.rule.md)) is advisory and does not mark a path on a refused file. `tests/unit/secret-patterns.sh` drives
+the loader through each row and each helper's unit test drives its refusal; the boundary half is the `700` directory
+`tests/boundary/access.sh` probes, which keeps the sandbox account from putting the file into any of those states.
 
 **Replacing rather than extending has a cost the launch wrapper reports.** A file written once holds this host
 to the set it listed then, and every line added upstream since is absent from it — a narrowing that goes unnoticed,

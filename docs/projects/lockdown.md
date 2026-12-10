@@ -15,12 +15,12 @@ atr projects lockdown ~/src/api   # scan for secret-named files and lock what it
 ```
 
 Lists every file under the project whose name matches a secret pattern, outside
-the paths you exempt, asks `Lock down these secrets now?` (default Yes),
-and makes each one yours alone, which takes the agent's read away. It runs
-through `sudo` and asks before it changes a file. Run it after adding
-a credential file to a claimed tree, or before re-running a claim that stopped.
-Without a directory it acts on the project the current directory is in, named
-on its first line.
+the paths you exempt, and once you confirm makes each one yours alone,
+which takes the agent's read away. It runs through `sudo`; its question
+defaults to No, and `-y` answers it. Run it after adding a credential file
+to a claimed tree, or before re-running a claim that stopped. Without
+a directory it acts on the project the current directory is in, named on its
+first line.
 
 ## A secret-named file is locked, not shared
 
@@ -41,13 +41,13 @@ never granted over exposed secrets. The gate is
 
 The walk enters the heavy trees a claim's own walks skip — `.venv`, caches —
 since a secret under one of them is otherwise reachable through the tree's own
-permissions. The shipped set exempts the package trees a registry publishes,
-`node_modules` and a venv's `site-packages`, whose files match the patterns
-by name and hold no secret of yours, so the walk leaves them unlocked.
-Under `.git` it skips `objects`, `refs` and `logs`, the subtrees git names
-itself and where no file lands by an operator's choice, and walks the rest,
-where a hook template or a resumed clone puts an operator-written file such
-as `hooks/deploy.pem`. The walk is
+permissions. The shipped set exempts every `node_modules` directory
+and a venv's `site-packages`, so the walk leaves a file there unlocked whatever
+its name, a credential you keep there among them; [Your own
+list](#your-own-list) seals one. Under `.git` it skips `objects`, `refs`
+and `logs`, the subtrees git names itself and where no file lands
+by an operator's choice, and walks the rest, where a hook template or a resumed
+clone puts an operator-written file such as `hooks/deploy.pem`. The walk is
 [ref-section-g6s6](../../.claude/rules/secret-handling.rule.md#ref-section-g6s6).
 
 ```bash
@@ -110,43 +110,39 @@ the shipped set, so only what it lists is sealed. A file of `!` lines alone is
 refused, so the example that opens this section writes one pattern beside them:
 `id_rsa_always_locked*.example` is a name no file carries, which keeps the file
 a list of exemptions and, on purpose, seals none of the shipped names. To keep
-the shipped names sealed, copy the patterns and the two `!` lines
-from `man 5 ai-tools-secret-patterns` and write yours beside them; a name
+the shipped names sealed, write the shipped entries you keep beside yours,
+and leave out a shipped `!` line to seal what it would exempt; a name
 the shipped set lacks, such as a key saved under another `id_` name, takes
-a line there too. A file written once holds this host to the set it named then,
-and each launch records to journald the shipped lines your file drops.
-
-A `!` line here and one in your project registry have opposite effects:
-in `project-registry` it narrows what the agent reaches, and here it widens it.
-
-A file the loader refuses — a `!` line that is not an absolute path, or `!`
-lines and no pattern — stops every launch and every command that changes
-a tree, naming the line and what to write instead. Fix it, then run
-`atr projects handback` over a project a session wrote to meanwhile.
+a line there too. `man 5 ai-tools-secret-patterns` states where the shipped
+entries are, the journal line that names what your file drops, and the files it
+refuses.
 
 ## A matched file the agent must read
 
 ```text
 !/home/op/src/api/appsettings.Development.json
+!/home/op/src/api/*/appsettings.Development.json
 ```
 
 A pattern also matches some files a build or a run reads. A web project's
 `appsettings.Development.json` is one: `dotnet build` copies it into `bin/`,
 and the app reads it when it starts in Development, so with the file locked
-both fail inside a session with `Access to the path … is denied`. The line this
-section opens with, in your `secret-patterns`, exempts that file, and a claim,
-a clone and `projects lockdown` then leave it shared. A `!` line on a directory
-exempts everything under it.
+both fail inside a session with `Access to the path … is denied`. The first
+line this section opens with exempts the file, and the second each copy a build
+writes under the project, since the `*` of a `!` line spans directories;
+a claim, a clone, `projects lockdown` and the handback then leave each shared.
+A `!` line on a directory exempts everything under it.
 
 Exempt a file only after reading it. What the agent reads can reach the model
 provider with its requests, so the file should hold only settings you are
-content to send there. These files hold no secret under their framework's own
-guidance, and each fails a build or a run while it is locked:
+content to send there; an exemption opens it whatever it holds. Each of these
+holds shared settings by its framework's convention, and each fails a build
+or a run while it is locked:
 
-| File | Why it does not hold a secret | Locked |
+| File | Its framework's convention | Locked |
 |---|---|---|
 | .NET `appsettings.Development.json` | development settings; secrets go to `dotnet user-secrets` | `dotnet build` fails with `MSB3021` |
-| Angular `environment*.ts` | compiled into the browser bundle | `ng build --configuration development` fails with `TS6053` |
+| Angular `environment.development.ts`, `environment.prod.ts` (`environment.ts` does not match a shipped pattern) | compiled into the browser bundle | `ng build --configuration development` fails with `TS6053` |
 | a project `.npmrc` without a token | registry settings; the token goes in your `~/.npmrc` | npm skips the file and its settings without a message |
 | `.env.example` | the template a project ships, with placeholder values | a read inside a session is refused |
 
@@ -172,13 +168,15 @@ of the `ai-tools` group. With the `!` line in place, the next claim, clone
 or `projects lockdown` leaves the file as it is; without one, it locks the file
 again.
 
-## A project directory named like a secret
+## A project directory named like a secret <a id="ref-section-m2p8"></a>
 
 A project whose own directory matches a pattern, such as `~/src/tokens`, is
-refused by `projects lockdown` and so by every claim and clone, with no file
-changed. Write a `!` line for the directory in your `secret-patterns`,
-which exempts every path under it, so what sits there is what the agent may
-read; or rename the directory.
+refused by `projects lockdown` before its scan, with no file changed. A claim
+then stops as it does when you decline the scan, and a clone stays on disk
+private and unregistered, as [ref-section-u2t8](clone.md#ref-section-u2t8)
+states for a scan that did not run. Write a `!` line for the directory in your
+`secret-patterns`, which exempts every path under it, so what sits there is
+what the agent may read; or rename the directory.
 
 ## Git history is a separate exposure
 

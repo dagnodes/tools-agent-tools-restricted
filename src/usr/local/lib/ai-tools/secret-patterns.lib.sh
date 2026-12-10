@@ -39,7 +39,7 @@ readonly _AI_TOOLS_SECRET_PATTERNS__LOADED=1
 # innocuous files); matching is case-insensitive, so one stem covers its case variants. The .NET entries are anchored
 # to a name (appsettings/web/connectionstrings/…) or an environment segment rather than to an extension --
 # secret-handling.rule.md states what a broad '*.*.json' catch-all would quarantine. The two '!' lines exempt
-# the package trees a registry publishes, which hold names the patterns match and no operator's secret.
+# the package trees a registry publishes, whose files carry names the patterns match, wherever their globs match.
 readonly -a _AI_TOOLS_SECRET_PATTERNS__DEFAULTS=(
     '.env' '.env.*' '*.env' 'env' '.envrc' '.environment' '.environment.*' 'environment'
     'secret' 'secrets' 'usersecrets' 'private' 'secret.*' 'secrets.*' '*.secret'

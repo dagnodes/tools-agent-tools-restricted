@@ -83,6 +83,8 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | y2t3 | [ref-section-y2t3](../docs/install/from-source.md#ref-section-y2t3) | 1. Install the PATH ordering fragment (root, once) | docs/install/from-source.md | docs/about/index.md, docs/agents/index.md |  |
 | y5t4 | [ref-section-y5t4](../docs/install/upgrade.md#ref-section-y5t4) | 0.24.0: the skills move to the asset set core | docs/install/upgrade.md | docs/development/shipped-assets.md, docs/system/index.md |  |
 | t3q8 | [ref-diagram-t3q8](../docs/naming-conventions.md#ref-diagram-t3q8) | The identities and their groups | docs/naming-conventions.md |  |  |
+| u2t8 | [ref-section-u2t8](../docs/projects/clone.md#ref-section-u2t8) | Locked before it is opened | docs/projects/clone.md | docs/projects/lockdown.md |  |
+| m2p8 | [ref-section-m2p8](../docs/projects/lockdown.md#ref-section-m2p8) | A project directory named like a secret | docs/projects/lockdown.md | docs/projects/claim.md |  |
 | r3t3 | [ref-diagram-r3t3](../docs/projects/permissions.md#ref-diagram-r3t3) | The life of a file in a claimed project | docs/projects/permissions.md |  |  |
 | j7k9 | [ref-diagram-j7k9](../docs/projects/permissions.md#ref-diagram-j7k9) | The two grants on a claimed project | docs/projects/permissions.md |  |  |
 | f5q2 | [ref-section-f5q2](../docs/rpm-packaging.md#ref-section-f5q2) | Installing and upgrading | docs/rpm-packaging.md | docs/install/upgrade.md |  |
