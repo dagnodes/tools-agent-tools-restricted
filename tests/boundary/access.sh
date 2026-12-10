@@ -69,15 +69,25 @@ for _sec in .ssh .gnupg .aws .kube .docker/config.json .netrc .config/gh/hosts.y
     fi
 done
 
-# Secret-pattern library (644 root:root) defines what basenames trigger quarantine. READ is deliberately open:
-# the built-in list is the public baseline and ships in the source repo, so the installed copy holds only what is
-# already published. WRITE is the boundary -- an agent that could edit the matcher would decide its own classification.
+# Secret-pattern library (644 root:root) defines what basenames trigger quarantine, and holds the shipped set's '!' lines
+# that exempt a package tree. READ is deliberately open: the built-in list is the public baseline and ships in the source
+# repo, so the installed copy holds only what is already published. WRITE is the boundary -- an agent that could edit
+# the matcher would decide its own classification, and one that could add a '!' line would exempt what it chose.
 # The operator's own patterns are not in this file; they live in the 700 .config/ai-tools dir this suite asserts on.
 splib=/usr/local/lib/ai-tools/secret-patterns.lib.sh
 if ! runuser -u "${SANDBOX_USER}" -- test -w "${splib}" 2>/dev/null; then
     pass "cannot write ${splib} (644 root:root): the agent cannot redefine what counts as a secret"
 else
     fail "can write ${splib} -- agent can edit the secret-pattern matcher and avoid triggering it"
+fi
+# conf.lib.sh parses and resolves every '!' line, the shipped ones and the operator's, so the agent writing it would
+# decide what an exemption covers. The directory holding both is root's, so neither is replaced by a rename either
+# (boundary/providers.sh probes the directory).
+splib_conf=/usr/local/lib/ai-tools/conf.lib.sh
+if ! runuser -u "${SANDBOX_USER}" -- test -w "${splib_conf}" 2>/dev/null; then
+    pass "cannot write ${splib_conf}: the agent cannot change what a '!' line in a secret set covers"
+else
+    fail "can write ${splib_conf} -- agent can change the parser and resolver every secret-set exemption is read with"
 fi
 
 # Skip-dir library (644 root:root) is sourced by the session sweep while it runs AS the agent. World read is intentional
