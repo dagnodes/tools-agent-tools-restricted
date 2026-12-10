@@ -22,15 +22,15 @@
 # a terminal), summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout,
 # which does not carry any other byte.
 #
-# The walk does not take a skip list: a secret under a heavy tree such as `node_modules` is reached through the project
-# root's traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree do
-# not close, and the clone's normalize opens the tree outright. Under `.git` it prunes `objects`, `refs` and `logs`
-# alone -- the subtrees git names itself, an object by its hash and a ref and its reflog by the branch name, so no
-# secret-named file lands there by an operator's choice, and a ref locked owner-only would refuse git to the agent --
-# and walks `hooks`, `info` and the rest, where a template or a resumed clone puts an operator-written file
-# (`hooks/deploy.pem`). The set is fixed here rather than read from skip-dirs.lib.sh, whose categories an operator edits
-# in operator.conf: it is a coverage decision, and a name added to a category there would reopen the gap. The per-path
-# match runs in this shell without a subprocess, which keeps a walk over such a tree to seconds.
+# The walk does not take a skip list: a secret under a heavy tree such as `.venv` is reached through the project root's
+# traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree do not
+# close, and the clone's normalize opens the tree outright. Under `.git` it prunes `objects`, `refs` and `logs` alone --
+# the subtrees git names itself, an object by its hash and a ref and its reflog by the branch name, so no secret-named
+# file lands there by an operator's choice, and a ref locked owner-only would refuse git to the agent -- and walks
+# `hooks`, `info` and the rest, where a template or a resumed clone puts an operator-written file (`hooks/deploy.pem`).
+# The set is fixed here rather than read from skip-dirs.lib.sh, whose categories an operator edits in operator.conf: it
+# is a coverage decision, and a name added to a category there would reopen the gap. The per-path match runs in this
+# shell without a subprocess, which keeps a walk over such a tree to seconds.
 #
 # Installed 750 root:root. Its domain rule is secret-handling.rule.md.
 

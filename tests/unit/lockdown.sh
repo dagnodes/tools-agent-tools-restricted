@@ -328,17 +328,20 @@ fi
 rm -f "${TESTDIR}/env-second-name"
 
 # (8) The walk does not take a skip list: a secret under a heavy tree the claim's walks skip is found and locked, since
-#     the root's traversal, the tree's world bits and the relabel reach it and the clone's normalize opens it.
+#     the root's traversal, the tree's world bits and the relabel reach it and the clone's normalize opens it. The tree
+#     is `.venv`, which the shipped set does not exempt; one under `node_modules`, which it does, is left as it was.
 full="${proj}/heavycase"
-mkdir -p "${full}/node_modules"; : > "${full}/node_modules/.env"; : > "${full}/plain.txt"
+mkdir -p "${full}/.venv" "${full}/node_modules"; : > "${full}/.venv/.env"; : > "${full}/node_modules/.env"
+: > "${full}/plain.txt"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${full}"
-chmod 0755 "${full}" "${full}/node_modules"; chmod 0644 "${full}/node_modules/.env" "${full}/plain.txt"
+chmod 0755 "${full}" "${full}/.venv" "${full}/node_modules"
+chmod 0644 "${full}/.venv/.env" "${full}/node_modules/.env" "${full}/plain.txt"
 run_gate "${full}"
-if (( LD_RC == 0 )) && cmp -s "${TESTDIR}/gate.out" <(printf '%s\0' "${full}/node_modules/.env") \
-        && [[ "$(perm "${full}/node_modules/.env")" == 600 ]]; then
-    pass "--gate finds and locks a secret under node_modules, and writes its path to stdout"
+if (( LD_RC == 0 )) && cmp -s "${TESTDIR}/gate.out" <(printf '%s\0' "${full}/.venv/.env") \
+        && [[ "$(perm "${full}/.venv/.env")" == 600 && "$(perm "${full}/node_modules/.env")" == 644 ]]; then
+    pass "--gate finds and locks a secret under .venv, writes its path to stdout, and leaves node_modules' as it was"
 else
-    fail "--gate over node_modules: rc=${LD_RC}, .env $(perm "${full}/node_modules/.env"): $(tr '\n' '|' < "${TESTDIR}/gate.err")"
+    fail "--gate over .venv and node_modules: rc=${LD_RC}, .venv/.env $(perm "${full}/.venv/.env"), node_modules/.env $(perm "${full}/node_modules/.env"): $(tr '\n' '|' < "${TESTDIR}/gate.err")"
 fi
 
 # A secret-patterns file that is present and cannot be read refuses the sweep before its first write (exit 1,

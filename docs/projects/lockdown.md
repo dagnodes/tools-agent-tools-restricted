@@ -111,11 +111,11 @@ refused, so the example that opens this section writes one pattern beside them:
 `id_rsa_always_locked*.example` is a name no file carries, which keeps the file
 a list of exemptions and, on purpose, seals none of the shipped names. To keep
 the shipped names sealed, write the shipped entries you keep beside yours,
-and leave out a shipped `!` line to seal what it would exempt; a name
-the shipped set lacks, such as a key saved under another `id_` name, takes
-a line there too. `man 5 ai-tools-secret-patterns` states where the shipped
-entries are, the journal line that names what your file drops, and the files it
-refuses.
+and leave out a shipped `!` line to seal what your patterns name under it;
+a name the shipped set lacks, such as a key saved under another `id_` name,
+takes a line there too. `man 5 ai-tools-secret-patterns` states
+where the shipped entries are, the journal line that names what your file
+drops, and the files it refuses.
 
 ## A matched file the agent must read
 
@@ -129,7 +129,8 @@ A pattern also matches some files a build or a run reads. A web project's
 and the app reads it when it starts in Development, so with the file locked
 both fail inside a session with `Access to the path … is denied`. The first
 line this section opens with exempts the file, and the second each copy a build
-writes under the project, since the `*` of a `!` line spans directories;
+writes under the project, since the `*` of a `!` line spans directories: it
+covers every file of that name under the project, one created later included;
 a claim, a clone, `projects lockdown` and the handback then leave each shared.
 A `!` line on a directory exempts everything under it.
 

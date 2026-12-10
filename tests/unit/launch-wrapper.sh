@@ -913,8 +913,9 @@ else
     # at a manifest directory and an operator.conf that enable it. The launcher as shipped clears them, so the launcher
     # gate reads the host's own and refuses the name (MSG-F8N3, or MSG-V4U4 where the host's set is empty). The control
     # is the same launcher with its unset line removed: the gate takes the fixture and passes, and the launch stops
-    # at the executable resolution, where no stable link carries the fixture's name (MSG-S4B3).
-    readonly unset_line='unset AI_TOOLS_AGENTS_DIR AI_TOOLS_INTEGRATIONS_DIR AI_TOOLS_OPERATOR_CONF'
+    # at the executable resolution, where no stable link carries the fixture's name (MSG-S4B3). The same line clears
+    # the secret-patterns file hook, which the secret-patterns gate reads past the launcher gate this probe stops at.
+    readonly unset_line='unset AI_TOOLS_AGENTS_DIR AI_TOOLS_INTEGRATIONS_DIR AI_TOOLS_OPERATOR_CONF AI_TOOLS_SECRET_PATTERNS_FILE'
     probe_agents="${wdir}/agents.d"
     probe_conf="${wdir}/operator.conf"
     mkdir -m 0755 "${probe_agents}"
