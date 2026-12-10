@@ -2068,6 +2068,10 @@ This command must run as root: stopping a session means signalling ${SANDBOX_USE
 WARNING.
 reset the SELinux label under ${canonical} except these hardlinked paths, which keep ai_tools_project_t: ${kept:\-the walker printed no detail}; list the hardlinked files the tree holds now with: find $(printf '%q' "${canonical}") \-xdev \-type f \-links +1
 .TP
+.B MSG-C7J6
+ERROR.
+refused ${canonical}: no enabled project of the project registry holds it \-\- nothing changed
+.TP
 .B MSG-H9D4
 ERROR.
 \-\-unlisted: ${caller} is not a configured operator \-\- nothing changed
@@ -2107,6 +2111,10 @@ unknown option: ${_arg}
 .B MSG-V9Q6
 ERROR.
 \-\-unlisted: unknown invoking uid ${caller_uid} \-\- nothing changed
+.TP
+.B MSG-X3Z5
+ERROR.
+refused ${canonical}: an excluded or disabled line of the project registry covers it \-\- nothing changed
 .TP
 .B MSG-Z5S7
 WARNING.

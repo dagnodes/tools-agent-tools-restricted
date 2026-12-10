@@ -862,10 +862,10 @@ invents an entry — a path the file does not name is refused, naming `projects 
 a claim and a claim scans for secrets first.
 
 What disabling costs is everything downstream of the registry, and the verb says so: the root helpers resolve a path's
-owner through the same allow/exclude matcher, so while a project is disabled `ai-tools-unclaim`, `-chown`, `-setfacl`
-and `-setgid` fail to resolve an owner and **exit 0 without touching the tree**, and `ai-tools-lockdown` refuses.
-The ownership handback therefore stops restoring files written under it — the consequence to know before disabling
-a project a session is still writing to.
+owner through the same allow/exclude matcher, so while a project is disabled `ai-tools-chown`, `-setfacl` and `-setgid`
+fail to resolve an owner and **exit 0 without touching the tree**, and `ai-tools-unclaim` and `ai-tools-lockdown`
+refuse. The ownership handback therefore stops restoring files written under it — the consequence to know
+before disabling a project a session is still writing to.
 
 An unclaim whose hand-back did not run makes the same edit at its end: the line is disabled instead of deleted
 ([Unclaim](#unclaim)).

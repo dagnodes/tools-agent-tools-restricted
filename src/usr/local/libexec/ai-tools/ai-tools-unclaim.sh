@@ -17,9 +17,10 @@
 # heavy trees, is reverted by a dedicated pass, so git history is revoked with the rest.
 #
 # Invoked as root via sudo by `atr projects unclaim`: root is what a chgrp to an arbitrary group, and a change to a file
-# the projects user does not own, need. The path and the target group the CLI passes are re-validated here, and the path
-# must resolve at or under a registered project (the operator's project registry) or the helper is a no-op. A registry
-# the loader refuses, a line the grammar refuses among the reasons, does not list any project.
+# the projects user does not own, need. The path and the target group the CLI passes are re-validated here, and a path
+# that does not resolve at or under an enabled project in the operator's project registry is refused with exit 1
+# before any change: the CLI reads exit 0 as the agent's access removed. A registry the loader refuses, a line
+# the grammar refuses among the reasons, does not list any project.
 #
 # Two modes, differing ONLY in which paths they accept -- never in what they do to a path they accept, so one reversal
 # is described once and tested once:
@@ -160,6 +161,11 @@ canonical="$(realpath -e "${TARGET}" 2>/dev/null)" || exit 0
 # Refuse the whole pass if the project root is a protected system directory.
 ai_tools_safe_paths__assert_safe_target "${canonical}" "unclaim" || exit 3
 
+# The listed mode's refusal, reached from the owner resolve and the membership read alike.
+_ai_tools_unclaim__refuse_unregistered_target() {
+    die MSG-C7J6 "refused ${canonical}: no enabled project of the project registry holds it -- nothing changed"
+}
+
 if ${UNLISTED}; then
     # No allowlist entry names this tree, so its owner cannot be resolved from one. The identity bounding the walk is
     # instead the operator who INVOKED sudo, validated against OPERATORS in operator.conf: operator A can never rewrite
@@ -191,9 +197,9 @@ if ${UNLISTED}; then
     [[ "${caller}" == "${AI_TOOLS_OPERATOR__OPERATORS[0]}" ]] && is_primary=primary
     ALLOWLIST="$(ai_tools_operator__get_allowlist_path "${caller}" "${is_primary}")"
 else
-    # Resolve the operator that owns this project (operator.lib.sh); no owner -> exit without acting. The guard then
-    # acts only on paths the resolved operator or the sandbox account hold.
-    ai_tools_operator__resolve_owner "${canonical}" || exit 0
+    # Resolve the operator that owns this project (operator.lib.sh). The guard then acts only on paths the resolved
+    # operator or the sandbox account hold.
+    ai_tools_operator__resolve_owner "${canonical}" || _ai_tools_unclaim__refuse_unregistered_target
     ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}"
 fi
 readonly ALLOWLIST PROJECTS_UID
@@ -259,7 +265,8 @@ _is_allowed() {
 # on a foreign target). The management CLI runs the hand-back BEFORE it drops the allowlist entry, so a legitimate
 # unclaim still resolves its owner and stays listed here. `--unlisted` swaps this whole-tree gate for the per-path
 # residue gate in _safe_unclaim; it never runs with neither.
-_is_excluded "${canonical}" && exit 0
+_is_excluded "${canonical}" \
+    && die MSG-X3Z5 "refused ${canonical}: an excluded or disabled line of the project registry covers it -- nothing changed"
 if ${UNLISTED}; then
     # `--unlisted` is for a tree NO allowlist names. If the caller's own allowlist does name it, the caller chose
     # the wrong mode: refuse rather than run the narrower per-path gate over a registered project, where the full walk
@@ -268,7 +275,7 @@ if ${UNLISTED}; then
         die MSG-R9H2 "--unlisted on a registered project ${canonical} -- use the listed mode; nothing changed"
     fi
 else
-    _is_allowed "${canonical}" || exit 0
+    _is_allowed "${canonical}" || _ai_tools_unclaim__refuse_unregistered_target
 fi
 
 # _is_residue <fd> <uid> <gid>: 0 when the pinned inode still carries the ai-tools fingerprint -- owned by the sandbox
