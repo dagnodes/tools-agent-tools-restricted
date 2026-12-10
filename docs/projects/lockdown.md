@@ -105,7 +105,7 @@ in `man 5 ai-tools-secret-patterns`.
 
 ```bash
 cat ~/src/api/appsettings.Development.json   # read what the agent would read
-chgrp ai-tools ~/src/api/appsettings.Development.json
+sudo chgrp ai-tools ~/src/api/appsettings.Development.json
 chmod 660 ~/src/api/appsettings.Development.json
 ```
 
@@ -120,8 +120,9 @@ Unlock such a file only after reading it. What the agent reads can reach
 the model provider with its requests, so the file should hold only settings you
 are content to send there; keep a password or a key in user secrets
 or an environment variable instead. The `chgrp` and `chmod` pair unlocks
-the file so the sandboxed agent can access it. The next claim, clone
-or `projects lockdown` over the project locks it again.
+the file so the sandboxed agent can access it. The `chgrp` runs under `sudo`
+because your account is not a member of the `ai-tools` group. The next claim,
+clone or `projects lockdown` over the project locks it again.
 
 ## Git history is a separate exposure
 
