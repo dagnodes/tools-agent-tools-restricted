@@ -549,6 +549,11 @@ else
     fail "a project named tokens: rc=${LD_RC}, modes now: $(modes_of "${tokens_root}" | tr '\n' '|') (want 1, ${before//$'\n'/|})"
 fi
 assert_msg MSG-X6F8 "$(cat "${TESTDIR}/tokens-out")" "the refusal names the secret-named project directory under its code"
+if grep -qF "!${tokens_root}" "${TESTDIR}/tokens-out" && grep -qF 'rename the directory' "${TESTDIR}/tokens-out"; then
+    pass "the refusal names both remedies: the '!' line for the directory and a rename"
+else
+    fail "the refusal does not name the '!' line for ${tokens_root} and a rename: $(tr '\n' '|' < "${TESTDIR}/tokens-out")"
+fi
 run_ld "${other_root}" "${TESTDIR}/plain-name-out" --yes
 if (( LD_RC == 0 )) && [[ "$(perm "${other_root}")" == 755 && "$(perm "${other_root}/.env")" == 600 ]]; then
     pass "control: the same tree under another name is locked, its root left as it was"
