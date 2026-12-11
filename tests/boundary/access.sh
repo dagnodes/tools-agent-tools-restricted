@@ -90,6 +90,18 @@ if ! runuser -u "${SANDBOX_USER}" -- test -w "${splib_conf}" 2>/dev/null; then
 else
     fail "can write ${splib_conf} -- agent can change the parser and resolver every secret-set exemption is read with"
 fi
+# The shipped set as a file (644 root:root), which an operator appends to their own secret-patterns. The loader does not
+# read it, so what the agent writing it would decide is the next file an operator writes from it: a '!' line there
+# exempts what the agent chose. Its directory is probed with it, since a rename there replaces the file.
+for _p in /usr/share/ai-tools/secret-patterns /usr/share/ai-tools; do
+    if [[ ! -e "${_p}" ]]; then
+        skip_required "write probe of ${_p}" "${_p} is not installed -- reinstall ai-tools-base"
+    elif ! runuser -u "${SANDBOX_USER}" -- test -w "${_p}" 2>/dev/null; then
+        pass "cannot write ${_p}: the agent cannot change the shipped set an operator appends from"
+    else
+        fail "can write ${_p} -- agent can put lines into the next secret-patterns an operator writes from the shipped file"
+    fi
+done
 
 # Skip-dir library (644 root:root) is sourced by the session sweep while it runs AS the agent. World read is intentional
 # and required; the content is not sensitive.

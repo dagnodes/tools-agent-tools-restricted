@@ -563,6 +563,9 @@ install -m 0644 src%{_datadir}/ai-tools/gitignore %{buildroot}%{_datadir}/ai-too
 install -d -m 0755 %{buildroot}%{_datadir}/ai-tools/audit
 install -m 0644 src%{_datadir}/ai-tools/audit/ai-tools-cmd.rules.example \
     %{buildroot}%{_datadir}/ai-tools/audit/ai-tools-cmd.rules.example
+# The shipped secret patterns as a file an operator appends to their own; the loader reads the
+# library's array.
+install -m 0644 src%{_datadir}/ai-tools/secret-patterns %{buildroot}%{_datadir}/ai-tools/secret-patterns
 # Shipped assets: pristine copies under %{_datadir} are the reseed source (rpm-owned). The LIVE copies under
 # /opt/ai-tools/<kind> are NOT rpm-owned (like .gitignore); %post seeds them when absent, so an erase or an upgrade
 # preserves an operator-updated copy. The interactive version update is offered by install.sh and ai-tools-bootstrap
@@ -1855,6 +1858,7 @@ fi
 %{_datadir}/ai-tools/gitignore
 %dir %attr(0755, root, root) %{_datadir}/ai-tools/audit
 %attr(0644, root, root) %{_datadir}/ai-tools/audit/ai-tools-cmd.rules.example
+%attr(0644, root, root) %{_datadir}/ai-tools/secret-patterns
 
 %files -n ai-tools-integration
 # Umbrella metapackage: no files of its own; weakly pulls the ai-tools-integration-* members.

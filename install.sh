@@ -1200,6 +1200,7 @@ do_summary() {
     _chk /usr/share/ai-tools/codex/requirements.toml
     _chk /usr/share/ai-tools/codex/managed_config.toml
     _chk /usr/share/ai-tools/audit/ai-tools-cmd.rules.example
+    _chk /usr/share/ai-tools/secret-patterns
     _chk /etc/codex/skills
     _chk /opt/ai-tools/.codex/post-tool-hook.sh
     _chk /opt/ai-tools/.codex/session-hook.sh
@@ -2964,6 +2965,12 @@ do_install() {
     install -o root -g root -m 644 "${SCRIPT_DIR}/src/usr/share/ai-tools/audit/ai-tools-cmd.rules.example" \
         /usr/share/ai-tools/audit/ai-tools-cmd.rules.example
 
+    # The shipped secret patterns as a file an operator appends to their own; the loader reads the library's array
+    # (secret-handling.rule.md).
+    log "/usr/share/ai-tools/secret-patterns (the shipped secret patterns)"
+    install -o root -g root -m 644 "${SCRIPT_DIR}/src/usr/share/ai-tools/secret-patterns" \
+        /usr/share/ai-tools/secret-patterns
+
     # The seeder, the retired-list pass and the reconcile write the shared roots, and run under the assets lock
     # (managed-assets.lib.sh) as one step, so an `atr admin assets` verb run beside this install does not interleave its
     # writes with theirs; the reconcile adopts the lock this shell holds.
@@ -3416,6 +3423,7 @@ do_uninstall() {
     ai_tools_managed_assets__unlink_shared_root /opt/ai-tools/skills /etc/codex/skills /usr/share/ai-tools/skills/README.md
     rmdir /etc/codex 2>/dev/null || true
     rm -rf /usr/share/ai-tools/codex
+    rm -f /usr/share/ai-tools/secret-patterns
     # Units, after the stop/disable. Globs cover the handback socket+service and the relabel path+service in one sweep,
     # plus the updater service+timer.
     rm -f /usr/lib/systemd/system/ai-tools-*
