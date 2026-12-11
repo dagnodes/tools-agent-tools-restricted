@@ -99,23 +99,23 @@ its mode.
 
 ## Your own list
 
-```text
-# ~/.config/ai-tools/secret-patterns
-id_rsa_always_locked*.example
-!/home/op/src/web/src/environments
+```bash
+cat /usr/share/ai-tools/secret-patterns >> ~/.config/ai-tools/secret-patterns
+echo '!/home/op/src/api/.env.example' >> ~/.config/ai-tools/secret-patterns
 ```
 
 Your own list lives at `~/.config/ai-tools/secret-patterns` and **replaces**
-the shipped set, so only what it lists is sealed. A file of `!` lines alone is
-refused, so the example that opens this section writes one pattern beside them:
-`id_rsa_always_locked*.example` is a name no file carries, which keeps the file
-a list of exemptions and, on purpose, seals none of the shipped names. To keep
-the shipped names sealed, write the shipped entries you keep beside yours,
-and leave out a shipped `!` line to seal what your patterns name under it;
-a name the shipped set lacks, such as a key saved under another `id_` name,
-takes a line there too. `man 5 ai-tools-secret-patterns` states
-where the shipped entries are, the journal line that names what your file
-drops, and the files it refuses.
+the shipped set, so only what it lists is sealed. The first command appends
+the shipped set, which the package installs
+as `/usr/share/ai-tools/secret-patterns`, and the second adds an exemption
+beside it. A file of `!` lines alone is refused; one that keeps exemptions
+alone writes one pattern no file carries beside them, such
+as `id_rsa_always_locked*.example`, and seals none of the shipped names. Leave
+out a shipped `!` line to seal what your patterns name under it; a name
+the shipped set lacks, such as a key saved under another `id_` name, takes
+a line too. `man 5 ai-tools-secret-patterns` states the command that prints
+the shipped entries your file does not hold, the journal line that names
+what your file drops, and the files it refuses.
 
 ## A matched file the agent must read
 

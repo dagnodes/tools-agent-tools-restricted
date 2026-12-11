@@ -458,11 +458,12 @@ check_secret_patterns_page() {
     fi
     check_seed_header ai_tools_conf__get_secret_patterns_seed ai-tools-secret-patterns
 
-    # The page's example lines load as the set they show: the entry lines of EXAMPLES (not the CLI invocations) are
-    # written to a file, read through the library's own loader, and must come back one for one, each pattern a basename
-    # glob with no '/' and each '!' line an exemption.
+    # The page's example lines load as the set they show: the entry lines of its example blocks (not the commands,
+    # a pipeline's continuation line among them) are written to a file, read through the library's own loader, and must
+    # come back one for one, each pattern a basename glob with no '/' and each '!' line an exemption.
     local -a examples=() loaded=(); local pattern bad=0 file
-    mapfile -t examples < <(man_examples "${SECRET_MAN}" | grep -vE '^(atr|ai-tools|#|$)' || true)
+    mapfile -t examples < <(man_examples "${SECRET_MAN}" \
+        | grep -vE '^([[:space:]]*(atr|ai-tools|cat|echo|grep|journalctl) |#|$)' || true)
     if (( ${#examples[@]} == 0 )); then
         fail "ai-tools-secret-patterns(5) EXAMPLES carry no pattern line to check"; return
     fi
@@ -499,6 +500,8 @@ check_secret_patterns_page
 # disagree.
 CONFIG_TEMPLATES="${ROOT}/src/etc/ai-tools"
 [[ -d "${CONFIG_TEMPLATES}" ]] || CONFIG_TEMPLATES="/etc/ai-tools"
+SHIPPED_PATTERNS="${ROOT}/src/usr/share/ai-tools/secret-patterns"
+[[ -r "${SHIPPED_PATTERNS}" ]] || SHIPPED_PATTERNS="/usr/share/ai-tools/secret-patterns"
 
 # check_config_page <page-name> <config-file> <TH-NAME>
 check_config_page() {
@@ -636,9 +639,10 @@ check_messages_pointers
 
 # ── Config headers are fixed-width text ───────────────────────────────────────────────────────
 # An operator reads a config file in a terminal, which does not reflow it, so every header this project writes --
-# the two seeds and the two shipped templates -- holds to 72 columns. The rule is the checker's `--config-header` mode
-# (the ai-tools-technical-writing skill of the pinned core release, through tools/lib/assets.sh); this runs it
-# over the four. Where a line breaks is the formatter's, so the width is the whole check.
+# the two seeds, the two shipped templates and the shipped secret patterns an operator appends from -- holds to 72
+# columns. The rule is the checker's `--config-header` mode (the ai-tools-technical-writing skill of the pinned core
+# release, through tools/lib/assets.sh); this runs it over each. Where a line breaks is the formatter's, so the width is
+# the whole check.
 section "config headers: 72 columns (unit)"
 PROSE_CHECK=""
 # shellcheck source=SCRIPTDIR/../../tools/lib/assets.sh
@@ -661,10 +665,11 @@ check_config_headers() {
     ai_tools_conf__get_allowlist_seed > "${dir}/project-registry"
     ai_tools_conf__get_secret_patterns_seed > "${dir}/secret-patterns"
     out="$(python3 "${PROSE_CHECK}" --config-header "${dir}/project-registry" "${dir}/secret-patterns" \
-        "${CONFIG_TEMPLATES}/operator.conf" "${CONFIG_TEMPLATES}/endpoints/custom-claude-endpoint.conf" 2>&1)" || rc=$?
+        "${CONFIG_TEMPLATES}/operator.conf" "${CONFIG_TEMPLATES}/endpoints/custom-claude-endpoint.conf" \
+        "${SHIPPED_PATTERNS}" 2>&1)" || rc=$?
     rm -rf "${dir}"
     if (( rc == 0 )); then
-        pass "the two seeded headers and the two shipped templates hold to 72 columns"
+        pass "the two seeded headers, the two shipped templates and the shipped secret patterns hold to 72 columns"
     else
         fail "a config header breaks the width rule:"$'\n'"${out}"
     fi

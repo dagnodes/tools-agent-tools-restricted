@@ -7,6 +7,7 @@ paths:
   - "src/usr/local/libexec/ai-tools/ai-tools-setfacl.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-setgid.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-unclaim.sh"
+  - "src/usr/share/ai-tools/secret-patterns"
 ---
 
 # Secret-named file handling
@@ -66,10 +67,10 @@ the stronger form: an excluded subtree is skipped by every walk whatever its mod
 `~/.config/ai-tools`), beside `~/.config/ai-tools/project-registry` and owned the same way: the operator edits it,
 `SANDBOX_USER` — neither its owner nor in its group, and unable to enter the directory — can neither read nor write it,
 and the root helpers read it on the operator's behalf, so the agent cannot weaken its own secret classification.
-`atr admin operators add` seeds it with the header alone — what the file is, the replace rule, an example line
-and `ai-tools-secret-patterns(5)`, the page that holds the reference ([providers](providers.rule.md) states why a seeded
-header is a pointer) — so the baseline stays in force and each upgrade's additions reach that operator until they write
-a pattern of their own.
+`atr admin operators add` seeds it with the header alone — what the file is, the replace rule and the shipped file
+to copy the baseline from, an example line and `ai-tools-secret-patterns(5)`, the page that holds the reference
+([providers](providers.rule.md) states why a seeded header is a pointer) — so the baseline stays in force and each
+upgrade's additions reach that operator until they write a pattern of their own.
 
 **The library.** Every component that classifies a path sources `/usr/local/lib/ai-tools/secret-patterns.lib.sh`
 (`644 root:root`, in a directory `SANDBOX_USER` cannot write) for one loader and one classifier over that file, so no
@@ -79,9 +80,18 @@ two of them drift apart. Its built-in list is the **public baseline** — the cr
 `tests/boundary/access.sh` asserts that as the agent. `ai-tools-chown` reads it from `ai_tools_handback_t` (inherited
 from the handback daemon, no transition), which the policy grants `libs_read_lib_files` for the `lib_t`-labelled
 library. The baseline is incomplete by construction, since it tracks conventions that keep appearing:
-a deployment-specific name belongs in the operator's file, alongside the baseline entries they still want, and a general
-one missing from the baseline goes upstream, since the library is rpm-owned and not `%config`, so an edit there is lost
-on upgrade.
+a deployment-specific name belongs in the operator's file, alongside the baseline entries they still want, appended
+from the shipped file, and a general one missing from the baseline goes upstream, since the library is rpm-owned and not
+`%config`, so an edit there is lost on upgrade.
+
+**The shipped file.** `/usr/share/ai-tools/secret-patterns` (`644 root:root`, in `ai-tools-base` with the library)
+carries the shipped set in the grammar of the operator's file, one entry to a line under a `#` header that reads
+the same once appended to that file, so an operator keeps the baseline by appending it to their own. The loader does not
+read it, so it is not an input to any classification and does not add a refusal. `tests/unit/secret-patterns.sh` loads
+it as an operator's file and holds the set it publishes equal to the library's array, so a change to the shipped set
+edits both in one commit. A copy holds the entries of the release it was made from, and an entry a later release adds is
+among the lines the drift line names as dropped. `tests/boundary/access.sh` holds the file and its directory unwritable
+for the sandbox account, since a line placed there would reach the next file an operator writes from it.
 
 **The grammar.** A line, trimmed, is blank or a whole-line `#` comment, an exemption (it opens with `!`), or a pattern.
 A pattern is taken literally, a basename glob matched case-insensitively. An exemption is read with the project
