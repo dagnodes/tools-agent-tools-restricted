@@ -7,14 +7,15 @@
 # then asserts the security-critical properties -- credential names match, matching is case-insensitive,
 # and environment/name-anchored .NET configs match while plain configs and build artifacts the toolchain must read do
 # NOT (a false positive quarantines a build input and breaks the build). It then drives the loader through each file it
-# refuses and the classifier through the '!' exemptions. Run as root via sudo (the suite contract); does not need
-# privilege of its own.
+# refuses and the classifier through the '!' exemptions, and holds the installed /usr/share/ai-tools/secret-patterns
+# to the library's set. Run as root via sudo (the suite contract); does not need privilege of its own.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 
 readonly LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 readonly CONF_LIB="${LIB%/*}/conf.lib.sh"
+readonly SHIPPED_FILE="/usr/share/ai-tools/secret-patterns"
 section "secret classifier: shared matcher defaults (unit)"
 
 if [[ ! -r "${LIB}" ]]; then
@@ -434,6 +435,33 @@ for sealed in /home/op/api/env /home/op/api/env/lib/python3.12/cacert.pem /home/
     ai_tools_secret_patterns__is_secret_path "${sealed}" || { fail "secret-named path read as exempt: ${sealed}"; shipped_ok=false; }
 done
 ${shipped_ok} && pass "the shipped '!' lines exempt node_modules and site-packages, and nothing beside them"
+
+# (14) The shipped set installed as a file, which an operator appends to their own, holds the library's set: loaded
+# through the file hook as an operator's file it is accepted, and the drift report then does not report a difference
+# from the array. That one comparison holds the file valid in the grammar and equal to the array as a set. The control is
+# a copy without one entry, which the report names as dropped.
+if [[ ! -r "${SHIPPED_FILE}" ]]; then
+    skip_required "the shipped set as a file" "${SHIPPED_FILE} is not readable -- reinstall ai-tools-base"
+else
+    rc=0
+    AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_FILE}"
+    ai_tools_secret_patterns__load 2>"${TESTDIR}/loader-err" >/dev/null || rc=$?
+    drift_rc=0; out="$(ai_tools_secret_patterns__format_drift)" || drift_rc=$?
+    if (( rc == 0 && drift_rc == 1 )) && [[ -z "${out}" ]]; then
+        pass "${SHIPPED_FILE} loads at status 0 and holds the library's set (${#_AI_TOOLS_SECRET_PATTERNS__LINES[@]} entries)"
+    else
+        fail "${SHIPPED_FILE} does not hold the library's set: load rc=${rc} ($(cat "${TESTDIR}/loader-err")), drift rc=${drift_rc}: ${out}"
+    fi
+    grep -vxF '*.pem' "${SHIPPED_FILE}" > "${TESTDIR}/shipped-without-one"
+    AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/shipped-without-one"
+    rc=0; ai_tools_secret_patterns__load 2>/dev/null || rc=$?
+    out="$(ai_tools_secret_patterns__format_drift)" || true
+    if (( rc == 0 )) && [[ "${out}" == *"adds 0; drops 1 (*.pem)"* ]]; then
+        pass "a copy of ${SHIPPED_FILE} without one entry is reported dropping it"
+    else
+        fail "a copy without *.pem: load rc=${rc}, drift: ${out}"
+    fi
+fi
 
 unset AI_TOOLS_SECRET_PATTERNS_FILE
 

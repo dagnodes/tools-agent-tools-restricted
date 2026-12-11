@@ -40,6 +40,8 @@ readonly _AI_TOOLS_SECRET_PATTERNS__LOADED=1
 # to a name (appsettings/web/connectionstrings/…) or an environment segment rather than to an extension --
 # secret-handling.rule.md states what a broad '*.*.json' catch-all would quarantine. The two '!' lines exempt
 # the package trees a registry publishes, whose files carry names the patterns match, wherever their globs match.
+# /usr/share/ai-tools/secret-patterns carries the same set as a file an operator appends from, which this loader does
+# not read; tests/unit/secret-patterns.sh holds the two equal, so a change to the set edits both in one commit.
 readonly -a _AI_TOOLS_SECRET_PATTERNS__DEFAULTS=(
     '.env' '.env.*' '*.env' 'env' '.envrc' '.environment' '.environment.*' 'environment'
     'secret' 'secrets' 'usersecrets' 'private' 'secret.*' 'secrets.*' '*.secret'
