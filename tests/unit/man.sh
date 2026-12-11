@@ -458,9 +458,9 @@ check_secret_patterns_page() {
     fi
     check_seed_header ai_tools_conf__get_secret_patterns_seed ai-tools-secret-patterns
 
-    # The page's example patterns load as patterns: the pattern-shaped lines of EXAMPLES (not the CLI invocations) are
-    # written to a file, read through the library's own loader, and must come back one for one, each a basename glob
-    # with no '/'.
+    # The page's example lines load as the set they show: the entry lines of EXAMPLES (not the CLI invocations) are
+    # written to a file, read through the library's own loader, and must come back one for one, each pattern a basename
+    # glob with no '/' and each '!' line an exemption.
     local -a examples=() loaded=(); local pattern bad=0 file
     mapfile -t examples < <(man_examples "${SECRET_MAN}" | grep -vE '^(atr|ai-tools|#|$)' || true)
     if (( ${#examples[@]} == 0 )); then
@@ -468,17 +468,23 @@ check_secret_patterns_page() {
     fi
     file="$(mktemp)"
     printf '%s\n' "${examples[@]}" > "${file}"
-    AI_TOOLS_SECRET_PATTERNS_FILE="${file}" ai_tools_secret_patterns__load
-    loaded=( "${AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}" )
+    # The page's paths name a host the run is not on, so the resolution of a glob-free '!' line is stubbed to keep
+    # the path as written, in a subshell: what is checked is the grammar the page shows, not this host's directories.
+    mapfile -t loaded < <(
+        ai_tools_conf__resolve_exclusion_path() { ai_tools_conf__value="$1"; }
+        AI_TOOLS_SECRET_PATTERNS_FILE="${file}" ai_tools_secret_patterns__load || exit 1
+        printf '%s\n' "${AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}" \
+            ${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]+"${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]}"})
     rm -f "${file}"
     _AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED=""
     for pattern in "${examples[@]}"; do
-        [[ "${pattern}" == */* ]] && { fail "ai-tools-secret-patterns(5) example carries a '/', which a basename glob never matches: ${pattern}"; bad=1; }
+        [[ "${pattern}" != '!'* && "${pattern}" == */* ]] \
+            && { fail "ai-tools-secret-patterns(5) example carries a '/', which a basename glob never matches: ${pattern}"; bad=1; }
     done
     if (( ${#loaded[@]} != ${#examples[@]} )); then
-        fail "ai-tools-secret-patterns(5) EXAMPLES: ${#examples[@]} pattern lines loaded as ${#loaded[@]} patterns"; bad=1
+        fail "ai-tools-secret-patterns(5) EXAMPLES: ${#examples[@]} entry lines loaded as ${#loaded[@]} entries"; bad=1
     fi
-    (( bad )) || pass "every pattern line in ai-tools-secret-patterns(5) EXAMPLES loads through the shared matcher (${#examples[@]} patterns)"
+    (( bad )) || pass "every entry line in ai-tools-secret-patterns(5) EXAMPLES loads through the shared loader (${#examples[@]} entries)"
     th_version "${SECRET_MAN}" AI-TOOLS-SECRET-PATTERNS
 }
 check_secret_patterns_page

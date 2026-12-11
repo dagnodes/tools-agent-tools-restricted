@@ -400,7 +400,7 @@ of the two forms: the resolved form alone stops covering the written path once a
 and the written form alone misses an exclusion the operator spelled through one.
 
 The resolution follows a symlink only where the sandbox account can neither remove, replace nor move it
-(`_ai_tools_conf__resolve_exclusion_path`). A link in a tree that account co-writes therefore does not decide
+(`ai_tools_conf__resolve_exclusion_path`). A link in a tree that account co-writes therefore does not decide
 what an exclusion covers, whoever made it: the loader refuses the whole read (`MSG-Y5N6`, naming the entry, the link,
 the reason and the real path to write), both arrays come back empty, the wrapper refuses the launch (`MSG-Z3Q6`) and no
 helper resolves an owner or acts on a path under that file, until the entry is rewritten as the real path. A directory

@@ -277,6 +277,47 @@ chmod 644 "${broken_toolchain}"
 run "${broken_toolchain}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_residue
 refused "the residue gate refuses when toolchain.lib.sh will not load (fail closed)" MSG-U9K8
 
+# ── (1d2) The secret-patterns gate: a file the loader refuses refuses the launch ── The gate loads the operator's own
+# secret-patterns (off ${HOME}) with its status checked: a refused file refuses under the gate's code,
+# after the loader's line, and names the handback of the project; an absent file and a valid one pass. The refusal runs
+# with a PATH that does not find `logger`, read first as the case's setup, since the gate does not depend on it. A copy
+# of the library repointed at a missing secret-patterns library refuses.
+patterns_file="${home}/.config/ai-tools/secret-patterns"
+patterns() {  # patterns <line>... : the operator's secret-patterns, one line per argument; no argument removes it
+    if [[ $# -eq 0 ]]; then rm -f "${patterns_file}"; return; fi
+    printf '%s\n' "$@" > "${patterns_file}"
+    chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${patterns_file}"; chmod 0600 "${patterns_file}"
+}
+no_logger_path="${TESTDIR}/no-logger-path"; mkdir -m 0755 "${no_logger_path}"
+patterns
+FIXTURE_PROJECT_DIR="${approved}" run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_secret_patterns
+passed "control: no secret-patterns file passes the gate"
+patterns '.env*' "!${approved}/web"
+FIXTURE_PROJECT_DIR="${approved}" run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_secret_patterns
+passed "control: a file with a pattern and a valid '!' line passes the gate"
+patterns '.env*' '!node_modules'
+FIXTURE_PROJECT_DIR="${approved}" run "${LIB}" "${PROJECTS_USER}" "${approved}" eval \
+    "PATH=${no_logger_path}; if command -v logger >/dev/null; then exit 96; fi; ai_tools_launch_wrapper__gate_secret_patterns"
+if (( RC == 96 )); then
+    fail "the setup: logger is found on ${no_logger_path} -- the refusal below is not read without it"
+else
+    refused "a relative '!' line refuses the launch, with no logger on PATH" MSG-G3J8
+    assert_msg MSG-R2N8 "${OUT}" "and the loader's line names the '!' line above the refusal"
+    says "and the refusal names the handback of the project" "$(cli_cmd_text ai-tools.projects.handback) ${approved}"
+fi
+patterns "!${approved}/web"
+FIXTURE_PROJECT_DIR="${approved}" run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_secret_patterns
+refused "a file of '!' lines and no pattern refuses the launch" MSG-G3J8
+assert_msg MSG-J7A5 "${OUT}" "and the loader's line names the missing pattern"
+patterns
+broken_patterns="${TESTDIR}/launch-nopatterns.lib.sh"
+sed 's#^readonly SECRET_PATTERNS_LIB=.*#readonly SECRET_PATTERNS_LIB="/nonexistent/ai-tools/secret-patterns.lib.sh"#' \
+    "${LIB}" > "${broken_patterns}"
+chmod 644 "${broken_patterns}"
+FIXTURE_PROJECT_DIR="${approved}" run "${broken_patterns}" "${PROJECTS_USER}" "${approved}" \
+    ai_tools_launch_wrapper__gate_secret_patterns
+refused "the gate refuses when secret-patterns.lib.sh will not load (fail closed)" MSG-Q2K9
+
 # ── (1e) The clock gate: a file this host wrote dated after the clock refuses every launch ── The gate reads the files
 # every host writes at a known moment; the entrypoint pins are the one set a fixture reaches
 # (AI_TOOLS_ENTRYPOINT_PIN_DIR), so a pin dated after now is the fixture. The refusal names the file and the command
@@ -872,8 +913,9 @@ else
     # at a manifest directory and an operator.conf that enable it. The launcher as shipped clears them, so the launcher
     # gate reads the host's own and refuses the name (MSG-F8N3, or MSG-V4U4 where the host's set is empty). The control
     # is the same launcher with its unset line removed: the gate takes the fixture and passes, and the launch stops
-    # at the executable resolution, where no stable link carries the fixture's name (MSG-S4B3).
-    readonly unset_line='unset AI_TOOLS_AGENTS_DIR AI_TOOLS_INTEGRATIONS_DIR AI_TOOLS_OPERATOR_CONF'
+    # at the executable resolution, where no stable link carries the fixture's name (MSG-S4B3). The same line clears
+    # the secret-patterns file hook, which the secret-patterns gate reads past the launcher gate this probe stops at.
+    readonly unset_line='unset AI_TOOLS_AGENTS_DIR AI_TOOLS_INTEGRATIONS_DIR AI_TOOLS_OPERATOR_CONF AI_TOOLS_SECRET_PATTERNS_FILE'
     probe_agents="${wdir}/agents.d"
     probe_conf="${wdir}/operator.conf"
     mkdir -m 0755 "${probe_agents}"

@@ -1589,6 +1589,10 @@ not an allowed project: ${target} (see ${ALLOWLIST})
 ERROR.
 the scan of ${target} could not read the whole tree (find exit ${rc}): $(ai_tools_log__sanitize "$(head \-c 300 "${SCAN_DIR}/find.err")")
 .TP
+.B MSG-X6F8
+ERROR.
+refused: the project directory ${target} is named like a secret \-\- its name matches a pattern of the secret\-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai\-tools/secret\-patterns, which opens every path under it to the agent, or rename the directory
+.TP
 .B MSG-Y5H5
 WARNING.
 could not lock ${path} to ${OWNER} ${mode}
@@ -2241,7 +2245,7 @@ invalid list, read as the empty list \-\- ${key} in ${file} holds ${unprefixed[*
 .TP
 .B MSG-Y5N6
 WARNING.
-exclusion ${_ai_tools_conf__load_written} in ${_ai_tools_conf__load_file} cannot be resolved \-\- ${_ai_tools_conf__resolve_refusal}; write the exclusion as the directory's real path, since a link the sandbox account can change cannot be followed; no entry in this file allows a path until the line is fixed
+exclusion ${_ai_tools_conf__load_written} in ${_ai_tools_conf__load_file} cannot be resolved \-\- ${ai_tools_conf__resolve_refusal}; write the exclusion as the directory's real path, since a link the sandbox account can change cannot be followed; no entry in this file allows a path until the line is fixed
 Documented in
 .BR ai-tools-project-registry (5).
 .SS control-plane.lib.sh
@@ -2718,6 +2722,10 @@ refusing to launch \-\- a line in the project registry is refused: ${allowlist}
 ERROR.
 not the launcher of an agent enabled on this host (enabled: ${joined})
 .TP
+.B MSG-G3J8
+ERROR.
+refusing to launch \-\- your secret\-patterns file is refused
+.TP
 .B MSG-G5V4
 ERROR.
 the ${agent} launch hook did not complete \-\- refusing to start
@@ -2757,6 +2765,10 @@ this is the sandbox account ${SANDBOX_USER}, which is not an ai\-tools operator
 .B MSG-P5X5
 ERROR.
 refusing to launch \-\- the working directory's path holds a control character: $(_ai_tools_launch_wrapper__format_shell_word "${cwd}")
+.TP
+.B MSG-Q2K9
+ERROR.
+refusing to launch \-\- the secret\-patterns library cannot be loaded: ${SECRET_PATTERNS_LIB}
 .TP
 .B MSG-R2V6
 ERROR.
@@ -3018,9 +3030,25 @@ WARNING.
 ended a command as ${account} that ${what_ran_over} ${timeout_seconds}s, with every process of its scope ${scope_unit}: $(printf '%q' "$1") \-\- the step did not complete; re\-run it, or set AI_TOOLS_AS_SANDBOX_TIMEOUT=<seconds> for a slower host
 .SS secret-patterns.lib.sh
 .TP
+.B MSG-J7A5
+ERROR.
+the secret\-patterns file ${file} holds '!' lines and no pattern \-\- no path is classified, and every helper that changes a tree refuses; this file replaces the shipped set, so add a pattern beside the '!' lines
+.TP
+.B MSG-R2N8
+ERROR.
+a '!' line is refused (${line_fault}) \-\- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}; no path is classified, and every helper that changes a tree refuses; $(_ai_tools_secret_patterns__format_line_remedy "${line_fault}")
+.TP
 .B MSG-S4T9
 ERROR.
-the secret\-patterns file ${file} is present and cannot be read as a regular file \-\- the shipped baseline classifies instead, and a helper that changes a tree refuses; make it a readable file, or remove it to keep the baseline
+the secret\-patterns file ${file} is present and cannot be read as a regular file \-\- no path is classified, and every helper that changes a tree refuses; make it a readable file, or remove it to keep the shipped set
+.TP
+.B MSG-W2N2
+ERROR.
+a '!' line cannot be resolved \-\- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}: ${link_fault}; no path is classified, and every helper that changes a tree refuses; write the exemption as the real path, since a link the sandbox account can change does not decide what it opens
+.TP
+.B MSG-X6V8
+ERROR.
+the config library that reads a '!' line in ${file} is not loaded (conf.lib.sh) \-\- no path is classified, and every helper that changes a tree refuses; reinstall ai\-tools\-base
 .SS session-hook.sh
 .TP
 .B MSG-N6U2

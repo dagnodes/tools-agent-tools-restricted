@@ -99,6 +99,12 @@ yours alone; declining stops the claim, so the agent is not granted a tree
 with exposed secrets in it. What the patterns match, and what they do not, is
 on [Lockdown](lockdown.md).
 
+A project whose own directory is named like a secret, such as `~/src/tokens`,
+stops the claim at the scan, as a declined scan does. A `!` line for that path
+in your `secret-patterns` lets it through and exempts every path under it,
+so what sits there is what the agent may read
+([ref-section-m2p8](lockdown.md#ref-section-m2p8)).
+
 ## `.git` history
 
 ```text

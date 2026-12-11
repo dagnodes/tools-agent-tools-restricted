@@ -3,7 +3,8 @@
 # /usr/local/libexec/ai-tools/ai-tools-lockdown
 # Revokes ai-tools' read access to credential files under a project ahead of a session. Walks the project directory --
 # the DIRECTORY argument, or the working directory without one -- and, for every path whose basename matches a secret
-# pattern -- the set ai-tools-chown uses, from the shared library and the operator's config file -- applies:
+# pattern and no '!' line exempts -- the set ai-tools-chown uses, from the shared library and the operator's config file
+# -- applies:
 #       regular file -> 600        directory -> 700        owner -> <you>:<you>
 # and strips the path's sandbox residue (owner-only.lib.sh). A second pass strips the same residue from every path
 # already owner-only under the target, whatever its name, without a confirmation, since it removes the sandbox's reach
@@ -11,24 +12,25 @@
 # and how this sweep relates to ai-tools-chown's per-write quarantine, are secret-handling.rule.md's.
 #
 # Run by YOU, as root via sudo, on an allowed project named by its argument or, without one, by the working directory
-# (usage() states the options); a '!'-excluded target is refused. The argument adds a way to name the target and does
-# not widen a predicate: root resolves it, the registry decides whose project it is, and the backstop still refuses
-# a system directory, as for the working directory. A caller that cannot enter the project passes the path, which is why
-# the claim's gate does. A declined confirmation exits 6, so a caller tells a decline from a lockdown that ran. `--gate`
-# is the claim's and the clone's secret gate in one call -- the CLI's calling contract, so not in usage(): one sudo,
-# so a host whose sudo asks for the password on every invocation asks once. It lists each path relative to the project,
-# asks with a default of yes (the answer without a terminal), summarizes the lock in one line, and writes every
-# secret-matching path NUL-terminated to stdout, which does not carry any other byte.
+# (usage() states the options); a '!'-excluded target is refused, and so is one whose own name is secret-named.
+# The argument adds a way to name the target and does not widen a predicate: root resolves it, the registry decides
+# whose project it is, and the backstop still refuses a system directory, as for the working directory. A caller
+# that cannot enter the project passes the path, which is why the claim's gate does. A declined confirmation exits 6,
+# so a caller tells a decline from a lockdown that ran. `--gate` is the claim's and the clone's secret gate in one call
+# -- the CLI's calling contract, so not in usage(): one sudo, so a host whose sudo asks for the password on every
+# invocation asks once. It lists each path relative to the project, asks with a default of yes (the answer without
+# a terminal), summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout,
+# which does not carry any other byte.
 #
-# The walk does not take a skip list: a secret under a heavy tree such as `node_modules` is reached through the project
-# root's traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree do
-# not close, and the clone's normalize opens the tree outright. Under `.git` it prunes `objects`, `refs` and `logs`
-# alone -- the subtrees git names itself, an object by its hash and a ref and its reflog by the branch name, so no
-# secret-named file lands there by an operator's choice, and a ref locked owner-only would refuse git to the agent --
-# and walks `hooks`, `info` and the rest, where a template or a resumed clone puts an operator-written file
-# (`hooks/deploy.pem`). The set is fixed here rather than read from skip-dirs.lib.sh, whose categories an operator edits
-# in operator.conf: it is a coverage decision, and a name added to a category there would reopen the gap. The per-path
-# match runs in this shell without a subprocess, which keeps a walk over such a tree to seconds.
+# The walk does not take a skip list: a secret under a heavy tree such as `.venv` is reached through the project root's
+# traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree do not
+# close, and the clone's normalize opens the tree outright. Under `.git` it prunes `objects`, `refs` and `logs` alone --
+# the subtrees git names itself, an object by its hash and a ref and its reflog by the branch name, so no secret-named
+# file lands there by an operator's choice, and a ref locked owner-only would refuse git to the agent -- and walks
+# `hooks`, `info` and the rest, where a template or a resumed clone puts an operator-written file (`hooks/deploy.pem`).
+# The set is fixed here rather than read from skip-dirs.lib.sh, whose categories an operator edits in operator.conf: it
+# is a coverage decision, and a name added to a category there would reopen the gap. The per-path match runs in this
+# shell without a subprocess, which keeps a walk over such a tree to seconds.
 #
 # Installed 750 root:root. Its domain rule is secret-handling.rule.md.
 
@@ -255,7 +257,25 @@ fi
 # Read after the operator is bound, which names the file. A present file the loader returns 1 for refuses the run:
 # a sweep on the baseline would skip the names that operator wrote, and a `--gate` caller reads exit 0 as every secret
 # locked (secret-handling.rule.md).
-ai_tools_secret_patterns__load || die "the operator's secret-patterns file could not be read, so no path was scanned or locked"
+ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
+
+# _ai_tools_lockdown__is_secret_path <abs-path>: 0 for a secret-named path no '!' line exempts
+# (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run with exit 1
+# before the path is locked or sealed: read either way, it would leave a secret open or seal a path the operator
+# exempted.
+_ai_tools_lockdown__is_secret_path() {
+    local -i secret_rc=0
+    ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
+    (( secret_rc <= 1 )) || die "the secret match failed (status ${secret_rc}) for $(ai_tools_log__sanitize "$1") -- no path was locked; reinstall ai-tools-base"
+    return "${secret_rc}"
+}
+
+# A project directory whose own name is secret-named is refused before the scan, with no mode changed: the lock pass
+# would seal the root itself, and every claim walk skips it, so no claim grants a path under it
+# (secret-handling.rule.md). A '!' line for the directory passes it.
+if _ai_tools_lockdown__is_secret_path "${target}"; then
+    die MSG-X6F8 "refused: the project directory ${target} is named like a secret -- its name matches a pattern of the secret-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai-tools/secret-patterns, which opens every path under it to the agent, or rename the directory"
+fi
 
 # _scan <list-file> <find-arg...>: run find into <list-file> with its stderr apart, and die when find does not exit 0
 # or writes to stderr. A walk that could not read part of the tree has not found every secret in it, and a scan read
@@ -281,7 +301,7 @@ declare -a hits=()
 _scan "${SCAN_DIR}/hits" "${expr[@]}"
 while IFS= read -r -d '' path; do
     _is_excluded "${path}" && continue
-    ai_tools_secret_patterns__is_secret_basename "${path##*/}" || continue
+    _ai_tools_lockdown__is_secret_path "${path}" || continue
     hits+=("${path}")
 done < "${SCAN_DIR}/hits"
 
@@ -293,7 +313,8 @@ done < "${SCAN_DIR}/hits"
 # `! -perm /077` selects "no group and no other bit set", the owner-only predicate, in the kernel -- so the filter
 # avoids a stat per path. A sealed DIRECTORY is printed and then pruned, taking its subtree with it exactly
 # as `ai-tools-{setgid,setfacl}` do: the sandbox account cannot enter it, so no path inside is reachable through it.
-# Secret-named paths are left to the lock pass, which seals them itself.
+# Secret-named paths are left to the lock pass, which seals them itself; a path a '!' line exempts is not one of them,
+# so an owner-only one is sealed here as any other.
 #
 # The target itself is left out of the list. The seal exists for a private path inside a shared tree, and the walk's
 # root is the registered project directory, whose reachability is the claim's own question. `atr projects clone` creates
@@ -311,7 +332,7 @@ _scan "${SCAN_DIR}/sealed" "${target}" -xdev "${git_prune[@]}" \
 while IFS= read -r -d '' path; do
     [[ "${path}" == "${target}" ]] && continue
     _is_excluded "${path}" && continue
-    ai_tools_secret_patterns__is_secret_basename "${path##*/}" && continue
+    _ai_tools_lockdown__is_secret_path "${path}" && continue
     sealed+=("${path}")
 done < "${SCAN_DIR}/sealed"
 

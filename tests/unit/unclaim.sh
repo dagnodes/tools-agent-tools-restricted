@@ -26,6 +26,9 @@ elif ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&
 fi
 
 mktestdir
+# The shipped secret set classifies every case: the loader's file hook names a path that does not exist, so no case
+# reads the projects user's own secret-patterns. A case that drives a file of its own sets the hook for that run.
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns"
 proj="${TESTDIR}/proj"
 mkdir -p "${proj}/d" "${proj}/.env" "${proj}/.git/objects" "${proj}/vendor"
 # vendor is excluded by a '!' line carrying an end-of-line comment, which the shared allowlist grammar accepts:
@@ -378,6 +381,36 @@ else
     fail "an unreadable secret-patterns file: rc=${rc}, sub is $(stat -c '%G' "${proj2}/sub") (want 1, ${SANDBOX_GROUP})"
 fi
 assert_msg MSG-S4T9 "${err}" "the refusal names the unreadable file under the library's code"
+
+# A '!' line in the operator's secret-patterns exempts its path: a claimed secret-named directory under one is reverted
+# with the rest of the tree, while the same name beside it keeps its claimed group, the control. A file refused
+# for a '!' line refuses the reversal before the first write.
+section "ai-tools-unclaim: a path a '!' line exempts is reverted"
+ex="${TESTDIR}/exempt"
+mkdir -p "${ex}/.env" "${ex}/fixtures/.env"
+mk_allowlist "@ ${ex}"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ex}"
+find "${ex}" -type d -exec chmod 2770 {} +
+printf '.env*\n!%s/fixtures\n' "${ex}" > "${TESTDIR}/patterns-exempt"
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exempt" setsid "${HELPER}" "${ex}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || true
+if [[ "$(stat -c '%G' "${ex}/fixtures/.env")" == "${PROJECTS_GROUP}" && "$(stat -c '%G' "${ex}/.env")" == "${SANDBOX_GROUP}" ]]; then
+    pass "a secret-named directory under a '!' line is reverted, and the one beside it is left as it was"
+else
+    fail "the reversal over a '!' line: fixtures/.env is $(stat -c '%G' "${ex}/fixtures/.env"), .env is $(stat -c '%G' "${ex}/.env") (want ${PROJECTS_GROUP}, ${SANDBOX_GROUP})"
+fi
+ex2="${TESTDIR}/exempt-refused"; mkdir -p "${ex2}/sub"
+mk_allowlist "@ ${ex2}"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ex2}"; chmod 2770 "${ex2}" "${ex2}/sub"
+printf '.env*\n!fixtures\n' > "${TESTDIR}/patterns-relative"
+rc=0
+err="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-relative" setsid "${HELPER}" "${ex2}" "${PROJECTS_GROUP}" < /dev/null 2>&1 >/dev/null)" || rc=$?
+if (( rc == 1 )) && [[ "$(stat -c '%G' "${ex2}/sub")" == "${SANDBOX_GROUP}" ]]; then
+    pass "a file refused for a relative '!' line refuses the reversal (exit 1) and leaves the tree claimed"
+else
+    fail "a relative '!' line: rc=${rc}, sub is $(stat -c '%G' "${ex2}/sub") (want 1, ${SANDBOX_GROUP})"
+fi
+assert_msg MSG-R2N8 "${err}" "the refusal names the '!' line under the library's code"
+mk_allowlist "@ ${proj2}"
 
 # ── A pinned path whose ancestor is a symlink ────────────────────────────────
 # The state ai_tools_safe_paths__is_pinned_fd_at_path refuses (safe-paths.lib.sh), driven through _safe_unclaim read

@@ -47,7 +47,7 @@ A flag left out is prompted for at a terminal and takes its default without
 one, so the command runs from a script. `man ai-tools` has the option
 reference.
 
-## Locked before it is opened
+## Locked before it is opened <a id="ref-section-u2t8"></a>
 
 The clone is created private to you, so a credential checked into the tip
 commit is unreadable to the sandbox account until the scan has run. The secret

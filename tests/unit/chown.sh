@@ -26,6 +26,9 @@ mkdir -p "${proj}" "${excl}"
 chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}" "${excl}"   # pre-existing project dirs
 chmod 0755 "${TESTDIR}" "${proj}" "${excl}"                       # traversable for the EACCES check
 mk_allowlist "@ ${proj}" "! ${excl}"
+# The shipped secret set classifies every case: the loader's file hook names a path that does not exist, so no case
+# reads the projects user's own secret-patterns. A case that drives a file of its own sets the hook for that run.
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns"
 
 # Run the validator the way the hook does: detached from any tty, stdin from /dev/null, so it takes its non-interactive
 # apply branch. Captures stderr for the NOTICE assertions.
@@ -399,6 +402,40 @@ else
     fail "an unreadable secret-patterns file: rc=${rc}, path is $(stat -c '%U:%G' "${unread}") (want 1, ${SANDBOX_USER}:${SANDBOX_GROUP})"
 fi
 assert_msg MSG-S4T9 "${err}" "the refusal names the unreadable file under the library's code"
+
+# A '!' line in the operator's file exempts its path and what is under it: a secret-named file the agent wrote there is
+# handed back shared, as any other file, with no NOTICE, while the same name outside the exemption is sealed in the same
+# file's run, the control. A file the loader refuses for a '!' line refuses the handback before the first write,
+# under the line's code, and the path stays sandbox-owned.
+exempt_dir="${proj}/fixtures"; mkdir -p "${exempt_dir}"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${exempt_dir}"; chmod 0755 "${exempt_dir}"
+printf '.env*\n!%s\n' "${exempt_dir}" > "${TESTDIR}/patterns-exempt"
+exempt_file="${exempt_dir}/.env.test"; sealed_file="${proj}/.env.exempt-control"
+for f in "${exempt_file}" "${sealed_file}"; do
+    : > "${f}"; chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${f}"; chmod 0644 "${f}"
+done
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exempt" run "${sealed_file}" "${TESTDIR}/sealed-err"
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exempt" run "${exempt_file}" "${TESTDIR}/exempt-err"
+if [[ "$(stat -c '%U:%G %a' "${sealed_file}")" != "${PROJECTS_USER}:${PROJECTS_GROUP} 600" ]]; then
+    fail "the exemption's control: $(stat -c '%U:%G %a' "${sealed_file}") (want ${PROJECTS_USER}:${PROJECTS_GROUP} 600)"
+elif [[ "$(stat -c '%U:%G %a' "${exempt_file}")" == "${PROJECTS_USER}:${SANDBOX_GROUP} 640" ]] \
+        && ! grep -qxF MSG-A6D8 "${TESTDIR}/exempt-err"; then
+    pass "a secret-named file under a '!' line is handed back shared with no NOTICE, beside a sealed control"
+else
+    fail "a secret-named file under a '!' line: $(stat -c '%U:%G %a' "${exempt_file}"), stderr: $(_san "$(cat "${TESTDIR}/exempt-err")")"
+fi
+printf '.env*\n!fixtures\n' > "${TESTDIR}/patterns-relative"
+refused_file="${proj}/refused.txt"; : > "${refused_file}"
+chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${refused_file}"; chmod 0644 "${refused_file}"
+rc=0
+err="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-relative" setsid "${HELPER}" "${refused_file}" < /dev/null 2>&1 >/dev/null)" \
+    || rc=$?
+if (( rc == 1 )) && [[ "$(stat -c '%U:%G' "${refused_file}")" == "${SANDBOX_USER}:${SANDBOX_GROUP}" ]]; then
+    pass "a file refused for a relative '!' line refuses the handback (exit 1) and leaves the path sandbox-owned"
+else
+    fail "a relative '!' line: rc=${rc}, path is $(stat -c '%U:%G' "${refused_file}") (want 1, ${SANDBOX_USER}:${SANDBOX_GROUP})"
+fi
+assert_msg MSG-R2N8 "${err}" "the refusal names the '!' line under the library's code"
 
 # A file and a directory the session made in /tmp and moved into the project keep ai_tools_tmp_t. The helper hands each
 # back and does not change its type, which stays until a re-claim relabels it; the fixture at the type it was born

@@ -1042,6 +1042,22 @@ _ai_tools_conf__format_registry_fault_remedy() {
     esac
 }
 
+# ai_tools_conf__parse_exclusion_line <line> : read <line> as the current registry grammar reads an excluded-path line,
+#   for a file outside the registry that takes the registry's `!` line (secret-patterns.lib.sh). Set
+#   ai_tools_conf__value to the path with the quotes and an end-of-line comment off, and return 0; return 1
+#   with ai_tools_conf__fault set to the reason token the registry's validator refuses the line with -- unknown-form
+#   for a line that does not open with `!`, empty-entry, unmatched-quote, text-after-quote, control-character
+#   or relative-path. A glob is accepted, as on a registry `!` line. The registry's own reading does not call it.
+ai_tools_conf__parse_exclusion_line() {
+    ai_tools_conf__fault=""
+    _ai_tools_conf__classify_registry_line "${1-}" current
+    if [[ -z "${_ai_tools_conf__line_fault}" && "${_ai_tools_conf__line_kind}" != excluded ]]; then
+        _ai_tools_conf__line_fault=unknown-form
+    fi
+    ai_tools_conf__fault="${_ai_tools_conf__line_fault}"
+    [[ -z "${ai_tools_conf__fault}" ]]
+}
+
 # ai_tools_conf__validate_registry <file> <legacy|current> [<read-path>] : read the whole of <file> under the grammar
 #   named, and return 0 when every line is one it recognises. Both passes read <read-path> (default <file>), a reader's
 #   pinned descriptor, while every message names <file>. Return 3 at the first line it refuses -- MSG-B8U2 on stderr
@@ -1178,22 +1194,25 @@ _ai_tools_conf__open_registry() {
 #   and is never resolved.
 ai_tools_conf__has_glob_characters() { [[ "${1-}" == *[*?[]* ]]; }
 
-# _ai_tools_conf__resolve_exclusion_path <abs-path> <uid> : set ai_tools_conf__value to <abs-path> with every symlink
+# ai_tools_conf__resolve_exclusion_path <abs-path> <uid> : set ai_tools_conf__value to <abs-path> with every symlink
 #   on the way followed and `.`/`..` collapsed, as realpath -m does, and return 0 when each symlink met is owned
 #   by <uid> or by root and every directory on the way to it is held by <uid> or root with no group or other write bit
 #   unless the sticky bit is set (the reads that make the link one the sandbox account cannot remove, replace or move
-#   aside). Return 1 for a relative path, and -- with _ai_tools_conf__resolve_refusal set to the reason, naming the link
+#   aside). Return 1 for a relative path, and -- with ai_tools_conf__resolve_refusal set to the reason, naming the link
 #   -- for a symlink or a directory on the way to it held by any other account, such a directory with a group or other
-#   write bit and no sticky bit, a link `stat` or `readlink` does not return, more than 40 links (a loop), or
-#   a directory on the way that the calling process cannot search. A component that does not exist is kept as written.
-#   Root searches every directory, so for a path crossing a directory its operator cannot enter, root's report reads
-#   the file as standing where that operator's gate refuses it: the report under-reports a refusal. Results travel
-#   in globals rather than on stdout, so the caller reads them without a subshell.
-_ai_tools_conf__resolve_exclusion_path() {
-    local remaining_path="${1-}" allowlist_owner_uid="${2-}" resolved_path="" component link symlink_target
-    local symlink_owner_uid symlink_count=0 ancestor_directory ancestor_owner_uid ancestor_mode checked_directories=""
-    ai_tools_conf__value=""; _ai_tools_conf__resolve_refusal=""
-    [[ "${remaining_path}" == /* && -n "${allowlist_owner_uid}" ]] || return 1
+#   write bit and no sticky bit, a link `stat` or `readlink` does not return, more than 40 links (a loop),
+#   or a directory on the way that the calling process cannot search. A component that does not exist is kept
+#   as written. Root searches every directory, so for a path crossing a directory its operator cannot enter, root's
+#   report reads the file as standing where that operator's gate refuses it: the report under-reports a refusal. Results
+#   travel in globals rather than on stdout, so the caller reads them without a subshell. secret-patterns.lib.sh
+#   resolves a glob-free `!` exemption through it with the patterns file's owner, the one other caller.
+ai_tools_conf__resolve_exclusion_path() {
+    local remaining_path="${1-}" config_owner_uid="${2-}" resolved_path="" component link symlink_target
+    local symlink_owner_uid symlink_count=0 ancestor_directory ancestor_owner_uid ancestor_mode
+    # Keyed by the whole path, so a directory whose name holds a space is not read as having checked another one.
+    local -A checked_directory_paths=()
+    ai_tools_conf__value=""; ai_tools_conf__resolve_refusal=""
+    [[ "${remaining_path}" == /* && -n "${config_owner_uid}" ]] || return 1
     remaining_path="${remaining_path#/}"
     while [[ -n "${remaining_path}" ]]; do
         component="${remaining_path%%/*}"
@@ -1207,18 +1226,18 @@ _ai_tools_conf__resolve_exclusion_path() {
         # so the read refuses rather than keep the component as written. A directory that does not exist does not hide
         # a link from any reader, and its components stay as written.
         if [[ -d "${resolved_path:-/}" && ! -x "${resolved_path:-/}" ]]; then
-            _ai_tools_conf__resolve_refusal="${resolved_path:-/} is a directory uid ${EUID} cannot search, so whether ${link} is a symbolic link cannot be read"; return 1
+            ai_tools_conf__resolve_refusal="${resolved_path:-/} is a directory uid ${EUID} cannot search, so whether ${link} is a symbolic link cannot be read"; return 1
         fi
         if [[ -L "${link}" ]]; then
             symlink_count=$(( symlink_count + 1 ))
             if (( symlink_count > 40 )); then
-                _ai_tools_conf__resolve_refusal="more than 40 symbolic links are met on the way (a loop) at ${link}"; return 1
+                ai_tools_conf__resolve_refusal="more than 40 symbolic links are met on the way (a loop) at ${link}"; return 1
             fi
             if ! symlink_owner_uid="$(stat -c '%u' -- "${link}" 2>/dev/null)"; then
-                _ai_tools_conf__resolve_refusal="${link} is a symbolic link whose owner cannot be read"; return 1
+                ai_tools_conf__resolve_refusal="${link} is a symbolic link whose owner cannot be read"; return 1
             fi
-            if [[ "${symlink_owner_uid}" != "${allowlist_owner_uid}" && "${symlink_owner_uid}" != 0 ]]; then
-                _ai_tools_conf__resolve_refusal="${link} is a symbolic link held by uid ${symlink_owner_uid}, not by the file's owner (uid ${allowlist_owner_uid}) or root"; return 1
+            if [[ "${symlink_owner_uid}" != "${config_owner_uid}" && "${symlink_owner_uid}" != 0 ]]; then
+                ai_tools_conf__resolve_refusal="${link} is a symbolic link held by uid ${symlink_owner_uid}, not by the file's owner (uid ${config_owner_uid}) or root"; return 1
             fi
             # Every directory on the way to the link, the holding one included, and each read once per call: write
             # on any of them lets the sandbox account rename the link's own directory aside, after which the written
@@ -1229,24 +1248,24 @@ _ai_tools_conf__resolve_exclusion_path() {
             # variable together and the owner comparison refuse every link.
             ancestor_directory="${resolved_path:-/}"
             while :; do
-                if [[ " ${checked_directories} " != *" ${ancestor_directory} "* ]]; then
+                if [[ -z "${checked_directory_paths[${ancestor_directory}]+set}" ]]; then
                     if ! IFS=' ' read -r ancestor_owner_uid ancestor_mode \
                             < <(stat -c '%u %a' -- "${ancestor_directory}" 2>/dev/null); then
-                        _ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, whose owner and mode cannot be read"; return 1
+                        ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, whose owner and mode cannot be read"; return 1
                     fi
-                    if [[ "${ancestor_owner_uid}" != "${allowlist_owner_uid}" && "${ancestor_owner_uid}" != 0 ]]; then
-                        _ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory held by uid ${ancestor_owner_uid}, not by the file's owner (uid ${allowlist_owner_uid}) or root"; return 1
+                    if [[ "${ancestor_owner_uid}" != "${config_owner_uid}" && "${ancestor_owner_uid}" != 0 ]]; then
+                        ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory held by uid ${ancestor_owner_uid}, not by the file's owner (uid ${config_owner_uid}) or root"; return 1
                     fi
                     if (( 8#${ancestor_mode} & 8#022 )) && ! (( 8#${ancestor_mode} & 8#1000 )); then
-                        _ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory with a group or other write bit and no sticky bit (mode ${ancestor_mode}), so an account other than its owner can move the link or a directory above it"; return 1
+                        ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory with a group or other write bit and no sticky bit (mode ${ancestor_mode}), so an account other than its owner can move the link or a directory above it"; return 1
                     fi
-                    checked_directories+=" ${ancestor_directory}"
+                    checked_directory_paths["${ancestor_directory}"]=1
                 fi
                 [[ "${ancestor_directory}" == / ]] && break
                 ancestor_directory="${ancestor_directory%/*}"; ancestor_directory="${ancestor_directory:-/}"
             done
             if ! symlink_target="$(readlink -- "${link}" 2>/dev/null)" || [[ -z "${symlink_target}" ]]; then
-                _ai_tools_conf__resolve_refusal="${link} is a symbolic link that cannot be read"; return 1
+                ai_tools_conf__resolve_refusal="${link} is a symbolic link that cannot be read"; return 1
             fi
             if [[ "${symlink_target}" == /* ]]; then resolved_path=""; symlink_target="${symlink_target#/}"; fi
             remaining_path="${symlink_target}${remaining_path:+/${remaining_path}}"
@@ -1261,12 +1280,12 @@ _ai_tools_conf__resolve_exclusion_path() {
 #   from <registry-file> as the section comment states -- allow entries resolved; exclusions as written, plus
 #   the resolved form of a glob-free one whose symlinks the sandbox account can neither remove nor replace -- and return
 #   0. <kinds-array>, when named, is filled parallel to <excluded-array> with `excluded` or `disabled` per element,
-#   so a caller words a refusal from the line that matched. Every array is empty on a non-zero return: 1 when
-#   <registry-file> is missing, is a directory or another non-regular file, cannot be read, or has no readable owner; 3
-#   when ai_tools_conf__validate_registry refuses a line (MSG-B8U2 on stderr), or, in a format 1.0 file, when lines of
-#   different kinds name one directory through different spellings, which the validator reads as two paths (MSG-E3W3 on
-#   stderr); 2, with MSG-Y5N6 on stderr naming the entry and the link, when a glob-free exclusion meets a symlink
-#   _ai_tools_conf__resolve_exclusion_path refuses.
+#   so a caller words a refusal from the line that matched. Every array is empty on a non-zero return: 1
+#   when <registry-file> is missing, is a directory or another non-regular file, cannot be read, or has no readable
+#   owner; 3 when ai_tools_conf__validate_registry refuses a line (MSG-B8U2 on stderr), or, in a format 1.0 file,
+#   when lines of different kinds name one directory through different spellings, which the validator reads as two paths
+#   (MSG-E3W3 on stderr); 2, with MSG-Y5N6 on stderr naming the entry and the link, when a glob-free exclusion meets
+#   a symlink ai_tools_conf__resolve_exclusion_path refuses.
 ai_tools_conf__load_allowlist() {
     local -a _ai_tools_conf__load_no_kinds=()
     local -n _ai_tools_conf__load_allowed="$2" _ai_tools_conf__load_excluded="$3"
@@ -1296,9 +1315,9 @@ ai_tools_conf__load_allowlist() {
         _ai_tools_conf__load_excluded+=("${_ai_tools_conf__load_entry}")
         _ai_tools_conf__load_kinds+=("${_ai_tools_conf__load_kind}")
         ai_tools_conf__has_glob_characters "${_ai_tools_conf__load_entry}" && continue
-        if ! _ai_tools_conf__resolve_exclusion_path "${_ai_tools_conf__load_entry}" "${_ai_tools_conf__load_owner_uid}"; then
+        if ! ai_tools_conf__resolve_exclusion_path "${_ai_tools_conf__load_entry}" "${_ai_tools_conf__load_owner_uid}"; then
             _ai_tools_conf__load_written="${_ai_tools_conf__load_line#"${_ai_tools_conf__load_line%%[![:space:]]*}"}"
-            ai_tools_conf__warn MSG-Y5N6 "exclusion ${_ai_tools_conf__load_written} in ${_ai_tools_conf__load_file} cannot be resolved -- ${_ai_tools_conf__resolve_refusal}; write the exclusion as the directory's real path, since a link the sandbox account can change cannot be followed; no entry in this file allows a path until the line is fixed"
+            ai_tools_conf__warn MSG-Y5N6 "exclusion ${_ai_tools_conf__load_written} in ${_ai_tools_conf__load_file} cannot be resolved -- ${ai_tools_conf__resolve_refusal}; write the exclusion as the directory's real path, since a link the sandbox account can change cannot be followed; no entry in this file allows a path until the line is fixed"
             _ai_tools_conf__load_status=2
             continue
         fi

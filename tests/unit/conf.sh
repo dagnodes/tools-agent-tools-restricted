@@ -1002,6 +1002,14 @@ mkdir -m 755 "${ld_root}/proj/links"; ln -s "${ld_root}/proj/private" "${ld_root
 cp "${ld_al}" "${ld_al}.ancestor"; printf '!%s\n' "${ld_root}/proj/links/alias" >> "${ld_al}.ancestor"
 ld_refused "an exclusion through the owner's link in a closed directory under a group-writable one" "${ld_al}.ancestor" \
     "${ld_root}/proj/links/alias" "under ${ld_root}/proj, a directory with a group or other write bit"
+# Each directory on the way to a link is checked by its whole path: the first link sits under a held path that spells,
+# after a space, the absolute path of a group-writable directory holding the second link, which must be refused.
+ld_spaced="${ld_root}/a ${ld_root}/w"
+mkdir -p "${ld_spaced}" "${ld_root}/w"; find "${ld_root}/a " -type d -exec chmod 0755 {} +; chmod 0775 "${ld_root}/w"
+ln -s "${ld_root}/w/l2" "${ld_spaced}/l1"; ln -s "${ld_root}/proj/private" "${ld_root}/w/l2"
+cp "${ld_al}" "${ld_al}.spaced"; printf '! "%s"\n' "${ld_spaced}/l1" >> "${ld_al}.spaced"
+ld_refused "an exclusion through a link under a group-writable directory a spaced path names" "${ld_al}.spaced" \
+    "${ld_root}/w/l2" "under ${ld_root}/w, a directory with a group or other write bit"
 if [[ "${EUID}" -eq 0 ]] && id nobody >/dev/null 2>&1; then
     mkdir -m 755 "${ld_root}/stable"; ln -s "${ld_root}/proj/private" "${ld_root}/stable/foreign"
     chown -h nobody "${ld_root}/stable/foreign"

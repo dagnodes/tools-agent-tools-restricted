@@ -208,32 +208,40 @@ else
 fi
 readonly ALLOWLIST PROJECTS_UID
 
-# Secret-name matcher: the walk skips a secret-named path, so a locked secret stays put. Loaded after the operator is
-# known, which names the operator's file (ai_tools_secret_patterns__load states what an earlier load reads).
-# Fail-closed: a reversal with no matcher would regroup a locked secret the operator named, so a library that does not
-# load and a present file the loader cannot read each refuse before the first change (secret-handling.rule.md).
+# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
+# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
+# the bare source under `set -e` aborts when it is missing. A bare filter in its place mis-reads an entry every other
+# reader of the file reads correctly. Include-guarded. Loaded ahead of the secret-name matcher, whose loader reads a '!'
+# line with it.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
+source /usr/local/lib/ai-tools/conf.lib.sh
+
+# Secret-name matcher: the walk skips a secret-named path no '!' line exempts, so a locked secret stays put. Loaded
+# after the operator is known, which names the operator's file (ai_tools_secret_patterns__load states what an earlier
+# load reads). Fail-closed: a reversal with no matcher would regroup a locked secret the operator named, so a library
+# that does not load and a present file the loader cannot read each refuse before the first change
+# (secret-handling.rule.md).
 readonly SECRET_PATTERNS_LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/secret-patterns.lib.sh
 if ! source "${SECRET_PATTERNS_LIB}" 2>/dev/null || ! declare -F ai_tools_secret_patterns__load >/dev/null 2>&1; then
     die MSG-P5R2 "cannot load ${SECRET_PATTERNS_LIB}, which decides which paths are secrets -- nothing under ${canonical} was changed; reinstall the ai-tools package"
 fi
 ai_tools_secret_patterns__load \
-    || die "the operator's secret-patterns file could not be read, so nothing under ${canonical} was changed"
-_is_secret_name() {
-    ai_tools_secret_patterns__is_secret_basename "$(basename -- "$1")"
+    || die "the operator's secret-patterns file is refused, as the line above states, so nothing under ${canonical} was changed"
+# _ai_tools_unclaim__is_secret_path <abs-path>: 0 for a secret-named path no '!' line exempts
+# (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run
+# before the path is changed: read as "not secret" it would regroup a locked secret.
+_ai_tools_unclaim__is_secret_path() {
+    local -i secret_rc=0
+    ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
+    (( secret_rc <= 1 )) || die "the secret match failed (status ${secret_rc}) for $1 -- the walk stopped; reinstall ai-tools-base"
+    return "${secret_rc}"
 }
 
 # This run reverts one project for one operator, so the operator and the project ride as per-run log context
 # (logging.rule.md).
 AI_TOOLS_LOG_OPERATOR="${PROJECTS_USER:-}"
 AI_TOOLS_LOG_PROJECT="${canonical}"
-
-# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
-# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
-# the bare source under `set -e` aborts when it is missing. A bare filter in its place mis-reads an entry every other
-# reader of the file reads correctly. Include-guarded.
-# shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
-source /usr/local/lib/ai-tools/conf.lib.sh
 
 declare -a allowed_directories=()
 # shellcheck disable=SC2034  # filled and read through its name by the conf.lib.sh loader and matcher
@@ -390,7 +398,7 @@ find "${expr[@]}" 2>/dev/null \
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
         while IFS= read -r -d '' p; do
             _under_skip "${p}" && continue
-            if _is_excluded "${p}" || _is_secret_name "${p}"; then
+            if _is_excluded "${p}" || _ai_tools_unclaim__is_secret_path "${p}"; then
                 [[ -d "${p}" ]] && skip+=("${p}")
                 continue
             fi
@@ -432,7 +440,7 @@ if [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
         [[ -n "${q}" && ( "$1" == "${q}" || "$1" == "${q}/"* ) ]] && return 0; done; return 1; }
     while IFS= read -r -d '' p; do
         _under_gskip "${p}" && continue
-        if _is_excluded "${p}" || _is_secret_name "${p}"; then
+        if _is_excluded "${p}" || _ai_tools_unclaim__is_secret_path "${p}"; then
             [[ -d "${p}" ]] && gskip+=("${p}")
             continue
         fi

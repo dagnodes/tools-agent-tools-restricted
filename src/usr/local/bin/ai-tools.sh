@@ -1685,7 +1685,7 @@ narrow_acl_entry_scan() {
                    || _narrow_acl_scan_detail="whether a registry line covers a path could not be read: $(ai_tools_log__sanitize "${path}")"
                continue ;;
         esac
-        [[ "${secret_patterns_loaded:-false}" == true ]] && is_secret_drift_path "${dir}" "${path}" && continue
+        [[ "${secret_patterns_loaded:-false}" == true ]] && _ai_tools_ai_tools__is_secret_drift_path "${dir}" "${path}" && continue
         _narrow_acl_scan_paths+=("${path}")
     done
     [[ -z "${_narrow_acl_scan_detail}" ]]
@@ -2547,18 +2547,26 @@ path_detail_lines() {
     done
 }
 
-# is_secret_drift_path <root> <path>  -- 0 when a component of <path> under the project root <root> matches a secret
-# pattern, the match ai-tools-lockdown makes before any repair runs; 1 when none does or the patterns library is not
-# loaded. The owner-side read calls it only once its load of the owner's own patterns file succeeded, the file
-# ai-tools-lockdown reads for that owner's project.
-is_secret_drift_path() {
-    declare -F ai_tools_secret_patterns__is_secret_basename >/dev/null 2>&1 || return 1
-    local _part
+# _ai_tools_ai_tools__is_secret_drift_path <root> <path>  -- 0 when <path>, or a directory on the way to it
+# under the project root <root>, is secret-named and no '!' line exempts it (ai_tools_secret_patterns__is_secret_path
+# over each of them from the root down), the match ai-tools-lockdown makes before any repair runs; 1 when none is
+# or the patterns library is not loaded.
+# A match the library could not make reads as secret-named, so the mark errs toward the gate. The owner-side read calls
+# it only once its load of the owner's own patterns file succeeded, the file ai-tools-lockdown reads for that owner's
+# project.
+_ai_tools_ai_tools__is_secret_drift_path() {
+    declare -F ai_tools_secret_patterns__is_secret_path >/dev/null 2>&1 || return 1
+    local _part _path="$1"
+    local -i _secret_rc
     local -a _parts=()
     # Split on `/` alone: a read would stop at a line feed in a name and match the path on its first line only.
     mapfile -d / -t _parts < <(printf '%s' "${2#"$1"/}")
     for _part in "${_parts[@]}"; do
-        [[ -n "${_part}" ]] && ai_tools_secret_patterns__is_secret_basename "${_part}" && return 0
+        [[ -n "${_part}" ]] || continue
+        _path+="/${_part}"
+        _secret_rc=0
+        ai_tools_secret_patterns__is_secret_path "${_path}" || _secret_rc=$?
+        (( _secret_rc == 1 )) || return 0
     done
     return 1
 }
@@ -3172,7 +3180,7 @@ inspect_write_tree_records() {
                 skipped_count=$(( skipped_count + 1 ))
             fi
             owner_group_mode_before="$(stat -c '%U:%G %a' -- "${scanned_path}" 2>/dev/null)" || owner_group_mode_before='?'
-            secret=-; ${secret_patterns_loaded} && is_secret_drift_path "${d}" "${scanned_path}" && secret=secret
+            secret=-; ${secret_patterns_loaded} && _ai_tools_ai_tools__is_secret_drift_path "${d}" "${scanned_path}" && secret=secret
             inspect_write_record group-drift "${scanned_path}" "${owner_group_mode_before}" \
                 "$(claim_subject_type "${scanned_path}")" "${repair_reach}" "${secret}"
         done
@@ -3205,7 +3213,7 @@ inspect_write_tree_records() {
             (( written <= CLAIM_SCAN_CAP )) || break
             written=$(( written + 1 ))
             types_text="${label_drift_types[${scanned_path}]:-? -> ?}"
-            secret=-; ${secret_patterns_loaded} && is_secret_drift_path "${d}" "${scanned_path}" && secret=secret
+            secret=-; ${secret_patterns_loaded} && _ai_tools_ai_tools__is_secret_drift_path "${d}" "${scanned_path}" && secret=secret
             inspect_write_record label-drift "${scanned_path}" "${types_text%% -> *}" "${types_text#* -> }" \
                 "$(claim_subject_type "${scanned_path}")" "${secret}"
         done

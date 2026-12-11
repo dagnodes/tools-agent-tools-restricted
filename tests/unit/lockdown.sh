@@ -78,6 +78,11 @@ chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${clone}"
 chmod 2700 "${clone}" "${clone}/src"
 chmod 0600 "${clone}/.env"
 mk_allowlist "@ ${proj}" "! ${proj}/vendor" "@ ${clone}"
+# The shipped secret set classifies every case: the loader's file hook names a path that does not exist, so no case
+# reads the projects user's own secret-patterns. A case that drives a file of its own sets the hook for that run
+# and restores this one.
+readonly SHIPPED_SET_FILE="${TESTDIR}/no-secret-patterns"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
 # Run the deployed helper in <cwd> (it acts on pwd), non-interactive (`--yes`), never aborting the suite. Captures
 # combined output to <outfile>; sets the global LD_RC to its exit code.
@@ -323,17 +328,20 @@ fi
 rm -f "${TESTDIR}/env-second-name"
 
 # (8) The walk does not take a skip list: a secret under a heavy tree the claim's walks skip is found and locked, since
-#     the root's traversal, the tree's world bits and the relabel reach it and the clone's normalize opens it.
+#     the root's traversal, the tree's world bits and the relabel reach it and the clone's normalize opens it. The tree
+#     is `.venv`, which the shipped set does not exempt; one under `node_modules`, which it does, is left as it was.
 full="${proj}/heavycase"
-mkdir -p "${full}/node_modules"; : > "${full}/node_modules/.env"; : > "${full}/plain.txt"
+mkdir -p "${full}/.venv" "${full}/node_modules"; : > "${full}/.venv/.env"; : > "${full}/node_modules/.env"
+: > "${full}/plain.txt"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${full}"
-chmod 0755 "${full}" "${full}/node_modules"; chmod 0644 "${full}/node_modules/.env" "${full}/plain.txt"
+chmod 0755 "${full}" "${full}/.venv" "${full}/node_modules"
+chmod 0644 "${full}/.venv/.env" "${full}/node_modules/.env" "${full}/plain.txt"
 run_gate "${full}"
-if (( LD_RC == 0 )) && cmp -s "${TESTDIR}/gate.out" <(printf '%s\0' "${full}/node_modules/.env") \
-        && [[ "$(perm "${full}/node_modules/.env")" == 600 ]]; then
-    pass "--gate finds and locks a secret under node_modules, and writes its path to stdout"
+if (( LD_RC == 0 )) && cmp -s "${TESTDIR}/gate.out" <(printf '%s\0' "${full}/.venv/.env") \
+        && [[ "$(perm "${full}/.venv/.env")" == 600 && "$(perm "${full}/node_modules/.env")" == 644 ]]; then
+    pass "--gate finds and locks a secret under .venv, writes its path to stdout, and leaves node_modules' as it was"
 else
-    fail "--gate over node_modules: rc=${LD_RC}, .env $(perm "${full}/node_modules/.env"): $(tr '\n' '|' < "${TESTDIR}/gate.err")"
+    fail "--gate over .venv and node_modules: rc=${LD_RC}, .venv/.env $(perm "${full}/.venv/.env"), node_modules/.env $(perm "${full}/node_modules/.env"): $(tr '\n' '|' < "${TESTDIR}/gate.err")"
 fi
 
 # A secret-patterns file that is present and cannot be read refuses the sweep before its first write (exit 1,
@@ -347,7 +355,7 @@ mk_secret "${unread}/.env"
 mkdir -p "${TESTDIR}/patterns-dir"
 export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-dir"
 run_ld "${unread}" "${TESTDIR}/unread-out" --yes
-unset AI_TOOLS_SECRET_PATTERNS_FILE
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 if (( LD_RC == 1 )) && [[ "$(perm "${unread}/.env")" == 644 ]]; then
     pass "an unreadable secret-patterns file refuses the sweep (exit 1) and locks no path"
 else
@@ -480,5 +488,86 @@ if (( LD_RC == 0 )) && [[ "$(perm "${ir}/.env")" == 600 ]]; then
 else
     fail "control: rc=${LD_RC}, .env is $(perm "${ir}/.env") -- the refusal above is not evidence"
 fi
+
+
+# ── A '!' line in the operator's secret-patterns ─────────────────────────
+# An exempt path is not locked: a secret-named file under the '!' line keeps its mode while the same name beside it is
+# locked, the control. The seal pass takes an exempt owner-only file as it takes any owner-only path, so the preview
+# lists it under [seal] and not among the secret-matching paths. A file the loader refuses for a '!' line refuses
+# the sweep before its first write, under the line's code.
+ex="${TESTDIR}/exempt"; ex_dir="${ex}/fixtures"
+mkdir -p "${ex_dir}"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ex}" "${ex_dir}"; chmod 0755 "${ex}" "${ex_dir}"
+mk_secret "${ex}/.env"; mk_secret "${ex_dir}/.env"
+: > "${ex_dir}/.env.sealed"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ex_dir}/.env.sealed"; chmod 0600 "${ex_dir}/.env.sealed"
+mk_allowlist "@ ${ex}"
+printf '.env*\n!%s\n' "${ex_dir}" > "${TESTDIR}/patterns-exempt"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exempt"
+run_ld "${ex}" "${TESTDIR}/exempt-dry" --dry-run
+if (( LD_RC == 0 )) && grep -qF "[file] ${ex}/.env" "${TESTDIR}/exempt-dry" \
+        && ! grep -qF "[file] ${ex_dir}/" "${TESTDIR}/exempt-dry" \
+        && grep -qF "[seal] ${ex_dir}/.env.sealed" "${TESTDIR}/exempt-dry"; then
+    pass "the preview lists the secret beside the exemption, not the ones under it, and seals the exempt owner-only file"
+else
+    fail "the preview over a '!' line: rc=${LD_RC}: $(tr '\n' '|' < "${TESTDIR}/exempt-dry")"
+fi
+run_ld "${ex}" "${TESTDIR}/exempt-apply" --yes
+if (( LD_RC == 0 )) && [[ "$(perm "${ex}/.env")" == 600 && "$(perm "${ex_dir}/.env")" == 644 ]]; then
+    pass "a secret-named file under a '!' line is not locked, beside a locked control"
+else
+    fail "the apply over a '!' line: rc=${LD_RC}, .env $(perm "${ex}/.env"), fixtures/.env $(perm "${ex_dir}/.env") (want 0, 600, 644)"
+fi
+mk_secret "${ex}/.env"
+printf '.env*\n!fixtures\n' > "${TESTDIR}/patterns-relative"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-relative"
+run_ld "${ex}" "${TESTDIR}/exempt-refused" --yes
+if (( LD_RC == 1 )) && [[ "$(perm "${ex}/.env")" == 644 ]]; then
+    pass "a file refused for a relative '!' line refuses the sweep (exit 1) and locks no path"
+else
+    fail "a relative '!' line: rc=${LD_RC}, .env $(perm "${ex}/.env") (want 1, 644)"
+fi
+assert_msg MSG-R2N8 "$(cat "${TESTDIR}/exempt-refused")" "the refusal names the '!' line under the library's code"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
+
+
+# ── A project directory named like a secret ───────────────────────────────
+# A registered project whose own name is secret-named is refused before the scan, under its code, with every mode as it
+# was: the lock pass would otherwise seal the root itself. Two controls: the same tree under another name is locked,
+# and the same project with a '!' line for its root passes and locks the secret inside.
+named_tree() {  # <root> -- a project holding a secret file and a plain one
+    mkdir -p "$1/src"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1" "$1/src"; chmod 0755 "$1" "$1/src"
+    mk_secret "$1/.env"; mk_secret "$1/src/app.py"
+}
+modes_of() { stat -c '%n %U:%G %a' "$1" "$1/src" "$1/.env" "$1/src/app.py"; }
+tokens_root="${TESTDIR}/tokens"; named_tree "${tokens_root}"
+other_root="${TESTDIR}/plain-name"; named_tree "${other_root}"
+mk_allowlist "@ ${tokens_root}" "@ ${other_root}"
+before="$(modes_of "${tokens_root}")"
+run_ld "${tokens_root}" "${TESTDIR}/tokens-out" --yes
+if (( LD_RC == 1 )) && [[ "$(modes_of "${tokens_root}")" == "${before}" ]]; then
+    pass "a project directory named like a secret is refused (exit 1) with every mode as it was"
+else
+    fail "a project named tokens: rc=${LD_RC}, modes now: $(modes_of "${tokens_root}" | tr '\n' '|') (want 1, ${before//$'\n'/|})"
+fi
+assert_msg MSG-X6F8 "$(cat "${TESTDIR}/tokens-out")" "the refusal names the secret-named project directory under its code"
+if grep -qF "!${tokens_root}" "${TESTDIR}/tokens-out" && grep -qF 'rename the directory' "${TESTDIR}/tokens-out"; then
+    pass "the refusal names both remedies: the '!' line for the directory and a rename"
+else
+    fail "the refusal does not name the '!' line for ${tokens_root} and a rename: $(tr '\n' '|' < "${TESTDIR}/tokens-out")"
+fi
+run_ld "${other_root}" "${TESTDIR}/plain-name-out" --yes
+if (( LD_RC == 0 )) && [[ "$(perm "${other_root}")" == 755 && "$(perm "${other_root}/.env")" == 600 ]]; then
+    pass "control: the same tree under another name is locked, its root left as it was"
+else
+    fail "control: rc=${LD_RC}, root $(perm "${other_root}"), .env $(perm "${other_root}/.env") (want 0, 755, 600)"
+fi
+printf 'tokens\n.env*\n!%s\n' "${tokens_root}" > "${TESTDIR}/patterns-root"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-root"
+run_ld "${tokens_root}" "${TESTDIR}/tokens-exempt-out" --yes
+if (( LD_RC == 0 )) && [[ "$(perm "${tokens_root}")" == 755 && "$(perm "${tokens_root}/.env")" == 644 ]]; then
+    pass "control: a '!' line for the root passes the gate, and the paths under it are not locked"
+else
+    fail "a '!' line for the root: rc=${LD_RC}, root $(perm "${tokens_root}"), .env $(perm "${tokens_root}/.env") (want 0, 755, 644)"
+fi
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
 finish
