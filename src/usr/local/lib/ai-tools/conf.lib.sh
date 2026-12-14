@@ -2293,20 +2293,21 @@ ai_tools_conf__get_allowlist_seed() {
 # ai_tools_conf__get_secret_patterns_seed : print the header a fresh secret-patterns file carries. It carries the header
 #   alone, which leaves the built-in baseline in secret-patterns.lib.sh in force -- so seeding this file changes what is
 #   classified as a secret only once the operator writes a pattern into it. The replace rule stays in the header
-#   whatever the page says, since it is the one fact a reader needs before writing a line. The reference is
-#   ai-tools-secret-patterns(5).
+#   whatever the page says, since it is the one fact a reader needs before writing a line, and the header names
+#   /usr/share/ai-tools/secret-patterns, the shipped set to copy from. The reference is ai-tools-secret-patterns(5).
 ai_tools_conf__get_secret_patterns_seed() {
     printf '%s\n' \
         "# Secret-name patterns for the ai-tools sandbox, one basename glob" \
-        "# per line, matched case-insensitively. A file whose name matches is" \
-        "# a credential: the root helpers quarantine one the agent writes" \
-        "# and seal one already in a project, on your behalf." \
+        "# or ! exemption per line. Basename globs ignore case. Exemptions" \
+        "# match case-sensitively. A file whose name matches is a credential:" \
+        "# the root helpers quarantine one the agent writes and seal one" \
+        "# already in a project, on your behalf." \
         "#" \
         "# A pattern listed here REPLACES the built-in baseline in the shared" \
         "# library (/usr/local/lib/ai-tools/secret-patterns.lib.sh) rather" \
-        "# than adding to it. This file lists none, so the baseline classifies" \
-        "# until you write a pattern; then copy the baseline entries you keep," \
-        "# alongside your own." \
+        "# than adding to it. With only comments and blank lines, the baseline" \
+        "# applies; when you write a pattern, copy the entries you keep" \
+        "# from /usr/share/ai-tools/secret-patterns, alongside your own." \
         "#" \
         "#   .env              *.pem             appsettings.*.json" \
         "#" \

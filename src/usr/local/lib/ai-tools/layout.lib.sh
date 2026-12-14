@@ -235,6 +235,7 @@ _ai_tools_layout__populate_static_entries() {
     _ai_tools_layout__append_static_entry /usr/share/ai-tools/audit/ai-tools-cmd.rules.example file root:root 0644 - \
         "${base}" \
         files,optional
+    _ai_tools_layout__append_static_entry /usr/share/ai-tools/secret-patterns file root:root 0644 - "${base}" files
     # Created at runtime by the scriptlet and the installer, not rpm-owned, so an erase keeps them.
     _ai_tools_layout__append_static_entry "${CP_HOME}/.gitconfig"      file root:"${sandbox_group}" 0644 - "${base}" -
     _ai_tools_layout__append_static_entry "${CP_HOME}/.gitignore"      file root:"${sandbox_group}" 0640 - "${base}" -

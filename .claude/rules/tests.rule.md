@@ -461,11 +461,12 @@ fixtures). A fixture tree is `chown`ed to the projects user before the run, or t
 `secret-patterns.sh` is the odd one out: it sources the shared classifier library (`secret-patterns.lib.sh`) and forces
 the shipped set through the loader, pinning the classifier itself — credential names match case-insensitively, while
 plain configs and build artifacts the toolchain must read do not — then drives each file the loader refuses beside
-a valid control and the paths a `!` line covers. Every helper file that classifies a fixture forces the shipped set
-through the loader's file hook as well, so no case reads the projects user's own `secret-patterns`. `control-plane.sh`
-pins the two unit-search-path readers `ai-tools-admin status` reports from: the drift reader tells a clean chain
-from a failed reading by status, and the unexpected-entry reader leaves the entry in place and clamps a name the account
-chose.
+a valid control and the paths a `!` line covers, and loads the installed `/usr/share/ai-tools/secret-patterns`
+as an operator's file, which the drift report must find equal to the array, beside a copy without one entry it names.
+Every helper file that classifies a fixture forces the shipped set through the loader's file hook as well, so no case
+reads the projects user's own `secret-patterns`. `control-plane.sh` pins the two unit-search-path readers
+`ai-tools-admin status` reports from: the drift reader tells a clean chain from a failed reading by status,
+and the unexpected-entry reader leaves the entry in place and clamps a name the account chose.
 
 `layout.sh` loads the checkout's layout library by path, with the sandbox tokens substituted into a copy as `install.sh`
 substitutes them, and drives each reader, the validator, the entry set, the `--check` stream and the reconcile's

@@ -7,14 +7,15 @@
 # then asserts the security-critical properties -- credential names match, matching is case-insensitive,
 # and environment/name-anchored .NET configs match while plain configs and build artifacts the toolchain must read do
 # NOT (a false positive quarantines a build input and breaks the build). It then drives the loader through each file it
-# refuses and the classifier through the '!' exemptions. Run as root via sudo (the suite contract); does not need
-# privilege of its own.
+# refuses and the classifier through the '!' exemptions, and holds the installed /usr/share/ai-tools/secret-patterns
+# to the library's set. Run as root via sudo (the suite contract); does not need privilege of its own.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 
 readonly LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 readonly CONF_LIB="${LIB%/*}/conf.lib.sh"
+readonly SHIPPED_PATTERNS_FILE="/usr/share/ai-tools/secret-patterns"
 section "secret classifier: shared matcher defaults (unit)"
 
 if [[ ! -r "${LIB}" ]]; then
@@ -434,6 +435,83 @@ for sealed in /home/op/api/env /home/op/api/env/lib/python3.12/cacert.pem /home/
     ai_tools_secret_patterns__is_secret_path "${sealed}" || { fail "secret-named path read as exempt: ${sealed}"; shipped_ok=false; }
 done
 ${shipped_ok} && pass "the shipped '!' lines exempt node_modules and site-packages, and nothing beside them"
+
+# (14) The shipped set installed as a file, which an operator appends to their own, holds the library's set: loaded
+# through the file hook as an operator's file it is accepted, and the drift report then does not report a difference
+# from the array. That one comparison holds the file valid in the grammar and equal to the array as a set. The control
+# is a copy without one entry, which the report names as dropped.
+if [[ ! -r "${SHIPPED_PATTERNS_FILE}" ]]; then
+    skip_required "the shipped set as a file" "${SHIPPED_PATTERNS_FILE} is not readable -- reinstall ai-tools-base"
+else
+    load_status=0
+    AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_PATTERNS_FILE}"
+    ai_tools_secret_patterns__load 2>"${TESTDIR}/loader-err" >/dev/null || load_status=$?
+    drift_status=0; drift_report="$(ai_tools_secret_patterns__format_drift)" || drift_status=$?
+    if (( load_status == 0 && drift_status == 1 )) && [[ -z "${drift_report}" ]]; then
+        pass "${SHIPPED_PATTERNS_FILE} loads at status 0 and holds the library's set (${#_AI_TOOLS_SECRET_PATTERNS__LINES[@]} entries)"
+    else
+        fail "${SHIPPED_PATTERNS_FILE} does not hold the library's set: load status ${load_status} ($(cat "${TESTDIR}/loader-err")), drift status ${drift_status}: ${drift_report}"
+    fi
+    grep -vxF '*.pem' "${SHIPPED_PATTERNS_FILE}" > "${TESTDIR}/shipped-without-one"
+    AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/shipped-without-one"
+    load_status=0; ai_tools_secret_patterns__load 2>/dev/null || load_status=$?
+    drift_report="$(ai_tools_secret_patterns__format_drift)" || true
+    if (( load_status == 0 )) && [[ "${drift_report}" == *"adds 0; drops 1 (*.pem)"* ]]; then
+        pass "a copy of ${SHIPPED_PATTERNS_FILE} without one entry is reported dropping it"
+    else
+        fail "a copy without *.pem: load status ${load_status}, drift: ${drift_report}"
+    fi
+
+    # The lines as written, which the page's comparison command selects with grep '^[^#]'. The loader trims a line
+    # and drops a comment after a '!' line, so an indented header line or a padded entry still loads as the set,
+    # and that command prints it. The last byte is a newline, or the line appended after the file joins its last entry.
+    written_status=0
+    written_lines="$(grep '^[^#]' "${SHIPPED_PATTERNS_FILE}" | LC_ALL=C sort)" || written_status=$?
+    array_lines="$(printf '%s\n' "${_AI_TOOLS_SECRET_PATTERNS__DEFAULTS[@]}" | LC_ALL=C sort)"
+    last_byte="$(tail -c 1 "${SHIPPED_PATTERNS_FILE}")" || last_byte="unread"
+    if (( written_status == 0 )) && [[ "${written_lines}" == "${array_lines}" && -z "${last_byte}" ]]; then
+        pass "each line of ${SHIPPED_PATTERNS_FILE} below its header is an entry of the library's set as written, and the file ends in a newline"
+    else
+        fail "${SHIPPED_PATTERNS_FILE} as written: grep status ${written_status}, last byte '${last_byte}', lines that differ from the array: $(diff <(printf '%s\n' "${array_lines}") <(printf '%s\n' "${written_lines}") | tr '\n' ' ')"
+    fi
+
+    # The page's first exemption: the seeded header, the shipped file appended to it, and one '!' line after that. Each
+    # exemption holds, the shipped ones and the one added, and a name the patterns list outside them stays secret.
+    mkdir -p "${TESTDIR}/api"; chmod 0755 "${TESTDIR}/api"; : > "${TESTDIR}/api/.env.example"
+    ai_tools_conf__get_secret_patterns_seed > "${TESTDIR}/appended"
+    cat "${SHIPPED_PATTERNS_FILE}" >> "${TESTDIR}/appended"
+    echo "!${TESTDIR}/api/.env.example" >> "${TESTDIR}/appended"
+    AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/appended"
+    load_status=0; ai_tools_secret_patterns__load 2>"${TESTDIR}/loader-err" || load_status=$?
+    appended_ok=true
+    for exempt in "${TESTDIR}/api/.env.example" /srv/api/node_modules/x.pem /srv/api/lib/python3.12/site-packages/x.pem; do
+        classify_status=0; ai_tools_secret_patterns__is_secret_path "${exempt}" || classify_status=$?
+        (( classify_status == 1 )) || { fail "after the page's append, ${exempt} is not exempt (status ${classify_status})"; appended_ok=false; }
+    done
+    for sealed in "${TESTDIR}/api/.env" /srv/api/x.pem; do
+        classify_status=0; ai_tools_secret_patterns__is_secret_path "${sealed}" || classify_status=$?
+        (( classify_status == 0 )) || { fail "after the page's append, ${sealed} is not secret (status ${classify_status})"; appended_ok=false; }
+    done
+    if (( load_status != 0 )); then
+        fail "the seed, the shipped file and one '!' line load at status ${load_status}: $(cat "${TESTDIR}/loader-err")"
+    elif ${appended_ok}; then
+        pass "the seed, the shipped file appended and one '!' line keep each shipped exemption and add the new one"
+    fi
+
+    # The drift report compares the two sets line by line: one line 'token tokens' in place of the shipped 'token'
+    # and 'tokens' reads as the same text where each set is joined on a space, so the case runs under that IFS.
+    grep -vxF -e token -e tokens "${SHIPPED_PATTERNS_FILE}" > "${TESTDIR}/merged"
+    echo 'token tokens' >> "${TESTDIR}/merged"
+    AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/merged"
+    load_status=0; ai_tools_secret_patterns__load 2>/dev/null || load_status=$?
+    drift_status=0; drift_report="$(IFS=' '; ai_tools_secret_patterns__format_drift)" || drift_status=$?
+    if (( load_status == 0 && drift_status == 0 )) \
+            && [[ "${drift_report}" == *"adds 1 (token tokens); drops 2 (token, tokens)"* ]]; then
+        pass "a line joining two shipped entries is reported as an addition and two drops"
+    else
+        fail "a line joining two shipped entries: load status ${load_status}, drift status ${drift_status}: ${drift_report}"
+    fi
+fi
 
 unset AI_TOOLS_SECRET_PATTERNS_FILE
 
