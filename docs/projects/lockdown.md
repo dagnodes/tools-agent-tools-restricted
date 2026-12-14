@@ -99,6 +99,8 @@ its mode.
 
 ## Your own list
 
+These commands start from a file holding only comments, as enrolment writes it:
+
 ```bash
 cat /usr/share/ai-tools/secret-patterns >> ~/.config/ai-tools/secret-patterns
 echo '!/home/op/src/api/.env.example' >> ~/.config/ai-tools/secret-patterns

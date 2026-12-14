@@ -185,7 +185,7 @@ ai_tools_secret_patterns__load() {
             elif [[ -n "${link_fault}" ]]; then
                 _ai_tools_secret_patterns__error MSG-W2N2 "a '!' line cannot be resolved -- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}: ${link_fault}; no path is classified, and every helper that changes a tree refuses; write the exemption as the real path, since a link the sandbox account can change does not decide what it opens"
             elif (( ${#exemptions[@]} && ! ${#patterns[@]} )); then
-                _ai_tools_secret_patterns__error MSG-J7A5 "the secret-patterns file ${file} holds '!' lines and no pattern -- no path is classified, and every helper that changes a tree refuses; this file replaces the shipped set, so add a pattern beside the '!' lines, or append the shipped set from /usr/share/ai-tools/secret-patterns"
+                _ai_tools_secret_patterns__error MSG-J7A5 "the secret-patterns file ${file} holds '!' lines and no pattern -- no path is classified, and every helper that changes a tree refuses; this file replaces the shipped set, so add a pattern beside the '!' lines, or append the shipped set from /usr/share/ai-tools/secret-patterns, starting on a new line"
             fi
         else
             _ai_tools_secret_patterns__error MSG-S4T9 "the secret-patterns file ${file} is present and cannot be read as a regular file -- no path is classified, and every helper that changes a tree refuses; make it a readable file, or remove it to keep the shipped set"
@@ -245,9 +245,9 @@ ai_tools_secret_patterns__format_drift() {
     local -a live baseline added dropped
     mapfile -t live < <(printf '%s\n' "${_AI_TOOLS_SECRET_PATTERNS__LINES[@]}" | LC_ALL=C sort -u)
     mapfile -t baseline < <(printf '%s\n' "${_AI_TOOLS_SECRET_PATTERNS__DEFAULTS[@]}" | LC_ALL=C sort -u)
-    [[ "${live[*]}" != "${baseline[*]}" ]] || return 1
     mapfile -t added < <(LC_ALL=C comm -23 <(printf '%s\n' "${live[@]}") <(printf '%s\n' "${baseline[@]}"))
     mapfile -t dropped < <(LC_ALL=C comm -13 <(printf '%s\n' "${live[@]}") <(printf '%s\n' "${baseline[@]}"))
+    (( ${#added[@]} + ${#dropped[@]} )) || return 1
     printf 'secret patterns: %s replaces the shipped set -- adds %d%s; drops %d%s\n' \
         "$(ai_tools_secret_patterns__get_file_path)" \
         "${#added[@]}"   "$(_ai_tools_secret_patterns__format_list added)" \

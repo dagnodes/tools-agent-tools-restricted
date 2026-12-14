@@ -90,7 +90,7 @@ the same once appended to that file, so an operator keeps the baseline by append
 read it, so it is not an input to any classification and does not add a refusal. `tests/unit/secret-patterns.sh` loads
 it as an operator's file and holds the set it publishes equal to the library's array, so a change to the shipped set
 edits both in one commit. A copy holds the entries of the release it was made from, and an entry a later release adds is
-among the lines the drift line names as dropped. `tests/boundary/access.sh` holds the file and its directory unwritable
+among the lines the drift line counts as dropped. `tests/boundary/access.sh` holds the file and its directory unwritable
 for the sandbox account, since a line placed there would reach the next file an operator writes from it.
 
 **The grammar.** A line, trimmed, is blank or a whole-line `#` comment, an exemption (it opens with `!`), or a pattern.

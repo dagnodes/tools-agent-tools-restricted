@@ -500,8 +500,8 @@ check_secret_patterns_page
 # disagree.
 CONFIG_TEMPLATES="${ROOT}/src/etc/ai-tools"
 [[ -d "${CONFIG_TEMPLATES}" ]] || CONFIG_TEMPLATES="/etc/ai-tools"
-SHIPPED_PATTERNS="${ROOT}/src/usr/share/ai-tools/secret-patterns"
-[[ -r "${SHIPPED_PATTERNS}" ]] || SHIPPED_PATTERNS="/usr/share/ai-tools/secret-patterns"
+SHIPPED_PATTERNS_FILE="${ROOT}/src/usr/share/ai-tools/secret-patterns"
+[[ -r "${SHIPPED_PATTERNS_FILE}" ]] || SHIPPED_PATTERNS_FILE="/usr/share/ai-tools/secret-patterns"
 
 # check_config_page <page-name> <config-file> <TH-NAME>
 check_config_page() {
@@ -666,7 +666,7 @@ check_config_headers() {
     ai_tools_conf__get_secret_patterns_seed > "${dir}/secret-patterns"
     out="$(python3 "${PROSE_CHECK}" --config-header "${dir}/project-registry" "${dir}/secret-patterns" \
         "${CONFIG_TEMPLATES}/operator.conf" "${CONFIG_TEMPLATES}/endpoints/custom-claude-endpoint.conf" \
-        "${SHIPPED_PATTERNS}" 2>&1)" || rc=$?
+        "${SHIPPED_PATTERNS_FILE}" 2>&1)" || rc=$?
     rm -rf "${dir}"
     if (( rc == 0 )); then
         pass "the two seeded headers, the two shipped templates and the shipped secret patterns hold to 72 columns"
