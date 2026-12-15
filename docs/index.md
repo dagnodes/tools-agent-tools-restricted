@@ -85,7 +85,7 @@ to; and [RPM packaging](rpm-packaging.md) covers the package set itself.
 ---
 
 *Something missing or wrong on these pages? [Open
-an issue](https://github.com/dagnodes/tools-agent-tools-restricted/issues/new/choose)
-— reports and suggestions need no CLA. Security issues go to [private
+an issue](https://github.com/dagnodes/tools-agent-tools-restricted/issues/new/choose).
+Security issues go to [private
 reporting](https://github.com/dagnodes/tools-agent-tools-restricted/security/policy)
 only.*
