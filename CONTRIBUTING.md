@@ -1,7 +1,19 @@
 # Contributing
 
-Setting up a checkout, running the checks a pull request is expected to pass,
-and the conventions for commits, documentation, and branches.
+Bug reports, feature requests and questions are welcome in [GitHub
+Issues](https://github.com/dagnodes/tools-agent-tools-restricted/issues);
+a minimal reproduction and redacted logs help. Report a suspected vulnerability
+privately, as [`SECURITY.md`](SECURITY.md) describes.
+
+The project does not accept external source contributions at this time: no
+code, tests, documentation or other files, whether in a pull request, an issue
+or an email. Pull requests are open to repository collaborators only. You may
+fork, modify and share the project under its [license](#license); a fork's
+changes do not reach this repository.
+
+The rest of this page covers setting up a checkout, running the checks a pull
+request is expected to pass, and the conventions for commits, documentation,
+and branches. It serves a fork as well.
 
 ## Before you start
 
@@ -25,7 +37,7 @@ atr admin system bootstrap   # the sandbox account's Node toolchain
 run. [`docs/install/from-source.md`](docs/install/from-source.md) has all four,
 for a host without the RPM.
 
-Optional, recommended for regular contributors:
+Optional, for a checkout you work in regularly:
 
 ```bash
 make -C packaging hooks          # enable the local git hooks (non-blocking reminders)
@@ -80,15 +92,10 @@ in the body, not the title.
 
 ### AI-assisted commits
 
-Commits in this repository frequently carry a `Co-Authored-By` trailer naming
-an AI model. This records how the change was produced. It does not assert
-copyright: model output is not separately copyrightable and Anthropic does not
-claim rights in it. Every commit other than one Dependabot authors is authored,
-reviewed, and signed off by a human contributor, whose CLA covers
-the contribution in full. A commit Dependabot authors moves an action pin's
-commit SHA and its version comment and does not copy any code into the tree,
-so it does not carry a contribution the CLA covers; a maintainer merges it
-after reading the bump against the action's release.
+A `Co-Authored-By` trailer or an author field that names an AI model records
+how a change was produced. The maintainer reviews each such change before it
+merges, and reads a Dependabot bump of an action pin against the action's
+release.
 
 ## Documentation
 
@@ -130,10 +137,7 @@ rehearsal) are in [`docs/development/release.md`](docs/development/release.md).
 
 ## License
 
-All contributions are made under the project's license, `AGPL-3.0-only` (see
-`LICENSE`). By submitting a change, you agree it may be distributed under those
-terms, and a Contributor License Agreement — handled by [CLA
-Assistant](https://cla-assistant.io/) when you open a pull request — covers it.
+The project's default license is `AGPL-3.0-only` (see `LICENSE`).
 
 Some files in the tree are under other licenses. Each one states
 which in an `SPDX-License-Identifier` header, and `REUSE.toml` supplies

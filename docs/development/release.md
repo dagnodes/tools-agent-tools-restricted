@@ -348,6 +348,9 @@ in [ref-section-a6s8](../rpm-packaging.md#ref-section-a6s8).
 
 One-time setup (repo admin), in GitHub Settings:
 
+- **General → Features → Pull requests** — *Collaborators only*, so an account
+  without the write, maintain or admin role cannot open a pull request.
+  [`CONTRIBUTING.md`](../../CONTRIBUTING.md) states the policy behind it.
 - **Rules → Rulesets** — three rulesets, enforcement *Active*. `main`: a pull
   request with one approval and the `shellcheck` check, no deletion, no force
   push; bypass list *Repository admin*, for pull requests only. Tags matching

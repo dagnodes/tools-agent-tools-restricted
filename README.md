@@ -303,9 +303,10 @@ in [docs/install/from-source.md](docs/install/from-source.md).
 - **Security vulnerabilities** — never a public issue. See
   [`SECURITY.md`](SECURITY.md) for private reporting channels and what is
   in scope.
-- **Contributing** — [`CONTRIBUTING.md`](CONTRIBUTING.md): development setup,
-  test categories, the lint baseline, branch and PR conventions,
-  and the Contributor License Agreement.
+- **Contributing** — the project does not accept external source contributions
+  at this time. [`CONTRIBUTING.md`](CONTRIBUTING.md) states the policy
+  and covers development setup, test categories, the lint baseline, and branch
+  and PR conventions, for a checkout or a fork.
 - **Code of Conduct** — [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) (Contributor
   Covenant 2.1).
 
@@ -320,7 +321,3 @@ installs each enabled agent's package from npm at your own bootstrap step; each
 agent is its vendor's product under its own terms, which this repository
 neither vendors nor redistributes. [Agents](docs/agents/index.md) names each
 package.
-
-Contributions require a Contributor License Agreement, handled by [CLA
-Assistant](https://cla-assistant.io/) when you open a pull request. See
-[`CONTRIBUTING.md`](CONTRIBUTING.md).
