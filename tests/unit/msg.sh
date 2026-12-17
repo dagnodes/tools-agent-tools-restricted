@@ -499,6 +499,7 @@ inline_matchers=(
     src/usr/local/libexec/ai-tools/ai-tools-relabel.sh
     src/usr/local/libexec/ai-tools/ai-tools-relabel-agent.sh
     src/usr/local/libexec/ai-tools/ai-tools-safedir.sh
+    src/usr/local/libexec/ai-tools/ai-tools-secrets.sh
     src/usr/local/libexec/ai-tools/ai-tools-setfacl.sh
     src/usr/local/libexec/ai-tools/ai-tools-setgid.sh
     src/usr/local/libexec/ai-tools/ai-tools-stop.sh

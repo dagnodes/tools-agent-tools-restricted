@@ -92,6 +92,7 @@ sudo journalctl -t ai-tools-hook -o json _UID="$(id -u ai-tools)" | jq
 ```bash
 sudo journalctl -t ai-tools-chown _UID=0                  # the ownership-restore helper
 sudo journalctl -t ai-tools-lockdown _UID=0 -p warning    # the secret lockdown
+sudo journalctl -t ai-tools-secrets _UID=0               # a lock or unlock of named paths
 sudo journalctl -t ai-tools-handback _UID=0               # the privilege bridge (one line per request)
 sudo journalctl -t ai-tools-run _UID="$(id -u ai-tools)"  # session launches
 sudo journalctl -t ai-tools _UID="$(id -u)"               # the CLI (project created, sandbox created, …)

@@ -7,6 +7,7 @@ paths:
   - "src/usr/local/libexec/ai-tools/ai-tools-setfacl.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-unclaim.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-lockdown.sh"
+  - "src/usr/local/libexec/ai-tools/ai-tools-secrets.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-relabel.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-allowlist.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-safedir.sh"

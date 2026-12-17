@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/usr/local/libexec/ai-tools/ai-tools-lockdown.sh"
+  - "src/usr/local/libexec/ai-tools/ai-tools-secrets.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-chown.sh"
   - "src/usr/local/lib/ai-tools/secret-patterns.lib.sh"
   - "src/usr/local/lib/ai-tools/owner-only.lib.sh"

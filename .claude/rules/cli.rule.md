@@ -12,6 +12,7 @@ paths:
   - "src/usr/local/libexec/ai-tools/ai-tools-allowlist.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-audit.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-lockdown.sh"
+  - "src/usr/local/libexec/ai-tools/ai-tools-secrets.sh"
   - "src/usr/local/lib/ai-tools/help.lib.sh"
   - "src/usr/local/lib/ai-tools/relabel.lib.sh"
   - "src/usr/local/lib/ai-tools/sessions.lib.sh"
