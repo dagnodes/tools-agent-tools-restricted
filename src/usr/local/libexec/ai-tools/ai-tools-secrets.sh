@@ -338,12 +338,14 @@ _ai_tools_secrets__format_exemption_remedy() {
 }
 
 # _ai_tools_secrets__decide_unlock: fill _AI_TOOLS_SECRETS__APPLY_INDEXES, list it, and ask. A path that is not
-# owner-only is reported and left as it is. A path whose owner bits are empty is refused, since the grant is the owner's
-# permissions and would leave it sealed. A secret-named path that no '!' line covers is refused with the line to add,
-# since the next lockdown or claim would lock it again. A path under an owner-only directory the run does not name is
-# refused, since the agent would not reach it through that directory.
+# owner-only is reported and left as it is. A path whose ACL names the sandbox account itself is refused, since
+# that entry decides the account's access ahead of the group grant; it is left in place, as the operator's restriction.
+# A path whose owner bits are empty is refused, since the grant is the owner's permissions and would leave it sealed.
+# A secret-named path that no '!' line covers is refused with the line to add, since the next lockdown or claim would
+# lock it again. A path under an owner-only directory the run does not name is refused, since the agent would not reach
+# it through that directory.
 _ai_tools_secrets__decide_unlock() {
-    local index path mode directory directory_mode
+    local index path mode directory directory_mode entry entry_status
     local -a notes=()
     for index in "${!_AI_TOOLS_SECRETS__CHECK_PATHS[@]}"; do
         path="${_AI_TOOLS_SECRETS__CHECK_PATHS[index]}" mode="${_AI_TOOLS_SECRETS__CHECK_MODES[index]}"
@@ -351,6 +353,15 @@ _ai_tools_secrets__decide_unlock() {
             _ai_tools_secrets__log "not locked, left as it is: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})"
             continue
         fi
+        entry_status=0
+        entry="$(_ai_tools_secrets__read_sandbox_user_entry "${path}")" || entry_status=$?
+        case "${entry_status}" in
+            0) _ai_tools_secrets__record_refusal MSG-E5N4 "an ACL entry names @SANDBOX_USER@ itself, which decides its access ahead of the group an unlock grants: $(_ai_tools_secrets__format_path "${path}") carries ${entry} -- remove that entry first, or leave the path locked"
+               continue ;;
+            1) ;;
+            *) _ai_tools_secrets__record_refusal MSG-D2F6 "its ACL could not be read: $(_ai_tools_secrets__format_path "${path}")"
+               continue ;;
+        esac
         if (( ( (8#${mode} >> 6) & 7 ) == 0 )); then
             _ai_tools_secrets__record_refusal MSG-B4E5 "its owner does not hold a permission on it, and an unlock gives the agent the owner's permissions: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})"
             continue
@@ -455,36 +466,127 @@ _ai_tools_secrets__describe_failure() {
     return 1
 }
 
-# _ai_tools_secrets__apply: change each path in _AI_TOOLS_SECRETS__APPLY_INDEXES through a descriptor pinned
-# to the identity recorded at the check, at the same path, and end the run non-zero after the rest when a path was
-# skipped or its change failed. Directories are opened parents first, so a file named beside its owner-only directory is
-# reached through it.
-_ai_tools_secrets__apply() {
-    local index path shown fd file_type pinned_uid result verb state apply_status describe_status line
-    local -a ordered_indexes=() not_changed=()
-    local -i changed=0
-    if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]]; then
-        mapfile -t ordered_indexes < <(for index in "${_AI_TOOLS_SECRETS__APPLY_INDEXES[@]}"; do
-            path="${_AI_TOOLS_SECRETS__CHECK_PATHS[index]//[!\/]/}"; printf '%d\t%d\n' "${#path}" "${index}"
-        done | LC_ALL=C sort -n -k1,1 -k2,2 | cut -f2)
-    else
-        ordered_indexes=("${_AI_TOOLS_SECRETS__APPLY_INDEXES[@]}")
+# _ai_tools_secrets__read_sandbox_user_entry <path>: print the first access or default ACL entry of <path> naming
+# the sandbox account's uid, and return 0; return 1 when the ACL holds none, and 2 when it could not be read. Such
+# an entry decides that account's access ahead of every group entry (acl(5), the access check algorithm), so the group
+# grant an unlock writes would not reach it; the claim's traverse grant writes one, `--x`, on a directory.
+_ai_tools_secrets__read_sandbox_user_entry() {
+    local acl="" line
+    acl="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "$1" 2>/dev/null)" || return 2
+    [[ -n "${acl}" ]] || return 2
+    while IFS= read -r line; do
+        if [[ "${line}" == "user:${_AI_TOOLS_SECRETS__SANDBOX_UID}:"* || "${line}" == "default:user:${_AI_TOOLS_SECRETS__SANDBOX_UID}:"* ]]; then
+            printf '%s' "${line}"
+            return 0
+        fi
+    done <<< "${acl}"
+    return 1
+}
+
+# _ai_tools_secrets__order_for_apply: set _AI_TOOLS_SECRETS__ORDERED_INDEXES to _AI_TOOLS_SECRETS__APPLY_INDEXES,
+# for unlock ordered by the depth of each path and then by the order named, so a directory is opened ahead of the paths
+# under it. Computed in this shell, so no producer can stop part-way; a result that does not hold every index once ends
+# the run before the first change.
+_ai_tools_secrets__order_for_apply() {
+    local index slashes
+    local -i depth deepest=0
+    local -A depth_of=()
+    _AI_TOOLS_SECRETS__ORDERED_INDEXES=()
+    if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" != unlock ]]; then
+        _AI_TOOLS_SECRETS__ORDERED_INDEXES=("${_AI_TOOLS_SECRETS__APPLY_INDEXES[@]}")
+        return 0
     fi
-    for index in "${ordered_indexes[@]}"; do
+    for index in "${_AI_TOOLS_SECRETS__APPLY_INDEXES[@]}"; do
+        slashes="${_AI_TOOLS_SECRETS__CHECK_PATHS[index]//[!\/]/}"
+        depth_of["${index}"]="${#slashes}"
+        (( ${#slashes} <= deepest )) || deepest="${#slashes}"
+    done
+    for (( depth = 0; depth <= deepest; depth++ )); do
+        for index in "${_AI_TOOLS_SECRETS__APPLY_INDEXES[@]}"; do
+            (( depth_of[${index}] != depth )) || _AI_TOOLS_SECRETS__ORDERED_INDEXES+=("${index}")
+        done
+    done
+    (( ${#_AI_TOOLS_SECRETS__ORDERED_INDEXES[@]} == ${#_AI_TOOLS_SECRETS__APPLY_INDEXES[@]} )) \
+        || _ai_tools_secrets__die "the order of the paths could not be read -- no path was changed"
+}
+
+# _ai_tools_secrets__find_unopened_ancestor <path>: print the nearest directory enclosing <path> inside the project
+# that the run named and did not open, and return 0; return 1 when there is none. The checks refused a path
+# under an owner-only directory the run does not name, so a named one is the only such ancestor, and the agent reaches
+# a path through it only once it is open.
+_ai_tools_secrets__find_unopened_ancestor() {
+    local directory="${1%/*}"
+    while [[ "${directory}" == "${_AI_TOOLS_SECRETS__PROJECT}/"* ]]; do
+        if [[ -n "${_AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES[${directory}]-}" ]]; then
+            printf '%s' "${directory}"
+            return 0
+        fi
+        directory="${directory%/*}"
+    done
+    return 1
+}
+
+# _ai_tools_secrets__format_reopen_remedy <path>: print how the operator returns a path an unlock left partly open
+# to a state the unlock completes from: lock it, then unlock it again. A '!' line covering <path> refuses the lock,
+# so that line comes out of the operator's file for the lock and goes back ahead of the unlock.
+_ai_tools_secrets__format_reopen_remedy() {
+    local exempt_status=0
+    ai_tools_secret_patterns__is_exempt_path "$1" || exempt_status=$?
+    case "${exempt_status}" in
+        0) printf "take the line !%s out of %s, lock it with atr projects secrets lock, put the line back, then unlock it again" \
+               "$(_ai_tools_secrets__format_path "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}")" \
+               "$(_ai_tools_secrets__format_path "${_AI_TOOLS_SECRETS__PATTERNS_FILE}")" ;;
+        1) printf 'lock it with atr projects secrets lock, then unlock it again' ;;
+        *) printf 'lock it with atr projects secrets lock, then unlock it again; the secret-patterns match failed (status %s), and a lock a line covers is refused' \
+               "${exempt_status}" ;;
+    esac
+}
+
+# _ai_tools_secrets__apply: change each path in _AI_TOOLS_SECRETS__ORDERED_INDEXES through a descriptor pinned
+# to the identity recorded at the check, at the same path, and end the run non-zero after the rest when a path was
+# skipped or its change failed. For unlock, a path under a named directory that did not open is skipped, and so is one
+# whose owner bits or sandbox-account ACL entry changed since the list; a path the run does not depend on goes on.
+# The caller declares _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES associative, which collects the directories not opened.
+_ai_tools_secrets__apply() {
+    local index path shown fd file_type pinned_uid result verb state apply_status describe_status line ancestor
+    local entry_status changed_since_list
+    local -a not_changed=()
+    local -i changed=0
+    for index in "${_AI_TOOLS_SECRETS__ORDERED_INDEXES[@]}"; do
         path="${_AI_TOOLS_SECRETS__CHECK_PATHS[index]}"
         shown="$(_ai_tools_secrets__format_path "${path}")"
+        if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]] \
+                && ancestor="$(_ai_tools_secrets__find_unopened_ancestor "${path}")"; then
+            [[ "${_AI_TOOLS_SECRETS__CHECK_TYPES[index]}" != directory ]] \
+                || _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES["${path}"]=1
+            not_changed+=("not changed: ${shown} -- the directory $(_ai_tools_secrets__format_path "${ancestor}") named with it was not opened, so the agent would not reach it")
+            continue
+        fi
         if ! ai_tools_safe_paths__open_pinned_path "${path}" "${_AI_TOOLS_SECRETS__CHECK_IDENTITIES[index]}"; then
+            [[ "${_AI_TOOLS_SECRETS__CHECK_TYPES[index]}" != directory ]] \
+                || _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES["${path}"]=1
             not_changed+=("not changed: ${shown} -- it is not the path listed")
             continue
         fi
         fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" file_type="${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}"
         pinned_uid="${AI_TOOLS_SAFE_PATHS__PINNED_UID}"
-        if [[ "${pinned_uid}" != "${_AI_TOOLS_SECRETS__OPERATOR_UID}" && "${pinned_uid}" != "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]] \
-                || { [[ "${file_type}" != directory ]] && (( AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT != 1 )); } \
-                || { [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]] \
-                     && ! ai_tools_owner_only__is_owner_only "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}"; }; then
+        # unlock holds the path to what the checks read: owner-only with owner bits, and no ACL entry for the sandbox
+        # account, which a read that fails does not show.
+        changed_since_list=false
+        if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]]; then
+            entry_status=0
+            _ai_tools_secrets__read_sandbox_user_entry "/proc/self/fd/${fd}" >/dev/null || entry_status=$?
+            if ! ai_tools_owner_only__is_owner_only "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" \
+                    || (( ( (8#${AI_TOOLS_SAFE_PATHS__PINNED_MODE} >> 6) & 7 ) == 0 || entry_status != 1 )); then
+                changed_since_list=true
+            fi
+        fi
+        if ${changed_since_list} \
+                || [[ "${pinned_uid}" != "${_AI_TOOLS_SECRETS__OPERATOR_UID}" && "${pinned_uid}" != "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]] \
+                || { [[ "${file_type}" != directory ]] && (( AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT != 1 )); }; then
             exec {fd}<&-
-            not_changed+=("not changed: ${shown} -- its owner, links or mode changed since the list")
+            [[ "${file_type}" != directory ]] || _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES["${path}"]=1
+            not_changed+=("not changed: ${shown} -- its owner, links, mode or ACL changed since the list")
             continue
         fi
         apply_status=0 _AI_TOOLS_SECRETS__UNLOCK_DETAIL=""
@@ -500,8 +602,9 @@ _ai_tools_secrets__apply() {
             describe_status=0
             state="$(_ai_tools_secrets__describe_failure "${fd}")" || describe_status=$?
             exec {fd}<&-
+            [[ "${file_type}" != directory ]] || _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES["${path}"]=1
             if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]] && (( describe_status != 0 )); then
-                _ai_tools_secrets__warn MSG-U3E3 "the unlock of ${shown} did not take (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL}), and it is left ${state} -- lock it with atr projects secrets lock, or name it again once the cause is cleared"
+                _ai_tools_secrets__warn MSG-U3E3 "the unlock of ${shown} did not take (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL}), and it is left ${state} -- $(_ai_tools_secrets__format_reopen_remedy "${path}")"
             else
                 _ai_tools_secrets__warn MSG-Y5C8 "the ${_AI_TOOLS_SECRETS__DIRECTION} of ${shown} did not take${_AI_TOOLS_SECRETS__UNLOCK_DETAIL:+ (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL})}, and it is left ${state}"
             fi
@@ -607,4 +710,7 @@ else
     readonly _AI_TOOLS_SECRETS__WORK_DIR
 fi
 readonly _AI_TOOLS_SECRETS__APPLY_INDEXES
+_ai_tools_secrets__order_for_apply
+readonly _AI_TOOLS_SECRETS__ORDERED_INDEXES
+declare -A _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES=()
 _ai_tools_secrets__apply

@@ -269,10 +269,11 @@ follow_remedy() {
     if [[ -z "${line}" ]]; then
         fail "${label}: no '!' line printed: $(_san "$(cat "${TESTDIR}/remedy.out")")"; return
     fi
+    # The appends unlock.md prints, each starting on a line of its own.
     if grep -qF 'append /usr/share/ai-tools/secret-patterns' "${TESTDIR}/remedy.out"; then
-        cat /usr/share/ai-tools/secret-patterns >> "${file}"
+        { printf '\n'; cat /usr/share/ai-tools/secret-patterns; } >> "${file}"
     fi
-    printf '%s\n' "${line}" >> "${file}"
+    printf '\n%s\n' "${line}" >> "${file}"
     AI_TOOLS_SECRET_PATTERNS_FILE="${file}" run_helper "${TESTDIR}/remedy.out" unlock "${proj}/.env"
     if grep -qx MSG-S2E8 "${TESTDIR}/remedy.out" && grep -qF "${proj}/.env" "${TESTDIR}/remedy.out" \
             && ! grep -qx -e MSG-R5B9 -e MSG-S5Z4 "${TESTDIR}/remedy.out"; then
@@ -290,6 +291,22 @@ sed -n 's/^    \(!.*\)$/\1/p' "${TESTDIR}/remedy.out" >> "${TESTDIR}/patterns-li
 AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-line-alone" refused "control: the '!' line alone over a header" \
     MSG-S5Z4 1 unlock "${proj}/.env"
 follow_remedy "a header alone" "${TESTDIR}/patterns-header"
+# A last pattern without its line feed is a file the loader accepts; the append must not join the '!' line to it,
+# which would leave a pattern that matches neither the path nor the names it matched before. A sibling the pattern names
+# stays
+# secret.
+printf '.env\n*.pem\n*.sample' > "${TESTDIR}/patterns-unterminated"
+follow_remedy "a last pattern without its line feed" "${TESTDIR}/patterns-unterminated"
+if ( # shellcheck source=/dev/null
+     source /usr/local/lib/ai-tools/conf.lib.sh && source /usr/local/lib/ai-tools/secret-patterns.lib.sh \
+         && AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-unterminated" ai_tools_secret_patterns__load \
+         && ai_tools_secret_patterns__is_secret_path "${proj}/other.sample" \
+         && { exempt_status=0; ai_tools_secret_patterns__is_secret_path "${proj}/.env" || exempt_status=$?
+              (( exempt_status == 1 )); } ) 2>/dev/null; then
+    pass "a last pattern without its line feed: the pattern still names a sibling, and the line exempts the path"
+else
+    fail "a last pattern without its line feed: $(_san "$(cat "${TESTDIR}/patterns-unterminated")")"
+fi
 # A name the sanitizer would print with a `?`, a glob character in a '!' line: the refusal does not print a line,
 # which would exempt every name it matches.
 accented="${proj}/caf"$'\xc3\xa9'".pem"
@@ -332,21 +349,37 @@ if (( HELPER_RC == 0 )) && [[ "${file_grant}" == match && "${inner_grant}" == ma
 else
     fail "unlock: rc=${HELPER_RC}, dev.pem ${file_grant} $(stat -c '%a' "${proj}/config/dev.pem"), inner.txt ${inner_grant}, opendir ${dir_grant} $(stat -c '%a' "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/unlock.out")")"
 fi
+# The comparison is beside the access itself: the sandbox account reads each opened file and lists the directory.
+if runuser -u "${SANDBOX_USER}" -- test -r "${proj}/config/dev.pem" \
+        && runuser -u "${SANDBOX_USER}" -- test -r "${proj}/opendir/inner.txt" \
+        && runuser -u "${SANDBOX_USER}" -- ls "${proj}/opendir" >/dev/null 2>&1; then
+    pass "the sandbox account reads each opened file and lists the opened directory"
+else
+    fail "the sandbox account does not reach what the unlock opened"
+fi
+# An ACL entry naming the sandbox account itself decides its access ahead of the group the unlock grants, so the unlock
+# refuses the path and leaves the entry, which is the operator's restriction.
+build_tree
+setfacl -n -m "u:${SANDBOX_USER}:--x,m::---" "${proj}/opendir"
+refused "an owner-only directory whose ACL names the sandbox account" MSG-E5N4 1 unlock "${proj}/opendir"
+grep -qF "user:${sandbox_uid}:--x" "${TESTDIR}/refused.out" || fail "the refusal does not name the entry"
 
 # ── An unlock whose change fails ─────────────────────────────────────────────
 # The installed helper finds setfacl on its fixed PATH, so a write that fails is driven through its own functions, read
 # out of it as text and run in a subshell over this fixture with setfacl a shell function: `default-fail` fails
 # the default write, which goes ahead of the access entries, and `default-noop` returns 0 without writing it,
-# which the read-back through the descriptor must catch. Each run names a valid path after the failing directory,
-# and one names a valid path ahead of it as well, so a failure must neither end the batch nor take another path's
-# result.
+# which the read-back through the descriptor must catch. The selector's name is one no helper function declares a local
+# of, since bash resolves a name to the nearest local in the call chain, and each firing is recorded, so a case
+# whose fault did not fire fails. Each run names a path it does not depend on beside the failing directory, so a failure
+# must neither end the batch nor take another path's result.
 section "ai-tools-secrets: an unlock whose change fails"
 build_tree
 chmod 0600 "${proj}/.env"
-# drive_apply <setfacl-mode> <outfile> <path>... : the helper's apply over <path>... in that order of naming, as unlock.
-# Sets APPLY_RC.
+# drive_apply <fault> <patterns-file> <outfile> <path>... : the helper's order and apply over <path>..., named
+# in that order, as unlock, with <fault> injected (`none` for no fault). Sets APPLY_RC and INJECTED_COUNT.
 drive_apply() {
-    local mode="$1" out="$2"; shift 2
+    local injected_acl_fault="$1" patterns_file="$2" out="$3"; shift 3
+    : > "${TESTDIR}/injected"
     (
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/log.lib.sh
@@ -354,19 +387,29 @@ drive_apply() {
         source /usr/local/lib/ai-tools/safe-paths.lib.sh
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/conf.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/secret-patterns.lib.sh
         for function_name in _ai_tools_secrets__log _ai_tools_secrets__warn _ai_tools_secrets__die \
-                _ai_tools_secrets__format_path _ai_tools_secrets__unlock_fd _ai_tools_secrets__describe_failure \
-                _ai_tools_secrets__apply; do
+                _ai_tools_secrets__format_path _ai_tools_secrets__read_sandbox_user_entry \
+                _ai_tools_secrets__order_for_apply _ai_tools_secrets__find_unopened_ancestor \
+                _ai_tools_secrets__format_reopen_remedy _ai_tools_secrets__unlock_fd \
+                _ai_tools_secrets__describe_failure _ai_tools_secrets__apply; do
             eval "$(extract_function "${HELPER}" "${function_name}")"
             declare -F "${function_name}" >/dev/null || { echo "not extracted: ${function_name}"; exit 99; }
         done
         setfacl() {
-            case "${mode}" in
-                default-fail) [[ "$1" != -d ]] || return 1 ;;
-                default-noop) [[ "$1" != -d ]] || return 0 ;;
-            esac
+            if [[ "$1" == -d ]]; then
+                case "${injected_acl_fault}" in
+                    default-fail) printf '%s\n' "${injected_acl_fault}" >> "${TESTDIR}/injected"; return 1 ;;
+                    default-noop) printf '%s\n' "${injected_acl_fault}" >> "${TESTDIR}/injected"; return 0 ;;
+                esac
+            fi
             command setfacl "$@"
         }
+        AI_TOOLS_SECRET_PATTERNS_FILE="${patterns_file}" ai_tools_secret_patterns__load || exit 98
+        _AI_TOOLS_SECRETS__PATTERNS_FILE="${patterns_file}"
         _AI_TOOLS_SECRETS__DIRECTION=unlock _AI_TOOLS_SECRETS__PROJECT="${proj}"
         _AI_TOOLS_SECRETS__OPERATOR="${PROJECTS_USER}" _AI_TOOLS_SECRETS__OPERATOR_GROUP="${PROJECTS_GROUP}"
         _AI_TOOLS_SECRETS__OPERATOR_UID="${PROJECTS_UID}" _AI_TOOLS_SECRETS__SANDBOX_UID="${sandbox_uid}"
@@ -375,47 +418,125 @@ drive_apply() {
         ai_tools_project_permissions__build_acl_specification _AI_TOOLS_SECRETS__ACL_SPECIFICATION \
             "${PROJECTS_USER}" "${SANDBOX_GROUP}"
         mkdir -p "${_AI_TOOLS_SECRETS__WORK_DIR}"
-        _AI_TOOLS_SECRETS__CHECK_PATHS=() _AI_TOOLS_SECRETS__CHECK_IDENTITIES=()
+        _AI_TOOLS_SECRETS__CHECK_PATHS=() _AI_TOOLS_SECRETS__CHECK_IDENTITIES=() _AI_TOOLS_SECRETS__CHECK_TYPES=()
         for path in "$@"; do
             _AI_TOOLS_SECRETS__CHECK_PATHS+=("${path}")
             _AI_TOOLS_SECRETS__CHECK_IDENTITIES+=("$(stat -c '%d:%i' "${path}")")
+            _AI_TOOLS_SECRETS__CHECK_TYPES+=("$(stat -c '%F' "${path}")")
         done
         _AI_TOOLS_SECRETS__APPLY_INDEXES=("${!_AI_TOOLS_SECRETS__CHECK_PATHS[@]}")
+        declare -A _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES=()
+        _ai_tools_secrets__order_for_apply
         _ai_tools_secrets__apply
     ) > "${out}" 2>&1 && APPLY_RC=0 || APPLY_RC=$?
+    INJECTED_COUNT="$(grep -c '' "${TESTDIR}/injected" || true)"
 }
-drive_apply default-fail "${TESTDIR}/apply.out" "${proj}/opendir" "${proj}/.env" "${proj}/config/dev.pem"
-if (( APPLY_RC == 1 )) && [[ "$(perm "${proj}/opendir")" == 2700 && "$(grant_of "${proj}/.env")" == match \
-        && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
+patterns="${TESTDIR}/patterns"
+drive_apply default-fail "${patterns}" "${TESTDIR}/apply.out" "${proj}/opendir" "${proj}/.env" "${proj}/config/dev.pem"
+if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(perm "${proj}/opendir")" == 2700 \
+        && "$(grant_of "${proj}/.env")" == match && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
         && grep -qF "failed: ${proj}/opendir -- left owner-only at mode 2700" "${TESTDIR}/apply.out" \
         && ! grep -qE "failed: ${proj}/(\.env|config)" "${TESTDIR}/apply.out"; then
     pass "a default write failing on the first path leaves it owner-only, names it, and opens the paths after it"
 else
-    fail "default write fails first: rc=${APPLY_RC}, opendir $(perm "${proj}/opendir"), .env $(grant_of "${proj}/.env"): $(_san "$(cat "${TESTDIR}/apply.out")")"
+    fail "default write fails first: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(perm "${proj}/opendir"), .env $(grant_of "${proj}/.env"): $(_san "$(cat "${TESTDIR}/apply.out")")"
 fi
 assert_msg MSG-Y5C8 "$(cat "${TESTDIR}/apply.out")" "default write fails first"
 assert_msg MSG-J3M3 "$(cat "${TESTDIR}/apply.out")" "default write fails first"
 build_tree
 chmod 0600 "${proj}/.env"
-drive_apply default-fail "${TESTDIR}/apply.out" "${proj}/.env" "${proj}/opendir" "${proj}/config/dev.pem"
-if (( APPLY_RC == 1 )) && [[ "$(perm "${proj}/opendir")" == 2700 && "$(grant_of "${proj}/.env")" == match \
-        && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
+drive_apply default-fail "${patterns}" "${TESTDIR}/apply.out" "${proj}/.env" "${proj}/opendir" "${proj}/config/dev.pem"
+if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(perm "${proj}/opendir")" == 2700 \
+        && "$(grant_of "${proj}/.env")" == match && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
         && grep -qF "failed: ${proj}/opendir -- left owner-only at mode 2700" "${TESTDIR}/apply.out"; then
     pass "a default write failing after a success reports the failed path's own mode, and opens the path after it"
 else
-    fail "default write fails after a success: rc=${APPLY_RC}, opendir $(perm "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/apply.out")")"
+    fail "default write fails after a success: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(perm "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/apply.out")")"
 fi
+# A child named ahead of its directory is ordered after it, and is skipped while the directory stays sealed: the agent
+# would not reach it, and opening the directory later would expose it with no decision on it. The sibling goes on.
 build_tree
 chmod 0600 "${proj}/.env"
-drive_apply default-noop "${TESTDIR}/apply.out" "${proj}/.env" "${proj}/opendir" "${proj}/config/dev.pem"
-if (( APPLY_RC == 1 )) && [[ "$(grant_of "${proj}/opendir")" == drift* && "$(grant_of "${proj}/.env")" == match \
-        && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
-        && grep -qF "failed: ${proj}/opendir -- left at mode 2770" "${TESTDIR}/apply.out"; then
+inner_before="$(stat -c '%a %U:%G' "${proj}/opendir/inner.txt")|$(acl_of "${proj}/opendir/inner.txt")"
+drive_apply default-fail "${patterns}" "${TESTDIR}/apply.out" "${proj}/opendir/inner.txt" "${proj}/opendir" "${proj}/.env"
+if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(perm "${proj}/opendir")" == 2700 \
+        && "$(stat -c '%a %U:%G' "${proj}/opendir/inner.txt")|$(acl_of "${proj}/opendir/inner.txt")" == "${inner_before}" \
+        && "$(grant_of "${proj}/.env")" == match ]] \
+        && grep -qF "not changed: ${proj}/opendir/inner.txt -- the directory ${proj}/opendir named with it was not opened" \
+            "${TESTDIR}/apply.out"; then
+    pass "a path under a named directory that did not open is skipped and left sealed, and the sibling opens"
+else
+    fail "child of a failed directory: rc=${APPLY_RC}, inner.txt $(stat -c '%a' "${proj}/opendir/inner.txt") [$(acl_of "${proj}/opendir/inner.txt")]: $(_san "$(cat "${TESTDIR}/apply.out")")"
+fi
+# The descriptor holds the path to what the checks read: owner bits emptied, and an ACL entry naming the sandbox account
+# added, after the list each skip the path with its ACL as it was.
+build_tree
+chmod 0000 "${proj}/.env"
+setfacl -n -m "u:${SANDBOX_USER}:--x,m::---" "${proj}/opendir"
+env_before="$(acl_of "${proj}/.env")" opendir_before="$(acl_of "${proj}/opendir")"
+drive_apply none "${patterns}" "${TESTDIR}/apply.out" "${proj}/.env" "${proj}/opendir" "${proj}/config/dev.pem"
+if (( APPLY_RC == 1 )) && [[ "$(acl_of "${proj}/.env")" == "${env_before}" \
+        && "$(acl_of "${proj}/opendir")" == "${opendir_before}" && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
+        && grep -qF "not changed: ${proj}/.env -- its owner, links, mode or ACL changed since the list" "${TESTDIR}/apply.out" \
+        && grep -qF "not changed: ${proj}/opendir -- its owner, links, mode or ACL changed since the list" "${TESTDIR}/apply.out"; then
+    pass "owner bits emptied and a sandbox-account entry added after the list each skip the path, its ACL as it was"
+else
+    fail "changed at the descriptor: rc=${APPLY_RC}, .env [$(acl_of "${proj}/.env")], opendir [$(acl_of "${proj}/opendir")]: $(_san "$(cat "${TESTDIR}/apply.out")")"
+fi
+# The order is computed in the helper's shell: deepest last, and the order named within a depth, with sort and cut shell
+# functions that fail, which a pipeline would have read.
+order="$( sort() { return 1; }; cut() { return 1; }
+    eval "$(extract_function "${HELPER}" _ai_tools_secrets__order_for_apply)"
+    eval "$(extract_function "${HELPER}" _ai_tools_secrets__die)"
+    _AI_TOOLS_SECRETS__DIRECTION=unlock
+    _AI_TOOLS_SECRETS__CHECK_PATHS=(/p/a/b/c /p/x /p/a /p/y)
+    _AI_TOOLS_SECRETS__APPLY_INDEXES=(0 1 2 3)
+    _ai_tools_secrets__order_for_apply && printf '%s ' "${_AI_TOOLS_SECRETS__ORDERED_INDEXES[@]}" )" || order="failed"
+if [[ "${order}" == "1 2 3 0 " ]]; then
+    pass "the apply order holds every path once, directories ahead of the paths under them, without a pipeline"
+else
+    fail "the apply order: '${order}' (want '1 2 3 0 ')"
+fi
+# A default write that writes nothing leaves the directory open; the remedy printed is followed through the installed
+# helper, for an ordinary directory and for one a '!' line covers, whose line comes out for the lock and goes back.
+build_tree
+chmod 0600 "${proj}/.env"
+drive_apply default-noop "${patterns}" "${TESTDIR}/apply.out" "${proj}/.env" "${proj}/opendir" "${proj}/config/dev.pem"
+if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(grant_of "${proj}/opendir")" == drift* \
+        && "$(grant_of "${proj}/.env")" == match && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
+        && grep -qF "failed: ${proj}/opendir -- left at mode 2770" "${TESTDIR}/apply.out" \
+        && grep -qF "lock it with atr projects secrets lock, then unlock it again" "${TESTDIR}/apply.out"; then
     pass "a default write that writes nothing is caught by the read-back, and the access it left is reported"
 else
-    fail "default write writes nothing: rc=${APPLY_RC}, opendir $(grant_of "${proj}/opendir") $(perm "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/apply.out")")"
+    fail "default write writes nothing: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(grant_of "${proj}/opendir") $(perm "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/apply.out")")"
 fi
 assert_msg MSG-U3E3 "$(cat "${TESTDIR}/apply.out")" "default write writes nothing"
+run_helper "${TESTDIR}/recover.out" lock --yes "${proj}/opendir"
+run_helper_answering y "${TESTDIR}/recover.out" unlock "${proj}/opendir"
+if (( HELPER_RC == 0 )) && [[ "$(grant_of "${proj}/opendir")" == match ]]; then
+    pass "the remedy for an ordinary directory, a lock and then the unlock, leaves it with the claim's grant"
+else
+    fail "recovery of an ordinary directory: rc=${HELPER_RC}, $(grant_of "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/recover.out")")"
+fi
+mkdir "${proj}/covered"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/covered"; chmod 0700 "${proj}/covered"
+covered_patterns="${TESTDIR}/patterns-covered"
+{ cat "${patterns}"; printf '!%s\n' "${proj}/covered"; } > "${covered_patterns}"
+drive_apply default-noop "${covered_patterns}" "${TESTDIR}/apply.out" "${proj}/covered"
+if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) \
+        && grep -qF "take the line !${proj}/covered out of ${covered_patterns}, lock it" "${TESTDIR}/apply.out"; then
+    pass "a covered directory left open names its '!' line to take out ahead of the lock"
+else
+    fail "covered directory left open: rc=${APPLY_RC}, fired ${INJECTED_COUNT}: $(_san "$(cat "${TESTDIR}/apply.out")")"
+fi
+AI_TOOLS_SECRET_PATTERNS_FILE="${covered_patterns}" refused "control: the covered directory's lock with its line in place" \
+    MSG-P4Y4 1 lock --yes "${proj}/covered"
+AI_TOOLS_SECRET_PATTERNS_FILE="${patterns}" run_helper "${TESTDIR}/recover.out" lock --yes "${proj}/covered"
+AI_TOOLS_SECRET_PATTERNS_FILE="${covered_patterns}" run_helper_answering y "${TESTDIR}/recover.out" unlock "${proj}/covered"
+if (( HELPER_RC == 0 )) && [[ "$(grant_of "${proj}/covered")" == match ]]; then
+    pass "the remedy for a covered directory, the line out, a lock, the line back and the unlock, leaves the claim's grant"
+else
+    fail "recovery of a covered directory: rc=${HELPER_RC}, $(grant_of "${proj}/covered"): $(_san "$(cat "${TESTDIR}/recover.out")")"
+fi
 
 # ── A path replaced between the list and the apply ───────────────────────────
 # The question holds the run between the list and the apply. The file listed is renamed aside and another created at its
