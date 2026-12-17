@@ -2009,8 +2009,7 @@ EOF
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f for)" -x
     expect "another option as --for's value stays refused, with no helper" quiet_rc 1
     assert_msg MSG-B4G2 "${out}" "another option as --for's value is the --for refusal"
-    # A help flag ahead of an invalid or a missing `--for` value is the help request; behind `--` it is an argument,
-    # and the refusal stands.
+    # A help flag ahead of an invalid or a missing `--for` value is the help request; behind `--` it is an argument.
     cli_stub_reset; drive cli ai-tools.projects.claim --help "$(f for)" -x
     expect "a help flag ahead of an invalid --for value is the help request" help_printed
     cli_stub_reset; drive cli ai-tools.projects.claim --help "$(f for)"
@@ -2028,9 +2027,11 @@ EOF
     cli_stub_reset; drive cli ai-tools.version "$(f for)" -x
     expect "--version beside an invalid --for value is the --for refusal, with no helper" quiet_rc 1
     assert_msg MSG-B4G2 "${out}" "--version beside an invalid --for value is the --for refusal"
+    # Every argument after `--` reaches the verb as typed, `--for` among them, so the verb's own parser answers it:
+    # claim does not take `--` and refuses it.
     cli_stub_reset; drive cli ai-tools.projects.claim -- --help "$(f for)" -x
-    expect "a help flag behind -- leaves an invalid --for value refused, with no helper" quiet_rc 1
-    assert_msg MSG-B4G2 "${out}" "a help flag behind -- leaves the --for refusal"
+    expect "a help flag and --for behind -- are the verb's arguments, which claim refuses, with no helper" quiet_rc 2
+    assert_msg MSG-J2A7 "${out}" "a help flag and --for behind -- are the verb's arguments"
     # The incident rung runs without help.lib.sh: a copy of the deployed CLI whose library path names an absent file
     # still reaches the stop helper for a stop with no help flag, and refuses every other line at exit 3 with no helper.
     nohelp_cli="${CLI_STUB_PATH}/ai-tools-nohelp"

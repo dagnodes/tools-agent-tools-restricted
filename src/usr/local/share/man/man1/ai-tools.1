@@ -1035,6 +1035,12 @@ files the agent writes are handed back to
 and
 .IR OPERATOR 's
 own agent launches there without further setup.
+The option is read wherever it stands ahead of a
+.BR \-\- ;
+after it, it is an argument of the command, so
+.B "atr projects secrets lock \-\- \-\-for"
+names a file called
+.BR \-\-for .
 .IP
 This exists for a service account that runs a coding agent but has no password,
 and so cannot authenticate the root helpers a claim of its own would invoke: a
