@@ -309,16 +309,33 @@ declare -a git_prune=( '(' -type d '(' -path '*/.git/objects' -o -path '*/.git/r
                        -prune -o )
 declare -a expr=( "${target}" -xdev "${git_prune[@]}" '(' -type f -o -type d ')' -print0 )
 
-# What the dry run's preview reads beside the list of secret-matching paths (secret-handling.rule.md states what each
-# line says): per path of `hits`, the reader's status, the owner and the mode.
+# What the dry run's preview reads beside the two lists (secret-handling.rule.md states what each line says): per path
+# of `hits`, the reader's status, the owner and the mode; and per exemption of the set in force, indexed as the set holds
+# them, the count of secret-named paths the classifier read as exempt by it.
 declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
+declare -a _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS=()
+
+# _ai_tools_lockdown__count_exempted_path <exemption>: count one secret-named path under the first exemption of the set
+# in force whose text is <exemption>, the one the classifier published for it, so a path two exemptions cover is counted
+# once.
+_ai_tools_lockdown__count_exempted_path() {
+    local exemption="$1" index
+    for index in ${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]+"${!AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]}"}; do
+        [[ "${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[index]}" == "${exemption}" ]] || continue
+        _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[index]=$(( ${_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[index]:-0} + 1 ))
+        return 0
+    done
+}
 
 declare -a hits=()
 _scan "${SCAN_DIR}/hits" "${expr[@]}"
 while IFS= read -r -d '' path; do
     _is_excluded "${path}" && continue
-    _ai_tools_lockdown__is_secret_path "${path}" || continue
-    hits+=("${path}")
+    if _ai_tools_lockdown__is_secret_path "${path}"; then
+        hits+=("${path}")
+    elif ${DRY_RUN} && [[ -n "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}" ]]; then
+        _ai_tools_lockdown__count_exempted_path "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}"
+    fi
 done < "${SCAN_DIR}/hits"
 
 # ── Enumerate owner-only paths to seal ───────────────────────────────────────
@@ -369,11 +386,26 @@ _ai_tools_lockdown__read_hit_attributes() {
     done
 }
 
+# _ai_tools_lockdown__print_exemption_block: name each exemption of the set in force that exempts a secret-named path
+# the walk read, in the set's order, with the count of those paths.
+_ai_tools_lockdown__print_exemption_block() {
+    local index
+    (( ${#_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[@]} )) || return 0
+    printf 'ai-tools-lockdown: %d exemption(s) of the secret-patterns set in force exempt secret-named paths under %s:\n' \
+        "${#_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[@]}" "$(ai_tools_log__sanitize "${target}")" >&2
+    for index in "${!_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[@]}"; do
+        printf '  !%s  ->  %d secret-named path(s)\n' \
+            "$(ai_tools_log__sanitize "${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[index]}")" \
+            "${_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[index]}" >&2
+    done
+}
+
 if ${DRY_RUN}; then _ai_tools_lockdown__read_hit_attributes; fi
 
 if ${DRY_RUN}; then scan_mode=" (dry-run)"; else scan_mode=""; fi
 
 if [[ "${#hits[@]}" -eq 0 && "${#sealed[@]}" -eq 0 ]]; then
+    if ${DRY_RUN}; then _ai_tools_lockdown__print_exemption_block; fi
     ${GATE} || log "no secret-matching paths, and no owner-only paths to seal, under ${target}"
     ai_tools_log__info "scan${scan_mode}: nothing to do under ${target}"
     exit 0
@@ -546,6 +578,7 @@ _seal_pass() {
 # A dry run stops here, after previewing the seal pass an apply would also run: a preview must cover both passes,
 # which is why this branch runs the seal before exiting.
 if ${DRY_RUN}; then
+    _ai_tools_lockdown__print_exemption_block
     if (( ${#sealed[@]} )); then
         printf 'ai-tools-lockdown: %d owner-only path(s) under %s, checked for sandbox residue:\n' \
             "${#sealed[@]}" "${target}" >&2

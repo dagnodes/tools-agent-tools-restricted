@@ -893,4 +893,61 @@ else
 fi
 
 
+# ── The dry run counts the secret-named paths each exemption exempts ──────────────────────────
+# Each exemption of the set in force that exempts a secret-named path the walk reads is named, in the set's order, with
+# the count of those paths: a glob and a path exemption, a path under a registry exclusion left out, a path two
+# exemptions cover counted under the first, no block where no path is exempt, and the block ahead of the line a run
+# without another path ends on.
+section "ai-tools-lockdown: the dry run counts the secret-named paths each exemption exempts"
+readonly SHIPPED_PATTERNS=/usr/share/ai-tools/secret-patterns
+xb="$(realpath -m -- "${TESTDIR}/exempt-block")"
+xc="$(realpath -m -- "${TESTDIR}/exempt-twice")"
+xd="$(realpath -m -- "${TESTDIR}/exempt-only")"
+mkdir -p "${xb}/web/node_modules/pkg" "${xb}/fixtures" "${xb}/vendor/node_modules/pkg" "${xc}/a/b" "${xd}/node_modules/pkg"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${xb}" "${xc}" "${xd}"
+find "${xb}" "${xc}" "${xd}" -type d -exec chmod 0755 {} +
+mk_secret "${xb}/.env"
+mk_secret "${xb}/web/node_modules/pkg/.npmrc"; mk_secret "${xb}/web/node_modules/pkg/token"
+mk_secret "${xb}/fixtures/.env"
+mk_secret "${xb}/vendor/node_modules/pkg/.npmrc"
+mk_secret "${xc}/.env"; mk_secret "${xc}/a/b/.env"
+mk_secret "${xd}/node_modules/pkg/.npmrc"; : > "${xd}/index.html"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${xd}/index.html"
+mk_allowlist "@ ${xb}" "! ${xb}/vendor" "@ ${xc}" "@ ${xd}" "@ ${pv}"
+if [[ -r "${SHIPPED_PATTERNS}" ]]; then
+    { cat "${SHIPPED_PATTERNS}"; printf '!%s\n' "${xb}/fixtures"; } > "${TESTDIR}/patterns-block"
+    export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-block"
+    run_split "${TESTDIR}/xb.out" "${TESTDIR}/xb.err" --dry-run -- "${xb}"
+    export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
+    exit_is "the dry run over a glob and a path exemption" 0
+    block="ai-tools-lockdown: 2 exemption(s) of the secret-patterns set in force exempt secret-named paths under ${xb}:"$'\n'
+    block+="  !/*/node_modules  ->  2 secret-named path(s)"$'\n'"  !${xb}/fixtures  ->  1 secret-named path(s)"
+    if [[ $'\n'"$(cat "${TESTDIR}/xb.err")"$'\n' == *$'\n'"${block}"$'\n'* ]]; then
+        pass "the block names the glob and the path exemption in the set's order, the path under the registry's excluded line left out"
+    else
+        fail "the exemption block: $(tr '\n' '|' < "${TESTDIR}/xb.err")"
+    fi
+else
+    skip "the exemption block over the shipped set" "${SHIPPED_PATTERNS} is not readable"
+fi
+printf '.env*\n!%s\n!%s\n' "${xc}/a" "${xc}/a/b" > "${TESTDIR}/patterns-twice"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-twice"
+run_split "${TESTDIR}/xc.out" "${TESTDIR}/xc.err" --dry-run -- "${xc}"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
+block="ai-tools-lockdown: 1 exemption(s) of the secret-patterns set in force exempt secret-named paths under ${xc}:"$'\n'
+block+="  !${xc}/a  ->  1 secret-named path(s)"
+if [[ $'\n'"$(cat "${TESTDIR}/xc.err")"$'\n' == *$'\n'"${block}"$'\n'* ]] && ! grep -qF -- "  !${xc}/a/b  ->" "${TESTDIR}/xc.err"; then
+    pass "a path two exemptions cover is counted once, under the first, and the second is not named"
+else
+    fail "a path two exemptions cover: $(tr '\n' '|' < "${TESTDIR}/xc.err")"
+fi
+run_split "${TESTDIR}/pv.out" "${TESTDIR}/pv.err" --dry-run -- "${pv}"
+no_text "no block where no secret-named path is exempt" "${TESTDIR}/pv.err" "exemption(s) of the secret-patterns set"
+run_ld "${xd}" "${TESTDIR}/xd.out" --dry-run
+printf '%s\n' "ai-tools-lockdown: 1 exemption(s) of the secret-patterns set in force exempt secret-named paths under ${xd}:" \
+    "  !/*/node_modules  ->  1 secret-named path(s)" \
+    "ai-tools-lockdown: no secret-matching paths, and no owner-only paths to seal, under ${xd}" > "${TESTDIR}/cmp-want"
+exit_is "the dry run over an exempt path alone" 0
+same_text "the block precedes the line a run without another path ends on" "${TESTDIR}/xd.out" "${TESTDIR}/cmp-want"
+
+
 finish
