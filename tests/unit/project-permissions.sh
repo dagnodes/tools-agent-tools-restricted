@@ -577,6 +577,37 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
         assert_fd_group_check_outcome "a directory without its default entries" "${live_dir}" drift
         setfacl -d -m "${live_spec}" "${live_dir}"
         assert_fd_group_check_outcome "control: the same directory with its default entries" "${live_dir}" match
+        # A named entry for the sandbox account's own uid decides its access ahead of the group entry (acl(5)), so one
+        # narrower than the grant is drift. This run's account stands in for the operator, and a uid no account holds
+        # for the sandbox account, so the entry is a stand-in's: the comparison reads it, and no access is exercised.
+        sandbox_stand_in=4243
+        owner_spec=''
+        ai_tools_project_permissions__build_acl_specification owner_spec "${my_uid}" "${my_gid}"
+        for named_kind in file directory; do
+            named_path="${TESTDIR}/gc-named-${named_kind}"
+            if [[ "${named_kind}" == file ]]; then
+                : > "${named_path}"; chmod 0600 "${named_path}"; chgrp "${my_gid}" "${named_path}"
+                setfacl -n -m "${owner_spec},mask::rw-" "${named_path}"
+            else
+                mkdir "${named_path}"; chmod 0700 "${named_path}"; chgrp "${my_gid}" "${named_path}"
+                chmod g+s "${named_path}"
+                setfacl -d -m "${owner_spec}" "${named_path}"; setfacl -n -m "${owner_spec},mask::rwx" "${named_path}"
+            fi
+            for named_entry in none "u:${sandbox_stand_in}:--x" "d:u:${sandbox_stand_in}:---"; do
+                [[ "${named_kind}" == directory || "${named_entry}" != d:* ]] || continue
+                [[ "${named_entry}" == none ]] || setfacl -n -m "${named_entry}" "${named_path}"
+                fd_outcome='' fd_detail=''
+                exec {named_fd}< "${named_path}"
+                ai_tools_project_permissions__check_group_fd "${named_fd}" "${work}" "${my_uid}" "${sandbox_stand_in}" \
+                    "${my_gid}" fd_outcome fd_detail
+                exec {named_fd}<&-
+                want=drift; [[ "${named_entry}" != none ]] || want=match
+                [[ "${fd_outcome}" == "${want}" ]] \
+                    && pass "group_check_fd: a ${named_kind} with sandbox-account entry ${named_entry} -> ${want}${fd_detail:+ (${fd_detail})}" \
+                    || fail "group_check_fd: a ${named_kind} with sandbox-account entry ${named_entry} -> ${fd_outcome} (${fd_detail}), want ${want}"
+                [[ "${named_entry}" == none ]] || setfacl -n -x "${named_entry%:*}" "${named_path}"
+            done
+        done
         fd_outcome='' fd_detail=''
         ai_tools_project_permissions__check_group_fd 999 "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
             fd_outcome fd_detail
