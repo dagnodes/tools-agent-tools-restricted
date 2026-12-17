@@ -33,6 +33,7 @@ on a project in another enrolled operator's registry.
 | locked, any other name | listed |
 | locked, its owner has no permission on it | refused: the agent would get none |
 | locked, an ACL entry names the agent's own account | refused: that entry, not the group, decides its access |
+| locked, an ACL entry for another account its mode masks now | refused: the unlock would bring that entry into effect too |
 | inside a locked directory you do not name | refused, naming the directory |
 
 ```bash
@@ -74,12 +75,12 @@ that options go ahead of `--`.
 The command refuses a symbolic link, a hardlinked file, a file another account
 owns, the project's own directory and a path under `.git`, and a path you type
 through a symbolic link inside the project, naming the real path to type. It
-opens a path only while that path is still the one it listed. A path
-whose change does not take is named on a `failed:` line with the mode it was
-left at, and whether the agent can reach it, and the command goes
-on to the next path. One the agent can reach was left part-way open: lock it
-and unlock it again, as the line says, which names the `!` line to take
-out for the lock where one covers the path.
+opens a path only while that path is still the one it listed, at the mode it
+listed, and while the directories enclosing it still let the agent in. A path
+whose change does not take is put back as it was, named on a `failed:` line,
+and the command goes on to the next path; run the unlock again once the cause
+is cleared. Where the put-back does not hold, its group and other bits come
+off and the line names the mode it started at.
 
 ## The question, and the check that is yours
 
