@@ -5813,13 +5813,17 @@ cmd_project_lockdown() {
 # is <project> or under it, and return 0; return 1 when the walk does not meet such a link. A link elsewhere is followed
 # by its target, one component at a time, so a `..` after it and a link inside its target are read where the kernel
 # reads them; a link on an ancestor of the project root is the host's layout (a /home that is a link) and is not
-# reported. A link that cannot be read, and more than 40 links, are printed as the link met, so the path is refused.
+# reported. A link that cannot be read, and more than 40 links, are printed as the link met, so the path is refused,
+# and so is a working directory that cannot be read, printed as `.`.
 _ai_tools_ai_tools__find_link_under_project() {
     local typed="$1" project="$2" physical="" component candidate target
     local -i links=0
     local -a pending=() target_parts=()
+    # Each capture ends in a sentinel, so a line feed that ends a directory's or a target's name is kept: a bare
+    # `$(...)` strips it with the output's own terminator and the walk would read another name.
     if [[ "${typed}" != /* ]]; then
-        physical="$(pwd -P)" || return 0
+        physical="$(pwd -P && printf x)" || { printf '.'; return 0; }
+        physical="${physical%x}"; physical="${physical%$'\n'}"
         [[ "${physical}" != / ]] || physical=""
     fi
     mapfile -d / -t pending < <(printf '%s' "${typed}")
@@ -5836,11 +5840,12 @@ _ai_tools_ai_tools__find_link_under_project() {
             continue
         fi
         # physical does not hold a link, so it is the real directory the link sits in.
-        if [[ "${physical}" == "${project}" || "${physical}" == "${project}/"* ]] || ! target="$(readlink -- "${candidate}")" \
-                || (( ++links > 40 )); then
+        if [[ "${physical}" == "${project}" || "${physical}" == "${project}/"* ]] \
+                || ! target="$(readlink -- "${candidate}" && printf x)" || (( ++links > 40 )); then
             printf '%s' "${candidate}"
             return 0
         fi
+        target="${target%x}"; target="${target%$'\n'}"
         [[ "${target}" != /* ]] || physical=""
         mapfile -d / -t target_parts < <(printf '%s' "${target}")
         pending=("${target_parts[@]}" "${pending[@]}")
@@ -5873,6 +5878,11 @@ _ai_tools_ai_tools__run_project_secrets() {
     (( ${#typed[@]} )) || die_usage MSG-X8V5 "no path named -- projects secrets ${direction} takes one or more files or directories of a claimed project"
     load_target_registry_snapshot
     for argument in "${typed[@]}"; do
+        # Every argument after `--` is a path, an option's spelling included; one that does not name a file was most
+        # likely meant as an option, which goes ahead of the delimiter.
+        if [[ "${argument}" == -* && ! -e "${argument}" && ! -L "${argument}" ]]; then
+            die_usage MSG-K7C7 "no path named $(ai_tools_log__sanitize "${argument}") -- every argument after -- is a path; an option goes ahead of --, and ./$(ai_tools_log__sanitize "${argument}") names a file of that name"
+        fi
         real="$(resolve_existing_path "${argument}")"
         require_reachable_target "${real}" "secrets ${direction}"
         if [[ "${CLASS_STATE}" == enabled ]]; then

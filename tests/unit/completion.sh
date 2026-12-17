@@ -182,6 +182,8 @@ _ai_tools_atr__list_names() { printf '%s\n' acme claude-code; }
 _ai_tools_atr__list_selinux_groups() { if [[ "$1" == stable ]]; then printf 'tmpmap\n'; else printf 'tmpmap\npodman\n'; fi; }
 mkdir -p "${TESTDIR}/tree/proj-a" "${TESTDIR}/tree/proj-b" "${TESTDIR}/tree/other"
 : > "${TESTDIR}/tree/proj-file"
+# Files whose names spell options, for the lines after `--`, where each word is a path.
+: > "${TESTDIR}/tree/--yellow"; : > "${TESTDIR}/tree/--for"; : > "${TESTDIR}/tree/--format-notes"
 
 # completes <expected> <word>...: completing the last word of the line yields exactly the words of <expected>,
 # compared sorted. Readline sorts a reply before it shows one, and `compgen -d` lists in the order the filesystem
@@ -210,6 +212,11 @@ completes "proj-a proj-b" atr projects claim --format tsv proj
 completes "lock unlock" atr projects secrets ""
 completes "--yes --for" atr projects secrets lock -
 completes "proj-a proj-b proj-file" atr projects secrets unlock proj
+completes "--yellow" atr projects secrets lock -- --y
+completes "--yellow" atr projects secrets unlock -- --y
+completes "--for --format-notes" atr projects secrets lock -- --f
+completes "proj-a proj-b proj-file" atr projects secrets lock -- --for proj
+completes "--yes" atr projects secrets lock --y
 completes "alice svc-ci" atr --for ""
 completes "alice svc-ci" atr --for = ""
 completes "list create claim unclaim remove disable enable clone push lockdown secrets handback" atr --for alice projects ""

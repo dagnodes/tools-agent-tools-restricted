@@ -173,11 +173,11 @@ _ai_tools_atr__complete_argument() {
 # _ai_tools_atr__complete -- the completion function the three commands register. Reads COMP_WORDS and COMP_CWORD, sets
 # COMPREPLY. The words before the current one decide the program (`atr admin` is ai-tools-admin) and the command path,
 # which is the run of words each extending the path before it; an option's value is skipped, and a word that does not
-# extend the path is an argument, after which no command word completes. `--for` is read wherever it stands, as ai-tools
-# reads it.
+# extend the path is an argument, after which no command word completes. `--for` is read wherever it stands ahead
+# of `--`, as ai-tools reads it, and a word after `--` completes as the command's argument.
 _ai_tools_atr__complete() {
     local IFS=$' \t\n' program="${COMP_WORDS[0]##*/}" _ai_tools_atr__cur="${COMP_WORDS[COMP_CWORD]}"
-    local path="" word option="" argument=0 i
+    local path="" word option="" argument=0 delimited=0 i
     local -a words=("${COMP_WORDS[@]:1:COMP_CWORD-1}") commands=() values=() domains=()
     COMPREPLY=()
     # COMP_WORDBREAKS splits `--for=op` into three words; read the pair back as the option and the value being typed.
@@ -198,10 +198,19 @@ _ai_tools_atr__complete() {
         ai-tools|ai-tools-admin) ;;
         *) return 0 ;;
     esac
+    # A word after `--` is a path, as each program reads it: the command path is read from the words ahead of it,
+    # and the word being typed completes as a path, whatever option it spells.
+    for (( i = 0; i < ${#words[@]}; i++ )); do
+        if [[ "${words[i]}" == -- ]]; then
+            delimited=1 option="" words=("${words[@]:0:i}")
+            break
+        fi
+    done
     mapfile -t values < <(_ai_tools_atr__list_words "${program}" values "")
     [[ "${program}" == ai-tools-admin ]] \
         && mapfile -t domains < <(_ai_tools_atr__list_admin_domains /usr/local/lib/ai-tools/admin-commands.d)
-    if [[ -z "${option}" && "${#words[@]}" -gt 0 ]] && _ai_tools_atr__is_member "${words[-1]}" "${values[@]}"; then
+    if (( ! delimited )) && [[ -z "${option}" && "${#words[@]}" -gt 0 ]] \
+            && _ai_tools_atr__is_member "${words[-1]}" "${values[@]}"; then
         option="${words[-1]}"
     fi
     if [[ -n "${option}" ]]; then
@@ -224,6 +233,10 @@ _ai_tools_atr__complete() {
             argument=1
         fi
     done
+    if (( delimited )); then
+        _ai_tools_atr__complete_argument "${program}" "${path}"
+        return 0
+    fi
     if [[ "${_ai_tools_atr__cur}" == -* ]]; then
         if [[ "${program}" == ai-tools-admin && -n "${path}" && "${path}" != *' '* ]] \
                 && _ai_tools_atr__is_member "${path}" "${domains[@]}"; then

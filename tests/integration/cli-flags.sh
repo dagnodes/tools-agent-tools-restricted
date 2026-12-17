@@ -1960,6 +1960,11 @@ EOF
     cli_stub_reset; drive cli_in "${R}/pa" ai-tools.projects.secrets.lock "$(f yes)" -- -g --for --for=target
     expect "lock hands the helper -g, --for and --for=target after -- as the paths of those names" \
         cli_called ai-tools-secrets "^lock${T}--yes${T}--${T}${R}/pa/-g${T}${R}/pa/--for${T}${R}/pa/--for=target$"
+    cli_stub_reset; drive cli_in "${R}/pa" ai-tools.projects.secrets.lock -- "$(f yes)" notes.txt
+    expect "an option spelling after -- that names no file is refused with exit 2, no helper" quiet_rc 2
+    expect "under its code, naming where an option goes"            out_has_line MSG-K7C7
+    cli_stub_reset; drive cli_in "${R}/pa" ai-tools.projects.secrets.unlock ./--for
+    expect "unlock ./--for names the file of that name"             cli_called ai-tools-secrets "^unlock${T}--${T}${R}/pa/--for$"
     seed_for "@ ${R}/pa"
     cli_stub_reset; drive cli ai-tools.projects.secrets.lock "$(f for)" "${FOR_USER}" -- "${R}/pa/--for=target"
     expect "control: --for ahead of -- names the operator, and --for=target after it is a path" \
