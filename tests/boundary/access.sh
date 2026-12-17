@@ -649,6 +649,46 @@ else
     pass "the agent cannot execute or write ai-tools-allowlist (the cross-operator launch gate)"
 fi
 
+# ai-tools-secrets locks named paths to the operator and opens locked ones to the agent. Reaching it would let the agent
+# open what the operator locked, so this is the boundary half of the pair whose runtime half (each check before a path
+# changes) is in tests/unit/secrets-helper.sh: the helper is 750 root:root in the root-only helper directory, and
+# the sandbox account does not hold a sudo rule.
+secrets_helper=/usr/local/libexec/ai-tools/ai-tools-secrets
+if [[ ! -e "${secrets_helper}" ]]; then
+    skip "lock and unlock helper not agent-reachable" "not installed at ${secrets_helper}"
+elif runuser -u "${SANDBOX_USER}" -- test -x "${secrets_helper}" 2>/dev/null; then
+    fail "the agent can execute ${secrets_helper} -- it could open a path the operator locked"
+elif runuser -u "${SANDBOX_USER}" -- test -w "${secrets_helper}" 2>/dev/null; then
+    fail "the agent can write ${secrets_helper} -- it could rewrite the lock and unlock helper"
+else
+    pass "the agent cannot execute or write ai-tools-secrets (the lock and unlock of named paths)"
+fi
+
+# A directory the operator locked (700, theirs) inside a tree the agent co-writes cannot be moved into another directory:
+# rename(2) needs write on a directory that changes parent, since its `..` entry changes, and the agent holds none
+# on it. A directory the agent holds moves into the same destination, the control that the agent writes both parents.
+# Each outcome is read from the tree afterwards. A rename beside itself in the same parent stays possible, which
+# secret-handling.rule.md states as the residual of a lock; it is not probed.
+mv_parent="${TESTDIR}/claimed"
+mkdir "${mv_parent}/locked-dir" "${mv_parent}/dest"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mv_parent}/locked-dir"
+chmod 0700 "${mv_parent}/locked-dir"
+chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${mv_parent}/dest"
+chmod 2770 "${mv_parent}/dest"
+runuser -u "${SANDBOX_USER}" -- mkdir "${mv_parent}/agent-dir" >/dev/null 2>&1 || true
+runuser -u "${SANDBOX_USER}" -- mv -- "${mv_parent}/agent-dir" "${mv_parent}/dest/" >/dev/null 2>&1 || true
+if [[ -d "${mv_parent}/dest/agent-dir" && ! -e "${mv_parent}/agent-dir" ]]; then
+    pass "control: the agent moves a directory it holds into another directory of the tree"
+else
+    fail "control: the agent could not move its own directory into ${mv_parent}/dest -- the probe below is not evidence"
+fi
+runuser -u "${SANDBOX_USER}" -- mv -- "${mv_parent}/locked-dir" "${mv_parent}/dest/" >/dev/null 2>&1 || true
+if [[ -d "${mv_parent}/locked-dir" && ! -e "${mv_parent}/dest/locked-dir" ]]; then
+    pass "the agent cannot move a directory the operator locked into another directory"
+else
+    fail "the agent moved the operator's locked directory into ${mv_parent}/dest"
+fi
+
 # The gate itself: an operator's project registry. The agent must not be able to add a project to any operator's
 # registry -- with or without the helper. The primary operator's is the one this host is guaranteed to have:
 # `~/.config/ai-tools/project-registry`, or the `~/.config/ai-tools/allowed-projects` an earlier release wrote,
