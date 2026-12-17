@@ -390,7 +390,7 @@ _safe_apply() {
     fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" link_count="${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}"
     if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" != directory ]] && (( link_count != 1 )); then
         exec {fd}<&-
-        warn MSG-T5Y3 "skip (hardlinked, nlink=${link_count}): ${path}"
+        warn MSG-T5Y3 "skip (hardlinked, nlink=${link_count}): $(ai_tools_log__sanitize "${path}")"
         return 1
     fi
     # The status is read: the caller runs this inside an `if`, where errexit does not apply, so a failed chown or chmod
@@ -399,7 +399,7 @@ _safe_apply() {
             "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}"; then
         exec {fd}<&-
         mode="${AI_TOOLS_OWNER_ONLY__LOCK_MODE}"
-        warn MSG-Y5H5 "could not lock ${path} to ${OWNER} ${mode}"
+        warn MSG-Y5H5 "could not lock $(ai_tools_log__sanitize "${path}") to ${OWNER} ${mode}"
         return 1
     fi
     exec {fd}<&-

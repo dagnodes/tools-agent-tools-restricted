@@ -620,8 +620,8 @@ expected_list() {
     printf 'ai-tools-lockdown: %d secret-matching path(s) under %s:\n' "$#" "${dir}"
     for path in "$@"; do printf '  [file] %s\n' "$(as_printed "${path}")"; done
 }
-# expected_skip <path>: the warning the lock prints for a hardlinked match.
-expected_skip() { printf 'MSG-T5Y3\nai-tools-lockdown: warn: skip (hardlinked, nlink=2): %s\n' "$1"; }
+# expected_skip <path>: the warning the lock prints for a hardlinked match, the path as the sanitizer prints it.
+expected_skip() { printf 'MSG-T5Y3\nai-tools-lockdown: warn: skip (hardlinked, nlink=2): %s\n' "$(as_printed "$1")"; }
 # expected_unlocked <dir>: the refusal that ends a run leaving one match unlocked.
 expected_unlocked() {
     printf 'MSG-T2J8\nai-tools-lockdown: error: secret-matching paths left unlocked under %s: 1, each on a %s line -- move, re-link or lock it by hand, then re-run\n' \
@@ -710,5 +710,50 @@ fi
 expected_gate_err "${cmp_proj}" "${cmp_proj}/deploy.pem" "${cmp_paths[@]}" > "${TESTDIR}/cmp-want"
 same_text "--gate's stderr: the relative list, the skip, the summary and the refusal" \
     "${TESTDIR}/cmp-gate.err" "${TESTDIR}/cmp-want"
+
+# A hardlinked match whose name carries an escape sequence: each line naming it prints a `?` for every byte outside
+# printable ASCII, the skip warning among them, while --gate's stdout carries the name's own bytes.
+escaped_name=$'deploy\e[31m.pem'
+cmp_tree "${cmp_proj}" "${escaped_name}"
+mapfile -d '' -t cmp_paths < <(walk_matches "${cmp_proj}" .env id_rsa "${escaped_name}")
+run_split "${TESTDIR}/cmp-apply.out" "${TESTDIR}/cmp-apply.err" --yes -- "${cmp_proj}"
+exit_is "the apply over a hardlinked match named with an escape sequence" 1
+expected_apply_err "${cmp_proj}" "${cmp_proj}/${escaped_name}" "${cmp_paths[@]}" > "${TESTDIR}/cmp-want"
+same_text "the apply's stderr names the escaped match through the sanitizer on every line" \
+    "${TESTDIR}/cmp-apply.err" "${TESTDIR}/cmp-want"
+cmp_tree "${cmp_proj}" "${escaped_name}"
+mapfile -d '' -t cmp_paths < <(walk_matches "${cmp_proj}" .env id_rsa "${escaped_name}")
+run_split "${TESTDIR}/cmp-gate.out" "${TESTDIR}/cmp-gate.err" --gate -- "${cmp_proj}"
+exit_is "--gate over a hardlinked match named with an escape sequence" 1
+expected_gate_err "${cmp_proj}" "${cmp_proj}/${escaped_name}" "${cmp_paths[@]}" > "${TESTDIR}/cmp-want"
+same_text "--gate's stderr names the escaped match through the sanitizer on every line" \
+    "${TESTDIR}/cmp-gate.err" "${TESTDIR}/cmp-want"
+if cmp -s "${TESTDIR}/cmp-gate.out" <(printf '%s\0' "${cmp_paths[@]}"); then
+    pass "--gate's stdout carries the escaped name's own bytes"
+else
+    fail "--gate's stdout over the escaped name: $(od -c "${TESTDIR}/cmp-gate.out" | awk 'NR <= 4' | tr '\n' '|')"
+fi
+# A lock that fails names the path through the sanitizer too. No fixture makes a root chown or chmod fail, so _safe_apply
+# is read out of the installed helper as text and run with the lock stubbed to fail, the real sanitizer loaded.
+failed_name="${TESTDIR}/failed"$'\e[31m.key'
+: > "${failed_name}"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${failed_name}"
+# shellcheck disable=SC2034  # the extracted function reads the globals set here
+failed_err="$(
+    set -euo pipefail
+    # shellcheck source=/dev/null
+    source /usr/local/lib/ai-tools/safe-paths.lib.sh
+    # shellcheck source=/dev/null
+    source /usr/local/lib/ai-tools/log.lib.sh
+    warn() { printf '%s\n' "$*"; }
+    ai_tools_owner_only__lock_fd() { AI_TOOLS_OWNER_ONLY__LOCK_MODE=600; return 1; }
+    OWNER="${PROJECTS_USER}:${PROJECTS_GROUP}"
+    eval "$(extract_function "${HELPER}" _safe_apply)"
+    _safe_apply "${failed_name}" 2>/dev/null || printf 'status %d\n' "$?"
+)" || true
+if [[ "${failed_err}" == "MSG-Y5H5 could not lock $(as_printed "${failed_name}") to ${PROJECTS_USER}:${PROJECTS_GROUP} 600"$'\n'"status 1" ]]; then
+    pass "a lock that fails names the path through the sanitizer and returns 1"
+else
+    fail "a failed lock's warning: ${failed_err}"
+fi
 
 finish
