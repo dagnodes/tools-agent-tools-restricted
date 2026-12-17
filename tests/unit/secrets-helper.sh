@@ -242,8 +242,12 @@ fi
 section "ai-tools-secrets: a path replaced between the list and the apply"
 build_tree
 mkfifo "${TESTDIR}/answer"
-( cd / && script -qec "$(printf '%q ' "${HELPER}" lock "${proj}/notes.txt")" /dev/null < "${TESTDIR}/answer" \
-    > "${TESTDIR}/swap.out" 2>&1; printf '%s' "$?" > "${TESTDIR}/swap.rc" ) &
+# The status is read with `||`: the subshell inherits errexit, which would end it at the helper's non-zero exit
+# before the status file is written.
+( cd / && swap_status=0
+  script -qec "$(printf '%q ' "${HELPER}" lock "${proj}/notes.txt")" /dev/null < "${TESTDIR}/answer" \
+      > "${TESTDIR}/swap.out" 2>&1 || swap_status=$?
+  printf '%s' "${swap_status}" > "${TESTDIR}/swap.rc" ) &
 swap_job=$!
 exec {answer_fd}> "${TESTDIR}/answer"
 for _ in $(seq 100); do grep -q 'Lock the' "${TESTDIR}/swap.out" 2>/dev/null && break; sleep 0.2; done
