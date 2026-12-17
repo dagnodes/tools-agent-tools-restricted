@@ -608,6 +608,28 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
                 [[ "${named_entry}" == none ]] || setfacl -n -x "${named_entry%:*}" "${named_path}"
             done
         done
+        # The other owner: the directory is the sandbox account's (this run's account), and a stand-in uid is
+        # the operator. Its owner entry decides its own access, so an access entry naming it is not read; a default
+        # entry naming it is, since a child created under it can be the operator's.
+        sandbox_owned="${TESTDIR}/gc-named-sandbox-owned" operator_stand_in=4244 sandbox_owned_spec=''
+        ai_tools_project_permissions__build_acl_specification sandbox_owned_spec "${operator_stand_in}" "${my_gid}"
+        mkdir "${sandbox_owned}"; chmod 0700 "${sandbox_owned}"; chgrp "${my_gid}" "${sandbox_owned}"
+        chmod g+s "${sandbox_owned}"
+        setfacl -d -m "${sandbox_owned_spec}" "${sandbox_owned}"
+        setfacl -n -m "${sandbox_owned_spec},mask::rwx" "${sandbox_owned}"
+        for named_entry in none "u:${my_uid}:--x" "d:u:${my_uid}:---"; do
+            [[ "${named_entry}" == none ]] || setfacl -n -m "${named_entry}" "${sandbox_owned}"
+            fd_outcome='' fd_detail=''
+            exec {named_fd}< "${sandbox_owned}"
+            ai_tools_project_permissions__check_group_fd "${named_fd}" "${work}" "${operator_stand_in}" "${my_uid}" \
+                "${my_gid}" fd_outcome fd_detail
+            exec {named_fd}<&-
+            want=match; [[ "${named_entry}" != d:* ]] || want=drift
+            [[ "${fd_outcome}" == "${want}" ]] \
+                && pass "group_check_fd: a sandbox-owned directory with entry ${named_entry} -> ${want}${fd_detail:+ (${fd_detail})}" \
+                || fail "group_check_fd: a sandbox-owned directory with entry ${named_entry} -> ${fd_outcome} (${fd_detail}), want ${want}"
+            [[ "${named_entry}" == none ]] || setfacl -n -x "${named_entry%:*}" "${sandbox_owned}"
+        done
         fd_outcome='' fd_detail=''
         ai_tools_project_permissions__check_group_fd 999 "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
             fd_outcome fd_detail

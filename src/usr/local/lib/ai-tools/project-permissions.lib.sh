@@ -425,8 +425,9 @@ ai_tools_project_permissions__check_group_fd() {
 #     the owner's later `chmod g+x` would not reach; `other::` is `---`; on a directory the default set grants `rwx`
 #     and `other::---`;
 #   * a named entry for <sandbox-uid> itself, which decides that account's access ahead of every group entry
-#     (acl(5)), grants in effect what the group entry does, on an object the sandbox account does not own, in each set
-#     read: the claim's traverse grant writes such an entry, `--x`, on a directory.
+#     (acl(5)), grants in effect what the group entry does: in the access set on an object the sandbox account does not
+#     own, whose owner entry decides otherwise, and in a directory's default set whoever owns it, since a child created
+#     under it can be another account's. The claim's traverse grant writes such an entry, `--x`, on a directory.
 _ai_tools_project_permissions__evaluate_group() {
     local _uid="$1" _gid="$2" _mode="$3" _type="$4" _acl_file="$5" _operator_uid="$6" _sandbox_uid="$7"
     local _sandbox_gid="$8"
@@ -500,7 +501,7 @@ _ai_tools_project_permissions__evaluate_group() {
                 return 0
             fi
         done
-        if [[ "${_uid}" != "${_sandbox_uid}" ]]; then
+        if [[ "${_set}" == _default || "${_uid}" != "${_sandbox_uid}" ]]; then
             ai_tools_project_permissions__get_effective_permissions _have "${_set}" "user:${_sandbox_uid}"
             if [[ -n "${_have}" && "${_have}" != "${_set_need}" ]]; then
                 _evaluate_detail="${_set#_}: user:${_sandbox_uid}: grants ${_have} in effect, not ${_set_need}, ahead of the group entry"
