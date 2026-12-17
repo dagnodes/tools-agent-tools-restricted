@@ -239,4 +239,55 @@ strip "${TESTDIR}/virgin" directory "${PROJECTS_GROUP}" "${PROJECTS_GROUP}"
     && pass "a path with no sandbox residue is left exactly as found" \
     || fail "a residue-free path was modified: ${before} -> $(stat -c '%a %U:%G' "${TESTDIR}/virgin")"
 
+# ── the lock: owner, mode, read-back and strip on a pinned inode ──────────────────────────
+# ai_tools_owner_only__lock_fd is the lock ai-tools-lockdown and ai-tools-secrets share. A file and a directory each
+# carrying the residue a path created in a claimed tree has must end owner-only, owned by the operator, with that
+# residue gone; a type the lock does not take returns 2 and changes nothing.
+section "owner-only: the lock on a pinned inode (unit)"
+if ! declare -F ai_tools_owner_only__lock_fd >/dev/null 2>&1; then
+    skip "owner-only lock" "the installed library does not define ai_tools_owner_only__lock_fd"
+else
+    # lock <path> <ftype> -- pin the inode and lock it as the helpers do. Sets LOCK_RC.
+    lock() {
+        local fd
+        exec {fd}< "$1"
+        LOCK_RC=0
+        ai_tools_owner_only__lock_fd "${fd}" "$2" "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}" \
+            || LOCK_RC=$?
+        exec {fd}<&-
+    }
+    : > "${TESTDIR}/lock-file"
+    mkdir "${TESTDIR}/lock-dir"
+    chown "${PROJECTS_USER}:${SBX}" "${TESTDIR}/lock-file" "${TESTDIR}/lock-dir"
+    chmod 0664 "${TESTDIR}/lock-file"
+    chmod 2775 "${TESTDIR}/lock-dir"
+    setfacl -m "g:${SBX}:rwX" "${TESTDIR}/lock-file" 2>/dev/null || true
+    setfacl -m "g:${SBX}:rwX" -m "d:g:${SBX}:rwX" "${TESTDIR}/lock-dir" 2>/dev/null || true
+    lock "${TESTDIR}/lock-file" "regular empty file"
+    if (( LOCK_RC == 0 )) && [[ "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}" == 600 ]] \
+            && [[ "$(stat -c '%a %U:%G' "${TESTDIR}/lock-file")" == "600 ${PROJECTS_USER}:${PROJECTS_GROUP}" ]] \
+            && ! has_acl "group:${SBX}:" "${TESTDIR}/lock-file"; then
+        pass "a file is locked 600 to the operator's own group, its sandbox ACL entry removed"
+    else
+        fail "file lock: rc=${LOCK_RC} mode=${AI_TOOLS_OWNER_ONLY__LOCK_MODE}, $(stat -c '%a %U:%G' "${TESTDIR}/lock-file"), $(getfacl -c -- "${TESTDIR}/lock-file" 2>/dev/null | tr '\n' ',')"
+    fi
+    lock "${TESTDIR}/lock-dir" directory
+    if (( LOCK_RC == 0 )) && [[ "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}" == 700 ]] \
+            && [[ "$(stat -c '%a %U:%G' "${TESTDIR}/lock-dir")" == "700 ${PROJECTS_USER}:${PROJECTS_GROUP}" ]] \
+            && ! has_acl "group:${SBX}:" "${TESTDIR}/lock-dir" \
+            && ! has_acl "default:group:${SBX}:" "${TESTDIR}/lock-dir"; then
+        pass "a directory is locked 700 without its setgid bit, its access and default sandbox entries removed"
+    else
+        fail "directory lock: rc=${LOCK_RC}, $(stat -c '%a %U:%G' "${TESTDIR}/lock-dir"), $(getfacl -c -- "${TESTDIR}/lock-dir" 2>/dev/null | tr '\n' ',')"
+    fi
+    # The type is the caller's read of the pinned inode; the lock refuses one it does not take before its first call.
+    LOCK_RC=0
+    ai_tools_owner_only__lock_fd 0 fifo "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}" || LOCK_RC=$?
+    if (( LOCK_RC == 2 )) && [[ -z "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}" ]]; then
+        pass "a type the lock does not take returns 2 before any change"
+    else
+        fail "a FIFO type: rc=${LOCK_RC}, mode '${AI_TOOLS_OWNER_ONLY__LOCK_MODE}' (want 2 and no mode)"
+    fi
+fi
+
 finish

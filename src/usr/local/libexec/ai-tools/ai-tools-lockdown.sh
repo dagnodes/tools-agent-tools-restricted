@@ -377,103 +377,70 @@ fi
 
 # A preview must not ask to apply: the confirm sits after the dry-run branch, which exits first.
 #
-# _safe_apply <path>: chmod (file 600 / dir 700) and chown to OWNER through a pinned fd, so a symlink/path swap
-# by ai-tools (a group-writer on the project dir) cannot redirect root's chmod/chown onto an arbitrary file. lstat
-# the path, require a regular file (nlink 1, never a hardlink to a sensitive file elsewhere) or a directory, open it,
-# then re-verify the fd resolves to the same inode and type, at <path> (ai_tools_safe_paths__is_pinned_fd_at_path,
-# safe-paths.lib.sh), before acting via /proc/self/fd. Mirrors ai-tools-chown's TOCTOU-safe apply.
+# _safe_apply <path>: lock <path> to the operator, file 600 and directory 700, through the inode
+# ai_tools_safe_paths__open_pinned_path pins (safe-paths.lib.sh), so a symlink or path swap by ai-tools (a group-writer
+# on the project dir) cannot redirect root's chown or chmod onto another file. The pin refuses anything but a regular
+# file or a directory, and a regular file with more than one link is skipped here, since a hardlink would carry
+# the change to a name outside the project. The lock, its read-back and the residue strip are
+# ai_tools_owner_only__lock_fd's (owner-only.lib.sh), shared with ai-tools-secrets.
 _safe_apply() {
-    local path="$1" expect_ident nlink ftype is_dir mode fd got_ident got_nlink got_ftype
-    read -r expect_ident nlink ftype \
-        < <(stat -c '%d:%i %h %F' "${path}" 2>/dev/null) || return 1
-    case "${ftype}" in
-        "regular file"|"regular empty file")
-            is_dir=false; mode=600
-            [[ "${nlink}" -eq 1 ]] || { warn MSG-T5Y3 "skip (hardlinked, nlink=${nlink}): ${path}"; return 1; }
-            ;;
-        "directory") is_dir=true; mode=700 ;;
-        *)           return 1 ;;
-    esac
-
-    # NB: brace-group the redirection so 2>/dev/null scopes to the open only, not the shell (a bare
-    # `exec {fd}< file 2>/dev/null` redirects fd2 permanently).
-    { exec {fd}< "${path}"; } 2>/dev/null || return 1
-    read -r got_ident got_nlink got_ftype \
-        < <(stat -L -c '%d:%i %h %F' "/proc/self/fd/${fd}" 2>/dev/null) \
-        || { exec {fd}<&-; return 1; }
-    case "${got_ftype}" in
-        "regular file"|"regular empty file") ${is_dir} && { exec {fd}<&-; return 1; } ;;
-        "directory")                         ${is_dir} || { exec {fd}<&-; return 1; } ;;
-        *)                                   exec {fd}<&-; return 1 ;;
-    esac
-    if [[ "${got_ident}" != "${expect_ident}" ]] \
-       || { ! ${is_dir} && [[ "${got_nlink}" -ne 1 ]]; }; then
+    local path="$1" fd mode nlink
+    ai_tools_safe_paths__open_pinned_path "${path}" || return 1
+    fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" nlink="${AI_TOOLS_SAFE_PATHS__PINNED_LINKS}"
+    if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" != directory ]] && (( nlink != 1 )); then
         exec {fd}<&-
+        warn MSG-T5Y3 "skip (hardlinked, nlink=${nlink}): ${path}"
         return 1
     fi
-    ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${path}" || { exec {fd}<&-; return 1; }
-    # Each call's status is read, and the result is read back from the pinned inode: the caller runs this inside
-    # an `if`, where errexit does not apply, so a failed chown or chmod would otherwise report the path as locked.
-    local now_uid now_perm
-    if ! /usr/bin/chown -- "${OWNER}" "/proc/self/fd/${fd}" || ! /usr/bin/chmod -- "${mode}" "/proc/self/fd/${fd}" \
-            || ! read -r now_uid now_perm < <(stat -L -c '%u %a' "/proc/self/fd/${fd}" 2>/dev/null) \
-            || [[ "${now_uid}" != "${PROJECTS_UID}" ]] || (( (8#${now_perm} & 8#777) != 8#${mode} )); then
+    # The status is read: the caller runs this inside an `if`, where errexit does not apply, so a failed chown or chmod
+    # would otherwise report the path as locked.
+    if ! ai_tools_owner_only__lock_fd "${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" \
+            "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}"; then
         exec {fd}<&-
+        mode="${AI_TOOLS_OWNER_ONLY__LOCK_MODE}"
         warn MSG-Y5H5 "could not lock ${path} to ${OWNER} ${mode}"
         return 1
     fi
-    # The path is owner-only now, so strip the residue the mode merely masks -- the inherited ACL entries
-    # and, on a directory, the setgid bit the numeric chmod leaves standing. Re-read both from the pinned inode: they
-    # are what the chown/chmod just made them.
-    local now_grp now_mode
-    if read -r now_grp now_mode \
-            < <(stat -L -c '%G %a' "/proc/self/fd/${fd}" 2>/dev/null); then
-        ai_tools_owner_only__strip_sandbox_residue "${fd}" "${got_ftype}" "${now_grp}" "${now_mode}" \
-            "${PROJECTS_GROUP}" || true
-    fi
     exec {fd}<&-
+    mode="${AI_TOOLS_OWNER_ONLY__LOCK_MODE}"
     ai_tools_log__structured info "locked ${path} -> ${OWNER} ${mode}" \
         "AI_TOOLS_PATH=${path}" "AI_TOOLS_RESULT=ok"
     if ${GATE}; then
-        if ${is_dir}; then locked_dirs=$(( locked_dirs + 1 )); else locked_files=$(( locked_files + 1 )); fi
+        if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" == directory ]]; then
+            locked_dirs=$(( locked_dirs + 1 ))
+        else
+            locked_files=$(( locked_files + 1 ))
+        fi
     else
         printf '  locked %s  ->  %s %s\n' "$(ai_tools_log__sanitize "${path}")" "${OWNER}" "${mode}" >&2
     fi
     return 0
 }
 
-# _safe_seal <path>: strip the sandbox residue from an already-owner-only path, through a pinned fd like _safe_apply. It
-# leaves mode bits and ownership as they are, removing only what the sandbox put there (owner-only.lib.sh). Returns 0
-# when something was stripped, 1 when the path does not carry any residue, or is out of scope. Sets
-# AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE for the caller (a third-party setgid it declined to clear),
-# and AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS to what came off. Under `--dry-run` the strip reports instead of acting
-# (AI_TOOLS_RESIDUE_DRY_RUN) and every gate here still runs; secret-handling.rule.md has why.
+# _safe_seal <path>: strip the sandbox residue from an already-owner-only path, through the inode
+# ai_tools_safe_paths__open_pinned_path pins, like _safe_apply. It leaves mode bits and ownership as they are, removing
+# only what the sandbox put there (owner-only.lib.sh). Returns 0 when something was stripped, 1 when the path does not
+# carry any residue, or is out of scope. Sets AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE for the caller (a third-party setgid
+# it declined to clear), and AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS to what came off. Under `--dry-run` the strip reports
+# instead of acting (AI_TOOLS_RESIDUE_DRY_RUN) and every gate here still runs; secret-handling.rule.md has why.
 _safe_seal() {
-    local path="$1" expect_ident fd got_ident got_uid got_grp got_mode got_ftype rc
+    local path="$1" fd rc
     # Clear it here, not only in the strip: every return that precedes the strip is an early one, and a stale value
     # from the previous path would be counted against this one.
     AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE=0
-    expect_ident="$(stat -c '%d:%i' "${path}" 2>/dev/null)" || return 1
-    { exec {fd}< "${path}"; } 2>/dev/null || return 1
-    # %F ("regular empty file") is multi-word, so it stays the last field.
-    read -r got_ident got_uid got_grp got_mode got_ftype \
-        < <(stat -L -c '%d:%i %u %G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
-        || { exec {fd}<&-; return 1; }
-    if [[ "${got_ident}" != "${expect_ident}" ]]; then exec {fd}<&-; return 1; fi
-    ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${path}" || { exec {fd}<&-; return 1; }
+    # A symlink, FIFO or device is refused by the pin, before any open.
+    ai_tools_safe_paths__open_pinned_path "${path}" || return 1
+    fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}"
     # Owner guard, on the pinned inode: only the operator's own or the sandbox account's paths.
-    if [[ "${got_uid}" != "${PROJECTS_UID}" && "${got_uid}" != "${SANDBOX_UID}" ]]; then
+    if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_UID}" != "${PROJECTS_UID}" \
+            && "${AI_TOOLS_SAFE_PATHS__PINNED_UID}" != "${SANDBOX_UID}" ]]; then
         exec {fd}<&-; return 1
     fi
-    case "${got_ftype}" in
-        directory|"regular file"|"regular empty file") ;;
-        *) exec {fd}<&-; return 1 ;;            # never touch symlinks/fifos/devices
-    esac
     # Re-check the mode on the pinned inode: find matched the path, this matches the inode.
-    if ! ai_tools_owner_only__is_owner_only "${got_mode}"; then exec {fd}<&-; return 1; fi
+    if ! ai_tools_owner_only__is_owner_only "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}"; then exec {fd}<&-; return 1; fi
     rc=1
-    ai_tools_owner_only__strip_sandbox_residue "${fd}" "${got_ftype}" "${got_grp}" "${got_mode}" \
-        "${PROJECTS_GROUP}" && rc=0
+    ai_tools_owner_only__strip_sandbox_residue "${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" \
+        "${AI_TOOLS_SAFE_PATHS__PINNED_GROUP}" "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" "${PROJECTS_GROUP}" && rc=0
     exec {fd}<&-
     if (( rc == 0 )) && ! ${DRY_RUN}; then
         ai_tools_log__structured info \

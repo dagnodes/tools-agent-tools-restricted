@@ -117,6 +117,56 @@ ai_tools_safe_paths__is_pinned_fd_at_path() {
     [[ "${descriptor_path}" == "${expected_path}" ]]
 }
 
+# ai_tools_safe_paths__open_pinned_path <path> [<identity>] Open <path> read-only and hold the inode it names, for a root
+# change made through /proc/self/fd/<fd>. The path's identity and type are read without following a link, and anything
+# but a regular file or a directory is refused before the open, since the open would follow a symbolic link and block
+# on a FIFO. Identity, owner, group, mode, link count and type are then read from the descriptor, and the pin holds when
+# the two reads name one inode of one type and ai_tools_safe_paths__is_pinned_fd_at_path holds. An <identity> recorded
+# earlier (`<device>:<inode>`, as `stat -c %d:%i` prints it) must equal the path's identity at the open as well, so
+# a caller that listed a path applies to the inode it listed. <path> is the real path the caller authorized.
+#
+# Returns 0 with the descriptor open in AI_TOOLS_SAFE_PATHS__PINNED_FD, which the caller closes, and the fields read
+# from it in AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY, _UID, _GID, _GROUP (the group's name), _MODE (octal), _LINKS
+# and _TYPE (`stat`'s %F: `regular file`, `regular empty file` or `directory`). Returns 2 for a path of another type
+# and 1 for every other refusal: a path it cannot read or open, an identity other than <identity>, two reads that
+# disagree, or a kernel name other than <path>. No descriptor is left open on a non-zero status, and the fields are
+# empty.
+# shellcheck disable=SC2034  # the fields are outputs, read by the helpers that change a pinned inode
+ai_tools_safe_paths__open_pinned_path() {
+    local path="${1:-}" expected_identity="${2:-}" path_identity path_type descriptor_fields
+    local descriptor_identity descriptor_uid descriptor_gid descriptor_group descriptor_mode descriptor_links
+    local descriptor_type
+    AI_TOOLS_SAFE_PATHS__PINNED_FD="" AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY="" AI_TOOLS_SAFE_PATHS__PINNED_UID=""
+    AI_TOOLS_SAFE_PATHS__PINNED_GID="" AI_TOOLS_SAFE_PATHS__PINNED_GROUP="" AI_TOOLS_SAFE_PATHS__PINNED_MODE=""
+    AI_TOOLS_SAFE_PATHS__PINNED_LINKS="" AI_TOOLS_SAFE_PATHS__PINNED_TYPE=""
+    [[ -n "${path}" ]] || return 1
+    IFS=' ' read -r path_identity path_type < <(LC_ALL=C stat -c '%d:%i %F' -- "${path}" 2>/dev/null) || return 1
+    [[ -z "${expected_identity}" || "${path_identity}" == "${expected_identity}" ]] || return 1
+    case "${path_type}" in
+        "regular file"|"regular empty file"|directory) ;;
+        *) return 2 ;;
+    esac
+    # The brace group scopes the 2>/dev/null to the open; a bare `exec {fd}< file 2>/dev/null` keeps stderr closed
+    # for the rest of the caller's shell (shellcheck.rule.md).
+    { exec {AI_TOOLS_SAFE_PATHS__PINNED_FD}< "${path}"; } 2>/dev/null || { AI_TOOLS_SAFE_PATHS__PINNED_FD=""; return 1; }
+    # %F is several words, so it is the last field.
+    descriptor_fields="$(LC_ALL=C stat -L -c '%d:%i %u %g %G %a %h %F' \
+        "/proc/self/fd/${AI_TOOLS_SAFE_PATHS__PINNED_FD}" 2>/dev/null)" || descriptor_fields=""
+    IFS=' ' read -r descriptor_identity descriptor_uid descriptor_gid descriptor_group descriptor_mode \
+        descriptor_links descriptor_type <<< "${descriptor_fields}"
+    if [[ -z "${descriptor_fields}" || "${descriptor_identity}" != "${path_identity}" ]] \
+            || [[ "${descriptor_type%% *}" != "${path_type%% *}" ]] \
+            || ! ai_tools_safe_paths__is_pinned_fd_at_path "${AI_TOOLS_SAFE_PATHS__PINNED_FD}" "${path}"; then
+        exec {AI_TOOLS_SAFE_PATHS__PINNED_FD}<&-
+        AI_TOOLS_SAFE_PATHS__PINNED_FD=""
+        return 1
+    fi
+    AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY="${descriptor_identity}" AI_TOOLS_SAFE_PATHS__PINNED_UID="${descriptor_uid}"
+    AI_TOOLS_SAFE_PATHS__PINNED_GID="${descriptor_gid}" AI_TOOLS_SAFE_PATHS__PINNED_GROUP="${descriptor_group}"
+    AI_TOOLS_SAFE_PATHS__PINNED_MODE="${descriptor_mode}" AI_TOOLS_SAFE_PATHS__PINNED_LINKS="${descriptor_links}"
+    AI_TOOLS_SAFE_PATHS__PINNED_TYPE="${descriptor_type}"
+}
+
 # _ai_tools_safe_paths__get_error_reason <stderr> : print the text after the last `: ` of a coreutils error line read
 # in the C locale, the errno text, which follows the name, so a name carrying the same words does not decide it; print
 # nothing for a line of any other shape.
