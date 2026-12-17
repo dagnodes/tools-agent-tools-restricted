@@ -41,9 +41,9 @@ fi
 readonly _AI_TOOLS_HELP__LOADED=1
 
 readonly -a _AI_TOOLS_HELP__ROWS_AI_TOOLS=(
-    $'Projects\tprojects\t[list]\tList the registered projects and sandbox clones\tfor'
+    $'Projects\tprojects\t[list]\tList the projects and the sandbox clones\tfor'
     $'Projects\tprojects create\tDIRECTORY\tCreate a directory, initialise git, claim it\tfor'
-    $'Projects\tprojects claim\tDIRECTORY\tGive the agent access to an existing directory\tfor'
+    $'Projects\tprojects claim\tDIRECTORY\tGive the agent an existing directory\tfor'
     $'Projects\tprojects unclaim\tDIRECTORY\tRelease a project and keep its directory\tfor'
     $'Projects\tprojects remove\tDIRECTORY\tRelease a project and delete its directory\tfor'
     $'Projects\tprojects disable\tDIRECTORY\tDisable a project, so no session starts in it\tfor'
@@ -51,9 +51,11 @@ readonly -a _AI_TOOLS_HELP__ROWS_AI_TOOLS=(
     $'Projects\tprojects clone\tDIRECTORY\tShallow-clone a repository into the sandbox\t'
     $'Projects\tprojects push\t[DIRECTORY]\tPush a sandbox clone\'s commits to its branch\t'
     $'Projects\tprojects lockdown\t[DIRECTORY]\tLock down secret-named files\tfor'
+    $'Projects\tprojects secrets lock\tPATH...\tMake files or directories yours alone\tfor'
+    $'Projects\tprojects secrets unlock\tPATH...\tOpen locked files or directories to the agent\tfor'
     $'Projects\tprojects handback\t[DIRECTORY]\tTake back ownership of files the agent wrote\tfor'
     $'Reports\tstatus\t\tShow service health and what needs attention\t'
-    $'Reports\tproviders\t[list]\tList installed providers and which are enabled\t'
+    $'Reports\tproviders\t[list]\tList the installed and enabled providers\t'
     $'Reports\taudit\t\tShow what was refused, rejected or stranded\t'
     $'Incident\tstop\t\tStop every agent session on this host\t'
     $'Options\t--for\tOPERATOR\tAct on another enrolled operator\'s projects\t'

@@ -12,6 +12,7 @@ paths:
   - "src/usr/local/libexec/ai-tools/ai-tools-allowlist.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-audit.sh"
   - "src/usr/local/libexec/ai-tools/ai-tools-lockdown.sh"
+  - "src/usr/local/libexec/ai-tools/ai-tools-secrets.sh"
   - "src/usr/local/lib/ai-tools/help.lib.sh"
   - "src/usr/local/lib/ai-tools/relabel.lib.sh"
   - "src/usr/local/lib/ai-tools/sessions.lib.sh"
@@ -135,7 +136,7 @@ is a supported shape — it is what `--for` exists for — and it is distinct fr
 
 <a id="ref-list-t3g6"></a>**The commands that need a general sudo grant**
 
-- a plain `projects claim`, `create`, `unclaim`, `clone`, `lockdown` and `handback`;
+- a plain `projects claim`, `create`, `unclaim`, `clone`, `lockdown`, `handback`, `secrets lock` and `secrets unlock`;
 - `projects remove` of an in-place project;
 - `audit`;
 - `stop` with an option it passes to its helper, which falls outside that helper's NOPASSWD rule;
@@ -230,6 +231,20 @@ being the authoritative one.
   [secret-handling](secret-handling.rule.md)). Refuses, before the helper's sudo prompt, every path a session cannot
   reach (`require_reachable_target`), the same front-line the helper's own `_is_allowed` enforces; without a path it
   discovers the project ([Discovery](#discovery)).
+- `projects secrets lock [--yes] <path>...` and `projects secrets unlock <path>...` — wrappers over `ai-tools-secrets`,
+  which locks each named file or directory to the operator or opens each named locked one to the agent; the contract is
+  [ref-section-h6p4](secret-handling.rule.md#ref-section-h6p4). Before the helper's sudo the CLI checks each path
+  as the invoker: it resolves (`resolve_existing_path`), its project is one a session can reach
+  (`require_reachable_target`), it is not the project's own directory, every path lies in one project, and it was not
+  typed through a symbolic link under the project root, which is refused naming the real path to type. That last check
+  walks the path as the kernel resolves it, from the physical working directory, following each link outside the project
+  to its target, so a `..` after such a link is read where the kernel reads it. The helper takes the real paths
+  after `--`, each once, and its exit 3, a protected path or an operator's configuration, is the command's. Every
+  argument after `--` is a path; one spelled like an option that does not name a file is refused with exit 2
+  under `MSG-K7C7`, which says an option goes ahead of `--` and `./` names such a file. `--yes` is `lock`'s alone,
+  and `unlock --yes` is a usage refusal. The helper's decline is the command's exit 6. `projects secrets` is
+  a sub-collection without a `list`, so a bare one names its verbs with exit 2 ahead of every gate
+  ([cli-grammar](cli-grammar.rule.md)).
 - `projects handback [--full] [path]` — hand agent-written files under the project back to the operator
   via `ai-tools-reclaim` (which walks the tree and delegates per-path to `ai-tools-chown`, the same boundary
   the handback uses). Refuses every path a session cannot reach up front (`require_reachable_target`), so it never runs
@@ -660,11 +675,13 @@ that account's launch wrapper reads. A human operator claims once with `--for`, 
 the project fully claimed and never reaches a password prompt.
 
 The flag is separated from the verb's own arguments **before dispatch**, so every command reads one already-decided
-owner rather than each parsing it. Two globals carry the result: `OWNER_USER` / `OWNER_GROUP` name the operator the run
-acts for (the target, or the invoker), and every message that names the owner a file ends up with — and every scan
-that matches on that owner (`acl_drift_scan`, `grantable_ancestor`, the hand-back prompt's default) — reads them rather
-than the invoking user. What a *root helper's* walk treats as the operator is still resolved per path from that path's
-registry coverage (`operator.lib.sh`), not from either global.
+owner rather than each parsing it. The split stops at the first `--`, as the option-spelling rewrite does, and every
+argument after it reaches the verb's own parser as typed; what a verb then does with an argument after `--` is its
+parser's, and the `projects secrets` verbs read each one as a path. Two globals carry the result: `OWNER_USER` /
+`OWNER_GROUP` name the operator the run acts for (the target, or the invoker), and every message that names the owner
+a file ends up with — and every scan that matches on that owner (`acl_drift_scan`, `grantable_ancestor`, the hand-back
+prompt's default) — reads them rather than the invoking user. What a *root helper's* walk treats as the operator is
+still resolved per path from that path's registry coverage (`operator.lib.sh`), not from either global.
 
 **The target's registry is unreadable to the invoker.** A registry is `0600` inside a `0700` `.config/ai-tools` (seeded
 that way by `ai-tools-admin`), so one operator cannot read another's at all — and every decision the CLI makes from it
@@ -709,13 +726,14 @@ so `ai-tools-unclaim` cannot resolve an owner from an entry and binds the walk t
 the guard that stops one operator rewriting another's files. Honouring `--for` there would have the CLI name one
 operator while the helper acted as another.
 
-**Outside `projects lockdown` and `projects handback`, a refusal that does not read the target's registry precedes
-the snapshot**, which is a `--for` run's first `sudo`: a command that is going to be refused must not first prompt
-for a password. The gate's refusals run ahead of the dispatch, and each other verb takes the snapshot after its own
-command-line checks, and after its path checks where they do not read the registry, so a command line, and a path
-the verb refuses without reading the registry, are refused before the prompt. `projects lockdown`
-and `projects handback` take the snapshot after their command-line checks and ahead of their path checks whatever path
-they get, since discovery reads the registry, so on a `--for` run a path either verb refuses is refused
+**Outside `projects lockdown`, `projects handback` and the two `projects secrets` verbs, a refusal that does not read
+the target's registry precedes the snapshot**, which is a `--for` run's first `sudo`: a command that is going to be
+refused must not first prompt for a password. The gate's refusals run ahead of the dispatch, and each other verb takes
+the snapshot after its own command-line checks, and after its path checks where they do not read the registry,
+so a command line, and a path the verb refuses without reading the registry, are refused before the prompt.
+`projects lockdown` and `projects handback` take the snapshot after their command-line checks and ahead of their path
+checks whatever path they get, since discovery reads the registry, and the `projects secrets` verbs take it in the same
+place, since each path's check reads the registry, so on a `--for` run a path one of these verbs refuses is refused
 after the prompt. The `--force` check sits with the verb that parses it. The target's group is likewise resolved only
 *after* enrollment is confirmed, so a name that is neither an operator nor a user on this host is refused
 with the enrolment command rather than a `getent` failure naming the wrong problem.

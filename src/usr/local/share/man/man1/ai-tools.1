@@ -606,6 +606,53 @@ Without
 .I DIRECTORY
 it locks down the project the current directory is in.
 .TP
+.B projects secrets lock \fR[\fB\-\-yes\fR] \fIPATH\fR...
+Make each named file or directory yours alone:
+a file 600, a directory 700, owner and group your own,
+and the agent's group, setgid bit and ACL entries removed.
+A secret-named path, and one already owner-only, is locked without a question.
+Any other path is listed and asked about, with a default of no,
+which
+.B \-\-yes
+answers.
+A path a
+.BR ! " line of your"
+.I secret-patterns
+file covers is refused, naming the line:
+a file saved by rename there is created shared again, and no lockdown locks it.
+Runs via
+.BR sudo ;
+declining exits 6 with no path changed.
+.TP
+.B projects secrets unlock \fIPATH\fR...
+Open each named locked file or directory to the agent,
+with the claim's grant on the owner's permissions:
+a file ends 660 and a directory 2770, and an execute bit the lock removed stays off.
+A path that is not locked is reported and left as it is.
+A secret-named path is opened only where a
+.BR ! " line covers it;"
+otherwise the refusal prints the line to add.
+A path inside a locked directory the run does not name is refused,
+and so is a path whose owner does not hold a permission on it.
+The command lists the paths and asks once, with a default of no.
+No option answers the question, and a run without a terminal refuses.
+Read each file first, with no session running:
+a session can move another file to a locked name.
+Runs via
+.BR sudo ;
+declining exits 6 with no path changed.
+.IP
+For lock and unlock alike,
+each
+.I PATH
+is a file or directory of one claimed, enabled project,
+typed without a symbolic link inside the project,
+and neither the project's own directory nor a path under
+.BR .git .
+Neither walks a directory: a path inside a named directory keeps its mode.
+Both refuse a symbolic link, a hardlinked file and another account's file,
+and change a path only while it is the one they listed.
+.TP
 .B projects handback \fR[\fB\-\-full\fR] [\fIDIRECTORY\fR]
 Take back ownership of the files the agent wrote under the project \(em including
 the
@@ -896,6 +943,8 @@ repair, the secret-lockdown, git-history and ancestor-traversal questions
 still ask. For
 .BR "projects lockdown" :
 skip the confirmation. For
+.BR "projects secrets lock" :
+answer the question about the paths whose names match no secret pattern. For
 .BR stop :
 skip the confirmation.
 For
@@ -986,6 +1035,12 @@ files the agent writes are handed back to
 and
 .IR OPERATOR 's
 own agent launches there without further setup.
+The option is read wherever it stands ahead of a
+.BR \-\- ;
+after it, it is an argument of the command, so
+.B "atr projects secrets lock \-\- \-\-for"
+names a file called
+.BR \-\-for .
 .IP
 This exists for a service account that runs a coding agent but has no password,
 and so cannot authenticate the root helpers a claim of its own would invoke: a
@@ -1032,7 +1087,8 @@ starts rather than partway through.
 Accepted on
 .BR "projects claim" ", " "projects create" ", " "projects unclaim" ,
 .BR "projects remove" ", " "projects enable" ", " "projects disable" ,
-.BR "projects lockdown" ", " "projects handback" ", and " "projects list" ;
+.BR "projects lockdown" ", " "projects handback" ,
+.BR "projects secrets lock" ", " "projects secrets unlock" ", and " "projects list" ;
 refused elsewhere rather than ignored. It cannot be combined with
 .BR "projects unclaim \-\-force" ,
 whose tree has no registry entry naming an owner and is therefore bound to
@@ -1132,6 +1188,10 @@ returns this for a deliberate
 at its prompt; no session was signalled.
 .B projects lockdown
 returns it when you decline to lock the files it found; no file was changed.
+.B projects secrets lock
+and
+.B projects secrets unlock
+return it when you decline at their question, and leave every path as it was.
 .TP
 .B 130
 .B stop

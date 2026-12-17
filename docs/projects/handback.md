@@ -3,8 +3,8 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) ·
 [Clone](clone.md) · [Push](push.md) · [List](list.md) · [Disable](disable.md) ·
 [Enable](enable.md) · [Unclaim](unclaim.md) · [Remove](remove.md) ·
-[Lockdown](lockdown.md) · **Handback** · [Permissions](permissions.md) — [all
-docs](../index.md)
+[Lockdown](lockdown.md) · [Lock](lock.md) · [Unlock](unlock.md) · **Handback**
+· [Permissions](permissions.md) — [all docs](../index.md)
 
 How `atr projects handback` returns ownership of what the agent wrote to you
 without unclaiming, when to run it, and what `--full` adds.

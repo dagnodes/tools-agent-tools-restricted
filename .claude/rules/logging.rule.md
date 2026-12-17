@@ -27,17 +27,17 @@ and `ai_tools_log__{debug,info,warn,error}`, writing to two sinks:
   do. The directory is `700 root:root`, each file `600 root:root`: the root helpers append as root, while `SANDBOX_USER`
   — neither the dir owner nor able to traverse a `700` dir — can neither read nor tamper with the trail. That keeps
   the secret filenames `ai-tools-chown` records out of the agent's reach. The files are `chown.log`, `setgid.log`,
-  `setfacl.log`, `unclaim.log`, `safedir.log`, `allowlist.log`, `symlink.log`, `lockdown.log`, `relabel.log`,
-  `dotnet.log`, `assets.log`, `layout.log`, `stop.log`, `handback.log`, and `install.log`. Most are written through this
-  library by the root helpers, and three are appended to without it: the socket daemon (`ai-tools-handback`, root,
-  Python) writes `handback.log` directly (not through this library, which it does not source), recording the bridge's
-  own events (rejected peers, malformed/refused requests, helper timeouts, one line per served request) in the same
-  `<ts> <LEVEL> [<pid>] <msg>` format; `install.sh` appends its transcript to `install.log` through `tee`;
-  and `ai-tools-stop` appends to `stop.log` in the same format where the library did not load. The agent-side client
-  does not write a file (DAC), only journald. The directory path defaults to `/var/log/ai-tools` but honors
-  an `AI_TOOLS_LOG_DIR` override — a root-only test hook (sudo strips it, the handback daemon execs with its own
-  environment), so the test suite points a run's file logs at a throwaway dir instead of the production trail (see
-  [tests](tests.rule.md)); no production principal can redirect it.
+  `setfacl.log`, `unclaim.log`, `safedir.log`, `allowlist.log`, `symlink.log`, `lockdown.log`, `secrets.log`,
+  `relabel.log`, `dotnet.log`, `assets.log`, `layout.log`, `stop.log`, `handback.log`, and `install.log`. Most are
+  written through this library by the root helpers, and three are appended to without it: the socket daemon
+  (`ai-tools-handback`, root, Python) writes `handback.log` directly (not through this library, which it does not
+  source), recording the bridge's own events (rejected peers, malformed/refused requests, helper timeouts, one line
+  per served request) in the same `<ts> <LEVEL> [<pid>] <msg>` format; `install.sh` appends its transcript
+  to `install.log` through `tee`; and `ai-tools-stop` appends to `stop.log` in the same format where the library did not
+  load. The agent-side client does not write a file (DAC), only journald. The directory path defaults
+  to `/var/log/ai-tools` but honors an `AI_TOOLS_LOG_DIR` override — a root-only test hook (sudo strips it, the handback
+  daemon execs with its own environment), so the test suite points a run's file logs at a throwaway dir instead
+  of the production trail (see [tests](tests.rule.md)); no production principal can redirect it.
 
 ## A tag is not an identity, `_UID` is
 

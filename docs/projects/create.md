@@ -3,8 +3,8 @@
 [Projects](index.md) · **Create** · [Claim](claim.md) · [Clone](clone.md) ·
 [Push](push.md) · [List](list.md) · [Disable](disable.md) · [Enable](enable.md)
 · [Unclaim](unclaim.md) · [Remove](remove.md) · [Lockdown](lockdown.md) ·
-[Handback](handback.md) · [Permissions](permissions.md) — [all
-docs](../index.md)
+[Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md) ·
+[Permissions](permissions.md) — [all docs](../index.md)
 
 How `atr projects create` makes a directory, initializes git in it and claims
 it in one step, what it refuses, and the questions it still asks you.

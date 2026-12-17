@@ -556,6 +556,86 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
             "${live_ro_old}" drift
         setfacl -n -m "${live_spec},mask::r--" "${live_ro}"
         assert_live_group_check_outcome "a 0444 file after the helper's r-- call ($(stat -c '%a' "${live_ro}"))" "${live_ro}" match
+        # The same comparison over a descriptor the caller holds, the read ai-tools-secrets makes after its change:
+        # the outcomes of the path cases repeat through it, and a directory carrying the access grant and the setgid bit
+        # with no default ACL is drift, the state a default write that returned 0 without writing leaves.
+        assert_fd_group_check_outcome() {  # assert_fd_group_check_outcome <what> <path> <want-outcome>
+            local fd_outcome='' fd_detail='' fd
+            exec {fd}< "$2"
+            ai_tools_project_permissions__check_group_fd "${fd}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+                fd_outcome fd_detail
+            exec {fd}<&-
+            [[ "${fd_outcome}" == "$3" ]] \
+                && pass "group_check_fd: $1 -> $3${fd_detail:+ (${fd_detail})}" \
+                || fail "group_check_fd: $1 -> ${fd_outcome} (${fd_detail}), want $3"
+        }
+        assert_fd_group_check_outcome "a data file after the helper's rw- call" "${live_new}" match
+        assert_fd_group_check_outcome "a data file after a plain -m of rwX" "${live_old}" drift
+        live_dir="${TESTDIR}/gc-live-dir"
+        mkdir "${live_dir}"; chmod 0700 "${live_dir}"; chgrp "${my_gid}" "${live_dir}"; chmod g+s "${live_dir}"
+        setfacl -n -m "${live_spec},mask::rwx" "${live_dir}"
+        assert_fd_group_check_outcome "a directory without its default entries" "${live_dir}" drift
+        setfacl -d -m "${live_spec}" "${live_dir}"
+        assert_fd_group_check_outcome "control: the same directory with its default entries" "${live_dir}" match
+        # A named entry for the sandbox account's own uid decides its access ahead of the group entry (acl(5)), so one
+        # narrower than the grant is drift. This run's account stands in for the operator, and a uid no account holds
+        # for the sandbox account, so the entry is a stand-in's: the comparison reads it, and no access is exercised.
+        sandbox_stand_in=4243
+        owner_spec=''
+        ai_tools_project_permissions__build_acl_specification owner_spec "${my_uid}" "${my_gid}"
+        for named_kind in file directory; do
+            named_path="${TESTDIR}/gc-named-${named_kind}"
+            if [[ "${named_kind}" == file ]]; then
+                : > "${named_path}"; chmod 0600 "${named_path}"; chgrp "${my_gid}" "${named_path}"
+                setfacl -n -m "${owner_spec},mask::rw-" "${named_path}"
+            else
+                mkdir "${named_path}"; chmod 0700 "${named_path}"; chgrp "${my_gid}" "${named_path}"
+                chmod g+s "${named_path}"
+                setfacl -d -m "${owner_spec}" "${named_path}"; setfacl -n -m "${owner_spec},mask::rwx" "${named_path}"
+            fi
+            for named_entry in none "u:${sandbox_stand_in}:--x" "d:u:${sandbox_stand_in}:---"; do
+                [[ "${named_kind}" == directory || "${named_entry}" != d:* ]] || continue
+                [[ "${named_entry}" == none ]] || setfacl -n -m "${named_entry}" "${named_path}"
+                fd_outcome='' fd_detail=''
+                exec {named_fd}< "${named_path}"
+                ai_tools_project_permissions__check_group_fd "${named_fd}" "${work}" "${my_uid}" "${sandbox_stand_in}" \
+                    "${my_gid}" fd_outcome fd_detail
+                exec {named_fd}<&-
+                want=drift; [[ "${named_entry}" != none ]] || want=match
+                [[ "${fd_outcome}" == "${want}" ]] \
+                    && pass "group_check_fd: a ${named_kind} with sandbox-account entry ${named_entry} -> ${want}${fd_detail:+ (${fd_detail})}" \
+                    || fail "group_check_fd: a ${named_kind} with sandbox-account entry ${named_entry} -> ${fd_outcome} (${fd_detail}), want ${want}"
+                [[ "${named_entry}" == none ]] || setfacl -n -x "${named_entry%:*}" "${named_path}"
+            done
+        done
+        # The other owner: the directory is the sandbox account's (this run's account), and a stand-in uid is
+        # the operator. Its owner entry decides its own access, so an access entry naming it is not read; a default
+        # entry naming it is, since a child created under it can be the operator's.
+        sandbox_owned="${TESTDIR}/gc-named-sandbox-owned" operator_stand_in=4244 sandbox_owned_spec=''
+        ai_tools_project_permissions__build_acl_specification sandbox_owned_spec "${operator_stand_in}" "${my_gid}"
+        mkdir "${sandbox_owned}"; chmod 0700 "${sandbox_owned}"; chgrp "${my_gid}" "${sandbox_owned}"
+        chmod g+s "${sandbox_owned}"
+        setfacl -d -m "${sandbox_owned_spec}" "${sandbox_owned}"
+        setfacl -n -m "${sandbox_owned_spec},mask::rwx" "${sandbox_owned}"
+        for named_entry in none "u:${my_uid}:--x" "d:u:${my_uid}:---"; do
+            [[ "${named_entry}" == none ]] || setfacl -n -m "${named_entry}" "${sandbox_owned}"
+            fd_outcome='' fd_detail=''
+            exec {named_fd}< "${sandbox_owned}"
+            ai_tools_project_permissions__check_group_fd "${named_fd}" "${work}" "${operator_stand_in}" "${my_uid}" \
+                "${my_gid}" fd_outcome fd_detail
+            exec {named_fd}<&-
+            want=match; [[ "${named_entry}" != d:* ]] || want=drift
+            [[ "${fd_outcome}" == "${want}" ]] \
+                && pass "group_check_fd: a sandbox-owned directory with entry ${named_entry} -> ${want}${fd_detail:+ (${fd_detail})}" \
+                || fail "group_check_fd: a sandbox-owned directory with entry ${named_entry} -> ${fd_outcome} (${fd_detail}), want ${want}"
+            [[ "${named_entry}" == none ]] || setfacl -n -x "${named_entry%:*}" "${sandbox_owned}"
+        done
+        fd_outcome='' fd_detail=''
+        ai_tools_project_permissions__check_group_fd 999 "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+            fd_outcome fd_detail
+        [[ "${fd_outcome}" == unknown ]] \
+            && pass "group_check_fd: a descriptor that is not open -> unknown (${fd_detail})" \
+            || fail "group_check_fd: a descriptor that is not open -> ${fd_outcome}, want unknown"
     else
         skip "group_check live cases" "setfacl refused a default ACL on ${TESTDIR}"
     fi

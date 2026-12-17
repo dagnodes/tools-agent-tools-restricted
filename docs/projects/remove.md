@@ -3,8 +3,9 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) ·
 [Clone](clone.md) · [Push](push.md) · [List](list.md) · [Disable](disable.md) ·
 [Enable](enable.md) · [Unclaim](unclaim.md) · **Remove** ·
-[Lockdown](lockdown.md) · [Handback](handback.md) ·
-[Permissions](permissions.md) — [all docs](../index.md)
+[Lockdown](lockdown.md) · [Lock](lock.md) · [Unlock](unlock.md) ·
+[Handback](handback.md) · [Permissions](permissions.md) — [all
+docs](../index.md)
 
 How `atr projects remove` unregisters a project and deletes its directory,
 what authorizes it, what it checks first, and what a failure leaves behind.

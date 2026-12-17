@@ -56,7 +56,8 @@ fi
 
 # (1a) Every verb that WRITES OPERATOR-OWNED STATE must refuse root before the first write. One per family, since
 # the guard keys on the verb: a claim, a clone, and the per-project helper verbs.
-for key in ai-tools.projects.claim ai-tools.projects.unclaim ai-tools.projects.clone ai-tools.projects.lockdown ai-tools.projects.handback; do
+for key in ai-tools.projects.claim ai-tools.projects.unclaim ai-tools.projects.clone ai-tools.projects.lockdown \
+        ai-tools.projects.handback ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock; do
     spell "${key}"
     out="$("${CLI}" "${CLI_ARGV[@]}" 2>&1)" && rc=0 || rc=$?
     refused "CLI refuses root on ${key} (would write registries with the wrong owner)" MSG-H6W7
@@ -1302,9 +1303,11 @@ EOF
         fail "ai-tools.projects.list without a registry (rc ${rc}): $(brief "${aout}")"
     fi
 
-    # (8) ai-tools.projects.handback and ai-tools.projects.lockdown refuse a path outside every claimed project,
-    # up front (before the sudo prompt / any change) -- covered_by_project. ${lone} is not in the fixture allowlist.
-    for key in ai-tools.projects.handback ai-tools.projects.lockdown; do
+    # (8) ai-tools.projects.handback, ai-tools.projects.lockdown and the two secrets verbs refuse a path outside every
+    # claimed project, up front (before the sudo prompt / any change) -- covered_by_project. ${lone} is not
+    # in the fixture allowlist.
+    for key in ai-tools.projects.handback ai-tools.projects.lockdown ai-tools.projects.secrets.lock \
+            ai-tools.projects.secrets.unlock; do
         spell "${key}"
         out="$(runuser -u "${PROJECTS_USER}" -- env HOME="${PROJECTS_HOME}" \
                 AI_TOOLS_OPERATOR_CONF="${oconf}" AI_TOOLS_ALLOWLIST="${emptyal}" \
@@ -1711,7 +1714,8 @@ else
     # refuse earlier for a missing sudo grant -- that is a different, correct refusal; what must not appear is "not
     # a claimed project".)
     pd_seed "% ${pd_proj}"
-    for key in ai-tools.projects.handback ai-tools.projects.lockdown ai-tools.projects.unclaim; do
+    for key in ai-tools.projects.handback ai-tools.projects.lockdown ai-tools.projects.unclaim \
+            ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock; do
         out="$(pd_cli "${key}" "${pd_proj}")" && rc=0 || rc=$?
         if [[ ${rc} -ne 0 ]] && ! grep -qi 'not a claimed project' <<<"${out}"; then
             pass "${key} over a disabled project does not report it as unclaimed"

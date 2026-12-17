@@ -3,8 +3,9 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) ·
 [Clone](clone.md) · [Push](push.md) · **List** · [Disable](disable.md) ·
 [Enable](enable.md) · [Unclaim](unclaim.md) · [Remove](remove.md) ·
-[Lockdown](lockdown.md) · [Handback](handback.md) ·
-[Permissions](permissions.md) — [all docs](../index.md)
+[Lockdown](lockdown.md) · [Lock](lock.md) · [Unlock](unlock.md) ·
+[Handback](handback.md) · [Permissions](permissions.md) — [all
+docs](../index.md)
 
 What `atr projects list` reports about each line of your project registry,
 the cleanup it suggests, and what it shows when run as root or for another

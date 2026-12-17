@@ -78,10 +78,14 @@ man_commands() {
         | sort -u
 }
 
-# dispatch_arms <script>: every bare-word `case` arm in the script, one per line. Both commands split their dispatch
-# across nested `case` statements -- one per domain and collection -- so a whole path never appears in a single arm,
-# and each token of a documented path is matched against this set.
-dispatch_arms() { grep -oE '^[[:space:]]+[a-z][a-z0-9-]*\)' "$1" | tr -d ' )' | sort -u; }
+# dispatch_arms <script>: every token of a `case` arm in the script, one per line: a bare-word arm, and each word
+# of a quoted arm, the form a sub-collection's verb takes. Both commands split their dispatch across nested `case`
+# statements -- one per domain and collection -- so a whole path never appears in a single arm, and each token
+# of a documented path is matched against this set.
+dispatch_arms() {
+    grep -oE '^[[:space:]]+("[a-z][a-z0-9 -]*"|[a-z][a-z0-9-]*)\)' "$1" | sed -E 's/^[[:space:]]+//; s/[")]//g' \
+        | tr ' ' '\n' | sort -u
+}
 
 # check_command_sets <program> <script> <page>: checks (1) and (2) for one command page -- the command sets match
 # in both directions, and every token of every documented command is a dispatch arm.

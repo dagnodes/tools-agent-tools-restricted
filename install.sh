@@ -1111,6 +1111,7 @@ do_summary() {
     _chk /usr/local/libexec/ai-tools/ai-tools-stop
     _chk /usr/local/libexec/ai-tools/ai-tools-launcher-symlink
     _chk /usr/local/libexec/ai-tools/ai-tools-lockdown
+    _chk /usr/local/libexec/ai-tools/ai-tools-secrets
     _chk /usr/local/libexec/ai-tools/ai-tools-relabel
     _chk /usr/local/libexec/ai-tools/ai-tools-relabel-tree
     _chk /usr/local/libexec/ai-tools/ai-tools-relabel-agent
@@ -2269,6 +2270,13 @@ do_install() {
         "${SCRIPT_DIR}/src/usr/local/libexec/ai-tools/ai-tools-lockdown.sh" \
         /usr/local/libexec/ai-tools/ai-tools-lockdown
 
+    # Lock and unlock of named paths (`atr projects secrets lock|unlock`). Run by the operator through sudo; the sandbox
+    # account does not hold a sudo rule for it.
+    log "/usr/local/libexec/ai-tools/ai-tools-secrets"
+    install_subst 750 root root \
+        "${SCRIPT_DIR}/src/usr/local/libexec/ai-tools/ai-tools-secrets.sh" \
+        /usr/local/libexec/ai-tools/ai-tools-secrets
+
     # SELinux project-label helper. 750 root:root -- root-owned, root-only-executable: run by the user via sudo (no
     # SANDBOX_USER grant), never by ai-tools. install_subst substitutes @PROJECTS_HOME@ (the allowlist path it validates
     # a target against).
@@ -2600,7 +2608,7 @@ do_install() {
     ensure_dir 700 root root /var/log/ai-tools
     chown root:root /var/log/ai-tools
     chmod 700 /var/log/ai-tools
-    for _logfile in chown setgid symlink lockdown relabel handback install layout; do
+    for _logfile in chown setgid symlink lockdown secrets relabel handback install layout; do
         if [[ ! -e "/var/log/ai-tools/${_logfile}.log" ]]; then
             install -o root -g root -m 600 /dev/null "/var/log/ai-tools/${_logfile}.log"
         fi

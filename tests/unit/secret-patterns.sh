@@ -250,6 +250,26 @@ if ai_tools_secret_patterns__load 2>/dev/null && [[ "${AI_TOOLS_SECRET_PATTERNS_
 else
     fail "a readable file: patterns='${AI_TOOLS_SECRET_PATTERNS__PATTERNS[*]}' (want only-this)"
 fi
+# Whether the shipped set is in force decides the remedy ai-tools-secrets prints for a '!' line: over a file without
+# a line of its own, that line alone would replace the whole set, which the loader then refuses.
+if declare -F ai_tools_secret_patterns__is_shipped_set_in_force >/dev/null 2>&1; then
+    printf '# a seeded header\n\n' > "${TESTDIR}/patterns-header"
+    shipped_readings=""
+    for shipped_file in no-such-file patterns-header patterns-one patterns-dir; do
+        AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/${shipped_file}"
+        ai_tools_secret_patterns__load >/dev/null 2>&1 || true
+        if ai_tools_secret_patterns__is_shipped_set_in_force; then
+            shipped_readings+="${shipped_file}=yes "
+        else
+            shipped_readings+="${shipped_file}=no "
+        fi
+    done
+    if [[ "${shipped_readings}" == "no-such-file=yes patterns-header=yes patterns-one=no patterns-dir=no " ]]; then
+        pass "the shipped set reads in force over an absent file and a header alone, not over a pattern or a refused file"
+    else
+        fail "shipped set in force: ${shipped_readings}"
+    fi
+fi
 # The drift report names an unreadable file, since the baseline is then in force for the operator's sessions while their
 # helpers refuse -- the one state the wrapper's journal line would otherwise read as silent agreement.
 if declare -F ai_tools_secret_patterns__format_drift >/dev/null 2>&1; then
@@ -511,6 +531,51 @@ else
     else
         fail "a line joining two shipped entries: load status ${load_status}, drift status ${drift_status}: ${drift_report}"
     fi
+fi
+
+# (15) What decided a call, published beside its status: the pattern the basename matched and the exemption that covered
+# the path, each as the set in force holds it, over the (11) set. Each is empty for a name no pattern matches, and each
+# is cleared on a status other than 0 or 1, each case starting from the values the case before it left.
+# ai_tools_secret_patterns__is_exempt_path answers for a name no pattern matches as well, which `projects secrets lock`
+# asks of every path it is given.
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-match"
+ai_tools_secret_patterns__load 2>/dev/null || fail "the (11) set did not load again"
+reading_ok=true
+# expect_reading <path> <status> <pattern> <exemption> -- classify <path> and hold the status and both values.
+expect_reading() {
+    local classify_status=0
+    ai_tools_secret_patterns__is_secret_path "$1" || classify_status=$?
+    if [[ "${classify_status}" != "$2" || "${AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN}" != "$3" \
+            || "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}" != "$4" ]]; then
+        fail "$1: status ${classify_status}, pattern '${AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN}', exemption '${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}' (want $2, '$3', '$4')"
+        reading_ok=false
+    fi
+}
+expect_reading /srv/app/config/deep/server.pem 1 '*.pem' /srv/app/config
+expect_reading /srv/app/node_modules/x/.env 1 .env '/*/node_modules'
+expect_reading /srv/app/.env 0 .env ''
+expect_reading /srv/app/README.md 1 '' ''
+${reading_ok} && pass "the matched pattern and the covering exemption are published as the set holds them, and cleared for a name no pattern matches"
+exempt_status=0; ai_tools_secret_patterns__is_exempt_path /srv/app/config/README.md || exempt_status=$?
+outside_status=0; ai_tools_secret_patterns__is_exempt_path /srv/app/README.md || outside_status=$?
+if (( exempt_status == 0 && outside_status == 1 )) && [[ -z "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}" ]]; then
+    pass "the covering exemption is found for a path whose name no pattern matches, and none outside it"
+else
+    fail "is_exempt_path: under the exemption ${exempt_status} (want 0), outside ${outside_status} (want 1), exemption '${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}'"
+fi
+failed_reading="$( ai_tools_conf__find_covering_path() { return 2; }
+    rc=0; ai_tools_secret_patterns__is_secret_path /srv/app/node_modules/x/.env >/dev/null || rc=$?
+    printf '%s|%s|%s' "${rc}" "${AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN}" "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}" )" || true
+printf '!/srv/app/config\n' > "${TESTDIR}/patterns-exemptions-only"
+AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-exemptions-only"
+ai_tools_secret_patterns__load 2>/dev/null || true
+AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN=stale AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION=stale
+refused_status=0; ai_tools_secret_patterns__is_secret_path /srv/app/.env || refused_status=$?
+if [[ "${failed_reading}" == "2||" ]] && (( refused_status == 3 )) \
+        && [[ -z "${AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN}${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}" ]]; then
+    pass "a match the library could not make and a refused file each clear both values"
+else
+    fail "cleared values: a failed finder read '${failed_reading}' (want '2||'), a refused file status ${refused_status} with '${AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN}' and '${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}'"
 fi
 
 unset AI_TOOLS_SECRET_PATTERNS_FILE

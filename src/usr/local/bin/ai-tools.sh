@@ -81,6 +81,9 @@ readonly SANDBOX_ROOT="${AI_TOOLS_SANDBOX_ROOT:-/var/opt/ai-tools/sandbox-projec
 readonly LAUNCHER_DIR="${AI_TOOLS_LAUNCHER_DIR:-/opt/ai-tools/bin}"
 # Root-only secret lockdown helper.
 readonly LOCKDOWN_BIN="/usr/local/libexec/ai-tools/ai-tools-lockdown"
+# Root-only helper that locks named paths to the operator and opens named locked paths to the agent
+# (`projects secrets lock|unlock`).
+readonly SECRETS_BIN="/usr/local/libexec/ai-tools/ai-tools-secrets"
 # Root-only SELinux project-label helper: applies/reverts ai_tools_project_t so the confined agent can access a claimed,
 # in-place tree; the per-project semanage fcontext rule it adds needs root. Sandbox clones do not use it (static rule +
 # plain restorecon -- see relabel_clone).
@@ -153,15 +156,19 @@ readonly BOOTSTRAP_EXEMPT_VERBS=("status" "audit" "stop" "--help" "--version")
 # tree it is.
 readonly OPERATOR_VERBS=("projects create" "projects claim" "projects unclaim" "projects remove"
                          "projects enable" "projects disable" "projects clone" "projects push"
-                         "projects lockdown" "projects handback" "projects inspect")
+                         "projects lockdown" "projects handback" "projects inspect"
+                         "projects secrets lock" "projects secrets unlock")
 # FOR_ALLOWED_VERBS -- what --for accepts: the verbs whose whole effect is decided by WHICH operator's registry covers
 # the path. Elsewhere the flag is REFUSED rather than ignored (see
 # require_for_target).
 readonly FOR_ALLOWED_VERBS=("projects claim" "projects create" "projects unclaim" "projects remove"
                             "projects enable" "projects disable" "projects lockdown" "projects handback"
-                            "projects list")
+                            "projects list" "projects secrets lock" "projects secrets unlock")
 # COLLECTIONS -- the plural nouns a verb follows. A bare one is its `list`, the grammar's zero-argument default.
 readonly COLLECTIONS=(projects providers)
+# SUB_COLLECTIONS -- the command paths of two words a further verb follows. None has a `list`, so a bare one is refused
+# with its verbs, and is not read as a verb that changes a path (cli-grammar.rule.md).
+readonly SUB_COLLECTIONS=("projects secrets")
 # OPTION_SPELLINGS -- the option spelling the CLI still accepts for each command, and the two short options beside them,
 # each mapped to what it runs: a command path, or for `-g` the long option it stands for. Every key is kept
 # for compatibility, since the typed command surface is the one interface an operator's own scripts bind
@@ -194,11 +201,12 @@ declare -rA OPTION_SPELLINGS=(
 # verb_in <command> <path>... -- true when <command> is one of the named command paths.
 #
 # A command path is the leading argument tokens that spell a command, as one space-joined string: a token matching
-# ^[a-z][a-z-]*$ is a command word; the first one is the path, and where it names a COLLECTION the next command word is
-# its verb, so the path is at most two tokens and ends at the first option or path argument. A bare collection is its
-# `list`, no tokens at all is `--help`, and `-h` and the bare word `help` are `--help`. The options answered
-# as commands, `--help` and `--version`, are paths of their own. read_command applies the rule once, to COMMAND,
-# and every verb table is keyed on it, the shape tests/unit/man.sh reads for ai-tools-admin(8).
+# ^[a-z][a-z-]*$ is a command word; the first one is the path, where it names a COLLECTION the next command word is its
+# verb, and where those two name a SUB_COLLECTION the next command word is its verb, so the path is at most three tokens
+# and ends at the first option or path argument. A bare collection is its `list`, no tokens at all is `--help`, and `-h`
+# and the bare word `help` are `--help`. The options answered as commands, `--help` and `--version`, are paths of their
+# own. read_command applies the rule once, to COMMAND, and every verb table is keyed on it, the shape tests/unit/man.sh
+# reads for ai-tools-admin(8).
 verb_in() {
     local verb="$1"; shift
     local name; for name in "$@"; do [[ "${verb}" == "${name}" ]] && return 0; done
@@ -226,6 +234,9 @@ read_command() {
             if [[ "$1" =~ ^[a-z][a-z-]*$ ]] && verb_in "$1" "${COLLECTIONS[@]}"; then
                 if [[ "${2:-}" =~ ^[a-z][a-z-]*$ ]]; then
                     COMMAND="$1 $2"; COMMAND_TOKENS=2
+                    if verb_in "${COMMAND}" "${SUB_COLLECTIONS[@]}" && [[ "${3:-}" =~ ^[a-z][a-z-]*$ ]]; then
+                        COMMAND+=" $3"; COMMAND_TOKENS=3
+                    fi
                 else
                     COMMAND="$1 list"
                 fi
@@ -274,7 +285,10 @@ FOR_OPERATOR=""
 _forless_args=()
 while (( $# )); do
     case "$1" in
-        # `--` is the delimiter and never a value, so it stays among the arguments, where the help scan stops at it.
+        # The delimiter stays among the arguments, where the help scan and each verb's parser stop at it, and every
+        # argument after it is copied as typed: a path named `--for` or `--for=x` is a path there.
+        --)      _forless_args+=("$@"); break ;;
+        # `--` is the delimiter and never a value, so it is left for the `--)` arm.
         --for)   if [[ "${2-}" == -- ]]; then FOR_OPERATOR=""; shift
                  else FOR_OPERATOR="${2-}"; shift $(( $# > 1 ? 2 : 1 )); fi ;;
         --for=*) FOR_OPERATOR="${1#--for=}"; shift ;;
@@ -321,11 +335,12 @@ fi
 # ── Option spellings ─────────────────────────────────────────────────────────────
 # rewrite_option_spelling <arg>... -- set REWRITTEN_ARGS to the arguments with each OPTION_SPELLINGS key replaced by its
 # value: the leading argument where it is a key, since an option-spelled command leads the command line, and `-g`
-# wherever it stands, since it is an option of `projects unclaim`. Each rewrite is appended to OPTION_SPELLINGS_USED
-# as the token typed, a tab, and the preferred form -- `ai-tools` and the command path, or the long option alone --
-# for note_option_spellings, which prints once msg.lib.sh is loaded. It runs here, after `--for` is separated
-# out and ahead of read_command, so every gate and the dispatch read the command path alone. `--relabel` is left
-# out of the table: it names a root command this CLI refuses to run, and its pointer answers it ahead of this rewrite.
+# wherever it stands ahead of the first `--`, since it is an option of `projects unclaim`; an argument after `--` is
+# a path, copied as typed. Each rewrite is appended to OPTION_SPELLINGS_USED as the token typed, a tab,
+# and the preferred form -- `ai-tools` and the command path, or the long option alone -- for note_option_spellings,
+# which prints once msg.lib.sh is loaded. It runs here, after `--for` is separated out and ahead of read_command,
+# so every gate and the dispatch read the command path alone. `--relabel` is left out of the table: it names a root
+# command this CLI refuses to run, and its pointer answers it ahead of this rewrite.
 OPTION_SPELLINGS_USED=()
 REWRITTEN_ARGS=()
 rewrite_option_spelling() {
@@ -339,7 +354,11 @@ rewrite_option_spelling() {
         read -ra REWRITTEN_ARGS <<<"${OPTION_SPELLINGS[$1]}"
         shift
     fi
-    for argument in "$@"; do
+    while (( $# )); do
+        argument="$1"; shift
+        if [[ "${argument}" == -- ]]; then
+            REWRITTEN_ARGS+=(-- "$@"); break
+        fi
         if [[ "${argument}" == -g ]]; then
             OPTION_SPELLINGS_USED+=("-g"$'\t'"${OPTION_SPELLINGS[-g]}")
             argument="${OPTION_SPELLINGS[-g]}"
@@ -5783,6 +5802,127 @@ cmd_project_lockdown() {
     esac
 }
 
+# ── Lock and unlock named paths ─────────────────────────────────────────────────
+# `projects secrets lock` and `unlock` hand ai-tools-secrets the real paths of one claimed project, which locks each
+# to the operator alone or opens each locked one to the agent. The helper checks every path again as root and decides
+# what each one takes; the contract is secret-handling.rule.md's. The checks here run as the invoker, ahead of the sudo,
+# so a path this account names wrongly is refused before the password prompt.
+
+# _ai_tools_ai_tools__find_link_under_project <path> <project>  -- walk <path> as path resolution does, from / or from
+# the physical working directory, and print where the first symbolic link it meets sits, when that link's own directory
+# is <project> or under it, and return 0; return 1 when the walk does not meet such a link. A link elsewhere is followed
+# by its target, one component at a time, so a `..` after it and a link inside its target are read where the kernel
+# reads them; a link on an ancestor of the project root is the host's layout (a /home that is a link) and is not
+# reported. A link that cannot be read, and more than 40 links, are printed as the link met, so the path is refused,
+# and so is a working directory that cannot be read, printed as `.`.
+_ai_tools_ai_tools__find_link_under_project() {
+    local typed="$1" project="$2" physical="" component candidate target
+    local -i links=0
+    local -a pending=() target_parts=()
+    # Each capture ends in a sentinel, so a line feed that ends a directory's or a target's name is kept: a bare
+    # `$(...)` strips it with the output's own terminator and the walk would read another name.
+    if [[ "${typed}" != /* ]]; then
+        physical="$(pwd -P && printf x)" || { printf '.'; return 0; }
+        physical="${physical%x}"; physical="${physical%$'\n'}"
+        [[ "${physical}" != / ]] || physical=""
+    fi
+    mapfile -d / -t pending < <(printf '%s' "${typed}")
+    while (( ${#pending[@]} )); do
+        component="${pending[0]}"
+        pending=("${pending[@]:1}")
+        case "${component}" in
+            ''|.) continue ;;
+            ..)   physical="${physical%/*}"; continue ;;
+        esac
+        candidate="${physical}/${component}"
+        if [[ ! -L "${candidate}" ]]; then
+            physical="${candidate}"
+            continue
+        fi
+        # physical does not hold a link, so it is the real directory the link sits in.
+        if [[ "${physical}" == "${project}" || "${physical}" == "${project}/"* ]] \
+                || ! target="$(readlink -- "${candidate}" && printf x)" || (( ++links > 40 )); then
+            printf '%s' "${candidate}"
+            return 0
+        fi
+        target="${target%x}"; target="${target%$'\n'}"
+        [[ "${target}" != /* ]] || physical=""
+        mapfile -d / -t target_parts < <(printf '%s' "${target}")
+        pending=("${target_parts[@]}" "${pending[@]}")
+    done
+    return 1
+}
+
+# _ai_tools_ai_tools__run_project_secrets <lock|unlock> [--yes] [--] <path>...  -- check each path as the invoker, then
+# run ai-tools-secrets through sudo on their real paths. Each path is an existing file or directory under one claimed,
+# enabled project a session can reach, other than the project's own directory, and typed without a symbolic link
+# under the project root. `--yes` is lock's alone. Under `--for` the target's registry snapshot is read
+# after the command line and before the paths, which read it. The helper's decline (6) is this command's exit.
+_ai_tools_ai_tools__run_project_secrets() {
+    local direction="$1" argument assume_yes=false options_ended=false project="" real link
+    shift
+    local -a typed=() real_paths=() helper_options=()
+    for argument in "$@"; do
+        if ! ${options_ended}; then
+            case "${argument}" in
+                --)       options_ended=true; continue ;;
+                -y|--yes)
+                    [[ "${direction}" == lock ]] \
+                        || die_usage MSG-H7J5 "projects secrets unlock does not take --yes: its question is answered at a terminal, after the list"
+                    assume_yes=true; continue ;;
+                -*)       die_usage MSG-P7K6 "unknown projects secrets ${direction} option: ${argument} (lock allows --yes; unlock takes paths only)" ;;
+            esac
+        fi
+        typed+=("${argument}")
+    done
+    (( ${#typed[@]} )) || die_usage MSG-X8V5 "no path named -- projects secrets ${direction} takes one or more files or directories of a claimed project"
+    load_target_registry_snapshot
+    for argument in "${typed[@]}"; do
+        # Every argument after `--` is a path, an option's spelling included; one that does not name a file was most
+        # likely meant as an option, which goes ahead of the delimiter.
+        if [[ "${argument}" == -* && ! -e "${argument}" && ! -L "${argument}" ]]; then
+            die_usage MSG-K7C7 "no path named $(ai_tools_log__sanitize "${argument}") -- every argument after -- is a path; an option goes ahead of --, and ./$(ai_tools_log__sanitize "${argument}") names a file of that name"
+        fi
+        real="$(resolve_existing_path "${argument}")"
+        require_reachable_target "${real}" "secrets ${direction}"
+        if [[ "${CLASS_STATE}" == enabled ]]; then
+            die MSG-S2A9 "the project's own directory is not a path this command changes: ${real}" \
+                "A claim decides what the agent reaches at the project root. Name a file or a directory inside it."
+        fi
+        if [[ -z "${project}" ]]; then
+            project="${CLASS_ENCLOSING}"
+        elif [[ "${CLASS_ENCLOSING}" != "${project}" ]]; then
+            die MSG-B3S8 "paths of two projects in one run: ${real} is in ${CLASS_ENCLOSING}, and the first path in ${project}" \
+                "Run the command once for each project."
+        fi
+        if link="$(_ai_tools_ai_tools__find_link_under_project "${argument}" "${project}")"; then
+            die MSG-S2D5 "a path typed through a symbolic link under the project: $(ai_tools_log__sanitize "${argument}") passes the link $(ai_tools_log__sanitize "${link}") -- name the real path:" \
+                "       $(format_projects_command "secrets ${direction}" "${real}")"
+        fi
+        verb_in "${real}" "${real_paths[@]+"${real_paths[@]}"}" || real_paths+=("${real}")
+    done
+    ${assume_yes} && helper_options+=(--yes)
+    if [[ "${direction}" == lock ]]; then
+        section "Lock named paths"
+    else
+        section "Open named locked paths to the agent"
+    fi
+    say "  ${project}"
+    local status=0
+    sudo "${SECRETS_BIN}" "${direction}" "${helper_options[@]+"${helper_options[@]}"}" -- "${real_paths[@]}" || status=$?
+    case "${status}" in
+        0)  ok "secrets ${direction} done: ${project}"
+            ai_tools_log__structured info "secrets ${direction} of ${#real_paths[@]} path(s) in ${project}" \
+                "AI_TOOLS_PROJECT=${project}" "AI_TOOLS_RESULT=ok" ;;
+        6)  say "  declined -- no path was changed"
+            exit 6 ;;
+        # A protected path or an operator's configuration, refused at the helper's status, which ai-tools(1) states.
+        3)  say "  refused -- no path was changed"
+            exit 3 ;;
+        *)  die "secrets ${direction} failed in ${project}" ;;
+    esac
+}
+
 # ── Enable / disable a claimed project ───────────────────────────────────────────
 # Each is a REGISTRY edit through conf.lib.sh's allowlist editing -- the tree keeps its group, its ACLs, its setgid bits
 # and its SELinux label -- so neither runs the secret gate, and disable does not ask for confirmation, since it moves
@@ -7520,6 +7660,12 @@ else
     unset help_flag help_argument
 fi
 
+# A sub-collection does not have a `list`, so a bare one names its verbs and runs none, ahead of every gate.
+if verb_in "${COMMAND}" "${SUB_COLLECTIONS[@]}"; then
+    die_usage MSG-Y3X7 "a verb is needed after ${COMMAND}: lock or unlock, and one or more paths:" \
+        "       atr ${COMMAND} lock PATH..." "       atr ${COMMAND} unlock PATH..."
+fi
+
 # The verbs meant to run WHEN things may be broken bypass the provisioning gate. Which ones, and what each of them reads
 # on a host whose install never finished, is at BOOTSTRAP_EXEMPT_VERBS. Every other command stays gated.
 verb_in "${COMMAND}" "${BOOTSTRAP_EXEMPT_VERBS[@]}" || require_bootstrap
@@ -7594,6 +7740,8 @@ require_sudo_access() {
         audit)                bin="${AUDIT_BIN}"    what="reading the refusal trail" ;;
         "projects lockdown")  bin="${LOCKDOWN_BIN}" what="locking down secret files"; delegable=true ;;
         "projects handback")  bin="${RECLAIM_BIN}"  what="handing back agent-written files"; delegable=true ;;
+        "projects secrets lock"|"projects secrets unlock")
+                              bin="${SECRETS_BIN}"  what="locking or unlocking named paths"; delegable=true ;;
         "projects claim")     bin="${LOCKDOWN_BIN}" what="claiming a project"; delegable=true ;;
         # A create skips the secret gate (its tree is empty by construction), so the first helper it reaches is
         # the safe.directory registration, not the lockdown scan.
@@ -7647,6 +7795,9 @@ require_sudo_access() {
     if [[ "${COMMAND}" == "projects list" ]]; then
         # The listing does not take a path, so handover_target's current-directory default is not appended.
         advice+=( "    atr ${COMMAND} --for ${FOR_OPERATOR}" )
+    elif [[ "${COMMAND}" == "projects secrets "* ]]; then
+        # Each path the command names, and its options, since handover_target names one path.
+        advice+=( "    atr ${COMMAND} --for ${FOR_OPERATOR:-${INVOKING_USER}}$(printf ' %q' "$@")" )
     elif [[ -n "${FOR_OPERATOR}" ]]; then
         advice+=( "    atr ${COMMAND} --for ${FOR_OPERATOR} $(handover_target "$@")" )
     elif ${delegable}; then
@@ -7884,7 +8035,8 @@ require_for_target
 projects_dispatch() {
     local verb="$1"; shift
     case "${verb}" in
-        list|create|claim|unclaim|remove|enable|disable|clone|push|lockdown|handback) registry_gate "${verb}" ;;
+        list|create|claim|unclaim|remove|enable|disable|clone|push|lockdown|handback|"secrets lock"|"secrets unlock")
+            registry_gate "${verb}" ;;
     esac
     case "${verb}" in
         list)     cmd_project_list     "$@" ;;
@@ -7898,6 +8050,8 @@ projects_dispatch() {
         push)     cmd_project_push     "$@" ;;
         lockdown) cmd_project_lockdown "$@" ;;
         handback) cmd_project_handback "$@" ;;
+        "secrets lock")   _ai_tools_ai_tools__run_project_secrets lock   "$@" ;;
+        "secrets unlock") _ai_tools_ai_tools__run_project_secrets unlock "$@" ;;
         # The claim's owner-side read, run as the project's owner (cmd_project_inspect): its calling contract is
         # the claim's and it prints a record stream the claim parses, so the help, the man page and the completion leave
         # it out.

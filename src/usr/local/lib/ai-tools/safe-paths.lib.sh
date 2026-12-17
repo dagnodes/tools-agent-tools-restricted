@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/safe-paths.lib.sh
 # Single source of truth for the system directories the ai-tools elevated helpers refuse to operate on, plus the guard
-# that enforces it, and the check that holds a pinned descriptor to the path a helper authorized. Defense in depth
-# against an operator config error: the project registry alone would let a recursive chown/setgid/setfacl/relabel run
-# wherever it points, so a system directory mistakenly added to it (or passed to a helper) could be rewritten. This list
-# is the independent backstop -- the launch wrapper, the claim CLI, and every elevated helper refuse a protected target
-# regardless of the registry, before acting. Each function states the rule it applies; which consumers call
-# which, and what a failed load does, are in safe-paths.rule.md.
+# that enforces it, the check that holds a pinned descriptor to the path a helper authorized, and the pin built on it.
+# Defense in depth against an operator config error: the project registry alone would let a recursive
+# chown/setgid/setfacl/relabel run wherever it points, so a system directory mistakenly added to it (or passed
+# to a helper) could be rewritten. This list is the independent backstop -- the launch wrapper, the claim CLI, and every
+# elevated helper refuse a protected target regardless of the registry, before acting. Each function states the rule it
+# applies; which consumers call which, and what a failed load does, are in safe-paths.rule.md.
 #
 # Sourced (not executed) so every consumer shares ONE list and ONE matcher. Deployed 644 root:root (world-readable,
 # and it does not carry any secrets; the operator wrapper, the CLI, and the root helpers all read it) like msg.lib.sh /
@@ -115,6 +115,61 @@ ai_tools_safe_paths__is_pinned_fd_at_path() {
     [[ -n "${fd}" && -n "${expected_path}" ]] || return 1
     descriptor_path="$(readlink -- "/proc/self/fd/${fd}" 2>/dev/null)" || return 1
     [[ "${descriptor_path}" == "${expected_path}" ]]
+}
+
+# ai_tools_safe_paths__open_pinned_path <path> [<identity>] Open <path> read-only and hold the inode it names,
+# for a root change made through /proc/self/fd/<fd>. The path's identity, link count and type are read without following
+# a link, and anything but a regular file or a directory is refused before the open, since the open would follow
+# a symbolic link and block on a FIFO. Identity, owner, group, mode, link count and type are then read
+# from the descriptor, and the pin holds when the two reads name one inode of one type, a regular file carries one link
+# count at both, and ai_tools_safe_paths__is_pinned_fd_at_path holds. An <identity> recorded earlier
+# (`<device>:<inode>`, as `stat -c %d:%i` prints it) must equal the path's identity at the open as well, so a caller
+# that listed a path applies to the inode it listed. <path> is the real path the caller authorized.
+#
+# Returns 0 with the descriptor open in AI_TOOLS_SAFE_PATHS__PINNED_FD, which the caller closes, and the fields read
+# from it in AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY, _UID, _GROUP_ID, _GROUP (the group's name, read on a line of its own,
+# since a directory service may give it a space), _MODE (octal), _LINK_COUNT and _TYPE (`stat`'s %F: `regular file`,
+# `regular empty file` or `directory`). Returns 2 for a path of another type and 1 for every other refusal: a path
+# whose read or open fails, an identity other than <identity>, two reads that disagree, or a kernel name other than
+# <path>. No descriptor is left open on a non-zero status, and the fields are empty.
+# shellcheck disable=SC2034  # the fields are outputs, read by the helpers that change a pinned inode
+ai_tools_safe_paths__open_pinned_path() {
+    local path="${1:-}" expected_identity="${2:-}" path_identity path_link_count path_type descriptor_fields
+    local descriptor_identity descriptor_uid descriptor_group_id descriptor_mode descriptor_link_count descriptor_type
+    local descriptor_group
+    AI_TOOLS_SAFE_PATHS__PINNED_FD="" AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY="" AI_TOOLS_SAFE_PATHS__PINNED_UID=""
+    AI_TOOLS_SAFE_PATHS__PINNED_GROUP_ID="" AI_TOOLS_SAFE_PATHS__PINNED_GROUP="" AI_TOOLS_SAFE_PATHS__PINNED_MODE=""
+    AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT="" AI_TOOLS_SAFE_PATHS__PINNED_TYPE=""
+    [[ -n "${path}" ]] || return 1
+    # %F is several words, so it is the last field.
+    IFS=' ' read -r path_identity path_link_count path_type \
+        < <(LC_ALL=C stat -c '%d:%i %h %F' -- "${path}" 2>/dev/null) || return 1
+    [[ -z "${expected_identity}" || "${path_identity}" == "${expected_identity}" ]] || return 1
+    case "${path_type}" in
+        "regular file"|"regular empty file"|directory) ;;
+        *) return 2 ;;
+    esac
+    # The brace group scopes the 2>/dev/null to the open; a bare `exec {fd}< file 2>/dev/null` keeps stderr closed
+    # for the rest of the caller's shell (shellcheck.rule.md).
+    { exec {AI_TOOLS_SAFE_PATHS__PINNED_FD}< "${path}"; } 2>/dev/null || { AI_TOOLS_SAFE_PATHS__PINNED_FD=""; return 1; }
+    # The numeric fields and the type on the first line, %F last since it is several words; the group's name alone
+    # on the second.
+    descriptor_fields="$(LC_ALL=C stat -L -c $'%d:%i %u %g %a %h %F\n%G' \
+        "/proc/self/fd/${AI_TOOLS_SAFE_PATHS__PINNED_FD}" 2>/dev/null)" || descriptor_fields=""
+    { IFS=' ' read -r descriptor_identity descriptor_uid descriptor_group_id descriptor_mode descriptor_link_count \
+        descriptor_type; IFS= read -r descriptor_group; } <<< "${descriptor_fields}" || true
+    if [[ -z "${descriptor_fields}" || -z "${descriptor_group}" || "${descriptor_identity}" != "${path_identity}" ]] \
+            || [[ "${descriptor_type%% *}" != "${path_type%% *}" ]] \
+            || [[ "${descriptor_type}" != directory && "${descriptor_link_count}" != "${path_link_count}" ]] \
+            || ! ai_tools_safe_paths__is_pinned_fd_at_path "${AI_TOOLS_SAFE_PATHS__PINNED_FD}" "${path}"; then
+        exec {AI_TOOLS_SAFE_PATHS__PINNED_FD}<&-
+        AI_TOOLS_SAFE_PATHS__PINNED_FD=""
+        return 1
+    fi
+    AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY="${descriptor_identity}" AI_TOOLS_SAFE_PATHS__PINNED_UID="${descriptor_uid}"
+    AI_TOOLS_SAFE_PATHS__PINNED_GROUP_ID="${descriptor_group_id}" AI_TOOLS_SAFE_PATHS__PINNED_GROUP="${descriptor_group}"
+    AI_TOOLS_SAFE_PATHS__PINNED_MODE="${descriptor_mode}" AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT="${descriptor_link_count}"
+    AI_TOOLS_SAFE_PATHS__PINNED_TYPE="${descriptor_type}"
 }
 
 # _ai_tools_safe_paths__get_error_reason <stderr> : print the text after the last `: ` of a coreutils error line read

@@ -327,7 +327,7 @@ python3 -I packaging/rewrite-doc-links.py --base %{url} --version %{version} --r
 # ── base: root helpers ───────────────────────────────────────────────────────
 install -d -m 0750 %{buildroot}%{ai_libexecdir}
 for h in ai-tools-chown ai-tools-setgid ai-tools-setfacl ai-tools-unclaim \
-         ai-tools-lockdown ai-tools-relabel ai-tools-safedir ai-tools-reclaim \
+         ai-tools-lockdown ai-tools-secrets ai-tools-relabel ai-tools-safedir ai-tools-reclaim \
          ai-tools-allowlist ai-tools-audit ai-tools-stop ai-tools-admin; do
     install -m 0750 src%{ai_libexecdir}/${h}.sh %{buildroot}%{ai_libexecdir}/${h}
 done
@@ -705,7 +705,7 @@ install -m 0644 src%{_sysconfdir}/codex/requirements.toml   %{buildroot}%{_datad
 install -m 0644 src%{_sysconfdir}/codex/managed_config.toml %{buildroot}%{_datadir}/ai-tools/codex/managed_config.toml
 
 # ── base: ghost the operation logs so the package owns them with the right context ──
-for f in chown setgid setfacl symlink lockdown relabel handback install; do
+for f in chown setgid setfacl symlink lockdown secrets relabel handback install; do
     touch %{buildroot}/var/log/ai-tools/${f}.log
 done
 
@@ -1699,6 +1699,7 @@ fi
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-setfacl
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-unclaim
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-lockdown
+%attr(0750, root, root) %{ai_libexecdir}/ai-tools-secrets
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-relabel
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-relabel-tree
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-safedir
@@ -1823,6 +1824,7 @@ fi
 %ghost %attr(0600, root, root) /var/log/ai-tools/setfacl.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/symlink.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/lockdown.log
+%ghost %attr(0600, root, root) /var/log/ai-tools/secrets.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/relabel.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/handback.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/install.log

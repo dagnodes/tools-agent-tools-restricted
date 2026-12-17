@@ -2353,4 +2353,34 @@ else
     skip "portable name" "the installed conf.lib.sh predates ai_tools_conf__is_portable_name_valid"
 fi
 
+section "conf: ai_tools_conf__format_exclusion_line writes the '!' line that reads back as the path"
+# The line `atr projects secrets unlock` prints for a secret-named path no exemption covers: each line written must
+# parse back to the path it was written for, and a path the grammar does not carry, or one a '!' line would read
+# as a glob that does not match it, is refused with an empty output.
+if declare -F ai_tools_conf__format_exclusion_line >/dev/null 2>&1; then
+    while IFS='|' read -r path want why; do
+        [[ -n "${why}" ]] || continue
+        got_status=0; line="$(ai_tools_conf__format_exclusion_line "${path}")" || got_status=$?
+        if [[ "${want}" == refused ]]; then
+            if (( got_status != 0 )) && [[ -z "${line}" ]]; then pass "exclusion line: ${why} is refused"
+            else fail "exclusion line: ${why} -> status ${got_status}, '${line}' (want a refusal)"; fi
+        elif (( got_status == 0 )) && [[ "${line}" == "${want}" ]] && ai_tools_conf__parse_exclusion_line "${line}" \
+                && [[ "${ai_tools_conf__value}" == "${path}" ]]; then
+            pass "exclusion line: ${why} -> ${line}, which reads back as the path"
+        else
+            fail "exclusion line: ${why} -> status ${got_status}, '${line}' reading back '${ai_tools_conf__value:-}' (want ${want})"
+        fi
+    done <<'EOF'
+/home/op/src/api/.env|!/home/op/src/api/.env|a plain path
+/home/op/src/my api/.env|!"/home/op/src/my api/.env"|a path with a space
+/home/op/src/a#b/.env|!"/home/op/src/a#b/.env"|a path with a '#'
+/home/op/src/a"b/.env|!'/home/op/src/a"b/.env'|a path with a double quote
+/home/op/src/a*b/.env|refused|a path with a glob character
+src/api/.env|refused|a relative path
+/home/op/'a"b/.env|refused|a path with both quote characters
+EOF
+else
+    skip "exclusion line" "the installed conf.lib.sh predates ai_tools_conf__format_exclusion_line"
+fi
+
 finish

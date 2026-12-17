@@ -1622,7 +1622,8 @@ EOF
     local for_key
     for for_key in ai-tools.projects.claim ai-tools.projects.create ai-tools.projects.unclaim \
             ai-tools.projects.remove.inplace ai-tools.projects.enable ai-tools.projects.disable \
-            ai-tools.projects.lockdown ai-tools.projects.handback ai-tools.projects.list; do
+            ai-tools.projects.lockdown ai-tools.projects.handback ai-tools.projects.list \
+            ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock; do
         cli_stub_reset; drive cli "${for_key}" "$(f for)" "${FOR_USER}" --bogus "${R}/for1"
         expect "${for_key} --for refuses an unknown option with exit 2, before the snapshot" quiet_rc 2
         cli_stub_reset; drive cli_for_first "${for_key}" --bogus "${R}/for1"
@@ -1885,6 +1886,93 @@ EOF
     cli_stub_reset; drive cli ai-tools.projects.handback --bogus "${R}/pa"
     expect "reclaim refuses an unknown option with exit 2, no helper"  quiet_rc 2
 
+    # ── J2. Lock and unlock named paths ───────────────────────────────────────────────
+    # The CLI checks each path as the invoker and hands ai-tools-secrets the real paths of one project after `--`, its
+    # options ahead of them; every refusal of the command line or of a path comes before the helper's sudo.
+    section "ai-tools.projects.secrets.lock / ai-tools.projects.secrets.unlock"
+    mkdir -p "${R}/pa/sub" "${R}/pb"
+    : > "${R}/pa/notes.txt"; : > "${R}/pb/file"
+    ln -sfn sub "${R}/pa/link"
+    chown -h "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pa/sub" "${R}/pb" "${R}/pa/notes.txt" "${R}/pb/file" "${R}/pa/link"
+    seed "@ ${R}/pa" "@ ${R}/pb"
+    cli_stub_reset; drive cli ai-tools.projects.secrets.lock "${R}/pa/notes.txt"
+    expect "lock gives the helper its direction and the path after --" cli_called ai-tools-secrets "^lock${T}--${T}${R}/pa/notes.txt$"
+    for k in yes yes.short; do
+        cli_stub_reset
+        drive cli ai-tools.projects.secrets.lock "$(f "${k}")" "${R}/pa/notes.txt" "${R}/pa/sub" "${R}/pa/notes.txt"
+        expect "lock passes $(f "${k}") as --yes and each path once, in the order named" \
+            cli_called ai-tools-secrets "^lock${T}--yes${T}--${T}${R}/pa/notes.txt${T}${R}/pa/sub$"
+    done
+    cli_stub_reset; drive cli_in "${R}/pa" ai-tools.projects.secrets.unlock notes.txt
+    expect "unlock resolves a relative path and gives the helper the real one" \
+        cli_called ai-tools-secrets "^unlock${T}--${T}${R}/pa/notes.txt$"
+    cli_stub_reset; drive cli ai-tools.projects.secrets.unlock "$(f yes)" "${R}/pa/notes.txt"
+    expect "unlock refuses --yes with exit 2, no helper"              quiet_rc 2
+    expect "under its code"                                           out_has_line MSG-H7J5
+    for key in ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock; do
+        cli_stub_reset; drive cli "${key}" --bogus "${R}/pa/notes.txt"
+        expect "${key} refuses an unknown option with exit 2, no helper" quiet_rc 2
+        cli_stub_reset; drive cli "${key}"
+        expect "${key} without a path exits 2, no helper"             quiet_rc 2
+        cli_stub_reset; drive cli "${key}" "${R}/pa"
+        expect "${key} refuses the project's own directory, no helper" quiet_rc 1
+        cli_stub_reset; drive cli "${key}" "${R}/pa/notes.txt" "${R}/pb/file"
+        expect "${key} refuses paths of two projects in one run, no helper" quiet_rc 1
+        cli_stub_reset; drive cli "${key}" "${R}/plain"
+        expect "${key} refuses a path outside every project, no helper" quiet_rc 1
+        cli_stub_reset; drive cli "${key}" "${R}/pa/link"
+        expect "${key} refuses a path typed through a link under the project, no helper" quiet_rc 1
+        expect "and names the command over the real path" out_has_text "atr projects secrets ${key##*.} ${R}/pa/sub"
+    done
+    cli_stub_reset; drive cli ai-tools.projects.secrets
+    expect "a bare projects secrets names its verbs with exit 2, no helper" quiet_rc 2
+    expect "under its code"                                           out_has_line MSG-Y3X7
+    cli_stub_reset; drive cli ai-tools.projects.secrets bogus "${R}/pa/notes.txt"
+    expect "an unknown verb of projects secrets is an unknown command, exit 2, no helper" quiet_rc 2
+    expect "naming the help of projects secrets"                      out_has_text "atr projects secrets help"
+    cli_stub_reset; cli_stub_fail_status ai-tools-secrets 6
+    drive cli ai-tools.projects.secrets.lock "${R}/pa/notes.txt"
+    expect "the helper's decline is the command's exit 6"             rc_is 6
+    cli_stub_reset; cli_stub_fail ai-tools-secrets
+    drive cli ai-tools.projects.secrets.unlock "${R}/pa/notes.txt"
+    expect "a helper that fails fails the command"                    rc_is 1
+    cli_stub_reset; cli_stub_fail_status ai-tools-secrets 3
+    drive cli ai-tools.projects.secrets.unlock "${R}/pa/notes.txt"
+    expect "the helper's refusal of a protected path or an operator's configuration is the command's exit 3" rc_is 3
+    # A link outside the project is followed as the kernel follows it: a `..` after it, and a relative path
+    # from a working directory entered through it, read the link inside the project. The outside link alone is
+    # the control.
+    ln -sfn pa/sub "${R}/alias"
+    chown -h "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/alias"
+    for key in ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock; do
+        cli_stub_reset; drive cli "${key}" "${R}/alias/../link"
+        expect "${key} refuses a path whose '..' after an outside link meets the link under the project, no helper" quiet_rc 1
+        cli_stub_reset; drive cli_in "${R}/alias" "${key}" ../link
+        expect "${key} refuses the same path typed relative to a working directory entered through the outside link" quiet_rc 1
+    done
+    cli_stub_reset; drive cli ai-tools.projects.secrets.lock "${R}/alias"
+    expect "control: a path typed through a link outside the project reaches the helper as its real path" \
+        cli_called ai-tools-secrets "^lock${T}--${T}${R}/pa/sub$"
+    # Every argument after `--` is a path, the spellings the two argument passes rewrite ahead of it included.
+    for name in -g --group --for --for=target; do
+        : > "${R}/pa/${name}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pa/${name}"
+    done
+    cli_stub_reset; drive cli_in "${R}/pa" ai-tools.projects.secrets.lock "$(f yes)" -- -g --for --for=target
+    expect "lock hands the helper -g, --for and --for=target after -- as the paths of those names" \
+        cli_called ai-tools-secrets "^lock${T}--yes${T}--${T}${R}/pa/-g${T}${R}/pa/--for${T}${R}/pa/--for=target$"
+    cli_stub_reset; drive cli_in "${R}/pa" ai-tools.projects.secrets.lock -- "$(f yes)" notes.txt
+    expect "an option spelling after -- that names no file is refused with exit 2, no helper" quiet_rc 2
+    expect "under its code, naming where an option goes"            out_has_line MSG-K7C7
+    cli_stub_reset; drive cli_in "${R}/pa" ai-tools.projects.secrets.unlock ./--for
+    expect "unlock ./--for names the file of that name"             cli_called ai-tools-secrets "^unlock${T}--${T}${R}/pa/--for$"
+    seed_for "@ ${R}/pa"
+    cli_stub_reset; drive cli ai-tools.projects.secrets.lock "$(f for)" "${FOR_USER}" -- "${R}/pa/--for=target"
+    expect "control: --for ahead of -- names the operator, and --for=target after it is a path" \
+        before ai-tools-allowlist "--print" ai-tools-secrets "^lock${T}--${T}${R}/pa/--for=target$"
+    cli_stub_reset; drive cli ai-tools.projects.secrets.lock "$(f for)" "${FOR_USER}" "${R}/pa/notes.txt"
+    expect "lock --for reads the target's registry, then runs the helper" \
+        before ai-tools-allowlist "--print" ai-tools-secrets "^lock${T}--${T}${R}/pa/notes.txt$"
+
     # ── L. The operator's umask does not decide what the agent can read ──────────────
     # A create sets its modes outright and a clone is created private and then opened, so neither depends on the umask
     # the operator's shell carries. Both are re-driven under the values a hardened host sets and held to the modes
@@ -1897,6 +1985,7 @@ EOF
     for key in ai-tools.projects.list ai-tools.projects.create ai-tools.projects.claim ai-tools.projects.unclaim \
             ai-tools.projects.remove.inplace ai-tools.projects.disable ai-tools.projects.enable \
             ai-tools.projects.clone ai-tools.projects.push ai-tools.projects.lockdown ai-tools.projects.handback \
+            ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock \
             ai-tools.providers ai-tools.status ai-tools.audit ai-tools.stop; do
         argument=("${R}/pa")
         case "${key}" in ai-tools.projects.list|ai-tools.providers|ai-tools.status|ai-tools.audit|ai-tools.stop) argument=() ;; esac
@@ -1920,8 +2009,7 @@ EOF
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f for)" -x
     expect "another option as --for's value stays refused, with no helper" quiet_rc 1
     assert_msg MSG-B4G2 "${out}" "another option as --for's value is the --for refusal"
-    # A help flag ahead of an invalid or a missing `--for` value is the help request; behind `--` it is an argument,
-    # and the refusal stands.
+    # A help flag ahead of an invalid or a missing `--for` value is the help request; behind `--` it is an argument.
     cli_stub_reset; drive cli ai-tools.projects.claim --help "$(f for)" -x
     expect "a help flag ahead of an invalid --for value is the help request" help_printed
     cli_stub_reset; drive cli ai-tools.projects.claim --help "$(f for)"
@@ -1939,9 +2027,11 @@ EOF
     cli_stub_reset; drive cli ai-tools.version "$(f for)" -x
     expect "--version beside an invalid --for value is the --for refusal, with no helper" quiet_rc 1
     assert_msg MSG-B4G2 "${out}" "--version beside an invalid --for value is the --for refusal"
+    # Every argument after `--` reaches the verb as typed, `--for` among them, so the verb's own parser answers it:
+    # claim does not take `--` and refuses it.
     cli_stub_reset; drive cli ai-tools.projects.claim -- --help "$(f for)" -x
-    expect "a help flag behind -- leaves an invalid --for value refused, with no helper" quiet_rc 1
-    assert_msg MSG-B4G2 "${out}" "a help flag behind -- leaves the --for refusal"
+    expect "a help flag and --for behind -- are the verb's arguments, which claim refuses, with no helper" quiet_rc 2
+    assert_msg MSG-J2A7 "${out}" "a help flag and --for behind -- are the verb's arguments"
     # The incident rung runs without help.lib.sh: a copy of the deployed CLI whose library path names an absent file
     # still reaches the stop helper for a stop with no help flag, and refuses every other line at exit 3 with no helper.
     nohelp_cli="${CLI_STUB_PATH}/ai-tools-nohelp"

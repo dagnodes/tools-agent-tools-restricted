@@ -112,8 +112,8 @@ else fail "the status hint carries a note: ${out}"; fi
 
 top="$(lib 'ai_tools_help__render ai-tools')"
 if [[ "${top}" == *"Agent Tools Restricted -- operator commands (ai-tools)"* \
-        && "${top}" == *"  projects [list]                List the registered projects and sandbox clones"* \
-        && "${top}" == *"      --for OPERATOR             Act on another enrolled operator's projects"* ]]; then
+        && "${top}" == *"  projects [list]                  List the projects and the sandbox clones"* \
+        && "${top}" == *"      --for OPERATOR               Act on another enrolled operator's projects"* ]]; then
     pass "the ai-tools help carries its title, the [list] row and the option column the spec states"
 else
     fail "the ai-tools help is not the stated text: ${top}"

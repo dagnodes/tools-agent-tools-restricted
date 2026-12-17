@@ -3,8 +3,8 @@
 **Projects** · [Create](create.md) · [Claim](claim.md) · [Clone](clone.md) ·
 [Push](push.md) · [List](list.md) · [Disable](disable.md) · [Enable](enable.md)
 · [Unclaim](unclaim.md) · [Remove](remove.md) · [Lockdown](lockdown.md) ·
-[Handback](handback.md) · [Permissions](permissions.md) — [all
-docs](../index.md)
+[Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md) ·
+[Permissions](permissions.md) — [all docs](../index.md)
 
 How a project enters the agent's reach, which command moves it from one state
 to the next, and where the page for each command takes over from this one.
@@ -70,6 +70,8 @@ interactively.
 | [`projects unclaim`](unclaim.md) | how the agent's access comes off a tree whose files you keep | `projects claim` again |
 | [`projects remove`](remove.md) | how a project and its directory are deleted | — |
 | [`projects lockdown`](lockdown.md) | how secret-named files are kept from the agent, on demand | — |
+| [`projects secrets lock`](lock.md) | how one file or directory becomes yours alone, whatever its name | `projects secrets unlock` |
+| [`projects secrets unlock`](unlock.md) | how a locked file or directory is opened to the agent again, and what to check first | `projects secrets lock` |
 | [`projects handback`](handback.md) | how agent-written files become yours again, inside a project that stays claimed | — |
 
 **`projects handback` does not reverse a claim.** `projects unclaim` does,

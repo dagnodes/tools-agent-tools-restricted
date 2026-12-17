@@ -40,6 +40,9 @@ that already runs.
     directory.
   - [Lockdown](projects/lockdown.md) — keep secret-named files
     out of the agent's reach.
+  - [Lock](projects/lock.md) — make one file or directory yours alone.
+  - [Unlock](projects/unlock.md) — open a locked file or directory to the agent
+    again, after you read it.
   - [Handback](projects/handback.md) — return what the agent wrote to you,
     on demand.
   - [Permissions](projects/permissions.md) — who owns a file the agent wrote,

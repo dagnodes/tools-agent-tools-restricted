@@ -249,6 +249,120 @@ else
     fail "a closed descriptor or an empty argument passed"
 fi
 
+# ── ai_tools_safe_paths__open_pinned_path: the shared pin ─────────────────────────────────────────────────────────────
+# The pin ai-tools-lockdown and ai-tools-secrets apply through. A real file and a real directory are the controls
+# that it pins; each refusal must also leave no descriptor open, read as the count of this shell's descriptors.
+section "protected-paths backstop: the shared pin of a path"
+if ! declare -F ai_tools_safe_paths__open_pinned_path >/dev/null 2>&1; then
+    skip "the shared pin" "the installed library does not define ai_tools_safe_paths__open_pinned_path"
+else
+    open_tree="${TESTDIR}/open-tree"; open_outside="${TESTDIR}/open-outside"
+    mkdir -p "${open_tree}/dir" "${open_outside}/inside"
+    printf 'x\n' > "${open_tree}/file"
+    ln -s "${open_outside}" "${open_tree}/link"
+    ln -s "${open_tree}/file" "${open_tree}/file-link"
+    mkfifo "${open_tree}/fifo"
+    # descriptor_count -- the number of descriptors this shell holds open.
+    descriptor_count() { local -a held=(/proc/$$/fd/*); printf '%s' "${#held[@]}"; }
+    # pin <path> [<identity>] -- run the pin in this shell, close what it opened, and set PIN_RC and PIN_HELD.
+    pin() {
+        PIN_RC=0
+        ai_tools_safe_paths__open_pinned_path "$@" || PIN_RC=$?
+        PIN_HELD="${AI_TOOLS_SAFE_PATHS__PINNED_FD}"
+        if [[ -n "${PIN_HELD}" ]]; then exec {PIN_HELD}<&-; fi
+    }
+    held_before="$(descriptor_count)"
+    file_identity="$(stat -c '%d:%i' "${open_tree}/file")"
+    pin "${open_tree}/file"
+    if (( PIN_RC == 0 )) && [[ -n "${PIN_HELD}" && "${AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY}" == "${file_identity}" \
+            && "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" == "regular file" && "${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}" == 1 \
+            && "${AI_TOOLS_SAFE_PATHS__PINNED_UID}" == "$(stat -c '%u' "${open_tree}/file")" \
+            && "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" == "$(stat -c '%a' "${open_tree}/file")" ]]; then
+        pass "control: a regular file at its real path is pinned, with its identity, type, links, owner and mode"
+    else
+        fail "control: rc=${PIN_RC}, fd '${PIN_HELD}', identity ${AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY} (want ${file_identity}), type '${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}', links '${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}' -- the refusals below are not evidence"
+    fi
+    pin "${open_tree}/file" "${file_identity}"
+    if (( PIN_RC == 0 )); then
+        pass "control: the identity recorded at the list pins the same file"
+    else
+        fail "control: the recorded identity refused the same file (rc=${PIN_RC})"
+    fi
+    pin "${open_tree}/dir"
+    if (( PIN_RC == 0 )) && [[ "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" == directory ]]; then
+        pass "a directory at its real path is pinned as a directory"
+    else
+        fail "directory: rc=${PIN_RC}, type '${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}'"
+    fi
+    pin "${open_tree}/file" "${file_identity%%:*}:1"
+    if (( PIN_RC == 1 )) && [[ -z "${PIN_HELD}${AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY}" ]]; then
+        pass "a path whose identity differs from the one recorded at the list is refused"
+    else
+        fail "a differing recorded identity: rc=${PIN_RC}, fd '${PIN_HELD}' (want 1, none)"
+    fi
+    mv "${open_tree}/file" "${open_tree}/file-was"
+    printf 'y\n' > "${open_tree}/file"
+    pin "${open_tree}/file" "${file_identity}"
+    if (( PIN_RC == 1 )); then
+        pass "another file put at the listed name is refused under the identity recorded at the list"
+    else
+        fail "a replaced file passed under the recorded identity (rc=${PIN_RC})"
+    fi
+    pin "${open_tree}/link/inside"
+    if (( PIN_RC == 1 )) && [[ -z "${PIN_HELD}" ]]; then
+        pass "a directory reached through a symlinked ancestor is refused"
+    else
+        fail "a symlinked ancestor: rc=${PIN_RC}, fd '${PIN_HELD}' (want 1, none)"
+    fi
+    pin "${open_tree}/file-link"
+    pin_link_rc="${PIN_RC}"
+    pin "${open_tree}/fifo"
+    if (( pin_link_rc == 2 && PIN_RC == 2 )); then
+        pass "a symbolic link and a FIFO are each refused as another type, before the open"
+    else
+        fail "another type: symlink rc=${pin_link_rc}, FIFO rc=${PIN_RC} (want 2 each)"
+    fi
+    pin "${open_tree}/absent"
+    if (( PIN_RC == 1 )); then
+        pass "a path that does not exist is refused"
+    else
+        fail "an absent path: rc=${PIN_RC} (want 1)"
+    fi
+    # A directory service can name a group with a space, and the link count can change between the two reads; stat is
+    # a shell function here that rewrites the real reading, so neither needs host state. The control is the real
+    # reading.
+    printf 'x\n' > "${open_tree}/spaced"
+    stat() {
+        local record
+        record="$(command stat "$@")" || return
+        case "${STAT_REWRITE:-}" in
+            group) [[ "$*" == *'%G'* ]] && record="${record%$'\n'*}"$'\n''domain users' ;;
+            links) [[ "$*" != *'-L'* ]] && record="${record/ 1 / 2 }" ;;
+        esac
+        printf '%s\n' "${record}"
+    }
+    STAT_REWRITE=group pin "${open_tree}/spaced"
+    if (( PIN_RC == 0 )) && [[ "${AI_TOOLS_SAFE_PATHS__PINNED_GROUP}" == "domain users" \
+            && "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" == "regular file" && "${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}" == 1 ]]; then
+        pass "a group name carrying a space is read whole, and the type and link count beside it stay apart"
+    else
+        fail "a spaced group: rc=${PIN_RC}, group '${AI_TOOLS_SAFE_PATHS__PINNED_GROUP}', type '${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}', links '${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}'"
+    fi
+    STAT_REWRITE=links pin "${open_tree}/spaced"
+    if (( PIN_RC == 1 )) && [[ -z "${PIN_HELD}" ]]; then
+        pass "a regular file whose link count differs between the path and the descriptor is refused"
+    else
+        fail "a link count that changed between the reads: rc=${PIN_RC}, fd '${PIN_HELD}' (want 1, none)"
+    fi
+    unset -f stat
+    held_after="$(descriptor_count)"
+    if [[ "${held_after}" == "${held_before}" ]]; then
+        pass "no refusal leaves a descriptor open"
+    else
+        fail "this shell held ${held_before} descriptors before the pins and ${held_after} after"
+    fi
+fi
+
 section "operator-configuration overlap: ai_tools_safe_paths__find_operator_config_overlap (unit)"
 # The checkout's library, in a fresh shell per case, with getent answering from a table of homes in the testdir
 # (`absent` exit 2, `broken` exit 1, `relative` a home that is not absolute) and ai_tools_conf__read_list

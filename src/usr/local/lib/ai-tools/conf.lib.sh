@@ -1643,6 +1643,20 @@ ai_tools_conf__is_registry_path_representable() {
     _ai_tools_conf__format_registry_entry project "${1-}" >/dev/null
 }
 
+# ai_tools_conf__format_exclusion_line <abs-path> : print the `!` line that covers <abs-path> and the paths under it,
+#   written as the secret-patterns file writes one (`!/path`, quoted as the registry's writer quotes it), and return 0.
+#   Return 1, printing nothing, for a path the grammar does not carry (not absolute, a control character, both quote
+#   characters) and for one holding a glob character, which a `!` line reads as a pattern that does not match the path
+#   as written.
+ai_tools_conf__format_exclusion_line() {
+    local path="${1-}" line
+    local -i glob_status=0
+    ai_tools_conf__has_glob_characters "${path}" || glob_status=$?
+    (( glob_status == 1 )) || return 1
+    line="$(_ai_tools_conf__format_registry_entry excluded "${path}")" || return 1
+    printf '!%s' "${line#! }"
+}
+
 # ai_tools_conf__find_unrenderable_registry_line <registry-file> [<path>] : print the first raw line of <registry-file>
 #   that _ai_tools_conf__format_registry_entry refuses for its kind and written path, and return 0; return 1 when every
 #   line renders, and for a file that is not a format 1.0 registry, which no writer rewrites. The grammar reads a bare

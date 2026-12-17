@@ -64,13 +64,15 @@ array_items() {
 }
 
 # dispatch_paths : every command path the dispatch accepts. A top-level arm whose body calls a `<noun>_dispatch`
-# function contributes one path per arm of that function; any other arm is a path of one token.
+# function contributes one path per arm of that function, a sub-collection's verb being one quoted arm of two words; any
+# other arm is a path of one token.
 dispatch_paths() {
     awk '
         /^[a-z_]+_dispatch\(\) \{/ { fn=$1; sub(/\(\).*/, "", fn); infn=fn; next }
         infn && /^}/ { infn=""; next }
-        infn && match($0, /^[ \t]*[a-z][a-z-]*\)/) {
-            verb=$0; sub(/^[ \t]*/, "", verb); sub(/\).*/, "", verb); verbs[infn]=verbs[infn] " " verb; next }
+        infn && match($0, /^[ \t]*("[a-z][a-z -]*"|[a-z][a-z-]*)\)/) {
+            verb=$0; sub(/^[ \t]*/, "", verb); sub(/\).*/, "", verb); gsub(/"/, "", verb)
+            verbs[infn]=verbs[infn] "|" verb; next }
         /^# ── Dispatch/ { top=1; next }
         top && /^esac/ { exit }
         top && match($0, /^[ \t]*[^)#* \t][^)#]*\)/) {
@@ -80,7 +82,7 @@ dispatch_paths() {
             for (i=1; i<=n; i++) {
                 alt=alts[i]; gsub(/"/, "", alt)
                 if (match(body, /[a-z_]+_dispatch/)) {
-                    fn=substr(body, RSTART, RLENGTH); m=split(verbs[fn], vs, " ")
+                    fn=substr(body, RSTART, RLENGTH); m=split(verbs[fn], vs, "|")
                     for (j=1; j<=m; j++) if (vs[j] != "") print alt " " vs[j]
                 } else print alt
             }
@@ -230,10 +232,11 @@ fi
 # the dispatch maps a FOR_ALLOWED_VERBS path to is read for the call. The control is a dispatched function that does
 # not take `--for`, which the reader must report as not calling it.
 dispatch_function() {  # dispatch_function <verb>: the function projects_dispatch runs for `projects <verb>`
+    # A verb of two words, a sub-collection's, is quoted in its arm.
     awk -v verb="$1" '
         /^projects_dispatch\(\) \{/ { on=1; next }
         on && /^}/ { exit }
-        on && $0 ~ "^[ \t]*" verb "\\)" { sub(/^[^)]*\)[ \t]*/, ""); split($0, words, /[ \t]+/); print words[1]; exit }
+        on && $0 ~ "^[ \t]*\"?" verb "\"?\\)" { sub(/^[^)]*\)[ \t]*/, ""); split($0, words, /[ \t]+/); print words[1]; exit }
     ' "${CLI}"
 }
 calls_loader() {  # calls_loader <function>: the function's body in the CLI source calls load_target_registry_snapshot

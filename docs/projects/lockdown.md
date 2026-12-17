@@ -3,8 +3,8 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) ·
 [Clone](clone.md) · [Push](push.md) · [List](list.md) · [Disable](disable.md) ·
 [Enable](enable.md) · [Unclaim](unclaim.md) · [Remove](remove.md) ·
-**Lockdown** · [Handback](handback.md) · [Permissions](permissions.md) — [all
-docs](../index.md)
+**Lockdown** · [Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md)
+· [Permissions](permissions.md) — [all docs](../index.md)
 
 How a secret-named file is kept out of the agent's reach, when the scan
 that finds one runs on its own, and what the pattern set can and cannot
@@ -44,10 +44,13 @@ since a secret under one of them is otherwise reachable through the tree's own
 permissions. The shipped set exempts every `node_modules` directory
 and a venv's `site-packages`, so the walk leaves a file there unlocked whatever
 its name, a credential you keep there among them; [Your own
-list](#your-own-list) seals one. Under `.git` it skips `objects`, `refs`
-and `logs`, the subtrees git names itself and where no file lands
-by an operator's choice, and walks the rest, where a hook template or a resumed
-clone puts an operator-written file such as `hooks/deploy.pem`. The walk is
+list](#your-own-list) seals one. A file there that a lockdown sealed
+before the shipped set exempted the tree stays sealed: reinstall the tree,
+or name the file to `atr projects secrets unlock` ([Unlock](unlock.md)).
+Under `.git` it skips `objects`, `refs` and `logs`, the subtrees git names
+itself and where no file lands by an operator's choice, and walks the rest,
+where a hook template or a resumed clone puts an operator-written file such
+as `hooks/deploy.pem`. The walk is
 [ref-section-g6s6](../../.claude/rules/secret-handling.rule.md#ref-section-g6s6).
 
 ```bash
@@ -62,26 +65,27 @@ since a dry run neither changes a path nor asks.
 ## Sealing a path by mode
 
 ```bash
-chmod -R go-rwx path/to/dir
-atr projects lockdown path/to/project   # apply the seal's cleanup now
+atr projects secrets lock path/to/dir   # make one path yours alone now
+atr projects lockdown path/to/project   # apply the seal's cleanup to every one
 ```
 
-A path with no group and no other bits — a file or directory only you can open
-— is your standing "keep this private" signal, and every command here honours
-it: a claim does not open it, a sealed directory takes its whole subtree
-with it, and the claim reports how many paths it left alone. The seal holds
-even if you widen the mode again later, because each pass over the tree also
-strips what the path inherited from the claimed tree around it;
-`projects lockdown` runs that pass at once instead of at the next claim
-or session start. Check the result with `getfacl -e path`, which shows
-effective access. What the seal is, and what a pass strips, is
+A path with no group and no other bits — a file or directory only you can open,
+which `atr projects secrets lock` makes of a path ([Lock](lock.md)) — is your
+standing "keep this private" signal, and every command here honours it: a claim
+does not open it, a sealed directory takes its whole subtree with it,
+and the claim reports how many paths it left alone. The seal holds even if you
+widen the mode again later, because each pass over the tree also strips
+what the path inherited from the claimed tree around it; `projects lockdown`
+runs that pass at once instead of at the next claim or session start. Check
+the result with `getfacl -e path`, which shows effective access. What the seal
+is, and what a pass strips, is
 [ref-definition-e3h3](../../.claude/rules/secret-handling.rule.md#ref-definition-e3h3).
 
 Two things to know:
 
 - A setgid bit set to some third group is taken as deliberate and kept.
-  The claim reports it rather than clearing it; clear it with `chmod g-s` if it
-  was not intended.
+  The claim reports it rather than clearing it; `atr projects secrets lock`
+  on the directory moves it to your own group and clears the bit.
 - To keep the claim's permission walks and the hand-back out of a subtree
   whatever its mode, add an excluded line, `!` and the path,
   to `~/.config/ai-tools/project-registry`; the label step still types it,
@@ -92,10 +96,10 @@ Two things to know:
 
 Matching is on **names**, not contents, and the shipped list is a baseline
 of the credential names software writes in general. A secret under a name
-the list does not know is yours to handle first: make it owner-only,
-which a claim then leaves alone, or exclude it with a `!` line in your project
-registry, which the hand-back and the claim's permission walks skip whatever
-its mode.
+the list does not know is yours to handle first: lock it
+with `atr projects secrets lock`, which a claim then leaves alone, or exclude
+it with a `!` line in your project registry, which the hand-back
+and the claim's permission walks skip whatever its mode.
 
 ## Your own list
 
@@ -157,19 +161,34 @@ or debugs such a project gets throwaway development values: whatever its
 environment or the `ai-tools` home holds is readable by the agent, the same
 exposure as an exempted file.
 
-A file a lockdown already sealed stays sealed after you add its line. Unlock it
-by hand once:
+A file a lockdown already sealed stays sealed after you add its line. Open it
+once:
 
 ```bash
 cat ~/src/api/appsettings.Development.json   # read what the agent would read
-sudo chgrp ai-tools ~/src/api/appsettings.Development.json
-chmod 660 ~/src/api/appsettings.Development.json
+atr projects secrets unlock ~/src/api/appsettings.Development.json
 ```
 
-The `chgrp` runs under `sudo` because your account is not a member
-of the `ai-tools` group. With the `!` line in place, the next claim, clone
-or `projects lockdown` leaves the file as it is; without one, it locks the file
-again.
+The unlock lists the file with the `!` line that covers it and asks once
+([Unlock](unlock.md)). With the line in place, the next claim, clone
+or `projects lockdown` leaves the file as it is.
+
+## What a lock stops, and what it does not <a id="ref-section-c6j8"></a>
+
+A locked file's content is out of the agent's reach: its mode, yours alone,
+refuses a session's open. Its name is not. Every directory of a claimed project
+is one a session writes, so a session can rename a locked file, move it
+to another directory, delete it, or put another file under its name. A session
+neither enters a locked directory nor moves it into another directory, since
+each needs access the directory's mode withholds; it can still rename
+the directory beside itself.
+
+`atr projects secrets unlock` opens what sits at the name you type, and does
+not tell a file moved there from the one you locked: the moved file carries
+the owner and the mode of a file locked in place. Read a file before you unlock
+it, with no session running in the project. A real secret belongs outside every
+claimed project; where one has to sit inside a project, keep it in a directory
+you lock ([Lock](lock.md)).
 
 ## A project directory named like a secret <a id="ref-section-m2p8"></a>
 
