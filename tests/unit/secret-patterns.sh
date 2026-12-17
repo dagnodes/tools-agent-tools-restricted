@@ -250,8 +250,8 @@ if ai_tools_secret_patterns__load 2>/dev/null && [[ "${AI_TOOLS_SECRET_PATTERNS_
 else
     fail "a readable file: patterns='${AI_TOOLS_SECRET_PATTERNS__PATTERNS[*]}' (want only-this)"
 fi
-# Whether the shipped set is in force decides the remedy ai-tools-secrets prints for a '!' line: over a file holding
-# no line of its own, that line alone would replace the whole set, which the loader then refuses.
+# Whether the shipped set is in force decides the remedy ai-tools-secrets prints for a '!' line: over a file holding no
+# line of its own, that line alone would replace the whole set, which the loader then refuses.
 if declare -F ai_tools_secret_patterns__is_shipped_set_in_force >/dev/null 2>&1; then
     printf '# a seeded header\n\n' > "${TESTDIR}/patterns-header"
     shipped_readings=""

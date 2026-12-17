@@ -207,9 +207,9 @@ ai_tools_secret_patterns__load() {
     [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}" ]]
 }
 
-# ai_tools_secret_patterns__is_shipped_set_in_force: 0 when the last load published the shipped set because the operator's
-# file is absent or holds only comments and blank lines, so a line written there replaces the whole set; 1 when
-# the file's own lines are in force, when the load refused the file, and before any load.
+# ai_tools_secret_patterns__is_shipped_set_in_force: 0 when the last load published the shipped set because
+# the operator's file is absent or holds only comments and blank lines, so a line written there replaces the whole set;
+# 1 when the file's own lines are in force, when the load refused the file, and before any load.
 ai_tools_secret_patterns__is_shipped_set_in_force() {
     [[ -n "${_AI_TOOLS_SECRET_PATTERNS__SHIPPED_IN_FORCE:-}" ]]
 }

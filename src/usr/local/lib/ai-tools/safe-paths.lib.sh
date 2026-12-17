@@ -118,20 +118,20 @@ ai_tools_safe_paths__is_pinned_fd_at_path() {
 }
 
 # ai_tools_safe_paths__open_pinned_path <path> [<identity>] Open <path> read-only and hold the inode it names,
-# for a root change made through /proc/self/fd/<fd>. The path's identity, link count and type are read without
-# following a link, and anything but a regular file or a directory is refused before the open, since the open would
-# follow a symbolic link and block on a FIFO. Identity, owner, group, mode, link count and type are then read from
-# the descriptor, and the pin holds when the two reads name one inode of one type, a regular file carries one link count
-# at both, and ai_tools_safe_paths__is_pinned_fd_at_path holds. An <identity> recorded earlier (`<device>:<inode>`,
-# as `stat -c %d:%i` prints it) must equal the path's identity at the open as well, so a caller that listed a path
-# applies to the inode it listed. <path> is the real path the caller authorized.
+# for a root change made through /proc/self/fd/<fd>. The path's identity, link count and type are read without following
+# a link, and anything but a regular file or a directory is refused before the open, since the open would follow
+# a symbolic link and block on a FIFO. Identity, owner, group, mode, link count and type are then read
+# from the descriptor, and the pin holds when the two reads name one inode of one type, a regular file carries one link
+# count at both, and ai_tools_safe_paths__is_pinned_fd_at_path holds. An <identity> recorded earlier
+# (`<device>:<inode>`, as `stat -c %d:%i` prints it) must equal the path's identity at the open as well, so a caller
+# that listed a path applies to the inode it listed. <path> is the real path the caller authorized.
 #
 # Returns 0 with the descriptor open in AI_TOOLS_SAFE_PATHS__PINNED_FD, which the caller closes, and the fields read
 # from it in AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY, _UID, _GROUP_ID, _GROUP (the group's name, read on a line of its own,
 # since a directory service may give it a space), _MODE (octal), _LINK_COUNT and _TYPE (`stat`'s %F: `regular file`,
-# `regular empty file` or `directory`). Returns 2 for a path of another type and 1 for every other refusal: a path whose
-# read or open fails, an identity other than <identity>, two reads that disagree, or a kernel name other than <path>.
-# No descriptor is left open on a non-zero status, and the fields are empty.
+# `regular empty file` or `directory`). Returns 2 for a path of another type and 1 for every other refusal: a path
+# whose read or open fails, an identity other than <identity>, two reads that disagree, or a kernel name other than
+# <path>. No descriptor is left open on a non-zero status, and the fields are empty.
 # shellcheck disable=SC2034  # the fields are outputs, read by the helpers that change a pinned inode
 ai_tools_safe_paths__open_pinned_path() {
     local path="${1:-}" expected_identity="${2:-}" path_identity path_link_count path_type descriptor_fields

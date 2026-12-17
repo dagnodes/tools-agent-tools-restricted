@@ -50,8 +50,8 @@ not walk into it, so each path inside keeps the mode it has.
 The command refuses a symbolic link, a hardlinked file, a file another account
 owns, the project's own directory and a path under `.git`, and a path you type
 through a symbolic link inside the project, naming the real path to type. It
-changes a path only while that path is still the one it listed, and a lock that
-does not take is named on a `failed:` line with the mode it was left at.
+changes a path only while that path is still the one it listed, and a lock
+that does not take is named on a `failed:` line with the mode it was left at.
 
 ## Lock a file again after an edit
 
@@ -88,6 +88,6 @@ after the lock, which refuses a path the registry excludes.
 
 0 when every path is locked; 1 when a path or your `secret-patterns` is
 refused, a path changed between the list and the lock, or a lock did not take,
-each named; 2
-for a rejected command line; 3 when a path is a protected system directory; 6
-when you declined, with no path changed. `man ai-tools` has the full list.
+each named; 2 for a rejected command line; 3 when a path is a protected system
+directory; 6 when you declined, with no path changed. `man ai-tools` has
+the full list.

@@ -8,13 +8,13 @@
 #
 # Every path is checked before any path changes, and one refusal refuses the run: each path must be its own real path,
 # pass the protected-paths backstop, lie in one claimed, enabled project of one operator outside every registry '!'
-# and '%' line, have no `.git` component, not be that project's directory, and be a directory or a regular file
-# with one link that the operator or the sandbox account owns; the operator's secret-patterns file must load. `unlock`
-# also refuses a path overlapping an enrolled operator's ai-tools configuration, since it grants the agent access.
-# The helper lists what it will change, asks where the commands' contract asks, records each path's identity
-# at the check, and changes a path only through a descriptor ai_tools_safe_paths__open_pinned_path pins to that identity
-# at that path, reading the result back from it. A path that differs at the apply is named on a `not changed:` line,
-# one whose change did not take on a `failed:` line with the mode it was left at, and the run exits 1 after the rest.
+# and '%' line, have no `.git` component, not be that project's directory, and be a directory or a regular file with one
+# link that the operator or the sandbox account owns; the operator's secret-patterns file must load. `unlock` also
+# refuses a path overlapping an enrolled operator's ai-tools configuration, since it grants the agent access. The helper
+# lists what it will change, asks where the commands' contract asks, records each path's identity at the check,
+# and changes a path only through a descriptor ai_tools_safe_paths__open_pinned_path pins to that identity at that path,
+# reading the result back from it. A path that differs at the apply is named on a `not changed:` line, one whose change
+# did not take on a `failed:` line with the mode it was left at, and the run exits 1 after the rest.
 #
 # What each direction does with each kind of path, why a '!' line refuses a lock and an uncovered secret-named path
 # refuses an unlock, and what a lock does not stop, are secret-handling.rule.md's. Run by YOU through sudo,
@@ -97,8 +97,8 @@ _ai_tools_secrets__parse_arguments() {
         if ! ${options_ended}; then
             case "$1" in
                 -y|--yes)
-                    # The unlock question is the one control between the list and the change until a record of what
-                    # was sealed where lets the helper check a path itself, so no option answers it.
+                    # The unlock question is the one control between the list and the change until a record of what was
+                    # sealed where lets the helper check a path itself, so no option answers it.
                     [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == lock ]] \
                         || _ai_tools_secrets__die_usage MSG-K4K4 "unlock does not take --yes -- answer its question at a terminal"
                     _AI_TOOLS_SECRETS__ASSUME_YES=true; shift; continue ;;
@@ -161,8 +161,8 @@ _ai_tools_secrets__resolve_project_root() {
 }
 
 # ── The checks ───────────────────────────────────────────────────────────────
-# _ai_tools_secrets__check_paths: read each named path once, without following a link, and keep what the apply holds
-# it to -- its identity, its type and its mode -- in the _AI_TOOLS_SECRETS__CHECK_* arrays, and its name
+# _ai_tools_secrets__check_paths: read each named path once, without following a link, and keep what the apply holds it
+# to -- its identity, its type and its mode -- in the _AI_TOOLS_SECRETS__CHECK_* arrays, and its name
 # in _AI_TOOLS_SECRETS__NAMED_SET. The first path binds the operator and the project, and every other path must share
 # both. A refusal is recorded and the next path read; the run ends after the last one when any was refused.
 _ai_tools_secrets__check_paths() {
@@ -272,10 +272,10 @@ _ai_tools_secrets__print_row() {
 }
 
 # ── lock: decide, list, ask ──────────────────────────────────────────────────
-# _ai_tools_secrets__decide_lock: fill _AI_TOOLS_SECRETS__APPLY_INDEXES, list it, and ask where the contract asks.
-# A '!' line refuses: the lock would not hold, since a save by rename leaves a new, shared file and no scan locks
-# an exempt name again. A secret-named path and an owner-only one are locked without a question, as a scan would lock
-# the first and the second is already the operator's alone; every other path is listed and asked about.
+# _ai_tools_secrets__decide_lock: fill _AI_TOOLS_SECRETS__APPLY_INDEXES, list it, and ask where the contract asks. A '!'
+# line refuses: the lock would not hold, since a save by rename leaves a new, shared file and no scan locks an exempt
+# name again. A secret-named path and an owner-only one are locked without a question, as a scan would lock the first
+# and the second is already the operator's alone; every other path is listed and asked about.
 _ai_tools_secrets__decide_lock() {
     local index path exempt_status
     local -a asked_indexes=() notes=()
@@ -401,8 +401,8 @@ _ai_tools_secrets__decide_unlock() {
 # permissions, as ai-tools-setfacl writes them -- and decide the result with the claim's own comparison over the same
 # descriptor (ai_tools_project_permissions__check_group_fd). On an owner-only inode the writes ahead of the access
 # entries grant nothing, so the access entries, one setxattr, are the write that grants, and they go last: a failure
-# before them leaves the path sealed. Returns 0 with the mode read back in _AI_TOOLS_SECRETS__UNLOCKED_MODE; 1 with
-# _AI_TOOLS_SECRETS__UNLOCK_DETAIL naming the call or the postcondition that failed.
+# before them leaves the path sealed. Returns 0 with the mode read back in _AI_TOOLS_SECRETS__UNLOCKED_MODE; 1
+# with _AI_TOOLS_SECRETS__UNLOCK_DETAIL naming the call or the postcondition that failed.
 _ai_tools_secrets__unlock_fd() {
     local fd="$1" file_type="$2" path="/proc/self/fd/$1" mask="" outcome="" detail="" mode=""
     _AI_TOOLS_SECRETS__UNLOCKED_MODE="" _AI_TOOLS_SECRETS__UNLOCK_DETAIL=""
@@ -435,8 +435,8 @@ _ai_tools_secrets__unlock_fd() {
     _AI_TOOLS_SECRETS__UNLOCKED_MODE="${mode}"
 }
 
-# _ai_tools_secrets__describe_failure <fd>: print the state a failed change left the pinned inode in -- its mode,
-# its group, and whether the agent can reach it by its mode -- read from the descriptor, and return 0 when the inode is
+# _ai_tools_secrets__describe_failure <fd>: print the state a failed change left the pinned inode in -- its mode, its
+# group, and whether the agent can reach it by its mode -- read from the descriptor, and return 0 when the inode is
 # still owner-only, 1 when it is not, and 2 when the state could not be read.
 _ai_tools_secrets__describe_failure() {
     local mode="" group=""
@@ -456,8 +456,8 @@ _ai_tools_secrets__describe_failure() {
 
 # _ai_tools_secrets__apply: change each path in _AI_TOOLS_SECRETS__APPLY_INDEXES through a descriptor pinned
 # to the identity recorded at the check, at the same path, and end the run non-zero after the rest when a path was
-# skipped or its change failed. Directories are opened parents first, so a file named beside its owner-only directory
-# is reached through it.
+# skipped or its change failed. Directories are opened parents first, so a file named beside its owner-only directory is
+# reached through it.
 _ai_tools_secrets__apply() {
     local index path shown fd file_type pinned_uid result verb state apply_status describe_status line
     local -a ordered_indexes=() not_changed=()

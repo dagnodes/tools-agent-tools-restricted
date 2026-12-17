@@ -390,8 +390,8 @@ ai_tools_project_permissions__check_group() {
 # ai_tools_project_permissions__check_group_fd <fd> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <outcome-var>
 # <detail-var>  -- ai_tools_project_permissions__check_group over a descriptor the caller holds, for a root helper that
 # changed the inode through /proc/self/fd/<fd>: the owner, group, mode and type are read with `stat -L` and the ACL
-# with getfacl through that link, into <work-dir>/acl.out and acl.err, so both name the object the caller changed. The
-# outcomes are check_group's; a read that fails or writes to stderr is `unknown`.
+# with getfacl through that link, into <work-dir>/acl.out and acl.err, so both name the object the caller changed.
+# The outcomes are check_group's; a read that fails or writes to stderr is `unknown`.
 ai_tools_project_permissions__check_group_fd() {
     local _fd="$1" _work="$2" _read="" _status=0 _uid _gid _mode _type
     local -n _group_fd_outcome="$6" _group_fd_detail="$7"

@@ -41,8 +41,8 @@ atr projects secrets unlock ~/src/api/appsettings.Development.json
 
 A secret-named file opens only where a `!` line of your `secret-patterns`
 covers it: without the line, the next lockdown or claim locks it again.
-The refusal prints the line; add it, then run the unlock again. Where your
-file holds only comments, a `!` line alone would replace the shipped patterns
+The refusal prints the line; add it, then run the unlock again. Where your file
+holds only comments, a `!` line alone would replace the shipped patterns
 and the file would be refused, so the refusal says to copy the shipped set
 in first:
 
@@ -54,16 +54,17 @@ echo '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secr
 A name that does not print as typed, one with a character outside plain ASCII,
 gets no line to copy; rename the file first.
 
-A path inside a locked directory opens when you name the directory in the same run,
-and the command opens directories before the paths inside them. A directory it
-opens leaves each path inside it at the mode it has.
+A path inside a locked directory opens when you name the directory in the same
+run, and the command opens directories before the paths inside them.
+A directory it opens leaves each path inside it at the mode it has.
 
 The command refuses a symbolic link, a hardlinked file, a file another account
 owns, the project's own directory and a path under `.git`, and a path you type
 through a symbolic link inside the project, naming the real path to type. It
-opens a path only while that path is still the one it listed. A path whose
-change does not take is named on a `failed:` line with the mode it was left at,
-and whether the agent can reach it, and the command goes on to the next path.
+opens a path only while that path is still the one it listed. A path
+whose change does not take is named on a `failed:` line with the mode it was
+left at, and whether the agent can reach it, and the command goes
+on to the next path.
 
 ## The question, and the check that is yours
 
@@ -78,7 +79,7 @@ you type and cannot tell a file moved there from the one you locked
 
 0 when every listed path is open, or none was locked; 1 when a path or your
 `secret-patterns` is refused, a path changed between the list and the unlock,
-or a change did not take, each named; 2 for a rejected command line, `--yes` among them;
-3 when a path is a protected system directory or overlaps an operator's
-ai-tools configuration; 6 when you declined, with no path changed.
-`man ai-tools` has the full list.
+or a change did not take, each named; 2 for a rejected command line, `--yes`
+among them; 3 when a path is a protected system directory or overlaps
+an operator's ai-tools configuration; 6 when you declined, with no path
+changed. `man ai-tools` has the full list.

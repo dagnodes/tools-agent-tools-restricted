@@ -1939,8 +1939,9 @@ EOF
     cli_stub_reset; cli_stub_fail_status ai-tools-secrets 3
     drive cli ai-tools.projects.secrets.unlock "${R}/pa/notes.txt"
     expect "the helper's refusal of a protected path or an operator's configuration is the command's exit 3" rc_is 3
-    # A link outside the project is followed as the kernel follows it: a `..` after it, and a relative path from a working
-    # directory entered through it, read the link inside the project. The outside link alone is the control.
+    # A link outside the project is followed as the kernel follows it: a `..` after it, and a relative path
+    # from a working directory entered through it, read the link inside the project. The outside link alone is
+    # the control.
     ln -sfn pa/sub "${R}/alias"
     chown -h "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/alias"
     for key in ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock; do

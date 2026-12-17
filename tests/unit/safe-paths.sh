@@ -329,7 +329,8 @@ else
         fail "an absent path: rc=${PIN_RC} (want 1)"
     fi
     # A directory service can name a group with a space, and the link count can change between the two reads; stat is
-    # a shell function here that rewrites the real reading, so neither needs host state. The control is the real reading.
+    # a shell function here that rewrites the real reading, so neither needs host state. The control is the real
+    # reading.
     printf 'x\n' > "${open_tree}/spaced"
     stat() {
         local record

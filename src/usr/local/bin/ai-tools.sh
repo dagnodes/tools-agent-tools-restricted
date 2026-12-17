@@ -336,11 +336,11 @@ fi
 # rewrite_option_spelling <arg>... -- set REWRITTEN_ARGS to the arguments with each OPTION_SPELLINGS key replaced by its
 # value: the leading argument where it is a key, since an option-spelled command leads the command line, and `-g`
 # wherever it stands ahead of the first `--`, since it is an option of `projects unclaim`; an argument after `--` is
-# a path, copied as typed. Each rewrite is appended to OPTION_SPELLINGS_USED
-# as the token typed, a tab, and the preferred form -- `ai-tools` and the command path, or the long option alone --
-# for note_option_spellings, which prints once msg.lib.sh is loaded. It runs here, after `--for` is separated
-# out and ahead of read_command, so every gate and the dispatch read the command path alone. `--relabel` is left
-# out of the table: it names a root command this CLI refuses to run, and its pointer answers it ahead of this rewrite.
+# a path, copied as typed. Each rewrite is appended to OPTION_SPELLINGS_USED as the token typed, a tab,
+# and the preferred form -- `ai-tools` and the command path, or the long option alone -- for note_option_spellings,
+# which prints once msg.lib.sh is loaded. It runs here, after `--for` is separated out and ahead of read_command,
+# so every gate and the dispatch read the command path alone. `--relabel` is left out of the table: it names a root
+# command this CLI refuses to run, and its pointer answers it ahead of this rewrite.
 OPTION_SPELLINGS_USED=()
 REWRITTEN_ARGS=()
 rewrite_option_spelling() {
@@ -5811,9 +5811,9 @@ cmd_project_lockdown() {
 # _ai_tools_ai_tools__find_link_under_project <path> <project>  -- walk <path> as path resolution does, from / or from
 # the physical working directory, and print where the first symbolic link it meets sits, when that link's own directory
 # is <project> or under it, and return 0; return 1 when the walk meets no such link. A link elsewhere is followed by its
-# target, one component at a time, so a `..` after it and a link inside its target are read where the kernel reads
-# them; a link on an ancestor of the project root is the host's layout (a /home that is a link) and is not reported.
-# A link that cannot be read, and more than 40 links, are printed as the link met, so the path is refused.
+# target, one component at a time, so a `..` after it and a link inside its target are read where the kernel reads them;
+# a link on an ancestor of the project root is the host's layout (a /home that is a link) and is not reported. A link
+# that cannot be read, and more than 40 links, are printed as the link met, so the path is refused.
 _ai_tools_ai_tools__find_link_under_project() {
     local typed="$1" project="$2" physical="" component candidate target
     local -i links=0

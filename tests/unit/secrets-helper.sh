@@ -7,8 +7,8 @@
 # was; each row of the lock's table and of the unlock's, the unlock's printed '!' line followed as its remedy states;
 # the questions, answered through a pseudo-terminal and refused without one; an unlock whose change fails, driven
 # through the helper's own functions; a path replaced between the list and the apply; and a refused secret-patterns
-# file. The file is named
-# so that no secret pattern matches it: a file the session writes under such a name is sealed by the handback.
+# file. The file is named so that no secret pattern matches it: a file the session writes under such a name is sealed
+# by the handback.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -259,9 +259,9 @@ else
 fi
 # The printed line is followed as the remedy states, over each state the operator's file can be in: a file holding
 # patterns takes the line alone; a header alone takes the shipped set first, and the line alone there is the file
-# the loader refuses. The unlock run again then lists the path (refusing only for want of a terminal).
-# follow_remedy <label> <patterns-file> : run the unlock over <patterns-file>, add what the refusal prints as its remedy
-# states, and run it again.
+# the loader refuses. The unlock run again then lists the path (refusing only for want of a terminal). follow_remedy
+# <label> <patterns-file> : run the unlock over <patterns-file>, add what the refusal prints as its remedy states,
+# and run it again.
 follow_remedy() {
     local label="$1" file="$2" line
     AI_TOOLS_SECRET_PATTERNS_FILE="${file}" run_helper "${TESTDIR}/remedy.out" unlock "${proj}/.env"
@@ -336,9 +336,10 @@ fi
 # ── An unlock whose change fails ─────────────────────────────────────────────
 # The installed helper finds setfacl on its fixed PATH, so a write that fails is driven through its own functions, read
 # out of it as text and run in a subshell over this fixture with setfacl a shell function: `default-fail` fails
-# the default write, which goes ahead of the access entries, and `default-noop` returns 0 without writing it, which
-# the read-back through the descriptor must catch. Each run names a valid path after the failing directory, and one
-# names a valid path ahead of it as well, so a failure must neither end the batch nor take another path's result.
+# the default write, which goes ahead of the access entries, and `default-noop` returns 0 without writing it,
+# which the read-back through the descriptor must catch. Each run names a valid path after the failing directory,
+# and one names a valid path ahead of it as well, so a failure must neither end the batch nor take another path's
+# result.
 section "ai-tools-secrets: an unlock whose change fails"
 build_tree
 chmod 0600 "${proj}/.env"

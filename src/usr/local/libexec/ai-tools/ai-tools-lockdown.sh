@@ -381,8 +381,9 @@ fi
 # ai_tools_safe_paths__open_pinned_path pins (safe-paths.lib.sh), so a symlink or path swap by ai-tools (a group-writer
 # on the project dir) cannot redirect root's chown or chmod onto another file. The pin refuses anything but a regular
 # file or a directory, and a regular file whose link count differs between the path and the descriptor, and a regular
-# file with more than one link is skipped here, since a hardlink would carry the change to a name outside the project. The lock, its read-back and the residue strip are
-# ai_tools_owner_only__lock_fd's (owner-only.lib.sh), shared with ai-tools-secrets.
+# file with more than one link is skipped here, since a hardlink would carry the change to a name outside the project.
+# The lock, its read-back and the residue strip are ai_tools_owner_only__lock_fd's (owner-only.lib.sh), shared
+# with ai-tools-secrets.
 _safe_apply() {
     local path="$1" fd mode link_count
     ai_tools_safe_paths__open_pinned_path "${path}" || return 1

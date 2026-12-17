@@ -556,9 +556,9 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
             "${live_ro_old}" drift
         setfacl -n -m "${live_spec},mask::r--" "${live_ro}"
         assert_live_group_check_outcome "a 0444 file after the helper's r-- call ($(stat -c '%a' "${live_ro}"))" "${live_ro}" match
-        # The same comparison over a descriptor the caller holds, the read ai-tools-secrets makes after its change:
-        # each outcome above repeats through it, and a directory carrying the access grant and the setgid bit with no
-        # default ACL is drift, the state a default write that returned 0 without writing leaves.
+        # The same comparison over a descriptor the caller holds, the read ai-tools-secrets makes after its change: each
+        # outcome above repeats through it, and a directory carrying the access grant and the setgid bit with no default
+        # ACL is drift, the state a default write that returned 0 without writing leaves.
         assert_fd_group_check_outcome() {  # assert_fd_group_check_outcome <what> <path> <want-outcome>
             local fd_outcome='' fd_detail='' fd
             exec {fd}< "$2"
