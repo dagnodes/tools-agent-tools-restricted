@@ -950,4 +950,87 @@ exit_is "the dry run over an exempt path alone" 0
 same_text "the block precedes the line a run without another path ends on" "${TESTDIR}/xd.out" "${TESTDIR}/cmp-want"
 
 
+# ── The dry run lists every owner-only path, and marks an exempt one ────────────────────────
+# A path of the seal scan's list that the pass leaves takes an `[owner-only]` line, and one with residue takes `[seal]`
+# alone; a path under an owner-only directory is not listed. A secret-named path an exemption covers is marked with it
+# on either line, whoever owns it, and the sentence that follows is printed once, and not at all where no line is
+# marked. An owner-only project directory is named in a line of its own, and the secret-matching list over it reads
+# as over the same tree with an open root.
+section "ai-tools-lockdown: the dry run lists every owner-only path, and marks an exempt one"
+oc="$(realpath -m -- "${TESTDIR}/owner-only")"
+mkdir -p "${oc}/exempt" "${oc}/sealeddir"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${oc}" "${oc}/exempt" "${oc}/sealeddir"
+chmod 0755 "${oc}" "${oc}/exempt"; chmod 0700 "${oc}/sealeddir"
+owner_only_file() {  # <path> <owner:group>
+    : > "$1"; chown "$2" "$1"; chmod 0600 "$1"
+}
+owner_only_file "${oc}/sealeddir/inner.txt" "${PROJECTS_USER}:${PROJECTS_GROUP}"
+owner_only_file "${oc}/plain.txt" "${PROJECTS_USER}:${PROJECTS_GROUP}"
+owner_only_file "${oc}/notes.txt" "${PROJECTS_USER}:${SANDBOX_GROUP}"
+owner_only_file "${oc}/exempt/seal.env" "${PROJECTS_USER}:${SANDBOX_GROUP}"
+owner_only_file "${oc}/exempt/own.env" "${PROJECTS_USER}:${PROJECTS_GROUP}"
+owner_only_file "${oc}/exempt/root.env" root:root
+closing="ai-tools-lockdown: a path marked exempt stays sealed; atr projects secrets unlock <path> opens one that passes its checks"
+cl="$(realpath -m -- "${TESTDIR}/closed")"
+cl_bare="$(realpath -m -- "${TESTDIR}/closed-bare")"
+mkdir -p "${cl}/inner" "${cl_bare}"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${cl}" "${cl}/inner" "${cl_bare}"
+chmod 0755 "${cl}"; chmod 0700 "${cl}/inner" "${cl_bare}"
+mk_secret "${cl}/.env"
+owner_only_file "${cl}/notes.txt" "${PROJECTS_USER}:${PROJECTS_GROUP}"
+: > "${cl_bare}/README"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${cl_bare}/README"
+mk_allowlist "@ ${oc}" "@ ${cmp_proj}" "@ ${cl}" "@ ${cl_bare}"
+printf '*.env\n!%s\n' "${oc}/exempt" > "${TESTDIR}/patterns-owner-only"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-owner-only"
+run_split "${TESTDIR}/oc.out" "${TESTDIR}/oc.err" --dry-run -- "${oc}"
+export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
+exit_is "the dry run over owner-only paths" 0
+line_is "an owner-only path without residue takes an [owner-only] line" "${TESTDIR}/oc.err" "  [owner-only] ${oc}/plain.txt"
+line_is "an owner-only path with residue takes a [seal] line" "${TESTDIR}/oc.err" "  [seal] ${oc}/notes.txt  ->  drop group"
+no_text "a path with residue does not take an [owner-only] line as well" "${TESTDIR}/oc.err" "[owner-only] ${oc}/notes.txt"
+line_is "an owner-only directory takes its line" "${TESTDIR}/oc.err" "  [owner-only] ${oc}/sealeddir"
+no_text "a path under an owner-only directory is not listed" "${TESTDIR}/oc.err" "inner.txt"
+line_is "an exempt path with residue is marked on its [seal] line" \
+    "${TESTDIR}/oc.err" "  [seal] ${oc}/exempt/seal.env  ->  drop group  (exempt by !${oc}/exempt)"
+line_is "an exempt path without residue is marked on its [owner-only] line" \
+    "${TESTDIR}/oc.err" "  [owner-only] ${oc}/exempt/own.env  (exempt by !${oc}/exempt)"
+line_is "an exempt path another account owns, which an unlock refuses, is marked too" \
+    "${TESTDIR}/oc.err" "  [owner-only] ${oc}/exempt/root.env  (exempt by !${oc}/exempt)"
+if [[ "$(grep -cxF -- "${closing}" "${TESTDIR}/oc.err")" == 1 ]]; then
+    pass "the sentence on secrets unlock follows the marked lines once"
+else
+    fail "the sentence on secrets unlock: $(tr '\n' '|' < "${TESTDIR}/oc.err")"
+fi
+cmp_tree "${cmp_proj}" deploy.pem
+run_split "${TESTDIR}/cmp-dry.out" "${TESTDIR}/cmp-dry.err" --dry-run -- "${cmp_proj}"
+line_is "control: the fixture without an exemption lists its owner-only path" \
+    "${TESTDIR}/cmp-dry.err" "  [owner-only] ${cmp_proj}/plain.txt"
+no_text "no sentence on secrets unlock where no line is marked" "${TESTDIR}/cmp-dry.err" "${closing}"
+
+# list_lines <file>: the secret-matching list's header and lines, from a dry run's stderr.
+list_lines() { grep -E '^(ai-tools-lockdown: [0-9]+ secret-matching path\(s\) under |  \[(file|dir)\] )' "$1" || true; }
+run_split "${TESTDIR}/cl.out" "${TESTDIR}/cl-open.err" --dry-run -- "${cl}"
+if grep -qxF "  [owner-only] ${cl}/notes.txt" "${TESTDIR}/cl-open.err" \
+        && ! grep -qF 'is itself owner-only' "${TESTDIR}/cl-open.err"; then
+    pass "control: the tree under an open root lists its owner-only paths and does not name the root"
+else
+    fail "control: the tree under an open root: $(tr '\n' '|' < "${TESTDIR}/cl-open.err") -- the rows below prove nothing"
+fi
+chmod 0700 "${cl}"
+run_split "${TESTDIR}/cl.out" "${TESTDIR}/cl.err" --dry-run -- "${cl}"
+exit_is "the dry run over an owner-only project directory" 0
+line_is "an owner-only project directory is named in a line of its own" \
+    "${TESTDIR}/cl.err" "ai-tools-lockdown: ${cl} is itself owner-only, so the owner-only paths under it are not listed"
+no_text "no [owner-only] line is printed under an owner-only project directory" "${TESTDIR}/cl.err" "[owner-only]"
+if [[ -n "$(list_lines "${TESTDIR}/cl.err")" && "$(list_lines "${TESTDIR}/cl.err")" == "$(list_lines "${TESTDIR}/cl-open.err")" ]]; then
+    pass "the secret-matching list over an owner-only root reads as over the open root"
+else
+    fail "the secret-matching list over an owner-only root: $(list_lines "${TESTDIR}/cl.err" | tr '\n' '|')"
+fi
+run_ld "${cl_bare}" "${TESTDIR}/cl-bare.out" --dry-run
+printf '%s\n' "ai-tools-lockdown: ${cl_bare} is itself owner-only, so the owner-only paths under it are not listed" \
+    "ai-tools-lockdown: no secret-matching paths, and no owner-only paths to seal, under ${cl_bare}" > "${TESTDIR}/cmp-want"
+same_text "an owner-only project directory with no other path is named ahead of the line the run ends on" \
+    "${TESTDIR}/cl-bare.out" "${TESTDIR}/cmp-want"
+
 finish

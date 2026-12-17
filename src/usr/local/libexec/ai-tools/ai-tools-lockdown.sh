@@ -259,8 +259,8 @@ fi
 # locked (secret-handling.rule.md).
 ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
 
-# The dry run reads the owner and the mode of each secret-matching path through
-# ai_tools_records_base__read_subject_attributes, the reader a record's subject-type comes from (records.rule.md).
+# The dry run reads the owner and the mode of each secret-matching path and of the project directory
+# through ai_tools_records_base__read_subject_attributes, the reader a record's subject-type comes from (records.rule.md).
 # Loaded for --dry-run alone: the apply and --gate do not read it.
 readonly RECORDS_BASE_LIB="/usr/local/lib/ai-tools/records-base.lib.sh"
 if ${DRY_RUN}; then
@@ -310,10 +310,12 @@ declare -a git_prune=( '(' -type d '(' -path '*/.git/objects' -o -path '*/.git/r
 declare -a expr=( "${target}" -xdev "${git_prune[@]}" '(' -type f -o -type d ')' -print0 )
 
 # What the dry run's preview reads beside the two lists (secret-handling.rule.md states what each line says): per path
-# of `hits`, the reader's status, the owner and the mode; and per exemption of the set in force, indexed as the set holds
-# them, the count of secret-named paths the classifier read as exempt by it.
+# of `hits`, the reader's status, the owner and the mode; per path of `sealed`, the exemption the classifier published
+# for it, empty for a path no pattern names; per exemption of the set in force, indexed as the set holds them,
+# the count of secret-named paths the classifier read as exempt by it; and whether a line named an exemption.
 declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
-declare -a _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS=()
+declare -a _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS=() _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS=()
+_AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED=false
 
 # _ai_tools_lockdown__count_exempted_path <exemption>: count one secret-named path under the first exemption of the set
 # in force whose text is <exemption>, the one the classifier published for it, so a path two exemptions cover is counted
@@ -367,6 +369,7 @@ while IFS= read -r -d '' path; do
     _is_excluded "${path}" && continue
     _ai_tools_lockdown__is_secret_path "${path}" && continue
     sealed+=("${path}")
+    _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS+=("${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}")
 done < "${SCAN_DIR}/sealed"
 
 # _ai_tools_lockdown__read_hit_attributes: read the owner and the mode of each path of `hits` from one lstat of the entry
@@ -400,12 +403,27 @@ _ai_tools_lockdown__print_exemption_block() {
     done
 }
 
+# _ai_tools_lockdown__print_owner_only_root: say that the project directory is owner-only, where its mode reads so, since
+# the seal scan does not read under an owner-only root and its list is then empty. A reading that fails prints no line.
+_ai_tools_lockdown__print_owner_only_root() {
+    local root_mode
+    # shellcheck disable=SC2034  # the reader writes the type and the owner beside the mode; the line reads the mode
+    local root_type root_owner
+    ai_tools_records_base__read_subject_attributes "${target}" root_type root_owner root_mode || return 0
+    ai_tools_owner_only__is_owner_only "${root_mode}" || return 0
+    printf 'ai-tools-lockdown: %s is itself owner-only, so the owner-only paths under it are not listed\n' \
+        "$(ai_tools_log__sanitize "${target}")" >&2
+}
+
 if ${DRY_RUN}; then _ai_tools_lockdown__read_hit_attributes; fi
 
 if ${DRY_RUN}; then scan_mode=" (dry-run)"; else scan_mode=""; fi
 
 if [[ "${#hits[@]}" -eq 0 && "${#sealed[@]}" -eq 0 ]]; then
-    if ${DRY_RUN}; then _ai_tools_lockdown__print_exemption_block; fi
+    if ${DRY_RUN}; then
+        _ai_tools_lockdown__print_exemption_block
+        _ai_tools_lockdown__print_owner_only_root
+    fi
     ${GATE} || log "no secret-matching paths, and no owner-only paths to seal, under ${target}"
     ai_tools_log__info "scan${scan_mode}: nothing to do under ${target}"
     exit 0
@@ -541,15 +559,23 @@ _safe_seal() {
 # _seal_pass: run _safe_seal over every enumerated owner-only path and report. One pass serves the preview and the apply
 # alike, which is what keeps a preview describing the run that follows it (secret-handling.rule.md). Under `--dry-run`
 # each hit names its path AND what it carries, since a count alone is not something an operator can check
-# before answering.
+# before answering, every other path of the list takes an `[owner-only]` line, and a line ends with the exemption
+# the classifier published for a secret-named path.
 _seal_pass() {
     declare -i seal_count=0 foreign=0
-    local path
-    for path in "${sealed[@]}"; do
+    local index path exemption_suffix
+    for index in "${!sealed[@]}"; do
+        path="${sealed[index]}" exemption_suffix=""
+        if ${DRY_RUN} && [[ -n "${_AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS[index]}" ]]; then
+            exemption_suffix="  (exempt by !$(ai_tools_log__sanitize "${_AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS[index]}"))"
+            _AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED=true
+        fi
         if _safe_seal "${path}"; then
             seal_count=$(( seal_count + 1 ))
-            ${DRY_RUN} && printf '  [seal] %s  ->  drop %s\n' \
-                "$(ai_tools_log__sanitize "${path}")" "${AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS[*]}" >&2
+            ${DRY_RUN} && printf '  [seal] %s  ->  drop %s%s\n' "$(ai_tools_log__sanitize "${path}")" \
+                "${AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS[*]}" "${exemption_suffix}" >&2
+        elif ${DRY_RUN}; then
+            printf '  [owner-only] %s%s\n' "$(ai_tools_log__sanitize "${path}")" "${exemption_suffix}" >&2
         fi
         if (( ${AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE:-0} )); then foreign=$(( foreign + 1 )); fi
     done
@@ -584,6 +610,10 @@ if ${DRY_RUN}; then
             "${#sealed[@]}" "${target}" >&2
         AI_TOOLS_RESIDUE_DRY_RUN=1
         _seal_pass
+    fi
+    _ai_tools_lockdown__print_owner_only_root
+    if ${_AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED}; then
+        printf 'ai-tools-lockdown: a path marked exempt stays sealed; atr projects secrets unlock <path> opens one that passes its checks\n' >&2
     fi
     log "dry-run: no changes made"
     ai_tools_log__info "dry-run: detection only, no changes under ${target}"
