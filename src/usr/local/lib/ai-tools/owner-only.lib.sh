@@ -119,31 +119,48 @@ ai_tools_owner_only__strip_sandbox_residue() {
 # on <fd> to the operator alone, through /proc/self/fd/<fd>: owner <operator>:<operator-group>, a regular file 600
 # and a directory 700, then the strip of ai_tools_owner_only__strip_sandbox_residue. <fd> is a descriptor
 # ai_tools_safe_paths__open_pinned_path pinned, and <type> the type it read from it, so the lock acts on the inode
-# the caller checked. Each call's status is read, and the owner and mode are read back from that inode before the strip.
+# the caller checked. Each call's status is read, and the end state is read back from that inode
+# (_ai_tools_owner_only__is_locked): the strip returns 1 both for a path without residue and for a removal that failed,
+# so the read-back, and not its status, decides.
 #
-# Returns 0 locked; 1 when the owner or the mode did not change, or the read-back differs; 2 for a type other than
-# a regular file or a directory. AI_TOOLS_OWNER_ONLY__LOCK_MODE holds the mode the lock sets, for the caller's message
-# on either status, and the strip's AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS what came off a locked path.
+# Returns 0 locked; 1 when a change failed or the read-back differs from the lock; 2 for a type other than a regular
+# file or a directory. AI_TOOLS_OWNER_ONLY__LOCK_MODE holds the mode the lock sets, for the caller's message on either
+# status, and the strip's AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS what came off a locked path.
 # shellcheck disable=SC2034  # AI_TOOLS_OWNER_ONLY__LOCK_MODE is an output, read by the helpers that lock a path
 ai_tools_owner_only__lock_fd() {
-    local fd="$1" ftype="$2" operator="$3" operator_group="$4" operator_uid="$5"
-    local path="/proc/self/fd/${fd}" now_uid now_mode now_group
+    local fd="$1" file_type="$2" operator="$3" operator_group="$4" operator_uid="$5"
+    local path="/proc/self/fd/${fd}" observed_mode="" observed_group=""
     AI_TOOLS_OWNER_ONLY__LOCK_MODE="" AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS=()
-    case "${ftype}" in
+    case "${file_type}" in
         "regular file"|"regular empty file") AI_TOOLS_OWNER_ONLY__LOCK_MODE=600 ;;
         directory)                           AI_TOOLS_OWNER_ONLY__LOCK_MODE=700 ;;
         *)                                   return 2 ;;
     esac
     chown -- "${operator}:${operator_group}" "${path}" 2>/dev/null || return 1
     chmod -- "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}" "${path}" 2>/dev/null || return 1
-    IFS=' ' read -r now_uid now_mode < <(stat -L -c '%u %a' -- "${path}" 2>/dev/null) || return 1
-    [[ "${now_uid}" == "${operator_uid}" && "${now_mode}" =~ ^[0-7]+$ ]] || return 1
-    (( (8#${now_mode} & 8#777) == 8#${AI_TOOLS_OWNER_ONLY__LOCK_MODE} )) || return 1
-    # The strip reads the group and the mode the chown and the chmod just made, from the same inode. On a directory
-    # the numeric chmod leaves the setgid bit standing, which the strip removes.
-    if IFS=' ' read -r now_group now_mode < <(stat -L -c '%G %a' -- "${path}" 2>/dev/null); then
-        ai_tools_owner_only__strip_sandbox_residue "${fd}" "${ftype}" "${now_group}" "${now_mode}" "${operator_group}" \
-            || true
-    fi
-    return 0
+    # The strip reads the group and the mode the chown and the chmod just made, from the same inode, the group's name
+    # on a line of its own. On a directory the numeric chmod leaves the setgid bit standing, which the strip removes.
+    { IFS= read -r observed_mode; IFS= read -r observed_group; } \
+        < <(stat -L -c $'%a\n%G' -- "${path}" 2>/dev/null) || return 1
+    ai_tools_owner_only__strip_sandbox_residue "${fd}" "${file_type}" "${observed_group}" "${observed_mode}" \
+        "${operator_group}" || true
+    _ai_tools_owner_only__is_locked "${path}" "${file_type}" "${operator_uid}" "${operator_group}" \
+        "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}"
+}
+
+# _ai_tools_owner_only__is_locked <path> <type> <operator-uid> <operator-group> <lock-mode>: 0 when the inode at <path>
+# is owned by <operator-uid>, in the group named <operator-group>, at <lock-mode> with neither the setgid nor the sticky
+# bit, and its ACL holds neither an access nor a default entry for the sandbox group; 1 otherwise, and for a read
+# that fails. A directory's setuid bit is not read: chmod keeps it under a numeric mode, and Linux does not act on it.
+_ai_tools_owner_only__is_locked() {
+    local path="$1" file_type="$2" operator_uid="$3" operator_group="$4" lock_mode="$5"
+    local observed_uid="" observed_mode="" observed_group="" acl="" mode_bits=8#7777
+    { IFS= read -r observed_uid; IFS= read -r observed_mode; IFS= read -r observed_group; } \
+        < <(stat -L -c $'%u\n%a\n%G' -- "${path}" 2>/dev/null) || return 1
+    [[ "${observed_uid}" == "${operator_uid}" && "${observed_group}" == "${operator_group}" ]] || return 1
+    [[ "${observed_mode}" =~ ^[0-7]+$ ]] || return 1
+    [[ "${file_type}" != directory ]] || mode_bits=8#3777
+    (( (8#${observed_mode} & mode_bits) == 8#${lock_mode} )) || return 1
+    acl="$(getfacl -c -- "${path}" 2>/dev/null)" || return 1
+    ! grep -Eq "^(default:)?group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}:" <<< "${acl}"
 }

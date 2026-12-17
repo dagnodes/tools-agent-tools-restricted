@@ -280,6 +280,39 @@ else
     else
         fail "directory lock: rc=${LOCK_RC}, $(stat -c '%a %U:%G' "${TESTDIR}/lock-dir"), $(getfacl -c -- "${TESTDIR}/lock-dir" 2>/dev/null | tr '\n' ',')"
     fi
+    # The strip returns 1 for a path without residue and for a removal that failed, so the read-back decides. A clean
+    # file is the control; setfacl and stat are shell functions that fail, each in its own run over a file carrying
+    # the residue again.
+    : > "${TESTDIR}/lock-clean"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${TESTDIR}/lock-clean"
+    chmod 0644 "${TESTDIR}/lock-clean"
+    lock "${TESTDIR}/lock-clean" "regular empty file"
+    if (( LOCK_RC == 0 )) && [[ "$(stat -c '%a' "${TESTDIR}/lock-clean")" == 600 ]]; then
+        pass "control: a file without residue, which the strip returns 1 for, locks at 0"
+    else
+        fail "control: a clean file: rc=${LOCK_RC}, $(stat -c '%a %U:%G' "${TESTDIR}/lock-clean") -- the refusals below are not evidence"
+    fi
+    # residue_file <path> -- a file in the sandbox group carrying the group's ACL entry.
+    residue_file() {
+        : > "$1"; chown "${PROJECTS_USER}:${SBX}" "$1"; chmod 0664 "$1"; setfacl -m "g:${SBX}:rw" "$1"
+    }
+    residue_file "${TESTDIR}/lock-strip"
+    setfacl() { return 1; }
+    lock "${TESTDIR}/lock-strip" "regular empty file"
+    unset -f setfacl
+    if (( LOCK_RC == 1 )) && has_acl "group:${SBX}:" "${TESTDIR}/lock-strip"; then
+        pass "a removal of the sandbox entry that failed fails the lock, the entry still there under the mask"
+    else
+        fail "a failed strip: rc=${LOCK_RC} (want 1), $(getfacl -c -- "${TESTDIR}/lock-strip" 2>/dev/null | tr '\n' ',')"
+    fi
+    residue_file "${TESTDIR}/lock-read"
+    stat() { [[ "$*" == *'%u'* ]] && return 1; command stat "$@"; }
+    lock "${TESTDIR}/lock-read" "regular empty file"
+    unset -f stat
+    if (( LOCK_RC == 1 )); then
+        pass "a final read that fails fails the lock"
+    else
+        fail "a failed final read: rc=${LOCK_RC} (want 1)"
+    fi
     # The type is the caller's read of the pinned inode; the lock refuses one it does not take before its first call.
     LOCK_RC=0
     ai_tools_owner_only__lock_fd 0 fifo "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}" || LOCK_RC=$?
