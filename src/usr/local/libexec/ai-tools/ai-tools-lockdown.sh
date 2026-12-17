@@ -318,10 +318,10 @@ declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNE
 declare -a _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS=() _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS=()
 _AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED=false
 
-# _ai_tools_lockdown__count_exempted_path <exemption>: count one secret-named path under the first exemption of the set
+# _ai_tools_lockdown__record_exempted_path <exemption>: count one secret-named path under the first exemption of the set
 # in force whose text is <exemption>, the one the classifier published for it, so a path two exemptions cover is counted
 # once.
-_ai_tools_lockdown__count_exempted_path() {
+_ai_tools_lockdown__record_exempted_path() {
     local exemption="$1" index
     for index in ${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]+"${!AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]}"}; do
         [[ "${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[index]}" == "${exemption}" ]] || continue
@@ -337,7 +337,7 @@ while IFS= read -r -d '' path; do
     if _ai_tools_lockdown__is_secret_path "${path}"; then
         hits+=("${path}")
     elif ${DRY_RUN} && [[ -n "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}" ]]; then
-        _ai_tools_lockdown__count_exempted_path "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}"
+        _ai_tools_lockdown__record_exempted_path "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}"
     fi
 done < "${SCAN_DIR}/hits"
 
