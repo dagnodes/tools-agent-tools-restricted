@@ -257,38 +257,51 @@ its subtree out of the agent's reach by its mode, and a directory opened leaves 
 **Every path is checked before any path changes, and one refusal refuses the run.** The helper accepts an absolute path
 that `realpath -e` returns unchanged, and the CLI resolves what the operator typed and refuses a path typed
 through a symbolic link under the project root, naming the real path ([cli](cli.rule.md)). Each path passes
-the protected-paths backstop; lies in one claimed, enabled project of one operator, the operator its owner resolution
-names, outside every registry `!` and `%` line; is neither that project's own directory nor at or inside a `.git`
-directory; and is a directory, or a regular file with one link, that the operator or `SANDBOX_USER` owns. The operator's
+the protected-paths backstop; has no `.git` component, read over the whole path ahead of the registry, since an entry
+nested inside a `.git` directory would be its nearest project; lies in one claimed, enabled project of one operator,
+the operator its owner resolution names, outside every registry `!` and `%` line; is not that project's own directory;
+and is a directory, or a regular file with one link, that the operator or `SANDBOX_USER` owns. The helper refuses
+to run where the sandbox account's uid or group id does not read as a number, which every owner comparison needs.
+The operator's
 secret-patterns file must load ([Shared secret-pattern set](#shared-secret-pattern-set-one-source-one-matcher) states
 what a refused file does). `unlock` grants the agent access, so it reads the operator-configuration overlap beside
 the backstop and refuses on it ([ref-section-u8s7](safe-paths.rule.md#ref-section-u8s7)); `lock` takes access away
-and does not read it. A refusal of the backstop or the overlap exits 3, and every other refusal exits 1.
+and does not read it. A refusal of the backstop or the overlap exits 3, which the CLI keeps, and every other refusal
+exits 1.
 
 **`lock`** refuses a path a `!` line of the operator's set covers, naming the line, since the lock would not hold:
 a file saved by rename is created shared, and no scan locks an exempt name again. A directory a `!` line covers only
 inside is locked. A secret-named path and an owner-only one are locked without a question; every other path is listed
 and asked about with a default of no, which `--yes` answers and `AI_TOOLS_ASSUME_YES` does not, and without a terminal
 and without `--yes` the run prints the list and refuses. The lock is the lockdown's, one implementation for both helpers
-(`ai_tools_owner_only__lock_fd`): a file `600`, a directory `700`, owner `<you>:<you>`, the residue stripped. It does
-not write the secret-patterns file.
+(`ai_tools_owner_only__lock_fd`): a file `600`, a directory `700`, owner `<you>:<you>`, the residue stripped,
+and that end state read back from the inode, so a strip that failed fails the lock. It does not write
+the secret-patterns file.
 
-**`unlock`** reports a path that is not owner-only and leaves it as it is. It refuses an owner-only secret-named path
-that no `!` line covers, printing the line to add (`ai_tools_conf__format_exclusion_line`), since the next scan would
-lock it again, and a path under an owner-only directory the run does not name, naming that directory, which the agent
-does not enter. It lists every other owner-only path, a secret-named one with the line that covers it, and asks once
+**`unlock`** reports a path that is not owner-only and leaves it as it is. It refuses a path whose owner bits are
+empty, since the grant follows them and would leave it sealed. It refuses an owner-only secret-named path that no `!`
+line covers, since the next scan would lock it again, printing the line to add (`ai_tools_conf__format_exclusion_line`)
+only where the sanitizer leaves it as written: a byte it replaces prints as `?`, a glob character in a `!` line, so such
+a name takes the rename remedy. Over a file whose own lines are not in force
+(`ai_tools_secret_patterns__is_shipped_set_in_force`) the remedy names the shipped set to append first, since the line
+alone would replace that set and the loader refuse it. It also refuses a path under an owner-only directory the run
+does not name, naming that directory, which the agent does not enter. It lists every other owner-only path, a secret-named one with the line that covers it, and asks once
 with a default of no; no option and no environment answers the question, and a run without a terminal refuses. An opened
 path takes the claim's grant on its current owner bits through the pinned descriptor: `SANDBOX_GROUP`, setgid
 on a directory, the entries `ai_tools_project_permissions__build_acl_specification` builds under `setfacl -n`
 with the mask `ai_tools_project_permissions__get_owner_permissions` gives, and a directory's default entries, so a file
-ends `660` and a directory `2770`. An execute bit the lock removed is not restored. Each call's status is read,
-and the group and mode are read back from the pinned inode. Directories are opened parents first, so a path named beside
+ends `660` and a directory `2770`. An execute bit the lock removed is not restored. On an owner-only inode the group,
+the setgid bit and the default entries grant nothing, so they are written first and the access entries, the write that
+grants, last. Each call's status is read, and the claim's own comparison decides the result over the same descriptor
+(`ai_tools_project_permissions__check_group_fd`). Directories are opened parents first, so a path named beside
 its owner-only directory is reached through it.
 
 **Each change applies to the path the check listed.** The check records each path's identity, and the change goes
 through `ai_tools_safe_paths__open_pinned_path` with that identity ([safe-paths](safe-paths.rule.md)), which re-reads
 the owner, the link count and, for `unlock`, the owner-only mode from the descriptor. A path that differs is skipped
-and named on a `not changed:` line, and the run exits 1 after the rest. A decline exits 6 with no path changed. Each
+and named on a `not changed:` line; a change that did not take is named on a `failed:` line with the mode and group
+read back from the descriptor, under `MSG-U3E3` for an unlock that left the path open to the agent, and the run exits 1
+after the rest. A decline exits 6 with no path changed. Each
 change is one structured line under the tag `ai-tools-secrets` and in `secrets.log` ([logging](logging.rule.md)).
 
 **What a lock does not stop.** A session holds write on a project's directories, so it can rename a sealed file

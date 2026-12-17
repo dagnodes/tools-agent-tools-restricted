@@ -31,6 +31,7 @@ on a project in another enrolled operator's registry.
 | locked, its name matches a secret pattern, a `!` line covers it | listed with the line |
 | locked, its name matches a secret pattern, no `!` line covers it | refused, printing the line to add |
 | locked, any other name | listed |
+| locked, its owner has no permission on it | refused: the agent would get none |
 | inside a locked directory you do not name | refused, naming the directory |
 
 ```bash
@@ -40,15 +41,29 @@ atr projects secrets unlock ~/src/api/appsettings.Development.json
 
 A secret-named file opens only where a `!` line of your `secret-patterns`
 covers it: without the line, the next lockdown or claim locks it again.
-The refusal prints the line; add it, then run the unlock again. A path inside
-a locked directory opens when you name the directory in the same run,
+The refusal prints the line; add it, then run the unlock again. Where your
+file holds only comments, a `!` line alone would replace the shipped patterns
+and the file would be refused, so the refusal says to copy the shipped set
+in first:
+
+```bash
+cat /usr/share/ai-tools/secret-patterns >> ~/.config/ai-tools/secret-patterns
+echo '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secret-patterns
+```
+
+A name that does not print as typed, one with a character outside plain ASCII,
+gets no line to copy; rename the file first.
+
+A path inside a locked directory opens when you name the directory in the same run,
 and the command opens directories before the paths inside them. A directory it
 opens leaves each path inside it at the mode it has.
 
 The command refuses a symbolic link, a hardlinked file, a file another account
 owns, the project's own directory and a path under `.git`, and a path you type
 through a symbolic link inside the project, naming the real path to type. It
-opens a path only while that path is still the one it listed.
+opens a path only while that path is still the one it listed. A path whose
+change does not take is named on a `failed:` line with the mode it was left at,
+and whether the agent can reach it, and the command goes on to the next path.
 
 ## The question, and the check that is yours
 
@@ -62,8 +77,8 @@ you type and cannot tell a file moved there from the one you locked
 ## Exit status
 
 0 when every listed path is open, or none was locked; 1 when a path or your
-`secret-patterns` is refused, or a path changed between the list
-and the unlock, each named; 2 for a rejected command line, `--yes` among them;
+`secret-patterns` is refused, a path changed between the list and the unlock,
+or a change did not take, each named; 2 for a rejected command line, `--yes` among them;
 3 when a path is a protected system directory or overlaps an operator's
 ai-tools configuration; 6 when you declined, with no path changed.
 `man ai-tools` has the full list.

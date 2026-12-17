@@ -90,7 +90,8 @@ takes a non-zero status as a refusal, so a library that loads without defining i
 
 `ai_tools_safe_paths__open_pinned_path` is that sequence as one function, which `ai-tools-lockdown`
 and `ai-tools-secrets` take their pin from; `ai-tools-chown`, `-setgid`, `-setfacl` and `-unclaim` keep sequences
-of their own. It refuses a type other than a regular file or a directory before its open, and it takes an identity
+of their own. It refuses a type other than a regular file or a directory before its open, and a regular file whose
+link count differs between the path and the descriptor after it, and it takes an identity
 the caller recorded when it listed the path, so a command that lists and then asks applies to the inode it listed
 and skips one put at the name since. A FIFO put at the name between its type read and its open blocks that open,
 the residual every open of a name the sandbox account can replace carries. Its doc comment holds the fields it hands
