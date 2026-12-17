@@ -277,7 +277,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | h6j3 | [MSG-H6J3](../src/usr/local/bin/ai-tools.sh) | refusing to claim -- ${d} is mode ${mode} (owner-only); a claim leaves an owner-only mode as it is and does not grant the sandbox account access under it, and no session could start here | src/usr/local/bin/ai-tools.sh | packaging/ai-tools.spec, src/usr/local/lib/ai-tools/launch-wrapper.lib.sh, tests/integration/cli-flags.sh, tests/unit/claim-notice.sh | die |
 | k7k4 | [MSG-K7K4](../src/usr/local/bin/ai-tools.sh) | unknown projects inspect option: $(ai_tools_log__sanitize "${a}") | src/usr/local/bin/ai-tools.sh |  | die_usage |
 | d6t2 | [MSG-D6T2](../src/usr/local/bin/ai-tools.sh) | projects inspect takes one directory, the project root the claim resolved | src/usr/local/bin/ai-tools.sh |  | die_usage |
-| j2a7 | [MSG-J2A7](../src/usr/local/bin/ai-tools.sh) | unknown projects claim option: ${a} (allowed: -y/--yes, --format tsv) | src/usr/local/bin/ai-tools.sh |  | die_usage |
+| j2a7 | [MSG-J2A7](../src/usr/local/bin/ai-tools.sh) | unknown projects claim option: ${a} (allowed: -y/--yes, --format tsv) | src/usr/local/bin/ai-tools.sh | tests/integration/cli-flags.sh | die_usage |
 | f8g9 | [MSG-F8G9](../src/usr/local/bin/ai-tools.sh) | projects claim takes a single path | src/usr/local/bin/ai-tools.sh |  | die_usage |
 | s9a3 | [MSG-S9A3](../src/usr/local/bin/ai-tools.sh) | projects claim --format takes one value, tsv | src/usr/local/bin/ai-tools.sh |  | die_usage |
 | x7n2 | [MSG-X7N2](../src/usr/local/bin/ai-tools.sh) | the project's tree was not read as ${OWNER_USER} (${INSPECT_FAILURE}) -- the claim did not apply any step | src/usr/local/bin/ai-tools.sh | tests/integration/cli-flags.sh | warn |

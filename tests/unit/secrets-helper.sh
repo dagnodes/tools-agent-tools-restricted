@@ -501,8 +501,8 @@ else
     fail "child of a failed directory: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(perm "${proj}/opendir"), inner.txt $(state_of "${proj}/opendir/inner.txt"): $(_san "$(cat "${TESTDIR}/apply.out")")"
 fi
 # A read-back that fails after every write landed puts the path back at its own starting mode, so a retry opens it
-# on those bits: a read-only file 0400 and a directory 0500 each end where a normal unlock would have put them, 0440
-# and 2550, and never with the owner's write. 0600 is the control.
+# on those bits, read whole, the setgid bit included: a read-only file 0400 and a directory 0500 each end where a normal
+# unlock would have put them, 0440 and 2550, and never with the owner's write. 0600 is the control.
 for start_mode in 0400 0500 0600; do
     build_tree
     target="${proj}/.env"; want_mode="${start_mode#0}"
@@ -518,11 +518,11 @@ for start_mode in 0400 0500 0600; do
         0600) want_mode=660 ;;
     esac
     if (( put_back_rc == 1 && put_back_fired == 1 && APPLY_RC == 0 )) && [[ "${put_back_state}" == "${target_before}" \
-            && "$(perm "${target}")" == "${want_mode}" && "$(grant_of "${target}")" == match \
+            && "$(stat -c '%a' "${target}")" == "${want_mode}" && "$(grant_of "${target}")" == match \
             && "$(grant_of "${proj}/config/dev.pem")" == match ]]; then
         pass "a failed read-back puts a ${start_mode} path back as it was, and the retry opens it at ${want_mode}"
     else
-        fail "read-back fails at ${start_mode}: put back rc=${put_back_rc} fired ${put_back_fired} state ${put_back_state} (was ${target_before}); retry rc=${APPLY_RC}, $(perm "${target}"), $(grant_of "${target}"): $(_san "$(cat "${TESTDIR}/apply.out" "${TESTDIR}/retry.out")")"
+        fail "read-back fails at ${start_mode}: put back rc=${put_back_rc} fired ${put_back_fired} state ${put_back_state} (was ${target_before}); retry rc=${APPLY_RC}, $(stat -c '%a' "${target}"), $(grant_of "${target}"): $(_san "$(cat "${TESTDIR}/apply.out" "${TESTDIR}/retry.out")")"
     fi
 done
 # Where the put-back fails too, the group and other bits come off and the owner's stay.
