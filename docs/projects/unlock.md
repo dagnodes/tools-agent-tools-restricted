@@ -32,9 +32,11 @@ on a project in another enrolled operator's registry.
 | locked, its name matches a secret pattern, no `!` line covers it | refused, printing the line to add |
 | locked, any other name | listed |
 | locked, its owner has no permission on it | refused: the agent would get none |
+| a locked directory its owner does not search | refused: the agent would not enter it |
 | locked, an ACL entry names the agent's own account | refused: that entry, not the group, decides its access |
 | locked, an ACL entry for another account its mode masks now | refused: the unlock would bring that entry into effect too |
 | inside a locked directory you do not name | refused, naming the directory |
+| inside a directory whose permissions keep the agent out | refused, naming the directory |
 
 ```bash
 printf '\n%s\n' '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secret-patterns

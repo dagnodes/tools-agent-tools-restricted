@@ -1999,7 +1999,7 @@ safe.directory still lists ${stored_value} after the removal \-\- ${GITCONFIG} w
 .TP
 .B MSG-A2R7
 ERROR.
-inside a directory the agent does not enter: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), whose ACL names @SANDBOX_USER@ without search in effect, or does not read
+inside a directory the agent does not enter: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), whose permissions do not let @SANDBOX_USER@ search it, or do not read
 .TP
 .B MSG-A5A2
 ERROR.
@@ -2069,6 +2069,10 @@ could not be read: ${shown}
 ERROR.
 inside an owner\-only directory the run does not name: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), which the agent does not enter \-\- name that directory in the same run to open both
 .TP
+.B MSG-N3R3
+ERROR.
+a directory its owner does not search, and an unlock gives the agent the owner's permissions, so the agent would not enter it: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})
+.TP
 .B MSG-N5A5
 ERROR.
 a hardlinked file, whose change would reach its other names: ${shown} (${link_count} links)
@@ -2119,7 +2123,7 @@ a symbolic link: ${shown}
 .TP
 .B MSG-X8R4
 ERROR.
-the uid of @SANDBOX_USER@ or the gid of @SANDBOX_GROUP@ could not be read \-\- no path was changed; check the account with getent
+the uid, the groups of @SANDBOX_USER@ or the gid of @SANDBOX_GROUP@ could not be read \-\- no path was changed; check the account with getent
 .TP
 .B MSG-X9J7
 ERROR.

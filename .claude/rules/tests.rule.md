@@ -463,7 +463,8 @@ with the tree as it was; each row of the lock's table and of the unlock's, the u
 own verifier and by the bytes the sandbox account reads, and the printed `!` line followed as the refusal states
 over a file holding patterns, over a header alone and over a last pattern without its line feed, beside the line alone
 over the header as the control the loader refuses; each refusal of an ACL the unlock would not leave as it was, beside
-an entry that does not grant a permission as the control; each question answered through a pseudo-terminal (`script`)
+an entry that does not grant a permission as the control, and of a directory the agent does not search, by an entry
+naming the account or by the group and other bits; each question answered through a pseudo-terminal (`script`)
 and refused without a terminal; an unlock whose change fails, which the installed helper's fixed `PATH` keeps
 from a stub, so its apply functions are read out of it as text (`extract_function`) and run with `setfacl`
 and the read-back shell functions whose fault is selected by a name no helper function declares a local of and recorded

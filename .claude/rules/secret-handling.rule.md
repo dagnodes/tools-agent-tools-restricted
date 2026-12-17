@@ -278,8 +278,9 @@ and that end state read back from the inode, so a strip that failed fails the lo
 the secret-patterns file.
 
 **`unlock`** reports a path that is not owner-only and leaves it as it is. It refuses a path whose owner bits are empty,
-since the grant follows them and would leave it sealed. It refuses a path whose ACL the unlock would not leave
-as the operator left it (`_ai_tools_secrets__read_acl_conflict`): an entry, access or default, naming `SANDBOX_USER`
+and a directory whose owner bits lack search, since the grant follows them and would leave the path sealed
+or the directory unentered (`MSG-B4E5`, `MSG-N3R3`). It refuses a path whose ACL the unlock would not leave
+as the operator left it (`_ai_tools_secrets__find_acl_conflict`): an entry, access or default, naming `SANDBOX_USER`
 itself, which decides that account's access ahead of every group entry (acl(5)), so the group grant would not reach it
 (`MSG-E5N4`); and a named entry for another account or group that the path's mode masks now and the unlock's mask would
 bring into effect, an access entry sharing a bit with the owner's permissions or a default entry granting any, since
@@ -290,16 +291,19 @@ to add (`ai_tools_conf__format_exclusion_line`) only where the sanitizer leaves 
 as `?`, a glob character in a `!` line, so such a name takes the rename remedy. Over a file whose own lines are not
 in force (`ai_tools_secret_patterns__is_shipped_set_in_force`) the remedy names the shipped set to append first, since
 the line alone would replace that set and the loader refuse it. It also refuses a path under a directory the agent does
-not enter (`_ai_tools_secrets__find_blocking_ancestor`): an owner-only one the run does not name, naming that directory
-(`MSG-M9R2`), and one whose ACL names `SANDBOX_USER` without search in effect, or does not read (`MSG-A2R7`). It lists
-every other owner-only path, a secret-named one with the line that covers it, and asks once with a default of no; no
-option and no environment answers the question, and a run without a terminal refuses. An opened path takes the claim's
-grant on its current owner bits through the pinned descriptor: `SANDBOX_GROUP`, setgid on a directory, the entries
-`ai_tools_project_permissions__build_acl_specification` builds under `setfacl -n` with the mask
-`ai_tools_project_permissions__get_owner_permissions` gives, and a directory's default entries, so a file ends `660`
-and a directory `2770`. An execute bit the lock removed is not restored. On an owner-only inode the group, the setgid
-bit and the default entries do not grant the agent access, so they are written first and the access entries, the write
-that grants, last. Each call's status is read, and the claim's own comparison decides the result over the same
+not enter (`_ai_tools_secrets__find_blocking_ancestor`), which `_ai_tools_secrets__can_agent_search` decides
+as the kernel does (acl(5)): the owner's bits where `SANDBOX_USER` owns it, else an entry naming that account, else
+the entries of the owning group and of each named group the account is in under the mask, else the other bits.
+An owner-only directory the run does not name is refused naming that directory (`MSG-M9R2`), and every other one,
+and one whose permissions do not read, under `MSG-A2R7`; an owner-only directory the run names passes, since the run
+opens it first. It lists every other owner-only path, a secret-named one with the line that covers it, and asks once
+with a default of no; no option and no environment answers the question, and a run without a terminal refuses. An opened
+path takes the claim's grant on its current owner bits through the pinned descriptor: `SANDBOX_GROUP`, setgid
+on a directory, the entries `ai_tools_project_permissions__build_acl_specification` builds under `setfacl -n`
+with the mask `ai_tools_project_permissions__get_owner_permissions` gives, and a directory's default entries, so a file
+ends `660` and a directory `2770`. An execute bit the lock removed is not restored. On an owner-only inode the group,
+the setgid bit and the default entries do not grant the agent access, so they are written first and the access entries,
+the write that grants, last. Each call's status is read, and the claim's own comparison decides the result over the same
 descriptor (`ai_tools_project_permissions__check_group_fd`), which also reads a named entry for `SANDBOX_USER` granting
 less than the group. Directories are opened parents first, so a path named beside its owner-only directory is reached
 through it.
