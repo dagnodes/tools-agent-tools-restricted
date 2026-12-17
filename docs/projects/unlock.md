@@ -52,7 +52,7 @@ echo '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secr
 ```
 
 A name that does not print as typed, one with a character outside plain ASCII,
-gets no line to copy; rename the file first.
+does not get a line to copy; rename the file first.
 
 A path inside a locked directory opens when you name the directory in the same
 run, and the command opens directories before the paths inside them.

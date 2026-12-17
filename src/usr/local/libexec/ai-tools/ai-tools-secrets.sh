@@ -352,7 +352,7 @@ _ai_tools_secrets__decide_unlock() {
             continue
         fi
         if (( ( (8#${mode} >> 6) & 7 ) == 0 )); then
-            _ai_tools_secrets__record_refusal MSG-B4E5 "its owner holds no permission on it, and an unlock gives the agent the owner's permissions: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})"
+            _ai_tools_secrets__record_refusal MSG-B4E5 "its owner does not hold a permission on it, and an unlock gives the agent the owner's permissions: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})"
             continue
         fi
         _ai_tools_secrets__classify "${path}"
@@ -400,9 +400,10 @@ _ai_tools_secrets__decide_unlock() {
 # setgid on a directory, a directory's default entries, and the claim's named entries under a mask of the owner's
 # permissions, as ai-tools-setfacl writes them -- and decide the result with the claim's own comparison over the same
 # descriptor (ai_tools_project_permissions__check_group_fd). On an owner-only inode the writes ahead of the access
-# entries grant nothing, so the access entries, one setxattr, are the write that grants, and they go last: a failure
-# before them leaves the path sealed. Returns 0 with the mode read back in _AI_TOOLS_SECRETS__UNLOCKED_MODE; 1
-# with _AI_TOOLS_SECRETS__UNLOCK_DETAIL naming the call or the postcondition that failed.
+# entries do not grant the agent access, so the access entries, one setxattr, are the write that grants, and they go
+# last: a failure before them leaves the path sealed. Returns 0 with the mode read back
+# in _AI_TOOLS_SECRETS__UNLOCKED_MODE; 1 with _AI_TOOLS_SECRETS__UNLOCK_DETAIL naming the call or the postcondition
+# that failed.
 _ai_tools_secrets__unlock_fd() {
     local fd="$1" file_type="$2" path="/proc/self/fd/$1" mask="" outcome="" detail="" mode=""
     _AI_TOOLS_SECRETS__UNLOCKED_MODE="" _AI_TOOLS_SECRETS__UNLOCK_DETAIL=""

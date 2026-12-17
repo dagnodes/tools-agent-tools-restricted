@@ -291,10 +291,10 @@ through the pinned descriptor: `SANDBOX_GROUP`, setgid on a directory, the entri
 `ai_tools_project_permissions__build_acl_specification` builds under `setfacl -n` with the mask
 `ai_tools_project_permissions__get_owner_permissions` gives, and a directory's default entries, so a file ends `660`
 and a directory `2770`. An execute bit the lock removed is not restored. On an owner-only inode the group, the setgid
-bit and the default entries grant nothing, so they are written first and the access entries, the write that grants,
-last. Each call's status is read, and the claim's own comparison decides the result over the same descriptor
-(`ai_tools_project_permissions__check_group_fd`). Directories are opened parents first, so a path named beside its
-owner-only directory is reached through it.
+bit and the default entries do not grant the agent access, so they are written first and the access entries, the write
+that grants, last. Each call's status is read, and the claim's own comparison decides the result over the same
+descriptor (`ai_tools_project_permissions__check_group_fd`). Directories are opened parents first, so a path named
+beside its owner-only directory is reached through it.
 
 **Each change applies to the path the check listed.** The check records each path's identity, and the change goes
 through `ai_tools_safe_paths__open_pinned_path` with that identity ([safe-paths](safe-paths.rule.md)), which re-reads

@@ -126,7 +126,7 @@ refused "a path a registry '!' line covers" MSG-C5W9 1 lock "${proj}/excluded/fi
 refused "paths of two projects" MSG-X9J7 1 lock "${proj}/notes.txt" "${proj2}/file"
 refused "the project's own directory" MSG-W3N4 1 lock "${proj}"
 refused "a path inside .git" MSG-B5F4 1 unlock "${proj}/.git/config"
-# Each batch below names a path the run would change first, which the refusal of the second leaves as it was.
+# Each batch of this group names a path the run would change first, which the refusal of the second leaves as it was.
 refused "a path under a registry '%' line, after a valid one" MSG-C5W9 1 lock "${proj}/.env" "${proj}/paused/file"
 refused "a .git path a nested registry line names, after a valid one (lock)" MSG-B5F4 1 \
     lock "${proj}/.env" "${proj}/.git/worktrees/test/file"
@@ -302,7 +302,7 @@ else
 fi
 rm -f "${accented}"
 chmod 0000 "${proj}/notes.txt"
-refused "an owner-only path whose owner holds no permission" MSG-B4E5 1 unlock "${proj}/notes.txt"
+refused "an owner-only path whose owner does not hold a permission" MSG-B4E5 1 unlock "${proj}/notes.txt"
 chmod 0664 "${proj}/notes.txt"
 refused "a file inside an owner-only directory the run does not name" MSG-M9R2 1 unlock "${proj}/opendir/inner.txt"
 grep -qF "${proj}/opendir" "${TESTDIR}/refused.out" || fail "the refusal does not name the owner-only directory"

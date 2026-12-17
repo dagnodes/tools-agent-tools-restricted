@@ -288,7 +288,7 @@ while (( $# )); do
         # The delimiter stays among the arguments, where the help scan and each verb's parser stop at it, and every
         # argument after it is copied as typed: a path named `--for` or `--for=x` is a path there.
         --)      _forless_args+=("$@"); break ;;
-        # `--` is the delimiter and never a value, so it is left for the arm above.
+        # `--` is the delimiter and never a value, so it is left for the `--)` arm.
         --for)   if [[ "${2-}" == -- ]]; then FOR_OPERATOR=""; shift
                  else FOR_OPERATOR="${2-}"; shift $(( $# > 1 ? 2 : 1 )); fi ;;
         --for=*) FOR_OPERATOR="${1#--for=}"; shift ;;
@@ -5810,10 +5810,10 @@ cmd_project_lockdown() {
 
 # _ai_tools_ai_tools__find_link_under_project <path> <project>  -- walk <path> as path resolution does, from / or from
 # the physical working directory, and print where the first symbolic link it meets sits, when that link's own directory
-# is <project> or under it, and return 0; return 1 when the walk meets no such link. A link elsewhere is followed by its
-# target, one component at a time, so a `..` after it and a link inside its target are read where the kernel reads them;
-# a link on an ancestor of the project root is the host's layout (a /home that is a link) and is not reported. A link
-# that cannot be read, and more than 40 links, are printed as the link met, so the path is refused.
+# is <project> or under it, and return 0; return 1 when the walk does not meet such a link. A link elsewhere is followed
+# by its target, one component at a time, so a `..` after it and a link inside its target are read where the kernel
+# reads them; a link on an ancestor of the project root is the host's layout (a /home that is a link) and is not
+# reported. A link that cannot be read, and more than 40 links, are printed as the link met, so the path is refused.
 _ai_tools_ai_tools__find_link_under_project() {
     local typed="$1" project="$2" physical="" component candidate target
     local -i links=0
@@ -5835,7 +5835,7 @@ _ai_tools_ai_tools__find_link_under_project() {
             physical="${candidate}"
             continue
         fi
-        # physical holds no link, so it is the real directory the link sits in.
+        # physical does not hold a link, so it is the real directory the link sits in.
         if [[ "${physical}" == "${project}" || "${physical}" == "${project}/"* ]] || ! target="$(readlink -- "${candidate}")" \
                 || (( ++links > 40 )); then
             printf '%s' "${candidate}"
