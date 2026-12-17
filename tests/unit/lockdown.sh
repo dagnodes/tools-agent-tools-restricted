@@ -819,7 +819,8 @@ drive_hit_report() {  # <status>
         }
         # shellcheck disable=SC2034  # read by the helper's functions this subshell extracts
         hits=("${pv_locked}/id_rsa") target="${pv_locked}" scan_mode=" (dry-run)" DRY_RUN=true GATE=false
-        declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
+        declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_TYPES=()
+        declare -a _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
         eval "$(extract_function "${HELPER}" _ai_tools_lockdown__read_hit_attributes)"
         eval "$(extract_function "${HELPER}" _ai_tools_lockdown__report_hits)"
         _ai_tools_lockdown__read_hit_attributes
@@ -840,6 +841,58 @@ for status in 1 2 3; do
         fail "a reading that returns ${status}: ${report}"
     fi
 done
+
+# A line's tag and its mark come from one reading: the path is read, then replaced by an entry of the other type
+# before the list is rendered, through the installed reader and the two functions read out of the helper. A locked file
+# replaced by an open directory stays `[file] … (already locked)`, and a locked directory replaced by an open file stays
+# `[dir] … (already locked)`; the same file left in place is the control.
+drive_swapped_report() {  # <path> <swap: none, to-directory or to-file>
+    (
+        set -euo pipefail
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/records-base.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/log.lib.sh
+        ai_tools_log__info() { :; }
+        # shellcheck disable=SC2034  # read by the helper's functions this subshell extracts
+        hits=("$1") target="${1%/*}" scan_mode=" (dry-run)" DRY_RUN=true GATE=false
+        declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_TYPES=()
+        declare -a _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
+        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__read_hit_attributes)"
+        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__report_hits)"
+        _ai_tools_lockdown__read_hit_attributes
+        case "$2" in
+            to-directory) rm -f -- "$1"; mkdir -m 0755 -- "$1" ;;
+            to-file)      rmdir -- "$1"; : > "$1"; chmod 0644 -- "$1" ;;
+        esac
+        chown "${PROJECTS_USER}:${PROJECTS_GROUP}" -- "$1"
+        _ai_tools_lockdown__report_hits 2>&1
+    )
+}
+swap_file="${pv_locked}/swap.key" swap_dir="${pv_locked}/swap-secrets"
+mk_secret "${swap_file}"; chmod 0600 "${swap_file}"
+report="$(drive_swapped_report "${swap_file}" none)" || true
+if [[ "${report}" == *$'\n'"  [file] ${swap_file}  (already locked)"$'\n'* ]]; then
+    pass "control: a locked file left in place reads [file] (already locked)"
+else
+    fail "control: a locked file left in place: ${report} -- the rows below prove nothing"
+fi
+report="$(drive_swapped_report "${swap_file}" to-directory)" || true
+if [[ "${report}" == *$'\n'"  [file] ${swap_file}  (already locked)"$'\n'* && -d "${swap_file}" ]]; then
+    pass "a locked file replaced by an open directory after its reading keeps the reading's tag with its mark"
+else
+    fail "a locked file replaced by a directory: ${report}"
+fi
+mkdir -p "${swap_dir}"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${swap_dir}"; chmod 0700 "${swap_dir}"
+report="$(drive_swapped_report "${swap_dir}" to-file)" || true
+if [[ "${report}" == *$'\n'"  [dir]  ${swap_dir}  (already locked)"$'\n'* && -f "${swap_dir}" ]]; then
+    pass "a locked directory replaced by an open file after its reading keeps the reading's tag with its mark"
+else
+    fail "a locked directory replaced by a file: ${report}"
+fi
+rm -rf -- "${swap_file}" "${swap_dir}"
 
 # A copy of the installed helper whose line naming the reader's library alone names another file: a library that does
 # not load, and one that loads without the reader, refuse the dry run before its scan; the same copy naming the real
@@ -1027,6 +1080,37 @@ if [[ -n "$(list_lines "${TESTDIR}/cl.err")" && "$(list_lines "${TESTDIR}/cl.err
     pass "the secret-matching list over an owner-only root reads as over the open root"
 else
     fail "the secret-matching list over an owner-only root: $(list_lines "${TESTDIR}/cl.err" | tr '\n' '|')"
+fi
+# The root line follows the seal scan's own match of the project directory, not a later read of its mode: the function
+# read out of the helper prints the line where the scan matched the root and it is open now, and does not where the scan
+# did not match it and it is owner-only now.
+drive_root_line() {  # <root> <the scan matched it: true or false>
+    (
+        set -euo pipefail
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/records-base.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/log.lib.sh
+        # shellcheck disable=SC2034  # read by the helper's function this subshell extracts
+        target="$1" _AI_TOOLS_LOCKDOWN__ROOT_SEALED="$2"
+        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__print_owner_only_root)"
+        _ai_tools_lockdown__print_owner_only_root 2>&1
+    )
+}
+root_line="ai-tools-lockdown: ${cl} is itself owner-only, so the owner-only paths under it are not listed"
+chmod 0755 "${cl}"
+if [[ "$(drive_root_line "${cl}" true)" == "${root_line}" ]]; then
+    pass "the root line prints where the seal scan matched the root, whatever its mode reads after"
+else
+    fail "the root line over a root the scan matched, open now: $(drive_root_line "${cl}" true)"
+fi
+chmod 0700 "${cl}"
+if [[ -z "$(drive_root_line "${cl}" false)" ]]; then
+    pass "the root line does not print where the seal scan did not match the root, whatever its mode reads after"
+else
+    fail "the root line over a root the scan did not match, owner-only now: $(drive_root_line "${cl}" false)"
 fi
 run_ld "${cl_bare}" "${TESTDIR}/cl-bare.out" --dry-run
 printf '%s\n' "ai-tools-lockdown: ${cl_bare} is itself owner-only, so the owner-only paths under it are not listed" \

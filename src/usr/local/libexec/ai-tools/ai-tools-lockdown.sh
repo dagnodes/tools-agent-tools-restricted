@@ -260,7 +260,7 @@ fi
 # locked (secret-handling.rule.md).
 ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
 
-# The dry run reads the owner and the mode of each secret-matching path and of the project directory
+# The dry run reads the type, the owner and the mode of each secret-matching path
 # through ai_tools_records_base__read_subject_attributes, the reader a record's subject-type comes
 # from (records.rule.md). Loaded for `--dry-run` alone: the apply and `--gate` do not read it.
 readonly RECORDS_BASE_LIB="/usr/local/lib/ai-tools/records-base.lib.sh"
@@ -311,12 +311,15 @@ declare -a git_prune=( '(' -type d '(' -path '*/.git/objects' -o -path '*/.git/r
 declare -a expr=( "${target}" -xdev "${git_prune[@]}" '(' -type f -o -type d ')' -print0 )
 
 # What the dry run's preview reads beside the two lists (secret-handling.rule.md states what each line says): per path
-# of `hits`, the reader's status, the owner and the mode; per path of `sealed`, the exemption the classifier published
-# for it, empty for a path no pattern names; per exemption of the set in force, indexed as the set holds them, the count
-# of secret-named paths the classifier read as exempt by it; and whether a line named an exemption.
-declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
+# of `hits`, the reader's status, the type, the owner and the mode; per path of `sealed`, the exemption the classifier
+# published for it, empty for a path no pattern names; per exemption of the set in force, indexed as the set holds them,
+# the count of secret-named paths the classifier read as exempt by it; whether a line named an exemption; and whether
+# the seal scan matched the project directory as owner-only, and so did not read under it.
+declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_TYPES=()
+declare -a _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
 declare -a _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS=() _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS=()
 _AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED=false
+_AI_TOOLS_LOCKDOWN__ROOT_SEALED=false
 
 # _ai_tools_lockdown__record_exempted_path <exemption>: count one secret-named path under the first exemption of the set
 # in force whose text is <exemption>, the one the classifier published for it, so a path two exemptions cover is counted
@@ -366,26 +369,25 @@ declare -a sealed=()
 _scan "${SCAN_DIR}/sealed" "${target}" -xdev "${git_prune[@]}" \
     '(' -type d ! -perm /077 -print0 -prune ')' -o '(' -type f ! -perm /077 -print0 ')'
 while IFS= read -r -d '' path; do
-    [[ "${path}" == "${target}" ]] && continue
+    if [[ "${path}" == "${target}" ]]; then _AI_TOOLS_LOCKDOWN__ROOT_SEALED=true; continue; fi
     _is_excluded "${path}" && continue
     _ai_tools_lockdown__is_secret_path "${path}" && continue
     sealed+=("${path}")
     _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS+=("${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}")
 done < "${SCAN_DIR}/sealed"
 
-# _ai_tools_lockdown__read_hit_attributes: read the owner and the mode of each path of `hits` from one lstat
+# _ai_tools_lockdown__read_hit_attributes: read the type, the owner and the mode of each path of `hits` from one lstat
 # of the entry (ai_tools_records_base__read_subject_attributes), into the readings indexed as `hits`, with the reader's
 # status.
 _ai_tools_lockdown__read_hit_attributes() {
-    local index entry_owner entry_mode
-    # shellcheck disable=SC2034  # the reader writes the type beside the owner and the mode; the preview reads the two
-    local entry_type
+    local index entry_type entry_owner entry_mode
     local -i read_status
     for index in "${!hits[@]}"; do
-        entry_owner="" entry_mode="" read_status=0
+        entry_type="" entry_owner="" entry_mode="" read_status=0
         ai_tools_records_base__read_subject_attributes "${hits[index]}" entry_type entry_owner entry_mode \
             || read_status=$?
         _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES[index]="${read_status}"
+        _AI_TOOLS_LOCKDOWN__HIT_TYPES[index]="${entry_type}"
         _AI_TOOLS_LOCKDOWN__HIT_OWNERS[index]="${entry_owner}"
         _AI_TOOLS_LOCKDOWN__HIT_MODES[index]="${entry_mode}"
     done
@@ -405,15 +407,11 @@ _ai_tools_lockdown__print_exemption_block() {
     done
 }
 
-# _ai_tools_lockdown__print_owner_only_root: say that the project directory is owner-only, where its mode reads
-# so, since the seal scan does not read under an owner-only root and its list is then empty. A reading that fails does
-# not print a line.
+# _ai_tools_lockdown__print_owner_only_root: say that the project directory is owner-only, where the seal scan matched
+# it so and did not read under it, which is why that scan's list is empty. The line follows the scan's own match and not
+# a later read of the directory, so it cannot contradict the list.
 _ai_tools_lockdown__print_owner_only_root() {
-    local root_mode
-    # shellcheck disable=SC2034  # the reader writes the type and the owner beside the mode; the line reads the mode
-    local root_type root_owner
-    ai_tools_records_base__read_subject_attributes "${target}" root_type root_owner root_mode || return 0
-    ai_tools_owner_only__is_owner_only "${root_mode}" || return 0
+    ${_AI_TOOLS_LOCKDOWN__ROOT_SEALED} || return 0
     printf 'ai-tools-lockdown: %s is itself owner-only, so the owner-only paths under it are not listed\n' \
         "$(ai_tools_log__sanitize "${target}")" >&2
 }
@@ -442,9 +440,10 @@ fi
 #
 # _ai_tools_lockdown__report_hits: print and log the list of `hits`. Under `--dry-run` each line ends
 # with what the reading of its path says -- locked to the operator (ai_tools_owner_only__is_locked), or not read --
-# and a line counts the locked ones.
+# and a line counts the locked ones. Where that reading returned a file or a directory, it is also the line's tag,
+# so a mark and its tag describe one entry; every other line takes its tag from `-d`.
 _ai_tools_lockdown__report_hits() {
-    local index path shown suffix
+    local index path shown suffix entry_type
     local -i locked_count=0
     if ${GATE}; then
         printf '  found %d secret-matching path(s):\n' "${#hits[@]}" >&2
@@ -454,18 +453,25 @@ _ai_tools_lockdown__report_hits() {
     fi
     ai_tools_log__info "scan${scan_mode}: ${#hits[@]} secret-matching path(s) under ${target}"
     for index in "${!hits[@]}"; do
-        path="${hits[index]}" shown="${hits[index]}" suffix=""
+        path="${hits[index]}" shown="${hits[index]}" suffix="" entry_type=""
         if ${GATE}; then shown="${path#"${target}"/}"; fi
         if ${DRY_RUN}; then
             if [[ "${_AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES[index]}" != 0 ]]; then
                 suffix="  (not read)"
-            elif ai_tools_owner_only__is_locked "${_AI_TOOLS_LOCKDOWN__HIT_MODES[index]}" \
-                    "${_AI_TOOLS_LOCKDOWN__HIT_OWNERS[index]%%:*}" "${PROJECTS_USER}"; then
-                suffix="  (already locked)"
-                locked_count+=1
+            else
+                entry_type="${_AI_TOOLS_LOCKDOWN__HIT_TYPES[index]}"
+                if ai_tools_owner_only__is_locked "${_AI_TOOLS_LOCKDOWN__HIT_MODES[index]}" \
+                        "${_AI_TOOLS_LOCKDOWN__HIT_OWNERS[index]%%:*}" "${PROJECTS_USER}"; then
+                    suffix="  (already locked)"
+                    locked_count+=1
+                fi
             fi
         fi
-        if [[ -d "${path}" ]]; then
+        case "${entry_type}" in
+            file|directory) ;;
+            *) if [[ -d "${path}" ]]; then entry_type="directory"; else entry_type="file"; fi ;;
+        esac
+        if [[ "${entry_type}" == directory ]]; then
             printf '  [dir]  %s%s\n' "$(ai_tools_log__sanitize "${shown}")" "${suffix}" >&2
         else
             printf '  [file] %s%s\n' "$(ai_tools_log__sanitize "${shown}")" "${suffix}" >&2
