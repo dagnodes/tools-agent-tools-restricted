@@ -275,12 +275,12 @@ else
     file_identity="$(stat -c '%d:%i' "${open_tree}/file")"
     pin "${open_tree}/file"
     if (( PIN_RC == 0 )) && [[ -n "${PIN_HELD}" && "${AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY}" == "${file_identity}" \
-            && "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" == "regular file" && "${AI_TOOLS_SAFE_PATHS__PINNED_LINKS}" == 1 \
+            && "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" == "regular file" && "${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}" == 1 \
             && "${AI_TOOLS_SAFE_PATHS__PINNED_UID}" == "$(stat -c '%u' "${open_tree}/file")" \
             && "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" == "$(stat -c '%a' "${open_tree}/file")" ]]; then
         pass "control: a regular file at its real path is pinned, with its identity, type, links, owner and mode"
     else
-        fail "control: rc=${PIN_RC}, fd '${PIN_HELD}', identity ${AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY} (want ${file_identity}), type '${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}', links '${AI_TOOLS_SAFE_PATHS__PINNED_LINKS}' -- the refusals below are not evidence"
+        fail "control: rc=${PIN_RC}, fd '${PIN_HELD}', identity ${AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY} (want ${file_identity}), type '${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}', links '${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}' -- the refusals below are not evidence"
     fi
     pin "${open_tree}/file" "${file_identity}"
     if (( PIN_RC == 0 )); then
@@ -328,6 +328,32 @@ else
     else
         fail "an absent path: rc=${PIN_RC} (want 1)"
     fi
+    # A directory service can name a group with a space, and the link count can change between the two reads; stat is
+    # a shell function here that rewrites the real reading, so neither needs host state. The control is the real reading.
+    printf 'x\n' > "${open_tree}/spaced"
+    stat() {
+        local record
+        record="$(command stat "$@")" || return
+        case "${STAT_REWRITE:-}" in
+            group) [[ "$*" == *'%G'* ]] && record="${record%$'\n'*}"$'\n''domain users' ;;
+            links) [[ "$*" != *'-L'* ]] && record="${record/ 1 / 2 }" ;;
+        esac
+        printf '%s\n' "${record}"
+    }
+    STAT_REWRITE=group pin "${open_tree}/spaced"
+    if (( PIN_RC == 0 )) && [[ "${AI_TOOLS_SAFE_PATHS__PINNED_GROUP}" == "domain users" \
+            && "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" == "regular file" && "${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}" == 1 ]]; then
+        pass "a group name carrying a space is read whole, and the type and link count beside it stay apart"
+    else
+        fail "a spaced group: rc=${PIN_RC}, group '${AI_TOOLS_SAFE_PATHS__PINNED_GROUP}', type '${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}', links '${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}'"
+    fi
+    STAT_REWRITE=links pin "${open_tree}/spaced"
+    if (( PIN_RC == 1 )) && [[ -z "${PIN_HELD}" ]]; then
+        pass "a regular file whose link count differs between the path and the descriptor is refused"
+    else
+        fail "a link count that changed between the reads: rc=${PIN_RC}, fd '${PIN_HELD}' (want 1, none)"
+    fi
+    unset -f stat
     held_after="$(descriptor_count)"
     if [[ "${held_after}" == "${held_before}" ]]; then
         pass "no refusal leaves a descriptor open"

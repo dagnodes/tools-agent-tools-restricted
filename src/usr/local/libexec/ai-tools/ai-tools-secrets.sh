@@ -418,7 +418,7 @@ for index in "${ordered_indexes[@]}"; do
     fi
     fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" ftype="${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}"
     if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_UID}" != "${OPERATOR_UID}" && "${AI_TOOLS_SAFE_PATHS__PINNED_UID}" != "${SANDBOX_UID}" ]] \
-            || { [[ "${ftype}" != directory ]] && (( AI_TOOLS_SAFE_PATHS__PINNED_LINKS != 1 )); } \
+            || { [[ "${ftype}" != directory ]] && (( AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT != 1 )); } \
             || { [[ "${DIRECTION}" == unlock ]] && ! ai_tools_owner_only__is_owner_only "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}"; }; then
         exec {fd}<&-
         not_changed+=("${shown} -- its owner, links or mode changed since the list")

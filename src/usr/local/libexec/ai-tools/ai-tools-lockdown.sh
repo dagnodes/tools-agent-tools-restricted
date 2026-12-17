@@ -380,16 +380,16 @@ fi
 # _safe_apply <path>: lock <path> to the operator, file 600 and directory 700, through the inode
 # ai_tools_safe_paths__open_pinned_path pins (safe-paths.lib.sh), so a symlink or path swap by ai-tools (a group-writer
 # on the project dir) cannot redirect root's chown or chmod onto another file. The pin refuses anything but a regular
-# file or a directory, and a regular file with more than one link is skipped here, since a hardlink would carry
-# the change to a name outside the project. The lock, its read-back and the residue strip are
+# file or a directory, and a regular file whose link count differs between the path and the descriptor, and a regular
+# file with more than one link is skipped here, since a hardlink would carry the change to a name outside the project. The lock, its read-back and the residue strip are
 # ai_tools_owner_only__lock_fd's (owner-only.lib.sh), shared with ai-tools-secrets.
 _safe_apply() {
-    local path="$1" fd mode nlink
+    local path="$1" fd mode link_count
     ai_tools_safe_paths__open_pinned_path "${path}" || return 1
-    fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" nlink="${AI_TOOLS_SAFE_PATHS__PINNED_LINKS}"
-    if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" != directory ]] && (( nlink != 1 )); then
+    fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" link_count="${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}"
+    if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" != directory ]] && (( link_count != 1 )); then
         exec {fd}<&-
-        warn MSG-T5Y3 "skip (hardlinked, nlink=${nlink}): ${path}"
+        warn MSG-T5Y3 "skip (hardlinked, nlink=${link_count}): ${path}"
         return 1
     fi
     # The status is read: the caller runs this inside an `if`, where errexit does not apply, so a failed chown or chmod
