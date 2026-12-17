@@ -436,8 +436,12 @@ drive_apply() {
         }
         case "${injected_acl_fault}" in
             readback-fail|restore-fail)
-                # The read-back is the claim's comparison; failing it leaves every write in place.
+                # The read-back is the claim's comparison; failing it leaves every write in place. It fails
+                # for the first path alone, so the path beside it is read back by the real comparison.
+                eval "$(declare -f ai_tools_project_permissions__check_group_fd \
+                    | sed '1s/^ai_tools_project_permissions__check_group_fd/real_check_group_fd/')"
                 ai_tools_project_permissions__check_group_fd() {
+                    if [[ -s "${TESTDIR}/injected" ]]; then real_check_group_fd "$@"; return; fi
                     local -n _stub_outcome="$6" _stub_detail="$7"
                     record_fault; _stub_outcome=unknown _stub_detail="injected"
                 } ;;
@@ -603,14 +607,16 @@ for parent_named in no yes; do
     build_tree
     mkdir "${proj}/shared"; : > "${proj}/shared/inner"
     chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/shared"
-    chmod 0750 "${proj}/shared"; chmod 0600 "${proj}/shared/inner"; chmod 0600 "${proj}/.env"
+    chmod 0750 "${proj}/shared"; chmod 0600 "${proj}/shared/inner"
     seal_shared() { chmod 0700 "${proj}/shared"; }
     parent_arguments=()
     [[ "${parent_named}" == no ]] || parent_arguments=("${proj}/shared")
+    # The sibling is the covered config/dev.pem: a secret-named path no '!' line covers is refused before the question.
     change_at_question 'Open the' seal_shared "${TESTDIR}/parent.out" unlock "${parent_arguments[@]}" \
-        "${proj}/shared/inner" "${proj}/.env"
+        "${proj}/shared/inner" "${proj}/config/dev.pem"
     if [[ "${CHANGE_RC}" == 1 ]] && [[ "$(perm "${proj}/shared/inner")" == 600 \
-            && "$(acl_of "${proj}/shared/inner")" != *":${SANDBOX_GROUP}:"* && "$(grant_of "${proj}/.env")" == match ]] \
+            && "$(acl_of "${proj}/shared/inner")" != *":${SANDBOX_GROUP}:"* \
+            && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
             && grep -qF "not changed: ${proj}/shared/inner -- the agent does not enter the directory ${proj}/shared" \
                 "${TESTDIR}/parent.out"; then
         pass "a directory above the path sealed while the question waits skips the child (named: ${parent_named}), and the sibling opens"
