@@ -123,8 +123,8 @@ ai_tools_owner_only__strip_sandbox_residue() {
 # and a directory 700, then the strip of ai_tools_owner_only__strip_sandbox_residue. <fd> is a descriptor
 # ai_tools_safe_paths__open_pinned_path pinned, and <type> the type it read from it, so the lock acts on the inode
 # the caller checked. Each call's status is read, and the end state is read back from that inode
-# (_ai_tools_owner_only__is_locked): the strip returns 1 both for a path without residue and for a removal that failed,
-# so the read-back, and not its status, decides.
+# (_ai_tools_owner_only__has_lock_permissions): the strip returns 1 both for a path without residue and for a removal
+# that failed, so the read-back, and not its status, decides.
 #
 # Returns 0 locked; 1 when a change failed or the read-back differs from the lock; 2 for a type other than a regular
 # file or a directory. AI_TOOLS_OWNER_ONLY__LOCK_MODE holds the mode the lock sets, for the caller's message on either
@@ -147,15 +147,16 @@ ai_tools_owner_only__lock_fd() {
         < <(stat -L -c $'%a\n%G' -- "${path}" 2>/dev/null) || return 1
     ai_tools_owner_only__strip_sandbox_residue "${fd}" "${file_type}" "${observed_group}" "${observed_mode}" \
         "${operator_group}" || true
-    _ai_tools_owner_only__is_locked "${path}" "${file_type}" "${operator_uid}" "${operator_group}" \
+    _ai_tools_owner_only__has_lock_permissions "${path}" "${file_type}" "${operator_uid}" "${operator_group}" \
         "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}"
 }
 
-# _ai_tools_owner_only__is_locked <path> <type> <operator-uid> <operator-group> <lock-mode>: 0 when the inode at <path>
-# is owned by <operator-uid>, in the group named <operator-group>, at <lock-mode> with neither the setgid nor the sticky
-# bit, and its ACL holds neither an access nor a default entry for the sandbox group; 1 otherwise, and for a read
-# that fails. A directory's setuid bit is not read: chmod keeps it under a numeric mode, and Linux does not act on it.
-_ai_tools_owner_only__is_locked() {
+# _ai_tools_owner_only__has_lock_permissions <path> <type> <operator-uid> <operator-group> <lock-mode>: 0 when the inode
+# at <path> is owned by <operator-uid>, in the group named <operator-group>, at <lock-mode> with neither the setgid
+# nor the sticky bit, and its ACL holds neither an access nor a default entry for the sandbox group; 1 otherwise,
+# and for a read that fails. A directory's setuid bit is not read: chmod keeps it under a numeric mode, and Linux does
+# not act on it.
+_ai_tools_owner_only__has_lock_permissions() {
     local path="$1" file_type="$2" operator_uid="$3" operator_group="$4" lock_mode="$5"
     local observed_uid="" observed_mode="" observed_group="" acl="" acl_line mode_bits=8#7777
     { IFS= read -r observed_uid; IFS= read -r observed_mode; IFS= read -r observed_group; } \
