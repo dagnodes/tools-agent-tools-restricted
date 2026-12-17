@@ -53,14 +53,55 @@ where a hook template or a resumed clone puts an operator-written file such
 as `hooks/deploy.pem`. The walk is
 [ref-section-g6s6](../../.claude/rules/secret-handling.rule.md#ref-section-g6s6).
 
+## Preview a lockdown
+
 ```bash
 atr projects lockdown --dry-run ~/src/api
 ```
 
-`--dry-run` names every path the lockdown would lock, and what it would strip
-from the paths you have already sealed by mode, and does not change a file.
-`-y` skips the confirmation; beside `--dry-run` it is refused with exit 2,
-since a dry run neither changes a path nor asks.
+```text
+ai-tools-lockdown: 2 secret-matching path(s) under /home/op/src/api:
+  [file] /home/op/src/api/.env  (already locked)
+  [file] /home/op/src/api/deploy/id_rsa
+ai-tools-lockdown: 1 of 2 secret-matching path(s) are already locked
+ai-tools-lockdown: 2 exemption(s) of the secret-patterns set in force exempt secret-named paths under /home/op/src/api:
+  !/*/node_modules  ->  212 secret-named path(s)
+  !/home/op/src/api/.env.example  ->  1 secret-named path(s)
+ai-tools-lockdown: 3 owner-only path(s) under /home/op/src/api, checked for sandbox residue:
+  [seal] /home/op/src/api/notes/todo.txt  ->  drop group
+  [owner-only] /home/op/src/api/archive
+  [owner-only] /home/op/src/api/.env.example  (exempt by !/home/op/src/api/.env.example)
+ai-tools-lockdown: 1 of 3 owner-only path(s) carry sandbox residue (listed above)
+ai-tools-lockdown: a path marked exempt stays sealed; atr projects secrets unlock <path> opens one that passes its checks
+ai-tools-lockdown: dry-run: no changes made
+```
+
+`--dry-run` lists what the scan read and does not change a file. The first list
+names every path whose name matches a pattern and that no `!` line exempts:
+`(already locked)` marks one that is yours alone already, and `(not read)` one
+whose owner and mode the scan could not read. A lockdown skips a hardlinked
+file, so a path on this list is one it tries to lock, not one it is sure
+to lock.
+
+The block after it counts, for each `!` line of your `secret-patterns`,
+the secret-named paths that line exempts. A path two lines cover is counted
+once, under the line that comes first.
+
+The second list names the paths you have already sealed by mode: `[seal]`
+with what the lockdown would strip from the path, and `[owner-only]` for one it
+leaves as it is. It leaves out the project directory itself, every path
+under an owner-only directory, a path an excluded line of your project registry
+covers, and a path the first list names. Where the project directory is itself
+owner-only, a line says so, and the second list is empty.
+
+A sealed path a `!` line covers ends with `(exempt by !` and the line. No
+lockdown opens it, so it stays sealed until `atr projects secrets unlock` opens
+it, which checks each path first
+([ref-section-g3q3](unlock.md#ref-section-g3q3)).
+
+The preview is text for you to read, and its wording changes between releases;
+a script reads the exit status. `-y` skips the confirmation; beside `--dry-run`
+it is refused with exit 2, since a dry run neither changes a path nor asks.
 
 ## Sealing a path by mode
 
@@ -128,6 +169,7 @@ what your file drops, and the files it refuses.
 ```text
 !/home/op/src/api/appsettings.Development.json
 !/home/op/src/api/*/appsettings.Development.json
+!/home/op/src/api/*/staticwebassets.development.json
 ```
 
 A pattern also matches some files a build or a run reads. A web project's
@@ -138,17 +180,21 @@ line this section opens with exempts the file, and the second each copy a build
 writes under the project, since the `*` of a `!` line spans directories: it
 covers every file of that name under the project, one created later included;
 a claim, a clone, `projects lockdown` and the handback then leave each shared.
-A `!` line on a directory exempts everything under it.
+The third line exempts the manifest of static web assets a web project's build
+writes under `obj/` on every build; its copy in `bin/` takes another name,
+which no shipped pattern matches. A `!` line on a directory exempts everything
+under it.
 
 Exempt a file only after reading it. What the agent reads can reach the model
 provider with its requests, so the file should hold only settings you are
 content to send there; an exemption opens it whatever it holds. Each of these
-holds shared settings by its framework's convention, and each fails a build
-or a run while it is locked:
+holds shared settings or build data by its framework's convention, and each
+fails a build or a run while it is locked:
 
 | File | Its framework's convention | Locked |
 |---|---|---|
 | .NET `appsettings.Development.json` | development settings; secrets go to `dotnet user-secrets` | `dotnet build` fails with `MSB3021` |
+| .NET `staticwebassets.development.json`, under `obj/` | build output: the static web assets and their paths | `dotnet build` fails with `UnauthorizedAccessException`, also when no input changed |
 | Angular `environment.development.ts`, `environment.prod.ts` (`environment.ts` does not match a shipped pattern) | compiled into the browser bundle | `ng build --configuration development` fails with `TS6053` |
 | a project `.npmrc` without a token | registry settings; the token goes in your `~/.npmrc` | npm skips the file and its settings without a message |
 | `.env.example` | the template a project ships, with placeholder values | a read inside a session is refused |

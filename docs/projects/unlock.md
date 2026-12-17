@@ -23,7 +23,7 @@ or directories of one claimed project, runs through `sudo`, and refuses
 the whole run, with no path changed, when it refuses one path. `--for` acts
 on a project in another enrolled operator's registry.
 
-## What it opens and what it refuses
+## What it opens and what it refuses <a id="ref-section-g3q3"></a>
 
 | The path you name | What `unlock` does |
 |---|---|
@@ -37,6 +37,11 @@ on a project in another enrolled operator's registry.
 | locked, an ACL entry for another account its mode masks now | refused: the unlock would bring that entry into effect too |
 | inside a locked directory you do not name | refused, naming the directory |
 | inside a directory whose permissions keep the agent out | refused, naming the directory |
+
+`atr projects lockdown --dry-run` lists the paths sealed under a project
+and ends the line of each one a `!` line covers with `(exempt by !`
+and the line: those are the secret-named paths this command opens
+where the table lets it ([Lockdown](lockdown.md)).
 
 ```bash
 printf '\n%s\n' '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secret-patterns

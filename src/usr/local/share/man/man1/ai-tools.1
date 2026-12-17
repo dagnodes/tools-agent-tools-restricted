@@ -963,8 +963,16 @@ For
 .BR stop :
 list the sessions a run would terminate, and terminate none of them. For
 .BR "projects lockdown" :
-report what would be locked, and what would be stripped from the paths you have
-already sealed by mode, without changing anything. For
+list the secret-matching paths, marking each one already locked to you,
+count the secret-named paths each
+.BR ! " line of your"
+.I secret-patterns
+file exempts, and list the paths you have already sealed by mode, with what
+would be stripped from each and the
+.BR ! " line that covers one,"
+without changing anything.
+The preview is text for a person and its wording changes between releases;
+a script reads the exit status. For
 .BR "projects unclaim \-\-force" :
 list every path that would change, with ownership and mode, and apply none of them.
 A registered project's unclaim previews itself, so this pairs with

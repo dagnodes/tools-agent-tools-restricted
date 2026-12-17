@@ -89,6 +89,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | m2p8 | [ref-section-m2p8](../docs/projects/lockdown.md#ref-section-m2p8) | A project directory named like a secret | docs/projects/lockdown.md | docs/projects/claim.md |  |
 | r3t3 | [ref-diagram-r3t3](../docs/projects/permissions.md#ref-diagram-r3t3) | The life of a file in a claimed project | docs/projects/permissions.md |  |  |
 | j7k9 | [ref-diagram-j7k9](../docs/projects/permissions.md#ref-diagram-j7k9) | The two grants on a claimed project | docs/projects/permissions.md |  |  |
+| g3q3 | [ref-section-g3q3](../docs/projects/unlock.md#ref-section-g3q3) | What it opens and what it refuses | docs/projects/unlock.md | docs/projects/lockdown.md |  |
 | f5q2 | [ref-section-f5q2](../docs/rpm-packaging.md#ref-section-f5q2) | Installing and upgrading | docs/rpm-packaging.md | docs/install/upgrade.md |  |
 | a6s8 | [ref-section-a6s8](../docs/rpm-packaging.md#ref-section-a6s8) | Signing and distribution | docs/rpm-packaging.md | docs/development/release.md |  |
 | z7m9 | [ref-section-z7m9](../docs/system/entrypoint-verification.md#ref-section-z7m9) | Strictness | docs/system/entrypoint-verification.md | docs/agents/index.md |  |
