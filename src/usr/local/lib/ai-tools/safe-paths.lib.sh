@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/safe-paths.lib.sh
 # Single source of truth for the system directories the ai-tools elevated helpers refuse to operate on, plus the guard
-# that enforces it, the check that holds a pinned descriptor to the path a helper authorized, and the pin built on it. Defense in depth
-# against an operator config error: the project registry alone would let a recursive chown/setgid/setfacl/relabel run
-# wherever it points, so a system directory mistakenly added to it (or passed to a helper) could be rewritten. This list
-# is the independent backstop -- the launch wrapper, the claim CLI, and every elevated helper refuse a protected target
-# regardless of the registry, before acting. Each function states the rule it applies; which consumers call
-# which, and what a failed load does, are in safe-paths.rule.md.
+# that enforces it, the check that holds a pinned descriptor to the path a helper authorized, and the pin built on it.
+# Defense in depth against an operator config error: the project registry alone would let a recursive
+# chown/setgid/setfacl/relabel run wherever it points, so a system directory mistakenly added to it (or passed
+# to a helper) could be rewritten. This list is the independent backstop -- the launch wrapper, the claim CLI, and every
+# elevated helper refuse a protected target regardless of the registry, before acting. Each function states the rule it
+# applies; which consumers call which, and what a failed load does, are in safe-paths.rule.md.
 #
 # Sourced (not executed) so every consumer shares ONE list and ONE matcher. Deployed 644 root:root (world-readable,
 # and it does not carry any secrets; the operator wrapper, the CLI, and the root helpers all read it) like msg.lib.sh /
@@ -117,19 +117,19 @@ ai_tools_safe_paths__is_pinned_fd_at_path() {
     [[ "${descriptor_path}" == "${expected_path}" ]]
 }
 
-# ai_tools_safe_paths__open_pinned_path <path> [<identity>] Open <path> read-only and hold the inode it names, for a root
-# change made through /proc/self/fd/<fd>. The path's identity and type are read without following a link, and anything
-# but a regular file or a directory is refused before the open, since the open would follow a symbolic link and block
-# on a FIFO. Identity, owner, group, mode, link count and type are then read from the descriptor, and the pin holds when
-# the two reads name one inode of one type and ai_tools_safe_paths__is_pinned_fd_at_path holds. An <identity> recorded
-# earlier (`<device>:<inode>`, as `stat -c %d:%i` prints it) must equal the path's identity at the open as well, so
-# a caller that listed a path applies to the inode it listed. <path> is the real path the caller authorized.
+# ai_tools_safe_paths__open_pinned_path <path> [<identity>] Open <path> read-only and hold the inode it names,
+# for a root change made through /proc/self/fd/<fd>. The path's identity and type are read without following a link,
+# and anything but a regular file or a directory is refused before the open, since the open would follow a symbolic link
+# and block on a FIFO. Identity, owner, group, mode, link count and type are then read from the descriptor, and the pin
+# holds when the two reads name one inode of one type and ai_tools_safe_paths__is_pinned_fd_at_path holds. An <identity>
+# recorded earlier (`<device>:<inode>`, as `stat -c %d:%i` prints it) must equal the path's identity at the open
+# as well, so a caller that listed a path applies to the inode it listed. <path> is the real path the caller authorized.
 #
 # Returns 0 with the descriptor open in AI_TOOLS_SAFE_PATHS__PINNED_FD, which the caller closes, and the fields read
 # from it in AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY, _UID, _GID, _GROUP (the group's name), _MODE (octal), _LINKS
 # and _TYPE (`stat`'s %F: `regular file`, `regular empty file` or `directory`). Returns 2 for a path of another type
-# and 1 for every other refusal: a path it cannot read or open, an identity other than <identity>, two reads that
-# disagree, or a kernel name other than <path>. No descriptor is left open on a non-zero status, and the fields are
+# and 1 for every other refusal: a path it cannot read or open, an identity other than <identity>, two reads
+# that disagree, or a kernel name other than <path>. No descriptor is left open on a non-zero status, and the fields are
 # empty.
 # shellcheck disable=SC2034  # the fields are outputs, read by the helpers that change a pinned inode
 ai_tools_safe_paths__open_pinned_path() {

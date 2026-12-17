@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/secrets-helper.sh
 # Hermetic unit tests for the deployed ai-tools-secrets helper, the root half of `atr projects secrets lock`
-# and `unlock`. Run as root against a fixture project with a dummy registry and a fixture secret-patterns file. The areas:
-# the checks every path passes before any path changes, each refusal leaving the tree byte for byte as it was; each row
-# of the lock's table and of the unlock's; the questions, answered through a pseudo-terminal and refused without one;
-# a path replaced between the list and the apply; and a refused secret-patterns file. The file is named so that no
-# secret pattern matches it: a file the session writes under such a name is sealed by the handback.
+# and `unlock`. Run as root against a fixture project with a dummy registry and a fixture secret-patterns file.
+# The areas: the checks every path passes before any path changes, each refusal leaving the tree byte for byte as it
+# was; each row of the lock's table and of the unlock's; the questions, answered through a pseudo-terminal and refused
+# without one; a path replaced between the list and the apply; and a refused secret-patterns file. The file is named
+# so that no secret pattern matches it: a file the session writes under such a name is sealed by the handback.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -32,7 +32,8 @@ outside="${TESTDIR}/outside"
 sandbox_uid="$(id -u "${SANDBOX_USER}")"
 sandbox_gid="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)"
 
-# build_tree: the fixture project, rebuilt whole before each section, every path the operator's unless it says otherwise.
+# build_tree: the fixture project, rebuilt whole before each section, every path the operator's unless it says
+# otherwise.
 build_tree() {
     rm -rf "${proj}" "${proj2}" "${outside}"
     mkdir -p "${proj}/keys" "${proj}/config" "${proj}/excluded" "${proj}/.git" "${proj}/opendir" "${proj2}" "${outside}"
@@ -236,8 +237,8 @@ else
 fi
 
 # ── A path replaced between the list and the apply ───────────────────────────
-# The question holds the run between the list and the apply. The file listed is renamed aside and another created
-# at its name while the question waits; the apply must skip the new file, name it, and end non-zero.
+# The question holds the run between the list and the apply. The file listed is renamed aside and another created at its
+# name while the question waits; the apply must skip the new file, name it, and end non-zero.
 section "ai-tools-secrets: a path replaced between the list and the apply"
 build_tree
 mkfifo "${TESTDIR}/answer"

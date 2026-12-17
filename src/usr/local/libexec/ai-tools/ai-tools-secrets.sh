@@ -3,8 +3,8 @@
 # /usr/local/libexec/ai-tools/ai-tools-secrets
 # Locks named paths of a claimed project to the operator alone, or opens named locked paths to the agent: the root half
 # of `atr projects secrets lock` and `atr projects secrets unlock`, one helper for the two directions of one operation.
-# It changes exactly the paths it is given and does not walk a directory: a directory locked takes its subtree out of
-# the agent's reach by its mode, and a directory opened leaves each path inside it at the mode it has.
+# It changes exactly the paths it is given and does not walk a directory: a directory locked takes its subtree
+# out of the agent's reach by its mode, and a directory opened leaves each path inside it at the mode it has.
 #
 # Every path is checked before any path changes, and one refusal refuses the run: each path must be its own real path,
 # pass the protected-paths backstop, lie in one claimed, enabled project of one operator outside every registry '!'
@@ -16,8 +16,8 @@
 # at that path. A path that differs at the apply is skipped and named, and the run exits 1.
 #
 # What each direction does with each kind of path, why a '!' line refuses a lock and an uncovered secret-named path
-# refuses an unlock, and what a lock does not stop, are secret-handling.rule.md's. Run by YOU through sudo, as
-# `atr projects secrets lock|unlock` runs it (usage() states the command line); there is no sudoers rule for it.
+# refuses an unlock, and what a lock does not stop, are secret-handling.rule.md's. Run by YOU through sudo,
+# as `atr projects secrets lock|unlock` runs it (usage() states the command line); there is no sudoers rule for it.
 # Installed 750 root:root.
 
 set -euo pipefail
@@ -122,8 +122,8 @@ source /usr/local/lib/ai-tools/log.lib.sh || true
 # a fail-closed stub, so every path is refused as outside a project.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/operator.lib.sh
 source /usr/local/lib/ai-tools/operator.lib.sh 2>/dev/null || ai_tools_operator__resolve_owner() { return 1; }
-# The required libraries load bare under `set -e`, as every root helper's do (safe-paths.rule.md): the backstop and
-# the pin, the lock and the strip, the yes/no question, the registry grammar, and the classifier.
+# The required libraries load bare under `set -e`, as every root helper's do (safe-paths.rule.md): the backstop
+# and the pin, the lock and the strip, the yes/no question, the registry grammar, and the classifier.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/safe-paths.lib.sh
 source /usr/local/lib/ai-tools/safe-paths.lib.sh
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/owner-only.lib.sh
@@ -252,8 +252,8 @@ _ai_tools_secrets__end_on_failed_match() {
         || die MSG-J6C8 "the secret-patterns match failed (status $1) for $(_ai_tools_secrets__show "$2") -- no path was changed; reinstall ai-tools-base"
 }
 
-# _ai_tools_secrets__classify <path>: run the classifier on <path>, and end the run on a match it could not make.
-# Sets _ai_tools_secrets__secret_status to its status, 0 or 1.
+# _ai_tools_secrets__classify <path>: run the classifier on <path>, and end the run on a match it could not make. Sets
+# _ai_tools_secrets__secret_status to its status, 0 or 1.
 _ai_tools_secrets__classify() {
     _ai_tools_secrets__secret_status=0
     ai_tools_secret_patterns__is_secret_path "$1" || _ai_tools_secrets__secret_status=$?

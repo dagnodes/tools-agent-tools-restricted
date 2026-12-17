@@ -201,12 +201,12 @@ declare -rA OPTION_SPELLINGS=(
 # verb_in <command> <path>... -- true when <command> is one of the named command paths.
 #
 # A command path is the leading argument tokens that spell a command, as one space-joined string: a token matching
-# ^[a-z][a-z-]*$ is a command word; the first one is the path, where it names a COLLECTION the next command word is
-# its verb, and where those two name a SUB_COLLECTION the next command word is its verb, so the path is at most three
-# tokens and ends at the first option or path argument. A bare collection is its
-# `list`, no tokens at all is `--help`, and `-h` and the bare word `help` are `--help`. The options answered
-# as commands, `--help` and `--version`, are paths of their own. read_command applies the rule once, to COMMAND,
-# and every verb table is keyed on it, the shape tests/unit/man.sh reads for ai-tools-admin(8).
+# ^[a-z][a-z-]*$ is a command word; the first one is the path, where it names a COLLECTION the next command word is its
+# verb, and where those two name a SUB_COLLECTION the next command word is its verb, so the path is at most three tokens
+# and ends at the first option or path argument. A bare collection is its `list`, no tokens at all is `--help`, and `-h`
+# and the bare word `help` are `--help`. The options answered as commands, `--help` and `--version`, are paths of their
+# own. read_command applies the rule once, to COMMAND, and every verb table is keyed on it, the shape tests/unit/man.sh
+# reads for ai-tools-admin(8).
 verb_in() {
     local verb="$1"; shift
     local name; for name in "$@"; do [[ "${verb}" == "${name}" ]] && return 0; done
@@ -5800,10 +5800,10 @@ cmd_project_lockdown() {
 # what each one takes; the contract is secret-handling.rule.md's. The checks here run as the invoker, ahead of the sudo,
 # so a path this account names wrongly is refused before the password prompt.
 
-# _ai_tools_ai_tools__find_link_under_project <path> <project>  -- print the first component of <path>, read as typed from / and made
-# absolute against the working directory, that is a symbolic link whose own directory is <project> or under it,
-# and return 0; return 1 when no such component exists. A link above the project root is the host's layout (a /home
-# that is a link) and is not reported.
+# _ai_tools_ai_tools__find_link_under_project <path> <project>  -- print the first component of <path>, read as typed
+# from / and made absolute against the working directory, that is a symbolic link whose own directory is <project>
+# or under it, and return 0; return 1 when no such component exists. A link above the project root is the host's
+# layout (a /home that is a link) and is not reported.
 _ai_tools_ai_tools__find_link_under_project() {
     local typed="$1" project="$2" rest prefix="" component parent
     [[ "${typed}" == /* ]] || typed="${PWD}/${typed}"
@@ -5826,11 +5826,11 @@ _ai_tools_ai_tools__find_link_under_project() {
     return 1
 }
 
-# _ai_tools_ai_tools__run_project_secrets <lock|unlock> [--yes] [--] <path>...  -- check each path as the invoker, then run ai-tools-secrets
-# through sudo on their real paths. Each path is an existing file or directory under one claimed, enabled project
-# a session can reach, other than the project's own directory, and typed without a symbolic link under the project
-# root. `--yes` is lock's alone. Under `--for` the target's registry snapshot is read after the command line
-# and before the paths, which read it. The helper's decline (6) is this command's exit.
+# _ai_tools_ai_tools__run_project_secrets <lock|unlock> [--yes] [--] <path>...  -- check each path as the invoker, then
+# run ai-tools-secrets through sudo on their real paths. Each path is an existing file or directory under one claimed,
+# enabled project a session can reach, other than the project's own directory, and typed without a symbolic link
+# under the project root. `--yes` is lock's alone. Under `--for` the target's registry snapshot is read
+# after the command line and before the paths, which read it. The helper's decline (6) is this command's exit.
 _ai_tools_ai_tools__run_project_secrets() {
     local direction="$1" a assume_yes=false options_ended=false project="" real link
     shift

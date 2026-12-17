@@ -64,8 +64,8 @@ array_items() {
 }
 
 # dispatch_paths : every command path the dispatch accepts. A top-level arm whose body calls a `<noun>_dispatch`
-# function contributes one path per arm of that function, a sub-collection's verb being one quoted arm of two words;
-# any other arm is a path of one token.
+# function contributes one path per arm of that function, a sub-collection's verb being one quoted arm of two words; any
+# other arm is a path of one token.
 dispatch_paths() {
     awk '
         /^[a-z_]+_dispatch\(\) \{/ { fn=$1; sub(/\(\).*/, "", fn); infn=fn; next }

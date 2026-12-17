@@ -250,8 +250,8 @@ else
 fi
 
 # ── ai_tools_safe_paths__open_pinned_path: the shared pin ─────────────────────────────────────────────────────────────
-# The pin ai-tools-lockdown and ai-tools-secrets apply through. A real file and a real directory are the controls that
-# it pins; each refusal must also leave no descriptor open, read as the count of this shell's descriptors.
+# The pin ai-tools-lockdown and ai-tools-secrets apply through. A real file and a real directory are the controls
+# that it pins; each refusal must also leave no descriptor open, read as the count of this shell's descriptors.
 section "protected-paths backstop: the shared pin of a path"
 if ! declare -F ai_tools_safe_paths__open_pinned_path >/dev/null 2>&1; then
     skip "the shared pin" "the installed library does not define ai_tools_safe_paths__open_pinned_path"

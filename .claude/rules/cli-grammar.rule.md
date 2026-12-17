@@ -301,8 +301,9 @@ to find one through, and it iterates the **enabled** set where the dispatch read
 path, `--version`. `COLLECTIONS` names the plural nouns a verb follows, and a bare one runs its `list`.
 `SUB_COLLECTIONS` names the two-word paths a further verb follows (`projects secrets`); one does not have a `list`,
 so a bare one names its verbs with exit 2 and runs none. `atr projects secrets lock <path>...` projects
-as `POST /projects/{project}/secrets:lock`, the paths in the request body, and `unlock` as `:unlock`. Every gating table keys on the **command path**
-rather than on one token, and `tests/unit/cli-verbs.sh` holds each dispatched path to a classification in them.
+as `POST /projects/{project}/secrets:lock`, the paths in the request body, and `unlock` as `:unlock`. Every gating table
+keys on the **command path** rather than on one token, and `tests/unit/cli-verbs.sh` holds each dispatched path
+to a classification in them.
 
 **One registry carries those nouns.** `~/.config/ai-tools/project-registry` has one entry format and every claimed
 directory is a line in it, so a clone is a **kind** of project derived from the path prefix rather than a collection

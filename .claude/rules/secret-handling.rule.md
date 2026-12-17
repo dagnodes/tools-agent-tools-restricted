@@ -16,8 +16,9 @@ paths:
 Two consumers classify paths against one shared set and revoke `SANDBOX_USER`'s read: `ai-tools-chown` reactively (per
 agent-written path, see [ownership-and-hooks](ownership-and-hooks.rule.md)) and `ai-tools-lockdown` proactively (over
 a whole project). `ai-tools-secrets` locks and opens the paths an operator names, with the same lock and the same set
-([The lock and unlock of named paths](#the-lock-and-unlock-of-named-paths-ai-tools-secrets)). A path is secret-named when its basename matches a pattern of the set and no `!` line of the set
-exempts it ([Shared secret-pattern set](#shared-secret-pattern-set-one-source-one-matcher)).
+([The lock and unlock of named paths](#the-lock-and-unlock-of-named-paths-ai-tools-secrets)). A path is secret-named
+when its basename matches a pattern of the set and no `!` line of the set exempts it ([Shared secret-pattern
+set](#shared-secret-pattern-set-one-source-one-matcher)).
 
 ## Reactive: `ai-tools-chown`
 A secret-named file the agent wrote is breached. `ai-tools-chown` classifies the canonical path against the shared set
@@ -42,8 +43,8 @@ This revokes read only. `SANDBOX_USER` is a group-writer on the project dir (not
 unlink/replace the path; a replacement is agent-written and re-triggers the same handling, and the audit log is
 root-owned. A project-wide sticky bit does not apply: `SANDBOX_USER` is a group-writer and handed-back files are
 `<you>`-owned, so it would block the agent's atomic-rename re-edits. To prevent unlink/replace of the operator's own
-secrets, place them in a dir the agent cannot write (`700 <you>:<you>`, what `atr projects secrets lock` makes of a directory)
-and `!`-exclude it — the allowlist is not a read boundary.
+secrets, place them in a dir the agent cannot write (`700 <you>:<you>`, what `atr projects secrets lock` makes
+of a directory) and `!`-exclude it — the allowlist is not a read boundary.
 
 <a id="ref-definition-e3h3"></a>**Owner-only seal**
 
@@ -53,14 +54,14 @@ default ACL, no mask recalculation, mode bits untouched — and a sealed directo
 count is reported, and a project root at such a mode is refused by the claim before its first write
 ([cli](cli.rule.md)): the claim does not add a grant under the seal, and no session starts in an owner-only directory,
 whichever account owns it. The unclaim walks a sealed path like any other, clearing its ACL, regrouping it and removing
-group write and a directory's setgid bit, which leaves its mode bits owner-only. `atr projects secrets unlock` is how
-a path opts in: it lists the path and asks once, with a default of no and no option that answers the question
-([The lock and unlock of named paths](#the-lock-and-unlock-of-named-paths-ai-tools-secrets)). Granting it would
-not keep it protective: `setfacl -m` recalculates the mask to cover the entries it adds, so a `700` directory would come
-back `0770`, with write on it and the ability to unlink the secrets inside. Every walk also **strips** the sandbox
-residue such a path inherited at creation — the project group, the setgid bit and the default ACL — rather than merely
-skipping it, since a later `chmod 700` masks that residue and does not remove it, and widening the mode later would
-re-activate the grant over everything already inside. `owner-only.lib.sh` is the reference for which paths are sealed,
+group write and a directory's setgid bit, which leaves its mode bits owner-only. `atr projects secrets unlock` is
+how a path opts in: it lists the path and asks once, with a default of no and no option that answers the question ([The
+lock and unlock of named paths](#the-lock-and-unlock-of-named-paths-ai-tools-secrets)). Granting it would not keep it
+protective: `setfacl -m` recalculates the mask to cover the entries it adds, so a `700` directory would come back
+`0770`, with write on it and the ability to unlink the secrets inside. Every walk also **strips** the sandbox residue
+such a path inherited at creation — the project group, the setgid bit and the default ACL — rather than merely skipping
+it, since a later `chmod 700` masks that residue and does not remove it, and widening the mode later would re-activate
+the grant over everything already inside. `owner-only.lib.sh` is the reference for which paths are sealed,
 what the strip removes, and why a numeric `chmod` and a default ACL leave the residue in place. A `!`-exclusion is
 the stronger form: an excluded subtree is skipped by every walk whatever its mode.
 
@@ -250,36 +251,35 @@ decision about what the agent may read there; the refusal names that line and a 
 
 `atr projects secrets lock` and `atr projects secrets unlock` run `ai-tools-secrets`
 (`/usr/local/libexec/ai-tools/ai-tools-secrets`), through the caller's general sudo grant and without a sudoers rule,
-on paths an operator names. Each changes exactly the paths named: neither walks a directory, so a directory locked
-takes its subtree out of the agent's reach by its mode, and a directory opened leaves each path inside it at the mode
-it has.
+on paths an operator names. Each changes exactly the paths named: neither walks a directory, so a directory locked takes
+its subtree out of the agent's reach by its mode, and a directory opened leaves each path inside it at the mode it has.
 
 **Every path is checked before any path changes, and one refusal refuses the run.** The helper accepts an absolute path
-that `realpath -e` returns unchanged, and the CLI resolves what the operator typed and refuses a path typed through
-a symbolic link under the project root, naming the real path ([cli](cli.rule.md)). Each path passes the protected-paths
-backstop; lies in one claimed, enabled project of one operator, the operator its owner resolution names, outside every
-registry `!` and `%` line; is neither that project's own directory nor at or inside a `.git` directory; and is
-a directory, or a regular file with one link, that the operator or `SANDBOX_USER` owns. The operator's secret-patterns
-file must load ([Shared secret-pattern set](#shared-secret-pattern-set-one-source-one-matcher) states what a refused
-file does). `unlock` grants the agent access, so it reads the operator-configuration overlap beside the backstop
-and refuses on it ([ref-section-u8s7](safe-paths.rule.md#ref-section-u8s7)); `lock` takes access away and does not
-read it. A refusal of the backstop or the overlap exits 3, and every other refusal exits 1.
+that `realpath -e` returns unchanged, and the CLI resolves what the operator typed and refuses a path typed
+through a symbolic link under the project root, naming the real path ([cli](cli.rule.md)). Each path passes
+the protected-paths backstop; lies in one claimed, enabled project of one operator, the operator its owner resolution
+names, outside every registry `!` and `%` line; is neither that project's own directory nor at or inside a `.git`
+directory; and is a directory, or a regular file with one link, that the operator or `SANDBOX_USER` owns. The operator's
+secret-patterns file must load ([Shared secret-pattern set](#shared-secret-pattern-set-one-source-one-matcher) states
+what a refused file does). `unlock` grants the agent access, so it reads the operator-configuration overlap beside
+the backstop and refuses on it ([ref-section-u8s7](safe-paths.rule.md#ref-section-u8s7)); `lock` takes access away
+and does not read it. A refusal of the backstop or the overlap exits 3, and every other refusal exits 1.
 
 **`lock`** refuses a path a `!` line of the operator's set covers, naming the line, since the lock would not hold:
 a file saved by rename is created shared, and no scan locks an exempt name again. A directory a `!` line covers only
 inside is locked. A secret-named path and an owner-only one are locked without a question; every other path is listed
-and asked about with a default of no, which `--yes` answers and `AI_TOOLS_ASSUME_YES` does not, and without
-a terminal and without `--yes` the run prints the list and refuses. The lock is the lockdown's, one implementation
-for both helpers (`ai_tools_owner_only__lock_fd`): a file `600`, a directory `700`, owner `<you>:<you>`, the residue
-stripped. It does not write the secret-patterns file.
+and asked about with a default of no, which `--yes` answers and `AI_TOOLS_ASSUME_YES` does not, and without a terminal
+and without `--yes` the run prints the list and refuses. The lock is the lockdown's, one implementation for both helpers
+(`ai_tools_owner_only__lock_fd`): a file `600`, a directory `700`, owner `<you>:<you>`, the residue stripped. It does
+not write the secret-patterns file.
 
 **`unlock`** reports a path that is not owner-only and leaves it as it is. It refuses an owner-only secret-named path
 that no `!` line covers, printing the line to add (`ai_tools_conf__format_exclusion_line`), since the next scan would
 lock it again, and a path under an owner-only directory the run does not name, naming that directory, which the agent
 does not enter. It lists every other owner-only path, a secret-named one with the line that covers it, and asks once
-with a default of no; no option and no environment answers the question, and a run without a terminal refuses.
-An opened path takes the claim's grant on its current owner bits through the pinned descriptor: `SANDBOX_GROUP`,
-setgid on a directory, the entries `ai_tools_project_permissions__build_acl_specification` builds under `setfacl -n`
+with a default of no; no option and no environment answers the question, and a run without a terminal refuses. An opened
+path takes the claim's grant on its current owner bits through the pinned descriptor: `SANDBOX_GROUP`, setgid
+on a directory, the entries `ai_tools_project_permissions__build_acl_specification` builds under `setfacl -n`
 with the mask `ai_tools_project_permissions__get_owner_permissions` gives, and a directory's default entries, so a file
 ends `660` and a directory `2770`. An execute bit the lock removed is not restored. Each call's status is read,
 and the group and mode are read back from the pinned inode. Directories are opened parents first, so a path named beside
@@ -291,12 +291,12 @@ the owner, the link count and, for `unlock`, the owner-only mode from the descri
 and named on a `not changed:` line, and the run exits 1 after the rest. A decline exits 6 with no path changed. Each
 change is one structured line under the tag `ai-tools-secrets` and in `secrets.log` ([logging](logging.rule.md)).
 
-**What a lock does not stop.** A session holds write on a project's directories, so it
-can rename a sealed file to another name or place, delete it, or put another file under its name; the content stays
-unreadable to it, since the file's mode refuses the open. A sealed directory is not entered, and `rename(2)` refuses
-moving it into another directory, which needs write on the directory moved (`tests/boundary/access.sh`); a rename
-beside itself stays possible. `unlock` opens what sits at the name the operator types and does not tell a file moved
-there from one sealed in place: the inode, its owner and its mode are a sealed file's. The operator is the control
-here: the list, with the `!` line beside each secret-named path, and the default of no. The pages say to read a file
-before unlocking it, with no session running, and that a real secret belongs outside every claimed project. A record
-of what root sealed where, which would let the helper refuse a moved file and take `--yes` on `unlock`, is not built.
+**What a lock does not stop.** A session holds write on a project's directories, so it can rename a sealed file
+to another name or place, delete it, or put another file under its name; the content stays unreadable to it, since
+the file's mode refuses the open. A sealed directory is not entered, and `rename(2)` refuses moving it into another
+directory, which needs write on the directory moved (`tests/boundary/access.sh`); a rename beside itself stays possible.
+`unlock` opens what sits at the name the operator types and does not tell a file moved there from one sealed in place:
+the inode, its owner and its mode are a sealed file's. The operator is the control here: the list, with the `!` line
+beside each secret-named path, and the default of no. The pages say to read a file before unlocking it, with no session
+running, and that a real secret belongs outside every claimed project. A record of what root sealed where, which would
+let the helper refuse a moved file and take `--yes` on `unlock`, is not built.

@@ -272,8 +272,8 @@ _ai_tools_secret_patterns__format_list() {
 
 # ai_tools_secret_patterns__is_exempt_path <path>: return 0 when a loaded exemption covers <path> or an ancestor of it,
 # with AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION holding the first that does, as the set in force holds it: a `glob`
-# exemption as written, a `path` exemption as its real path. Return 1, with the variable empty, when none covers it;
-# 3 while the loaded file is refused; and the finder's own status, neither 0 nor 1, for a match the library could not
+# exemption as written, a `path` exemption as its real path. Return 1, with the variable empty, when none covers it; 3
+# while the loaded file is refused; and the finder's own status, neither 0 nor 1, for a match the library could not
 # make, with the variable empty on each. Reads the exemptions alone, so it answers for a path whose name no pattern
 # matches as for one whose name does. A `glob` exemption covers through ai_tools_conf__find_covering_path; a `path`
 # exemption covers itself and the paths under it by string comparison, so no character of a real path is read
@@ -308,12 +308,12 @@ ai_tools_secret_patterns__is_exempt_path() {
 # (ai_tools_secret_patterns__is_exempt_path), 1 otherwise; return 3 while the loaded file is refused, and the finder's
 # own status, neither 0 nor 1, for a match the library could not make -- every caller refuses the path or the run
 # on either, and on an exemption of any other kind. What decided the call is published beside the status:
-# AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN, the pattern the basename matched, and
-# AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION, the exemption that covered the path, each as the set in force holds it.
-# Both are empty for a path no pattern names, and both are cleared on a status other than 0 or 1. Loads the set on first
-# call. The basename match runs first, so a path no pattern names does not walk its ancestors. Both matches run in this
-# shell, and the caller's nocasematch setting is restored after each, so a caller relying on a case-sensitive [[ ]]
-# or case statement is unaffected.
+# AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN, the pattern the basename matched,
+# and AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION, the exemption that covered the path, each as the set in force holds
+# it. Both are empty for a path no pattern names, and both are cleared on a status other than 0 or 1. Loads the set
+# on first call. The basename match runs first, so a path no pattern names does not walk its ancestors. Both matches run
+# in this shell, and the caller's nocasematch setting is restored after each, so a caller relying on a case-sensitive [[
+# ]] or case statement is unaffected.
 # shellcheck disable=SC2034  # both published values are outputs, read by ai-tools-secrets and the test suite
 ai_tools_secret_patterns__is_secret_path() {
     local path="$1" base pattern nocasematch_was_on=false

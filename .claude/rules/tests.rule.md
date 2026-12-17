@@ -458,20 +458,20 @@ with the same function on a real path as the control; the predicate they share i
 and why that guarantee carries a runtime half alone is [ref-section-u5h4](safe-paths.rule.md#ref-section-u5h4). No live
 daemon, no SELinux dependency, no wrapper. Run as root (needed to set arbitrary ownership and create third-party-owned
 fixtures). A fixture tree is `chown`ed to the projects user before the run, or the owner guard skips it.
-`secrets-helper.sh` drives `ai-tools-secrets` over a fixture project: each check before a path changes, refusing with
-the tree as it was; each row of the lock's table and of the unlock's, the unlock's read back through the claim's own
-verifier; each question answered through a pseudo-terminal (`script`) and refused without a terminal; and a path
+`secrets-helper.sh` drives `ai-tools-secrets` over a fixture project: each check before a path changes, refusing
+with the tree as it was; each row of the lock's table and of the unlock's, the unlock's read back through the claim's
+own verifier; each question answered through a pseudo-terminal (`script`) and refused without a terminal; and a path
 replaced while the question waits, which the apply skips and names. Its name does not match a secret pattern, since
 the handback seals a file the session writes under such a name. `secret-patterns.sh` is the odd one out: it sources
 the shared classifier library (`secret-patterns.lib.sh`) and forces the shipped set through the loader, pinning
-the classifier itself — credential names match case-insensitively, while
-plain configs and build artifacts the toolchain must read do not — then drives each file the loader refuses beside
-a valid control and the paths a `!` line covers, and loads the installed `/usr/share/ai-tools/secret-patterns`
-as an operator's file, which the drift report must find equal to the array, beside a copy without one entry it names.
-Every helper file that classifies a fixture forces the shipped set through the loader's file hook as well, so no case
-reads the projects user's own `secret-patterns`. `control-plane.sh` pins the two unit-search-path readers
-`ai-tools-admin status` reports from: the drift reader tells a clean chain from a failed reading by status,
-and the unexpected-entry reader leaves the entry in place and clamps a name the account chose.
+the classifier itself — credential names match case-insensitively, while plain configs and build artifacts the toolchain
+must read do not — then drives each file the loader refuses beside a valid control and the paths a `!` line covers,
+and loads the installed `/usr/share/ai-tools/secret-patterns` as an operator's file, which the drift report must find
+equal to the array, beside a copy without one entry it names. Every helper file that classifies a fixture forces
+the shipped set through the loader's file hook as well, so no case reads the projects user's own `secret-patterns`.
+`control-plane.sh` pins the two unit-search-path readers `ai-tools-admin status` reports from: the drift reader tells
+a clean chain from a failed reading by status, and the unexpected-entry reader leaves the entry in place and clamps
+a name the account chose.
 
 `layout.sh` loads the checkout's layout library by path, with the sandbox tokens substituted into a copy as `install.sh`
 substitutes them, and drives each reader, the validator, the entry set, the `--check` stream and the reconcile's

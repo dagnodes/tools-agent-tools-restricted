@@ -651,8 +651,8 @@ fi
 
 # ai-tools-secrets locks named paths to the operator and opens locked ones to the agent. Reaching it would let the agent
 # open what the operator locked, so this is the boundary half of the pair whose runtime half (each check before a path
-# changes) is in tests/unit/secrets-helper.sh: the helper is 750 root:root in the root-only helper directory, and
-# the sandbox account does not hold a sudo rule.
+# changes) is in tests/unit/secrets-helper.sh: the helper is 750 root:root in the root-only helper directory,
+# and the sandbox account does not hold a sudo rule.
 secrets_helper=/usr/local/libexec/ai-tools/ai-tools-secrets
 if [[ ! -e "${secrets_helper}" ]]; then
     skip "lock and unlock helper not agent-reachable" "not installed at ${secrets_helper}"
@@ -664,11 +664,11 @@ else
     pass "the agent cannot execute or write ai-tools-secrets (the lock and unlock of named paths)"
 fi
 
-# A directory the operator locked (700, theirs) inside a tree the agent co-writes cannot be moved into another directory:
-# rename(2) needs write on a directory that changes parent, since its `..` entry changes, and the agent holds none
-# on it. A directory the agent holds moves into the same destination, the control that the agent writes both parents.
-# Each outcome is read from the tree afterwards. A rename beside itself in the same parent stays possible, which
-# secret-handling.rule.md states as the residual of a lock; it is not probed.
+# A directory the operator locked (700, theirs) inside a tree the agent co-writes cannot be moved into another
+# directory: rename(2) needs write on a directory that changes parent, since its `..` entry changes, and the agent holds
+# none on it. A directory the agent holds moves into the same destination, the control that the agent writes both
+# parents. Each outcome is read from the tree afterwards. A rename beside itself in the same parent stays possible,
+# which secret-handling.rule.md states as the residual of a lock; it is not probed.
 mv_parent="${TESTDIR}/claimed"
 mkdir "${mv_parent}/locked-dir" "${mv_parent}/dest"
 chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mv_parent}/locked-dir"

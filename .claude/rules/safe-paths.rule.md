@@ -80,27 +80,26 @@ by `AI_TOOLS_ASSUME_YES` or by a verb's `-y`, and a run with no terminal decline
 ### `ai_tools_safe_paths__is_pinned_fd_at_path <fd> <path>` — the pinned inode is the one at the authorized path <a id="ref-section-u5h4"></a>
 
 Every elevated helper that changes a path — `ai-tools-chown`, `-setgid`, `-setfacl`, `-lockdown`, `-secrets`
-and `-unclaim` — pins
-the inode with an open descriptor, re-reads identity, owner and type from the descriptor, and mutates
-through `/proc/self/fd`. The sandbox account is a group-writer on the tree, so it can rename a directory aside and plant
-a symlink of its name at any instant, and it can start the setgid pass itself through the handback client. The identity
-comparison catches a swapped leaf and not a swapped ancestor, so each helper also requires the kernel's own name
-for the pinned inode to equal the path it authorized, through this predicate, called after the identity check
-and before the owner guard; the predicate's doc comment holds the mechanism. Each call site takes a non-zero status
-as a refusal, so a library that loads without defining it refuses the path the same way.
+and `-unclaim` — pins the inode with an open descriptor, re-reads identity, owner and type from the descriptor,
+and mutates through `/proc/self/fd`. The sandbox account is a group-writer on the tree, so it can rename a directory
+aside and plant a symlink of its name at any instant, and it can start the setgid pass itself through the handback
+client. The identity comparison catches a swapped leaf and not a swapped ancestor, so each helper also requires
+the kernel's own name for the pinned inode to equal the path it authorized, through this predicate, called
+after the identity check and before the owner guard; the predicate's doc comment holds the mechanism. Each call site
+takes a non-zero status as a refusal, so a library that loads without defining it refuses the path the same way.
 
 `ai_tools_safe_paths__open_pinned_path` is that sequence as one function, which `ai-tools-lockdown`
 and `ai-tools-secrets` take their pin from; `ai-tools-chown`, `-setgid`, `-setfacl` and `-unclaim` keep sequences
 of their own. It refuses a type other than a regular file or a directory before its open, and it takes an identity
-the caller recorded when it listed the path, so a command that lists and then asks applies to the inode it listed and
-skips one put at the name since. A FIFO put at the name between its type read and its open blocks that open,
+the caller recorded when it listed the path, so a command that lists and then asks applies to the inode it listed
+and skips one put at the name since. A FIFO put at the name between its type read and its open blocks that open,
 the residual every open of a name the sandbox account can replace carries. Its doc comment holds the fields it hands
 back.
 
 The guarantee has a runtime half alone: creating the symlink is reachable by design — the agent co-writes the tree —
 so no boundary probe asserts the state is unreachable. `tests/unit/safe-paths.sh` drives the predicate, with a control
-showing the identity reads agreeing on the outside inode, and the shared pin under an identity that differs and through
-a symlinked ancestor; each helper's unit file drives its pinned-descriptor function on the swapped state
+showing the identity reads agreeing on the outside inode, and the shared pin under an identity that differs
+and through a symlinked ancestor; each helper's unit file drives its pinned-descriptor function on the swapped state
 ([tests](tests.rule.md)).
 
 ### `ai_tools_safe_paths__find_operator_config_overlap <path> [<operator>...]` — the operator-configuration reading <a id="ref-section-u8s7"></a>
@@ -167,13 +166,12 @@ Two layers, both fail-closed:
   byte-identical, and on a `--for` claim that edit precedes every write the claim makes; `ai-tools-setfacl`,
   `ai-tools-setgid` and `ai-tools-relabel` in the label direction refuse the whole pass beside the backstop, ahead
   of the owner resolution, with exit `3` and the tree as it was; `ai-tools-secrets unlock` refuses each named path
-  beside the backstop, with exit `3` and no path changed; and `ai-tools-safedir`'s add form, whose entry has
-  the agent's git trust the tree, refuses the same way with the trust list as it was. On a plain claim the operator's
-  own registry line is written ahead of the first of them, so a refusal there leaves that line and no grant,
-  and the claim ends as it does for any failed root step ([cli](cli.rule.md)); the session-start normalization ignores
-  the setgid helper's status, so the session starts and the tree keeps its group. A helper that takes access away --
-  `ai-tools-lockdown`, `-unclaim`, `-reclaim`, `-chown`, `ai-tools-secrets lock`, `ai-tools-relabel --remove`,
-  `ai-tools-safedir --remove`,
+  beside the backstop, with exit `3` and no path changed; and `ai-tools-safedir`'s add form, whose entry has the agent's
+  git trust the tree, refuses the same way with the trust list as it was. On a plain claim the operator's own registry
+  line is written ahead of the first of them, so a refusal there leaves that line and no grant, and the claim ends as it
+  does for any failed root step ([cli](cli.rule.md)); the session-start normalization ignores the setgid helper's
+  status, so the session starts and the tree keeps its group. A helper that takes access away -- `ai-tools-lockdown`,
+  `-unclaim`, `-reclaim`, `-chown`, `ai-tools-secrets lock`, `ai-tools-relabel --remove`, `ai-tools-safedir --remove`,
   and the allowlist's `--remove`, `--disable` and `--print` -- does not read it: an unclaim is the way out of a tree
   that overlaps.
 
