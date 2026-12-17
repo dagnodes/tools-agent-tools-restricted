@@ -239,9 +239,11 @@ being the authoritative one.
   typed through a symbolic link under the project root, which is refused naming the real path to type. That last check
   walks the path as the kernel resolves it, from the physical working directory, following each link outside the project
   to its target, so a `..` after such a link is read where the kernel reads it. The helper takes the real paths
-  after `--`, each once, and its exit 3, a protected path or an operator's configuration, is the command's. `--yes` is
-  `lock`'s alone, and `unlock --yes` is a usage refusal. The helper's decline is the command's exit 6.
-  `projects secrets` is a sub-collection without a `list`, so a bare one names its verbs with exit 2 ahead of every gate
+  after `--`, each once, and its exit 3, a protected path or an operator's configuration, is the command's. Every
+  argument after `--` is a path; one spelled like an option that does not name a file is refused with exit 2
+  under `MSG-K7C7`, which says an option goes ahead of `--` and `./` names such a file. `--yes` is `lock`'s alone,
+  and `unlock --yes` is a usage refusal. The helper's decline is the command's exit 6. `projects secrets` is
+  a sub-collection without a `list`, so a bare one names its verbs with exit 2 ahead of every gate
   ([cli-grammar](cli-grammar.rule.md)).
 - `projects handback [--full] [path]` — hand agent-written files under the project back to the operator
   via `ai-tools-reclaim` (which walks the tree and delegates per-path to `ai-tools-chown`, the same boundary
@@ -674,12 +676,12 @@ the project fully claimed and never reaches a password prompt.
 
 The flag is separated from the verb's own arguments **before dispatch**, so every command reads one already-decided
 owner rather than each parsing it. The split stops at the first `--`, as the option-spelling rewrite does, and every
-argument after it reaches the verb as typed, so a path named `--for` or `-g` is a path. Two globals carry the result:
-`OWNER_USER` / `OWNER_GROUP` name the operator the run acts for (the target, or the invoker), and every message
-that names the owner a file ends up with — and every scan that matches on that owner (`acl_drift_scan`,
-`grantable_ancestor`, the hand-back prompt's default) — reads them rather than the invoking user. What a *root helper's*
-walk treats as the operator is still resolved per path from that path's registry coverage (`operator.lib.sh`), not
-from either global.
+argument after it reaches the verb's own parser as typed; what a verb then does with an argument after `--` is its
+parser's, and the `projects secrets` verbs read each one as a path. Two globals carry the result: `OWNER_USER` /
+`OWNER_GROUP` name the operator the run acts for (the target, or the invoker), and every message that names the owner
+a file ends up with — and every scan that matches on that owner (`acl_drift_scan`, `grantable_ancestor`, the hand-back
+prompt's default) — reads them rather than the invoking user. What a *root helper's* walk treats as the operator is
+still resolved per path from that path's registry coverage (`operator.lib.sh`), not from either global.
 
 **The target's registry is unreadable to the invoker.** A registry is `0600` inside a `0700` `.config/ai-tools` (seeded
 that way by `ai-tools-admin`), so one operator cannot read another's at all — and every decision the CLI makes from it

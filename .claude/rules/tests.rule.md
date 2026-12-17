@@ -460,12 +460,15 @@ daemon, no SELinux dependency, no wrapper. Run as root (needed to set arbitrary 
 fixtures). A fixture tree is `chown`ed to the projects user before the run, or the owner guard skips it.
 `secrets-helper.sh` drives `ai-tools-secrets` over a fixture project: each check before a path changes, refusing
 with the tree as it was; each row of the lock's table and of the unlock's, the unlock's read back through the claim's
-own verifier, and the printed `!` line followed as the refusal states over a file holding patterns and over a header
-alone, beside the line alone over the header as the control the loader refuses; each question answered
-through a pseudo-terminal (`script`) and refused without a terminal; an unlock whose change fails, which the installed
-helper's fixed `PATH` keeps from a stub, so its apply functions are read out of it as text (`extract_function`) and run
-with `setfacl` a shell function, a failed and a writeless default write each named with the mode they left while
-the paths around them open; and a path replaced while the question waits, which the apply skips and names. Its name does
+own verifier and by a read as the sandbox account, and the printed `!` line followed as the refusal states over a file
+holding patterns, over a header alone and over a last pattern without its line feed, beside the line alone
+over the header as the control the loader refuses; each question answered through a pseudo-terminal (`script`)
+and refused without a terminal; an unlock whose change fails, which the installed helper's fixed `PATH` keeps
+from a stub, so its apply functions are read out of it as text (`extract_function`) and run with `setfacl` a shell
+function whose fault is selected by a name no helper function declares a local of and recorded each time it fires,
+a failed and a writeless default write each named with the mode they left while the paths around them open, a child
+skipped under a failed directory, and the printed way back followed through the installed helper for an ordinary
+and a covered directory; and a path replaced while the question waits, which the apply skips and names. Its name does
 not match a secret pattern, since the handback seals a file the session writes under such a name. `secret-patterns.sh`
 is the odd one out: it sources the shared classifier library (`secret-patterns.lib.sh`) and forces the shipped set
 through the loader, pinning the classifier itself — credential names match case-insensitively, while plain configs

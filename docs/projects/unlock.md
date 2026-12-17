@@ -32,31 +32,44 @@ on a project in another enrolled operator's registry.
 | locked, its name matches a secret pattern, no `!` line covers it | refused, printing the line to add |
 | locked, any other name | listed |
 | locked, its owner has no permission on it | refused: the agent would get none |
+| locked, an ACL entry names the agent's own account | refused: that entry, not the group, decides its access |
 | inside a locked directory you do not name | refused, naming the directory |
 
 ```bash
-echo '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secret-patterns
+printf '\n%s\n' '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secret-patterns
 atr projects secrets unlock ~/src/api/appsettings.Development.json
 ```
 
 A secret-named file opens only where a `!` line of your `secret-patterns`
 covers it: without the line, the next lockdown or claim locks it again.
-The refusal prints the line; add it, then run the unlock again. Where your file
-holds only comments, a `!` line alone would replace the shipped patterns
-and the file would be refused, so the refusal says to copy the shipped set
-in first:
+The refusal prints the line; add it on a line of its own, as the `printf` does,
+since a last line without its line feed would take the `!` line into itself,
+then run the unlock again. Where your file holds only comments, a `!` line
+alone would replace the shipped patterns and the file would be refused,
+so the refusal says to copy the shipped set in first:
 
 ```bash
-cat /usr/share/ai-tools/secret-patterns >> ~/.config/ai-tools/secret-patterns
-echo '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secret-patterns
+{ printf '\n'; cat /usr/share/ai-tools/secret-patterns; } >> ~/.config/ai-tools/secret-patterns
+printf '\n%s\n' '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secret-patterns
 ```
 
 A name that does not print as typed, one with a character outside plain ASCII,
 does not get a line to copy; rename the file first.
 
 A path inside a locked directory opens when you name the directory in the same
-run, and the command opens directories before the paths inside them.
-A directory it opens leaves each path inside it at the mode it has.
+run, and the command opens directories before the paths inside them; a path
+whose directory did not open is left locked. A directory it opens leaves each
+path inside it at the mode it has.
+
+```bash
+atr projects secrets unlock -- "$@"
+atr projects secrets unlock ./--notes
+```
+
+Every argument after `--` is a path, so a script passes names it does not know
+after it, and `./--notes` names a file whose name starts with `-`. A name
+after `--` that does not exist and looks like an option is refused with a note
+that options go ahead of `--`.
 
 The command refuses a symbolic link, a hardlinked file, a file another account
 owns, the project's own directory and a path under `.git`, and a path you type
@@ -64,7 +77,9 @@ through a symbolic link inside the project, naming the real path to type. It
 opens a path only while that path is still the one it listed. A path
 whose change does not take is named on a `failed:` line with the mode it was
 left at, and whether the agent can reach it, and the command goes
-on to the next path.
+on to the next path. One the agent can reach was left part-way open: lock it
+and unlock it again, as the line says, which names the `!` line to take
+out for the lock where one covers the path.
 
 ## The question, and the check that is yours
 

@@ -47,6 +47,16 @@ only a path inside it.
 A locked directory takes its subtree out of the agent's reach. The command does
 not walk into it, so each path inside keeps the mode it has.
 
+```bash
+atr projects secrets lock --yes -- "$@"
+atr projects secrets lock ./--yes
+```
+
+Every argument after `--` is a path, `--yes` among them, so a script passes
+names it does not know after it, and `./--yes` names a file of that name.
+A name after `--` that does not exist and looks like an option is refused
+with a note that options go ahead of `--`.
+
 The command refuses a symbolic link, a hardlinked file, a file another account
 owns, the project's own directory and a path under `.git`, and a path you type
 through a symbolic link inside the project, naming the real path to type. It

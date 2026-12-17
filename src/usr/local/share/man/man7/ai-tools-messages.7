@@ -246,6 +246,10 @@ unknown projects disable option: ${a} (it takes a path only)
 ERROR.
 no agent is enabled or resolved, so there is no agent to provision a project for \-\- ${reason}
 .TP
+.B MSG-K7C7
+ERROR.
+no path named $(ai_tools_log__sanitize "${argument}") \-\- every argument after \-\- is a path; an option goes ahead of \-\-, and ./$(ai_tools_log__sanitize "${argument}") names a file of that name
+.TP
 .B MSG-K7D9
 ERROR.
 projects $1 needs the directory it acts on; it does not take the current directory
@@ -2013,9 +2017,17 @@ neither a file nor a directory: ${shown} (${file_type})
 ERROR.
 not in a claimed, enabled project, or a registry '!' or '%' line covers it: ${shown}
 .TP
+.B MSG-D2F6
+ERROR.
+its ACL could not be read: $(_ai_tools_secrets__format_path "${path}")
+.TP
 .B MSG-E5A6
 ERROR.
 run through sudo, as atr projects secrets ${_AI_TOOLS_SECRETS__DIRECTION} does
+.TP
+.B MSG-E5N4
+ERROR.
+an ACL entry names @SANDBOX_USER@ itself, which decides its access ahead of the group an unlock grants: $(_ai_tools_secrets__format_path "${path}") carries ${entry} \-\- remove that entry first, or leave the path locked
 .TP
 .B MSG-F5J7
 ERROR.
@@ -2079,7 +2091,7 @@ the operator's secret\-patterns file is refused, as the line above states \-\- n
 .TP
 .B MSG-U3E3
 WARNING.
-the unlock of ${shown} did not take (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL}), and it is left ${state} \-\- lock it with atr projects secrets lock, or name it again once the cause is cleared
+the unlock of ${shown} did not take (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL}), and it is left ${state} \-\- $(_ai_tools_secrets__format_reopen_remedy "${path}")
 .TP
 .B MSG-U6M5
 ERROR.

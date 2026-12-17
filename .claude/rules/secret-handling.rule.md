@@ -277,32 +277,39 @@ and without `--yes` the run prints the list and refuses. The lock is the lockdow
 and that end state read back from the inode, so a strip that failed fails the lock. It does not write
 the secret-patterns file.
 
-**`unlock`** reports a path that is not owner-only and leaves it as it is. It refuses a path whose owner bits are empty,
-since the grant follows them and would leave it sealed. It refuses an owner-only secret-named path that no `!` line
-covers, since the next scan would lock it again, printing the line to add (`ai_tools_conf__format_exclusion_line`) only
-where the sanitizer leaves it as written: a byte it replaces prints as `?`, a glob character in a `!` line, so such
-a name takes the rename remedy. Over a file whose own lines are not in force
-(`ai_tools_secret_patterns__is_shipped_set_in_force`) the remedy names the shipped set to append first, since the line
-alone would replace that set and the loader refuse it. It also refuses a path under an owner-only directory the run does
-not name, naming that directory, which the agent does not enter. It lists every other owner-only path, a secret-named
-one with the line that covers it, and asks once with a default of no; no option and no environment answers the question,
-and a run without a terminal refuses. An opened path takes the claim's grant on its current owner bits
-through the pinned descriptor: `SANDBOX_GROUP`, setgid on a directory, the entries
+**`unlock`** reports a path that is not owner-only and leaves it as it is. It refuses a path whose access or default ACL
+holds an entry naming `SANDBOX_USER` itself, which decides that account's access ahead of every group entry (acl(5)),
+so the group grant would not reach it; the entry is the operator's restriction and stays, and an ACL that does not read
+refuses the path too. It refuses a path whose owner bits are empty, since the grant follows them and would leave it
+sealed. It refuses an owner-only secret-named path that no `!` line covers, since the next scan would lock it again,
+printing the line to add (`ai_tools_conf__format_exclusion_line`) only where the sanitizer leaves it as written: a byte
+it replaces prints as `?`, a glob character in a `!` line, so such a name takes the rename remedy. Over a file whose own
+lines are not in force (`ai_tools_secret_patterns__is_shipped_set_in_force`) the remedy names the shipped set to append
+first, since the line alone would replace that set and the loader refuse it. It also refuses a path under an owner-only
+directory the run does not name, naming that directory, which the agent does not enter. It lists every other owner-only
+path, a secret-named one with the line that covers it, and asks once with a default of no; no option and no environment
+answers the question, and a run without a terminal refuses. An opened path takes the claim's grant on its current owner
+bits through the pinned descriptor: `SANDBOX_GROUP`, setgid on a directory, the entries
 `ai_tools_project_permissions__build_acl_specification` builds under `setfacl -n` with the mask
 `ai_tools_project_permissions__get_owner_permissions` gives, and a directory's default entries, so a file ends `660`
 and a directory `2770`. An execute bit the lock removed is not restored. On an owner-only inode the group, the setgid
 bit and the default entries do not grant the agent access, so they are written first and the access entries, the write
 that grants, last. Each call's status is read, and the claim's own comparison decides the result over the same
-descriptor (`ai_tools_project_permissions__check_group_fd`). Directories are opened parents first, so a path named
-beside its owner-only directory is reached through it.
+descriptor (`ai_tools_project_permissions__check_group_fd`), which also reads a named entry for `SANDBOX_USER` granting
+less than the group. Directories are opened parents first, so a path named beside its owner-only directory is reached
+through it, and a path under a named directory that did not open is skipped and left sealed, since opening the directory
+later would expose it without a decision on it.
 
 **Each change applies to the path the check listed.** The check records each path's identity, and the change goes
 through `ai_tools_safe_paths__open_pinned_path` with that identity ([safe-paths](safe-paths.rule.md)), which re-reads
-the owner, the link count and, for `unlock`, the owner-only mode from the descriptor. A path that differs is skipped
-and named on a `not changed:` line; a change that did not take is named on a `failed:` line with the mode and group read
-back from the descriptor, under `MSG-U3E3` for an unlock that left the path open to the agent, and the run exits 1
-after the rest. A decline exits 6 with no path changed. Each change is one structured line under the tag
-`ai-tools-secrets` and in `secrets.log` ([logging](logging.rule.md)).
+the owner, the link count and, for `unlock`, the owner-only mode, the owner bits and the absence of an entry naming
+`SANDBOX_USER` from the descriptor. A path that differs is skipped and named on a `not changed:` line; a change that did
+not take is named on a `failed:` line with the mode and group read back from the descriptor, under `MSG-U3E3`
+for an unlock that left the path open to the agent, and the run exits 1 after the rest. A second `unlock` of a path left
+open reports it as not locked, so `MSG-U3E3` names the way back: a lock and the unlock again, with the `!` line
+that covers the path, which refuses the lock, out of the operator's file for the lock. A decline exits 6 with no path
+changed. Each change is one structured line under the tag `ai-tools-secrets` and in `secrets.log`
+([logging](logging.rule.md)).
 
 **What a lock does not stop.** A session holds write on a project's directories, so it can rename a sealed file
 to another name or place, delete it, or put another file under its name; the content stays unreadable to it, since
