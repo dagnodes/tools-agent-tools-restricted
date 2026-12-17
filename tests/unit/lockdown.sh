@@ -570,4 +570,145 @@ else
 fi
 export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
+
+# ── The apply, its question and --gate, byte for byte ──────────────────────────────────────
+# What the apply prints, the question it asks and what --gate prints are each compared whole with the expected text,
+# with the exit status, so a line the dry run's preview adds does not reach them. The dry run's stdout is compared
+# the same way, since the preview writes to stderr. One fixture holds an open match, a locked match, a hardlinked match
+# the lock skips, an owner-only file in the sandbox group and one without residue; it is rebuilt for each run. The list
+# follows the walk's order, read with the walk's own find over the same tree.
+section "ai-tools-lockdown: the apply, its question and --gate print what they print"
+# as_printed <text>: the text as the helper's sanitizer prints it, each byte outside 0x20-0x7E a `?`.
+as_printed() { local LC_ALL=C; printf '%s' "${1//[^[:print:]]/?}"; }
+# cmp_tree <dir> <hardlinked-name>: the fixture under <dir>, the hardlinked match's second name beside <dir>, outside
+# every project.
+cmp_tree() {
+    rm -rf -- "$1" "$1.second-name"
+    mkdir -p "$1"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1"; chmod 0755 "$1"
+    mk_secret "$1/.env"
+    mk_secret "$1/id_rsa"; chmod 0600 "$1/id_rsa"
+    mk_secret "$1/$2"; ln "$1/$2" "$1.second-name"
+    : > "$1/notes.txt"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "$1/notes.txt"; chmod 0600 "$1/notes.txt"
+    : > "$1/plain.txt"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1/plain.txt"; chmod 0600 "$1/plain.txt"
+}
+# walk_matches <dir> <name>...: the paths under <dir> whose basename is one of <name>, NUL-terminated, in the order
+# the helper's find walks them.
+walk_matches() {
+    local dir="$1" path; shift
+    while IFS= read -r -d '' path; do
+        if is_listed "${path##*/}" "$@"; then printf '%s\0' "${path}"; fi
+    done < <(find "${dir}" -xdev '(' -type f -o -type d ')' -print0)
+}
+# run_split <outfile> <errfile> <arg>...: the helper from / with no terminal, stdout and stderr apart. Sets LD_RC.
+run_split() {
+    local out="$1" err="$2"; shift 2
+    ( cd / && setsid -w "${HELPER}" "$@" ) < /dev/null > "${out}" 2> "${err}" && LD_RC=0 || LD_RC=$?
+}
+# exit_is <label> <status>: pass when the last run exited <status>.
+exit_is() { if (( LD_RC == $2 )); then pass "$1 exits $2"; else fail "$1 exited ${LD_RC}, want $2"; fi; }
+# same_text <label> <file> <expected-file>: pass when <file> holds the bytes of <expected-file>.
+same_text() {
+    if cmp -s "$2" "$3"; then
+        pass "$1"
+    else
+        fail "$1: $(diff "$3" "$2" | awk 'NR <= 14' | tr '\n' '|')"
+    fi
+}
+# expected_list <dir> <path>...: the list the apply and the dry run open with.
+expected_list() {
+    local dir="$1" path; shift
+    printf 'ai-tools-lockdown: %d secret-matching path(s) under %s:\n' "$#" "${dir}"
+    for path in "$@"; do printf '  [file] %s\n' "$(as_printed "${path}")"; done
+}
+# expected_skip <path>: the warning the lock prints for a hardlinked match.
+expected_skip() { printf 'MSG-T5Y3\nai-tools-lockdown: warn: skip (hardlinked, nlink=2): %s\n' "$1"; }
+# expected_unlocked <dir>: the refusal that ends a run leaving one match unlocked.
+expected_unlocked() {
+    printf 'MSG-T2J8\nai-tools-lockdown: error: secret-matching paths left unlocked under %s: 1, each on a %s line -- move, re-link or lock it by hand, then re-run\n' \
+        "$1" "'not locked:'"
+}
+# expected_apply_err <dir> <hardlinked-path> <path>...: the apply's stderr under --yes.
+expected_apply_err() {
+    local dir="$1" hardlinked="$2" path; shift 2
+    expected_list "${dir}" "$@"
+    for path in "$@"; do
+        if [[ "${path}" == "${hardlinked}" ]]; then
+            expected_skip "${path}"
+        else
+            printf '  locked %s  ->  %s:%s 600\n' "$(as_printed "${path}")" "${PROJECTS_USER}" "${PROJECTS_GROUP}"
+        fi
+    done
+    printf '  not locked: %s\n' "$(as_printed "${hardlinked}")"
+    expected_unlocked "${dir}"
+}
+# expected_gate_err <dir> <hardlinked-path> <path>...: --gate's stderr with no terminal, each listed path relative.
+expected_gate_err() {
+    local dir="$1" hardlinked="$2" path; shift 2
+    printf '  found %d secret-matching path(s):\n' "$#"
+    for path in "$@"; do printf '  [file] %s\n' "$(as_printed "${path#"${dir}"/}")"; done
+    printf '  best effort: only names matching the secret patterns are found --\n  lock any other secret yourself first\n'
+    expected_skip "${hardlinked}"
+    printf '  locked %d path(s): 0 director(ies) 700, %d file(s) 600, owner %s:%s\n' \
+        "$(( $# - 1 ))" "$(( $# - 1 ))" "${PROJECTS_USER}" "${PROJECTS_GROUP}"
+    printf '  not locked: %s\n' "$(as_printed "${hardlinked#"${dir}"/}")"
+    printf 'ai-tools-lockdown: sealed 1 owner-only path(s) (sandbox group, setgid and ACL entries removed)\n'
+    expected_unlocked "${dir}"
+}
+
+cmp_proj="$(realpath -m -- "${TESTDIR}/compare")"
+mk_allowlist "@ ${cmp_proj}"
+cmp_tree "${cmp_proj}" deploy.pem
+mapfile -d '' -t cmp_paths < <(walk_matches "${cmp_proj}" .env id_rsa deploy.pem)
+if (( ${#cmp_paths[@]} == 3 )); then
+    pass "control: the fixture holds the three matches, in the walk's order: ${cmp_paths[*]##*/}"
+else
+    fail "control: the fixture holds ${#cmp_paths[@]} of the three matches -- the rows below prove nothing"
+fi
+
+run_split "${TESTDIR}/cmp-dry.out" "${TESTDIR}/cmp-dry.err" --dry-run -- "${cmp_proj}"
+printf 'ai-tools-lockdown: 1 of 2 owner-only path(s) carry sandbox residue (listed above)\nai-tools-lockdown: dry-run: no changes made\n' \
+    > "${TESTDIR}/cmp-want"
+exit_is "the dry run over the fixture" 0
+same_text "the dry run's stdout is its two closing lines alone" "${TESTDIR}/cmp-dry.out" "${TESTDIR}/cmp-want"
+
+if command -v script >/dev/null 2>&1; then
+    printf 'n\n' | ( cd / && script -qec "$(printf '%q ' "${HELPER}" -- "${cmp_proj}") > $(printf '%q' "${TESTDIR}/cmp-q.out") 2> $(printf '%q' "${TESTDIR}/cmp-q.err")" /dev/null ) \
+        > "${TESTDIR}/cmp-q.tty" 2>&1 && LD_RC=0 || LD_RC=$?
+    tty_text="$(tr -d '\r' < "${TESTDIR}/cmp-q.tty")"
+    question="Set files 600 / dirs 700, chown ${PROJECTS_USER}:${PROJECTS_GROUP}, revoking ai-tools access? [y/N] (default: No): "
+    if (( LD_RC == 6 )) && [[ "${tty_text}" == *"${question}"* && "$(perm "${cmp_proj}/.env")" == 644 ]]; then
+        pass "the apply asks its question on the terminal, a declined one exits 6, and the tree is as it was"
+    else
+        fail "the apply's question: rc=${LD_RC} (want 6), .env $(perm "${cmp_proj}/.env"), terminal: ${tty_text}"
+    fi
+    expected_list "${cmp_proj}" "${cmp_paths[@]}" > "${TESTDIR}/cmp-want"
+    same_text "the apply's list ahead of its question" "${TESTDIR}/cmp-q.err" "${TESTDIR}/cmp-want"
+    printf 'ai-tools-lockdown: declined; no changes made\n' > "${TESTDIR}/cmp-want"
+    same_text "the declined apply's stdout" "${TESTDIR}/cmp-q.out" "${TESTDIR}/cmp-want"
+else
+    skip "the apply's question" "script(1) is not installed"
+fi
+
+run_split "${TESTDIR}/cmp-apply.out" "${TESTDIR}/cmp-apply.err" --yes -- "${cmp_proj}"
+exit_is "the apply over a hardlinked match" 1
+expected_apply_err "${cmp_proj}" "${cmp_proj}/deploy.pem" "${cmp_paths[@]}" > "${TESTDIR}/cmp-want"
+same_text "the apply's stderr: the list, a line for each lock, the skip, and the refusal" \
+    "${TESTDIR}/cmp-apply.err" "${TESTDIR}/cmp-want"
+printf 'ai-tools-lockdown: locked 2 path(s); skipped 1 (see warnings above)\nai-tools-lockdown: sealed 1 owner-only path(s) (sandbox group, setgid and ACL entries removed)\n' \
+    > "${TESTDIR}/cmp-want"
+same_text "the apply's stdout: the lock's count and the seal's" "${TESTDIR}/cmp-apply.out" "${TESTDIR}/cmp-want"
+
+cmp_tree "${cmp_proj}" deploy.pem
+mapfile -d '' -t cmp_paths < <(walk_matches "${cmp_proj}" .env id_rsa deploy.pem)
+run_split "${TESTDIR}/cmp-gate.out" "${TESTDIR}/cmp-gate.err" --gate -- "${cmp_proj}"
+exit_is "--gate over a hardlinked match" 1
+if cmp -s "${TESTDIR}/cmp-gate.out" <(printf '%s\0' "${cmp_paths[@]}"); then
+    pass "--gate's stdout is every match NUL-terminated, in the walk's order"
+else
+    fail "--gate's stdout: $(od -c "${TESTDIR}/cmp-gate.out" | awk 'NR <= 4' | tr '\n' '|')"
+fi
+expected_gate_err "${cmp_proj}" "${cmp_proj}/deploy.pem" "${cmp_paths[@]}" > "${TESTDIR}/cmp-want"
+same_text "--gate's stderr: the relative list, the skip, the summary and the refusal" \
+    "${TESTDIR}/cmp-gate.err" "${TESTDIR}/cmp-want"
+
 finish
