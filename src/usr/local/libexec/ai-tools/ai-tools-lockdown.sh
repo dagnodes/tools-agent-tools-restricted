@@ -20,7 +20,8 @@
 # -- the CLI's calling contract, so not in usage(): one sudo, so a host whose sudo asks for the password on every
 # invocation asks once. It lists each path relative to the project, asks with a default of yes (the answer without
 # a terminal), summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout,
-# which does not carry any other byte.
+# which does not carry any other byte. `--dry-run` makes both scans, prints what they read on stderr and does not change
+# a path; what each line of the preview states is secret-handling.rule.md's.
 #
 # The walk does not take a skip list: a secret under a heavy tree such as `.venv` is reached through the project root's
 # traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree do not

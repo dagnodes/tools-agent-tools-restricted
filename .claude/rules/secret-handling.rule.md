@@ -204,6 +204,23 @@ answer, in `owner-only.lib.sh`, so the preview cannot come to describe a pass ot
 the mutations are skipped — every gate, guard and pinned-fd re-check still runs — and the apply confirm is never
 reached, since a preview must not ask to apply.
 
+**The preview states what its scan read.** It does not state what an apply locks or what `unlock` opens: an apply skips
+a hardlinked match and a lock can fail, and `unlock` checks each path again. A secret-matching line ends
+`(already locked)` where `ai_tools_owner_only__is_locked` holds over the entry's own owner and mode — an owner-only
+mode, held by the operator the project resolves to, so a match the sandbox account holds at `600` does not take it —
+and `(not read)` where `ai_tools_records_base__read_subject_attributes`, the reader a record's subject-type comes
+from ([records](records.rule.md)), did not return them; a line after the list counts the locked matches. The reader's
+library is loaded for `--dry-run` alone, so the apply and `--gate` do not gain a way to fail, and a dry run
+whose library does not load refuses before its scan (`MSG-B9F8`). The exemption block names each `!` line of the set
+in force with the secret-named paths the classifier reads as exempt by it, a path counted under the exemption
+the classifier publishes, the first that covers it, so a path two lines cover is counted once. Each path of the seal
+pass's list that does not take a `[seal]` line takes an `[owner-only]` one, whatever left it — no residue, an owner
+the pass does not act on, a pin that refused — and a line for a secret-named path ends with the exemption the classifier
+published for it, whoever owns the path, followed once by a sentence naming `atr projects secrets unlock`. An owner-only
+target takes a line of its own, since the seal scan does not read under it. These lines go to stderr with the lists,
+so stdout carries the helper's `log` lines alone; they do not take a message code and are not logged, and a path in them
+passes `ai_tools_log__sanitize`. The preview is text for a person, and its wording is not a contract.
+
 A declined confirmation exits **6**, the code `ai-tools(1)` reserves for an operator's explicit decline, so a caller
 tells a decline from a lockdown that ran. **`--gate`** is the claim's and the clone's secret gate in one call, which is
 what keeps the gate to one `sudo` on a host whose sudo does not cache a credential: it lists each path relative
