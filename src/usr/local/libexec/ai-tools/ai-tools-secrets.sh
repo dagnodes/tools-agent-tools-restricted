@@ -119,12 +119,15 @@ _ai_tools_secrets__parse_arguments() {
 # and _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID, or end the run: the invoker check, the owner check and the unlock's read-back
 # each compare a number against them, and a value that is not one would pass every comparison it is meant to fail.
 _ai_tools_secrets__resolve_sandbox_account() {
-    local group_entry=""
+    local group_entry="" group_ids=""
     _AI_TOOLS_SECRETS__SANDBOX_UID="$(id -u "@SANDBOX_USER@" 2>/dev/null)" || _AI_TOOLS_SECRETS__SANDBOX_UID=""
     group_entry="$(getent group "@SANDBOX_GROUP@" 2>/dev/null)" || group_entry=""
     _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID="$(cut -d: -f3 <<< "${group_entry}")"
-    [[ "${_AI_TOOLS_SECRETS__SANDBOX_UID}" =~ ^[0-9]+$ && "${_AI_TOOLS_SECRETS__SANDBOX_GROUP_ID}" =~ ^[0-9]+$ ]] \
-        || _ai_tools_secrets__die MSG-X8R4 "the uid of @SANDBOX_USER@ or the gid of @SANDBOX_GROUP@ could not be read -- no path was changed; check the account with getent"
+    group_ids="$(id -G "@SANDBOX_USER@" 2>/dev/null)" || group_ids=""
+    IFS=' ' read -r -a _AI_TOOLS_SECRETS__SANDBOX_GROUP_IDS <<< "${group_ids}"
+    [[ "${_AI_TOOLS_SECRETS__SANDBOX_UID}" =~ ^[0-9]+$ && "${_AI_TOOLS_SECRETS__SANDBOX_GROUP_ID}" =~ ^[0-9]+$ \
+        && "${group_ids}" =~ ^[0-9]+( [0-9]+)*$ ]] \
+        || _ai_tools_secrets__die MSG-X8R4 "the uid, the groups of @SANDBOX_USER@ or the gid of @SANDBOX_GROUP@ could not be read -- no path was changed; check the account with getent"
 }
 
 # _ai_tools_secrets__require_libraries: end the run when an installed library does not define a function this helper
@@ -163,8 +166,8 @@ _ai_tools_secrets__resolve_project_root() {
 # ── The checks ───────────────────────────────────────────────────────────────
 # _ai_tools_secrets__check_paths: read each named path once, without following a link, and keep what the apply holds it
 # to -- its identity, its type and its mode -- in the _AI_TOOLS_SECRETS__CHECK_* arrays, and its name
-# in _AI_TOOLS_SECRETS__NAMED_SET. The first path binds the operator and the project, and every other path must share
-# both. A refusal is recorded and the next path read; the run ends after the last one when any was refused.
+# in _AI_TOOLS_SECRETS__NAMED_PATH_SET. The first path binds the operator and the project, and every other path must
+# share both. A refusal is recorded and the next path read; the run ends after the last one when any was refused.
 _ai_tools_secrets__check_paths() {
     local path shown real path_project identity link_count uid mode file_type
     _AI_TOOLS_SECRETS__OPERATOR="" _AI_TOOLS_SECRETS__PROJECT="" _AI_TOOLS_SECRETS__OPERATOR_HOME=""
@@ -234,7 +237,7 @@ _ai_tools_secrets__check_paths() {
         fi
         _AI_TOOLS_SECRETS__CHECK_PATHS+=("${path}") _AI_TOOLS_SECRETS__CHECK_IDENTITIES+=("${identity}")
         _AI_TOOLS_SECRETS__CHECK_TYPES+=("${file_type}") _AI_TOOLS_SECRETS__CHECK_MODES+=("${mode}")
-        _AI_TOOLS_SECRETS__NAMED_SET["${path}"]=1
+        _AI_TOOLS_SECRETS__NAMED_PATH_SET["${path}"]=1
     done
     _ai_tools_secrets__end_on_refusals
 }
@@ -340,7 +343,7 @@ _ai_tools_secrets__format_exemption_remedy() {
 # _ai_tools_secrets__decide_unlock: fill _AI_TOOLS_SECRETS__APPLY_INDEXES, list it, and ask. A path that is not
 # owner-only is reported and left as it is. A path whose owner bits are empty is refused, since the grant is the owner's
 # permissions and would leave it sealed. A path whose ACL the unlock would not leave as the operator left it is refused
-# (_ai_tools_secrets__read_acl_conflict), and the entry stays, as the operator's. A secret-named path that no '!' line
+# (_ai_tools_secrets__find_acl_conflict), and the entry stays, as the operator's. A secret-named path that no '!' line
 # covers is refused with the line to add, since the next lockdown or claim would lock it again. A path under a directory
 # the agent does not enter (_ai_tools_secrets__find_blocking_ancestor) is refused, an owner-only one the run names
 # excepted, since the run opens it first.
@@ -357,8 +360,12 @@ _ai_tools_secrets__decide_unlock() {
             _ai_tools_secrets__record_refusal MSG-B4E5 "its owner does not hold a permission on it, and an unlock gives the agent the owner's permissions: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})"
             continue
         fi
+        if [[ "${_AI_TOOLS_SECRETS__CHECK_TYPES[index]}" == directory ]] && (( ! ( 8#${mode} & 8#100 ) )); then
+            _ai_tools_secrets__record_refusal MSG-N3R3 "a directory its owner does not search, and an unlock gives the agent the owner's permissions, so the agent would not enter it: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})"
+            continue
+        fi
         conflict_status=0
-        _ai_tools_secrets__read_acl_conflict "${path}" "${mode}" || conflict_status=$?
+        _ai_tools_secrets__find_acl_conflict "${path}" "${mode}" || conflict_status=$?
         case "${conflict_status}:${_AI_TOOLS_SECRETS__ACL_CONFLICT_KIND}" in
             0:sandbox-user)
                 _ai_tools_secrets__record_refusal MSG-E5N4 "an ACL entry names @SANDBOX_USER@ itself, which decides its access ahead of the group an unlock grants: $(_ai_tools_secrets__format_path "${path}") carries ${_AI_TOOLS_SECRETS__ACL_CONFLICT} -- remove that entry first, or leave the path locked"
@@ -387,7 +394,7 @@ _ai_tools_secrets__decide_unlock() {
             if [[ -n "${directory_mode}" ]] && ai_tools_owner_only__is_owner_only "${directory_mode}"; then
                 _ai_tools_secrets__record_refusal MSG-M9R2 "inside an owner-only directory the run does not name: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), which the agent does not enter -- name that directory in the same run to open both"
             else
-                _ai_tools_secrets__record_refusal MSG-A2R7 "inside a directory the agent does not enter: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), whose ACL names @SANDBOX_USER@ without search in effect, or does not read"
+                _ai_tools_secrets__record_refusal MSG-A2R7 "inside a directory the agent does not enter: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), whose permissions do not let @SANDBOX_USER@ search it, or do not read"
             fi
             continue
         fi
@@ -410,7 +417,7 @@ _ai_tools_secrets__decide_unlock() {
 }
 
 # ── Apply ────────────────────────────────────────────────────────────────────
-# _ai_tools_secrets__read_acl_conflict <path> <octal-mode>: read <path>'s ACL and set _AI_TOOLS_SECRETS__ACL_CONFLICT
+# _ai_tools_secrets__find_acl_conflict <path> <octal-mode>: read <path>'s ACL and set _AI_TOOLS_SECRETS__ACL_CONFLICT
 # to the first entry an unlock at <octal-mode>'s owner bits would not leave as the operator left it, with its kind
 # in _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND, and return 0. `sandbox-user` is an entry, access or default, naming
 # the sandbox account's uid, which decides that account's access ahead of every group entry (acl(5)), so the group grant
@@ -418,7 +425,7 @@ _ai_tools_secrets__decide_unlock() {
 # into effect: an access entry sharing a bit with the owner's permissions, which become the mask, or a default entry
 # granting any, since the default write recalculates the default mask. The operator's own entry and the sandbox group's
 # are the grant and are rewritten. Return 1 when no entry conflicts, and 2 when the ACL does not read.
-_ai_tools_secrets__read_acl_conflict() {
+_ai_tools_secrets__find_acl_conflict() {
     local acl line rest tag qualifier permissions owner_permissions="" index widens
     _AI_TOOLS_SECRETS__ACL_CONFLICT="" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=""
     ai_tools_project_permissions__get_owner_permissions owner_permissions "$2" || return 2
@@ -452,33 +459,65 @@ _ai_tools_secrets__read_acl_conflict() {
     return 1
 }
 
+# _ai_tools_secrets__can_agent_search <directory>: 0 when the sandbox account may search <directory>, 1 when it may not,
+# and 2 when the owner, the group, the mode or the ACL does not read. The decision is the kernel's (acl(5), the access
+# check algorithm): the owner's bits where the account owns it; else an entry naming the account; else the entries
+# of the owning group and of each named group the account is in, under the mask, any one granting search, where one
+# of them matches; else the other bits.
+_ai_tools_secrets__can_agent_search() {
+    local mode uid gid acl line tag qualifier permissions group_matched=false group_searches=false group_id
+    IFS=' ' read -r mode uid gid < <(stat -c '%a %u %g' -- "$1" 2>/dev/null) || return 2
+    [[ "${mode}" =~ ^[0-7]+$ ]] || return 2
+    if [[ "${uid}" == "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]]; then
+        (( 8#${mode} & 8#100 )) && return 0
+        return 1
+    fi
+    acl="$(getfacl --absolute-names --omit-header --numeric -- "$1" 2>/dev/null)" || return 2
+    [[ -n "${acl}" ]] || return 2
+    while IFS= read -r line; do
+        [[ "${line}" != default:* && -n "${line}" ]] || continue
+        # The effective permissions getfacl prints beside an entry are the entry under the mask.
+        permissions="${line##*#effective:}"
+        IFS=: read -r tag qualifier _ <<< "${line%%[[:space:]]*}"
+        [[ "${permissions}" != "${line}" ]] || permissions="${line##*:}"
+        case "${tag}" in
+            user)
+                if [[ "${qualifier}" == "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]]; then
+                    [[ "${permissions:2:1}" == x ]] && return 0
+                    return 1
+                fi ;;
+            group)
+                [[ -n "${qualifier}" ]] || qualifier="${gid}"
+                for group_id in "${_AI_TOOLS_SECRETS__SANDBOX_GROUP_IDS[@]}"; do
+                    if [[ "${group_id}" == "${qualifier}" ]]; then
+                        group_matched=true
+                        [[ "${permissions:2:1}" != x ]] || group_searches=true
+                    fi
+                done ;;
+        esac
+    done <<< "${acl}"
+    if ${group_matched}; then
+        ${group_searches} && return 0
+        return 1
+    fi
+    (( 8#${mode} & 8#001 )) && return 0
+    return 1
+}
+
 # _ai_tools_secrets__find_blocking_ancestor <path> <named|any>: print the nearest directory from <path>'s parent
-# up to the project root that the agent does not enter, and return 0; return 1 when it enters each. A directory blocks
-# when it is owner-only, when its ACL holds an entry naming the sandbox account's uid without search in effect
-# on a directory another account owns, or when either reading fails. With `named`, an owner-only directory the run names
-# passes, since the run opens it first; with `any`, read at the apply, every directory is read as it is then.
+# up to the project root that the agent does not search (_ai_tools_secrets__can_agent_search), or whose permissions do
+# not read, and return 0; return 1 when it searches each. With `named`, an owner-only directory the run names passes,
+# since the run opens it first; with `any`, read at the apply, every directory is read as it is then.
 _ai_tools_secrets__find_blocking_ancestor() {
-    local directory="${1%/*}" mode uid acl line entry
+    local directory="${1%/*}" mode
     while [[ "${directory}" == "${_AI_TOOLS_SECRETS__PROJECT}" || "${directory}" == "${_AI_TOOLS_SECRETS__PROJECT}/"* ]]; do
-        if ! IFS=' ' read -r mode uid < <(stat -c '%a %u' -- "${directory}" 2>/dev/null) || [[ ! "${mode}" =~ ^[0-7]+$ ]]; then
-            printf '%s' "${directory}"; return 0
-        fi
-        if ai_tools_owner_only__is_owner_only "${mode}"; then
-            if [[ "$2" != named || -z "${_AI_TOOLS_SECRETS__NAMED_SET[${directory}]-}" ]]; then
-                printf '%s' "${directory}"; return 0
-            fi
-        elif [[ "${uid}" != "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]]; then
-            # The effective permissions getfacl prints beside an entry are the entry under the mask.
-            acl="$(getfacl --absolute-names --omit-header --numeric -- "${directory}" 2>/dev/null)" || {
-                printf '%s' "${directory}"; return 0; }
-            while IFS= read -r line; do
-                [[ "${line}" == "user:${_AI_TOOLS_SECRETS__SANDBOX_UID}:"* ]] || continue
-                entry="${line#"user:${_AI_TOOLS_SECRETS__SANDBOX_UID}:"}"
-                [[ "${entry}" != *'#effective:'* ]] || entry="${entry##*#effective:}"
-                if [[ "${entry:2:1}" != x ]]; then
-                    printf '%s' "${directory}"; return 0
-                fi
-            done <<< "${acl}"
+        mode="$(stat -c '%a' -- "${directory}" 2>/dev/null)" || mode=""
+        if [[ "$2" == named && -n "${mode}" && -n "${_AI_TOOLS_SECRETS__NAMED_PATH_SET[${directory}]-}" ]] \
+                && ai_tools_owner_only__is_owner_only "${mode}"; then
+            :
+        elif ! _ai_tools_secrets__can_agent_search "${directory}"; then
+            printf '%s' "${directory}"
+            return 0
         fi
         [[ "${directory}" != "${_AI_TOOLS_SECRETS__PROJECT}" ]] || break
         directory="${directory%/*}"
@@ -650,7 +689,7 @@ _ai_tools_secrets__apply() {
         changed_since_list=false
         if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]]; then
             acl_conflict_status=0
-            _ai_tools_secrets__read_acl_conflict "/proc/self/fd/${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" \
+            _ai_tools_secrets__find_acl_conflict "/proc/self/fd/${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" \
                 || acl_conflict_status=$?
             if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" != "${_AI_TOOLS_SECRETS__CHECK_MODES[index]}" ]] \
                     || (( acl_conflict_status != 1 )); then
@@ -763,10 +802,10 @@ source /usr/local/lib/ai-tools/project-permissions.lib.sh
 _ai_tools_secrets__require_libraries
 export AI_TOOLS_MSG_FULLWIDTH=1
 
-declare -A _AI_TOOLS_SECRETS__NAMED_SET=()
+declare -A _AI_TOOLS_SECRETS__NAMED_PATH_SET=()
 _ai_tools_secrets__check_paths
 readonly _AI_TOOLS_SECRETS__CHECK_PATHS _AI_TOOLS_SECRETS__CHECK_IDENTITIES _AI_TOOLS_SECRETS__CHECK_TYPES
-readonly _AI_TOOLS_SECRETS__CHECK_MODES _AI_TOOLS_SECRETS__NAMED_SET
+readonly _AI_TOOLS_SECRETS__CHECK_MODES _AI_TOOLS_SECRETS__NAMED_PATH_SET
 
 # The first path's operator and project are the run's: the per-run log context, and the secret-patterns file loaded.
 PROJECTS_USER="${_AI_TOOLS_SECRETS__OPERATOR}" PROJECTS_HOME="${_AI_TOOLS_SECRETS__OPERATOR_HOME}"

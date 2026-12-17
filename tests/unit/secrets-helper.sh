@@ -387,6 +387,14 @@ chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/gated"; chmod 0750 "${pro
 setfacl -m "u:${SANDBOX_USER}:---" "${proj}/gated"
 refused "a file under a directory whose ACL names the sandbox account without search" MSG-A2R7 1 \
     unlock "${proj}/gated/file"
+# The same refusal where the directory's own bits keep the agent out: 0740 in the operator's group, which the sandbox
+# account is not in, gives it neither the group's search nor the other bits'.
+setfacl -b "${proj}/gated"; chmod 0740 "${proj}/gated"
+refused "a file under a directory whose group and other bits do not let the agent search it" MSG-A2R7 1 \
+    unlock "${proj}/gated/file"
+# A directory whose owner does not search it would be opened without search for the agent too.
+mkdir "${proj}/unsearched"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/unsearched"; chmod 0600 "${proj}/unsearched"
+refused "an owner-only directory its owner does not search" MSG-N3R3 1 unlock "${proj}/unsearched"
 
 # ── An unlock whose change fails ─────────────────────────────────────────────
 # The installed helper finds setfacl on its fixed PATH, so a write that fails is driven through its own functions, read
@@ -417,8 +425,9 @@ drive_apply() {
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/secret-patterns.lib.sh
         for function_name in _ai_tools_secrets__log _ai_tools_secrets__warn _ai_tools_secrets__die \
-                _ai_tools_secrets__format_path _ai_tools_secrets__read_acl_conflict \
-                _ai_tools_secrets__find_blocking_ancestor _ai_tools_secrets__order_paths_for_apply \
+                _ai_tools_secrets__format_path _ai_tools_secrets__find_acl_conflict \
+                _ai_tools_secrets__can_agent_search _ai_tools_secrets__find_blocking_ancestor \
+                _ai_tools_secrets__order_paths_for_apply \
                 _ai_tools_secrets__find_unopened_ancestor _ai_tools_secrets__unlock_fd \
                 _ai_tools_secrets__restore_starting_state _ai_tools_secrets__describe_failure _ai_tools_secrets__apply; do
             eval "$(extract_function "${HELPER}" "${function_name}")"
@@ -452,6 +461,7 @@ drive_apply() {
         _AI_TOOLS_SECRETS__OPERATOR="${PROJECTS_USER}" _AI_TOOLS_SECRETS__OPERATOR_GROUP="${PROJECTS_GROUP}"
         _AI_TOOLS_SECRETS__OPERATOR_UID="${PROJECTS_UID}" _AI_TOOLS_SECRETS__SANDBOX_UID="${sandbox_uid}"
         _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID="${sandbox_gid}" _AI_TOOLS_SECRETS__WORK_DIR="${TESTDIR}/verify"
+        IFS=' ' read -r -a _AI_TOOLS_SECRETS__SANDBOX_GROUP_IDS <<< "$(id -G "${SANDBOX_USER}")"
         _AI_TOOLS_SECRETS__ACL_SPECIFICATION=""
         ai_tools_project_permissions__build_acl_specification _AI_TOOLS_SECRETS__ACL_SPECIFICATION \
             "${PROJECTS_USER}" "${SANDBOX_GROUP}"
@@ -605,9 +615,10 @@ fi
 # shared at the list. The child is skipped, and a path beside the directory opens.
 for parent_named in no yes; do
     build_tree
+    # The directory is in the sandbox group, as a claimed one is, so the agent searches it until it is sealed.
     mkdir "${proj}/shared"; : > "${proj}/shared/inner"
-    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/shared"
-    chmod 0750 "${proj}/shared"; chmod 0600 "${proj}/shared/inner"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/shared"; chgrp "${SANDBOX_GROUP}" "${proj}/shared"
+    chmod 2750 "${proj}/shared"; chmod 0600 "${proj}/shared/inner"
     seal_shared() { chmod 0700 "${proj}/shared"; }
     parent_arguments=()
     [[ "${parent_named}" == no ]] || parent_arguments=("${proj}/shared")
