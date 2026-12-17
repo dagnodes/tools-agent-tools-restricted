@@ -1963,6 +1963,115 @@ unknown option: ${arg}
 .B MSG-X8T6
 WARNING.
 safe.directory still lists ${stored_value} after the removal \-\- ${GITCONFIG} was not changed
+.SS ai-tools-secrets
+.TP
+.B MSG-A5A2
+ERROR.
+not an absolute path that exists: ${shown}
+.TP
+.B MSG-B5F4
+ERROR.
+at or inside a .git directory, which this command does not change: ${shown}
+.TP
+.B MSG-C5D2
+ERROR.
+neither a file nor a directory: ${shown} (${ftype})
+.TP
+.B MSG-C5W9
+ERROR.
+not in a claimed, enabled project, or a registry '!' or '%' line covers it: ${shown}
+.TP
+.B MSG-E5A6
+ERROR.
+run through sudo, as atr projects secrets ${DIRECTION} does
+.TP
+.B MSG-F5J7
+ERROR.
+project\-permissions.lib.sh built no ACL specification for ${OPERATOR} \-\- no path was changed
+.TP
+.B MSG-G2F6
+ERROR.
+run by an operator through sudo, not by @SANDBOX_USER@ or by root directly \-\- no path was changed
+.TP
+.B MSG-G2G8
+ERROR.
+no path named \-\- ${DIRECTION} takes one or more paths
+.TP
+.B MSG-J3M3
+ERROR.
+paths not changed: ${#not_changed[@]}, each on a 'not changed:' line \-\- check each, then name it again
+.TP
+.B MSG-J6C8
+ERROR.
+the secret\-patterns match failed (status $1) for $(_ai_tools_secrets__show "$2") \-\- no path was changed; reinstall ai\-tools\-base
+.TP
+.B MSG-K4K4
+ERROR.
+unlock does not take \-\-yes \-\- answer its question at a terminal
+.TP
+.B MSG-M7E7
+ERROR.
+could not be read: ${shown}
+.TP
+.B MSG-M9R2
+ERROR.
+inside an owner\-only directory the run does not name: $(_ai_tools_secrets__show "${path}") is inside $(_ai_tools_secrets__show "${directory}"), which the agent does not enter \-\- name that directory in the same run to open both
+.TP
+.B MSG-N5A5
+ERROR.
+a hardlinked file, whose change would reach its other names: ${shown} (${links} links)
+.TP
+.B MSG-P4Y4
+ERROR.
+a '!' line covers it: $(_ai_tools_secrets__show "${path}") is covered by the line !$(_ai_tools_secrets__show "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}") of $(_ai_tools_secrets__show "${PATTERNS_FILE}") \-\- a lock there does not hold, since a file saved by rename is created shared and no scan locks it again; remove or narrow that line first
+.TP
+.B MSG-R3Z6
+ERROR.
+unknown option: $1
+.TP
+.B MSG-R5B9
+ERROR.
+secret\-named and no '!' line covers it: $(_ai_tools_secrets__show "${path}") (${AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN}), which the next lockdown would lock again \-\- ${remedy}
+.TP
+.B MSG-S2E8
+ERROR.
+no terminal to answer the question about the paths above \-\- no path was changed; $1
+.TP
+.B MSG-S3Y4
+ERROR.
+owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@: ${shown} (uid ${uid})
+.TP
+.B MSG-S5Z4
+ERROR.
+the operator's secret\-patterns file is refused, as the line above states \-\- no path was changed
+.TP
+.B MSG-U6M5
+ERROR.
+not its own real path: ${shown} \-\- name $(_ai_tools_secrets__show "${real}")
+.TP
+.B MSG-W3N4
+ERROR.
+the project's own directory, which a claim decides about: ${shown}
+.TP
+.B MSG-X2X2
+ERROR.
+takes lock or unlock first, not '${DIRECTION}'
+.TP
+.B MSG-X8C4
+ERROR.
+a symbolic link: ${shown}
+.TP
+.B MSG-X9J7
+ERROR.
+in another project: ${shown} is in $(_ai_tools_secrets__show "${path_project}"), and the first path in $(_ai_tools_secrets__show "${PROJECT}") \-\- name the paths of one project in one run
+.TP
+.B MSG-Y5C8
+WARNING.
+the ${DIRECTION} of ${shown} did not take; its read\-back differs from the change, or a call failed
+.TP
+.B MSG-Z5P9
+ERROR.
+the installed libraries do not define ${required_function} \-\- no path was changed; reinstall ai\-tools\-base
 .SS ai-tools-setfacl
 .TP
 .B MSG-C3V2
