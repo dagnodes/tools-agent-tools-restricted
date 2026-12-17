@@ -110,6 +110,45 @@ else
     fail "an unparseable mode must read as sealed, or a failed stat would grant the path"
 fi
 
+# ── the locked predicate ──────────────────────────────────────────────────────────────────
+# Locked is an owner-only mode and the operator as the owner. The owner half is held from both sides: a path
+# at that mode the sandbox account or root owns is not locked. A reading that failed -- an empty or unparseable mode,
+# an empty owner or operator -- reads as not locked, the direction that does not claim a path is out of the agent's
+# reach.
+if ! declare -F ai_tools_owner_only__is_locked >/dev/null 2>&1; then
+    skip "the locked predicate" "the installed library does not define ai_tools_owner_only__is_locked"
+else
+    operator="${PROJECTS_USER}"
+    if ai_tools_owner_only__is_locked 600 "${operator}" "${operator}" \
+            && ai_tools_owner_only__is_locked 700 "${operator}" "${operator}" \
+            && ai_tools_owner_only__is_locked 400 "${operator}" "${operator}"; then
+        pass "the locked predicate: 600, 700 and 400 owned by the operator read as locked"
+    else
+        fail "an owner-only mode owned by the operator must read as locked"
+    fi
+    locked_ok=true
+    for mode in 640 604 660 770; do
+        if ai_tools_owner_only__is_locked "${mode}" "${operator}" "${operator}"; then
+            fail "mode ${mode} owned by the operator must NOT read as locked"; locked_ok=false
+        fi
+    done
+    for owner in "${SANDBOX_USER}" root; do
+        if ai_tools_owner_only__is_locked 600 "${owner}" "${operator}"; then
+            fail "a 600 path owned by ${owner} must NOT read as locked for ${operator}"; locked_ok=false
+        fi
+    done
+    ${locked_ok} && pass "a mode with a group or other bit, and a 600 path the sandbox account or root owns, read as not locked"
+    if ! ai_tools_owner_only__is_locked "" "${operator}" "${operator}" \
+            && ! ai_tools_owner_only__is_locked not-a-mode "${operator}" "${operator}" \
+            && ! ai_tools_owner_only__is_locked 600 "" "${operator}" \
+            && ! ai_tools_owner_only__is_locked 600 "${operator}" "" \
+            && ! ai_tools_owner_only__is_locked 600 "" ""; then
+        pass "an empty or unparseable mode, and an empty owner or operator, read as not locked"
+    else
+        fail "a failed reading must read as not locked"
+    fi
+fi
+
 # ── sealed file: masked entry removed, everything else preserved ──────────────────────────
 : > "${TESTDIR}/f"
 chown "${PROJECTS_USER}:${SBX}" "${TESTDIR}/f"

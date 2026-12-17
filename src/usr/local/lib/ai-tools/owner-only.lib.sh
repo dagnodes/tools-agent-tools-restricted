@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/owner-only.lib.sh
-# Which paths the operator sealed, what a claim may remove from one, and the lock that seals one. Shared by every helper
-# that walks a claimed tree -- ai-tools-setgid, ai-tools-setfacl, ai-tools-lockdown, ai-tools-chown --
-# and by ai-tools-secrets, so the seal, the strip and the lock have one definition between them.
+# Which paths the operator sealed, what a claim may remove from one, the lock that seals one, and whether a path is
+# locked to the operator. Shared by every helper that walks a claimed tree -- ai-tools-setgid, ai-tools-setfacl,
+# ai-tools-lockdown, ai-tools-chown -- and by ai-tools-secrets, so the seal, the strip and the lock have one definition
+# between them.
 #
 # An owner-only path -- a mode that grants neither group nor other bits (0600, 0700) -- is the operator's standing
 # decision to keep it out of the sandbox account's reach. A claim honours it: ai_tools_owner_only__is_owner_only reports
@@ -44,6 +45,17 @@ readonly AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP="@SANDBOX_GROUP@"
 ai_tools_owner_only__is_owner_only() {
     local mode="${1:-}"
     [[ "${mode}" =~ ^[0-7]+$ ]] || return 0
+    (( ( 8#${mode} & 077 ) == 0 ))
+}
+
+# ai_tools_owner_only__is_locked <octal-mode> <owner> <operator>: 0 when the mode grants neither group nor other bits
+# and <owner>, the name of the account that owns the path, is <operator>, the operator its project resolves to; 1
+# otherwise. A path at an owner-only mode that another account owns, the sandbox account among them, is not locked:
+# that account reads it. An empty or unparseable mode, and an empty owner or operator, read as not locked, so a reading
+# that failed does not report a path locked.
+ai_tools_owner_only__is_locked() {
+    local mode="${1:-}" owner="${2:-}" operator="${3:-}"
+    [[ "${mode}" =~ ^[0-7]+$ && -n "${operator}" && "${owner}" == "${operator}" ]] || return 1
     (( ( 8#${mode} & 077 ) == 0 ))
 }
 
