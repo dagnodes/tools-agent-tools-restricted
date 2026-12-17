@@ -3,8 +3,8 @@
 [Projects](index.md) · [Create](create.md) · **Claim** · [Clone](clone.md) ·
 [Push](push.md) · [List](list.md) · [Disable](disable.md) · [Enable](enable.md)
 · [Unclaim](unclaim.md) · [Remove](remove.md) · [Lockdown](lockdown.md) ·
-[Handback](handback.md) · [Permissions](permissions.md) — [all
-docs](../index.md)
+[Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md) ·
+[Permissions](permissions.md) — [all docs](../index.md)
 
 How `atr projects claim` registers a tree you already have, what it asks
 in the order it asks, what each answer grants, and what a re-claim repairs.

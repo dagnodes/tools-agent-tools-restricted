@@ -1,0 +1,69 @@
+# Unlock a file or directory
+
+[Projects](index.md) · [Create](create.md) · [Claim](claim.md) ·
+[Clone](clone.md) · [Push](push.md) · [List](list.md) · [Disable](disable.md) ·
+[Enable](enable.md) · [Unclaim](unclaim.md) · [Remove](remove.md) ·
+[Lockdown](lockdown.md) · [Lock](lock.md) · **Unlock** ·
+[Handback](handback.md) · [Permissions](permissions.md) — [all
+docs](../index.md)
+
+How to open a locked file or directory of a claimed project to the agent again,
+after you have read it, with the access a claim gives every other path.
+
+```bash
+cat ~/src/api/appsettings.Development.json   # read what the agent would read
+atr projects secrets unlock ~/src/api/appsettings.Development.json
+```
+
+The command lists each path it would open and asks once, with a default of No.
+An opened path is in the `ai-tools` group with the claim's ACL entries, each
+granting what the path's owner can do: a file ends `660`, a directory `2770`.
+An execute bit the lock removed stays off. The command takes one or more files
+or directories of one claimed project, runs through `sudo`, and refuses
+the whole run, with no path changed, when it refuses one path. `--for` acts
+on a project in another enrolled operator's registry.
+
+## What it opens and what it refuses
+
+| The path you name | What `unlock` does |
+|---|---|
+| it is not locked | reported, and left as it is |
+| locked, its name matches a secret pattern, a `!` line covers it | listed with the line |
+| locked, its name matches a secret pattern, no `!` line covers it | refused, printing the line to add |
+| locked, any other name | listed |
+| inside a locked directory you do not name | refused, naming the directory |
+
+```bash
+echo '!/home/op/src/api/appsettings.Development.json' >> ~/.config/ai-tools/secret-patterns
+atr projects secrets unlock ~/src/api/appsettings.Development.json
+```
+
+A secret-named file opens only where a `!` line of your `secret-patterns`
+covers it: without the line, the next lockdown or claim locks it again.
+The refusal prints the line; add it, then run the unlock again. A path inside
+a locked directory opens when you name the directory in the same run,
+and the command opens directories before the paths inside them. A directory it
+opens leaves each path inside it at the mode it has.
+
+The command refuses a symbolic link, a hardlinked file, a file another account
+owns, the project's own directory and a path under `.git`, and a path you type
+through a symbolic link inside the project, naming the real path to type. It
+opens a path only while that path is still the one it listed.
+
+## The question, and the check that is yours
+
+No option answers the question, and a run without a terminal prints the list
+and refuses. Read each file before you answer, with no session running
+in the project. A session can rename a locked file, and put another file
+under its name, without reading either; the command opens what sits at the name
+you type and cannot tell a file moved there from the one you locked
+([ref-section-c6j8](lockdown.md#ref-section-c6j8)).
+
+## Exit status
+
+0 when every listed path is open, or none was locked; 1 when a path or your
+`secret-patterns` is refused, or a path changed between the list
+and the unlock, each named; 2 for a rejected command line, `--yes` among them;
+3 when a path is a protected system directory or overlaps an operator's
+ai-tools configuration; 6 when you declined, with no path changed.
+`man ai-tools` has the full list.

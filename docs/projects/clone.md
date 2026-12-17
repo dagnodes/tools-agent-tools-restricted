@@ -3,8 +3,8 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) · **Clone** ·
 [Push](push.md) · [List](list.md) · [Disable](disable.md) · [Enable](enable.md)
 · [Unclaim](unclaim.md) · [Remove](remove.md) · [Lockdown](lockdown.md) ·
-[Handback](handback.md) · [Permissions](permissions.md) — [all
-docs](../index.md)
+[Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md) ·
+[Permissions](permissions.md) — [all docs](../index.md)
 
 How `atr projects clone` makes a shallow clone under the sandbox area, locks
 its secrets before the agent reaches it, and resumes a clone that stopped.

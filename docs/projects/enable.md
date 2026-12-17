@@ -3,8 +3,9 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) ·
 [Clone](clone.md) · [Push](push.md) · [List](list.md) · [Disable](disable.md) ·
 **Enable** · [Unclaim](unclaim.md) · [Remove](remove.md) ·
-[Lockdown](lockdown.md) · [Handback](handback.md) ·
-[Permissions](permissions.md) — [all docs](../index.md)
+[Lockdown](lockdown.md) · [Lock](lock.md) · [Unlock](unlock.md) ·
+[Handback](handback.md) · [Permissions](permissions.md) — [all
+docs](../index.md)
 
 How `atr projects enable` turns back the `%` a disable wrote, why it refuses
 an excluded path (`!`), and how a claim offers the same step on a disabled
