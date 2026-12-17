@@ -367,11 +367,54 @@ _ai_tools_project_permissions__read_pinned() {
 
 # ai_tools_project_permissions__check_group <path> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <outcome-var>
 # <detail-var>  -- test the postconditions a claim's group and ACL repair establishes on <path>, reading the owner,
-# group, mode and ACL from one pinned object (_ai_tools_project_permissions__read_pinned). <outcome-var> gets `match`
-# when every one holds, `drift` with <detail-var> naming the first that does not, or `unknown` with <detail-var> naming
-# what could not be read. In order:
-#   * the path is a regular file or a directory (a symlink, FIFO, device or socket is `unknown`: the repair does not
-#     apply to it), and the object read is the one the path names;
+# group, mode and ACL from one pinned object (_ai_tools_project_permissions__read_pinned) and deciding them
+# with _ai_tools_project_permissions__evaluate_group. <outcome-var> gets `match` when every one holds, `drift`
+# with <detail-var> naming the first that does not, or `unknown` with <detail-var> naming what could not be read;
+# a symlink, FIFO, device or socket is `unknown`, since the repair does not apply to it, and so is an object other than
+# the one the path names.
+ai_tools_project_permissions__check_group() {
+    local _path="$1" _work="$2" _read="" _status=0 _uid _gid _mode _type
+    local -n _group_outcome="$6" _group_detail="$7"
+    _group_outcome=unknown _group_detail=""
+    _ai_tools_project_permissions__read_pinned "${_path}" "${_work}" _read || _status=$?
+    case "${_status}" in
+        0) ;;
+        2) _group_detail="a ${_read} does not take the project ACL"; return 0 ;;
+        *) _group_detail="its owner, group, mode and ACL could not be read from one object"; return 0 ;;
+    esac
+    IFS=' ' read -r _uid _gid _mode _type <<< "${_read}"
+    _ai_tools_project_permissions__evaluate_group "${_uid}" "${_gid}" "${_mode}" "${_type}" "${_work}/acl.out" \
+        "$3" "$4" "$5" "$6" "$7"
+}
+
+# ai_tools_project_permissions__check_group_fd <fd> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <outcome-var>
+# <detail-var>  -- ai_tools_project_permissions__check_group over a descriptor the caller holds, for a root helper that
+# changed the inode through /proc/self/fd/<fd>: the owner, group, mode and type are read with `stat -L` and the ACL
+# with getfacl through that link, into <work-dir>/acl.out and acl.err, so both name the object the caller changed. The
+# outcomes are check_group's; a read that fails or writes to stderr is `unknown`.
+ai_tools_project_permissions__check_group_fd() {
+    local _fd="$1" _work="$2" _read="" _status=0 _uid _gid _mode _type
+    local -n _group_fd_outcome="$6" _group_fd_detail="$7"
+    local LC_ALL=C
+    _group_fd_outcome=unknown _group_fd_detail=""
+    _read="$(stat -L -c '%u %g %a %F' -- "/proc/self/fd/${_fd}" 2>/dev/null)" || _read=""
+    { getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${_fd}" \
+        > "${_work}/acl.out" 2> "${_work}/acl.err"; } 2>/dev/null || _status=$?
+    if [[ -z "${_read}" ]] || (( _status != 0 )) || [[ ! -f "${_work}/acl.err" || -s "${_work}/acl.err" ]]; then
+        _group_fd_detail="its owner, group, mode and ACL could not be read from the descriptor"
+        return 0
+    fi
+    IFS=' ' read -r _uid _gid _mode _type <<< "${_read}"
+    _ai_tools_project_permissions__evaluate_group "${_uid}" "${_gid}" "${_mode}" "${_type}" "${_work}/acl.out" \
+        "$3" "$4" "$5" "$6" "$7"
+}
+
+# _ai_tools_project_permissions__evaluate_group <uid> <gid> <mode> <type> <acl-file> <operator-uid> <sandbox-uid>
+# <sandbox-gid> <outcome-var> <detail-var>  -- decide the claim's group and ACL postconditions from one object's
+# readings: its numeric owner, group, octal mode, `stat` %F type, and its ACL as getfacl --numeric --no-effective wrote
+# it to <acl-file>. <outcome-var> gets `match` when every one holds, `drift` with <detail-var> naming the first that
+# does not, or `unknown` with <detail-var> naming what could not be read. In order:
+#   * the type is a regular file or a directory;
 #   * its owner, by numeric UID, is the operator or the sandbox account (the helper's own eligibility rule, so a path
 #     the helper refused cannot pass on a group and ACL that already matched);
 #   * it is not owner-only (the claim honours that seal, and the path is still not shared);
@@ -381,55 +424,52 @@ _ai_tools_project_permissions__read_pinned() {
 #     a permission the owner lacks is drift, and so is an entry written narrower under a mask that hides it, which
 #     the owner's later `chmod g+x` would not reach; `other::` is `---`; on a directory the default set grants `rwx`
 #     and `other::---`.
-ai_tools_project_permissions__check_group() {
-    local _path="$1" _work="$2" _operator_uid="$3" _sandbox_uid="$4" _sandbox_gid="$5"
-    local -n _group_outcome="$6" _group_detail="$7"
-    local LC_ALL=C _read="" _status=0 _uid _gid _mode _type _specification _entry _key _need _set_need _have _set
-    local _written
+_ai_tools_project_permissions__evaluate_group() {
+    local _uid="$1" _gid="$2" _mode="$3" _type="$4" _acl_file="$5" _operator_uid="$6" _sandbox_uid="$7"
+    local _sandbox_gid="$8"
+    local -n _evaluate_outcome="$9" _evaluate_detail="${10}"
+    local LC_ALL=C _specification _entry _key _need _set_need _have _set _written
     local -A _access=() _default=()
     local -a _entries=() _sets=(_access)
-    _group_outcome=unknown _group_detail=""
-    _ai_tools_project_permissions__read_pinned "${_path}" "${_work}" _read || _status=$?
-    case "${_status}" in
-        0) ;;
-        2) _group_detail="a ${_read} does not take the project ACL"; return 0 ;;
-        *) _group_detail="its owner, group, mode and ACL could not be read from one object"; return 0 ;;
+    _evaluate_outcome=unknown _evaluate_detail=""
+    case "${_type}" in
+        directory|"regular file"|"regular empty file") ;;
+        *) _evaluate_detail="a ${_type:-path of no type} does not take the project ACL"; return 0 ;;
     esac
-    IFS=' ' read -r _uid _gid _mode _type <<< "${_read}"
     [[ "${_uid}" =~ ^[0-9]+$ && "${_gid}" =~ ^[0-9]+$ && "${_mode}" =~ ^[0-7]+$ ]] || {
-        _group_detail="its owner, group and mode could not be read"; return 0; }
-    _group_outcome=drift
+        _evaluate_detail="its owner, group and mode could not be read"; return 0; }
+    _evaluate_outcome=drift
     if [[ "${_uid}" != "${_operator_uid}" && "${_uid}" != "${_sandbox_uid}" ]]; then
-        _group_detail="owned by uid ${_uid}, neither the operator nor the sandbox account"
+        _evaluate_detail="owned by uid ${_uid}, neither the operator nor the sandbox account"
         return 0
     fi
     if (( (8#${_mode} & 8#077) == 0 )); then
-        _group_detail="owner-only (mode ${_mode}): the claim leaves a sealed path as it is"
+        _evaluate_detail="owner-only (mode ${_mode}): the claim leaves a sealed path as it is"
         return 0
     fi
     if [[ "${_gid}" != "${_sandbox_gid}" ]]; then
-        _group_detail="group ${_gid} is not the sandbox group"
+        _evaluate_detail="group ${_gid} is not the sandbox group"
         return 0
     fi
     if [[ "${_type}" == directory ]] && (( (8#${_mode} & 8#2000) == 0 )); then
-        _group_detail="the directory does not carry setgid"
+        _evaluate_detail="the directory does not carry setgid"
         return 0
     fi
-    if ! ai_tools_project_permissions__parse_acl "${_work}/acl.out" _access _default; then
-        _group_outcome=unknown _group_detail="its ACL could not be read"
+    if ! ai_tools_project_permissions__parse_acl "${_acl_file}" _access _default; then
+        _evaluate_outcome=unknown _evaluate_detail="its ACL could not be read"
         return 0
     fi
     ai_tools_project_permissions__get_owner_permissions _need "${_mode}" || {
-        _group_outcome=unknown _group_detail="its mode ${_mode} could not be read"; return 0; }
+        _evaluate_outcome=unknown _evaluate_detail="its mode ${_mode} could not be read"; return 0; }
     if ! ai_tools_project_permissions__build_acl_specification _specification \
             "${_operator_uid}" "${_sandbox_gid}"; then
-        _group_outcome=unknown _group_detail="no ACL specification for uid ${_operator_uid}"
+        _evaluate_outcome=unknown _evaluate_detail="no ACL specification for uid ${_operator_uid}"
         return 0
     fi
     if [[ "${_type}" == directory ]]; then
         _sets+=(_default)
         if (( ${#_default[@]} == 0 )); then
-            _group_detail="the directory has no default ACL"
+            _evaluate_detail="the directory has no default ACL"
             return 0
         fi
     fi
@@ -442,23 +482,23 @@ ai_tools_project_permissions__check_group() {
             if [[ "${_key}" == other: ]]; then
                 ai_tools_project_permissions__get_effective_permissions _have "${_set}" other:
                 [[ "${_have}" == --- ]] && continue
-                _group_detail="${_set#_}: other:: grants ${_have}, not ---"
+                _evaluate_detail="${_set#_}: other:: grants ${_have}, not ---"
                 return 0
             fi
             if [[ "${_set}" == _access ]]; then _written="${_access[${_key}]:-}"
             else _written="${_default[${_key}]:-}"; fi
             if [[ "${_written}" != rwx ]]; then
-                _group_detail="${_set#_}: ${_key}: is written ${_written:-as no entry}, not rwx"
+                _evaluate_detail="${_set#_}: ${_key}: is written ${_written:-as no entry}, not rwx"
                 return 0
             fi
             ai_tools_project_permissions__get_effective_permissions _have "${_set}" "${_key}"
             if [[ "${_have}" != "${_set_need}" ]]; then
-                _group_detail="${_set#_}: ${_key}: grants ${_have:-no entry} in effect, not ${_set_need}"
+                _evaluate_detail="${_set#_}: ${_key}: grants ${_have:-no entry} in effect, not ${_set_need}"
                 return 0
             fi
         done
     done
-    _group_outcome=match _group_detail=""
+    _evaluate_outcome=match _evaluate_detail=""
 }
 
 # ai_tools_project_permissions__find_paths_with_narrow_acl_entries <list-file> <work-dir> <root> <operator-uid>

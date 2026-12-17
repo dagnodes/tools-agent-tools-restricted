@@ -556,6 +556,33 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
             "${live_ro_old}" drift
         setfacl -n -m "${live_spec},mask::r--" "${live_ro}"
         assert_live_group_check_outcome "a 0444 file after the helper's r-- call ($(stat -c '%a' "${live_ro}"))" "${live_ro}" match
+        # The same comparison over a descriptor the caller holds, the read ai-tools-secrets makes after its change:
+        # each outcome above repeats through it, and a directory carrying the access grant and the setgid bit with no
+        # default ACL is drift, the state a default write that returned 0 without writing leaves.
+        assert_fd_group_check_outcome() {  # assert_fd_group_check_outcome <what> <path> <want-outcome>
+            local fd_outcome='' fd_detail='' fd
+            exec {fd}< "$2"
+            ai_tools_project_permissions__check_group_fd "${fd}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+                fd_outcome fd_detail
+            exec {fd}<&-
+            [[ "${fd_outcome}" == "$3" ]] \
+                && pass "group_check_fd: $1 -> $3${fd_detail:+ (${fd_detail})}" \
+                || fail "group_check_fd: $1 -> ${fd_outcome} (${fd_detail}), want $3"
+        }
+        assert_fd_group_check_outcome "a data file after the helper's rw- call" "${live_new}" match
+        assert_fd_group_check_outcome "a data file after a plain -m of rwX" "${live_old}" drift
+        live_dir="${TESTDIR}/gc-live-dir"
+        mkdir "${live_dir}"; chmod 0700 "${live_dir}"; chgrp "${my_gid}" "${live_dir}"; chmod g+s "${live_dir}"
+        setfacl -n -m "${live_spec},mask::rwx" "${live_dir}"
+        assert_fd_group_check_outcome "a directory without its default entries" "${live_dir}" drift
+        setfacl -d -m "${live_spec}" "${live_dir}"
+        assert_fd_group_check_outcome "control: the same directory with its default entries" "${live_dir}" match
+        fd_outcome='' fd_detail=''
+        ai_tools_project_permissions__check_group_fd 999 "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+            fd_outcome fd_detail
+        [[ "${fd_outcome}" == unknown ]] \
+            && pass "group_check_fd: a descriptor that is not open -> unknown (${fd_detail})" \
+            || fail "group_check_fd: a descriptor that is not open -> ${fd_outcome}, want unknown"
     else
         skip "group_check live cases" "setfacl refused a default ACL on ${TESTDIR}"
     fi
