@@ -261,8 +261,8 @@ fi
 ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
 
 # The dry run reads the owner and the mode of each secret-matching path and of the project directory
-# through ai_tools_records_base__read_subject_attributes, the reader a record's subject-type comes from (records.rule.md).
-# Loaded for --dry-run alone: the apply and --gate do not read it.
+# through ai_tools_records_base__read_subject_attributes, the reader a record's subject-type comes
+# from (records.rule.md). Loaded for `--dry-run` alone: the apply and `--gate` do not read it.
 readonly RECORDS_BASE_LIB="/usr/local/lib/ai-tools/records-base.lib.sh"
 if ${DRY_RUN}; then
     # shellcheck source=SCRIPTDIR/../../lib/ai-tools/records-base.lib.sh
@@ -312,8 +312,8 @@ declare -a expr=( "${target}" -xdev "${git_prune[@]}" '(' -type f -o -type d ')'
 
 # What the dry run's preview reads beside the two lists (secret-handling.rule.md states what each line says): per path
 # of `hits`, the reader's status, the owner and the mode; per path of `sealed`, the exemption the classifier published
-# for it, empty for a path no pattern names; per exemption of the set in force, indexed as the set holds them,
-# the count of secret-named paths the classifier read as exempt by it; and whether a line named an exemption.
+# for it, empty for a path no pattern names; per exemption of the set in force, indexed as the set holds them, the count
+# of secret-named paths the classifier read as exempt by it; and whether a line named an exemption.
 declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
 declare -a _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS=() _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS=()
 _AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED=false
@@ -373,8 +373,9 @@ while IFS= read -r -d '' path; do
     _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS+=("${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}")
 done < "${SCAN_DIR}/sealed"
 
-# _ai_tools_lockdown__read_hit_attributes: read the owner and the mode of each path of `hits` from one lstat of the entry
-# (ai_tools_records_base__read_subject_attributes), into the readings indexed as `hits`, with the reader's status.
+# _ai_tools_lockdown__read_hit_attributes: read the owner and the mode of each path of `hits` from one lstat
+# of the entry (ai_tools_records_base__read_subject_attributes), into the readings indexed as `hits`, with the reader's
+# status.
 _ai_tools_lockdown__read_hit_attributes() {
     local index entry_owner entry_mode
     # shellcheck disable=SC2034  # the reader writes the type beside the owner and the mode; the preview reads the two
@@ -404,8 +405,9 @@ _ai_tools_lockdown__print_exemption_block() {
     done
 }
 
-# _ai_tools_lockdown__print_owner_only_root: say that the project directory is owner-only, where its mode reads so, since
-# the seal scan does not read under an owner-only root and its list is then empty. A reading that fails prints no line.
+# _ai_tools_lockdown__print_owner_only_root: say that the project directory is owner-only, where its mode reads
+# so, since the seal scan does not read under an owner-only root and its list is then empty. A reading that fails does
+# not print a line.
 _ai_tools_lockdown__print_owner_only_root() {
     local root_mode
     # shellcheck disable=SC2034  # the reader writes the type and the owner beside the mode; the line reads the mode
@@ -438,9 +440,9 @@ fi
 # under the claim's block, and the paths go to stdout NUL-terminated for the caller to exclude from what it opens;
 # the result after the question is then one line, plus a line for each path that did not take its mode.
 #
-# _ai_tools_lockdown__report_hits: print and log the list of `hits`. Under --dry-run each line ends with what the reading
-# of its path says -- locked to the operator (ai_tools_owner_only__is_locked), or not read -- and a line counts
-# the locked ones.
+# _ai_tools_lockdown__report_hits: print and log the list of `hits`. Under `--dry-run` each line ends
+# with what the reading of its path says -- locked to the operator (ai_tools_owner_only__is_locked), or not read --
+# and a line counts the locked ones.
 _ai_tools_lockdown__report_hits() {
     local index path shown suffix
     local -i locked_count=0

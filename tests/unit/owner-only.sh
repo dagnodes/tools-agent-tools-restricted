@@ -111,9 +111,10 @@ else
 fi
 
 # ── the locked predicate ──────────────────────────────────────────────────────────────────
-# Locked is an owner-only mode and the operator as the owner. The owner half is held from both sides: a path at that
-# mode the sandbox account or root owns is not locked. A reading that failed -- an empty or unparseable mode, an empty
-# owner or operator -- reads as not locked, the direction that does not claim a path is out of the agent's reach.
+# Locked is an owner-only mode and the operator as the owner. The owner half is held from both sides: a path
+# at that mode the sandbox account or root owns is not locked. A reading that failed -- an empty or unparseable mode,
+# an empty owner or operator -- reads as not locked, the direction that does not claim a path is out of the agent's
+# reach.
 if ! declare -F ai_tools_owner_only__is_locked >/dev/null 2>&1; then
     skip "the locked predicate" "the installed library does not define ai_tools_owner_only__is_locked"
 else

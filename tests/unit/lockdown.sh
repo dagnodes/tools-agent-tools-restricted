@@ -571,8 +571,8 @@ fi
 export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
 
-# ── The apply, its question and --gate, byte for byte ──────────────────────────────────────
-# What the apply prints, the question it asks and what --gate prints are each compared whole with the expected text,
+# ── The apply, its question and `--gate`, byte for byte ────────────────────────────────────
+# What the apply prints, the question it asks and what `--gate` prints are each compared whole with the expected text,
 # with the exit status, so a line the dry run's preview adds does not reach them. The dry run's stdout is compared
 # the same way, since the preview writes to stderr. One fixture holds an open match, a locked match, a hardlinked match
 # the lock skips, an owner-only file in the sandbox group and one without residue; it is rebuilt for each run. The list
@@ -712,7 +712,7 @@ same_text "--gate's stderr: the relative list, the skip, the summary and the ref
     "${TESTDIR}/cmp-gate.err" "${TESTDIR}/cmp-want"
 
 # A hardlinked match whose name carries an escape sequence: each line naming it prints a `?` for every byte outside
-# printable ASCII, the skip warning among them, while --gate's stdout carries the name's own bytes.
+# printable ASCII, the skip warning among them, while `--gate`'s stdout carries the name's own bytes.
 escaped_name=$'deploy\e[31m.pem'
 cmp_tree "${cmp_proj}" "${escaped_name}"
 mapfile -d '' -t cmp_paths < <(walk_matches "${cmp_proj}" .env id_rsa "${escaped_name}")
@@ -733,8 +733,9 @@ if cmp -s "${TESTDIR}/cmp-gate.out" <(printf '%s\0' "${cmp_paths[@]}"); then
 else
     fail "--gate's stdout over the escaped name: $(od -c "${TESTDIR}/cmp-gate.out" | awk 'NR <= 4' | tr '\n' '|')"
 fi
-# A lock that fails names the path through the sanitizer too. No fixture makes a root chown or chmod fail, so _safe_apply
-# is read out of the installed helper as text and run with the lock stubbed to fail, the real sanitizer loaded.
+# A lock that fails names the path through the sanitizer too. No fixture makes a root chown or chmod fail,
+# so _safe_apply is read out of the installed helper as text and run with the lock stubbed to fail, the real sanitizer
+# loaded.
 failed_name="${TESTDIR}/failed"$'\e[31m.key'
 : > "${failed_name}"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${failed_name}"
 # shellcheck disable=SC2034  # the extracted function reads the globals set here
@@ -800,8 +801,8 @@ run_split "${TESTDIR}/pv.out" "${TESTDIR}/pv.err" --dry-run -- "${pv_locked}"
 line_is "the sentence counts a list whose every match is locked" \
     "${TESTDIR}/pv.err" "ai-tools-lockdown: 1 of 1 secret-matching path(s) are already locked"
 
-# The reading and the list read out of the installed helper as text, over one path the operator holds at 600, with
-# the reader stubbed to write that path's readings and return <status>: a status other than 0 marks the line
+# The reading and the list read out of the installed helper as text, over one path the operator holds at 600,
+# with the reader stubbed to write that path's readings and return <status>: a status other than 0 marks the line
 # `(not read)` whatever the readings say, and the path is not counted as locked. Status 0 is the control.
 drive_hit_report() {  # <status>
     (
@@ -816,7 +817,7 @@ drive_hit_report() {  # <status>
             printf -v "$2" file; printf -v "$3" '%s:%s' "${PROJECTS_USER}" "${PROJECTS_GROUP}"; printf -v "$4" 600
             return "${stub_status}"
         }
-        # shellcheck disable=SC2034  # read by the functions extracted below
+        # shellcheck disable=SC2034  # read by the helper's functions this subshell extracts
         hits=("${pv_locked}/id_rsa") target="${pv_locked}" scan_mode=" (dry-run)" DRY_RUN=true GATE=false
         declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
         eval "$(extract_function "${HELPER}" _ai_tools_lockdown__read_hit_attributes)"
@@ -894,8 +895,8 @@ fi
 
 
 # ── The dry run counts the secret-named paths each exemption exempts ──────────────────────────
-# Each exemption of the set in force that exempts a secret-named path the walk reads is named, in the set's order, with
-# the count of those paths: a glob and a path exemption, a path under a registry exclusion left out, a path two
+# Each exemption of the set in force that exempts a secret-named path the walk reads is named, in the set's order,
+# with the count of those paths: a glob and a path exemption, a path under a registry exclusion left out, a path two
 # exemptions cover counted under the first, no block where no path is exempt, and the block ahead of the line a run
 # without another path ends on.
 section "ai-tools-lockdown: the dry run counts the secret-named paths each exemption exempts"
