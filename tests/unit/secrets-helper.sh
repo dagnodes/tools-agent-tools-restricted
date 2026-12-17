@@ -340,6 +340,7 @@ fi
 grep -qF "!${proj}/config/dev.pem" "${TESTDIR}/unlock.out" \
     && pass "the list names the '!' line that covers a secret-named path" \
     || fail "the list does not name the covering line: $(_san "$(cat "${TESTDIR}/unlock.out")")"
+printf 'marker-dev-pem\n' > "${proj}/config/dev.pem"; printf 'marker-inner\n' > "${proj}/opendir/inner.txt"
 run_helper_answering y "${TESTDIR}/unlock.out" unlock "${proj}/config/dev.pem" "${proj}/opendir/inner.txt" "${proj}/opendir"
 file_grant="$(grant_of "${proj}/config/dev.pem")"; inner_grant="$(grant_of "${proj}/opendir/inner.txt")"
 dir_grant="$(grant_of "${proj}/opendir")"
@@ -350,8 +351,8 @@ else
     fail "unlock: rc=${HELPER_RC}, dev.pem ${file_grant} $(stat -c '%a' "${proj}/config/dev.pem"), inner.txt ${inner_grant}, opendir ${dir_grant} $(stat -c '%a' "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/unlock.out")")"
 fi
 # The comparison is beside the access itself: the sandbox account reads each opened file and lists the directory.
-if runuser -u "${SANDBOX_USER}" -- test -r "${proj}/config/dev.pem" \
-        && runuser -u "${SANDBOX_USER}" -- test -r "${proj}/opendir/inner.txt" \
+if [[ "$(runuser -u "${SANDBOX_USER}" -- cat "${proj}/config/dev.pem" 2>/dev/null)" == marker-dev-pem \
+        && "$(runuser -u "${SANDBOX_USER}" -- cat "${proj}/opendir/inner.txt" 2>/dev/null)" == marker-inner ]] \
         && runuser -u "${SANDBOX_USER}" -- ls "${proj}/opendir" >/dev/null 2>&1; then
     pass "the sandbox account reads each opened file and lists the opened directory"
 else
@@ -363,15 +364,39 @@ build_tree
 setfacl -n -m "u:${SANDBOX_USER}:--x,m::---" "${proj}/opendir"
 refused "an owner-only directory whose ACL names the sandbox account" MSG-E5N4 1 unlock "${proj}/opendir"
 grep -qF "user:${sandbox_uid}:--x" "${TESTDIR}/refused.out" || fail "the refusal does not name the entry"
+# Another account's entry the path's mode masks now would take effect under the unlock's mask, so the unlock refuses
+# the path and leaves the entry; the same entry that does not grant a permission is the control, and the run reaches its
+# list.
+build_tree
+setfacl -n -m "u:65533:rw-,m::---" "${proj}/config/dev.pem"
+refused "an owner-only file carrying another account's masked entry" MSG-G5P7 1 unlock "${proj}/config/dev.pem"
+setfacl -n -m "u:65533:---,m::---" "${proj}/config/dev.pem"
+run_helper "${TESTDIR}/unlock.out" unlock "${proj}/config/dev.pem"
+if grep -qx MSG-S2E8 "${TESTDIR}/unlock.out" && ! grep -qx MSG-G5P7 "${TESTDIR}/unlock.out"; then
+    pass "control: another account's entry that does not grant a permission does not refuse the path"
+else
+    fail "control, an empty entry: $(_san "$(cat "${TESTDIR}/unlock.out")")"
+fi
+setfacl -m "d:u:65533:r-x" "${proj}/opendir"
+refused "an owner-only directory carrying another account's default entry" MSG-G5P7 1 unlock "${proj}/opendir"
+# A directory enclosing the path that is not owner-only but names the sandbox account without search keeps the agent
+# out.
+build_tree
+mkdir "${proj}/gated"; : > "${proj}/gated/file"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/gated"; chmod 0750 "${proj}/gated"; chmod 0600 "${proj}/gated/file"
+setfacl -m "u:${SANDBOX_USER}:---" "${proj}/gated"
+refused "a file under a directory whose ACL names the sandbox account without search" MSG-A2R7 1 \
+    unlock "${proj}/gated/file"
 
 # ── An unlock whose change fails ─────────────────────────────────────────────
 # The installed helper finds setfacl on its fixed PATH, so a write that fails is driven through its own functions, read
-# out of it as text and run in a subshell over this fixture with setfacl a shell function: `default-fail` fails
-# the default write, which goes ahead of the access entries, and `default-noop` returns 0 without writing it,
-# which the read-back through the descriptor must catch. The selector's name is one no helper function declares a local
+# out of it as text and run in a subshell over this fixture with shell functions: `default-fail` fails the default
+# write, which goes ahead of the access entries; `default-noop` returns 0 without writing it, which the read-back
+# through the descriptor must catch; `readback-fail` lets every write land and fails the read-back; and `restore-fail`
+# fails the read-back and every write the put-back makes. The selector's name is one no helper function declares a local
 # of, since bash resolves a name to the nearest local in the call chain, and each firing is recorded, so a case
-# whose fault did not fire fails. Each run names a path it does not depend on beside the failing directory, so a failure
-# must neither end the batch nor take another path's result.
+# whose fault did not fire fails. Each run names a path it does not depend on beside the failing one, so a failure must
+# neither end the batch nor take another path's result.
 section "ai-tools-secrets: an unlock whose change fails"
 build_tree
 chmod 0600 "${proj}/.env"
@@ -392,185 +417,206 @@ drive_apply() {
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/secret-patterns.lib.sh
         for function_name in _ai_tools_secrets__log _ai_tools_secrets__warn _ai_tools_secrets__die \
-                _ai_tools_secrets__format_path _ai_tools_secrets__read_sandbox_user_entry \
-                _ai_tools_secrets__order_for_apply _ai_tools_secrets__find_unopened_ancestor \
-                _ai_tools_secrets__format_reopen_remedy _ai_tools_secrets__unlock_fd \
-                _ai_tools_secrets__describe_failure _ai_tools_secrets__apply; do
+                _ai_tools_secrets__format_path _ai_tools_secrets__read_acl_conflict \
+                _ai_tools_secrets__find_blocking_ancestor _ai_tools_secrets__order_paths_for_apply \
+                _ai_tools_secrets__find_unopened_ancestor _ai_tools_secrets__unlock_fd \
+                _ai_tools_secrets__restore_starting_state _ai_tools_secrets__describe_failure _ai_tools_secrets__apply; do
             eval "$(extract_function "${HELPER}" "${function_name}")"
             declare -F "${function_name}" >/dev/null || { echo "not extracted: ${function_name}"; exit 99; }
         done
+        # record_fault: one line per firing of the selected fault.
+        record_fault() { printf '%s\n' "${injected_acl_fault}" >> "${TESTDIR}/injected"; }
         setfacl() {
-            if [[ "$1" == -d ]]; then
-                case "${injected_acl_fault}" in
-                    default-fail) printf '%s\n' "${injected_acl_fault}" >> "${TESTDIR}/injected"; return 1 ;;
-                    default-noop) printf '%s\n' "${injected_acl_fault}" >> "${TESTDIR}/injected"; return 0 ;;
-                esac
-            fi
+            case "${injected_acl_fault}:$1" in
+                default-fail:-d) record_fault; return 1 ;;
+                default-noop:-d) record_fault; return 0 ;;
+                restore-fail:-b) record_fault; return 1 ;;
+            esac
             command setfacl "$@"
         }
+        case "${injected_acl_fault}" in
+            readback-fail|restore-fail)
+                # The read-back is the claim's comparison; failing it leaves every write in place.
+                ai_tools_project_permissions__check_group_fd() {
+                    local -n _stub_outcome="$6" _stub_detail="$7"
+                    record_fault; _stub_outcome=unknown _stub_detail="injected"
+                } ;;
+        esac
         AI_TOOLS_SECRET_PATTERNS_FILE="${patterns_file}" ai_tools_secret_patterns__load || exit 98
         _AI_TOOLS_SECRETS__PATTERNS_FILE="${patterns_file}"
         _AI_TOOLS_SECRETS__DIRECTION=unlock _AI_TOOLS_SECRETS__PROJECT="${proj}"
         _AI_TOOLS_SECRETS__OPERATOR="${PROJECTS_USER}" _AI_TOOLS_SECRETS__OPERATOR_GROUP="${PROJECTS_GROUP}"
         _AI_TOOLS_SECRETS__OPERATOR_UID="${PROJECTS_UID}" _AI_TOOLS_SECRETS__SANDBOX_UID="${sandbox_uid}"
-        _AI_TOOLS_SECRETS__SANDBOX_GID="${sandbox_gid}" _AI_TOOLS_SECRETS__WORK_DIR="${TESTDIR}/verify"
+        _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID="${sandbox_gid}" _AI_TOOLS_SECRETS__WORK_DIR="${TESTDIR}/verify"
         _AI_TOOLS_SECRETS__ACL_SPECIFICATION=""
         ai_tools_project_permissions__build_acl_specification _AI_TOOLS_SECRETS__ACL_SPECIFICATION \
             "${PROJECTS_USER}" "${SANDBOX_GROUP}"
         mkdir -p "${_AI_TOOLS_SECRETS__WORK_DIR}"
         _AI_TOOLS_SECRETS__CHECK_PATHS=() _AI_TOOLS_SECRETS__CHECK_IDENTITIES=() _AI_TOOLS_SECRETS__CHECK_TYPES=()
+        _AI_TOOLS_SECRETS__CHECK_MODES=()
         for path in "$@"; do
             _AI_TOOLS_SECRETS__CHECK_PATHS+=("${path}")
             _AI_TOOLS_SECRETS__CHECK_IDENTITIES+=("$(stat -c '%d:%i' "${path}")")
             _AI_TOOLS_SECRETS__CHECK_TYPES+=("$(stat -c '%F' "${path}")")
+            _AI_TOOLS_SECRETS__CHECK_MODES+=("$(stat -c '%a' "${path}")")
         done
         _AI_TOOLS_SECRETS__APPLY_INDEXES=("${!_AI_TOOLS_SECRETS__CHECK_PATHS[@]}")
         declare -A _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES=()
-        _ai_tools_secrets__order_for_apply
+        _ai_tools_secrets__order_paths_for_apply
         _ai_tools_secrets__apply
     ) > "${out}" 2>&1 && APPLY_RC=0 || APPLY_RC=$?
     INJECTED_COUNT="$(grep -c '' "${TESTDIR}/injected" || true)"
 }
+# state_of <path> : the mode, owner, group and ACL of <path>, one line.
+state_of() { printf '%s|%s' "$(stat -c '%a %U:%G' -- "$1")" "$(acl_of "$1")"; }
 patterns="${TESTDIR}/patterns"
+opendir_before="$(state_of "${proj}/opendir")"
 drive_apply default-fail "${patterns}" "${TESTDIR}/apply.out" "${proj}/opendir" "${proj}/.env" "${proj}/config/dev.pem"
-if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(perm "${proj}/opendir")" == 2700 \
+if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(state_of "${proj}/opendir")" == "${opendir_before}" \
         && "$(grant_of "${proj}/.env")" == match && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
-        && grep -qF "failed: ${proj}/opendir -- left owner-only at mode 2700" "${TESTDIR}/apply.out" \
+        && grep -qF "failed: ${proj}/opendir -- it was put back as it was" "${TESTDIR}/apply.out" \
         && ! grep -qE "failed: ${proj}/(\.env|config)" "${TESTDIR}/apply.out"; then
-    pass "a default write failing on the first path leaves it owner-only, names it, and opens the paths after it"
+    pass "a default write failing on the first path puts it back as it was, names it, and opens the paths after it"
 else
-    fail "default write fails first: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(perm "${proj}/opendir"), .env $(grant_of "${proj}/.env"): $(_san "$(cat "${TESTDIR}/apply.out")")"
+    fail "default write fails first: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(state_of "${proj}/opendir") (was ${opendir_before}): $(_san "$(cat "${TESTDIR}/apply.out")")"
 fi
 assert_msg MSG-Y5C8 "$(cat "${TESTDIR}/apply.out")" "default write fails first"
 assert_msg MSG-J3M3 "$(cat "${TESTDIR}/apply.out")" "default write fails first"
-build_tree
-chmod 0600 "${proj}/.env"
-drive_apply default-fail "${patterns}" "${TESTDIR}/apply.out" "${proj}/.env" "${proj}/opendir" "${proj}/config/dev.pem"
-if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(perm "${proj}/opendir")" == 2700 \
-        && "$(grant_of "${proj}/.env")" == match && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
-        && grep -qF "failed: ${proj}/opendir -- left owner-only at mode 2700" "${TESTDIR}/apply.out"; then
-    pass "a default write failing after a success reports the failed path's own mode, and opens the path after it"
-else
-    fail "default write fails after a success: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(perm "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/apply.out")")"
-fi
 # A child named ahead of its directory is ordered after it, and is skipped while the directory stays sealed: the agent
 # would not reach it, and opening the directory later would expose it with no decision on it. The sibling goes on.
 build_tree
 chmod 0600 "${proj}/.env"
-inner_before="$(stat -c '%a %U:%G' "${proj}/opendir/inner.txt")|$(acl_of "${proj}/opendir/inner.txt")"
-drive_apply default-fail "${patterns}" "${TESTDIR}/apply.out" "${proj}/opendir/inner.txt" "${proj}/opendir" "${proj}/.env"
-if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(perm "${proj}/opendir")" == 2700 \
-        && "$(stat -c '%a %U:%G' "${proj}/opendir/inner.txt")|$(acl_of "${proj}/opendir/inner.txt")" == "${inner_before}" \
-        && "$(grant_of "${proj}/.env")" == match ]] \
-        && grep -qF "not changed: ${proj}/opendir/inner.txt -- the directory ${proj}/opendir named with it was not opened" \
+inner_before="$(state_of "${proj}/opendir/inner.txt")"
+drive_apply default-noop "${patterns}" "${TESTDIR}/apply.out" "${proj}/opendir/inner.txt" "${proj}/opendir" "${proj}/.env"
+if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(perm "${proj}/opendir")" == 700 \
+        && "$(state_of "${proj}/opendir/inner.txt")" == "${inner_before}" && "$(grant_of "${proj}/.env")" == match ]] \
+        && grep -qF "not changed: ${proj}/opendir/inner.txt -- the agent does not enter the directory ${proj}/opendir" \
             "${TESTDIR}/apply.out"; then
-    pass "a path under a named directory that did not open is skipped and left sealed, and the sibling opens"
+    pass "a writeless default write is caught and put back, and the path under that directory is skipped as it was"
 else
-    fail "child of a failed directory: rc=${APPLY_RC}, inner.txt $(stat -c '%a' "${proj}/opendir/inner.txt") [$(acl_of "${proj}/opendir/inner.txt")]: $(_san "$(cat "${TESTDIR}/apply.out")")"
+    fail "child of a failed directory: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(perm "${proj}/opendir"), inner.txt $(state_of "${proj}/opendir/inner.txt"): $(_san "$(cat "${TESTDIR}/apply.out")")"
 fi
-# The descriptor holds the path to what the checks read: owner bits emptied, and an ACL entry naming the sandbox account
-# added, after the list each skip the path with its ACL as it was.
+# A read-back that fails after every write landed puts the path back at its own starting mode, so a retry opens it
+# on those bits: a read-only file 0400 and a directory 0500 each end where a normal unlock would have put them, 0440
+# and 2550, and never with the owner's write. 0600 is the control.
+for start_mode in 0400 0500 0600; do
+    build_tree
+    target="${proj}/.env"; want_mode="${start_mode#0}"
+    if [[ "${start_mode}" == 0500 ]]; then target="${proj}/opendir"; fi
+    chmod "${start_mode}" "${target}"
+    target_before="$(state_of "${target}")"
+    drive_apply readback-fail "${patterns}" "${TESTDIR}/apply.out" "${target}" "${proj}/config/dev.pem"
+    put_back_rc="${APPLY_RC}" put_back_fired="${INJECTED_COUNT}" put_back_state="$(state_of "${target}")"
+    drive_apply none "${patterns}" "${TESTDIR}/retry.out" "${target}"
+    case "${start_mode}" in
+        0400) want_mode=440 ;;
+        0500) want_mode=2550 ;;
+        0600) want_mode=660 ;;
+    esac
+    if (( put_back_rc == 1 && put_back_fired == 1 && APPLY_RC == 0 )) && [[ "${put_back_state}" == "${target_before}" \
+            && "$(perm "${target}")" == "${want_mode}" && "$(grant_of "${target}")" == match \
+            && "$(grant_of "${proj}/config/dev.pem")" == match ]]; then
+        pass "a failed read-back puts a ${start_mode} path back as it was, and the retry opens it at ${want_mode}"
+    else
+        fail "read-back fails at ${start_mode}: put back rc=${put_back_rc} fired ${put_back_fired} state ${put_back_state} (was ${target_before}); retry rc=${APPLY_RC}, $(perm "${target}"), $(grant_of "${target}"): $(_san "$(cat "${TESTDIR}/apply.out" "${TESTDIR}/retry.out")")"
+    fi
+done
+# Where the put-back fails too, the group and other bits come off and the owner's stay.
 build_tree
-chmod 0000 "${proj}/.env"
-setfacl -n -m "u:${SANDBOX_USER}:--x,m::---" "${proj}/opendir"
-env_before="$(acl_of "${proj}/.env")" opendir_before="$(acl_of "${proj}/opendir")"
-drive_apply none "${patterns}" "${TESTDIR}/apply.out" "${proj}/.env" "${proj}/opendir" "${proj}/config/dev.pem"
-if (( APPLY_RC == 1 )) && [[ "$(acl_of "${proj}/.env")" == "${env_before}" \
-        && "$(acl_of "${proj}/opendir")" == "${opendir_before}" && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
-        && grep -qF "not changed: ${proj}/.env -- its owner, links, mode or ACL changed since the list" "${TESTDIR}/apply.out" \
-        && grep -qF "not changed: ${proj}/opendir -- its owner, links, mode or ACL changed since the list" "${TESTDIR}/apply.out"; then
-    pass "owner bits emptied and a sandbox-account entry added after the list each skip the path, its ACL as it was"
+chmod 0400 "${proj}/.env"
+drive_apply restore-fail "${patterns}" "${TESTDIR}/apply.out" "${proj}/.env"
+if (( APPLY_RC == 1 && INJECTED_COUNT == 2 )) && [[ "$(perm "${proj}/.env")" == 400 ]] \
+        && grep -qF "it could not be put back as it was, at mode 400" "${TESTDIR}/apply.out" \
+        && grep -qF "left owner-only at mode 400" "${TESTDIR}/apply.out"; then
+    pass "a put-back that fails leaves the path owner-only at its owner's bits, and says so"
 else
-    fail "changed at the descriptor: rc=${APPLY_RC}, .env [$(acl_of "${proj}/.env")], opendir [$(acl_of "${proj}/opendir")]: $(_san "$(cat "${TESTDIR}/apply.out")")"
+    fail "put-back fails: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, .env $(perm "${proj}/.env"): $(_san "$(cat "${TESTDIR}/apply.out")")"
 fi
-# The order is computed in the helper's shell: deepest last, and the order named within a depth, with sort and cut shell
-# functions that fail, which a pipeline would have read.
-order="$( sort() { return 1; }; cut() { return 1; }
-    eval "$(extract_function "${HELPER}" _ai_tools_secrets__order_for_apply)"
-    eval "$(extract_function "${HELPER}" _ai_tools_secrets__die)"
-    _AI_TOOLS_SECRETS__DIRECTION=unlock
-    _AI_TOOLS_SECRETS__CHECK_PATHS=(/p/a/b/c /p/x /p/a /p/y)
-    _AI_TOOLS_SECRETS__APPLY_INDEXES=(0 1 2 3)
-    _ai_tools_secrets__order_for_apply && printf '%s ' "${_AI_TOOLS_SECRETS__ORDERED_INDEXES[@]}" )" || order="failed"
-if [[ "${order}" == "1 2 3 0 " ]]; then
-    pass "the apply order holds every path once, directories ahead of the paths under them, without a pipeline"
-else
-    fail "the apply order: '${order}' (want '1 2 3 0 ')"
-fi
-# A default write that writes nothing leaves the directory open; the remedy printed is followed through the installed
-# helper, for an ordinary directory and for one a '!' line covers, whose line comes out for the lock and goes back.
+assert_msg MSG-Y5C8 "$(cat "${TESTDIR}/apply.out")" "put-back fails"
+# ── A path changed between the list and the apply ────────────────────────────
+# The question holds the run between the list and the apply. Each case changes the tree while the question waits,
+# in place where the case is about a property and not about the inode, and the apply must skip the path, name it,
+# and end non-zero, with a path the change does not touch opened beside it where the case names one.
+section "ai-tools-secrets: a path changed between the list and the apply"
+# change_at_question <prompt> <change-function> <outfile> <arg>... : run the helper on a pseudo-terminal with <arg>...,
+# run <change-function> once <prompt> is on screen, then answer yes. Sets CHANGE_RC, `unread` where the helper did not
+# reach its question.
+change_at_question() {
+    local prompt="$1" change="$2" out="$3" job answer_fd; shift 3
+    rm -f "${TESTDIR}/answer" "${TESTDIR}/change.rc"; mkfifo "${TESTDIR}/answer"
+    # The status is read with `||`: the subshell inherits errexit, which would end it at the helper's non-zero exit
+    # before the status file is written.
+    ( cd / && change_status=0
+      script -qec "$(printf '%q ' "${HELPER}" "$@")" /dev/null < "${TESTDIR}/answer" > "${out}" 2>&1 || change_status=$?
+      printf '%s' "${change_status}" > "${TESTDIR}/change.rc" ) &
+    job=$!
+    exec {answer_fd}> "${TESTDIR}/answer"
+    for _ in $(seq 100); do grep -q "${prompt}" "${out}" 2>/dev/null && break; sleep 0.2; done
+    if grep -q "${prompt}" "${out}" 2>/dev/null; then
+        "${change}"
+        printf 'y\n' >&"${answer_fd}"
+    fi
+    exec {answer_fd}>&-
+    wait "${job}" || true
+    CHANGE_RC="$(cat "${TESTDIR}/change.rc" 2>/dev/null || echo unread)"
+    grep -q "${prompt}" "${out}" 2>/dev/null || CHANGE_RC=unread
+}
 build_tree
-chmod 0600 "${proj}/.env"
-drive_apply default-noop "${patterns}" "${TESTDIR}/apply.out" "${proj}/.env" "${proj}/opendir" "${proj}/config/dev.pem"
-if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) && [[ "$(grant_of "${proj}/opendir")" == drift* \
-        && "$(grant_of "${proj}/.env")" == match && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
-        && grep -qF "failed: ${proj}/opendir -- left at mode 2770" "${TESTDIR}/apply.out" \
-        && grep -qF "lock it with atr projects secrets lock, then unlock it again" "${TESTDIR}/apply.out"; then
-    pass "a default write that writes nothing is caught by the read-back, and the access it left is reported"
-else
-    fail "default write writes nothing: rc=${APPLY_RC}, fired ${INJECTED_COUNT}, opendir $(grant_of "${proj}/opendir") $(perm "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/apply.out")")"
-fi
-assert_msg MSG-U3E3 "$(cat "${TESTDIR}/apply.out")" "default write writes nothing"
-run_helper "${TESTDIR}/recover.out" lock --yes "${proj}/opendir"
-run_helper_answering y "${TESTDIR}/recover.out" unlock "${proj}/opendir"
-if (( HELPER_RC == 0 )) && [[ "$(grant_of "${proj}/opendir")" == match ]]; then
-    pass "the remedy for an ordinary directory, a lock and then the unlock, leaves it with the claim's grant"
-else
-    fail "recovery of an ordinary directory: rc=${HELPER_RC}, $(grant_of "${proj}/opendir"): $(_san "$(cat "${TESTDIR}/recover.out")")"
-fi
-mkdir "${proj}/covered"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/covered"; chmod 0700 "${proj}/covered"
-covered_patterns="${TESTDIR}/patterns-covered"
-{ cat "${patterns}"; printf '!%s\n' "${proj}/covered"; } > "${covered_patterns}"
-drive_apply default-noop "${covered_patterns}" "${TESTDIR}/apply.out" "${proj}/covered"
-if (( APPLY_RC == 1 && INJECTED_COUNT == 1 )) \
-        && grep -qF "take the line !${proj}/covered out of ${covered_patterns}, lock it" "${TESTDIR}/apply.out"; then
-    pass "a covered directory left open names its '!' line to take out ahead of the lock"
-else
-    fail "covered directory left open: rc=${APPLY_RC}, fired ${INJECTED_COUNT}: $(_san "$(cat "${TESTDIR}/apply.out")")"
-fi
-AI_TOOLS_SECRET_PATTERNS_FILE="${covered_patterns}" refused "control: the covered directory's lock with its line in place" \
-    MSG-P4Y4 1 lock --yes "${proj}/covered"
-AI_TOOLS_SECRET_PATTERNS_FILE="${patterns}" run_helper "${TESTDIR}/recover.out" lock --yes "${proj}/covered"
-AI_TOOLS_SECRET_PATTERNS_FILE="${covered_patterns}" run_helper_answering y "${TESTDIR}/recover.out" unlock "${proj}/covered"
-if (( HELPER_RC == 0 )) && [[ "$(grant_of "${proj}/covered")" == match ]]; then
-    pass "the remedy for a covered directory, the line out, a lock, the line back and the unlock, leaves the claim's grant"
-else
-    fail "recovery of a covered directory: rc=${HELPER_RC}, $(grant_of "${proj}/covered"): $(_san "$(cat "${TESTDIR}/recover.out")")"
-fi
-
-# ── A path replaced between the list and the apply ───────────────────────────
-# The question holds the run between the list and the apply. The file listed is renamed aside and another created at its
-# name while the question waits; the apply must skip the new file, name it, and end non-zero.
-section "ai-tools-secrets: a path replaced between the list and the apply"
-build_tree
-mkfifo "${TESTDIR}/answer"
-# The status is read with `||`: the subshell inherits errexit, which would end it at the helper's non-zero exit
-# before the status file is written.
-( cd / && swap_status=0
-  script -qec "$(printf '%q ' "${HELPER}" lock "${proj}/notes.txt")" /dev/null < "${TESTDIR}/answer" \
-      > "${TESTDIR}/swap.out" 2>&1 || swap_status=$?
-  printf '%s' "${swap_status}" > "${TESTDIR}/swap.rc" ) &
-swap_job=$!
-exec {answer_fd}> "${TESTDIR}/answer"
-for _ in $(seq 100); do grep -q 'Lock the' "${TESTDIR}/swap.out" 2>/dev/null && break; sleep 0.2; done
-if grep -q 'Lock the' "${TESTDIR}/swap.out" 2>/dev/null; then
+replace_notes() {
     mv "${proj}/notes.txt" "${proj}/notes.moved"
     : > "${proj}/notes.txt"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/notes.txt"; chmod 0664 "${proj}/notes.txt"
-    printf 'y\n' >&"${answer_fd}"
-    exec {answer_fd}>&-
-    wait "${swap_job}" || true
-    swap_rc="$(cat "${TESTDIR}/swap.rc" 2>/dev/null || echo unread)"
-    if [[ "${swap_rc}" == 1 ]] && [[ "$(perm "${proj}/notes.txt")" == 664 && "$(perm "${proj}/notes.moved")" == 664 ]] \
-            && grep -qF "not changed: ${proj}/notes.txt" "${TESTDIR}/swap.out"; then
-        pass "the replaced path is skipped, named, and the run exits 1 with both files as they were"
-    else
-        fail "replaced path: rc=${swap_rc}, notes.txt $(perm "${proj}/notes.txt"), notes.moved $(perm "${proj}/notes.moved"): $(_san "$(cat "${TESTDIR}/swap.out")")"
-    fi
-    assert_msg MSG-J3M3 "$(tr -d '\r' < "${TESTDIR}/swap.out")" "the replaced path"
+}
+change_at_question 'Lock the' replace_notes "${TESTDIR}/swap.out" lock "${proj}/notes.txt"
+if [[ "${CHANGE_RC}" == 1 ]] && [[ "$(perm "${proj}/notes.txt")" == 664 && "$(perm "${proj}/notes.moved")" == 664 ]] \
+        && grep -qF "not changed: ${proj}/notes.txt" "${TESTDIR}/swap.out"; then
+    pass "the replaced path is skipped, named, and the run exits 1 with both files as they were"
 else
-    exec {answer_fd}>&-
-    wait "${swap_job}" || true
-    fail "the helper did not reach its question: $(_san "$(cat "${TESTDIR}/swap.out")")"
+    fail "replaced path: rc=${CHANGE_RC}, notes.txt $(perm "${proj}/notes.txt"), notes.moved $(perm "${proj}/notes.moved"): $(_san "$(cat "${TESTDIR}/swap.out")")"
 fi
+assert_msg MSG-J3M3 "$(tr -d '\r' < "${TESTDIR}/swap.out")" "the replaced path"
+# The owner bits change in place, so the inode is the one listed and only its mode differs.
+build_tree
+chmod 0400 "${proj}/notes.txt"; chmod 0600 "${proj}/.env"
+widen_owner_bits() { chmod 0600 "${proj}/notes.txt"; }
+change_at_question 'Open the' widen_owner_bits "${TESTDIR}/mode.out" unlock "${proj}/notes.txt" "${proj}/config/dev.pem"
+if [[ "${CHANGE_RC}" == 1 ]] && [[ "$(perm "${proj}/notes.txt")" == 600 && "$(acl_of "${proj}/notes.txt")" != *":${SANDBOX_GROUP}:"* \
+        && "$(grant_of "${proj}/config/dev.pem")" == match ]] \
+        && grep -qF "not changed: ${proj}/notes.txt -- its owner, links, mode or ACL changed since the list" "${TESTDIR}/mode.out"; then
+    pass "owner bits changed in place while the question waits skip the path, and the other path opens"
+else
+    fail "owner bits changed: rc=${CHANGE_RC}, notes.txt $(perm "${proj}/notes.txt") [$(acl_of "${proj}/notes.txt")]: $(_san "$(cat "${TESTDIR}/mode.out")")"
+fi
+# An entry naming the sandbox account added while the question waits skips the path, with the entry left.
+build_tree
+add_sandbox_entry() { setfacl -n -m "u:${SANDBOX_USER}:--x,m::---" "${proj}/config/dev.pem"; }
+change_at_question 'Open the' add_sandbox_entry "${TESTDIR}/entry.out" unlock "${proj}/config/dev.pem"
+if [[ "${CHANGE_RC}" == 1 ]] && [[ "$(perm "${proj}/config/dev.pem")" == 600 \
+        && "$(acl_of "${proj}/config/dev.pem")" == *"user:${SANDBOX_USER}:--x"* ]] \
+        && grep -qF "not changed: ${proj}/config/dev.pem" "${TESTDIR}/entry.out"; then
+    pass "an entry naming the sandbox account added while the question waits skips the path, the entry left"
+else
+    fail "entry added: rc=${CHANGE_RC}, dev.pem $(perm "${proj}/config/dev.pem") [$(acl_of "${proj}/config/dev.pem")]: $(_san "$(cat "${TESTDIR}/entry.out")")"
+fi
+# A directory enclosing the path sealed while the question waits: once unnamed, once named and left as it was, being
+# shared at the list. The child is skipped, and a path beside the directory opens.
+for parent_named in no yes; do
+    build_tree
+    mkdir "${proj}/shared"; : > "${proj}/shared/inner"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${proj}/shared"
+    chmod 0750 "${proj}/shared"; chmod 0600 "${proj}/shared/inner"; chmod 0600 "${proj}/.env"
+    seal_shared() { chmod 0700 "${proj}/shared"; }
+    parent_arguments=()
+    [[ "${parent_named}" == no ]] || parent_arguments=("${proj}/shared")
+    change_at_question 'Open the' seal_shared "${TESTDIR}/parent.out" unlock "${parent_arguments[@]}" \
+        "${proj}/shared/inner" "${proj}/.env"
+    if [[ "${CHANGE_RC}" == 1 ]] && [[ "$(perm "${proj}/shared/inner")" == 600 \
+            && "$(acl_of "${proj}/shared/inner")" != *":${SANDBOX_GROUP}:"* && "$(grant_of "${proj}/.env")" == match ]] \
+            && grep -qF "not changed: ${proj}/shared/inner -- the agent does not enter the directory ${proj}/shared" \
+                "${TESTDIR}/parent.out"; then
+        pass "a directory above the path sealed while the question waits skips the child (named: ${parent_named}), and the sibling opens"
+    else
+        fail "parent sealed (named: ${parent_named}): rc=${CHANGE_RC}, inner $(perm "${proj}/shared/inner") [$(acl_of "${proj}/shared/inner")]: $(_san "$(cat "${TESTDIR}/parent.out")")"
+    fi
+done
 
 finish

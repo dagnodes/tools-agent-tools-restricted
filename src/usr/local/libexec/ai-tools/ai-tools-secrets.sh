@@ -115,15 +115,15 @@ _ai_tools_secrets__parse_arguments() {
     }
 }
 
-# _ai_tools_secrets__resolve_sandbox_account: set _AI_TOOLS_SECRETS__SANDBOX_UID and _AI_TOOLS_SECRETS__SANDBOX_GID,
-# or end the run: the invoker check, the owner check and the unlock's read-back each compare a number against them,
-# and a value that is not one would pass every comparison it is meant to fail.
+# _ai_tools_secrets__resolve_sandbox_account: set _AI_TOOLS_SECRETS__SANDBOX_UID
+# and _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID, or end the run: the invoker check, the owner check and the unlock's read-back
+# each compare a number against them, and a value that is not one would pass every comparison it is meant to fail.
 _ai_tools_secrets__resolve_sandbox_account() {
     local group_entry=""
     _AI_TOOLS_SECRETS__SANDBOX_UID="$(id -u "@SANDBOX_USER@" 2>/dev/null)" || _AI_TOOLS_SECRETS__SANDBOX_UID=""
     group_entry="$(getent group "@SANDBOX_GROUP@" 2>/dev/null)" || group_entry=""
-    _AI_TOOLS_SECRETS__SANDBOX_GID="$(cut -d: -f3 <<< "${group_entry}")"
-    [[ "${_AI_TOOLS_SECRETS__SANDBOX_UID}" =~ ^[0-9]+$ && "${_AI_TOOLS_SECRETS__SANDBOX_GID}" =~ ^[0-9]+$ ]] \
+    _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID="$(cut -d: -f3 <<< "${group_entry}")"
+    [[ "${_AI_TOOLS_SECRETS__SANDBOX_UID}" =~ ^[0-9]+$ && "${_AI_TOOLS_SECRETS__SANDBOX_GROUP_ID}" =~ ^[0-9]+$ ]] \
         || _ai_tools_secrets__die MSG-X8R4 "the uid of @SANDBOX_USER@ or the gid of @SANDBOX_GROUP@ could not be read -- no path was changed; check the account with getent"
 }
 
@@ -338,14 +338,14 @@ _ai_tools_secrets__format_exemption_remedy() {
 }
 
 # _ai_tools_secrets__decide_unlock: fill _AI_TOOLS_SECRETS__APPLY_INDEXES, list it, and ask. A path that is not
-# owner-only is reported and left as it is. A path whose ACL names the sandbox account itself is refused, since
-# that entry decides the account's access ahead of the group grant; it is left in place, as the operator's restriction.
-# A path whose owner bits are empty is refused, since the grant is the owner's permissions and would leave it sealed.
-# A secret-named path that no '!' line covers is refused with the line to add, since the next lockdown or claim would
-# lock it again. A path under an owner-only directory the run does not name is refused, since the agent would not reach
-# it through that directory.
+# owner-only is reported and left as it is. A path whose owner bits are empty is refused, since the grant is the owner's
+# permissions and would leave it sealed. A path whose ACL the unlock would not leave as the operator left it is refused
+# (_ai_tools_secrets__read_acl_conflict), and the entry stays, as the operator's. A secret-named path that no '!' line
+# covers is refused with the line to add, since the next lockdown or claim would lock it again. A path under a directory
+# the agent does not enter (_ai_tools_secrets__find_blocking_ancestor) is refused, an owner-only one the run names
+# excepted, since the run opens it first.
 _ai_tools_secrets__decide_unlock() {
-    local index path mode directory directory_mode entry entry_status
+    local index path mode directory directory_mode conflict_status
     local -a notes=()
     for index in "${!_AI_TOOLS_SECRETS__CHECK_PATHS[@]}"; do
         path="${_AI_TOOLS_SECRETS__CHECK_PATHS[index]}" mode="${_AI_TOOLS_SECRETS__CHECK_MODES[index]}"
@@ -353,19 +353,23 @@ _ai_tools_secrets__decide_unlock() {
             _ai_tools_secrets__log "not locked, left as it is: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})"
             continue
         fi
-        entry_status=0
-        entry="$(_ai_tools_secrets__read_sandbox_user_entry "${path}")" || entry_status=$?
-        case "${entry_status}" in
-            0) _ai_tools_secrets__record_refusal MSG-E5N4 "an ACL entry names @SANDBOX_USER@ itself, which decides its access ahead of the group an unlock grants: $(_ai_tools_secrets__format_path "${path}") carries ${entry} -- remove that entry first, or leave the path locked"
-               continue ;;
-            1) ;;
-            *) _ai_tools_secrets__record_refusal MSG-D2F6 "its ACL could not be read: $(_ai_tools_secrets__format_path "${path}")"
-               continue ;;
-        esac
         if (( ( (8#${mode} >> 6) & 7 ) == 0 )); then
             _ai_tools_secrets__record_refusal MSG-B4E5 "its owner does not hold a permission on it, and an unlock gives the agent the owner's permissions: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})"
             continue
         fi
+        conflict_status=0
+        _ai_tools_secrets__read_acl_conflict "${path}" "${mode}" || conflict_status=$?
+        case "${conflict_status}:${_AI_TOOLS_SECRETS__ACL_CONFLICT_KIND}" in
+            0:sandbox-user)
+                _ai_tools_secrets__record_refusal MSG-E5N4 "an ACL entry names @SANDBOX_USER@ itself, which decides its access ahead of the group an unlock grants: $(_ai_tools_secrets__format_path "${path}") carries ${_AI_TOOLS_SECRETS__ACL_CONFLICT} -- remove that entry first, or leave the path locked"
+                continue ;;
+            0:widened)
+                _ai_tools_secrets__record_refusal MSG-G5P7 "an ACL entry for another account or group would take effect with the agent's grant: $(_ai_tools_secrets__format_path "${path}") carries ${_AI_TOOLS_SECRETS__ACL_CONFLICT}, which the path's mode masks now and the unlock's mask would not -- remove or narrow that entry first, or leave the path locked"
+                continue ;;
+            1:*) ;;
+            *)  _ai_tools_secrets__record_refusal MSG-D2F6 "its ACL could not be read: $(_ai_tools_secrets__format_path "${path}")"
+                continue ;;
+        esac
         _ai_tools_secrets__classify "${path}"
         if (( _AI_TOOLS_SECRETS__CLASSIFICATION_STATUS == 0 )); then
             _ai_tools_secrets__format_exemption_remedy "${path}"
@@ -378,16 +382,15 @@ _ai_tools_secrets__decide_unlock() {
         else
             notes[index]=""
         fi
-        directory="${path%/*}"
-        while [[ "${directory}" == "${_AI_TOOLS_SECRETS__PROJECT}" || "${directory}" == "${_AI_TOOLS_SECRETS__PROJECT}/"* ]]; do
+        if directory="$(_ai_tools_secrets__find_blocking_ancestor "${path}" named)"; then
             directory_mode="$(stat -c '%a' -- "${directory}" 2>/dev/null)" || directory_mode=""
-            if [[ -z "${_AI_TOOLS_SECRETS__NAMED_SET[${directory}]-}" ]] && ai_tools_owner_only__is_owner_only "${directory_mode}"; then
+            if [[ -n "${directory_mode}" ]] && ai_tools_owner_only__is_owner_only "${directory_mode}"; then
                 _ai_tools_secrets__record_refusal MSG-M9R2 "inside an owner-only directory the run does not name: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), which the agent does not enter -- name that directory in the same run to open both"
-                continue 2
+            else
+                _ai_tools_secrets__record_refusal MSG-A2R7 "inside a directory the agent does not enter: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), whose ACL names @SANDBOX_USER@ without search in effect, or does not read"
             fi
-            [[ "${directory}" != "${_AI_TOOLS_SECRETS__PROJECT}" ]] || break
-            directory="${directory%/*}"
-        done
+            continue
+        fi
         _AI_TOOLS_SECRETS__APPLY_INDEXES+=("${index}")
     done
     _ai_tools_secrets__end_on_refusals
@@ -407,20 +410,103 @@ _ai_tools_secrets__decide_unlock() {
 }
 
 # ── Apply ────────────────────────────────────────────────────────────────────
+# _ai_tools_secrets__read_acl_conflict <path> <octal-mode>: read <path>'s ACL and set _AI_TOOLS_SECRETS__ACL_CONFLICT
+# to the first entry an unlock at <octal-mode>'s owner bits would not leave as the operator left it, with its kind
+# in _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND, and return 0. `sandbox-user` is an entry, access or default, naming
+# the sandbox account's uid, which decides that account's access ahead of every group entry (acl(5)), so the group grant
+# would not reach it. `widened` is a named entry for another account or group that the unlock's mask would bring
+# into effect: an access entry sharing a bit with the owner's permissions, which become the mask, or a default entry
+# granting any, since the default write recalculates the default mask. The operator's own entry and the sandbox group's
+# are the grant and are rewritten. Return 1 when no entry conflicts, and 2 when the ACL does not read.
+_ai_tools_secrets__read_acl_conflict() {
+    local acl line rest tag qualifier permissions owner_permissions="" index widens
+    _AI_TOOLS_SECRETS__ACL_CONFLICT="" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=""
+    ai_tools_project_permissions__get_owner_permissions owner_permissions "$2" || return 2
+    acl="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "$1" 2>/dev/null)" || return 2
+    [[ -n "${acl}" ]] || return 2
+    while IFS= read -r line; do
+        rest="${line#default:}"
+        IFS=: read -r tag qualifier permissions <<< "${rest}"
+        [[ -n "${qualifier}" ]] || continue
+        case "${tag}:${qualifier}" in
+            "user:${_AI_TOOLS_SECRETS__SANDBOX_UID}")
+                _AI_TOOLS_SECRETS__ACL_CONFLICT="${line}" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=sandbox-user
+                return 0 ;;
+            "user:${_AI_TOOLS_SECRETS__OPERATOR_UID}"|"group:${_AI_TOOLS_SECRETS__SANDBOX_GROUP_ID}") continue ;;
+            user:*|group:*) ;;
+            *) continue ;;
+        esac
+        widens=false
+        if [[ "${line}" == default:* ]]; then
+            [[ "${permissions}" == --- ]] || widens=true
+        else
+            for index in 0 1 2; do
+                [[ "${permissions:index:1}" == - || "${owner_permissions:index:1}" == - ]] || widens=true
+            done
+        fi
+        if ${widens}; then
+            _AI_TOOLS_SECRETS__ACL_CONFLICT="${line}" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=widened
+            return 0
+        fi
+    done <<< "${acl}"
+    return 1
+}
+
+# _ai_tools_secrets__find_blocking_ancestor <path> <named|any>: print the nearest directory from <path>'s parent
+# up to the project root that the agent does not enter, and return 0; return 1 when it enters each. A directory blocks
+# when it is owner-only, when its ACL holds an entry naming the sandbox account's uid without search in effect
+# on a directory another account owns, or when either reading fails. With `named`, an owner-only directory the run names
+# passes, since the run opens it first; with `any`, read at the apply, every directory is read as it is then.
+_ai_tools_secrets__find_blocking_ancestor() {
+    local directory="${1%/*}" mode uid acl line entry
+    while [[ "${directory}" == "${_AI_TOOLS_SECRETS__PROJECT}" || "${directory}" == "${_AI_TOOLS_SECRETS__PROJECT}/"* ]]; do
+        if ! IFS=' ' read -r mode uid < <(stat -c '%a %u' -- "${directory}" 2>/dev/null) || [[ ! "${mode}" =~ ^[0-7]+$ ]]; then
+            printf '%s' "${directory}"; return 0
+        fi
+        if ai_tools_owner_only__is_owner_only "${mode}"; then
+            if [[ "$2" != named || -z "${_AI_TOOLS_SECRETS__NAMED_SET[${directory}]-}" ]]; then
+                printf '%s' "${directory}"; return 0
+            fi
+        elif [[ "${uid}" != "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]]; then
+            # The effective permissions getfacl prints beside an entry are the entry under the mask.
+            acl="$(getfacl --absolute-names --omit-header --numeric -- "${directory}" 2>/dev/null)" || {
+                printf '%s' "${directory}"; return 0; }
+            while IFS= read -r line; do
+                [[ "${line}" == "user:${_AI_TOOLS_SECRETS__SANDBOX_UID}:"* ]] || continue
+                entry="${line#"user:${_AI_TOOLS_SECRETS__SANDBOX_UID}:"}"
+                [[ "${entry}" != *'#effective:'* ]] || entry="${entry##*#effective:}"
+                if [[ "${entry:2:1}" != x ]]; then
+                    printf '%s' "${directory}"; return 0
+                fi
+            done <<< "${acl}"
+        fi
+        [[ "${directory}" != "${_AI_TOOLS_SECRETS__PROJECT}" ]] || break
+        directory="${directory%/*}"
+    done
+    return 1
+}
+
 # _ai_tools_secrets__unlock_fd <fd> <type>: give the agent the claim's grant on the pinned inode -- the sandbox group,
 # setgid on a directory, a directory's default entries, and the claim's named entries under a mask of the owner's
 # permissions, as ai-tools-setfacl writes them -- and decide the result with the claim's own comparison over the same
-# descriptor (ai_tools_project_permissions__check_group_fd). On an owner-only inode the writes ahead of the access
-# entries do not grant the agent access, so the access entries, one setxattr, are the write that grants, and they go
-# last: a failure before them leaves the path sealed. Returns 0 with the mode read back
-# in _AI_TOOLS_SECRETS__UNLOCKED_MODE; 1 with _AI_TOOLS_SECRETS__UNLOCK_DETAIL naming the call or the postcondition
-# that failed.
+# descriptor (ai_tools_project_permissions__check_group_fd). The inode's ACL is first written
+# to <work-dir>/starting.acl, the starting state _ai_tools_secrets__restore_starting_state puts back, and a read
+# that fails ends the change ahead of its first write. On an owner-only inode the writes ahead of the access entries do
+# not grant the agent access, so the access entries, one setxattr, are the write that grants, and they go last. Returns
+# 0 with the mode read back in _AI_TOOLS_SECRETS__UNLOCKED_MODE; 1 with _AI_TOOLS_SECRETS__UNLOCK_DETAIL naming the call
+# or the postcondition that failed, and _AI_TOOLS_SECRETS__UNLOCK_WROTE `true` once a write was made.
 _ai_tools_secrets__unlock_fd() {
     local fd="$1" file_type="$2" path="/proc/self/fd/$1" mask="" outcome="" detail="" mode=""
-    _AI_TOOLS_SECRETS__UNLOCKED_MODE="" _AI_TOOLS_SECRETS__UNLOCK_DETAIL=""
+    _AI_TOOLS_SECRETS__UNLOCKED_MODE="" _AI_TOOLS_SECRETS__UNLOCK_DETAIL="" _AI_TOOLS_SECRETS__UNLOCK_WROTE=false
     if ! ai_tools_project_permissions__get_owner_permissions mask "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}"; then
         _AI_TOOLS_SECRETS__UNLOCK_DETAIL="its mode could not be read"; return 1
     fi
+    if ! getfacl --absolute-names --omit-header --numeric -- "${path}" \
+            > "${_AI_TOOLS_SECRETS__WORK_DIR}/starting.acl" 2>/dev/null \
+            || [[ ! -s "${_AI_TOOLS_SECRETS__WORK_DIR}/starting.acl" ]]; then
+        _AI_TOOLS_SECRETS__UNLOCK_DETAIL="its ACL could not be read before the change"; return 1
+    fi
+    _AI_TOOLS_SECRETS__UNLOCK_WROTE=true
     if ! chgrp -- "@SANDBOX_GROUP@" "${path}" 2>/dev/null; then
         _AI_TOOLS_SECRETS__UNLOCK_DETAIL="the group change failed"; return 1
     fi
@@ -436,7 +522,7 @@ _ai_tools_secrets__unlock_fd() {
         _AI_TOOLS_SECRETS__UNLOCK_DETAIL="the access ACL write failed"; return 1
     fi
     ai_tools_project_permissions__check_group_fd "${fd}" "${_AI_TOOLS_SECRETS__WORK_DIR}" \
-        "${_AI_TOOLS_SECRETS__OPERATOR_UID}" "${_AI_TOOLS_SECRETS__SANDBOX_UID}" "${_AI_TOOLS_SECRETS__SANDBOX_GID}" \
+        "${_AI_TOOLS_SECRETS__OPERATOR_UID}" "${_AI_TOOLS_SECRETS__SANDBOX_UID}" "${_AI_TOOLS_SECRETS__SANDBOX_GROUP_ID}" \
         outcome detail
     if [[ "${outcome}" != match ]]; then
         _AI_TOOLS_SECRETS__UNLOCK_DETAIL="the read-back reads ${outcome}: ${detail}"; return 1
@@ -445,6 +531,25 @@ _ai_tools_secrets__unlock_fd() {
         _AI_TOOLS_SECRETS__UNLOCK_DETAIL="its mode could not be read back"; return 1
     fi
     _AI_TOOLS_SECRETS__UNLOCKED_MODE="${mode}"
+}
+
+# _ai_tools_secrets__restore_starting_state <fd> <type>: put the pinned inode back as _ai_tools_secrets__unlock_fd found
+# it -- the group the pin read, the ACL in <work-dir>/starting.acl, and the mode the pin read, which also sets the mask
+# -- and return 0 when the group, the mode and the ACL read back as they were; 1 otherwise. The extended entries,
+# and a directory's default ones, are cleared first, since an entry the unlock added would otherwise stay.
+_ai_tools_secrets__restore_starting_state() {
+    local path="/proc/self/fd/$1" observed_mode="" observed_group_id="" acl=""
+    chgrp -- "${AI_TOOLS_SAFE_PATHS__PINNED_GROUP_ID}" "${path}" 2>/dev/null || return 1
+    setfacl -b "${path}" 2>/dev/null || return 1
+    if [[ "$2" == directory ]]; then setfacl -k "${path}" 2>/dev/null || return 1; fi
+    setfacl -n -M "${_AI_TOOLS_SECRETS__WORK_DIR}/starting.acl" "${path}" 2>/dev/null || return 1
+    # Five digits: under a shorter numeric mode chmod keeps a directory's setgid bit, which the unlock set.
+    chmod -- "$(printf '%05o' "$(( 8#${AI_TOOLS_SAFE_PATHS__PINNED_MODE} ))")" "${path}" 2>/dev/null || return 1
+    IFS=' ' read -r observed_mode observed_group_id < <(stat -L -c '%a %g' -- "${path}" 2>/dev/null) || return 1
+    [[ "${observed_mode}" == "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" \
+        && "${observed_group_id}" == "${AI_TOOLS_SAFE_PATHS__PINNED_GROUP_ID}" ]] || return 1
+    acl="$(getfacl --absolute-names --omit-header --numeric -- "${path}" 2>/dev/null)" || return 1
+    [[ "${acl}" == "$(< "${_AI_TOOLS_SECRETS__WORK_DIR}/starting.acl")" ]]
 }
 
 # _ai_tools_secrets__describe_failure <fd>: print the state a failed change left the pinned inode in -- its mode, its
@@ -466,28 +571,11 @@ _ai_tools_secrets__describe_failure() {
     return 1
 }
 
-# _ai_tools_secrets__read_sandbox_user_entry <path>: print the first access or default ACL entry of <path> naming
-# the sandbox account's uid, and return 0; return 1 when the ACL holds none, and 2 when it could not be read. Such
-# an entry decides that account's access ahead of every group entry (acl(5), the access check algorithm), so the group
-# grant an unlock writes would not reach it; the claim's traverse grant writes one, `--x`, on a directory.
-_ai_tools_secrets__read_sandbox_user_entry() {
-    local acl="" line
-    acl="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "$1" 2>/dev/null)" || return 2
-    [[ -n "${acl}" ]] || return 2
-    while IFS= read -r line; do
-        if [[ "${line}" == "user:${_AI_TOOLS_SECRETS__SANDBOX_UID}:"* || "${line}" == "default:user:${_AI_TOOLS_SECRETS__SANDBOX_UID}:"* ]]; then
-            printf '%s' "${line}"
-            return 0
-        fi
-    done <<< "${acl}"
-    return 1
-}
-
-# _ai_tools_secrets__order_for_apply: set _AI_TOOLS_SECRETS__ORDERED_INDEXES to _AI_TOOLS_SECRETS__APPLY_INDEXES,
+# _ai_tools_secrets__order_paths_for_apply: set _AI_TOOLS_SECRETS__ORDERED_INDEXES to _AI_TOOLS_SECRETS__APPLY_INDEXES,
 # for unlock ordered by the depth of each path and then by the order named, so a directory is opened ahead of the paths
 # under it. Computed in this shell, so no producer can stop part-way; a result that does not hold every index once ends
 # the run before the first change.
-_ai_tools_secrets__order_for_apply() {
+_ai_tools_secrets__order_paths_for_apply() {
     local index slashes
     local -i depth deepest=0
     local -A depth_of=()
@@ -511,9 +599,8 @@ _ai_tools_secrets__order_for_apply() {
 }
 
 # _ai_tools_secrets__find_unopened_ancestor <path>: print the nearest directory enclosing <path> inside the project
-# that the run named and did not open, and return 0; return 1 when there is none. The checks refused a path
-# under an owner-only directory the run does not name, so a named one is the only such ancestor, and the agent reaches
-# a path through it only once it is open.
+# that the run named and did not open, and return 0; return 1 when there is none. A directory a failed unlock left
+# part-way open is not owner-only, so _ai_tools_secrets__find_blocking_ancestor does not see it.
 _ai_tools_secrets__find_unopened_ancestor() {
     local directory="${1%/*}"
     while [[ "${directory}" == "${_AI_TOOLS_SECRETS__PROJECT}/"* ]]; do
@@ -526,41 +613,29 @@ _ai_tools_secrets__find_unopened_ancestor() {
     return 1
 }
 
-# _ai_tools_secrets__format_reopen_remedy <path>: print how the operator returns a path an unlock left partly open
-# to a state the unlock completes from: lock it, then unlock it again. A '!' line covering <path> refuses the lock,
-# so that line comes out of the operator's file for the lock and goes back ahead of the unlock.
-_ai_tools_secrets__format_reopen_remedy() {
-    local exempt_status=0
-    ai_tools_secret_patterns__is_exempt_path "$1" || exempt_status=$?
-    case "${exempt_status}" in
-        0) printf "take the line !%s out of %s, lock it with atr projects secrets lock, put the line back, then unlock it again" \
-               "$(_ai_tools_secrets__format_path "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}")" \
-               "$(_ai_tools_secrets__format_path "${_AI_TOOLS_SECRETS__PATTERNS_FILE}")" ;;
-        1) printf 'lock it with atr projects secrets lock, then unlock it again' ;;
-        *) printf 'lock it with atr projects secrets lock, then unlock it again; the secret-patterns match failed (status %s), and a lock a line covers is refused' \
-               "${exempt_status}" ;;
-    esac
-}
-
 # _ai_tools_secrets__apply: change each path in _AI_TOOLS_SECRETS__ORDERED_INDEXES through a descriptor pinned
 # to the identity recorded at the check, at the same path, and end the run non-zero after the rest when a path was
-# skipped or its change failed. For unlock, a path under a named directory that did not open is skipped, and so is one
-# whose owner bits or sandbox-account ACL entry changed since the list; a path the run does not depend on goes on.
-# The caller declares _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES associative, which collects the directories not opened.
+# skipped or its change failed. For unlock, a path is skipped when a named directory enclosing it did not open,
+# when a directory enclosing it is one the agent does not enter as read now, and when its mode or its ACL differs
+# from what the checks read; a path the run does not depend on goes on. An unlock that fails is put back as it was,
+# and where that does not hold, its group and other bits are cleared, which keeps the owner's. The caller declares
+# _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES associative, which collects the directories not opened.
 _ai_tools_secrets__apply() {
     local index path shown fd file_type pinned_uid result verb state apply_status describe_status line ancestor
-    local entry_status changed_since_list
+    local acl_conflict_status changed_since_list outcome starting
     local -a not_changed=()
     local -i changed=0
     for index in "${_AI_TOOLS_SECRETS__ORDERED_INDEXES[@]}"; do
         path="${_AI_TOOLS_SECRETS__CHECK_PATHS[index]}"
         shown="$(_ai_tools_secrets__format_path "${path}")"
-        if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]] \
-                && ancestor="$(_ai_tools_secrets__find_unopened_ancestor "${path}")"; then
-            [[ "${_AI_TOOLS_SECRETS__CHECK_TYPES[index]}" != directory ]] \
-                || _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES["${path}"]=1
-            not_changed+=("not changed: ${shown} -- the directory $(_ai_tools_secrets__format_path "${ancestor}") named with it was not opened, so the agent would not reach it")
-            continue
+        if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]]; then
+            if ancestor="$(_ai_tools_secrets__find_unopened_ancestor "${path}")" \
+                    || ancestor="$(_ai_tools_secrets__find_blocking_ancestor "${path}" any)"; then
+                [[ "${_AI_TOOLS_SECRETS__CHECK_TYPES[index]}" != directory ]] \
+                    || _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES["${path}"]=1
+                not_changed+=("not changed: ${shown} -- the agent does not enter the directory $(_ai_tools_secrets__format_path "${ancestor}") enclosing it, which did not open or is sealed now")
+                continue
+            fi
         fi
         if ! ai_tools_safe_paths__open_pinned_path "${path}" "${_AI_TOOLS_SECRETS__CHECK_IDENTITIES[index]}"; then
             [[ "${_AI_TOOLS_SECRETS__CHECK_TYPES[index]}" != directory ]] \
@@ -570,14 +645,15 @@ _ai_tools_secrets__apply() {
         fi
         fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" file_type="${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}"
         pinned_uid="${AI_TOOLS_SAFE_PATHS__PINNED_UID}"
-        # unlock holds the path to what the checks read: owner-only with owner bits, and no ACL entry for the sandbox
-        # account, which a read that fails does not show.
+        # unlock holds the path to what the checks read: the same mode, owner bits included, and an ACL without
+        # a conflicting entry, which a read that fails does not show.
         changed_since_list=false
         if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]]; then
-            entry_status=0
-            _ai_tools_secrets__read_sandbox_user_entry "/proc/self/fd/${fd}" >/dev/null || entry_status=$?
-            if ! ai_tools_owner_only__is_owner_only "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" \
-                    || (( ( (8#${AI_TOOLS_SAFE_PATHS__PINNED_MODE} >> 6) & 7 ) == 0 || entry_status != 1 )); then
+            acl_conflict_status=0
+            _ai_tools_secrets__read_acl_conflict "/proc/self/fd/${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" \
+                || acl_conflict_status=$?
+            if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" != "${_AI_TOOLS_SECRETS__CHECK_MODES[index]}" ]] \
+                    || (( acl_conflict_status != 1 )); then
                 changed_since_list=true
             fi
         fi
@@ -589,7 +665,7 @@ _ai_tools_secrets__apply() {
             not_changed+=("not changed: ${shown} -- its owner, links, mode or ACL changed since the list")
             continue
         fi
-        apply_status=0 _AI_TOOLS_SECRETS__UNLOCK_DETAIL=""
+        apply_status=0 _AI_TOOLS_SECRETS__UNLOCK_DETAIL="" _AI_TOOLS_SECRETS__UNLOCK_WROTE=false
         if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == lock ]]; then
             ai_tools_owner_only__lock_fd "${fd}" "${file_type}" "${_AI_TOOLS_SECRETS__OPERATOR}" \
                 "${_AI_TOOLS_SECRETS__OPERATOR_GROUP}" "${_AI_TOOLS_SECRETS__OPERATOR_UID}" || apply_status=$?
@@ -599,18 +675,31 @@ _ai_tools_secrets__apply() {
             result="group @SANDBOX_GROUP@, mode ${_AI_TOOLS_SECRETS__UNLOCKED_MODE}" verb=opened
         fi
         if (( apply_status != 0 )); then
+            [[ "${file_type}" != directory ]] || _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES["${path}"]=1
+            starting="mode ${AI_TOOLS_SAFE_PATHS__PINNED_MODE}, group $(_ai_tools_secrets__format_path "${AI_TOOLS_SAFE_PATHS__PINNED_GROUP}")"
+            outcome=""
+            if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]] && ${_AI_TOOLS_SECRETS__UNLOCK_WROTE}; then
+                if _ai_tools_secrets__restore_starting_state "${fd}" "${file_type}"; then
+                    outcome="it was put back as it was, at ${starting} -- name it again once the cause is cleared"
+                else
+                    chmod -- go= "/proc/self/fd/${fd}" 2>/dev/null || true
+                fi
+            fi
             describe_status=0
             state="$(_ai_tools_secrets__describe_failure "${fd}")" || describe_status=$?
             exec {fd}<&-
-            [[ "${file_type}" != directory ]] || _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES["${path}"]=1
-            if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]] && (( describe_status != 0 )); then
-                _ai_tools_secrets__warn MSG-U3E3 "the unlock of ${shown} did not take (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL}), and it is left ${state} -- $(_ai_tools_secrets__format_reopen_remedy "${path}")"
-            else
-                _ai_tools_secrets__warn MSG-Y5C8 "the ${_AI_TOOLS_SECRETS__DIRECTION} of ${shown} did not take${_AI_TOOLS_SECRETS__UNLOCK_DETAIL:+ (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL})}, and it is left ${state}"
+            if [[ -z "${outcome}" && "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]] && ${_AI_TOOLS_SECRETS__UNLOCK_WROTE}; then
+                outcome="it could not be put back as it was, at ${starting}, and it is left ${state}"
             fi
-            ai_tools_log__structured warning "${_AI_TOOLS_SECRETS__DIRECTION} of ${path} did not take, and it is left ${state}" \
+            [[ -n "${outcome}" ]] || outcome="it is left ${state}"
+            if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]] && (( describe_status != 0 )); then
+                _ai_tools_secrets__warn MSG-U3E3 "the unlock of ${shown} did not take (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL}), and ${outcome} -- put that state back with no session running in the project"
+            else
+                _ai_tools_secrets__warn MSG-Y5C8 "the ${_AI_TOOLS_SECRETS__DIRECTION} of ${shown} did not take${_AI_TOOLS_SECRETS__UNLOCK_DETAIL:+ (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL})}, and ${outcome}"
+            fi
+            ai_tools_log__structured warning "${_AI_TOOLS_SECRETS__DIRECTION} of ${path} did not take, and ${outcome}" \
                 "AI_TOOLS_PATH=${path}" "AI_TOOLS_RESULT=failed"
-            not_changed+=("failed: ${shown} -- left ${state}")
+            not_changed+=("failed: ${shown} -- ${outcome}")
             continue
         fi
         exec {fd}<&-
@@ -641,7 +730,7 @@ readonly _AI_TOOLS_SECRETS__DIRECTION _AI_TOOLS_SECRETS__ASSUME_YES _AI_TOOLS_SE
 
 [[ "${EUID}" -eq 0 ]] || _ai_tools_secrets__die MSG-E5A6 "run through sudo, as atr projects secrets ${_AI_TOOLS_SECRETS__DIRECTION} does"
 _ai_tools_secrets__resolve_sandbox_account
-readonly _AI_TOOLS_SECRETS__SANDBOX_UID _AI_TOOLS_SECRETS__SANDBOX_GID
+readonly _AI_TOOLS_SECRETS__SANDBOX_UID _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID
 # The invoker is read from the uid sudo sets, not from SUDO_USER, a name the caller can set (cli.rule.md).
 [[ "${SUDO_UID:-}" =~ ^[0-9]+$ && "${SUDO_UID}" != "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]] \
     || _ai_tools_secrets__die MSG-G2F6 "run by an operator through sudo, not by @SANDBOX_USER@ or by root directly -- no path was changed"
@@ -710,7 +799,7 @@ else
     readonly _AI_TOOLS_SECRETS__WORK_DIR
 fi
 readonly _AI_TOOLS_SECRETS__APPLY_INDEXES
-_ai_tools_secrets__order_for_apply
+_ai_tools_secrets__order_paths_for_apply
 readonly _AI_TOOLS_SECRETS__ORDERED_INDEXES
 declare -A _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES=()
 _ai_tools_secrets__apply
