@@ -128,7 +128,7 @@ ai_tools_safe_paths__is_pinned_fd_at_path() {
 # Returns 0 with the descriptor open in AI_TOOLS_SAFE_PATHS__PINNED_FD, which the caller closes, and the fields read
 # from it in AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY, _UID, _GID, _GROUP (the group's name), _MODE (octal), _LINKS
 # and _TYPE (`stat`'s %F: `regular file`, `regular empty file` or `directory`). Returns 2 for a path of another type
-# and 1 for every other refusal: a path it cannot read or open, an identity other than <identity>, two reads
+# and 1 for every other refusal: a path whose read or open fails, an identity other than <identity>, two reads
 # that disagree, or a kernel name other than <path>. No descriptor is left open on a non-zero status, and the fields are
 # empty.
 # shellcheck disable=SC2034  # the fields are outputs, read by the helpers that change a pinned inode

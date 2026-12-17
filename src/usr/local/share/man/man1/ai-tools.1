@@ -641,7 +641,7 @@ Runs via
 .BR sudo ;
 declining exits 6 with no path changed.
 .IP
-For both,
+For lock and unlock alike,
 each
 .I PATH
 is a file or directory of one claimed, enabled project,
@@ -943,7 +943,7 @@ still ask. For
 .BR "projects lockdown" :
 skip the confirmation. For
 .BR "projects secrets lock" :
-answer the question about the paths no secret pattern names. For
+answer the question about the paths whose names match no secret pattern. For
 .BR stop :
 skip the confirmation.
 For
@@ -1184,7 +1184,7 @@ returns it when you decline to lock the files it found; no file was changed.
 .B projects secrets lock
 and
 .B projects secrets unlock
-return it when you decline at their question; no path was changed.
+return it when you decline at their question, and leave every path as it was.
 .TP
 .B 130
 .B stop

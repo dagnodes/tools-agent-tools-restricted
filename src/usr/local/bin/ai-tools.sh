@@ -5802,8 +5802,8 @@ cmd_project_lockdown() {
 
 # _ai_tools_ai_tools__find_link_under_project <path> <project>  -- print the first component of <path>, read as typed
 # from / and made absolute against the working directory, that is a symbolic link whose own directory is <project>
-# or under it, and return 0; return 1 when no such component exists. A link above the project root is the host's
-# layout (a /home that is a link) and is not reported.
+# or under it, and return 0; return 1 when no such component exists. A link on an ancestor of the project root is
+# the host's layout (a /home that is a link) and is not reported.
 _ai_tools_ai_tools__find_link_under_project() {
     local typed="$1" project="$2" rest prefix="" component parent
     [[ "${typed}" == /* ]] || typed="${PWD}/${typed}"

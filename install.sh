@@ -2270,7 +2270,8 @@ do_install() {
         "${SCRIPT_DIR}/src/usr/local/libexec/ai-tools/ai-tools-lockdown.sh" \
         /usr/local/libexec/ai-tools/ai-tools-lockdown
 
-    # Lock and unlock of named paths (`atr projects secrets lock|unlock`). Run by the user (sudo), never by ai-tools.
+    # Lock and unlock of named paths (`atr projects secrets lock|unlock`). Run by the operator through sudo; the sandbox
+    # account does not hold a sudo rule for it.
     log "/usr/local/libexec/ai-tools/ai-tools-secrets"
     install_subst 750 root root \
         "${SCRIPT_DIR}/src/usr/local/libexec/ai-tools/ai-tools-secrets.sh" \

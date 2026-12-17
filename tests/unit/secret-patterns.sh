@@ -514,8 +514,8 @@ else
 fi
 
 # (15) What decided a call, published beside its status: the pattern the basename matched and the exemption that covered
-# the path, each as the set in force holds it, over the (11) set. Both are empty for a name no pattern matches, and both
-# are cleared on a status other than 0 or 1, each case starting from the values the case before it left.
+# the path, each as the set in force holds it, over the (11) set. Each is empty for a name no pattern matches, and each
+# is cleared on a status other than 0 or 1, each case starting from the values the case before it left.
 # ai_tools_secret_patterns__is_exempt_path answers for a name no pattern matches as well, which `projects secrets lock`
 # asks of every path it is given.
 AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-match"

@@ -148,7 +148,7 @@ export AI_TOOLS_MSG_FULLWIDTH=1
 _ai_tools_secrets__show() { ai_tools_log__sanitize "$1"; }
 
 # _ai_tools_secrets__find_project <path> <registry>: print the nearest directory an enabled line of <registry> names
-# at or above <path>, and return 0; return 1 when none does or the registry does not load. The caller resolved
+# at <path> or enclosing it, and return 0; return 1 when none does or the registry does not load. The caller resolved
 # the path's operator first, which already refused a path a '!' or '%' line covers.
 _ai_tools_secrets__find_project() {
     local path="$1" registry="$2" directory nearest=""
@@ -238,7 +238,7 @@ PROJECTS_USER="${OPERATOR}" PROJECTS_HOME="${OPERATOR_HOME}" PROJECTS_GROUP="${O
 readonly OPERATOR PROJECT OWNER="${OPERATOR}:${OPERATOR_GROUP}"
 AI_TOOLS_LOG_OPERATOR="${OPERATOR}"
 AI_TOOLS_LOG_PROJECT="${PROJECT}"
-# A refused file leaves no set in force, and every helper that changes a tree refuses before its first write
+# A refused file does not leave a set in force, and every helper that changes a tree refuses before its first write
 # (secret-handling.rule.md).
 ai_tools_secret_patterns__load \
     || die MSG-S5Z4 "the operator's secret-patterns file is refused, as the line above states -- no path was changed"
@@ -260,7 +260,7 @@ _ai_tools_secrets__classify() {
     _ai_tools_secrets__end_on_failed_match "${_ai_tools_secrets__secret_status}" "$1"
 }
 
-# _ai_tools_secrets__require_terminal <remedy>: end the run, with the list above standing, when no question can be
+# _ai_tools_secrets__require_terminal <remedy>: end the run, with the printed list standing, when no question can be
 # asked: an unanswered question is not a yes.
 _ai_tools_secrets__require_terminal() {
     _ai_tools_secrets__has_terminal \

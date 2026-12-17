@@ -242,7 +242,7 @@ strip "${TESTDIR}/virgin" directory "${PROJECTS_GROUP}" "${PROJECTS_GROUP}"
 # ── the lock: owner, mode, read-back and strip on a pinned inode ──────────────────────────
 # ai_tools_owner_only__lock_fd is the lock ai-tools-lockdown and ai-tools-secrets share. A file and a directory each
 # carrying the residue a path created in a claimed tree has must end owner-only, owned by the operator,
-# with that residue gone; a type the lock does not take returns 2 and changes nothing.
+# with that residue gone; a type the lock does not take returns 2 before its first call.
 section "owner-only: the lock on a pinned inode (unit)"
 if ! declare -F ai_tools_owner_only__lock_fd >/dev/null 2>&1; then
     skip "owner-only lock" "the installed library does not define ai_tools_owner_only__lock_fd"

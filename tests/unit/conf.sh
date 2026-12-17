@@ -2355,8 +2355,8 @@ fi
 
 section "conf: ai_tools_conf__format_exclusion_line writes the '!' line that reads back as the path"
 # The line `atr projects secrets unlock` prints for a secret-named path no exemption covers: each line written must
-# parse back to the path it was written for, and a path the grammar cannot carry, or one a '!' line would read
-# as a glob that does not match it, is refused with nothing printed.
+# parse back to the path it was written for, and a path the grammar does not carry, or one a '!' line would read
+# as a glob that does not match it, is refused with an empty output.
 if declare -F ai_tools_conf__format_exclusion_line >/dev/null 2>&1; then
     while IFS='|' read -r path want why; do
         [[ -n "${why}" ]] || continue

@@ -1645,7 +1645,7 @@ ai_tools_conf__is_registry_path_representable() {
 
 # ai_tools_conf__format_exclusion_line <abs-path> : print the `!` line that covers <abs-path> and the paths under it,
 #   written as the secret-patterns file writes one (`!/path`, quoted as the registry's writer quotes it), and return 0.
-#   Return 1, printing nothing, for a path the grammar cannot carry (not absolute, a control character, both quote
+#   Return 1, printing nothing, for a path the grammar does not carry (not absolute, a control character, both quote
 #   characters) and for one holding a glob character, which a `!` line reads as a pattern that does not match the path
 #   as written.
 ai_tools_conf__format_exclusion_line() {
