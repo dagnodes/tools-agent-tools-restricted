@@ -259,6 +259,18 @@ fi
 # locked (secret-handling.rule.md).
 ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
 
+# The dry run reads the owner and the mode of each secret-matching path through
+# ai_tools_records_base__read_subject_attributes, the reader a record's subject-type comes from (records.rule.md).
+# Loaded for --dry-run alone: the apply and --gate do not read it.
+readonly RECORDS_BASE_LIB="/usr/local/lib/ai-tools/records-base.lib.sh"
+if ${DRY_RUN}; then
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/records-base.lib.sh
+    if ! source "${RECORDS_BASE_LIB}" \
+            || ! declare -F ai_tools_records_base__read_subject_attributes >/dev/null 2>&1; then
+        die MSG-B9F8 "cannot load ${RECORDS_BASE_LIB}, which the dry run reads each path's owner and mode through -- no path was scanned; reinstall ai-tools-base"
+    fi
+fi
+
 # _ai_tools_lockdown__is_secret_path <abs-path>: 0 for a secret-named path no '!' line exempts
 # (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run with exit 1
 # before the path is locked or sealed: read either way, it would leave a secret open or seal a path the operator
@@ -296,6 +308,10 @@ _scan() {
 declare -a git_prune=( '(' -type d '(' -path '*/.git/objects' -o -path '*/.git/refs' -o -path '*/.git/logs' ')' ')' \
                        -prune -o )
 declare -a expr=( "${target}" -xdev "${git_prune[@]}" '(' -type f -o -type d ')' -print0 )
+
+# What the dry run's preview reads beside the list of secret-matching paths (secret-handling.rule.md states what each
+# line says): per path of `hits`, the reader's status, the owner and the mode.
+declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
 
 declare -a hits=()
 _scan "${SCAN_DIR}/hits" "${expr[@]}"
@@ -336,6 +352,25 @@ while IFS= read -r -d '' path; do
     sealed+=("${path}")
 done < "${SCAN_DIR}/sealed"
 
+# _ai_tools_lockdown__read_hit_attributes: read the owner and the mode of each path of `hits` from one lstat of the entry
+# (ai_tools_records_base__read_subject_attributes), into the readings indexed as `hits`, with the reader's status.
+_ai_tools_lockdown__read_hit_attributes() {
+    local index entry_owner entry_mode
+    # shellcheck disable=SC2034  # the reader writes the type beside the owner and the mode; the preview reads the two
+    local entry_type
+    local -i read_status
+    for index in "${!hits[@]}"; do
+        entry_owner="" entry_mode="" read_status=0
+        ai_tools_records_base__read_subject_attributes "${hits[index]}" entry_type entry_owner entry_mode \
+            || read_status=$?
+        _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES[index]="${read_status}"
+        _AI_TOOLS_LOCKDOWN__HIT_OWNERS[index]="${entry_owner}"
+        _AI_TOOLS_LOCKDOWN__HIT_MODES[index]="${entry_mode}"
+    done
+}
+
+if ${DRY_RUN}; then _ai_tools_lockdown__read_hit_attributes; fi
+
 if ${DRY_RUN}; then scan_mode=" (dry-run)"; else scan_mode=""; fi
 
 if [[ "${#hits[@]}" -eq 0 && "${#sealed[@]}" -eq 0 ]]; then
@@ -351,7 +386,13 @@ fi
 # Under `--gate` the claim's page has already named the project, so each path is shown relative to it and indented
 # under the claim's block, and the paths go to stdout NUL-terminated for the caller to exclude from what it opens;
 # the result after the question is then one line, plus a line for each path that did not take its mode.
-if (( ${#hits[@]} )); then
+#
+# _ai_tools_lockdown__report_hits: print and log the list of `hits`. Under --dry-run each line ends with what the reading
+# of its path says -- locked to the operator (ai_tools_owner_only__is_locked), or not read -- and a line counts
+# the locked ones.
+_ai_tools_lockdown__report_hits() {
+    local index path shown suffix
+    local -i locked_count=0
     if ${GATE}; then
         printf '  found %d secret-matching path(s):\n' "${#hits[@]}" >&2
     else
@@ -359,18 +400,32 @@ if (( ${#hits[@]} )); then
             "${#hits[@]}" "${target}" >&2
     fi
     ai_tools_log__info "scan${scan_mode}: ${#hits[@]} secret-matching path(s) under ${target}"
-    for path in "${hits[@]}"; do
-        shown="${path}"
+    for index in "${!hits[@]}"; do
+        path="${hits[index]}" shown="${hits[index]}" suffix=""
         if ${GATE}; then shown="${path#"${target}"/}"; fi
+        if ${DRY_RUN}; then
+            if [[ "${_AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES[index]}" != 0 ]]; then
+                suffix="  (not read)"
+            elif ai_tools_owner_only__is_locked "${_AI_TOOLS_LOCKDOWN__HIT_MODES[index]}" \
+                    "${_AI_TOOLS_LOCKDOWN__HIT_OWNERS[index]%%:*}" "${PROJECTS_USER}"; then
+                suffix="  (already locked)"
+                locked_count+=1
+            fi
+        fi
         if [[ -d "${path}" ]]; then
-            printf '  [dir]  %s\n' "$(ai_tools_log__sanitize "${shown}")" >&2
+            printf '  [dir]  %s%s\n' "$(ai_tools_log__sanitize "${shown}")" "${suffix}" >&2
         else
-            printf '  [file] %s\n' "$(ai_tools_log__sanitize "${shown}")" >&2
+            printf '  [file] %s%s\n' "$(ai_tools_log__sanitize "${shown}")" "${suffix}" >&2
         fi
         if ${GATE}; then printf '%s\0' "${path}" >&3; fi
         ai_tools_log__info "scan: secret-matching ${path}"
     done
-fi
+    if (( locked_count )); then
+        printf 'ai-tools-lockdown: %d of %d secret-matching path(s) are already locked\n' \
+            "${locked_count}" "${#hits[@]}" >&2
+    fi
+}
+if (( ${#hits[@]} )); then _ai_tools_lockdown__report_hits; fi
 if (( ${#sealed[@]} )); then
     ai_tools_log__info "scan${scan_mode}: ${#sealed[@]} owner-only path(s) under ${target}"
 fi

@@ -756,4 +756,141 @@ else
     fail "a failed lock's warning: ${failed_err}"
 fi
 
+
+# ── The dry run marks a match already locked ─────────────────────────────────────────────────
+# A match takes `(already locked)` where its mode grants neither group nor other bits and the operator owns it; one
+# at that mode the sandbox account owns is the control for the owner half. A sentence after the list counts the marked
+# lines, and is absent where no line is marked. A reading that does not return 0 marks its line `(not read)` and is not
+# counted; the reader the dry run loads is required, and the apply does not load it.
+section "ai-tools-lockdown: the dry run marks a match already locked"
+# line_is <label> <file> <line>: pass when <file> holds <line> as a whole line.
+line_is() {
+    if grep -qxF -- "$3" "$2"; then pass "$1"; else fail "$1: $(tr '\n' '|' < "$2")"; fi
+}
+# no_text <label> <file> <text>: pass when no line of <file> holds <text>.
+no_text() {
+    if grep -qF -- "$3" "$2"; then fail "$1: $(tr '\n' '|' < "$2")"; else pass "$1"; fi
+}
+pv="$(realpath -m -- "${TESTDIR}/preview")"
+pv_open="$(realpath -m -- "${TESTDIR}/preview-open")"
+pv_locked="$(realpath -m -- "${TESTDIR}/preview-locked")"
+mkdir -p "${pv}/secrets" "${pv_open}" "${pv_locked}"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${pv}" "${pv}/secrets" "${pv_open}" "${pv_locked}"
+chmod 0755 "${pv}" "${pv_open}" "${pv_locked}"; chmod 0700 "${pv}/secrets"
+mk_secret "${pv}/.env"
+mk_secret "${pv}/id_rsa"; chmod 0600 "${pv}/id_rsa"
+mk_secret "${pv}/sandbox.key"; chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${pv}/sandbox.key"; chmod 0600 "${pv}/sandbox.key"
+mk_secret "${pv}/deploy.pem"; ln "${pv}/deploy.pem" "${pv}.second-name"
+mk_secret "${pv_open}/.env"
+mk_secret "${pv_locked}/id_rsa"; chmod 0600 "${pv_locked}/id_rsa"
+mk_allowlist "@ ${pv}" "@ ${pv_open}" "@ ${pv_locked}"
+run_split "${TESTDIR}/pv.out" "${TESTDIR}/pv.err" --dry-run -- "${pv}"
+exit_is "the dry run over a match in each state" 0
+line_is "a file the operator holds at 600 is marked locked" "${TESTDIR}/pv.err" "  [file] ${pv}/id_rsa  (already locked)"
+line_is "a directory the operator holds at 700 is marked locked" "${TESTDIR}/pv.err" "  [dir]  ${pv}/secrets  (already locked)"
+line_is "an open match takes no mark" "${TESTDIR}/pv.err" "  [file] ${pv}/.env"
+line_is "control for the owner half: a match the sandbox account holds at 600 takes no mark" \
+    "${TESTDIR}/pv.err" "  [file] ${pv}/sandbox.key"
+line_is "a hardlinked open match is listed without a mark" "${TESTDIR}/pv.err" "  [file] ${pv}/deploy.pem"
+line_is "the sentence after the list counts the marked lines" \
+    "${TESTDIR}/pv.err" "ai-tools-lockdown: 2 of 5 secret-matching path(s) are already locked"
+run_split "${TESTDIR}/pv.out" "${TESTDIR}/pv.err" --dry-run -- "${pv_open}"
+no_text "no sentence follows a list without a locked match" "${TESTDIR}/pv.err" "are already locked"
+run_split "${TESTDIR}/pv.out" "${TESTDIR}/pv.err" --dry-run -- "${pv_locked}"
+line_is "the sentence counts a list whose every match is locked" \
+    "${TESTDIR}/pv.err" "ai-tools-lockdown: 1 of 1 secret-matching path(s) are already locked"
+
+# The reading and the list read out of the installed helper as text, over one path the operator holds at 600, with
+# the reader stubbed to write that path's readings and return <status>: a status other than 0 marks the line
+# `(not read)` whatever the readings say, and the path is not counted as locked. Status 0 is the control.
+drive_hit_report() {  # <status>
+    (
+        set -euo pipefail
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/log.lib.sh
+        ai_tools_log__info() { :; }
+        stub_status="$1"
+        ai_tools_records_base__read_subject_attributes() {
+            printf -v "$2" file; printf -v "$3" '%s:%s' "${PROJECTS_USER}" "${PROJECTS_GROUP}"; printf -v "$4" 600
+            return "${stub_status}"
+        }
+        # shellcheck disable=SC2034  # read by the functions extracted below
+        hits=("${pv_locked}/id_rsa") target="${pv_locked}" scan_mode=" (dry-run)" DRY_RUN=true GATE=false
+        declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
+        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__read_hit_attributes)"
+        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__report_hits)"
+        _ai_tools_lockdown__read_hit_attributes
+        _ai_tools_lockdown__report_hits 2>&1
+    )
+}
+report="$(drive_hit_report 0)" || true
+if [[ "${report}" == *$'\n'"  [file] ${pv_locked}/id_rsa  (already locked)"$'\n'"ai-tools-lockdown: 1 of 1 secret-matching path(s) are already locked" ]]; then
+    pass "control: a reading that returns 0 marks the extracted list's line locked and counts it"
+else
+    fail "control: the extracted list over a reading that returns 0: ${report} -- the rows below prove nothing"
+fi
+for status in 1 2 3; do
+    report="$(drive_hit_report "${status}")" || true
+    if [[ "${report}" == *$'\n'"  [file] ${pv_locked}/id_rsa  (not read)" && "${report}" != *"already locked"* ]]; then
+        pass "a reading that returns ${status} marks the line (not read) and counts no path locked"
+    else
+        fail "a reading that returns ${status}: ${report}"
+    fi
+done
+
+# A copy of the installed helper whose line naming the reader's library alone names another file: a library that does
+# not load, and one that loads without the reader, refuse the dry run before its scan; the same copy naming the real
+# library is the control, and the apply, which does not load it, locks as the installed helper does. The copies are
+# written under umask 077 into a directory without a default ACL, since root runs them.
+reader_copies="${TESTDIR}/reader-copies"
+( umask 077 && mkdir "${reader_copies}" )
+if ! clear_default_acl "${reader_copies}"; then
+    fail "the reader copies: the default ACL of ${reader_copies} could not be cleared, so no copy is written there"
+else
+    : > "${reader_copies}/empty.lib.sh"
+    # reader_copy <name> <library>: the installed helper with RECORDS_BASE_LIB naming <library>; fails unless the copy
+    # names <library> there and every other line is the helper's.
+    reader_copy() {
+        ( umask 077 && sed "s|^readonly RECORDS_BASE_LIB=.*|readonly RECORDS_BASE_LIB=\"$2\"|" "${HELPER}" \
+            > "${reader_copies}/$1" )
+        grep -qxF "readonly RECORDS_BASE_LIB=\"$2\"" "${reader_copies}/$1" \
+            && cmp -s <(grep -v '^readonly RECORDS_BASE_LIB=' "${HELPER}") \
+                <(grep -v '^readonly RECORDS_BASE_LIB=' "${reader_copies}/$1")
+    }
+    # run_copy <name> <outfile> <arg>...: run a copy from / with no terminal. Sets LD_RC.
+    run_copy() {
+        local name="$1" out="$2"; shift 2
+        ( cd / && setsid -w bash -p "${reader_copies}/${name}" "$@" ) < /dev/null > "${out}" 2>&1 && LD_RC=0 || LD_RC=$?
+    }
+    if reader_copy real /usr/local/lib/ai-tools/records-base.lib.sh \
+            && reader_copy absent "${reader_copies}/absent.lib.sh" && reader_copy empty "${reader_copies}/empty.lib.sh"; then
+        run_copy real "${TESTDIR}/copy.out" --dry-run -- "${pv_open}"
+        if (( LD_RC == 0 )) && grep -qxF "  [file] ${pv_open}/.env" "${TESTDIR}/copy.out"; then
+            pass "control: the copy naming the installed library runs the dry run"
+        else
+            fail "control: the copy naming the installed library: rc=${LD_RC}: $(tr '\n' '|' < "${TESTDIR}/copy.out")"
+        fi
+        for name in absent empty; do
+            run_copy "${name}" "${TESTDIR}/copy.out" --dry-run -- "${pv_open}"
+            if (( LD_RC == 1 )) && ! grep -qF 'secret-matching path(s)' "${TESTDIR}/copy.out"; then
+                pass "a reader library that is ${name} refuses the dry run before its scan"
+            else
+                fail "a reader library that is ${name}: rc=${LD_RC} (want 1, no list): $(tr '\n' '|' < "${TESTDIR}/copy.out")"
+            fi
+            assert_msg MSG-B9F8 "$(cat "${TESTDIR}/copy.out")" "the refusal over a reader library that is ${name}"
+        done
+        run_copy absent "${TESTDIR}/copy.out" --yes -- "${pv_open}"
+        if (( LD_RC == 0 )) && [[ "$(perm "${pv_open}/.env")" == 600 ]]; then
+            pass "the apply does not load the reader: the copy naming an absent library locks the match"
+        else
+            fail "the apply over an absent reader library: rc=${LD_RC}, .env $(perm "${pv_open}/.env") (want 0, 600)"
+        fi
+    else
+        fail "a reader copy does not name its library, or differs from the installed helper in another line, so no copy is run"
+    fi
+fi
+
+
 finish
