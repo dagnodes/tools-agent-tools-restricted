@@ -458,8 +458,13 @@ with the same function on a real path as the control; the predicate they share i
 and why that guarantee carries a runtime half alone is [ref-section-u5h4](safe-paths.rule.md#ref-section-u5h4). No live
 daemon, no SELinux dependency, no wrapper. Run as root (needed to set arbitrary ownership and create third-party-owned
 fixtures). A fixture tree is `chown`ed to the projects user before the run, or the owner guard skips it.
-`secret-patterns.sh` is the odd one out: it sources the shared classifier library (`secret-patterns.lib.sh`) and forces
-the shipped set through the loader, pinning the classifier itself — credential names match case-insensitively, while
+`secrets-helper.sh` drives `ai-tools-secrets` over a fixture project: each check before a path changes, refusing with
+the tree as it was; each row of the lock's table and of the unlock's, the unlock's read back through the claim's own
+verifier; each question answered through a pseudo-terminal (`script`) and refused without a terminal; and a path
+replaced while the question waits, which the apply skips and names. Its name does not match a secret pattern, since
+the handback seals a file the session writes under such a name. `secret-patterns.sh` is the odd one out: it sources
+the shared classifier library (`secret-patterns.lib.sh`) and forces the shipped set through the loader, pinning
+the classifier itself — credential names match case-insensitively, while
 plain configs and build artifacts the toolchain must read do not — then drives each file the loader refuses beside
 a valid control and the paths a `!` line covers, and loads the installed `/usr/share/ai-tools/secret-patterns`
 as an operator's file, which the drift report must find equal to the array, beside a copy without one entry it names.

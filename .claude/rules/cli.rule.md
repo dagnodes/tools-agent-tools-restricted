@@ -136,7 +136,7 @@ is a supported shape — it is what `--for` exists for — and it is distinct fr
 
 <a id="ref-list-t3g6"></a>**The commands that need a general sudo grant**
 
-- a plain `projects claim`, `create`, `unclaim`, `clone`, `lockdown` and `handback`;
+- a plain `projects claim`, `create`, `unclaim`, `clone`, `lockdown`, `handback`, `secrets lock` and `secrets unlock`;
 - `projects remove` of an in-place project;
 - `audit`;
 - `stop` with an option it passes to its helper, which falls outside that helper's NOPASSWD rule;
@@ -231,6 +231,15 @@ being the authoritative one.
   [secret-handling](secret-handling.rule.md)). Refuses, before the helper's sudo prompt, every path a session cannot
   reach (`require_reachable_target`), the same front-line the helper's own `_is_allowed` enforces; without a path it
   discovers the project ([Discovery](#discovery)).
+- `projects secrets lock [--yes] <path>...` and `projects secrets unlock <path>...` — wrappers over `ai-tools-secrets`,
+  which locks each named file or directory to the operator or opens each named locked one to the agent; the contract
+  is [ref-section-h6p4](secret-handling.rule.md#ref-section-h6p4). Before the helper's sudo the CLI checks each path
+  as the invoker: it resolves (`resolve_existing_path`), its project is one a session can reach
+  (`require_reachable_target`), it is not the project's own directory, every path lies in one project, and it was not
+  typed through a symbolic link under the project root, which is refused naming the real path to type. The helper
+  takes the real paths after `--`, each once. `--yes` is `lock`'s alone, and `unlock --yes` is a usage refusal.
+  The helper's decline is the command's exit 6. `projects secrets` is a sub-collection without a `list`, so a bare one
+  names its verbs with exit 2 ahead of every gate ([cli-grammar](cli-grammar.rule.md)).
 - `projects handback [--full] [path]` — hand agent-written files under the project back to the operator
   via `ai-tools-reclaim` (which walks the tree and delegates per-path to `ai-tools-chown`, the same boundary
   the handback uses). Refuses every path a session cannot reach up front (`require_reachable_target`), so it never runs
@@ -710,14 +719,14 @@ so `ai-tools-unclaim` cannot resolve an owner from an entry and binds the walk t
 the guard that stops one operator rewriting another's files. Honouring `--for` there would have the CLI name one
 operator while the helper acted as another.
 
-**Outside `projects lockdown` and `projects handback`, a refusal that does not read the target's registry precedes
-the snapshot**, which is a `--for` run's first `sudo`: a command that is going to be refused must not first prompt
+**Outside `projects lockdown`, `projects handback` and the two `projects secrets` verbs, a refusal that does not read
+the target's registry precedes the snapshot**, which is a `--for` run's first `sudo`: a command that is going to be refused must not first prompt
 for a password. The gate's refusals run ahead of the dispatch, and each other verb takes the snapshot after its own
 command-line checks, and after its path checks where they do not read the registry, so a command line, and a path
 the verb refuses without reading the registry, are refused before the prompt. `projects lockdown`
 and `projects handback` take the snapshot after their command-line checks and ahead of their path checks whatever path
-they get, since discovery reads the registry, so on a `--for` run a path either verb refuses is refused
-after the prompt. The `--force` check sits with the verb that parses it. The target's group is likewise resolved only
+they get, since discovery reads the registry, and the `projects secrets` verbs take it in the same place, since each
+path's check reads the registry, so on a `--for` run a path one of these verbs refuses is refused after the prompt. The `--force` check sits with the verb that parses it. The target's group is likewise resolved only
 *after* enrollment is confirmed, so a name that is neither an operator nor a user on this host is refused
 with the enrolment command rather than a `getent` failure naming the wrong problem.
 

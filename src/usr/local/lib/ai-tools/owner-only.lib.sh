@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/owner-only.lib.sh
-# Which paths the operator sealed, and what a claim may remove from one. Shared by every helper that walks a claimed
-# tree -- ai-tools-setgid, ai-tools-setfacl, ai-tools-lockdown, ai-tools-chown -- so the seal and the strip have one
-# definition between them.
+# Which paths the operator sealed, what a claim may remove from one, and the lock that seals one. Shared by every helper
+# that walks a claimed tree -- ai-tools-setgid, ai-tools-setfacl, ai-tools-lockdown, ai-tools-chown -- and by
+# ai-tools-secrets, so the seal, the strip and the lock have one definition between them.
 #
 # An owner-only path -- a mode that grants neither group nor other bits (0600, 0700) -- is the operator's standing
 # decision to keep it out of the sandbox account's reach. A claim honours it: ai_tools_owner_only__is_owner_only reports

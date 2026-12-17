@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/safe-paths.lib.sh
 # Single source of truth for the system directories the ai-tools elevated helpers refuse to operate on, plus the guard
-# that enforces it, and the check that holds a pinned descriptor to the path a helper authorized. Defense in depth
+# that enforces it, the check that holds a pinned descriptor to the path a helper authorized, and the pin built on it. Defense in depth
 # against an operator config error: the project registry alone would let a recursive chown/setgid/setfacl/relabel run
 # wherever it points, so a system directory mistakenly added to it (or passed to a helper) could be rewritten. This list
 # is the independent backstop -- the launch wrapper, the claim CLI, and every elevated helper refuse a protected target
