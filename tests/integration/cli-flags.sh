@@ -1936,7 +1936,33 @@ EOF
     cli_stub_reset; cli_stub_fail ai-tools-secrets
     drive cli ai-tools.projects.secrets.unlock "${R}/pa/notes.txt"
     expect "a helper that fails fails the command"                    rc_is 1
+    cli_stub_reset; cli_stub_fail_status ai-tools-secrets 3
+    drive cli ai-tools.projects.secrets.unlock "${R}/pa/notes.txt"
+    expect "the helper's refusal of a protected path or an operator's configuration is the command's exit 3" rc_is 3
+    # A link outside the project is followed as the kernel follows it: a `..` after it, and a relative path from a working
+    # directory entered through it, read the link inside the project. The outside link alone is the control.
+    ln -sfn pa/sub "${R}/alias"
+    chown -h "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/alias"
+    for key in ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock; do
+        cli_stub_reset; drive cli "${key}" "${R}/alias/../link"
+        expect "${key} refuses a path whose '..' after an outside link meets the link under the project, no helper" quiet_rc 1
+        cli_stub_reset; drive cli_in "${R}/alias" "${key}" ../link
+        expect "${key} refuses the same path typed relative to a working directory entered through the outside link" quiet_rc 1
+    done
+    cli_stub_reset; drive cli ai-tools.projects.secrets.lock "${R}/alias"
+    expect "control: a path typed through a link outside the project reaches the helper as its real path" \
+        cli_called ai-tools-secrets "^lock${T}--${T}${R}/pa/sub$"
+    # Every argument after `--` is a path, the spellings the two argument passes rewrite ahead of it included.
+    for name in -g --group --for --for=target; do
+        : > "${R}/pa/${name}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pa/${name}"
+    done
+    cli_stub_reset; drive cli_in "${R}/pa" ai-tools.projects.secrets.lock "$(f yes)" -- -g --for --for=target
+    expect "lock hands the helper -g, --for and --for=target after -- as the paths of those names" \
+        cli_called ai-tools-secrets "^lock${T}--yes${T}--${T}${R}/pa/-g${T}${R}/pa/--for${T}${R}/pa/--for=target$"
     seed_for "@ ${R}/pa"
+    cli_stub_reset; drive cli ai-tools.projects.secrets.lock "$(f for)" "${FOR_USER}" -- "${R}/pa/--for=target"
+    expect "control: --for ahead of -- names the operator, and --for=target after it is a path" \
+        before ai-tools-allowlist "--print" ai-tools-secrets "^lock${T}--${T}${R}/pa/--for=target$"
     cli_stub_reset; drive cli ai-tools.projects.secrets.lock "$(f for)" "${FOR_USER}" "${R}/pa/notes.txt"
     expect "lock --for reads the target's registry, then runs the helper" \
         before ai-tools-allowlist "--print" ai-tools-secrets "^lock${T}--${T}${R}/pa/notes.txt$"

@@ -285,7 +285,10 @@ FOR_OPERATOR=""
 _forless_args=()
 while (( $# )); do
     case "$1" in
-        # `--` is the delimiter and never a value, so it stays among the arguments, where the help scan stops at it.
+        # The delimiter stays among the arguments, where the help scan and each verb's parser stop at it, and every
+        # argument after it is copied as typed: a path named `--for` or `--for=x` is a path there.
+        --)      _forless_args+=("$@"); break ;;
+        # `--` is the delimiter and never a value, so it is left for the arm above.
         --for)   if [[ "${2-}" == -- ]]; then FOR_OPERATOR=""; shift
                  else FOR_OPERATOR="${2-}"; shift $(( $# > 1 ? 2 : 1 )); fi ;;
         --for=*) FOR_OPERATOR="${1#--for=}"; shift ;;
@@ -332,7 +335,8 @@ fi
 # ── Option spellings ─────────────────────────────────────────────────────────────
 # rewrite_option_spelling <arg>... -- set REWRITTEN_ARGS to the arguments with each OPTION_SPELLINGS key replaced by its
 # value: the leading argument where it is a key, since an option-spelled command leads the command line, and `-g`
-# wherever it stands, since it is an option of `projects unclaim`. Each rewrite is appended to OPTION_SPELLINGS_USED
+# wherever it stands ahead of the first `--`, since it is an option of `projects unclaim`; an argument after `--` is
+# a path, copied as typed. Each rewrite is appended to OPTION_SPELLINGS_USED
 # as the token typed, a tab, and the preferred form -- `ai-tools` and the command path, or the long option alone --
 # for note_option_spellings, which prints once msg.lib.sh is loaded. It runs here, after `--for` is separated
 # out and ahead of read_command, so every gate and the dispatch read the command path alone. `--relabel` is left
@@ -350,7 +354,11 @@ rewrite_option_spelling() {
         read -ra REWRITTEN_ARGS <<<"${OPTION_SPELLINGS[$1]}"
         shift
     fi
-    for argument in "$@"; do
+    while (( $# )); do
+        argument="$1"; shift
+        if [[ "${argument}" == -- ]]; then
+            REWRITTEN_ARGS+=(-- "$@"); break
+        fi
         if [[ "${argument}" == -g ]]; then
             OPTION_SPELLINGS_USED+=("-g"$'\t'"${OPTION_SPELLINGS[-g]}")
             argument="${OPTION_SPELLINGS[-g]}"
@@ -5800,28 +5808,42 @@ cmd_project_lockdown() {
 # what each one takes; the contract is secret-handling.rule.md's. The checks here run as the invoker, ahead of the sudo,
 # so a path this account names wrongly is refused before the password prompt.
 
-# _ai_tools_ai_tools__find_link_under_project <path> <project>  -- print the first component of <path>, read as typed
-# from / and made absolute against the working directory, that is a symbolic link whose own directory is <project>
-# or under it, and return 0; return 1 when no such component exists. A link on an ancestor of the project root is
-# the host's layout (a /home that is a link) and is not reported.
+# _ai_tools_ai_tools__find_link_under_project <path> <project>  -- walk <path> as path resolution does, from / or from
+# the physical working directory, and print where the first symbolic link it meets sits, when that link's own directory
+# is <project> or under it, and return 0; return 1 when the walk meets no such link. A link elsewhere is followed by its
+# target, one component at a time, so a `..` after it and a link inside its target are read where the kernel reads
+# them; a link on an ancestor of the project root is the host's layout (a /home that is a link) and is not reported.
+# A link that cannot be read, and more than 40 links, are printed as the link met, so the path is refused.
 _ai_tools_ai_tools__find_link_under_project() {
-    local typed="$1" project="$2" rest prefix="" component parent
-    [[ "${typed}" == /* ]] || typed="${PWD}/${typed}"
-    rest="${typed#/}"
-    while [[ -n "${rest}" ]]; do
-        component="${rest%%/*}"
-        if [[ "${rest}" == */* ]]; then rest="${rest#*/}"; else rest=""; fi
+    local typed="$1" project="$2" physical="" component candidate target
+    local -i links=0
+    local -a pending=() target_parts=()
+    if [[ "${typed}" != /* ]]; then
+        physical="$(pwd -P)" || return 0
+        [[ "${physical}" != / ]] || physical=""
+    fi
+    mapfile -d / -t pending < <(printf '%s' "${typed}")
+    while (( ${#pending[@]} )); do
+        component="${pending[0]}"
+        pending=("${pending[@]:1}")
         case "${component}" in
             ''|.) continue ;;
-            ..)   prefix="${prefix%/*}"; continue ;;
+            ..)   physical="${physical%/*}"; continue ;;
         esac
-        prefix+="/${component}"
-        [[ -L "${prefix}" ]] || continue
-        parent="$(realpath -e -- "${prefix%/*}" 2>/dev/null)" || parent=""
-        if [[ -n "${parent}" && ( "${parent}" == "${project}" || "${parent}" == "${project}/"* ) ]]; then
-            printf '%s' "${prefix}"
+        candidate="${physical}/${component}"
+        if [[ ! -L "${candidate}" ]]; then
+            physical="${candidate}"
+            continue
+        fi
+        # physical holds no link, so it is the real directory the link sits in.
+        if [[ "${physical}" == "${project}" || "${physical}" == "${project}/"* ]] || ! target="$(readlink -- "${candidate}")" \
+                || (( ++links > 40 )); then
+            printf '%s' "${candidate}"
             return 0
         fi
+        [[ "${target}" != /* ]] || physical=""
+        mapfile -d / -t target_parts < <(printf '%s' "${target}")
+        pending=("${target_parts[@]}" "${pending[@]}")
     done
     return 1
 }
@@ -5832,26 +5854,26 @@ _ai_tools_ai_tools__find_link_under_project() {
 # under the project root. `--yes` is lock's alone. Under `--for` the target's registry snapshot is read
 # after the command line and before the paths, which read it. The helper's decline (6) is this command's exit.
 _ai_tools_ai_tools__run_project_secrets() {
-    local direction="$1" a assume_yes=false options_ended=false project="" real link
+    local direction="$1" argument assume_yes=false options_ended=false project="" real link
     shift
     local -a typed=() real_paths=() helper_options=()
-    for a in "$@"; do
+    for argument in "$@"; do
         if ! ${options_ended}; then
-            case "${a}" in
+            case "${argument}" in
                 --)       options_ended=true; continue ;;
                 -y|--yes)
                     [[ "${direction}" == lock ]] \
                         || die_usage MSG-H7J5 "projects secrets unlock does not take --yes: its question is answered at a terminal, after the list"
                     assume_yes=true; continue ;;
-                -*)       die_usage MSG-P7K6 "unknown projects secrets ${direction} option: ${a} (lock allows --yes; unlock takes paths only)" ;;
+                -*)       die_usage MSG-P7K6 "unknown projects secrets ${direction} option: ${argument} (lock allows --yes; unlock takes paths only)" ;;
             esac
         fi
-        typed+=("${a}")
+        typed+=("${argument}")
     done
     (( ${#typed[@]} )) || die_usage MSG-X8V5 "no path named -- projects secrets ${direction} takes one or more files or directories of a claimed project"
     load_target_registry_snapshot
-    for a in "${typed[@]}"; do
-        real="$(resolve_existing_path "${a}")"
+    for argument in "${typed[@]}"; do
+        real="$(resolve_existing_path "${argument}")"
         require_reachable_target "${real}" "secrets ${direction}"
         if [[ "${CLASS_STATE}" == enabled ]]; then
             die MSG-S2A9 "the project's own directory is not a path this command changes: ${real}" \
@@ -5863,8 +5885,8 @@ _ai_tools_ai_tools__run_project_secrets() {
             die MSG-B3S8 "paths of two projects in one run: ${real} is in ${CLASS_ENCLOSING}, and the first path in ${project}" \
                 "Run the command once for each project."
         fi
-        if link="$(_ai_tools_ai_tools__find_link_under_project "${a}" "${project}")"; then
-            die MSG-S2D5 "a path typed through a symbolic link under the project: $(ai_tools_log__sanitize "${a}") passes the link $(ai_tools_log__sanitize "${link}") -- name the real path:" \
+        if link="$(_ai_tools_ai_tools__find_link_under_project "${argument}" "${project}")"; then
+            die MSG-S2D5 "a path typed through a symbolic link under the project: $(ai_tools_log__sanitize "${argument}") passes the link $(ai_tools_log__sanitize "${link}") -- name the real path:" \
                 "       $(format_projects_command "secrets ${direction}" "${real}")"
         fi
         verb_in "${real}" "${real_paths[@]+"${real_paths[@]}"}" || real_paths+=("${real}")
@@ -5884,6 +5906,9 @@ _ai_tools_ai_tools__run_project_secrets() {
                 "AI_TOOLS_PROJECT=${project}" "AI_TOOLS_RESULT=ok" ;;
         6)  say "  declined -- no path was changed"
             exit 6 ;;
+        # A protected path or an operator's configuration, refused at the helper's status, which ai-tools(1) states.
+        3)  say "  refused -- no path was changed"
+            exit 3 ;;
         *)  die "secrets ${direction} failed in ${project}" ;;
     esac
 }
