@@ -78,7 +78,8 @@ _ai_tools_atr__list_words() {
     local IFS=$' \t\n' words=""
     case "$1:$2:$3" in
         ai-tools:commands:)                   words="projects providers status audit stop help" ;;
-        ai-tools:commands:projects)           words="list create claim unclaim remove disable enable clone push lockdown handback" ;;
+        ai-tools:commands:projects)           words="list create claim unclaim remove disable enable clone push lockdown secrets handback" ;;
+        ai-tools:commands:projects\ secrets)   words="lock unlock" ;;
         ai-tools:commands:providers)          words="list" ;;
         ai-tools:options:)                    words="--help --version --for" ;;
         ai-tools:options:projects|ai-tools:options:projects\ list) words="--for" ;;
@@ -91,6 +92,8 @@ _ai_tools_atr__list_words() {
         ai-tools:options:projects\ clone)     words="--from --branch --dir --yes" ;;
         ai-tools:options:projects\ lockdown)  words="--dry-run --yes --for" ;;
         ai-tools:options:projects\ handback)  words="--full --for" ;;
+        ai-tools:options:projects\ secrets\ lock) words="--yes --for" ;;
+        ai-tools:options:projects\ secrets\ unlock) words="--for" ;;
         ai-tools:options:audit)               words="--since" ;;
         ai-tools:options:stop)                words="--all --dry-run --yes --force" ;;
         ai-tools:values:*)                    words="--for --format --group --since --from --branch --dir" ;;
@@ -152,6 +155,10 @@ _ai_tools_atr__complete_value() {
 _ai_tools_atr__complete_argument() {
     case "$1:$2" in
         ai-tools:projects\ list) COMPREPLY=() ;;
+        # A path a lock or an unlock names may be a file.
+        ai-tools:projects\ secrets\ lock|ai-tools:projects\ secrets\ unlock)
+            compopt -o filenames 2>/dev/null || :
+            mapfile -t COMPREPLY < <(compgen -f -- "${_ai_tools_atr__cur}") ;;
         ai-tools:projects\ *)
             compopt -o filenames 2>/dev/null || :
             mapfile -t COMPREPLY < <(compgen -d -- "${_ai_tools_atr__cur}") ;;

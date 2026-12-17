@@ -66,6 +66,10 @@ projects create needs a path: it creates a NEW project directory.
 ERROR.
 could not add ${dir} to ${FOR_OPERATOR}'s project registry \-\- it is not registered
 .TP
+.B MSG-B3S8
+ERROR.
+paths of two projects in one run: ${real} is in ${CLASS_ENCLOSING}, and the first path in ${project}
+.TP
 .B MSG-B4G2
 ERROR.
 ai\-tools: \-\-for needs an operator name
@@ -194,6 +198,10 @@ could not count the commits ahead of ${up} in ${d} \-\- the push did not run, an
 ERROR.
 ai\-tools: do not run as root \-\- run as the projects user, without sudo
 .TP
+.B MSG-H7J5
+ERROR.
+projects secrets unlock does not take \-\-yes: its question is answered at a terminal, after the list
+.TP
 .B MSG-J2A7
 ERROR.
 unknown projects claim option: ${a} (allowed: \-y/\-\-yes, \-\-format tsv)
@@ -306,6 +314,10 @@ label\-unverified
 ERROR.
 \-\-yes has no effect with \-\-dry\-run, which neither changes a path nor asks
 .TP
+.B MSG-P7K6
+ERROR.
+unknown projects secrets ${direction} option: ${a} (lock allows \-\-yes; unlock takes paths only)
+.TP
 .B MSG-P8W2
 ERROR.
 nothing to unclaim here: ${d}
@@ -345,6 +357,14 @@ this run needs root: ${what} goes through ${bin##*/}, and ${INVOKING_USER} holds
 .B MSG-R8C7
 ERROR.
 a $(format_blocking_line_kind) line covers this path, so projects $2 cannot act on it: $1
+.TP
+.B MSG-S2A9
+ERROR.
+the project's own directory is not a path this command changes: ${real}
+.TP
+.B MSG-S2D5
+ERROR.
+a path typed through a symbolic link under the project: $(ai_tools_log__sanitize "${a}") passes the link $(ai_tools_log__sanitize "${link}") \-\- name the real path:
 .TP
 .B MSG-S2H5
 ERROR.
@@ -472,6 +492,10 @@ you (${INVOKING_USER}) are not a configured ai\-tools operator \-\- add your nam
 WARNING.
 the project's tree was not read as ${OWNER_USER} (${INSPECT_FAILURE}) \-\- the claim did not apply any step
 .TP
+.B MSG-X8V5
+ERROR.
+no path named \-\- projects secrets ${direction} takes one or more files or directories of a claimed project
+.TP
 .B MSG-X9H7
 ERROR.
 the sandbox is not provisioned for any enabled agent: ${joined%, } \-\- provision it with:
@@ -479,6 +503,10 @@ the sandbox is not provisioned for any enabled agent: ${joined%, } \-\- provisio
 .B MSG-X9Z9
 ERROR.
 status takes no arguments
+.TP
+.B MSG-Y3X7
+ERROR.
+a verb is needed after ${COMMAND}: lock or unlock, and one or more paths:
 .TP
 .B MSG-Y6B5
 ERROR.

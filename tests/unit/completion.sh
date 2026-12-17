@@ -207,9 +207,12 @@ completes "--yes --format --for" atr projects claim -
 completes "tsv" atr projects claim --format ""
 completes "proj-a proj-b" atr projects claim proj
 completes "proj-a proj-b" atr projects claim --format tsv proj
+completes "lock unlock" atr projects secrets ""
+completes "--yes --for" atr projects secrets lock -
+completes "proj-a proj-b proj-file" atr projects secrets unlock proj
 completes "alice svc-ci" atr --for ""
 completes "alice svc-ci" atr --for = ""
-completes "list create claim unclaim remove disable enable clone push lockdown handback" atr --for alice projects ""
+completes "list create claim unclaim remove disable enable clone push lockdown secrets handback" atr --for alice projects ""
 completes "" atr --for alice admin ""
 completes "operators selinux system status assets stop help dotnet" atr admin ""
 completes "operators selinux system status assets stop help dotnet" ai-tools-admin ""
