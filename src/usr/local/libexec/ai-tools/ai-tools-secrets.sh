@@ -536,12 +536,10 @@ _ai_tools_secrets__parse_arguments "$@"
 readonly _AI_TOOLS_SECRETS__DIRECTION _AI_TOOLS_SECRETS__ASSUME_YES _AI_TOOLS_SECRETS__NAMED_PATHS
 
 [[ "${EUID}" -eq 0 ]] || _ai_tools_secrets__die MSG-E5A6 "run through sudo, as atr projects secrets ${_AI_TOOLS_SECRETS__DIRECTION} does"
-# The invoker is read from the uid sudo sets, not from SUDO_USER, a name the caller can set (cli.rule.md).
-[[ "${SUDO_UID:-}" =~ ^[0-9]+$ ]] \
-    || _ai_tools_secrets__die MSG-G2F6 "run by an operator through sudo, not by @SANDBOX_USER@ or by root directly -- no path was changed"
 _ai_tools_secrets__resolve_sandbox_account
 readonly _AI_TOOLS_SECRETS__SANDBOX_UID _AI_TOOLS_SECRETS__SANDBOX_GID
-[[ "${SUDO_UID}" != "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]] \
+# The invoker is read from the uid sudo sets, not from SUDO_USER, a name the caller can set (cli.rule.md).
+[[ "${SUDO_UID:-}" =~ ^[0-9]+$ && "${SUDO_UID}" != "${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]] \
     || _ai_tools_secrets__die MSG-G2F6 "run by an operator through sudo, not by @SANDBOX_USER@ or by root directly -- no path was changed"
 
 # Shared leveled logger: journald (always) + the root-only file /var/log/ai-tools/secrets.log. Required, fail-closed:
