@@ -270,20 +270,55 @@ _ai_tools_secret_patterns__format_list() {
     fi
 }
 
+# ai_tools_secret_patterns__is_exempt_path <path>: return 0 when a loaded exemption covers <path> or an ancestor of it,
+# with AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION holding the first that does, as the set in force holds it: a `glob`
+# exemption as written, a `path` exemption as its real path. Return 1, with the variable empty, when none covers it;
+# 3 while the loaded file is refused; and the finder's own status, neither 0 nor 1, for a match the library could not
+# make, with the variable empty on each. Reads the exemptions alone, so it answers for a path whose name no pattern
+# matches as for one whose name does. A `glob` exemption covers through ai_tools_conf__find_covering_path; a `path`
+# exemption covers itself and the paths under it by string comparison, so no character of a real path is read
+# as a pattern, bash's extended patterns among them, which `[[ == ]]` matches whatever extglob is set to. Each kind
+# matches case-sensitively, and the caller's nocasematch setting is restored. <path> is the canonical absolute path
+# the caller holds: a glob-free exemption is matched by its real path alone. Loads the set on first call.
+ai_tools_secret_patterns__is_exempt_path() {
+    local path="$1" entry nocasematch_was_on=false
+    local -i covering_status=1 index
+    AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION=""
+    [[ -n "${_AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED:-}" ]] || ai_tools_secret_patterns__load || true
+    [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE:-}" ]] || return 3
+    shopt -q nocasematch && nocasematch_was_on=true
+    shopt -u nocasematch
+    for index in ${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]+"${!AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]}"}; do
+        entry="${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[index]}"
+        covering_status=0
+        case "${AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS[index]-}" in
+            path) [[ "${path}" == "${entry}" || "${path}" == "${entry%/}/"* ]] || covering_status=1 ;;
+            glob) ai_tools_conf__find_covering_path "${path}" "${entry}" >/dev/null || covering_status=$? ;;
+            *)    covering_status=2 ;;
+        esac
+        (( covering_status == 1 )) || break
+    done
+    ! ${nocasematch_was_on} || shopt -s nocasematch
+    (( covering_status != 0 )) || AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION="${entry}"
+    return "${covering_status}"
+}
+
 # ai_tools_secret_patterns__is_secret_path <path>: return 0 when the basename of <path> matches a loaded pattern
-# (case-insensitive glob) and no loaded exemption covers <path> or an ancestor of it, 1 otherwise; return 3 while
-# the loaded file is refused, and the finder's own status, neither 0 nor 1, for a match the library could not make --
-# every caller refuses the path or the run on either, and on an exemption of any other kind. A `glob` exemption covers
-# through ai_tools_conf__find_covering_path; a `path` exemption covers itself and the paths under it by string
-# comparison, so no character of a real path is read as a pattern, bash's extended patterns among them, which `[[ == ]]`
-# matches whatever extglob is set to. Each kind matches case-sensitively. <path> is the canonical absolute path
-# the caller holds: a glob-free exemption is matched by its real path alone. Loads the set on first call. The basename
-# match runs first, so a path no pattern names does not walk its ancestors. Both matches run in this shell,
-# and the caller's nocasematch setting is restored after each, so a caller relying on a case-sensitive [[ ]] or case
-# statement is unaffected.
+# (case-insensitive glob) and no loaded exemption covers <path> or an ancestor of it
+# (ai_tools_secret_patterns__is_exempt_path), 1 otherwise; return 3 while the loaded file is refused, and the finder's
+# own status, neither 0 nor 1, for a match the library could not make -- every caller refuses the path or the run
+# on either, and on an exemption of any other kind. What decided the call is published beside the status:
+# AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN, the pattern the basename matched, and
+# AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION, the exemption that covered the path, each as the set in force holds it.
+# Both are empty for a path no pattern names, and both are cleared on a status other than 0 or 1. Loads the set on first
+# call. The basename match runs first, so a path no pattern names does not walk its ancestors. Both matches run in this
+# shell, and the caller's nocasematch setting is restored after each, so a caller relying on a case-sensitive [[ ]]
+# or case statement is unaffected.
+# shellcheck disable=SC2034  # both published values are outputs, read by ai-tools-secrets and the test suite
 ai_tools_secret_patterns__is_secret_path() {
-    local path="$1" base pattern entry nocasematch_was_on=false
-    local -i classification_status=1 covering_status index
+    local path="$1" base pattern nocasematch_was_on=false
+    local -i classification_status=1 covering_status=0
+    AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN="" AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION=""
     base="${path##*/}"
     [[ -n "${_AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED:-}" ]] || ai_tools_secret_patterns__load || true
     [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE:-}" ]] || return 3
@@ -295,20 +330,11 @@ ai_tools_secret_patterns__is_secret_path() {
     done
     ${nocasematch_was_on} || shopt -u nocasematch
     (( classification_status == 0 )) || return 1
-    shopt -u nocasematch
-    for index in ${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]+"${!AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]}"}; do
-        entry="${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[index]}"
-        covering_status=0
-        case "${AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS[index]-}" in
-            path) [[ "${path}" == "${entry}" || "${path}" == "${entry%/}/"* ]] || covering_status=1 ;;
-            glob) ai_tools_conf__find_covering_path "${path}" "${entry}" >/dev/null || covering_status=$? ;;
-            *)    covering_status=2 ;;
-        esac
-        if (( covering_status != 1 )); then
-            classification_status=$(( covering_status == 0 ? 1 : covering_status ))
-            break
-        fi
-    done
-    ! ${nocasematch_was_on} || shopt -s nocasematch
-    return "${classification_status}"
+    AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN="${pattern}"
+    ai_tools_secret_patterns__is_exempt_path "${path}" || covering_status=$?
+    case "${covering_status}" in
+        0) return 1 ;;
+        1) return 0 ;;
+        *) AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN=""; return "${covering_status}" ;;
+    esac
 }
