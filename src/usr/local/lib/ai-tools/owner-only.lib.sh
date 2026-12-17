@@ -71,18 +71,21 @@ ai_tools_owner_only__strip_sandbox_residue() {
     AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS=()
     AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE=0
 
-    # Remove only the entries the getfacl read found -- setfacl fails the whole call on an entry that is absent.
-    # The matches are anchored: the access entry's text is a suffix of the default.
+    # Remove only the entries the getfacl read found -- setfacl fails the whole call on an entry that is absent. Each
+    # line is compared whole from its start in this shell, so the access entry's text, a suffix of the default's, does
+    # not match the default, and no matcher status is read as an answer.
     if command -v getfacl >/dev/null 2>&1 && command -v setfacl >/dev/null 2>&1; then
-        local acl
+        local acl acl_line
         acl="$(getfacl -c -- "${path}" 2>/dev/null)" || acl=""
         local -a rm=()
-        if grep -q "^group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}:" <<<"${acl}"; then
-            rm+=( -x "group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}" )
-        fi
-        if grep -q "^default:group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}:" <<<"${acl}"; then
-            rm+=( -x "default:group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}" )
-        fi
+        while IFS= read -r acl_line; do
+            case "${acl_line}" in
+                "group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}:"*)
+                    rm+=( -x "group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}" ) ;;
+                "default:group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}:"*)
+                    rm+=( -x "default:group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}" ) ;;
+            esac
+        done <<< "${acl}"
         if [[ "${#rm[@]}" -gt 0 ]] \
                 && { ${dry} || setfacl -n "${rm[@]}" "${path}" 2>/dev/null; }; then
             AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS+=("acl")
@@ -154,7 +157,7 @@ ai_tools_owner_only__lock_fd() {
 # that fails. A directory's setuid bit is not read: chmod keeps it under a numeric mode, and Linux does not act on it.
 _ai_tools_owner_only__is_locked() {
     local path="$1" file_type="$2" operator_uid="$3" operator_group="$4" lock_mode="$5"
-    local observed_uid="" observed_mode="" observed_group="" acl="" mode_bits=8#7777
+    local observed_uid="" observed_mode="" observed_group="" acl="" acl_line mode_bits=8#7777
     { IFS= read -r observed_uid; IFS= read -r observed_mode; IFS= read -r observed_group; } \
         < <(stat -L -c $'%u\n%a\n%G' -- "${path}" 2>/dev/null) || return 1
     [[ "${observed_uid}" == "${operator_uid}" && "${observed_group}" == "${operator_group}" ]] || return 1
@@ -162,5 +165,11 @@ _ai_tools_owner_only__is_locked() {
     [[ "${file_type}" != directory ]] || mode_bits=8#3777
     (( (8#${observed_mode} & mode_bits) == 8#${lock_mode} )) || return 1
     acl="$(getfacl -c -- "${path}" 2>/dev/null)" || return 1
-    ! grep -Eq "^(default:)?group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}:" <<< "${acl}"
+    [[ -n "${acl}" ]] || return 1
+    while IFS= read -r acl_line; do
+        case "${acl_line}" in
+            "group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}:"*|"default:group:${AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP}:"*)
+                return 1 ;;
+        esac
+    done <<< "${acl}"
 }

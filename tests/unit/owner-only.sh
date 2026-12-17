@@ -313,6 +313,17 @@ else
     else
         fail "a failed final read: rc=${LOCK_RC} (want 1)"
     fi
+    # A matcher that errors is not an answer about the entries: grep exits 2 throughout, and the lock still removes
+    # the entry and reads its absence back, since neither step reads a matcher's status.
+    residue_file "${TESTDIR}/lock-matcher"
+    grep() { return 2; }
+    lock "${TESTDIR}/lock-matcher" "regular empty file"
+    unset -f grep
+    if (( LOCK_RC == 0 )) && ! has_acl "group:${SBX}:" "${TESTDIR}/lock-matcher"; then
+        pass "a matcher returning 2 does not decide the strip or its read-back"
+    else
+        fail "a matcher error: rc=${LOCK_RC}, $(getfacl -c -- "${TESTDIR}/lock-matcher" 2>/dev/null | tr '\n' ',')"
+    fi
     # The type is the caller's read of the pinned inode; the lock refuses one it does not take before its first call.
     LOCK_RC=0
     ai_tools_owner_only__lock_fd 0 fifo "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}" || LOCK_RC=$?
