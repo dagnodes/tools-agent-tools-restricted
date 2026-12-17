@@ -250,6 +250,26 @@ if ai_tools_secret_patterns__load 2>/dev/null && [[ "${AI_TOOLS_SECRET_PATTERNS_
 else
     fail "a readable file: patterns='${AI_TOOLS_SECRET_PATTERNS__PATTERNS[*]}' (want only-this)"
 fi
+# Whether the shipped set is in force decides the remedy ai-tools-secrets prints for a '!' line: over a file holding
+# no line of its own, that line alone would replace the whole set, which the loader then refuses.
+if declare -F ai_tools_secret_patterns__is_shipped_set_in_force >/dev/null 2>&1; then
+    printf '# a seeded header\n\n' > "${TESTDIR}/patterns-header"
+    shipped_readings=""
+    for shipped_file in no-such-file patterns-header patterns-one patterns-dir; do
+        AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/${shipped_file}"
+        ai_tools_secret_patterns__load >/dev/null 2>&1 || true
+        if ai_tools_secret_patterns__is_shipped_set_in_force; then
+            shipped_readings+="${shipped_file}=yes "
+        else
+            shipped_readings+="${shipped_file}=no "
+        fi
+    done
+    if [[ "${shipped_readings}" == "no-such-file=yes patterns-header=yes patterns-one=no patterns-dir=no " ]]; then
+        pass "the shipped set reads in force over an absent file and a header alone, not over a pattern or a refused file"
+    else
+        fail "shipped set in force: ${shipped_readings}"
+    fi
+fi
 # The drift report names an unreadable file, since the baseline is then in force for the operator's sessions while their
 # helpers refuse -- the one state the wrapper's journal line would otherwise read as silent agreement.
 if declare -F ai_tools_secret_patterns__format_drift >/dev/null 2>&1; then

@@ -132,7 +132,7 @@ ai_tools_secret_patterns__load() {
     local -a patterns=() exemptions=() exemption_kinds=() lines=()
     local line path fd="" read_path nul_prefix newlines owner_uid="" line_fault="" link_fault=""
     local -i number=0
-    AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE=""
+    AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE="" _AI_TOOLS_SECRET_PATTERNS__SHIPPED_IN_FORCE=""
     if ! declare -F "${_AI_TOOLS_SECRET_PATTERNS__CONF_FUNCTIONS[@]}" >/dev/null 2>&1; then
         _ai_tools_secret_patterns__error MSG-X6V8 "the config library that reads a '!' line in ${file} is not loaded (conf.lib.sh) -- no path is classified, and every helper that changes a tree refuses; reinstall ai-tools-base"
     elif [[ -e "${file}" || -L "${file}" ]]; then
@@ -197,6 +197,7 @@ ai_tools_secret_patterns__load() {
         AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS=(); _AI_TOOLS_SECRET_PATTERNS__LINES=()
     elif (( ! ${#lines[@]} )); then
         _ai_tools_secret_patterns__publish_defaults
+        _AI_TOOLS_SECRET_PATTERNS__SHIPPED_IN_FORCE=1
     else
         AI_TOOLS_SECRET_PATTERNS__PATTERNS=("${patterns[@]}")
         AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS=(${exemptions[@]+"${exemptions[@]}"})
@@ -204,6 +205,13 @@ ai_tools_secret_patterns__load() {
         _AI_TOOLS_SECRET_PATTERNS__LINES=("${lines[@]}")
     fi
     [[ -z "${AI_TOOLS_SECRET_PATTERNS__REFUSAL_MESSAGE}" ]]
+}
+
+# ai_tools_secret_patterns__is_shipped_set_in_force: 0 when the last load published the shipped set because the operator's
+# file is absent or holds only comments and blank lines, so a line written there replaces the whole set; 1 when
+# the file's own lines are in force, when the load refused the file, and before any load.
+ai_tools_secret_patterns__is_shipped_set_in_force() {
+    [[ -n "${_AI_TOOLS_SECRET_PATTERNS__SHIPPED_IN_FORCE:-}" ]]
 }
 
 # _ai_tools_secret_patterns__format_line_remedy <reason>: print the remedy the operator writes for a '!' line
