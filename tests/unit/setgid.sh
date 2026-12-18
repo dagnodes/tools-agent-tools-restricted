@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/setgid.sh
 # Hermetic unit tests for the deployed ai-tools-setgid helper: project setgid + group normalization, the secret-dir
-# skip, and the owner guard. Installed helper against a /tmp testdir with a dummy allowlist; no path outside the testdir
-# is touched.
+# skip, the owner guard, and the directories it leaves where the claim's mask would bring another account's entry
+# into effect, a start inside one among them. Installed helper against a /tmp testdir with a dummy allowlist; no path
+# outside the testdir is touched.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -218,7 +219,8 @@ mkdir -p "${pin_proj}/real" "${pin_outside}/inside"
 ln -s "${pin_outside}" "${pin_proj}/link"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${pin_proj}" "${pin_outside}"
 chmod 0750 "${pin_proj}" "${pin_proj}/real" "${pin_outside}" "${pin_outside}/inside"
-# drive_safe_setgid <dir> : _safe_setgid from the installed helper, in a subshell holding the globals it reads.
+# drive_safe_setgid <dir> [unreadable-acl] : _safe_setgid from the installed helper, in a subshell holding the globals
+# it reads; `unreadable-acl` makes getfacl a function that fails, since the helper's fixed PATH keeps a stub from it.
 drive_safe_setgid() {
     # shellcheck disable=SC2034  # the extracted function reads the globals set here
     (
@@ -227,8 +229,12 @@ drive_safe_setgid() {
         source /usr/local/lib/ai-tools/safe-paths.lib.sh
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/project-permissions.lib.sh
         ai_tools_log__structured() { :; }
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"
+        _AI_TOOLS_SETGID__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETGID__OPERATORS_GID=""
+        if [[ "${2:-}" == unreadable-acl ]]; then getfacl() { return 1; }; fi
         eval "$(extract_function "${HELPER}" _safe_setgid)"
         _safe_setgid "$1"
     )
@@ -246,6 +252,67 @@ if (( rc != 0 )) && [[ "$(stat -c '%G' "${pin_outside}/inside")" == "${PROJECTS_
     pass "a directory reached through a symlinked ancestor is refused and left as it was"
 else
     fail "symlinked ancestor: rc=${rc}, the directory outside is $(stat -c '%G %a' "${pin_outside}/inside") (want a refusal, ${PROJECTS_GROUP}, no setgid)"
+fi
+
+# An ACL that does not read leaves the directory as one the reading names: status 5, its group and mode as they
+# were.
+unread_dir="${TESTDIR}/pin-proj/unread"; mkdir -p "${unread_dir}"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${unread_dir}"; chmod 0750 "${unread_dir}"
+rc=0; drive_safe_setgid "${unread_dir}" unreadable-acl || rc=$?
+if (( rc == 5 )) && [[ "$(stat -c '%G %a' "${unread_dir}")" == "${PROJECTS_GROUP} 750" ]]; then
+    pass "a directory whose ACL does not read is left in its group without setgid, status 5"
+else
+    fail "a directory whose ACL does not read: rc=${rc}, $(stat -c '%G %a' "${unread_dir}") (want 5, ${PROJECTS_GROUP} 750)"
+fi
+
+# ── A directory whose ACL holds another account's masked entry ─────────────────────────────────────────────────────
+# A directory holding an entry for uid or gid 65533 that the claim's mask would bring into effect is left
+# out of the agent's group with its subtree, and so is one already in the sandbox group with the setgid bit, ahead
+# of the return for a directory in order: the drifted directory under it keeps its group. Each keeps its mode, since
+# the bits for other accounts are ai-tools-setfacl's. The directory beside them, without an entry, is normalized
+# as the control.
+section "ai-tools-setgid: a directory whose ACL holds another account's masked entry"
+md="${TESTDIR}/masked-dirs"
+mkdir -p "${md}/masked/inner" "${md}/settled/drifted" "${md}/control/inner" "${md}/ops"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${md}"
+chmod 0750 "${md}" "${md}/masked" "${md}/masked/inner" "${md}/settled/drifted" "${md}/control" "${md}/control/inner" \
+    "${md}/ops"
+# The operators group's entry, which the clone area grants by design, is left out of the reading: a directory holding it
+# masked is normalized like any other.
+md_ops=false
+if getent group ai-ops >/dev/null 2>&1; then setfacl -n -m "group:ai-ops:rwx,mask::r-x" "${md}/ops"; md_ops=true; fi
+setfacl -n -m "user:65533:rwx,mask::r-x" "${md}/masked"
+chgrp "${SANDBOX_GROUP}" "${md}/settled"; chmod 2755 "${md}/settled"
+setfacl -n -m "group:65533:rwx,mask::r-x" "${md}/settled"
+md_before="$(stat -c '%G %a' "${md}/masked" "${md}/masked/inner" "${md}/settled" "${md}/settled/drifted" | tr '\n' ' ')"
+mk_allowlist "@ ${md}"
+md_err="$(setsid "${HELPER}" "${md}" < /dev/null 2>&1 >/dev/null || true)"
+md_after="$(stat -c '%G %a' "${md}/masked" "${md}/masked/inner" "${md}/settled" "${md}/settled/drifted" | tr '\n' ' ')"
+if [[ "${md_before}" == "${md_after}" ]]; then
+    pass "the masked directory, the one under it, the settled masked directory and the drifted one under it are left: ${md_after}"
+else
+    fail "a left directory changed: ${md_before} -> ${md_after}"
+fi
+if [[ "$(stat -c '%G' "${md}/control/inner")" == "${SANDBOX_GROUP}" ]] \
+        && (( (8#$(stat -c '%a' "${md}/control/inner") & 8#2000) != 0 )); then
+    pass "control: the directory without an entry, and the one under it, are normalized"
+else
+    fail "control: ${md}/control/inner is $(stat -c '%G %a' "${md}/control/inner") -- the case above is not evidence"
+fi
+if ${md_ops}; then
+    if [[ "$(stat -c '%G' "${md}/ops")" == "${SANDBOX_GROUP}" ]] && (( (8#$(stat -c '%a' "${md}/ops") & 8#2000) != 0 )); then
+        pass "a directory whose masked entry is the operators group's is normalized"
+    else
+        fail "the operators group's directory was left: $(stat -c '%G %a' "${md}/ops")"
+    fi
+else
+    skip "the operators group's entry" "no ai-ops group on this host"
+fi
+assert_msg MSG-R9N6 "${md_err}" "the directories left for another account's entry are reported"
+if command grep -q "^ai-tools-setgid: left 2 director(ies)" <<< "${md_err}"; then
+    pass "the report counts the two directories the reading names"
+else
+    fail "the report does not count two directories: $(_san "${md_err}")"
 fi
 
 # ── A registry the grammar refuses: the target is left as it was ─────────────────────────
@@ -295,6 +362,20 @@ if [[ "$(stat -c '%G' "${st}/plain/inside")" == "${SANDBOX_GROUP}" ]]; then
     pass "control: a start at an ordinary directory of the project is normalized"
 else
     fail "control: ${st}/plain/inside is $(stat -c '%G' "${st}/plain/inside") -- the refusals above are not evidence"
+fi
+# A start inside a directory whose ACL holds another account's masked entry is refused with that reason, and no
+# directory is normalized; the start at `plain` is the control.
+mkdir -p "${st}/masked/inside"; chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${st}/masked"
+chmod 0750 "${st}/masked" "${st}/masked/inside"
+setfacl -n -m "user:65533:rwx,mask::r-x" "${st}/masked"
+start_before="$(stat -c '%G %a' "${st}/masked/inside")"
+start_out="$(setsid "${HELPER}" "${st}/masked/inside" < /dev/null 2>&1)" && start_rc=0 || start_rc=$?
+start_after="$(stat -c '%G %a' "${st}/masked/inside")"
+if (( start_rc == 3 )) && grep -qx MSG-J8R9 <<<"${start_out}" && [[ "${start_before}" == "${start_after}" ]] \
+        && command grep -q "another account's ACL entry" <<< "${start_out}"; then
+    pass "a start inside a directory holding another account's masked entry is refused under MSG-J8R9, naming why"
+else
+    fail "the start inside the masked directory (rc=${start_rc}, ${start_before} -> ${start_after}): $(_san "${start_out}")"
 fi
 
 # A '!' line for the secret-named directory decides the start as the walk from the root decides that directory: a start

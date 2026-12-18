@@ -17,8 +17,10 @@
 #
 # Owner-only directories are the exception: the operator sealed them, so they are left out of the agent's group,
 # the sandbox residue they carry is stripped, and their subtree is skipped with them -- see owner-only.lib.sh,
-# which `ai-tools-{setfacl,lockdown,chown}` share. The project's `.git` is left out too, whatever the skip list holds:
-# sharing it is `ai-tools-setfacl --with-git`'s, behind the claim's own question.
+# which `ai-tools-{setfacl,lockdown,chown}` share. A directory whose ACL holds an entry for another account or group
+# that the claim's mask would bring into effect, or whose ACL did not read, is left with its subtree too, its mode as it
+# is (ownership-and-hooks.rule.md, ref-section-y9z4). The project's `.git` is left out too, whatever the skip list
+# holds: sharing it is `ai-tools-setfacl --with-git`'s, behind the claim's own question.
 #
 # Idempotent: applies only the dirs that need it, safe to run every session start.
 #
@@ -59,6 +61,11 @@ readonly GROUP="@SANDBOX_GROUP@"
 # by numeric UID; PROJECTS_UID is the resolved operator (set by the owner resolution).
 SANDBOX_UID="$(id -u "@SANDBOX_USER@" 2>/dev/null || echo -1)"
 readonly SANDBOX_UID
+# The sandbox group by number, the form the ACL reading compares a group entry in. A group that does not resolve leaves
+# -1, which the reading refuses, so every directory is left as one whose ACL did not read.
+_AI_TOOLS_SETGID__SANDBOX_GID="$(getent group "@SANDBOX_GROUP@" 2>/dev/null | cut -d: -f3)" || _AI_TOOLS_SETGID__SANDBOX_GID=""
+[[ "${_AI_TOOLS_SETGID__SANDBOX_GID}" =~ ^[0-9]+$ ]] || _AI_TOOLS_SETGID__SANDBOX_GID=-1
+readonly _AI_TOOLS_SETGID__SANDBOX_GID
 
 # Shared leveled logger: journald (always) + the root-only file /var/log/ai-tools/setgid.log. Best-effort -- a no-op
 # fallback keeps the helper working if the lib is missing.
@@ -93,6 +100,25 @@ if ! declare -F ai_tools_owner_only__is_owner_only >/dev/null 2>&1 \
     printf 'MSG-G4P4\nai-tools-setgid: FATAL: owner-only.lib.sh defines no owner-only guard\n' >&2
     exit 3
 fi
+
+# The reading of an entry for another account that the claim's mask would bring into effect
+# (project-permissions.lib.sh), the one ai-tools-setfacl and the claim's scan decide from. Required: a walk without it
+# does not tell a directory the claim leaves from one it opens, so the walk refuses here.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/project-permissions.lib.sh
+source /usr/local/lib/ai-tools/project-permissions.lib.sh 2>/dev/null || true
+if ! declare -F ai_tools_project_permissions__find_masked_entry >/dev/null 2>&1; then
+    # The same library defect ai-tools-setfacl reports under this code, so the two helpers share it: it is DEFINED there
+    # and cited here from a format string (messaging.rule.md's twin rule).
+    printf 'MSG-D3E3\nai-tools-setgid: FATAL: project-permissions.lib.sh did not load -- no ACL reading to decide from\n' >&2
+    exit 3
+fi
+# The operators group by number, whose entries the reading leaves out (AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP).
+# A group that does not resolve leaves it empty, and the reading then counts those entries too, so more directories are
+# left.
+_AI_TOOLS_SETGID__OPERATORS_GID="$(getent group "${AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP}" 2>/dev/null \
+    | cut -d: -f3)" || _AI_TOOLS_SETGID__OPERATORS_GID=""
+[[ "${_AI_TOOLS_SETGID__OPERATORS_GID}" =~ ^[0-9]+$ ]] || _AI_TOOLS_SETGID__OPERATORS_GID=""
+readonly _AI_TOOLS_SETGID__OPERATORS_GID
 
 # Protected-paths backstop (safe-paths.lib.sh): refuse to act on a system directory even when the allowlist includes it.
 # See safe-paths.rule.md.
@@ -190,10 +216,11 @@ _is_allowed  "${canonical}" || exit 0
 
 # _ai_tools_setgid__find_skipped_start_component: print "<directory>\t<reason>" for the first directory the walk skips,
 # read from each allowed root covering the start down to the start, and return 1 where none is. A mode that does not
-# read counts as a skip, since the seal it would show is not ruled out.
+# read counts as a skip, since the seal it would show is not ruled out, and so does an ACL that does not read, since
+# the entry it would show for another account is not ruled out either.
 _ai_tools_setgid__find_skipped_start_component() {
-    local root component rest segment mode
-    local -i secret_rc
+    local root component rest segment mode acl_text entry
+    local -i secret_rc masked_status
     for root in "${allowed_directories[@]}"; do
         [[ "${canonical}" == "${root}" || "${canonical}" == "${root}/"* ]] || continue
         component="${root}" rest="${canonical#"${root}"}"
@@ -216,6 +243,21 @@ _ai_tools_setgid__find_skipped_start_component() {
             if ai_tools_owner_only__is_owner_only "${mode}"; then
                 printf '%s\tan owner-only directory\n' "${component}"; return 0
             fi
+            masked_status=0
+            if ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "${component}" \
+                    2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+                masked_status=2
+            else
+                ai_tools_project_permissions__find_masked_entry entry "${acl_text}" "${mode}" "${PROJECTS_UID}" \
+                    "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" "${_AI_TOOLS_SETGID__OPERATORS_GID}" \
+                    || masked_status=$?
+            fi
+            if (( masked_status == 0 )); then
+                printf '%s\ta directory holding another account'"'"'s ACL entry the claim'"'"'s mask would bring into effect (%s)\n' \
+                    "${component}" "${entry}"; return 0
+            elif (( masked_status != 1 )); then
+                printf '%s\ta directory whose ACL did not read\n' "${component}"; return 0
+            fi
             [[ -n "${rest}" ]] || break
             rest="${rest#/}" segment="${rest%%/*}"
             component="${component}/${segment}"
@@ -236,27 +278,24 @@ fi
 # a group-writer on project dirs and could swap a subdir for a symlink between the find that enumerates it and the chmod
 # that acts on it; chmod/chgrp would then follow the symlink and act on an arbitrary directory as root. Pin the inode
 # with an open fd and operate through /proc/self/fd, re-checking it is still the same directory, at <dir>
-# (ai_tools_safe_paths__is_pinned_fd_at_path, safe-paths.lib.sh). Mirrors ai-tools-chown's pinned-fd apply.
+# (ai_tools_safe_paths__is_pinned_fd_at_path, safe-paths.lib.sh). Mirrors ai-tools-chown's pinned-fd apply. Returns 0
+# for a directory normalized or already in order, 2 for an owner-only one, 3 for one a third party holds, 4 for one left
+# for another account's entry, with the entry in _AI_TOOLS_SETGID__LEFT_ENTRY, 5 for one whose ACL did not read, and 1
+# on a read that failed.
+_AI_TOOLS_SETGID__LEFT_ENTRY=""
 _safe_setgid() {
-    local dir="$1" expect_ident grp mode owner_uid fd got_ident got_ftype got_uid
-    read -r expect_ident owner_uid grp mode \
-        < <(stat -c '%d:%i %u %G %a' "${dir}" 2>/dev/null) || return 1
+    local dir="$1" expect_ident owner_uid fd got_ident got_ftype got_uid got_grp got_mode
+    read -r expect_ident owner_uid < <(stat -c '%d:%i %u' "${dir}" 2>/dev/null) || return 1
     # Owner guard: only the projects user's or the sandbox account's own dirs are eligible (re-verified TOCTOU-safe
     # on the pinned inode); skip anything else. Return 3, not 1, so the walk can tell a third-party owner from a stat
     # failure and report it. Without that split, a walk whose every directory was foreign-owned reports the same as one
     # that had no directory to touch.
     [[ "${owner_uid}" == "${PROJECTS_UID}" || "${owner_uid}" == "${SANDBOX_UID}" ]] || return 3
-    # No work to do when already group GROUP and already setgid -- unless the dir is owner-only, where that state is
-    # inherited residue the pinned-fd path strips.
-    if [[ "${grp}" == "${GROUP}" ]] && (( (0${mode} & 02000) != 0 )) \
-            && ! ai_tools_owner_only__is_owner_only "${mode}"; then
-        return 0
-    fi
 
     { exec {fd}< "${dir}"; } 2>/dev/null || return 1
-    # %u BEFORE %F so the multi-word %F ("directory") stays the last field.
-    read -r got_ident got_uid got_ftype \
-        < <(stat -L -c '%d:%i %u %F' "/proc/self/fd/${fd}" 2>/dev/null) \
+    # %u/%G/%a BEFORE %F so the multi-word %F ("directory") stays the last field.
+    read -r got_ident got_uid got_grp got_mode got_ftype \
+        < <(stat -L -c '%d:%i %u %G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
         || { exec {fd}<&-; return 1; }
     if [[ "${got_ftype}" != "directory" || "${got_ident}" != "${expect_ident}" ]]; then
         exec {fd}<&-
@@ -272,10 +311,6 @@ _safe_setgid() {
     # Group and mode come from the pinned inode, so the seal decision and the strip act on the same directory
     # the mutation would. A sealed dir is left out of the agent's group and its residue stripped (owner-only.lib.sh);
     # returning 2 tells the walk to skip its subtree too.
-    local got_grp got_mode
-    read -r got_grp got_mode \
-        < <(stat -L -c '%G %a' "/proc/self/fd/${fd}" 2>/dev/null) \
-        || { exec {fd}<&-; return 1; }
     if ai_tools_owner_only__is_owner_only "${got_mode}"; then
         if ai_tools_owner_only__strip_sandbox_residue "${fd}" directory "${got_grp}" "${got_mode}" \
                 "${PROJECTS_GROUP:-}"; then
@@ -286,13 +321,37 @@ _safe_setgid() {
         exec {fd}<&-
         return 2
     fi
+    # Another account's entry (ai_tools_project_permissions__find_masked_entry), read from the pinned inode ahead
+    # of the return for a directory already in order: the claim leaves such a directory, and one whose ACL did not read,
+    # out of the agent's group with its subtree, and does not write a mode, since the bits for other accounts are
+    # ai-tools-setfacl's to remove.
+    local acl_text="" masked_status=0
+    _AI_TOOLS_SETGID__LEFT_ENTRY=""
+    if ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
+            2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+        masked_status=2
+    else
+        ai_tools_project_permissions__find_masked_entry _AI_TOOLS_SETGID__LEFT_ENTRY "${acl_text}" "${got_mode}" \
+            "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" "${_AI_TOOLS_SETGID__OPERATORS_GID}" \
+            || masked_status=$?
+    fi
+    if (( masked_status != 1 )); then
+        exec {fd}<&-
+        (( masked_status == 0 )) && return 4
+        return 5
+    fi
+    # No work to do when already group GROUP and already setgid.
+    if [[ "${got_grp}" == "${GROUP}" ]] && (( (8#${got_mode} & 02000) != 0 )); then
+        exec {fd}<&-
+        return 0
+    fi
     local regrouped=0
-    [[ "${grp}" != "${GROUP}" ]] && { chgrp -- "${GROUP}" "/proc/self/fd/${fd}"; regrouped=1; }
+    [[ "${got_grp}" != "${GROUP}" ]] && { chgrp -- "${GROUP}" "/proc/self/fd/${fd}"; regrouped=1; }
     chmod -- g+s "/proc/self/fd/${fd}"
     exec {fd}<&-
-    # Record the change (the early return stays silent for a no-op dir).
+    # Record the change (the return for a directory in order stays silent).
     if (( regrouped )); then
-        ai_tools_log__structured info "normalized ${dir} (group ${grp} -> ${GROUP}, +setgid)" \
+        ai_tools_log__structured info "normalized ${dir} (group ${got_grp} -> ${GROUP}, +setgid)" \
             "AI_TOOLS_PATH=${dir}"
     else
         ai_tools_log__structured info "normalized ${dir} (+setgid)" "AI_TOOLS_PATH=${dir}"
@@ -310,7 +369,7 @@ find "${expr[@]}" 2>/dev/null \
     | { declare -a skip=()
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
-        declare -i sealed=0 foreign=0 thirdparty=0 rc=0
+        declare -i sealed=0 foreign=0 thirdparty=0 rc=0 left_entry=0 left_unread=0
         declare root_thirdparty=false
         while IFS= read -r -d '' d; do
             _under_skip "${d}" && continue
@@ -332,6 +391,15 @@ find "${expr[@]}" 2>/dev/null \
                 # under it inherits neither, so the agent cannot enter the tree. Called out separately from the count
                 # for that reason.
                 [[ "${d}" == "${canonical}" ]] && root_thirdparty=true
+            elif (( rc == 4 || rc == 5 )); then
+                skip+=("${d}")          # a left dir takes its subtree with it, as a sealed one does
+                if (( rc == 4 )); then
+                    left_entry=$(( left_entry + 1 ))
+                    ai_tools_log__structured info "left ${d} for ${_AI_TOOLS_SETGID__LEFT_ENTRY}" "AI_TOOLS_PATH=${d}"
+                else
+                    left_unread=$(( left_unread + 1 ))
+                    ai_tools_log__structured info "left ${d}: its ACL did not read" "AI_TOOLS_PATH=${d}"
+                fi
             fi
         done
         # The counts are local to this subshell (pipe); report them here.
@@ -352,6 +420,17 @@ find "${expr[@]}" 2>/dev/null \
             # the count and the path stay in the text.
             ai_tools_log__coded warning "${_warn_code}" \
                 "left ${thirdparty} director(ies) under ${canonical} untouched: owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@"
+        fi
+        # The remedy does not name a command with the path: the entry is the operator's to remove or narrow.
+        if (( left_entry )); then
+            warn MSG-R9N6 "left ${left_entry} director(ies) and what is under them out of the agent's group: each holds an ACL entry for another account or group that the claim's mask would bring into effect -- remove the entry, or narrow it to what it grants now, then claim again"
+            ai_tools_log__coded warning "${_warn_code}" \
+                "left ${left_entry} director(ies) under ${canonical} for another account's ACL entry"
+        fi
+        if (( left_unread )); then
+            warn MSG-E2V9 "left ${left_unread} director(ies) whose ACL did not read, and what is under them, out of the agent's group"
+            ai_tools_log__coded warning "${_warn_code}" \
+                "left ${left_unread} director(ies) under ${canonical} whose ACL did not read"
         fi
         # Surfaced, never silent: a setgid the operator may have set on purpose is the one piece of residue this walk
         # declines to remove, so the operator has to hear that it stayed.
