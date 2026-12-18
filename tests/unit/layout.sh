@@ -820,9 +820,9 @@ expect_form "root's file in a directory the sandbox group writes without the sti
     root:root root:root remove
 expect_form "root's file in a directory the sandbox account owns is removed" - /s/closed/owned/f root:root root:root remove
 expect_form "root's file whose parent is not a row of the set names that directory for review" files,config \
-    /s/absent/settings.json "root:${SANDBOX_GROUP}" "${settings_row_owner}" "review /s/absent"
+    /s/absent/settings.json "root:${SANDBOX_GROUP}" "${settings_row_owner}" "unread /s/absent"
 expect_form "the sandbox account's file whose parent is not a row names that directory for review" files,config \
-    /s/absent/settings.json "${SANDBOX_USER}:${SANDBOX_GROUP}" "${settings_row_owner}" "review /s/absent"
+    /s/absent/settings.json "${SANDBOX_USER}:${SANDBOX_GROUP}" "${settings_row_owner}" "unread /s/absent"
 expect_form "a file directly under the topmost row is restored by hand" - /s/f root:root root:root restore
 expect_form "a file none of whose ancestors is a row is restored by hand" - /elsewhere/f root:root root:root restore
 expect_form "root's directory in the sticky directory leaves its file restored by hand" - /s/open/sub/f root:root \
@@ -833,7 +833,7 @@ expect_form "the account's directory in the sticky directory is named for review
     root:root "review /s/open"
 expect_form "root's directory in a directory the account owns is named for review" - /s/open/owned/sub/f root:root \
     root:root "review /s/open/owned"
-expect_form "a directory the set does not list is named for review" - /s/gap/inner/f root:root root:root "review /s/gap"
+expect_form "a directory the set does not list is named as unread" - /s/gap/inner/f root:root root:root "unread /s/gap"
 expect_form "a replaceable directory ahead of a replaceable file name names the directory holding it for review" \
     files,config /t/d/f root:root root:root "review /t"
 # get_removal <path> <observed-owner> <aside-path> : the removal form's text for a file under /s/open, at the row's
@@ -844,35 +844,60 @@ get_removal() {
 reinstall_claude="sudo dnf reinstall ai-tools-agents-claude-code-restricted, or sudo ./install.sh install on a source install"
 stop_first="end every running session first -- let each finish, or stop them all: atr stop; then"
 out="$(get_removal /s/open/settings.json "${SANDBOX_USER}:${SANDBOX_GROUP}" /s/open/settings.json.20261218-1.bak)"
-if [[ "${out}" == "${stop_first} move it aside and place it again: sudo mv -T -- /s/open/settings.json /s/open/settings.json.20261218-1.bak; ${reinstall_claude}; then run atr admin system layout reconcile before a session starts, and review the saved copy before applying any of it again" ]] \
+if [[ "${out}" == "${stop_first} move it aside and place it again: sudo mv -n -T -- /s/open/settings.json /s/open/settings.json.20261218-1.bak (where the file is still in place afterwards, that name was taken: run the reconcile again for another); ${reinstall_claude}; then run atr admin system layout reconcile before a session starts, and review the saved copy before applying any of it again" ]] \
         && [[ "${out}" != *chown* && "${out}" != *chmod* && "${out}" != *setfacl* && "${out}" != *"sudo rm"* ]]; then
     pass "the removal ends every session, moves the file to its saved copy, names the reinstall and the reconcile, and no chown, chmod or setfacl"
 else
     fail "exposure removal: ${out}"
 fi
 out="$(get_removal /s/open/settings.json "${SANDBOX_USER}:${SANDBOX_GROUP}" -)"
-[[ "${out}" == "${stop_first} remove it, since its bytes are the package's, and place it again: sudo rm -- /s/open/settings.json; ${reinstall_claude}; then run atr admin system layout reconcile before a session starts" ]] \
+[[ "${out}" == "${stop_first} remove it, since this run read its bytes as the package's (where it changed since, run the reconcile again first), and place it again: sudo rm -- /s/open/settings.json; ${reinstall_claude}; then run atr admin system layout reconcile before a session starts" ]] \
     && pass "a file holding the package's bytes is removed, and no saved copy is named" || fail "exposure removal of the package's bytes: ${out}"
 out="$(get_removal /s/open/settings.json "${SANDBOX_USER}:${SANDBOX_GROUP}" "")"
-[[ "${out}" == "review its content; no unused dated name is left beside it for a saved copy, so no command is named for this path" ]] \
+[[ "${out}" == "review its content; the next dated name for a saved copy beside it could not be chosen, so no command is named for this path" ]] \
     && pass "without a saved copy's name, the removal names a review and no command" || fail "exposure removal without a saved copy: ${out}"
 out="$(get_exposure_remedy boundary - "${PROJECTS_USER}" /s/unsticky/registry "${PROJECTS_USER}:${PROJECTS_GROUP}" 0600 - \
     "${PROJECTS_USER}:${PROJECTS_GROUP}" /s/unsticky/registry.20261218-1.bak)"
-[[ "${out}" == *"sudo mv -T -- /s/unsticky/registry /s/unsticky/registry.20261218-1.bak; atr admin operators add ${PROJECTS_USER}; then"* ]] \
+[[ "${out}" == *"sudo mv -n -T -- /s/unsticky/registry /s/unsticky/registry.20261218-1.bak (where the file is still in place afterwards, that name was taken: run the reconcile again for another); atr admin operators add ${PROJECTS_USER}; then"* ]] \
     && pass "an operator's file moved aside is placed again by the command its missing row names" || fail "exposure removal, operator: ${out}"
 out="$(get_exposure_remedy - ai-tools-base "" '/s/unsticky/a b' root:root 0644 - root:root '/s/unsticky/a b.20261218-1.bak')"
-[[ "${out}" == *'sudo mv -T -- /s/unsticky/a\ b /s/unsticky/a\ b.20261218-1.bak;'* ]] \
+[[ "${out}" == *'sudo mv -n -T -- /s/unsticky/a\ b /s/unsticky/a\ b.20261218-1.bak (where'* ]] \
     && pass "the move quotes both paths for a shell" || fail "exposure removal quoting: ${out}"
 out="$(get_exposure_remedy - ai-tools-base "" /s/unsticky/sub/f root:root 0644 - root:root)"
-if [[ "${out}" == "review its content; the layout does not hold /s/unsticky out of the sandbox account's reach, so no command is named for this path" ]]; then
+if [[ "${out}" == "review /s/unsticky, which the layout does not hold out of the sandbox account's reach, then this file's content; no command is named for this path" ]]; then
     pass "the review names the directory, and no command that holds the path"
 else
     fail "exposure review: ${out}"
 fi
 out="$(get_removal /s/absent/settings.json "root:${SANDBOX_GROUP}" /s/absent/settings.json.20261218-1.bak)"
-[[ "${out}" == "review its content; the layout does not hold /s/absent out of the sandbox account's reach, so no command is named for this path" ]] \
+[[ "${out}" == "/s/absent is not a row this run read, so no command is named for this path: correct the input an error line of this run names, run atr admin system layout reconcile again, then review this file's content" ]] \
     && pass "a file whose parent is not a row names that directory, and no command that holds the path" \
     || fail "exposure review, parent not a row: ${out}"
+# The move the remedy prints, run as printed over fixture files: with the saved copy's name free it moves the file
+# there, and with the name taken after the remedy was printed -- a second reconcile chose the same name, and its move
+# ran first -- it leaves both files as they were, so an earlier saved copy is not replaced.
+move_dir="${TESTDIR}/move"; mkdir -p "${move_dir}"
+_ai_tools_layout__reset_reconcile_state
+set_row "${move_dir}" "root:${SANDBOX_GROUP}" 2770
+out="$(get_exposure_remedy - ai-tools-base "" "${move_dir}/settings.json" root:root 0644 - root:root \
+    "${move_dir}/settings.json.20261218-1.bak")"
+printed_move="$(sed -nE 's/.*sudo (mv -n -T -- [^(]*) \(where.*/\1/p' <<< "${out}")"
+if [[ -z "${printed_move}" ]]; then
+    fail "setup: the remedy does not print a move: ${out}"
+else
+    printf 'edited\n' > "${move_dir}/settings.json"
+    eval "${printed_move}"
+    [[ ! -e "${move_dir}/settings.json" && "$(cat "${move_dir}/settings.json.20261218-1.bak")" == edited ]] \
+        && pass "control: the printed move puts the file at the saved copy's name while it is free" \
+        || fail "control: the printed move over a free name: $(ls "${move_dir}")"
+    printf 'placed again\n' > "${move_dir}/settings.json"
+    eval "${printed_move}"
+    [[ "$(cat "${move_dir}/settings.json")" == "placed again" \
+            && "$(cat "${move_dir}/settings.json.20261218-1.bak")" == edited ]] \
+        && pass "the printed move run again over a taken name leaves the earlier saved copy and the file as they were" \
+        || fail "the printed move over a taken name replaced a file: $(ls "${move_dir}")"
+fi
+_ai_tools_layout__reset_reconcile_state
 # Where the removal saves the file: `-` for bytes rpm verified as the package's, else the next unused dated name.
 aside_dir="${TESTDIR}/aside"; mkdir -p "${aside_dir}"; : > "${aside_dir}/settings.json"
 aside_stamp="$(date +%Y%m%d)"
@@ -964,7 +989,7 @@ else
     remove_rows_own="$(awk -F'\t' '$2 == "remove" { print $3 }' <<< "${table_forms}")"
     [[ -z "${remove_rows_own}" ]] && pass "no file row takes the removal at its row's own owner" \
         || fail "file rows that take the removal at their own owner: $(tr '\n' ' ' <<< "${remove_rows_own}")"
-    review_rows="$(awk -F'\t' '$1 ~ /^review/ || $2 ~ /^review/' <<< "${table_forms}")"
+    review_rows="$(awk -F'\t' '$1 ~ /^(review|unread)/ || $2 ~ /^(review|unread)/' <<< "${table_forms}")"
     [[ -z "${review_rows}" ]] && pass "no file row of the table takes the review" \
         || fail "file rows that take the review: $(tr '\n\t' '| ' <<< "${review_rows}")"
     grep -qxF $'reinstall\treinstall\t/opt/ai-tools/.claude/post-tool-hook.sh' <<< "${table_forms}" \
@@ -1052,7 +1077,7 @@ else
     _AI_TOOLS_LAYOUT__ANCESTOR_VERDICTS["${repair_root}"]=ok
     out="$(reconcile_entry_line "$(entry "${repair_root}/exposed" file "${me}" 0644 - ai-tools-base -)")"
     exposed_aside="${repair_root}/exposed.$(date +%Y%m%d)-1.bak"
-    has_reconcile_observation "${out}" refused "${repair_root}/exposed" mode "the mode 0664 grants write beyond the row's 0644; so another account may have written the bytes; end every running session first -- let each finish, or stop them all: atr stop; then move it aside and place it again: sudo mv -T -- ${repair_root}/exposed ${exposed_aside}; sudo dnf reinstall ai-tools-base, or sudo ./install.sh install on a source install; then run atr admin system layout reconcile before a session starts, and review the saved copy before applying any of it again" \
+    has_reconcile_observation "${out}" refused "${repair_root}/exposed" mode "the mode 0664 grants write beyond the row's 0644; so another account may have written the bytes; end every running session first -- let each finish, or stop them all: atr stop; then move it aside and place it again: sudo mv -n -T -- ${repair_root}/exposed ${exposed_aside} (where the file is still in place afterwards, that name was taken: run the reconcile again for another); sudo dnf reinstall ai-tools-base, or sudo ./install.sh install on a source install; then run atr admin system layout reconcile before a session starts, and review the saved copy before applying any of it again" \
         && [[ "${out}" != *chown* && "${out}" != *chmod* && "${out}" != *setfacl* ]] \
         && [[ "$(read_mode "${repair_root}/exposed")" == 664 && "$(grep -c . <<< "${out}")" -eq 1 && ! -e "${exposed_aside}" ]] \
         && pass "the same file in a directory the sandbox group writes names its move aside and the reinstall, and is left" \

@@ -164,7 +164,7 @@ stop_first="end every running session first -- let each finish, or stop them all
 settings_aside="${SETTINGS}.$(date +%Y%m%d)-1.bak"
 chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${SETTINGS}"
 out="$(layout_fixture_reconcile)"
-layout_fixture_has_observation "${out}" refused "${SETTINGS}" owner "the owner ${SANDBOX_USER}:${SANDBOX_GROUP} is not the row's root:${SANDBOX_GROUP}; so another account may have written the bytes; ${stop_first} move it aside and place it again: sudo mv -T -- ${SETTINGS} ${settings_aside}; ${reinstall_claude}; then run atr admin system layout reconcile before a session starts, and review the saved copy before applying any of it again" \
+layout_fixture_has_observation "${out}" refused "${SETTINGS}" owner "the owner ${SANDBOX_USER}:${SANDBOX_GROUP} is not the row's root:${SANDBOX_GROUP}; so another account may have written the bytes; ${stop_first} move it aside and place it again: sudo mv -n -T -- ${SETTINGS} ${settings_aside} (where the file is still in place afterwards, that name was taken: run the reconcile again for another); ${reinstall_claude}; then run atr admin system layout reconcile before a session starts, and review the saved copy before applying any of it again" \
     && ! grep -q "^refused	${SETTINGS}	.*\(chown\|chmod\|setfacl\)" <<< "${out}" \
     && [[ "$(stat -c '%U' "${SETTINGS}")" == "${SANDBOX_USER}" && ! -e "${settings_aside}" \
         && "$(layout_fixture_status "${out}")" == rc=4 ]] \
@@ -172,7 +172,7 @@ layout_fixture_has_observation "${out}" refused "${SETTINGS}" owner "the owner $
     || fail "settings.json owned by the sandbox account: $(layout_fixture_brief "${out}")"
 printf '%s\n' "${SETTINGS#"${FIXTURE_ROOT}"}" >> "${LAYOUT_FIXTURE_PAYLOAD_LIST}"
 out="$(layout_fixture_reconcile)"
-layout_fixture_has_observation "${out}" refused "${SETTINGS}" owner "the owner ${SANDBOX_USER}:${SANDBOX_GROUP} is not the row's root:${SANDBOX_GROUP}; so another account may have written the bytes; ${stop_first} remove it, since its bytes are the package's, and place it again: sudo rm -- ${SETTINGS}; ${reinstall_claude}; then run atr admin system layout reconcile before a session starts" \
+layout_fixture_has_observation "${out}" refused "${SETTINGS}" owner "the owner ${SANDBOX_USER}:${SANDBOX_GROUP} is not the row's root:${SANDBOX_GROUP}; so another account may have written the bytes; ${stop_first} remove it, since this run read its bytes as the package's (where it changed since, run the reconcile again first), and place it again: sudo rm -- ${SETTINGS}; ${reinstall_claude}; then run atr admin system layout reconcile before a session starts" \
     && [[ "$(stat -c '%U' "${SETTINGS}")" == "${SANDBOX_USER}" && "$(layout_fixture_status "${out}")" == rc=4 ]] \
     && pass "settings.json the sandbox account owns, holding the package's bytes, names its removal and no saved copy" \
     || fail "settings.json with the package's bytes: $(layout_fixture_brief "${out}")"
@@ -189,7 +189,7 @@ out="$(layout_fixture_reconcile)"
 if ! layout_fixture_has_observation "${out}" error "${CLAUDE_MANIFEST}" agents; then
     fail "setup: the manifest at 0664 is not refused by the enumeration: $(layout_fixture_brief "${out}")"
 else
-    layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; review its content; the layout does not hold ${fixture_root}/opt/ai-tools/.claude out of the sandbox account's reach, so no command is named for this path" \
+    layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; ${fixture_root}/opt/ai-tools/.claude is not a row this run read, so no command is named for this path: correct the input an error line of this run names, run atr admin system layout reconcile again, then review this file's content" \
         && ! grep -q "^refused	${SETTINGS}	.*sudo" <<< "${out}" \
         && [[ "$(stat -c '%a' "${SETTINGS}")" == 660 && "$(layout_fixture_status "${out}")" == rc=5 ]] \
         && pass "with the config directory's row out of the set, settings.json names that directory for review and no command, at exit 5" \

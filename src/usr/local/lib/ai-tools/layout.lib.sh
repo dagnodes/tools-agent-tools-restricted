@@ -1042,20 +1042,21 @@ _ai_tools_layout__is_content_verification_required() {
 # file. With `exposure`, the remedy for a regular file another account could have written, in the form
 # _ai_tools_layout__evaluate_exposure_remedy decides from the rows of the set and the file's <observed-owner>, each path
 # through `printf %q` so the line pastes into a shell whole. A payload file (`files` without `config` or `ghost`) is
-# reinstalled, which replaces the inode with the package's bytes. A file in a directory the layout does not hold
-# out of the sandbox account's reach is reviewed, naming that directory, and no command names the path. A file
-# whose name that account can replace is taken out of its place and placed again by the command a missing row takes,
-# since `chown`, `chmod` and `setfacl` follow a link the account can put at the path, and `rename(2)` and `unlink(2)`
-# act on the name: every running session ends first, so no session puts a file of its own at the name
-# before the reinstall, and a layout reconcile follows before the next session starts. The file is moved
-# to <aside-path>, an unused dated `.bak` name beside it that keeps the edits it held; an <aside-path> of `-` is a file
-# rpm found to hold the package's bytes, which is removed; an empty one names a review and no command. Every other
+# reinstalled, which replaces the inode with the package's bytes. A file under a directory the layout does not hold
+# out of the sandbox account's reach names that directory to review, and no command names the path; where the directory
+# is not a row of the set, the remedy says to correct what the run could not read and reconcile again. A file whose name
+# that account can replace is taken out of its place and placed again by the command a missing row takes, since `chown`,
+# `chmod` and `setfacl` follow a link the account can put at the path, and `rename(2)` and `unlink(2)` act on the name:
+# every running session ends first, so no session puts a file of its own at the name before the reinstall, and a layout
+# reconcile follows before the next session starts. The file is moved to <aside-path>, the next dated `.bak` name beside
+# it, which keeps the edits it held; `mv -n` leaves the file in place where the name was taken after this run chose it,
+# so an earlier saved copy is not replaced. An <aside-path> of `-` is a file rpm verified as the package's bytes,
+# which is removed; an empty one is a name the picker could not choose, and names a review and no command. Every other
 # regular file is reviewed and restored by hand: `setfacl -b` removes a foreign named entry, which `chmod` leaves
 # in place masked, then `chown`, `chmod` and, where <acl-field> is not `-`, `setfacl -m` with the row's named entries.
-# A reinstall is named for payload bytes alone: it keeps an edited %config(noreplace) file, re-chmods a stamp
+# A reinstall alone is named for payload bytes: it keeps an edited %config(noreplace) file in place, re-chmods a stamp
 # through its %post and leaves a log as it is, and removing a runtime file would drop the claims' safe.directory entries
-# `.gitconfig` holds or the evidence a log
-# holds.
+# `.gitconfig` holds or the evidence a log holds.
 _ai_tools_layout__get_refusal_remedy() {
     local quoted_path quoted_aside_path form
     if [[ "${4:-}" == exposure ]]; then
@@ -1071,26 +1072,32 @@ _ai_tools_layout__get_refusal_remedy() {
                 [[ "${8:--}" == - ]] || printf '; sudo setfacl -m %s -- %s' "$8" "${quoted_path}" ;;
             remove)
                 if [[ -z "${10:-}" ]]; then
-                    printf 'review its content; no unused dated name is left beside it for a saved copy,'
+                    printf 'review its content; the next dated name for a saved copy beside it could not be chosen,'
                     printf ' so no command is named for this path'
                     return 0
                 fi
                 printf 'end every running session first -- let each finish, or stop them all: atr stop; then '
                 if [[ "${10}" == - ]]; then
-                    printf 'remove it, since its bytes are the package'"'"'s, and place it again: sudo rm -- %s' \
-                        "${quoted_path}"
+                    printf 'remove it, since this run read its bytes as the package'"'"'s (where it changed since,'
+                    printf ' run the reconcile again first), and place it again: sudo rm -- %s' "${quoted_path}"
                 else
                     printf -v quoted_aside_path '%q' "${10}"
-                    printf 'move it aside and place it again: sudo mv -T -- %s %s' "${quoted_path}" \
-                        "${quoted_aside_path}"
+                    printf 'move it aside and place it again: sudo mv -n -T -- %s %s (where the file is still in place' \
+                        "${quoted_path}" "${quoted_aside_path}"
+                    printf ' afterwards, that name was taken: run the reconcile again for another)'
                 fi
                 printf '; %s; then run atr admin system layout reconcile before a session starts' \
                     "$(_ai_tools_layout__get_refusal_remedy "$1" "$2" "$3")"
                 [[ "${10}" == - ]] || printf ', and review the saved copy before applying any of it again' ;;
+            unread$'\t'*)
+                printf '%s is not a row this run read, so no command is named for this path: correct the input an' \
+                    "${form#unread$'\t'}"
+                printf ' error line of this run names, run atr admin system layout reconcile again, then review'
+                printf ' this file'"'"'s content' ;;
             *)
-                printf 'review its content; the layout does not hold %s out of the sandbox account'"'"'s reach,' \
+                printf 'review %s, which the layout does not hold out of the sandbox account'"'"'s reach, then this' \
                     "${form#review$'\t'}"
-                printf ' so no command is named for this path' ;;
+                printf ' file'"'"'s content; no command is named for this path' ;;
         esac
         return 0
     fi
@@ -1637,16 +1644,16 @@ _ai_tools_layout__can_sandbox_replace_entry() {
 
 # _ai_tools_layout__evaluate_exposure_remedy <flags> <path> <observed-owner> <row-owner> : the remedy form for a regular
 # file another account could have written, as a token read from the declared rows of the set and the file's observed
-# and declared `user:group`: `reinstall` for a payload file wherever it sits; `review<TAB><directory>` for the nearest
-# directory of the parent's span that is not a row of the set, or in which the sandbox account can replace the name
-# of the span's next directory, whose owner is the one its row declares; `remove` where the account can replace
-# the file's own name in its parent; and `restore` otherwise. A path's span is its ancestors from its parent
-# to the topmost one that is a row of the set; an ancestor beyond that row is the host's, so a path none
-# of whose ancestors is a row takes `restore`. A directory of the span that is not a row is one the reconcile did not
-# read, a row a refused discovery input left out among them, so neither its type nor which account can replace a name
-# in it is known. The file's owner is known only where its observed user is the one its row declares: stat(1) prints
-# `UNKNOWN` for a uid the account database does not name, and the first name it holds for a uid, so any other name may
-# stand for the sandbox account's uid.
+# and declared `user:group`: `reinstall` for a payload file wherever it sits; for the nearest directory of the parent's
+# span that is not a row of the set `unread<TAB><directory>`, and for the nearest in which the sandbox account can
+# replace the name of the span's next directory, whose owner is the one its row declares, `review<TAB><directory>`;
+# `remove` where the account can replace the file's own name in its parent; and `restore` otherwise. A path's span is
+# its ancestors from its parent to the topmost one that is a row of the set; an ancestor beyond that row is the host's,
+# so a path none of whose ancestors is a row takes `restore`. A directory of the span that is not a row is one
+# the reconcile did not read, a row a refused discovery input left out among them, so neither its type nor which account
+# can replace a name in it is known. The file's owner is known only where its observed user is the one its row declares:
+# stat(1) prints `UNKNOWN` for a uid the account database does not name, and the first name it holds for a uid, so any
+# other name may stand for the sandbox account's uid.
 _ai_tools_layout__evaluate_exposure_remedy() {
     local flags="$1" ancestor="$2" observed_owner="${3:-}" row_owner="${4:-}" span_length=0 index
     local child_directory_owner
@@ -1663,7 +1670,7 @@ _ai_tools_layout__evaluate_exposure_remedy() {
     (( span_length > 0 )) || { printf restore; return 0; }
     for (( index = 0; index < span_length; index++ )); do
         if [[ -z "${_AI_TOOLS_LAYOUT__ROW_DECLARATIONS[${ancestor_dirs[index]}]+x}" ]]; then
-            printf 'review\t%s' "${ancestor_dirs[index]}"; return 0
+            printf 'unread\t%s' "${ancestor_dirs[index]}"; return 0
         fi
         (( index > 0 )) || continue
         IFS=$'\t' read -r _ child_directory_owner _ <<< "${_AI_TOOLS_LAYOUT__ROW_DECLARATIONS[${ancestor_dirs[index - 1]}]}"
