@@ -134,8 +134,11 @@ as the sandbox account, which owns the toolchain, so a link in that tree leads
 it only to files the account could already delete. Both the refused launch
 and `atr admin system entrypoints relabel` print these commands with the paths
 this host has, so the version directory and the package name do not have to be
-looked up. Investigate before launching a session if it recurs: a binary
-that changes under an unchanged version is the one thing no update explains.
+looked up. Where either does not determine the package directory safely, it
+prints `atr admin system bootstrap` alone, and the package directory is removed
+by hand as in the example. Investigate before launching a session if it recurs:
+a binary that changes under an unchanged version is the one thing no update
+explains.
 
 ## An agent whose vendor does not publish a signed manifest
 

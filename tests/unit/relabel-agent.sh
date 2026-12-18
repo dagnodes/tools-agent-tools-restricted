@@ -182,8 +182,9 @@ else
     fi
     OUT="$(bash "${remedy_probe}" /fixture/elsewhere/acme 2>&1)" || true
     if command grep -qxF 'ai-tools-relabel-agent:   atr admin system bootstrap' <<< "${OUT}" \
+            && command grep -qF "package directory could not be determined safely" <<< "${OUT}" \
             && ! command grep -qF 'rm -rf' <<< "${OUT}"; then
-        pass "without a package directory the remedy is the provisioning command alone"
+        pass "without a package directory the remedy is the provisioning command alone, saying the directory was not determined"
     else
         fail "the remedy without a package directory: ${OUT//$'\n'/ | }"
     fi

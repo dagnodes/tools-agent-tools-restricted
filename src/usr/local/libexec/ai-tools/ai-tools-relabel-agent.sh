@@ -189,8 +189,9 @@ reinstall_remedy() {
     local agent="$1" entrypoint="$2" package package_dir
     package="$(ai_tools_providers__read_agent_manifest_field "${agent}" npm_package || true)"
     package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${entrypoint}" "${package}" 2>/dev/null || true)"
-    # Where the entrypoint does not sit inside a package directory, the provisioning command alone, as the launch's
-    # refusal names it: a guessed path is not one the remedy removes.
+    # Where the library does not compose the package directory -- the entrypoint does not sit inside one, or the path is
+    # not one shell word -- the provisioning command alone, as the launch's refusal names it: a guessed path is not one
+    # the remedy removes.
     if [[ -z "${package_dir}" ]]; then
         printf '  atr admin system bootstrap'
         return 0
@@ -225,7 +226,7 @@ _ai_tools_relabel_agent__print_reinstall_remedy() {
     local remedy
     remedy="$(reinstall_remedy "$1" "$2")"
     if [[ "${remedy}" == '  atr admin system bootstrap' ]]; then
-        say "the entrypoint does not sit inside a package directory -- reprovision the toolchain:"
+        say "the entrypoint's package directory could not be determined safely -- reprovision the toolchain:"
     else
         say "replace the binary and reprovision -- reprovisioning alone reinstalls nothing at an unchanged version:"
     fi
