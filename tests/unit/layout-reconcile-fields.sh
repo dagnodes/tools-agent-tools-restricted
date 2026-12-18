@@ -6,6 +6,8 @@
 # line at the level the rule states; a masked-off foreign entry is removed with no state in which it is effective;
 # content drift beside owner and mode drift leaves every field under each state the content gate refuses; a package file
 # at another owner, or writable beyond its row, is refused on that field with the remedy that replaces or restores it;
+# settings.json, in the sticky directory the sandbox group writes, names its removal and the reinstall where it is
+# that account's or the directory is out of the set, and the restore by hand where root's file is at 0660;
 # and an exposed log names the restore by hand. Runs as root over a tree built from the layout table itself
 # under AI_TOOLS_LAYOUT_ROOT (tests/lib/layout-fixture.sh, with the rpm collector stubbed), and skips, naming
 # why, where the reconcile cannot run as root. The reconcile's root cases are split
@@ -147,6 +149,41 @@ layout_fixture_has_observation "${out}" refused "${HOOK}" owner "the owner ${hoo
     && [[ "$(stat -c '%U' "${HOOK}")" == "${PROJECTS_USER}" && "$(layout_fixture_status "${out}")" == rc=4 ]] \
     && pass "a hook with the package's bytes at the projects user's owner is refused and left at that owner" || fail "planted hook: $(layout_fixture_brief "${out}")"
 chown "root:${SANDBOX_GROUP}" "${HOOK}"; chmod 0750 "${HOOK}"
+# settings.json beside it is not payload, and the sandbox group writes its parent. The parent is sticky, so that account
+# can replace the file's name only where the file is its own: then the refusal names its removal and the reinstall,
+# since a chown or a chmod by path would follow a link the account put there. Root's file at 0660 keeps the restore
+# by hand, which leaves an operator's edits in place. With the claude-code manifest refused, the config directory is
+# out of the set while the package's static row for settings.json still applies, and root's file takes the removal too.
+SETTINGS="${fixture_root}/opt/ai-tools/.claude/settings.json"
+CLAUDE_MANIFEST="${AGENTS_DIR}/claude-code.conf"
+settings_remove="review its content and keep what you need to apply again, then remove it and place it again: sudo rm -- ${SETTINGS}; sudo dnf reinstall ai-tools-agents-claude-code-restricted, or sudo ./install.sh install on a source install; the placed file holds none of the edits the removed one held"
+chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${SETTINGS}"
+out="$(layout_fixture_reconcile)"
+layout_fixture_has_observation "${out}" refused "${SETTINGS}" owner "the owner ${SANDBOX_USER}:${SANDBOX_GROUP} is not the row's root:${SANDBOX_GROUP}; so another account may have written the bytes; ${settings_remove}" \
+    && ! grep -q "^refused	${SETTINGS}	.*\(chown\|chmod\|setfacl\)" <<< "${out}" \
+    && [[ "$(stat -c '%U' "${SETTINGS}")" == "${SANDBOX_USER}" && "$(layout_fixture_status "${out}")" == rc=4 ]] \
+    && pass "settings.json owned by the sandbox account names its removal and the reinstall, and is left" \
+    || fail "settings.json owned by the sandbox account: $(layout_fixture_brief "${out}")"
+chown "root:${SANDBOX_GROUP}" "${SETTINGS}"; chmod 0660 "${SETTINGS}"
+out="$(layout_fixture_reconcile)"
+layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; review its content, then restore it by hand: sudo setfacl -b -- ${SETTINGS}; sudo chown root:${SANDBOX_GROUP} -- ${SETTINGS}; sudo chmod 0640 -- ${SETTINGS}" \
+    && [[ "$(stat -c '%a' "${SETTINGS}")" == 660 && "$(layout_fixture_status "${out}")" == rc=4 ]] \
+    && pass "root's settings.json at 0660 names the restore by hand, and is left" \
+    || fail "root's settings.json at 0660: $(layout_fixture_brief "${out}")"
+chmod 0664 "${CLAUDE_MANIFEST}"
+out="$(layout_fixture_reconcile)"
+if ! layout_fixture_has_observation "${out}" error "${CLAUDE_MANIFEST}" agents; then
+    fail "setup: the manifest at 0664 is not refused by the enumeration: $(layout_fixture_brief "${out}")"
+else
+    layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; ${settings_remove}" \
+        && [[ "$(stat -c '%a' "${SETTINGS}")" == 660 && "$(layout_fixture_status "${out}")" == rc=5 ]] \
+        && pass "with the config directory's row out of the set, root's settings.json names its removal, at exit 5" \
+        || fail "settings.json with the config directory out of the set: $(layout_fixture_brief "${out}")"
+fi
+chmod 0644 "${CLAUDE_MANIFEST}"; chmod 0640 "${SETTINGS}"
+out="$(layout_fixture_reconcile)"
+layout_fixture_is_clean "${out}" && pass "the manifest and settings.json restored, the next run is clean" \
+    || fail "after the settings.json cases: $(layout_fixture_brief "${out}")"
 # A root-owned package file at group write, then with a masked foreign entry carrying write: each refused on the field
 # that widened it and left. At 0600 the same file converges, since no account but root could write it.
 CONF_LIB="${fixture_root}/usr/local/lib/ai-tools/conf.lib.sh"
