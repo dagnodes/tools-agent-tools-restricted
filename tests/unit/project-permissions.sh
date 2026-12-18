@@ -16,7 +16,11 @@
 #   * the owner's permissions a claim copies into the mask, as a table, with the modes it refuses;
 #   * the ACL reader and group_check: the mask limits the named entries and group:: alone (acl(5)), a named entry with
 #     no mask, a duplicate and an incomplete set are unknown, and each postcondition -- owner, seal, group, setgid, each
-#     entry in effect, the default set -- fails on its own; a real setfacl of the specification is the live control.
+#     entry in effect, the default set -- fails on its own; a real setfacl of the specification is the live control;
+#   * the entry a claim's mask would bring into effect, as a table of ACL texts, with the walk's own write applied
+#     by setfacl as the live control that the reading names an entry where the entry's effective permissions change;
+#   * the two tree readers over real ACLs: the entries an earlier claim wrote narrower than rwx, and the ACLs
+#     the claim's scan reads, each refusing a path it could not reach and keeping the records read before it.
 #
 # It loads the CHECKOUT's library by path and prints it first, so a change in the checkout is what runs; the installed
 # copy is covered by tests/integration/perms.sh and by tests/unit/setfacl.sh. Runs unprivileged; as root the EACCES
@@ -396,6 +400,138 @@ acl_is "getfacl failing" 1
 getfacl() { printf 'user::rw-\ngroup::r--\nother::---\n'; printf 'getfacl: a warning\n' >&2; }
 acl_is "getfacl writing to stderr" 1
 
+section "project-permissions: the entry a claim's mask would bring into effect (unit)"
+# find_masked_entry over a table of ACL texts: the operator is uid 1000, the sandbox account uid 978 and its group gid
+# 977. Each row names the entry the reading returns, or the status where it names none (1) or cannot read (2).
+masked_is() {  # masked_is <what> <mode> <want-status> <want-entry> <acl-line...>
+    local what="$1" mode="$2" want_status="$3" want_entry="$4" got="unset" status=0
+    shift 4
+    ai_tools_project_permissions__find_masked_entry got "$(printf '%s\n' "$@")" "${mode}" 1000 978 977 || status=$?
+    if (( status == want_status )) && [[ "${got}" == "${want_entry}" ]]; then
+        pass "masked entry: ${what} -> ${status}${got:+ (${got})}"
+    else
+        fail "masked entry: ${what} -> ${status} '${got}', want ${want_status} '${want_entry}'"
+    fi
+}
+masked_is "a 640 file with another account's rw- entry under r--" 640 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::r-- mask::r-- other::---
+masked_is "a 640 file with another group's rw- entry under r--" 640 0 "group:65534:rw-" \
+    user::rw- group::r-- group:65534:rw- mask::r-- other::---
+masked_is "a 604 file with another account's rw- entry under ---" 604 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::--- mask::--- other::r--
+masked_is "a 750 directory with another account's rwx entry under r-x" 750 0 "user:65534:rwx" \
+    user::rwx user:65534:rwx group::r-x mask::r-x other::---
+masked_is "a directory whose default entry alone gains a bit" 750 0 "default:user:65534:rwx" \
+    user::rwx group::r-x other::--- \
+    default:user::rwx default:user:65534:rwx default:group::r-x default:mask::r-x default:other::---
+masked_is "a default group entry gaining a bit" 750 0 "default:group:65534:rw-" \
+    user::rwx group::r-x other::--- \
+    default:user::rwx default:group::r-x default:group:65534:rw- default:mask::r-x default:other::---
+masked_is "an owner-only file with another account's entry under ---" 600 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::--- mask::--- other::---
+masked_is "the first of two entries that gain a bit" 640 0 "user:65533:-w-" \
+    user::rw- user:65533:-w- user:65534:rw- group::r-- mask::r-- other::---
+masked_is "control: a 660 file whose entry is in effect already" 660 1 "" \
+    user::rw- user:65534:rw- group::rw- mask::rw- other::---
+masked_is "control: a 640 file with a read-only entry" 640 1 "" \
+    user::rw- user:65534:r-- group::r-- mask::r-- other::---
+masked_is "an entry holding a bit the owner lacks" 440 1 "" \
+    user::r-- user:65534:rw- group::r-- mask::r-- other::---
+masked_is "a default entry in effect already under its default mask" 700 1 "" \
+    user::rwx group::--- other::--- \
+    default:user::rwx default:user:65534:r-x default:group::--- default:mask::r-x default:other::---
+masked_is "the operator's own narrow entry" 640 1 "" \
+    user::rw- user:1000:rw- group::r-- mask::r-- other::---
+masked_is "the sandbox account's entry" 640 1 "" \
+    user::rw- user:978:rw- group::r-- mask::r-- other::---
+masked_is "the sandbox group's entry, access and default" 750 1 "" \
+    user::rwx group::r-x group:977:rwx mask::r-x other::--- \
+    default:user::rwx default:group::r-x default:group:977:rwx default:mask::r-x default:other::---
+masked_is "a path without a mask" 644 1 "" user::rw- group::r-- other::r--
+masked_is "an entry beside a blank separator line" 640 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::r-- mask::r-- other::--- ""
+masked_is "a named entry with no mask" 640 2 "" user::rw- user:65534:rw- group::r-- other::---
+masked_is "a line that does not parse" 640 2 "" user::rw- "user:nobody:rw-" group::r-- mask::r-- other::---
+masked_is "an #effective: comment" 640 2 "" user::rw- "user:65534:rw-	#effective:r--" group::r-- mask::r-- other::---
+masked_is "the empty text" 640 2 ""
+masked_is "a mode that is not octal" 9 2 "" user::rw- user:65534:rw- group::r-- mask::r-- other::---
+# The operators group's entry, its id passed as the seventh argument, is left out as the sandbox group's is; without
+# the argument it is another group's entry like any other, the control.
+masked_status=0 masked_got=""
+ai_tools_project_permissions__find_masked_entry masked_got "$(printf '%s\n' user::rw- group::r-- group:990:rw- mask::r-- other::---)" \
+    640 1000 978 977 990 || masked_status=$?
+(( masked_status == 1 )) && pass "masked entry: the operators group's entry, its id given -> 1" \
+    || fail "masked entry: the operators group's entry, its id given -> ${masked_status} '${masked_got}'"
+masked_is "control: the same entry without the operators group's id" 640 0 "group:990:rw-" \
+    user::rw- group::r-- group:990:rw- mask::r-- other::---
+masked_status=0
+ai_tools_project_permissions__find_masked_entry masked_got "user::rw-" 640 1000 978 977 ops || masked_status=$?
+(( masked_status == 2 )) && pass "masked entry: an operators group id that is not a number -> 2" \
+    || fail "masked entry: an operators group id that is not a number -> ${masked_status}"
+masked_status=0
+ai_tools_project_permissions__find_masked_entry masked_got "user::rw-" 640 op 978 977 || masked_status=$?
+(( masked_status == 2 )) && pass "masked entry: an operator id that is not a number -> 2" \
+    || fail "masked entry: an operator id that is not a number -> ${masked_status}"
+masked_status=0
+ai_tools_project_permissions__find_masked_entry 'not a name' "user::rw-" 640 1000 978 977 || masked_status=$?
+(( masked_status == 2 )) && pass "masked entry: an output that is not a variable name -> 2" \
+    || fail "masked entry: an output that is not a variable name -> ${masked_status}"
+
+# The live control: the write ai-tools-setfacl makes, applied by setfacl to a fixture of each named shape and of each
+# control, and the entry's effective permissions read before and after. The reading names an entry exactly
+# where the write changed what that entry grants. This run's account and group stand in for the operator and the sandbox
+# group, and uid 65533 for the other account.
+if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; then
+    live_masked="${TESTDIR}/masked-live" live_uid="$(id -u)" live_gid="$(id -g)"
+    mkdir -p "${live_masked}"
+    effective_of() {  # effective_of <path> <entry-prefix>: the effective permissions getfacl prints for the entry
+        local acl line=""
+        acl="$(command getfacl -p -n -- "$1" 2>/dev/null)" || { printf '?'; return; }
+        while IFS= read -r line; do [[ "${line}" == "$2:"* ]] && break; line=""; done <<< "${acl}"
+        [[ -n "${line}" ]] || { printf '?'; return; }
+        if [[ "${line}" == *"#effective:"* ]]; then printf '%s' "${line##*#effective:}"; else printf '%s' "${line##*:}"; fi
+    }
+    live_masked_case() {  # live_masked_case <what> <type> <mode> <acl-modification> <entry-prefix>
+        local what="$1" type="$2" mode="$3" modification="$4" prefix="$5" path before after acl_text got="" status=0
+        path="${live_masked}/${what// /-}"
+        if [[ "${type}" == d ]]; then mkdir "${path}"; else : > "${path}"; fi
+        chmod "${mode}" "${path}"
+        if ! setfacl -n -m "${modification}" "${path}" 2>/dev/null; then
+            fail "masked entry, live: ${what}: setfacl refused the fixture's entry"; return
+        fi
+        before="$(effective_of "${path}" "${prefix}")"
+        acl_text="$(command getfacl --absolute-names --omit-header --numeric --no-effective -- "${path}" 2>/dev/null)"
+        ai_tools_project_permissions__find_masked_entry got "${acl_text}" "$(stat -c '%a' -- "${path}")" 1 2 "${live_gid}" \
+            || status=$?
+        local owner_mask=""
+        ai_tools_project_permissions__get_owner_permissions owner_mask "$(stat -c '%a' -- "${path}")"
+        setfacl -n -m "user:${live_uid}:rwx,group:${live_gid}:rwx,other::---,mask::${owner_mask}" "${path}"
+        [[ "${type}" == d ]] && setfacl -d -m "user:${live_uid}:rwx,group:${live_gid}:rwx,other::---" "${path}"
+        after="$(effective_of "${path}" "${prefix}")"
+        if [[ "${before}" == '?' || "${after}" == '?' ]]; then
+            fail "masked entry, live: ${what}: the entry's effective permissions did not read (${before} -> ${after})"
+        elif [[ "${before}" != "${after}" && "${status}" == 0 ]] || [[ "${before}" == "${after}" && "${status}" == 1 ]]; then
+            pass "masked entry, live: ${what}: ${prefix} ${before} -> ${after}, reading ${status}${got:+ (${got})}"
+        else
+            fail "masked entry, live: ${what}: ${prefix} ${before} -> ${after}, but the reading is ${status}${got:+ (${got})}"
+        fi
+    }
+    if setfacl -m "u:65533:r--" "${live_masked}" 2>/dev/null; then
+        setfacl -b "${live_masked}"
+        live_masked_case "640 file rw- entry" f 640 "u:65533:rw-,m::r--" "user:65533"
+        live_masked_case "604 file rw- entry" f 604 "u:65533:rw-,m::---" "user:65533"
+        live_masked_case "750 directory rwx entry" d 750 "u:65533:rwx,m::r-x" "user:65533"
+        live_masked_case "directory default rwx entry" d 750 "d:u:65533:rwx,d:m::r-x" "default:user:65533"
+        live_masked_case "control 660 file rw- entry" f 660 "u:65533:rw-,m::rw-" "user:65533"
+        live_masked_case "control 640 file r-- entry" f 640 "u:65533:r--,m::r--" "user:65533"
+        live_masked_case "control default entry in effect" d 750 "d:u:65533:r-x,d:m::r-x" "default:user:65533"
+    else
+        skip "masked entry, live" "setfacl refused an ACL on ${TESTDIR}"
+    fi
+else
+    skip "masked entry, live" "setfacl or getfacl not installed"
+fi
+
 section "project-permissions: group_check, the repair's postconditions (unit)"
 # The owner, group and mode come from the real fixture; its ACL from a canned getfacl. The fixture belongs to this run's
 # account and group, which stand in for the sandbox account and the sandbox group; the operator is uid 4242.
@@ -734,6 +870,86 @@ feed"
     fi
 else
     skip "narrow entries" "setfacl or /usr/bin/python3 not installed"
+fi
+
+section "project-permissions: the ACLs the claim's scan reads (unit, live)"
+# Real ACLs set with setfacl and read back through the kernel's xattr. The reader returns a record for each path
+# the walk writes whose access or default ACL names another account or group, and for the root whatever it holds; each
+# record's ACL text is the form find_masked_entry reads, so the scan's verdict is the reading's. This run's account
+# stands in for the operator, uid 2 for the sandbox account, and this run's group for the sandbox group.
+assert_acl_records() {  # assert_acl_records <what> <want-status> <want-records> <path...>
+    local what="$1" want_status="$2" want_records="$3" read_status=0 read_detail="" index got="" entry=""
+    local -a acl_records=()
+    shift 3
+    printf '%s\0' "$@" > "${work}/masked.list"
+    ai_tools_project_permissions__read_acls_naming_other_accounts "${work}/masked.list" "${work}" "${ma}" \
+        "${scan_uid}" 2 "${scan_gid}" acl_records read_detail || read_status=$?
+    for (( index = 0; index < ${#acl_records[@]}; index += 5 )); do
+        entry=""
+        if [[ "${acl_records[index]}" == acl ]]; then
+            ai_tools_project_permissions__find_masked_entry entry "${acl_records[index+4]}" "${acl_records[index+3]}" \
+                "${scan_uid}" 2 "${scan_gid}" || entry="none"
+        fi
+        got+="${acl_records[index]}:${acl_records[index+1]#"${ma}"}:${acl_records[index+2]}:${entry} "
+    done
+    if (( read_status == want_status )) && [[ "${got}" == "${want_records}" ]]; then
+        pass "scan reader: ${what} -> status ${read_status} [${got}]${read_detail:+ (${read_detail})}"
+    else
+        fail "scan reader: ${what} -> status ${read_status} [${got}] (${read_detail}), want ${want_status} [${want_records}]"
+    fi
+}
+if command -v setfacl >/dev/null 2>&1 && [[ -x /usr/bin/python3 ]]; then
+    ma="${TESTDIR}/masked-scan" scan_uid="$(id -u)" scan_gid="$(id -g)"
+    mkdir -p "${ma}/defaults" "${ma}/sub"
+    chmod 0750 "${ma}" "${ma}/defaults" "${ma}/sub"
+    for ma_name in other-group plain operator-only sealed "line
+feed"; do : > "${ma}/${ma_name}"; chmod 0640 "${ma}/${ma_name}"; done
+    : > "${ma}/sub/inner"; chmod 0640 "${ma}/sub/inner"
+    if setfacl -n -m "d:u:65533:rwx,d:m::r-x" "${ma}/defaults" 2>/dev/null; then
+        setfacl -n -m "g:65533:rw-,m::r--" "${ma}/other-group"
+        setfacl -n -m "u:${scan_uid}:rwx,m::r--" "${ma}/operator-only"
+        setfacl -n -m "u:65533:rw-,m::---" "${ma}/sealed"; chmod 0600 "${ma}/sealed"
+        setfacl -n -m "u:65533:rw-,m::r--" "${ma}/line
+feed" "${ma}/sub/inner"
+        assert_acl_records "a tree of each shape, the root first" 0 \
+            "acl::d:none acl:/defaults:d:default:user:65533:rwx acl:/other-group:f:group:65533:rw- acl:/line
+feed:f:user:65533:rw- " \
+            "${ma}" "${ma}/defaults" "${ma}/other-group" "${ma}/plain" "${ma}/operator-only" "${ma}/sealed" \
+            "${ma}/gone" "${ma}/line
+feed"
+        # Read with another sandbox group id, the file sits in a group other than the sandbox group, which the walk
+        # writes all the same.
+        scan_gid_saved="${scan_gid}" scan_gid=4243
+        assert_acl_records "a file in a group other than the sandbox group" 0 "acl:/other-group:f:group:65533:rw- " \
+            "${ma}/other-group"
+        scan_gid="${scan_gid_saved}"
+        # The file belongs to this run's account; read with another operator id, it is a path the walk does not write.
+        scan_uid_saved="${scan_uid}" scan_uid=4242
+        assert_acl_records "a path held by an account other than the operator and the sandbox account" 0 "" \
+            "${ma}/other-group"
+        scan_uid=op
+        assert_acl_records "an operator id that is not a number" 1 "" "${ma}"
+        scan_uid="${scan_uid_saved}"
+        mv "${ma}/sub" "${ma}/sub.aside"; ln -s sub.aside "${ma}/sub"
+        assert_acl_records "a directory on the way swapped for a symlink, after a record" 1 \
+            "acl:/other-group:f:group:65533:rw- unread:/sub/inner:: " "${ma}/other-group" "${ma}/sub/inner"
+        rm -f "${ma}/sub"; mv "${ma}/sub.aside" "${ma}/sub"
+        assert_acl_records "control: the same path through the real directory" 0 \
+            "acl:/sub/inner:f:user:65533:rw- " "${ma}/sub/inner"
+        assert_acl_records "a path outside the root" 1 "unread:${TESTDIR}/outside:: " "${TESTDIR}/outside"
+        if (( EUID != 0 )); then
+            mkdir -p "${ma}/closed"; : > "${ma}/closed/inside"; chmod 0000 "${ma}/closed"
+            assert_acl_records "a path that does not open, after a record" 1 \
+                "acl:/other-group:f:group:65533:rw- unread:/closed/inside:: " "${ma}/other-group" "${ma}/closed/inside"
+            chmod 0700 "${ma}/closed"
+        else
+            skip "scan reader: a path that does not open" "root reads through a closed directory"
+        fi
+    else
+        skip "scan reader" "setfacl refused a default ACL on ${TESTDIR}"
+    fi
+else
+    skip "scan reader" "setfacl or /usr/bin/python3 not installed"
 fi
 
 finish
