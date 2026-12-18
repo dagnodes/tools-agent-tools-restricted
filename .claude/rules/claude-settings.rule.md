@@ -346,7 +346,7 @@ Two sidecar files serve two different recoveries, and neither substitutes for th
 
 | file | written when | answers |
 |---|---|---|
-| `settings.json.<YYYYMMDD>-<N>.bak` | a merge is about to replace the file, and an install sets aside a file not at its row | "what did I have?" — the only copy that can restore host tuning if a merge produces valid JSON that is nonetheless wrong, the one failure a parse check cannot catch |
+| `settings.json.<YYYYMMDD>-<N>.bak` | a merge is about to replace the file, an install sets aside a file not at its row, and the layout reconcile's remedy moves aside a file whose name the sandbox account can replace ([layout](layout.rule.md)) | "what did I have?" — the only copy that can restore host tuning if a merge produces valid JSON that is nonetheless wrong, the one failure a parse check cannot catch. A copy set aside keeps the owner it had, so one the sandbox account owned stays that account's to change, and is reviewed as untrusted before any of it is applied |
 | `settings.json.<YYYYMMDD>-<N>.shipped` | a kept file differs from the shipped copy beyond its hooks (a rule it lacks, another setting), and when a merge could **not** run — absent `jq`, malformed JSON, a result that does not parse | "what was I supposed to get?" — the baseline to merge from by hand, and the copy `system post-upgrade` compares the file with on a host no rpm parks a `.rpmnew` on |
 
 Each failure direction leaves the deployed file byte-identical and warns, naming which check refused. Both sidecars are

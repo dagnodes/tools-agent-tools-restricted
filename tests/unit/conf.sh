@@ -713,6 +713,17 @@ if [[ "${second_bak}" == "${cfg}.${stamp}-2.bak" && "$(cat "${first_bak}")" == O
 else
     fail "same-day backup collided: ${second_bak}"
 fi
+# A dangling symlink at the next name holds the name: `-e` reads it as free, and a copy to it would write where it
+# points. The picker takes the name after it.
+ln -s "${TESTDIR}/sidecar-link-target-absent" "${cfg}.${stamp}-3.bak"
+[[ ! -e "${cfg}.${stamp}-3.bak" && -L "${cfg}.${stamp}-3.bak" ]] || fail "setup: the dangling link at the third name"
+third_bak="$(ai_tools_conf__find_sidecar_path "${cfg}" bak)"
+if [[ "${third_bak}" == "${cfg}.${stamp}-4.bak" && ! -e "${TESTDIR}/sidecar-link-target-absent" ]]; then
+    pass "a dangling symlink at a dated name holds it, and the picker takes the next"
+else
+    fail "the picker over a dangling symlink: ${third_bak}"
+fi
+rm -f -- "${cfg}.${stamp}-3.bak"
 
 # The reference copy takes the DEPLOYED file's owner and mode, never the source tree's, so a baseline dropped beside
 # a 0640 control-plane file is not left world-readable.

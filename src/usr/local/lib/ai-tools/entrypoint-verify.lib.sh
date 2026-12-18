@@ -565,18 +565,24 @@ ai_tools_entrypoint_verify__read_installed_version() {
 #   is a no-op at an already-installed version, so reprovisioning leaves the modified file exactly where it is
 #   and the host goes on refusing with no explanation. Removing this directory is what makes the next
 #   `atr admin system bootstrap` fetch the package again. One reader, so the launch refusal and the relabel
-#   helper name the same path.
+#   helper name the same path, each in a removal run as the sandbox account, for the reason updater.rule.md gives
+#   with the remedy.
 #
 #   The entrypoint path and the package name reach a terminal inside a command carrying `rm -rf`, so each is
 #   clamped: the version directory must be absolute and `..`-free, and the package name only to the shape npm gives one.
+#   The path is printed as one shell word: an interior directory of the entrypoint path is the sandbox account's to
+#   name, so the whole path is held to letters, digits and `._/@-`, which carry no whitespace, glob or shell
+#   metacharacter.
 ai_tools_entrypoint_verify__find_package_dir() {
-    local entrypoint="${1:-}" package="${2:-}" version_dir
+    local entrypoint="${1:-}" package="${2:-}" version_dir package_dir LC_ALL=C
     [[ -n "${entrypoint}" && -n "${package}" ]] || return 1
     [[ "${entrypoint}" == */lib/node_modules/* ]] || return 1
     version_dir="${entrypoint%%/lib/node_modules/*}"
     [[ "${version_dir}" == /* && "${version_dir}" != *..* ]] || return 1
     [[ "${package}" =~ ^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+$ ]] || return 1
-    printf '%s/lib/node_modules/%s' "${version_dir}" "${package}"
+    package_dir="${version_dir}/lib/node_modules/${package}"
+    [[ "${package_dir}" =~ ^/[A-Za-z0-9._/@-]+$ ]] || return 1
+    printf '%s' "${package_dir}"
 }
 
 # ai_tools_entrypoint_verify__write_observed_pin <agent> <version> <sha256> : record what is installed, for an agent

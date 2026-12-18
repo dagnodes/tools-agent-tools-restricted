@@ -212,15 +212,23 @@ fi
 
 # The remedy names the package directory, because the provisioning command alone is a no-op at a version that is already
 # installed -- the failure mode of the remedy this replaced.
-if grep -q "rm -rf ${package_dir}$" <<<"${out}" && grep -q 'system bootstrap' <<<"${out}"; then
+if grep -q "rm -rf -- ${package_dir}$" <<<"${out}" && grep -q 'system bootstrap' <<<"${out}"; then
     pass "the refusal names the package directory to remove before reprovisioning"
 else
     fail "the refusal does not name the forced-reinstall commands: ${out}"
 fi
-# Every session ends before root removes files in the sandbox account's tree: the refusal says so, leaving the operator
-# to let a session finish, and `ai-tools stop` is the first command.
+# The removal runs as the sandbox account, so a link at a component of the path reaches what that account could already
+# remove; no line of the remedy runs `rm` as root.
+if grep -q "^ *sudo -u ${SANDBOX_USER} rm -rf -- ${package_dir}$" <<<"${out}" && ! grep -q 'sudo rm' <<<"${out}"; then
+    pass "the removal is printed as a command run as ${SANDBOX_USER}"
+else
+    fail "the removal is not printed as a command run as ${SANDBOX_USER}: ${out}"
+fi
+# Every session ends before the package directory is removed, since a session executing from the package loses it
+# when the directory goes: the refusal says so, leaving the operator to let a session finish, and `ai-tools stop` is
+# the first command.
 stop_line="$(grep -n -m1 '^ *atr stop$' <<<"${out}" | cut -d: -f1)"
-remove_line="$(grep -n -m1 "rm -rf ${package_dir}$" <<<"${out}" | cut -d: -f1)"
+remove_line="$(grep -n -m1 "rm -rf -- ${package_dir}$" <<<"${out}" | cut -d: -f1)"
 if [[ -n "${stop_line}" && -n "${remove_line}" ]] && (( stop_line < remove_line )) \
         && grep -qF 'let each finish, or stop them all' <<<"${out}"; then
     pass "the forced-reinstall remedy stops every session before the removal"
@@ -308,7 +316,7 @@ EOF
         fail "an unverified release replaced a signature-mismatch mark (exit ${rc}): $(cat "${stale_dir}/pinprobe" 2>/dev/null)"
     fi
     assert_msg MSG-Y9F4 "${out}" "the run names the mark of a changed binary it kept"
-    if grep -q "rm -rf ${package_dir}$" <<<"${out}"; then
+    if grep -q "rm -rf -- ${package_dir}$" <<<"${out}"; then
         pass "the kept mark is named with the commands that replace the binary"
     else
         fail "the kept mark is not named with the reinstall remedy: ${out}"
@@ -369,7 +377,7 @@ EOF
     assert_msg MSG-U6H8 "${out}" "the unverified run names the entrypoint that changed under its version"
     if [[ "$(cat "${pin_dir}/pinprobe")" == "${changed_pin}" ]] \
        && grep -q '^REASON=changed-under-same-version$' "${stale_dir}/pinprobe" 2>/dev/null \
-       && grep -q "rm -rf ${package_dir}$" <<<"${out}"; then
+       && grep -q "rm -rf -- ${package_dir}$" <<<"${out}"; then
         pass "the pin is left as it is, the mark names the change, and the remedy names the package directory"
     else
         fail "the changed binary was not reported as the observed tier reports it: $(cat "${stale_dir}/pinprobe" 2>/dev/null) ${out}"

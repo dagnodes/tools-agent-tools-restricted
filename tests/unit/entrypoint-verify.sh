@@ -907,7 +907,28 @@ else
 /opt/ai-tools/.nvm/versions/node/v22.20.0/lib/node_modules/x/bin/x|x; rm -rf /|a package name carrying a shell metacharacter
 /opt/ai-tools/.nvm/versions/node/v22.20.0/lib/node_modules/x/bin/x||no package name at all
 |@openai/codex|no entrypoint at all
+/opt/ai-tools/.nvm/versions/node/v22.20.0/x y/lib/node_modules/x/bin/x|x|a directory name carrying a space
+/opt/ai-tools/.nvm/versions/node/v22.20.0/[x]/lib/node_modules/x/bin/x|x|a directory name carrying a glob bracket
+/opt/ai-tools/.nvm/versions/node/v22.20.0/x;id/lib/node_modules/x/bin/x|x|a directory name carrying a shell metacharacter
+/opt/ai-tools/.nvm/versions/node/v22.20.0/é/lib/node_modules/x/bin/x|x|a directory name carrying a byte outside ASCII
 ROWS
+    # The path is matched in the C locale: glibc's C.utf8 keeps a bracket range to ASCII while en_US.utf8 does not,
+    # so each installed candidate is tried and the one whose bare range matches the letter is the control.
+    utf8_locale=""
+    utf8_candidates="$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8|C\.utf-?8')" || utf8_candidates=""
+    while IFS= read -r utf8_candidate; do
+        [[ -n "${utf8_candidate}" ]] || continue
+        if LC_ALL="${utf8_candidate}" bash -c '[[ "é" =~ ^[A-Za-z]+$ ]]'; then utf8_locale="${utf8_candidate}"; break; fi
+    done <<<"${utf8_candidates}"
+    if [[ -z "${utf8_locale}" ]]; then
+        skip "a package directory carrying a non-ASCII letter" \
+            "no installed UTF-8 locale whose [A-Za-z] matches a non-ASCII letter"
+    elif LC_ALL="${utf8_locale}" ai_tools_entrypoint_verify__find_package_dir \
+            /opt/ai-tools/.nvm/versions/node/v22.20.0/é/lib/node_modules/x/bin/x x >/dev/null 2>&1; then
+        fail "a package directory carrying a non-ASCII letter was composed under ${utf8_locale}"
+    else
+        pass "a non-ASCII letter is refused under ${utf8_locale}, where a bracket range matches it"
+    fi
 fi
 
 # ── The release manifest's signature ─────────────────────────────────────────────────────────────

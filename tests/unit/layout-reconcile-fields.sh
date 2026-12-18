@@ -6,11 +6,14 @@
 # line at the level the rule states; a masked-off foreign entry is removed with no state in which it is effective;
 # content drift beside owner and mode drift leaves every field under each state the content gate refuses; a package file
 # at another owner, or writable beyond its row, is refused on that field with the remedy that replaces or restores it;
-# and an exposed log names the restore by hand. Runs as root over a tree built from the layout table itself
-# under AI_TOOLS_LAYOUT_ROOT (tests/lib/layout-fixture.sh, with the rpm collector stubbed), and skips, naming
-# why, where the reconcile cannot run as root. The reconcile's root cases are split
-# across the tests/unit/layout-reconcile-*.sh files so the runner's pool runs them at once; each file builds its own
-# tree, and the unprivileged readers and decisions of the library are tests/unit/layout.sh's.
+# settings.json, in the sticky directory the sandbox group writes, names its move aside, or its removal where rpm
+# verified the package's bytes, and the reinstall where it is that account's, the review of the directory
+# where the directory is out of the set, and the restore by hand where root's file is at 0660; and an exposed log names
+# the restore by hand. Runs as root over a tree built from the layout table itself under AI_TOOLS_LAYOUT_ROOT
+# (tests/lib/layout-fixture.sh, with the rpm collector stubbed), and skips, naming why, where the reconcile cannot run
+# as root. The reconcile's root cases are split across the tests/unit/layout-reconcile-*.sh files so the runner's pool
+# runs them at once; each file builds its own tree, and the unprivileged readers and decisions of the library are
+# tests/unit/layout.sh's.
 
 # shellcheck disable=SC2015  # `check && pass || fail`: pass returns 0, so fail runs only on a failed check
 # shellcheck disable=SC2034,SC2154  # an array handed to the library by name is written through its nameref
@@ -147,6 +150,69 @@ layout_fixture_has_observation "${out}" refused "${HOOK}" owner "the owner ${hoo
     && [[ "$(stat -c '%U' "${HOOK}")" == "${PROJECTS_USER}" && "$(layout_fixture_status "${out}")" == rc=4 ]] \
     && pass "a hook with the package's bytes at the projects user's owner is refused and left at that owner" || fail "planted hook: $(layout_fixture_brief "${out}")"
 chown "root:${SANDBOX_GROUP}" "${HOOK}"; chmod 0750 "${HOOK}"
+# settings.json beside it is not payload, and the sandbox group writes its parent. The parent is sticky, so that account
+# can replace the file's name only where the file is its own: then the refusal names its move to a dated name beside it
+# and the reinstall, after every session has ended, since a chown or a chmod by path would follow a link the account put
+# there. Where rpm verifies its bytes as the package's (the stub listing the path for one run), it names the removal
+# and no saved copy. Root's file at 0660 keeps the restore by hand, which leaves an operator's edits in place.
+# With the claude-code manifest refused, the config directory is out of the set while the package's static row
+# for settings.json still applies, and the refusal names that directory for review and no command.
+SETTINGS="${fixture_root}/opt/ai-tools/.claude/settings.json"
+CLAUDE_MANIFEST="${AGENTS_DIR}/claude-code.conf"
+reinstall_claude="sudo dnf reinstall ai-tools-agents-claude-code-restricted, or sudo ./install.sh install on a source install"
+stop_first="end every running session first -- let each finish, or stop them all: atr stop; then"
+settings_aside="${SETTINGS}.$(date +%Y%m%d)-1.bak"
+chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${SETTINGS}"
+out="$(layout_fixture_reconcile)"
+layout_fixture_has_observation "${out}" refused "${SETTINGS}" owner "the owner ${SANDBOX_USER}:${SANDBOX_GROUP} is not the row's root:${SANDBOX_GROUP}; so another account may have written the bytes; ${stop_first} move it aside and place it again: sudo mv -n -T -- ${SETTINGS} ${settings_aside} (where the file is still in place afterwards, that name was taken: run the reconcile again for another); ${reinstall_claude}; then run atr admin system layout reconcile before a session starts, and review the saved copy before applying any of it again" \
+    && ! grep -q "^refused	${SETTINGS}	.*\(chown\|chmod\|setfacl\)" <<< "${out}" \
+    && [[ "$(stat -c '%U' "${SETTINGS}")" == "${SANDBOX_USER}" && ! -e "${settings_aside}" \
+        && "$(layout_fixture_status "${out}")" == rc=4 ]] \
+    && pass "settings.json owned by the sandbox account names its move aside and the reinstall, and is left" \
+    || fail "settings.json owned by the sandbox account: $(layout_fixture_brief "${out}")"
+printf '%s\n' "${SETTINGS#"${FIXTURE_ROOT}"}" >> "${LAYOUT_FIXTURE_PAYLOAD_LIST}"
+out="$(layout_fixture_reconcile)"
+layout_fixture_has_observation "${out}" refused "${SETTINGS}" owner "the owner ${SANDBOX_USER}:${SANDBOX_GROUP} is not the row's root:${SANDBOX_GROUP}; so another account may have written the bytes; ${stop_first} remove it, since this run read its bytes as the package's (where it changed since, run the reconcile again first), and place it again: sudo rm -- ${SETTINGS}; ${reinstall_claude}; then run atr admin system layout reconcile before a session starts" \
+    && [[ "$(stat -c '%U' "${SETTINGS}")" == "${SANDBOX_USER}" && "$(layout_fixture_status "${out}")" == rc=4 ]] \
+    && pass "settings.json the sandbox account owns, holding the package's bytes, names its removal and no saved copy" \
+    || fail "settings.json with the package's bytes: $(layout_fixture_brief "${out}")"
+payload_list_kept="$(grep -vxF "${SETTINGS#"${FIXTURE_ROOT}"}" "${LAYOUT_FIXTURE_PAYLOAD_LIST}" || true)"
+printf '%s\n' "${payload_list_kept}" > "${LAYOUT_FIXTURE_PAYLOAD_LIST}"
+chown "root:${SANDBOX_GROUP}" "${SETTINGS}"; chmod 0660 "${SETTINGS}"
+out="$(layout_fixture_reconcile)"
+layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; review its content, then restore it by hand: sudo setfacl -b -- ${SETTINGS}; sudo chown root:${SANDBOX_GROUP} -- ${SETTINGS}; sudo chmod 0640 -- ${SETTINGS}" \
+    && [[ "$(stat -c '%a' "${SETTINGS}")" == 660 && "$(layout_fixture_status "${out}")" == rc=4 ]] \
+    && pass "root's settings.json at 0660 names the restore by hand, and is left" \
+    || fail "root's settings.json at 0660: $(layout_fixture_brief "${out}")"
+chmod 0664 "${CLAUDE_MANIFEST}"
+out="$(layout_fixture_reconcile)"
+if ! layout_fixture_has_observation "${out}" error "${CLAUDE_MANIFEST}" agents; then
+    fail "setup: the manifest at 0664 is not refused by the enumeration: $(layout_fixture_brief "${out}")"
+else
+    layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; ${fixture_root}/opt/ai-tools/.claude is not a row this run read, so no command is named for this path: restore or correct what declares it -- an agent manifest and its config_dir among them -- and each input an error or refused line of this run names, run atr admin system layout reconcile again, then review this file's content" \
+        && ! grep -q "^refused	${SETTINGS}	.*sudo" <<< "${out}" \
+        && [[ "$(stat -c '%a' "${SETTINGS}")" == 660 && "$(layout_fixture_status "${out}")" == rc=5 ]] \
+        && pass "with the config directory's row out of the set, settings.json names that directory for review and no command, at exit 5" \
+        || fail "settings.json with the config directory out of the set: $(layout_fixture_brief "${out}")"
+fi
+chmod 0644 "${CLAUDE_MANIFEST}"
+# With the manifest absent, its static row is a refusal and the enumeration does not print an error line, so the remedy
+# names what declares the directory as well as an error line's input.
+mv -- "${CLAUDE_MANIFEST}" "${TESTDIR}/claude-code.conf.kept"
+out="$(layout_fixture_reconcile)"
+if ! layout_fixture_has_observation "${out}" refused "${CLAUDE_MANIFEST}" type \
+        || grep -q "^error	" <<< "${out}"; then
+    fail "setup: the absent manifest is not one refusal without an error line: $(layout_fixture_brief "${out}")"
+else
+    layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; ${fixture_root}/opt/ai-tools/.claude is not a row this run read, so no command is named for this path: restore or correct what declares it -- an agent manifest and its config_dir among them -- and each input an error or refused line of this run names, run atr admin system layout reconcile again, then review this file's content" \
+        && ! grep -q "^refused	${SETTINGS}	.*sudo" <<< "${out}" && [[ "$(layout_fixture_status "${out}")" == rc=4 ]] \
+        && pass "with the manifest absent and no error line, settings.json names the directory and what declares it, at exit 4" \
+        || fail "settings.json with the manifest absent: $(layout_fixture_brief "${out}")"
+fi
+mv -- "${TESTDIR}/claude-code.conf.kept" "${CLAUDE_MANIFEST}"; chmod 0640 "${SETTINGS}"
+out="$(layout_fixture_reconcile)"
+layout_fixture_is_clean "${out}" && pass "the manifest and settings.json restored, the next run is clean" \
+    || fail "after the settings.json cases: $(layout_fixture_brief "${out}")"
 # A root-owned package file at group write, then with a masked foreign entry carrying write: each refused on the field
 # that widened it and left. At 0600 the same file converges, since no account but root could write it.
 CONF_LIB="${fixture_root}/usr/local/lib/ai-tools/conf.lib.sh"

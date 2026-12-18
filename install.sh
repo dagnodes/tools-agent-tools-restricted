@@ -2293,8 +2293,8 @@ do_install() {
         /usr/local/libexec/ai-tools/ai-tools-relabel-tree
 
     # SELinux entrypoint-relabel helper. 750 root:root -- run AS root: automatically by the ai-tools-relabel.path
-    # watcher after a Node upgrade, and on demand by `atr admin system entrypoints relabel`; never by ai-tools. No
-    # @-substitution needed (no placeholders), but install_subst keeps the deploy path uniform with the other helpers.
+    # watcher after a Node upgrade, and on demand by `atr admin system entrypoints relabel`; never by ai-tools.
+    # install_subst substitutes @SANDBOX_USER@, the account the remedy for a changed binary runs its removal as.
     log "/usr/local/libexec/ai-tools/ai-tools-relabel-agent"
     install_subst 750 root root \
         "${SCRIPT_DIR}/src/usr/local/libexec/ai-tools/ai-tools-relabel-agent.sh" \

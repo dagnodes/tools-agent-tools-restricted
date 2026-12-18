@@ -537,7 +537,9 @@ ai_tools_conf__find_unmigrated_items() {
 # and the reader names the clock as the first thing to correct instead of ordering the copies under it.
 
 # ai_tools_conf__find_sidecar_path <path> <kind> : print an UNUSED sidecar path for <path>. Returns 1 without printing
-#   when the day's namespace is exhausted, so a caller never silently reuses a name. Pure except for the existence
+#   when the day's namespace is exhausted, so a caller never silently reuses a name. A name holding an entry of any type
+#   is taken, a dangling symlink included, which `-e` alone reads as free: a `cp` to it writes where the link points,
+#   and a `mv -n` to it does not move the file, so the next run would offer the same name. Pure except for the existence
 #   tests. Public because it is the single home of the `<path>.<YYYYMMDD>-<N>.<kind>` convention: managed-assets.lib.sh
 #   stamps a replaced shipped asset the same way this file stamps a replaced config, and <path> may be a directory
 #   there, while providers.lib.sh stamps a managed file an uninstall moved aside. The kind names the event that produced
@@ -548,9 +550,9 @@ ai_tools_conf__find_sidecar_path() {
     stamp="$(date +%Y%m%d)" || return 1
     # The next number is one past the highest the day already holds, so a copy made later never sorts before one made
     # earlier. An unnumbered copy, the name an earlier release gave the day's first, counts as 1.
-    [[ -e "${file}.${stamp}.${kind}" ]] && taken=1
+    [[ -e "${file}.${stamp}.${kind}" || -L "${file}.${stamp}.${kind}" ]] && taken=1
     for (( index = 1; index < 100; index++ )); do
-        [[ -e "${file}.${stamp}-${index}.${kind}" ]] && taken="${index}"
+        [[ -e "${file}.${stamp}-${index}.${kind}" || -L "${file}.${stamp}-${index}.${kind}" ]] && taken="${index}"
     done
     (( taken < 99 )) || return 1
     printf '%s' "${file}.${stamp}-$(( taken + 1 )).${kind}"

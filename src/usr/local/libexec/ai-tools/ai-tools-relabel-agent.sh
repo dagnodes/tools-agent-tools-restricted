@@ -181,21 +181,23 @@ done
 #   and the provisioning command alone where the package directory cannot be derived. `system bootstrap` alone does NOT
 #   do it -- its npm step is a no-op at an already-installed version, so the modified file survives the reprovision
 #   and the host keeps refusing every launch with no explanation. Removing the package directory is what makes
-#   the reinstall fetch it again. Every session ends first, so no process of the sandbox account is running while root
-#   removes files in that account's tree; the operator lets each finish or stops them all, since a session started
-#   before the change keeps running until it
-#   ends.
+#   the reinstall fetch it again, and the removal runs as the sandbox account, for the reason updater.rule.md gives
+#   with the remedy. Every session ends first, since a session executing from the package loses it when the directory
+#   goes; the operator lets each finish or stops them all, since a session started before the change keeps running until
+#   it ends.
 reinstall_remedy() {
     local agent="$1" entrypoint="$2" package package_dir
     package="$(ai_tools_providers__read_agent_manifest_field "${agent}" npm_package || true)"
     package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${entrypoint}" "${package}" 2>/dev/null || true)"
-    # Where the entrypoint does not sit inside a package directory, the provisioning command alone, as the launch's
-    # refusal names it: a guessed path is not one root removes.
+    # Where the library does not compose the package directory -- the entrypoint does not sit inside one, or the path is
+    # not one shell word -- the provisioning command alone, as the launch's refusal names it: a guessed path is not one
+    # the remedy removes.
     if [[ -z "${package_dir}" ]]; then
         printf '  atr admin system bootstrap'
         return 0
     fi
-    printf 'end every running session first -- let each finish, or stop them all:\n  atr stop\n  sudo rm -rf %s\n  atr admin system bootstrap' \
+    # The path goes through %q after `--`, so the line pastes into a shell as the one command it prints.
+    printf 'end every running session first -- let each finish, or stop them all:\n  atr stop\n  sudo -u @SANDBOX_USER@ rm -rf -- %q\n  atr admin system bootstrap' \
         "${package_dir}"
 }
 
@@ -224,7 +226,7 @@ _ai_tools_relabel_agent__print_reinstall_remedy() {
     local remedy
     remedy="$(reinstall_remedy "$1" "$2")"
     if [[ "${remedy}" == '  atr admin system bootstrap' ]]; then
-        say "the entrypoint does not sit inside a package directory -- reprovision the toolchain:"
+        say "the entrypoint's package directory could not be determined safely -- reprovision the toolchain:"
     else
         say "replace the binary and reprovision -- reprovisioning alone reinstalls nothing at an unchanged version:"
     fi

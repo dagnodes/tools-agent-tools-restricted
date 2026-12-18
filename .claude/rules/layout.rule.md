@@ -36,14 +36,14 @@ not read.
 The static rows are validated whole at load, and each dynamic row as the discovery builds it, each under its own
 provenance. A static row is held to printable ASCII without whitespace, a backslash or a glob character, and its owner
 to `[a-z_][a-z0-9_-]*` names; a dynamic row to any absolute normalized path, since an operator's home is the account
-database's to spell, and its owner to the portable names enrolment accepts (`ai_tools_conf__is_portable_name_valid`), so
-an operator `null.pointer` has rows. Every row is held to the field grammar, to one named user and one named group per
-ACL block (`getfacl` orders named entries by id, so one of each keeps the text comparable without a sort), to a named
-entry within the mode's group bits (the mask then equals the group bits), to a default entry on a directory alone, to a
-package list on a directory alone, and to a path declared once. A dynamic row the validator refuses is an `error` line
-naming the path and the reason, so the discovery reads as incomplete. One refused static declaration leaves
-`AI_TOOLS_LAYOUT__DECLARATION_ERROR` set: the source succeeds, so the command names the row, and every public reader
-returns 2 without output, except the stream writer, which writes the one `error` row the command's refusal is.
+database's to spell, and its owner to the portable names enrolment accepts (`ai_tools_conf__is_portable_name_valid`),
+so an operator `null.pointer` has rows. Every row is held to the field grammar, to one named user and one named group
+per ACL block (`getfacl` orders named entries by id, so one of each keeps the text comparable without a sort),
+to a named entry within the mode's group bits (the mask then equals the group bits), to a default entry on a directory
+alone, to a package list on a directory alone, and to a path declared once. A dynamic row the validator refuses is
+an `error` line naming the path and the reason, so the discovery reads as incomplete. One refused static declaration
+leaves `AI_TOOLS_LAYOUT__DECLARATION_ERROR` set: the source succeeds, so the command names the row, and every public
+reader returns 2 without output, except the stream writer, which writes the one `error` row the command's refusal is.
 `/opt/ai-tools` rows take their modes from `control-plane.lib.sh`'s constants, which stay declared there.
 
 ## The entry set
@@ -160,21 +160,45 @@ and no named ACL entry carrying `w` the row's text lacks, masked or not
 (`_ai_tools_layout__evaluate_file_write_exposure`). A file at another owner is refused on `owner`, and one writable
 beyond its row on the field that widened it, each with a detail naming the observation — the owner that is not
 the row's, the mode or the named entry that grants write beyond the row — and that another account may therefore have
-written the bytes, then the remedy, in one of two forms (`_ai_tools_layout__get_refusal_remedy`). A payload file names
-the reinstall, which replaces the inode with the package's bytes. Every other regular file — `config`, `ghost`,
-runtime-written, an operator's — names a review of its content and its restore by hand, `setfacl -b`, `chown`, `chmod`
-and the row's named entries, each path quoted for a shell: `setfacl -b` removes a foreign entry `chmod` leaves masked,
-a reinstall keeps an edited `%config(noreplace)` file and leaves a log as it is, and removing `.gitconfig` or a log
-would drop the claims' `safe.directory` entries or the evidence. A file at a mode narrower than its row converges, since
-no account the row does not name could write it, and a directory and a link take the owner repair. A missing `directory`
-is created by `mkdir -m 0700`, exclusively and only under a parent that exists as a directory: a name occupied since
-the read, a symlink included, fails the create and is an `error` with no further write, and a missing parent is
-a refusal naming it, so no intermediate component is created. The created directory is read again and its owner, ACL,
-mode and label go through the pinned apply like any drifted entry, which gives it its `changed` lines after the `type`
-line. Until then no account but root can enter it, since `-m` also masks every entry a parent's default ACL hands
-the directory, which a umask does not. Under a setgid parent the directory carries that parent's group and bit,
-which the apply brings to the row. A missing file or link and an entry of another type are refused with the remedy
-the finding carries: `operators add` for an operator's file, the reinstall for every other row.
+written the bytes, then the remedy, the first of these forms that applies (`_ai_tools_layout__get_refusal_remedy`).
+A payload file names the reinstall, which replaces the inode with the package's bytes, wherever it sits. A file
+under a directory of its span the layout does not hold out of the sandbox account's reach names the nearest such
+directory to review, and no command that holds the path, since a command by that path can follow a link the account put
+there: a row in which the account can replace the name of the span's next directory, and a directory of the span that is
+not a row of the set, the config directory a refused manifest leaves out among them, since the reconcile read neither
+its type nor its writers; for the second the remedy names restoring or correcting what declares the directory, an agent
+manifest and its `config_dir` among them, and each input an `error` or `refused` line of the run names, then running
+the reconcile again, since an absent manifest, or one without the key, leaves the directory out without an `error` line.
+A file whose name that account can replace names ending every running session, its move by `sudo mv -n -T` to the next
+dated `.bak` name beside it (`ai_tools_conf__find_sidecar_path`, the name `install.sh` gives a `settings.json` it does
+not keep), the command the row takes when missing, and a layout reconcile before the next session starts, since `chown`,
+`chmod` and `setfacl` follow a link that account can put at the path, and `rename(2)` moves the name it is given.
+The name is chosen when the remedy is printed, so `-n` leaves the file in place where a later move took the name,
+and the remedy says to reconcile again for another; an earlier saved copy is not replaced. A file rpm verified
+as the package's bytes is removed by `sudo rm --` instead, which does not leave a copy to review, and the remedy says
+to reconcile again first where the file changed since the run; a file that was not verified is moved, whatever its
+bytes. Where the picker does not choose a name, past the day's 99th, the remedy names a review and no command.
+The sessions end first because a session can put a file of its own at the name before the reinstall, and a reinstall
+keeps a file at a `%config(noreplace)` path. Every other regular file — `config`, `ghost`, runtime-written,
+an operator's — names a review of its content and its restore by hand, `setfacl -b`, `chown`, `chmod` and the row's
+named entries, each path quoted for a shell: `setfacl -b` removes a foreign entry `chmod` leaves masked, a reinstall
+keeps an edited `%config(noreplace)` file and leaves a log as it is, and removing `.gitconfig` or a log would drop
+the claims' `safe.directory` entries or the evidence. Whether the account can replace a name is read from the declared
+rows of the set, over the file's span: its ancestors from its parent to the topmost one that is a row, an ancestor
+beyond that row being the host's. The account can replace the name of an entry in a directory whose row gives
+that account write and is not sticky, is that account's, or holds an entry the account owns: a directory of the span
+by the owner its row declares, which the ancestor rule holds it at, and the file by its observed owner while that is
+the owner its row declares. Any other observed owner reads as the account's, since `stat` prints `UNKNOWN` for a uid
+the account database does not name and the first name it holds for a uid. A file at a mode narrower than its row
+converges, since no account the row does not name could write it, and a directory and a link take the owner repair.
+A missing `directory` is created by `mkdir -m 0700`, exclusively and only under a parent that exists as a directory:
+a name occupied since the read, a symlink included, fails the create and is an `error` with no further write,
+and a missing parent is a refusal naming it, so no intermediate component is created. The created directory is read
+again and its owner, ACL, mode and label go through the pinned apply like any drifted entry, which gives it its
+`changed` lines after the `type` line. Until then no account but root can enter it, since `-m` also masks every entry
+a parent's default ACL hands the directory, which a umask does not. Under a setgid parent the directory carries
+that parent's group and bit, which the apply brings to the row. A missing file or link and an entry of another type are
+refused with the remedy the finding carries: `operators add` for an operator's file, the reinstall for every other row.
 
 **Fields, through a pinned descriptor.** A file or directory row is repaired the way `ai-tools-chown`'s apply block
 repairs a path ([safe-paths](safe-paths.rule.md)): each write names `/proc/self/fd/N` once the descriptor holds
@@ -240,8 +264,10 @@ as the sandbox account; which file does which is [tests](tests.rule.md)'.
   and `services.lib.sh` reads it as untrusted status, and the path `restorecon` labels after the pin is stable because
   the `state` parent is root-owned and not group-writable; the timer-stamp directory the sandbox owns by design is
   a directory, which the pin's type check holds. The cost is the operator's: a package file an operator chowned
-  or chmodded by hand is reinstalled, any other file reviewed and restored, and an `operator.conf` another account could
-  write stays unread, with the rows it names, until it is restored by hand.
+  or chmodded by hand is reinstalled, any other file reviewed and restored, or moved aside and placed again
+  where the sandbox account can replace its name, a file an operator chowned to their own account in a sticky directory
+  among them, and an `operator.conf` another account could write stays unread, with the rows it names, until it is
+  restored by hand.
 - **The discovery inputs go first because the dynamic rows are read through them.** An untrusted `agents.d` does not
   yield an agent config directory row, and an untrusted `operator.conf` does not yield an operator row, so a pass
   over the union alone would converge the input and leave the rows it hides for the next run. The first phase brings

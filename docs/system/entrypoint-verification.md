@@ -119,22 +119,26 @@ Reprovisioning on its own does **not** replace it. `system bootstrap` installs
 each agent's npm package, and `npm install -g` is a no-op at a version that is
 already installed — so the modified file stays where it is and every launch
 goes on refusing. End every running session first — let each one finish,
-or stop them all — then remove the installed package:
+or stop them all — then remove the installed package as the sandbox account:
 
 ```bash
 atr stop
-sudo rm -rf /opt/ai-tools/.nvm/versions/node/v22.20.0/lib/node_modules/@openai/codex
+sudo -u ai-tools rm -rf -- /opt/ai-tools/.nvm/versions/node/v22.20.0/lib/node_modules/@openai/codex
 atr admin system bootstrap
 ```
 
-No process of the sandbox account is then running while root removes its files.
-A session started before the binary changed keeps running until it ends,
-so a session you need can finish first; `atr stop` ends them all at once. Both
-the refused launch and `atr admin system entrypoints relabel` print these
-commands with the paths this host has, so the version directory and the package
-name do not have to be looked up. Investigate before launching a session if it
-recurs: a binary that changes under an unchanged version is the one thing no
-update explains.
+A session running from the package loses it when the directory goes. A session
+started before the binary changed keeps running until it ends, so a session you
+need can finish first; `atr stop` ends them all at once. The removal runs
+as the sandbox account, which owns the toolchain, so a link in that tree leads
+it only to files the account could already delete. Both the refused launch
+and `atr admin system entrypoints relabel` print these commands with the paths
+this host has, so the version directory and the package name do not have to be
+looked up. Where either does not determine the package directory safely, it
+prints `atr admin system bootstrap` alone, and the package directory is removed
+by hand as in the example. Investigate before launching a session if it recurs:
+a binary that changes under an unchanged version is the one thing no update
+explains.
 
 ## An agent whose vendor does not publish a signed manifest
 

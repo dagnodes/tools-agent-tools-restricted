@@ -595,6 +595,24 @@ if ! command -v runuser >/dev/null 2>&1; then
     skip "ai-tools-run revalidation" "runuser unavailable"; finish; exit
 fi
 
+# check_replacement <label> <output> <expected> : pass when <output> ends with the lines of <expected> and carries
+# the removal, `atr stop` and the provisioning command only where <expected> does, and no `sudo rm` as root.
+check_replacement() {
+    local label="$1" output="$2" expected="$3" expected_count pattern
+    expected_count="$(grep -c '' <<<"${expected}" || true)"
+    for pattern in ' rm -rf ' '^  atr stop$' '^  atr admin system bootstrap$'; do
+        if [[ "$(grep -c -- "${pattern}" <<<"${output}" || true)" != "$(grep -c -- "${pattern}" <<<"${expected}" || true)" ]]; then
+            fail "${label}: '${pattern}' is not printed as often as the replacement holds it: $(tr '\n' '|' <<<"${output}")"
+            return 0
+        fi
+    done
+    if [[ "$(tail -n "${expected_count}" <<<"${output}")" == "${expected}" ]] && ! grep -qF 'sudo rm' <<<"${output}"; then
+        pass "${label}"
+    else
+        fail "${label}: the replacement printed: $(tr '\n' '|' <<<"${output}")"
+    fi
+}
+
 # Every case up to the source-order section drives the shim as the agent, and the shim refuses ahead of the executable
 # check while no agent is enabled (the harness's provisioned_agent read): one skip names that state and the command
 # that ends it.
@@ -1052,6 +1070,7 @@ else
         out="$(run_pin_gate_fixture no)" && rc=0 || rc=$?
         refused "control: the readable fixture under a mismatching pin reaches the pin gate (${pin_gate_agent})" \
             MSG-H7S2 "${rc}" "${out}"
+        pin_gate_mismatch_out="${out}"
         write_pin_fixture "${pin_gate_entrypoint_sha256}"
         chmod 0111 "${pin_gate_entrypoint}"
         if runuser -u "${SANDBOX_USER}" -- test -r "${pin_gate_entrypoint}"; then
@@ -1061,7 +1080,31 @@ else
                 out="$(run_pin_gate_fixture "${setting}")" && rc=0 || rc=$?
                 refused "ai-tools-run refuses a pinned entrypoint the account cannot read, requirement ${setting} (${pin_gate_agent})" \
                     MSG-G5R6 "${rc}" "${out}"
+                [[ "${setting}" == no ]] && pin_gate_unreadable_out="${out}"
             done
+            # Both refusals end with the replacement the library composes from the real entrypoint path and the agent's
+            # npm_package, read here from the manifest: the removal of that package directory run as the sandbox
+            # account, between ending the sessions and the provisioning command. An entrypoint outside the package tree
+            # takes the provisioning command alone.
+            if ! declare -F ai_tools_providers__read_agent_manifest_field >/dev/null 2>&1; then
+                fail "setup: the provider resolver did not load, so the agent's npm_package cannot be read"
+            else
+                pin_gate_npm_package="$(ai_tools_providers__read_agent_manifest_field "${pin_gate_agent}" npm_package \
+                    2>/dev/null || true)"
+                if [[ "${pin_gate_relative}" == lib/node_modules/* && -n "${pin_gate_npm_package}" ]]; then
+                    printf -v pin_gate_package_dir '%q' "${pin_gate_version_dir}/lib/node_modules/${pin_gate_npm_package}"
+                    pin_gate_replacement="End every running session first -- let each finish, or stop them all:
+  atr stop
+  sudo -u ${SANDBOX_USER} rm -rf -- ${pin_gate_package_dir}
+  atr admin system bootstrap"
+                else
+                    pin_gate_replacement="  atr admin system bootstrap"
+                fi
+                check_replacement "mismatch ends with the replacement of ${pin_gate_agent}'s package directory, removed as ${SANDBOX_USER}" \
+                    "${pin_gate_mismatch_out}" "${pin_gate_replacement}"
+                check_replacement "unreadable ends with the same replacement (${pin_gate_agent})" \
+                    "${pin_gate_unreadable_out:-}" "${pin_gate_replacement}"
+            fi
         fi
         # A pin present and not read by the account: the launch cannot tell it from a pin that would read a mismatch,
         # so it refuses under MSG-X8E4 at every setting, where reading it as absent would start an unpinned session.
@@ -1146,59 +1189,6 @@ else
     rm -rf "${pin_gate_version_dir}"
 fi
 
-# Only `ok` and `unpinned` start a session, each at the status the library's contract gives it, and every other verdict
-# refuses. No live run returns a token the library does not have, so the gate itself is run: the installed shim's text
-# from its status check to the end of the pin case, under a probe whose stubs stand in for the readers it calls
-# and whose `refuse` prints the code and exits 1. Each verdict and status the case must refuse is driven beside the two
-# that start a session.
-gate_text="$(awk '/^case "\$\{entrypoint_pin_verdict\}:\$\{entrypoint_pin_status\}" in$/ { inside = 1 }
-                  inside { print }
-                  inside && /^esac$/ && ++closed == 2 { exit }' "${CRUN}" 2>/dev/null || true)"
-gate_probe="${TESTDIR:-$(mktemp -d)}/gate-probe.sh"
-{
-    printf '%s\n' 'set -uo pipefail' 'entrypoint_pin_verdict="$1"; entrypoint_pin_status="$2"; gate_require="$3"' \
-        'agent_name=acme; session_exec_path=/fixture/acme; AI_TOOLS_RUN__ENTRYPOINT_PIN_DIR_FIELD=""' \
-        'audit() { :; }; refuse() { [[ "$1" == MSG-* ]] && printf "%s\n" "$1"; exit 1; }' \
-        'ai_tools_entrypoint_verify__is_required() { [[ "${gate_require}" == yes ]]; }' \
-        'ai_tools_entrypoint_verify__find_package_dir() { return 1; }' \
-        'ai_tools_entrypoint_verify__read_pin_kind() { printf verified; }' \
-        'ai_tools_entrypoint_verify__read_stale_field() { return 1; }' \
-        'ai_tools_entrypoint_verify__get_pin_path() { printf /fixture/pin; }' \
-        'ai_tools_providers__read_agent_manifest_field() { return 0; }'
-    printf '%s\n' "${gate_text}"
-    printf '%s\n' 'printf "started\n"'
-} > "${gate_probe}"
-# gate_answer <verdict> <status> <require> : what the probe printed, on one line. The probe exits 1 on a refusal,
-#   which under this file's pipefail is the pipeline's status, so the capture does not end the file.
-gate_answer() { bash "${gate_probe}" "$1" "$2" "$3" 2>&1 | tr '\n' ' ' || true; }
-if [[ "$(grep -c '^esac$' <<<"${gate_text}")" != 2 ]]; then
-    fail "the installed shim's pin gate does not hold the status check followed by the pin case"
-else
-    gate_faults=()
-    while IFS='|' read -r gate_verdict gate_status gate_require gate_want; do
-        [[ -n "${gate_verdict}" ]] || continue
-        gate_got="$(gate_answer "${gate_verdict}" "${gate_status}" "${gate_require}")"
-        [[ "${gate_got}" == "${gate_want} " ]] \
-            || gate_faults+=("${gate_verdict}:${gate_status} require ${gate_require} gave '${gate_got}', want '${gate_want}'")
-    done <<'GATE'
-ok|0|no|started
-ok|0|yes|started
-unpinned|2|no|started
-unpinned|2|yes|MSG-V2K7
-mismatch|1|no|MSG-H7S2
-unreadable|2|no|MSG-G5R6
-pin-unreadable|2|no|MSG-X8E4
-unchecked|2|no|MSG-U9Q8
-ok|1|no|MSG-U9Q8
-unpinned|0|no|MSG-U9Q8
-GATE
-    if (( ${#gate_faults[@]} == 0 )); then
-        pass "the installed shim's pin gate starts a session on ok and unpinned at their statuses alone, and refuses every other verdict under its code"
-    else
-        fail "the installed shim's pin gate: $(printf '%s; ' "${gate_faults[@]}")"
-    fi
-fi
-
 section "ai-tools-run: a provider name written without its kind prefix refuses every launch"
 
 # The list reader reads a list holding a bare name as empty, so the shim refuses on the item itself, under the code
@@ -1264,6 +1254,122 @@ else
 fi
 
 fi  # provisioned agent
+
+section "ai-tools-run: the pin gate, run from the installed shim's text"
+
+# Only `ok` and `unpinned` start a session, each at the status the library's contract gives it, and every other verdict
+# refuses. No live run returns a token the library does not have, so the gate itself is run: the installed shim's text
+# from its status check to the end of the pin case, under a probe whose stubs stand in for the readers it calls
+# and whose `refuse` prints the code and exits 1. Each verdict and status the case must refuse is driven beside the two
+# that start a session.
+gate_text="$(awk '/^case "\$\{entrypoint_pin_verdict\}:\$\{entrypoint_pin_status\}" in$/ { inside = 1 }
+                  inside { print }
+                  inside && /^esac$/ && ++closed == 2 { exit }' "${CRUN}" 2>/dev/null || true)"
+gate_probe="${TESTDIR:-$(mktemp -d)}/gate-probe.sh"
+{
+    printf '%s\n' 'set -uo pipefail' 'entrypoint_pin_verdict="$1"; entrypoint_pin_status="$2"; gate_require="$3"' \
+        'agent_name=acme; session_exec_path=/fixture/acme; AI_TOOLS_RUN__ENTRYPOINT_PIN_DIR_FIELD=""' \
+        'audit() { :; }; refuse() { [[ "$1" == MSG-* ]] && printf "%s\n" "$1"; exit 1; }' \
+        'ai_tools_entrypoint_verify__is_required() { [[ "${gate_require}" == yes ]]; }' \
+        'ai_tools_entrypoint_verify__find_package_dir() { return 1; }' \
+        'ai_tools_entrypoint_verify__read_pin_kind() { printf verified; }' \
+        'ai_tools_entrypoint_verify__read_stale_field() { return 1; }' \
+        'ai_tools_entrypoint_verify__get_pin_path() { printf /fixture/pin; }' \
+        'ai_tools_providers__read_agent_manifest_field() { [[ "$1" == acme && "$2" == npm_package ]] && printf @acme/agent; return 0; }'
+    printf '%s\n' "${gate_text}"
+    printf '%s\n' 'printf "started\n"'
+} > "${gate_probe}"
+# gate_answer <verdict> <status> <require> : what the probe printed, on one line. The probe exits 1 on a refusal,
+#   which under this file's pipefail is the pipeline's status, so the capture does not end the file.
+gate_answer() { bash "${gate_probe}" "$1" "$2" "$3" 2>&1 | tr '\n' ' ' || true; }
+if [[ "$(grep -c '^esac$' <<<"${gate_text}")" != 2 ]]; then
+    fail "the installed shim's pin gate does not hold the status check followed by the pin case"
+else
+    gate_faults=()
+    while IFS='|' read -r gate_verdict gate_status gate_require gate_want; do
+        [[ -n "${gate_verdict}" ]] || continue
+        gate_got="$(gate_answer "${gate_verdict}" "${gate_status}" "${gate_require}")"
+        [[ "${gate_got}" == "${gate_want} " ]] \
+            || gate_faults+=("${gate_verdict}:${gate_status} require ${gate_require} gave '${gate_got}', want '${gate_want}'")
+    done <<'GATE'
+ok|0|no|started
+ok|0|yes|started
+unpinned|2|no|started
+unpinned|2|yes|MSG-V2K7
+mismatch|1|no|MSG-H7S2
+unreadable|2|no|MSG-G5R6
+pin-unreadable|2|no|MSG-X8E4
+unchecked|2|no|MSG-U9Q8
+ok|1|no|MSG-U9Q8
+unpinned|0|no|MSG-U9Q8
+GATE
+    if (( ${#gate_faults[@]} == 0 )); then
+        pass "the installed shim's pin gate starts a session on ok and unpinned at their statuses alone, and refuses every other verdict under its code"
+    else
+        fail "the installed shim's pin gate: $(printf '%s; ' "${gate_faults[@]}")"
+    fi
+    # The same text composes the replacement the refusals that end with it print. The probe's manifest reader answers
+    # `acme`'s npm_package, and in the remedy probe the package-directory reader answers a fixture directory
+    # for the arguments the shim must pass -- the entrypoint and that package -- and does not print a path for any
+    # other, and `refuse` prints every line: `mismatch` and `unreadable` each end with the replacement, the removal run
+    # as the sandbox account, and print none of its lines twice, and `unreadable` keeps the relabel ahead of it.
+    # A directory holding a space is quoted for a shell. The refusal probe differs in the package-directory reader
+    # alone, which declines, as it does for a path that is not one shell word: each refusal keeps its code and ends
+    # with the provisioning command alone.
+    remedy_probe="${TESTDIR:-$(mktemp -d)}/gate-remedy-probe.sh"
+    refusal_probe="${TESTDIR:-$(mktemp -d)}/gate-refusal-probe.sh"
+    sed -e 's|^ai_tools_entrypoint_verify__find_package_dir() { return 1; }$|ai_tools_entrypoint_verify__find_package_dir() { [[ "$1" == /fixture/acme \&\& "$2" == @acme/agent ]] \&\& printf /fixture/pkg; }|' \
+        -e 's|^audit() { :; }; refuse() .*$|audit() { :; }; refuse() { printf "%s\\n" "$@"; exit 1; }|' \
+        "${gate_probe}" > "${remedy_probe}"
+    sed -e 's|^audit() { :; }; refuse() .*$|audit() { :; }; refuse() { printf "%s\\n" "$@"; exit 1; }|' \
+        "${gate_probe}" > "${refusal_probe}"
+    remedy_mismatch="$(bash "${remedy_probe}" mismatch 1 no 2>&1 || true)"
+    remedy_unreadable="$(bash "${remedy_probe}" unreadable 2 no 2>&1 || true)"
+    expected_replacement="End every running session first -- let each finish, or stop them all:
+  atr stop
+  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/pkg
+  atr admin system bootstrap"
+    relabel_line="$(grep -nxF '  atr admin system entrypoints relabel' <<<"${remedy_unreadable}" || true)"
+    replacement_line="$(grep -nxF 'End every running session first -- let each finish, or stop them all:' \
+        <<<"${remedy_unreadable}" || true)"
+    if [[ "$(grep -c '&& printf /fixture/pkg; }$' "${remedy_probe}")" != 1 \
+            || "$(grep -c '"$1" == acme && "$2" == npm_package ]] && printf @acme/agent; return 0; }$' "${remedy_probe}")" != 1 \
+            || "$(grep -c '"$1" == acme && "$2" == npm_package ]] && printf @acme/agent; return 0; }$' "${refusal_probe}")" != 1 \
+            || "$(grep -c 'refuse() { printf' "${remedy_probe}")" != 1 \
+            || "$(grep -c 'refuse() { printf' "${refusal_probe}")" != 1 \
+            || "$(grep -c '^ai_tools_entrypoint_verify__find_package_dir() { return 1; }$' "${refusal_probe}")" != 1 ]]; then
+        fail "setup: the replacement probes do not carry their stubs"
+    else
+        [[ "${remedy_mismatch}" == MSG-H7S2$'\n'* ]] \
+            && check_replacement "mismatch ends with the removal of the package directory as ${SANDBOX_USER}, between atr stop and the provisioning command" \
+                "${remedy_mismatch}" "${expected_replacement}" \
+            || fail "the mismatch probe did not refuse under MSG-H7S2: $(tr '\n' '|' <<<"${remedy_mismatch}")"
+        [[ "${remedy_unreadable}" == MSG-G5R6$'\n'* ]] \
+            && check_replacement "unreadable ends with the same replacement" "${remedy_unreadable}" "${expected_replacement}" \
+            || fail "the unreadable probe did not refuse under MSG-G5R6: $(tr '\n' '|' <<<"${remedy_unreadable}")"
+        [[ -n "${relabel_line}" && -n "${replacement_line}" && "$(grep -c '' <<<"${relabel_line}")" == 1 \
+            && "${relabel_line%%:*}" -lt "${replacement_line%%:*}" ]] \
+            && pass "unreadable names the relabel once, ahead of the replacement" \
+            || fail "the relabel line of unreadable: $(tr '\n' '|' <<<"${remedy_unreadable}")"
+        sed -i 's|&& printf /fixture/pkg; }$|\&\& printf "/fixture/a b"; }|' "${remedy_probe}"
+        remedy_mismatch="$(bash "${remedy_probe}" mismatch 1 no 2>&1 || true)"
+        if grep -qxF "  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/a\\ b" <<<"${remedy_mismatch}"; then
+            pass "the removal quotes the directory for a shell, so a space does not split it into two paths"
+        else
+            fail "the removal of a directory holding a space: $(tr '\n' '|' <<<"${remedy_mismatch}")"
+        fi
+        refusal_mismatch="$(bash "${refusal_probe}" mismatch 1 no 2>&1 || true)"
+        refusal_unreadable="$(bash "${refusal_probe}" unreadable 2 no 2>&1 || true)"
+        [[ "${refusal_mismatch}" == MSG-H7S2$'\n'* ]] \
+            && check_replacement "with the package directory not composed, mismatch ends with the provisioning command alone" \
+                "${refusal_mismatch}" "  atr admin system bootstrap" \
+            || fail "the mismatch refusal probe did not refuse under MSG-H7S2: $(tr '\n' '|' <<<"${refusal_mismatch}")"
+        [[ "${refusal_unreadable}" == MSG-G5R6$'\n'* ]] \
+            && check_replacement "with the package directory not composed, unreadable ends with the provisioning command alone" \
+                "${refusal_unreadable}" "  atr admin system bootstrap" \
+            || fail "the unreadable refusal probe did not refuse under MSG-G5R6: $(tr '\n' '|' <<<"${refusal_unreadable}")"
+    fi
+fi
 
 section "ai-tools-run: the verified entrypoint is the one exec'd"
 
