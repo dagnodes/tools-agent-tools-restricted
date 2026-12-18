@@ -63,10 +63,10 @@ with SELinux disabled or without the `ai_tools` policy, where an earlier
 release started the session with file permissions alone and a warning.
 The shipped `/etc/ai-tools/operator.conf` sets `yes`, a file without the key
 reads the same, and an upgrade keeps the file you have. On such a host, enable
-SELinux in enforcing mode and install `ai-tools-selinux`. A container, where
-SELinux reads `Disabled`, declares itself DAC-only instead, with the commands
-in [SELinux confinement](../system/selinux.md); run them before the upgrade,
-and its launches go on without a refusal.
+SELinux in enforcing mode and install `ai-tools-selinux`. A container,
+where SELinux reads `Disabled`, declares itself DAC-only instead,
+with the commands in [SELinux confinement](../system/selinux.md); run them
+before the upgrade, and its launches go on without a refusal.
 
 An `ai-tools` command spelled as an option in an earlier release
 (`--project-claim`) still runs and prints a notice naming the preferred
@@ -113,9 +113,11 @@ a source install, the provisioning run and the entrypoint relabel each run
 every change under the journal tag `ai-tools-layout`. A mode an upgrade
 or a hand edit changed is restored by the next of those runs, without a step
 of yours. A file whose content is not the package's, or that another account
-owns or can write, is reported and left as it is, with the command
-that restores it. `man ai-tools-admin` lists every state the reconcile leaves
-to you.
+owns or can write, is reported and left as it is, with the commands
+that replace or restore it. Where a directory on its path is one the sandbox
+account can change, or one the run could not read, the report names
+that directory to review instead and does not print a command for the file.
+`man ai-tools-admin` lists every state the reconcile leaves to you.
 
 ## 0.24.0: the skills move to the asset set core <a id="ref-section-y5t4"></a>
 
