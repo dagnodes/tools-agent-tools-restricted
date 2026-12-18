@@ -110,14 +110,16 @@ The command lists every path the stack installs with the owner, mode, ACL
 and SELinux type it carries now and names each that drifted. An upgrade,
 a source install, the provisioning run and the entrypoint relabel each run
 `atr admin system layout reconcile`, which restores a drifted entry and logs
-every change under the journal tag `ai-tools-layout`. A mode an upgrade
-or a hand edit changed is restored by the next of those runs, without a step
-of yours. A file whose content is not the package's, or that another account
-owns or can write, is reported and left as it is, with the commands
-that replace or restore it. Where a directory on its path is one the sandbox
-account can change, or one the run could not read, the report names
-that directory to review instead and does not print a command for the file.
-`man ai-tools-admin` lists every state the reconcile leaves to you.
+every change under the journal tag `ai-tools-layout`. A drifted directory
+or link, and a file whose mode or ACL is narrower than the one the layout
+lists, are restored by the next of those runs, without a step of yours. A file
+whose content is not the package's, that another account owns, or whose mode
+or ACL lets another account write it, is reported and left as it is,
+with the commands that restore or replace it once you have reviewed the file.
+Where the report cannot show that the directories on the file's path are safe
+to act through, or cannot choose a name for the saved copy, it names
+what to review and does not print a command for the file. `man ai-tools-admin`
+lists every state the reconcile leaves to you.
 
 ## 0.24.0: the skills move to the asset set core <a id="ref-section-y5t4"></a>
 
