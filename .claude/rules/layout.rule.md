@@ -160,21 +160,31 @@ and no named ACL entry carrying `w` the row's text lacks, masked or not
 (`_ai_tools_layout__evaluate_file_write_exposure`). A file at another owner is refused on `owner`, and one writable
 beyond its row on the field that widened it, each with a detail naming the observation — the owner that is not
 the row's, the mode or the named entry that grants write beyond the row — and that another account may therefore have
-written the bytes, then the remedy, in one of two forms (`_ai_tools_layout__get_refusal_remedy`). A payload file names
-the reinstall, which replaces the inode with the package's bytes. Every other regular file — `config`, `ghost`,
+written the bytes, then the remedy, the first of these forms that applies (`_ai_tools_layout__get_refusal_remedy`).
+A payload file names the reinstall, which replaces the inode with the package's bytes, wherever it sits. A file
+whose name the sandbox account can replace names a review that keeps what is to be applied again, `sudo rm --`
+and the command the row takes when missing, since `chown`, `chmod` and `setfacl` follow a link that account can put
+at the path and `unlink(2)` removes the name it is given; the edits the file held go with it, a `%config(noreplace)`
+file's among them. A file in a directory whose name that account can replace names a review and that directory, and no
+command that holds the path, since neither form is safe there. Every other regular file — `config`, `ghost`,
 runtime-written, an operator's — names a review of its content and its restore by hand, `setfacl -b`, `chown`, `chmod`
 and the row's named entries, each path quoted for a shell: `setfacl -b` removes a foreign entry `chmod` leaves masked,
 a reinstall keeps an edited `%config(noreplace)` file and leaves a log as it is, and removing `.gitconfig` or a log
-would drop the claims' `safe.directory` entries or the evidence. A file at a mode narrower than its row converges, since
-no account the row does not name could write it, and a directory and a link take the owner repair. A missing `directory`
-is created by `mkdir -m 0700`, exclusively and only under a parent that exists as a directory: a name occupied since
-the read, a symlink included, fails the create and is an `error` with no further write, and a missing parent is
-a refusal naming it, so no intermediate component is created. The created directory is read again and its owner, ACL,
-mode and label go through the pinned apply like any drifted entry, which gives it its `changed` lines after the `type`
-line. Until then no account but root can enter it, since `-m` also masks every entry a parent's default ACL hands
-the directory, which a umask does not. Under a setgid parent the directory carries that parent's group and bit,
-which the apply brings to the row. A missing file or link and an entry of another type are refused with the remedy
-the finding carries: `operators add` for an operator's file, the reinstall for every other row.
+would drop the claims' `safe.directory` entries or the evidence. Whether the account can replace a name is read
+from the declared rows of the set, over the file's span: its ancestors from its parent to the topmost one that is a row,
+an ancestor beyond that row being the host's. The account can replace the name of an entry in a directory that is not
+a row, and in one whose row gives that account write and is not sticky, is that account's, or holds an entry the account
+owns: the file by its observed owner, a directory of the span by the owner its row declares, which the ancestor rule
+holds it at. A file at a mode narrower than its row converges, since no account the row does not name could write it,
+and a directory and a link take the owner repair. A missing `directory` is created by `mkdir -m 0700`, exclusively
+and only under a parent that exists as a directory: a name occupied since the read, a symlink included, fails the create
+and is an `error` with no further write, and a missing parent is a refusal naming it, so no intermediate component is
+created. The created directory is read again and its owner, ACL, mode and label go through the pinned apply like any
+drifted entry, which gives it its `changed` lines after the `type` line. Until then no account but root can enter it,
+since `-m` also masks every entry a parent's default ACL hands the directory, which a umask does not. Under a setgid
+parent the directory carries that parent's group and bit, which the apply brings to the row. A missing file or link
+and an entry of another type are refused with the remedy the finding carries: `operators add` for an operator's file,
+the reinstall for every other row.
 
 **Fields, through a pinned descriptor.** A file or directory row is repaired the way `ai-tools-chown`'s apply block
 repairs a path ([safe-paths](safe-paths.rule.md)): each write names `/proc/self/fd/N` once the descriptor holds
@@ -240,8 +250,9 @@ as the sandbox account; which file does which is [tests](tests.rule.md)'.
   and `services.lib.sh` reads it as untrusted status, and the path `restorecon` labels after the pin is stable because
   the `state` parent is root-owned and not group-writable; the timer-stamp directory the sandbox owns by design is
   a directory, which the pin's type check holds. The cost is the operator's: a package file an operator chowned
-  or chmodded by hand is reinstalled, any other file reviewed and restored, and an `operator.conf` another account could
-  write stays unread, with the rows it names, until it is restored by hand.
+  or chmodded by hand is reinstalled, any other file reviewed and restored, or removed and placed again
+  where the sandbox account can replace its name, and an `operator.conf` another account could write stays unread,
+  with the rows it names, until it is restored by hand.
 - **The discovery inputs go first because the dynamic rows are read through them.** An untrusted `agents.d` does not
   yield an agent config directory row, and an untrusted `operator.conf` does not yield an operator row, so a pass
   over the union alone would converge the input and leave the rows it hides for the next run. The first phase brings
