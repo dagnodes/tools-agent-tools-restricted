@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/setfacl.sh
 # Hermetic unit tests for the deployed ai-tools-setfacl helper: the group-permission ACL it applies at project claim,
-# the opt-in `--with-git` .git normalization (group + setgid + ACL), its owner guard, and its secret/exclusion/skip-list
-# skips. Runs the installed helper against a /tmp testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST); reads and does
-# not write a path outside the testdir.
+# the opt-in `--with-git` .git normalization (group + setgid + ACL), its owner guard, its secret/exclusion/skip-list
+# skips, and the paths it leaves where the mask it writes would bring another account's entry into effect. Runs
+# the installed helper against a /tmp testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST); reads and does not write
+# a path outside the testdir.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -197,8 +198,8 @@ else fail "a secret inside .git was ACL'd under --with-git"; fi
 
 # (D2) The share a `projects create` accepts: a project root carrying the clone area's inherited entries (a named group
 # standing in for `ai-ops`, on the root's access and default ACL) over a `.git` the create stripped to its mode bits.
-# `--with-git` gives `.git` the sandbox group's entry and does not carry the root's named group into it, so after
-# the share an operator's access to another account's `.git` stays that owner's to grant.
+# `--with-git` gives `.git` the sandbox group's entry and does not carry the root's named group into it,
+# so after the share an operator's access to another account's `.git` stays that owner's to grant.
 if id nobody >/dev/null 2>&1; then
     share="${TESTDIR}/share"; third_group="$(id -gn nobody)"
     mkdir -p "${share}/.git/objects"; : > "${share}/.git/HEAD"; : > "${share}/.git/objects/o"
@@ -327,6 +328,7 @@ drive_safe_setfacl() {
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/project-permissions.lib.sh
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false
+        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GID=""
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
         eval "$(extract_function "${HELPER}" _safe_setfacl)"
@@ -523,6 +525,195 @@ else
     fail "the worktree's .git pointer was left without the project ACL: $(getfacl -p "${wt}/.git" 2>/dev/null | tr '\n' ' ')"
 fi
 
+
+# ── Another account's entry the walk's mask would bring into effect ──────────────────────────────────────────────────
+# The cases the claim was driven over, run without a scan ahead of the helper: four paths whose ACL holds an entry
+# for uid or gid 65533 that the path's mask holds back, beside the controls. A case keeps its owner, its group, its
+# named entries and its mask, and loses its bits for other accounts; a file under a left directory is not written;
+# a control is written as any path is; and `--with-git` leaves such a path under `.git` while it shares the file beside
+# it. The tree is built under a parent without a default ACL, so each ACL holds the entries its case set and no
+# inherited one.
+section "ai-tools-setfacl: a path whose ACL holds another account's masked entry"
+me="${TESTDIR}/masked-entry"
+mkdir -p "${me}/.git"
+make_masked_path() {  # make_masked_path <name> <file|dir> <mode> [<entry>]
+    local path="${me}/$1"
+    if [[ "$2" == dir ]]; then mkdir -p -- "${path}"; else printf 'fixture %s\n' "$1" > "${path}"; fi
+    [[ -z "${4:-}" ]] || setfacl -m "$4" -- "${path}"
+    chmod "$3" -- "${path}"
+}
+make_masked_path masked-user-file      file 0640 "user:65533:rw-"
+make_masked_path masked-group-file     file 0640 "group:65533:rw-"
+make_masked_path masked-whole-file     file 0604 "user:65533:rw-"
+make_masked_path masked-user-dir       dir  0750 "user:65533:rwx"
+make_masked_path masked-user-dir/inner file 0640
+make_masked_path control-plain-file    file 0640
+make_masked_path control-unmasked-file file 0660 "user:65533:rw-"
+make_masked_path control-read-entry    file 0640 "user:65533:r--"
+make_masked_path control-owner-only    file 0600 "user:65533:rw-"
+make_masked_path .git/masked-git-file  file 0640 "user:65533:rw-"
+# The operators group's entry, which the clone area grants by design, is left out of the reading: a file holding it
+# masked is walked like any other path.
+ops_group_present=false
+if getent group ai-ops >/dev/null 2>&1; then
+    make_masked_path ops-file file 0640 "group:ai-ops:rw-"; ops_group_present=true
+fi
+make_masked_path .git/plain-git-file   file 0640
+chmod 0750 "${me}" "${me}/.git"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${me}"
+# kept_state <path>: the owner, the group, the named entries and the mask, the state a left path keeps.
+kept_state() {
+    local acl
+    acl="$(getfacl -p -n --omit-header --no-effective -- "$1" 2>/dev/null)"
+    printf '%s %s' "$(stat -c '%U:%G' -- "$1")" "$(command grep -E '^(default:)?(user:[0-9]+|group:[0-9]+|mask:)' <<< "${acl}" | tr '\n' ' ')"
+}
+declare -A masked_before=()
+for me_case in masked-user-file masked-group-file masked-whole-file masked-user-dir masked-user-dir/inner \
+        control-owner-only .git/masked-git-file; do
+    masked_before["${me_case}"]="$(kept_state "${me}/${me_case}")"
+done
+if command grep -qx "user:65533:rw-[[:space:]]*#effective:r--" <<<"$(getfacl -p -n "${me}/masked-user-file" 2>/dev/null)"; then
+    pass "fixture: the 0640 file holds uid 65533's rw- entry at r-- in effect"
+else
+    fail "fixture: ${me}/masked-user-file does not hold a masked entry -- the cases below are not evidence: $(getfacl -p -n "${me}/masked-user-file" 2>/dev/null | tr '\n' ' ')"
+fi
+mk_allowlist "@ ${me}"
+me_err="$(setsid "${HELPER}" --with-git "${me}" < /dev/null 2>&1 >/dev/null || true)"
+for me_case in masked-user-file masked-group-file masked-whole-file masked-user-dir; do
+    if [[ "$(kept_state "${me}/${me_case}")" == "${masked_before[${me_case}]}" ]] \
+            && (( (8#$(stat -c '%a' "${me}/${me_case}") & 07) == 0 )) && ! g "${me}/${me_case}"; then
+        pass "${me_case} keeps its owner, group, named entries and mask, and its bits for other accounts are ---"
+    else
+        fail "${me_case} was written: $(stat -c '%a' "${me}/${me_case}") $(kept_state "${me}/${me_case}") (before ${masked_before[${me_case}]})"
+    fi
+done
+if [[ "$(stat -c '%a' "${me}/masked-whole-file")" == 600 ]]; then
+    pass "the 0604 file reads 600: its bits for other accounts went and its owner's stayed"
+else
+    fail "the 0604 file reads $(stat -c '%a' "${me}/masked-whole-file"), want 600"
+fi
+if [[ "$(kept_state "${me}/masked-user-dir/inner")" == "${masked_before[masked-user-dir/inner]}" ]] \
+        && ! g "${me}/masked-user-dir/inner" && [[ "$(stat -c '%a' "${me}/masked-user-dir/inner")" == 640 ]]; then
+    pass "a file under the left directory is not written"
+else
+    fail "a file under the left directory was written: $(stat -c '%a' "${me}/masked-user-dir/inner") $(kept_state "${me}/masked-user-dir/inner")"
+fi
+for me_case in control-plain-file control-unmasked-file control-read-entry; do
+    if g "${me}/${me_case}" && u "${me}/${me_case}"; then
+        pass "control: ${me_case} takes the project ACL"
+    else
+        fail "control: ${me_case} was left without the project ACL: $(getfacl -p "${me}/${me_case}" 2>/dev/null | tr '\n' ' ')"
+    fi
+done
+if [[ "$(kept_state "${me}/control-owner-only")" == "${masked_before[control-owner-only]}" ]] \
+        && [[ "$(stat -c '%a' "${me}/control-owner-only")" == 600 ]]; then
+    pass "control: the owner-only file is left as the owner-only guard leaves it"
+else
+    fail "control: the owner-only file changed: $(stat -c '%a' "${me}/control-owner-only") $(kept_state "${me}/control-owner-only")"
+fi
+if [[ "$(kept_state "${me}/.git/masked-git-file")" == "${masked_before[.git/masked-git-file]}" ]] \
+        && ! g "${me}/.git/masked-git-file" && g "${me}/.git/plain-git-file"; then
+    pass "--with-git leaves the masked file under .git and shares the file beside it"
+else
+    fail "--with-git over .git: masked $(kept_state "${me}/.git/masked-git-file"), plain carries the group entry: $(g "${me}/.git/plain-git-file" && echo yes || echo no)"
+fi
+if ${ops_group_present}; then
+    if g "${me}/ops-file" && command grep -q "^group:ai-ops:rw-" <<<"$(getfacl -p -- "${me}/ops-file" 2>/dev/null)"; then
+        pass "a file whose masked entry is the operators group's takes the project ACL"
+    else
+        fail "the operators group's file was left: $(getfacl -p -- "${me}/ops-file" 2>/dev/null | tr '\n' ' ')"
+    fi
+else
+    skip "the operators group's entry" "no ai-ops group on this host"
+fi
+assert_msg MSG-W9K4 "${me_err}" "the paths left for another account's entry are reported"
+if command grep -q "^ai-tools-setfacl: left 4 path(s)" <<< "${me_err}" \
+        && command grep -q "^ai-tools-setfacl: left 1 path(s) under .git" <<< "${me_err}"; then
+    pass "the report counts four paths in the tree and one under .git"
+else
+    fail "the report does not count 4 and 1: $(_san "${me_err}")"
+fi
+
+# A project root the reading names takes the tree with it, and the `--with-git` pass with it: no path under the root is
+# written, `.git`'s included. The same tree with the root's entry removed is the control that the walk writes it.
+mr="${TESTDIR}/masked-root"
+mkdir -p "${mr}/sub" "${mr}/.git"; : > "${mr}/sub/file"; : > "${mr}/.git/file"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mr}"
+chmod 0750 "${mr}" "${mr}/sub" "${mr}/.git"; chmod 0640 "${mr}/sub/file" "${mr}/.git/file"
+setfacl -n -m "user:65533:rwx,mask::r-x" "${mr}"
+mk_allowlist "@ ${mr}"
+mr_err="$(setsid "${HELPER}" --with-git "${mr}" < /dev/null 2>&1 >/dev/null || true)"
+if ! g "${mr}" && ! g "${mr}/sub" && ! g "${mr}/sub/file" && ! g "${mr}/.git/file" \
+        && [[ "$(stat -c '%G' "${mr}/.git/file")" == "${PROJECTS_GROUP}" ]]; then
+    pass "a project root the reading names: no path under it is written, .git's included"
+else
+    fail "a project root the reading names: a path under it carries the group entry: $(getfacl -p -R "${mr}" 2>/dev/null | command grep -c "^group:${SANDBOX_GROUP}:")"
+fi
+assert_msg MSG-W9K4 "${mr_err}" "the project root left for another account's entry is reported"
+setfacl -x "user:65533" "${mr}"
+setsid "${HELPER}" --with-git "${mr}" < /dev/null > /dev/null 2>&1 || true
+if g "${mr}/sub/file" && g "${mr}/.git/file"; then
+    pass "control: the same tree with the root's entry removed takes the project ACL, .git's included"
+else
+    fail "control: the tree without the root's entry was not written -- the case above is not evidence"
+fi
+
+# An ACL that does not read: the path is left with its bits for other accounts removed, under a status of its own.
+# The installed helper's fixed PATH keeps a stub from it, so _safe_setfacl is read out of it as text and run
+# with getfacl a function that fails; the same function with the real getfacl over a plain file is the control.
+# The count the walk keeps under that status is printed by the walk's report, read out the same way.
+section "ai-tools-setfacl: a path whose ACL does not read"
+mu="${TESTDIR}/masked-unread"
+mkdir -p "${mu}"; : > "${mu}/file"; : > "${mu}/plain"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mu}"; chmod 0750 "${mu}"; chmod 0644 "${mu}/file" "${mu}/plain"
+# drive_unread_acl <path> <getfacl-fails:true|false> : _safe_setfacl in a subshell holding the globals it reads.
+drive_unread_acl() {
+    # shellcheck disable=SC2034  # the extracted function reads the globals set here
+    (
+        set -euo pipefail
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/safe-paths.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/project-permissions.lib.sh
+        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false
+        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GID=""
+        ACL_SPEC=""
+        ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
+        if [[ "$2" == true ]]; then getfacl() { return 1; }; fi
+        eval "$(extract_function "${HELPER}" _safe_setfacl)"
+        _safe_setfacl "$1"
+    )
+}
+rc=0; drive_unread_acl "${mu}/plain" false || rc=$?
+if (( rc == 0 )) && g "${mu}/plain"; then
+    pass "control: the extracted function grants a plain file with the real getfacl"
+else
+    fail "control: rc=${rc}, the plain file carries no group entry -- the case below is not evidence"
+fi
+rc=0; drive_unread_acl "${mu}/file" true || rc=$?
+if (( rc == 7 )) && ! g "${mu}/file" && [[ "$(stat -c '%a %G' "${mu}/file")" == "640 ${PROJECTS_GROUP}" ]]; then
+    pass "an ACL that does not read: the file is left in its group without an entry, 644 to 640, status 7"
+else
+    fail "an ACL that does not read: rc=${rc}, $(stat -c '%a %G' "${mu}/file") $(getfacl -p "${mu}/file" 2>/dev/null | tr '\n' ' ')"
+fi
+mu_report="$(
+    # shellcheck disable=SC2034  # the extracted report reads it
+    canonical="${mu}"
+    # shellcheck source=/dev/null
+    source /usr/local/lib/ai-tools/log.lib.sh 2>/dev/null || ai_tools_log__coded() { :; }
+    eval "$(extract_function "${HELPER}" warn)"
+    eval "$(extract_function "${HELPER}" _ai_tools_setfacl__report_left_paths)"
+    _ai_tools_setfacl__report_left_paths "" 0 2 0 1 2>&1
+)"
+assert_msg MSG-E5K8 "${mu_report}" "the paths whose ACL did not read are reported under their own code"
+if command grep -q "left 2 path(s) whose ACL did not read.*stayed on 1 of them" <<< "${mu_report}" \
+        && ! command grep -qx MSG-W9K4 <<< "${mu_report}"; then
+    pass "the report counts them apart from the paths left for an entry, with the one whose bits stayed"
+else
+    fail "the unread report: $(_san "${mu_report}")"
+fi
 
 section "ai-tools-setfacl: a root overlapping an operator's ai-tools configuration is refused"
 # The projects user's real ~/.config, which holds ~/.config/ai-tools, read as root. The fixture registry does not list

@@ -13,8 +13,11 @@
 # the skip list holds; the `--with-git` pass is its one route), and never grants an owner-only path (0600/0700;
 # `_safe_setfacl` returns 2 on ai_tools_owner_only__is_owner_only): it strips the sandbox residue such a path carries
 # instead, and a skipped directory takes its subtree with it, no grant inside being reachable through it. What the seal
-# is, what the strip removes and why `setfacl -m` on a sealed path would grant are owner-only.lib.sh's. Every skip is
-# counted and reported: on the project ROOT it means the sandbox account has no way into the tree,
+# is, what the strip removes and why `setfacl -m` on a sealed path would grant are owner-only.lib.sh's. A path whose ACL
+# holds an entry for another account or group that the mask this walk writes would bring into effect, or whose ACL did
+# not read, is left as it is but for its bits for other accounts, which come off; a directory takes its subtree with it,
+# and a project root left so takes the `--with-git` pass with it (ownership-and-hooks.rule.md, ref-section-y9z4). Every
+# skip is counted and reported: on the project ROOT it means the sandbox account has no way into the tree,
 # and under `--with-git` it means the history the operator asked to share was not shared.
 #
 # Alongside the ACL, the walk normalizes the primary group of a DRIFTED path -- group-accessible yet not group
@@ -77,10 +80,12 @@ readonly OPERATOR_LIB="/usr/local/lib/ai-tools/operator.lib.sh"
 source "${OPERATOR_LIB}" 2>/dev/null || ai_tools_operator__resolve_owner() { return 1; }
 readonly GROUP="@SANDBOX_GROUP@"
 # The ACL a claim grants (project-permissions.lib.sh), shared with the claim's verifier so the two cannot disagree
-# about which entries a repaired path carries. Required: without it the helper has no specification to apply.
+# about which entries a repaired path carries, and the reading of another account's entry the claim's scan decides
+# from too. Required: without it the helper has no specification to apply and cannot tell a path it leaves.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/project-permissions.lib.sh
 source /usr/local/lib/ai-tools/project-permissions.lib.sh 2>/dev/null || true
-if ! declare -F ai_tools_project_permissions__build_acl_specification >/dev/null 2>&1; then
+if ! declare -F ai_tools_project_permissions__build_acl_specification >/dev/null 2>&1 \
+        || ! declare -F ai_tools_project_permissions__find_masked_entry >/dev/null 2>&1; then
     warn MSG-D3E3 "FATAL: project-permissions.lib.sh did not load -- no ACL specification to apply"
     exit 3
 fi
@@ -91,6 +96,17 @@ fi
 # granted no access at all. Matched by numeric UID; PROJECTS_UID is the resolved operator (set by the owner resolution).
 SANDBOX_UID="$(id -u "@SANDBOX_USER@" 2>/dev/null || echo -1)"
 readonly SANDBOX_UID
+# The sandbox group by number, the form the ACL reading compares a group entry in. A group that does not resolve leaves
+# -1, which the reading refuses, so every path is left as one whose ACL did not read.
+_AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "@SANDBOX_GROUP@" 2>/dev/null | cut -d: -f3)" || _AI_TOOLS_SETFACL__SANDBOX_GID=""
+[[ "${_AI_TOOLS_SETFACL__SANDBOX_GID}" =~ ^[0-9]+$ ]] || _AI_TOOLS_SETFACL__SANDBOX_GID=-1
+readonly _AI_TOOLS_SETFACL__SANDBOX_GID
+# The operators group by number, whose entries the reading leaves out (AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP).
+# A group that does not resolve leaves it empty, and the reading then counts those entries too, so more paths are left.
+_AI_TOOLS_SETFACL__OPERATORS_GID="$(getent group "${AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP}" 2>/dev/null \
+    | cut -d: -f3)" || _AI_TOOLS_SETFACL__OPERATORS_GID=""
+[[ "${_AI_TOOLS_SETFACL__OPERATORS_GID}" =~ ^[0-9]+$ ]] || _AI_TOOLS_SETFACL__OPERATORS_GID=""
+readonly _AI_TOOLS_SETFACL__OPERATORS_GID
 
 # Shared leveled logger: journald (always) + the root-only file /var/log/ai-tools/setfacl.log. Best-effort -- a no-op
 # fallback keeps the helper working if the lib is missing.
@@ -243,7 +259,10 @@ _is_allowed  "${canonical}" || exit 0
 # `.git` entry, which the main walk hands over by name) the pinned object takes the ACL only as a regular file,
 # the pointer a worktree or a submodule carries, and returns 5 as anything else: a `.git` directory is the `--with-git`
 # pass's. The type is read from the pinned inode, so a `.git` swapped between a file and a directory cannot have
-# the directory treated as the pointer.
+# the directory treated as the pointer. Returns 6 for a path left for another account's entry, with the entry
+# in _AI_TOOLS_SETFACL__LEFT_ENTRY, and 7 for one whose ACL did not read; either way _AI_TOOLS_SETFACL__OTHER_BITS_KEPT
+# says whether the bits for other accounts stayed on it.
+_AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false
 _safe_setfacl() {
     local path="$1" normalize="${2:-}" expect_ident fd got_ident got_uid got_grp got_mode got_ftype
     expect_ident="$(stat -c '%d:%i' "${path}" 2>/dev/null)" || return 1
@@ -280,6 +299,29 @@ _safe_setfacl() {
             "${PROJECTS_GROUP:-}" || true
         exec {fd}<&-
         return 2
+    fi
+    # Another account's entry: the mask this walk writes copies the owner's permissions, so a named entry the path's
+    # mask holds back now would take effect with it (ai_tools_project_permissions__find_masked_entry). The claim leaves
+    # such a path's owner, group, named entries and mask as they are, and one whose ACL did not read as well, and takes
+    # its bits for other accounts away through the pinned inode with chmod, which does not recalculate the mask. Read
+    # ahead of the drift decision, so a drifted path keeps its group too.
+    local acl_text="" masked_status=0
+    _AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false
+    if ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
+            2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+        masked_status=2
+    else
+        ai_tools_project_permissions__find_masked_entry _AI_TOOLS_SETFACL__LEFT_ENTRY "${acl_text}" "${got_mode}" \
+            "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETFACL__SANDBOX_GID}" "${_AI_TOOLS_SETFACL__OPERATORS_GID}" \
+            || masked_status=$?
+    fi
+    if (( masked_status != 1 )); then
+        if (( 8#${got_mode} & 07 )); then
+            chmod -- o-rwx "/proc/self/fd/${fd}" 2>/dev/null || _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=true
+        fi
+        exec {fd}<&-
+        (( masked_status == 0 )) && return 6
+        return 7
     fi
     local rc=0
     # Group ownership (plus setgid on dirs) so future entries inherit group GROUP -- the ownership inheritance
@@ -331,6 +373,25 @@ _safe_setfacl() {
     return "${rc}"
 }
 
+# _ai_tools_setfacl__report_left_paths <scope> <left-for-an-entry> <left-unread> <kept-for-an-entry> <kept-unread>  --
+# warn, and log, how many paths a walk left for another account's entry and how many it left because their ACL did not
+# read, with how many of each kept their bits for other accounts. <scope> follows the count on each line (` under .git`
+# for that pass). The remedy does not name a command with the path: the entry is the operator's to remove or narrow.
+_ai_tools_setfacl__report_left_paths() {
+    local scope="$1" kept_note=""
+    local -i left_entry="$2" left_unread="$3" kept_entry="$4" kept_unread="$5"
+    if (( left_entry )); then
+        kept_note=""; (( kept_entry == 0 )) || kept_note="; the bits for other accounts stayed on ${kept_entry} of them"
+        warn MSG-W9K4 "left ${left_entry} path(s)${scope} as they are but for their bits for other accounts: each holds an ACL entry for another account or group that the claim's mask would bring into effect, and the agent gets no access to them${kept_note} -- remove the entry, or narrow it to what it grants now, then claim again"
+        ai_tools_log__coded warning "${_warn_code}" "left ${left_entry} path(s) under ${canonical}${scope:+/.git} for another account's ACL entry${kept_note}"
+    fi
+    if (( left_unread )); then
+        kept_note=""; (( kept_unread == 0 )) || kept_note="; the bits for other accounts stayed on ${kept_unread} of them"
+        warn MSG-E5K8 "left ${left_unread} path(s)${scope} whose ACL did not read as they are but for their bits for other accounts, and the agent gets no access to them${kept_note}"
+        ai_tools_log__coded warning "${_warn_code}" "left ${left_unread} path(s) under ${canonical}${scope:+/.git} whose ACL did not read${kept_note}"
+    fi
+}
+
 # Walk the project's directories and files (skipping heavy trees, one filesystem) and ACL each. find emits a dir
 # before its contents (pre-order), so when a dir is '!'-excluded or secret-named we record it as a skip-prefix and skip
 # its whole subtree; an excluded/secret regular file is skipped on its own.
@@ -338,11 +399,11 @@ ai_tools_skip_dirs__build_find_expression setfacl '' "${canonical}"
 declare -a expr=( "${canonical}" -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" \
                   '(' -type d -o -type f ')' -print0 )
 
-declare -i applied=0
+declare -i applied=0 walk_status=0
 find "${expr[@]}" 2>/dev/null \
     | { declare -a skip=()
-        declare -i owneronly=0 thirdparty=0 drifted=0 rc=0
-        declare root_thirdparty=false
+        declare -i owneronly=0 thirdparty=0 drifted=0 rc=0 left_entry=0 left_unread=0 kept_entry=0 kept_unread=0
+        declare root_thirdparty=false root_left=false
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
         while IFS= read -r -d '' p; do
@@ -370,6 +431,20 @@ find "${expr[@]}" 2>/dev/null \
                    # in ai-tools-setgid.
                    [[ "${p}" == "${canonical}" ]] && root_thirdparty=true ;;
                 4) drifted=$(( drifted + 1 )) ;;
+                6|7)
+                    # A left directory keeps its subtree out of the walk, as an owner-only one does: a grant inside it
+                    # would open what the claim left.
+                    skip+=("${p}")
+                    [[ "${p}" == "${canonical}" ]] && root_left=true
+                    if (( rc == 6 )); then
+                        left_entry=$(( left_entry + 1 ))
+                        ! ${_AI_TOOLS_SETFACL__OTHER_BITS_KEPT} || kept_entry=$(( kept_entry + 1 ))
+                        ai_tools_log__structured info "left ${p} for ${_AI_TOOLS_SETFACL__LEFT_ENTRY}" "AI_TOOLS_PATH=${p}"
+                    else
+                        left_unread=$(( left_unread + 1 ))
+                        ! ${_AI_TOOLS_SETFACL__OTHER_BITS_KEPT} || kept_unread=$(( kept_unread + 1 ))
+                        ai_tools_log__structured info "left ${p}: its ACL did not read" "AI_TOOLS_PATH=${p}"
+                    fi ;;
             esac
         done
         # The counts are local to this subshell (pipe); log them here.
@@ -396,21 +471,27 @@ find "${expr[@]}" 2>/dev/null \
             ai_tools_log__coded warning "${_warn_code}" \
                 "left ${thirdparty} path(s) under ${canonical} untouched: owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@"
         fi
-      } || true
+        _ai_tools_setfacl__report_left_paths "" "${left_entry}" "${left_unread}" "${kept_entry}" "${kept_unread}"
+        # The counts are this subshell's, so a project root the walk left reaches the `--with-git` pass as the status.
+        if ${root_left}; then exit 10; fi
+      } || walk_status=$?
 
 # .git normalization (opt-in via `--with-git`): the main walk skips .git, but when the operator intends the agent
 # to share git history, normalize it here in one pass -- group GROUP + setgid on its dirs and the same default+access
 # group ACL, so commits the operator makes stay agent-accessible. Secret-named and '!'-excluded entries are still
 # skipped (a stray credential committed into .git stays private). A `.git` FILE (submodule/worktree pointer) is not
 # a tree to normalize, so the `-d` guard skips it. Idempotent. The loop runs in this shell (process substitution, not
-# a pipe), so the counter survives.
+# a pipe), so the counter survives. A project root the main walk left for another account's entry takes `.git` with it:
+# the pass keeps a skip list of its own, and `.git` sits under the root the walk left.
 gitdir="${canonical}/.git"
-if ${WITH_GIT} && [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
+if ${WITH_GIT} && (( walk_status == 10 )); then
+    ai_tools_log__structured info "left ${gitdir} with the project root, which the walk left" "AI_TOOLS_PATH=${gitdir}"
+elif ${WITH_GIT} && [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
     declare -i git_applied=0
     declare -a gskip=()
     _under_gskip() { local q; for q in "${gskip[@]:-}"; do
         [[ -n "${q}" && ( "$1" == "${q}" || "$1" == "${q}/"* ) ]] && return 0; done; return 1; }
-    declare -i git_owneronly=0 git_thirdparty=0 grc=0
+    declare -i git_owneronly=0 git_thirdparty=0 grc=0 git_left_entry=0 git_left_unread=0 git_kept_entry=0 git_kept_unread=0
     while IFS= read -r -d '' p; do
         _under_gskip "${p}" && continue
         if _is_excluded "${p}" || _ai_tools_setfacl__is_secret_path "${p}"; then
@@ -423,6 +504,17 @@ if ${WITH_GIT} && [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
             2) git_owneronly=$(( git_owneronly + 1 ))
                [[ -d "${p}" ]] && gskip+=("${p}") ;;
             3) git_thirdparty=$(( git_thirdparty + 1 )) ;;
+            6|7)
+                gskip+=("${p}")
+                if (( grc == 6 )); then
+                    git_left_entry=$(( git_left_entry + 1 ))
+                    ! ${_AI_TOOLS_SETFACL__OTHER_BITS_KEPT} || git_kept_entry=$(( git_kept_entry + 1 ))
+                    ai_tools_log__structured info "left ${p} for ${_AI_TOOLS_SETFACL__LEFT_ENTRY}" "AI_TOOLS_PATH=${p}"
+                else
+                    git_left_unread=$(( git_left_unread + 1 ))
+                    ! ${_AI_TOOLS_SETFACL__OTHER_BITS_KEPT} || git_kept_unread=$(( git_kept_unread + 1 ))
+                    ai_tools_log__structured info "left ${p}: its ACL did not read" "AI_TOOLS_PATH=${p}"
+                fi ;;
         esac
     done < <(find "${gitdir}" -xdev '(' -type d -o -type f ')' -print0 2>/dev/null)
     ai_tools_log__structured info \
@@ -444,6 +536,8 @@ if ${WITH_GIT} && [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
             "left ${git_thirdparty} path(s) under ${gitdir} untouched: owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@" \
             "AI_TOOLS_PATH=${gitdir}"
     fi
+    _ai_tools_setfacl__report_left_paths " under .git" "${git_left_entry}" "${git_left_unread}" "${git_kept_entry}" \
+        "${git_kept_unread}"
 fi
 
 exit 0
