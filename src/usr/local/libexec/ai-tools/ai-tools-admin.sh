@@ -1811,8 +1811,9 @@ _pu_sidecars() {
     mapfile -t copies < <(_pu_copies "${root}")
     (( ${#copies[@]} > 0 )) || return 0
     ai_tools_msg__headline "earlier copies kept beside the config files" 1 \
-        "a .bak is what a file held before a merge replaced it, a .shipped a baseline an earlier from-source install left," \
-        "a .retired a managed file or a withdrawn skill set aside"
+        "a .bak is what a file held before a merge replaced it, or a file an install or the layout reconcile set aside," \
+        "which keeps its owner, so review one another account owns before applying any of it;" \
+        "a .shipped a baseline an earlier from-source install left, a .retired a managed file or a withdrawn skill set aside"
     for path in "${copies[@]}"; do
         [[ " ${references[*]+"${references[*]}"} " != *" ${path} "* ]] || continue
         stamp="$(sed -nE 's/.*\.([0-9]{8})(-[0-9]+)?\.(bak|shipped|retired)$/\1/p' <<< "${path}")"
@@ -2214,9 +2215,10 @@ _pu_orphans() {
 }
 
 # _pu_copies <root>: the dated copies this stack keeps as recovery material, in the order they were made -- a .bak
-# beside a config file a merge replaced, a .shipped baseline left when a merge could not run, a .retired managed file
-# an agent package replaced, and a withdrawn skill or subagent under /opt/ai-tools/retired. None is rpm's, and none is
-# read by any command. Exits non-zero when a directory walk failed, for the reason _pu_orphans states.
+# beside a config file a merge replaced or an install or the layout reconcile's remedy set aside, a .shipped baseline
+# left when a merge could not run, a .retired managed file an agent package replaced, and a withdrawn skill or subagent
+# under /opt/ai-tools/retired. None is rpm's, and none is read by any command: a .bak set aside keeps its owner,
+# which may be the sandbox account's. Exits non-zero when a directory walk failed, for the reason _pu_orphans states.
 _pu_copies() {
     local root="$1" dir
     {
