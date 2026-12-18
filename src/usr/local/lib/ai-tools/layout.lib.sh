@@ -1044,7 +1044,7 @@ _ai_tools_layout__is_content_verification_required() {
 # through `printf %q` so the line pastes into a shell whole. A payload file (`files` without `config` or `ghost`) is
 # reinstalled, which replaces the inode with the package's bytes. A file under a directory the layout does not hold
 # out of the sandbox account's reach names that directory to review, and no command names the path; where the directory
-# is not a row of the set, the remedy says to correct what the run could not read and reconcile again. A file whose name
+# is not a row of the set, the remedy says to restore or correct what declares it and reconcile again. A file whose name
 # that account can replace is taken out of its place and placed again by the command a missing row takes, since `chown`,
 # `chmod` and `setfacl` follow a link the account can put at the path, and `rename(2)` and `unlink(2)` act on the name:
 # every running session ends first, so no session puts a file of its own at the name before the reinstall, and a layout
@@ -1090,9 +1090,10 @@ _ai_tools_layout__get_refusal_remedy() {
                     "$(_ai_tools_layout__get_refusal_remedy "$1" "$2" "$3")"
                 [[ "${10}" == - ]] || printf ', and review the saved copy before applying any of it again' ;;
             unread$'\t'*)
-                printf '%s is not a row this run read, so no command is named for this path: correct the input an' \
+                printf '%s is not a row this run read, so no command is named for this path: restore or correct' \
                     "${form#unread$'\t'}"
-                printf ' error line of this run names, run atr admin system layout reconcile again, then review'
+                printf ' what declares it -- an agent manifest and its config_dir among them -- and each input an error'
+                printf ' or refused line of this run names, run atr admin system layout reconcile again, then review'
                 printf ' this file'"'"'s content' ;;
             *)
                 printf 'review %s, which the layout does not hold out of the sandbox account'"'"'s reach, then this' \
@@ -1650,10 +1651,10 @@ _ai_tools_layout__can_sandbox_replace_entry() {
 # `remove` where the account can replace the file's own name in its parent; and `restore` otherwise. A path's span is
 # its ancestors from its parent to the topmost one that is a row of the set; an ancestor beyond that row is the host's,
 # so a path none of whose ancestors is a row takes `restore`. A directory of the span that is not a row is one
-# the reconcile did not read, a row a refused discovery input left out among them, so neither its type nor which account
-# can replace a name in it is known. The file's owner is known only where its observed user is the one its row declares:
-# stat(1) prints `UNKNOWN` for a uid the account database does not name, and the first name it holds for a uid, so any
-# other name may stand for the sandbox account's uid.
+# the reconcile did not read, a row an absent or refused agent manifest left out among them, so neither its type
+# nor which account can replace a name in it is known. The file's owner is known only where its observed user is the one
+# its row declares: stat(1) prints `UNKNOWN` for a uid the account database does not name, and the first name it holds
+# for a uid, so any other name may stand for the sandbox account's uid.
 _ai_tools_layout__evaluate_exposure_remedy() {
     local flags="$1" ancestor="$2" observed_owner="${3:-}" row_owner="${4:-}" span_length=0 index
     local child_directory_owner

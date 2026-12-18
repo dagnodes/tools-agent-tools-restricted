@@ -870,7 +870,7 @@ else
     fail "exposure review: ${out}"
 fi
 out="$(get_removal /s/absent/settings.json "root:${SANDBOX_GROUP}" /s/absent/settings.json.20261218-1.bak)"
-[[ "${out}" == "/s/absent is not a row this run read, so no command is named for this path: correct the input an error line of this run names, run atr admin system layout reconcile again, then review this file's content" ]] \
+[[ "${out}" == "/s/absent is not a row this run read, so no command is named for this path: restore or correct what declares it -- an agent manifest and its config_dir among them -- and each input an error or refused line of this run names, run atr admin system layout reconcile again, then review this file's content" ]] \
     && pass "a file whose parent is not a row names that directory, and no command that holds the path" \
     || fail "exposure review, parent not a row: ${out}"
 # The move the remedy prints, run as printed over fixture files: with the saved copy's name free it moves the file
@@ -922,6 +922,13 @@ out="$(_ai_tools_layout__find_exposure_aside_path files,config ai-tools-fixture 
 out="$(_ai_tools_layout__find_exposure_aside_path - ai-tools-fixture "${aside_dir}/settings.json")"
 [[ "${out}" == "${aside_dir}/settings.json.${aside_stamp}-2.bak" ]] \
     && pass "a runtime file is saved whatever the package's verification" || fail "aside path, runtime: ${out}"
+# A dangling symlink at the next name is a name `mv -n` does not move onto, so the picker passes over it: a run
+# after the printed move found the name taken offers another, where offering the same name again would loop.
+ln -s "${aside_dir}/absent-target" "${aside_dir}/settings.json.${aside_stamp}-2.bak"
+out="$(_ai_tools_layout__find_exposure_aside_path - ai-tools-fixture "${aside_dir}/settings.json")"
+[[ "${out}" == "${aside_dir}/settings.json.${aside_stamp}-3.bak" ]] \
+    && pass "a dangling symlink at the next dated name is passed over, so a second run offers another" \
+    || fail "aside path, dangling link: ${out}"
 ai_tools_layout__begin_pass 0
 _ai_tools_layout__reset_reconcile_state
 

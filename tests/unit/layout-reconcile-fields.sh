@@ -189,13 +189,27 @@ out="$(layout_fixture_reconcile)"
 if ! layout_fixture_has_observation "${out}" error "${CLAUDE_MANIFEST}" agents; then
     fail "setup: the manifest at 0664 is not refused by the enumeration: $(layout_fixture_brief "${out}")"
 else
-    layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; ${fixture_root}/opt/ai-tools/.claude is not a row this run read, so no command is named for this path: correct the input an error line of this run names, run atr admin system layout reconcile again, then review this file's content" \
+    layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; ${fixture_root}/opt/ai-tools/.claude is not a row this run read, so no command is named for this path: restore or correct what declares it -- an agent manifest and its config_dir among them -- and each input an error or refused line of this run names, run atr admin system layout reconcile again, then review this file's content" \
         && ! grep -q "^refused	${SETTINGS}	.*sudo" <<< "${out}" \
         && [[ "$(stat -c '%a' "${SETTINGS}")" == 660 && "$(layout_fixture_status "${out}")" == rc=5 ]] \
         && pass "with the config directory's row out of the set, settings.json names that directory for review and no command, at exit 5" \
         || fail "settings.json with the config directory out of the set: $(layout_fixture_brief "${out}")"
 fi
-chmod 0644 "${CLAUDE_MANIFEST}"; chmod 0640 "${SETTINGS}"
+chmod 0644 "${CLAUDE_MANIFEST}"
+# With the manifest absent, its static row is a refusal and the enumeration does not print an error line, so the remedy
+# names what declares the directory as well as an error line's input.
+mv -- "${CLAUDE_MANIFEST}" "${TESTDIR}/claude-code.conf.kept"
+out="$(layout_fixture_reconcile)"
+if ! layout_fixture_has_observation "${out}" refused "${CLAUDE_MANIFEST}" type \
+        || grep -q "^error	" <<< "${out}"; then
+    fail "setup: the absent manifest is not one refusal without an error line: $(layout_fixture_brief "${out}")"
+else
+    layout_fixture_has_observation "${out}" refused "${SETTINGS}" mode "the mode 0660 grants write beyond the row's 0640; so another account may have written the bytes; ${fixture_root}/opt/ai-tools/.claude is not a row this run read, so no command is named for this path: restore or correct what declares it -- an agent manifest and its config_dir among them -- and each input an error or refused line of this run names, run atr admin system layout reconcile again, then review this file's content" \
+        && ! grep -q "^refused	${SETTINGS}	.*sudo" <<< "${out}" && [[ "$(layout_fixture_status "${out}")" == rc=4 ]] \
+        && pass "with the manifest absent and no error line, settings.json names the directory and what declares it, at exit 4" \
+        || fail "settings.json with the manifest absent: $(layout_fixture_brief "${out}")"
+fi
+mv -- "${TESTDIR}/claude-code.conf.kept" "${CLAUDE_MANIFEST}"; chmod 0640 "${SETTINGS}"
 out="$(layout_fixture_reconcile)"
 layout_fixture_is_clean "${out}" && pass "the manifest and settings.json restored, the next run is clean" \
     || fail "after the settings.json cases: $(layout_fixture_brief "${out}")"
