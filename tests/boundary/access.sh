@@ -303,6 +303,39 @@ else
     fail "sticky .claude FAILED: agent deleted a ${PROJECTS_USER}-owned file -- settings.json and hooks can be replaced"
 fi
 
+# The layout reconcile prints `sudo rm` for a file in an agent's config directory and the restore by hand for root's
+# file there. Both rest on two things the agent does not hold: write on the config directory's parent, without which it
+# does not rename that directory or put a link in its place (the create attempt on /opt/ai-tools is the real try;
+# renaming the live directory would break a running session), and, in the sticky directory, the name of a file it does
+# not own, which it does not rename away or rename its own file over. The agent renaming its own file there is
+# the control that the attempts run.
+for _cfg in /opt/ai-tools/.claude /opt/ai-tools/.codex; do
+    [[ -d "${_cfg}" ]] || continue
+    if runuser -u "${SANDBOX_USER}" -- test -w "${_cfg%/*}" 2>/dev/null; then
+        fail "the agent can write ${_cfg%/*} -- it could rename ${_cfg} and put a link in its place"
+    else
+        pass "the agent cannot rename ${_cfg}: ${_cfg%/*} takes no write from it"
+    fi
+done
+if [[ -e "${_decoy}" ]]; then
+    _decoy_inode="$(stat -c '%i' -- "${_decoy}")"
+    _own="/opt/ai-tools/.claude/$(ai_test_name stickyown)"
+    _cleanup+=("${_own}" "${_own}.renamed" "${_decoy}.moved")
+    runuser -u "${SANDBOX_USER}" -- touch "${_own}" 2>/dev/null || true
+    runuser -u "${SANDBOX_USER}" -- mv -T -- "${_own}" "${_own}.renamed" 2>/dev/null || true
+    if [[ ! -e "${_own}.renamed" ]]; then
+        fail "setup: the agent could not create and rename its own file in /opt/ai-tools/.claude"
+    else
+        runuser -u "${SANDBOX_USER}" -- mv -T -- "${_decoy}" "${_decoy}.moved" 2>/dev/null || true
+        runuser -u "${SANDBOX_USER}" -- mv -fT -- "${_own}.renamed" "${_decoy}" 2>/dev/null || true
+        if [[ "$(stat -c '%i' -- "${_decoy}" 2>/dev/null)" == "${_decoy_inode}" && ! -e "${_decoy}.moved" ]]; then
+            pass "sticky .claude: agent cannot rename a ${PROJECTS_USER}-owned file away, or its own over it"
+        else
+            fail "sticky .claude FAILED: agent replaced the name of a ${PROJECTS_USER}-owned file -- a restore by path there could follow its link"
+        fi
+    fi
+fi
+
 # Custom system prompt / custom endpoint: the agent-side half of "the sandbox cannot widen its own surface" (the runtime
 # refusal is unit/claude-prompt.sh + unit/claude-endpoint.sh). The enforced property is PERSISTENCE, not a running
 # session's own environment: the prompt/endpoint config is operator configuration delivered at launch, and a session
