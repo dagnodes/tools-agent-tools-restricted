@@ -1068,11 +1068,17 @@ mark](#a-refusal-leaves-a-mark-too) and prints the remedy.
 package, and `npm install -g` is a no-op at a version already installed, so reprovisioning leaves a changed binary
 exactly where it is and the host goes on refusing without naming the cause. Both refusals — the relabel helper's
 and the launch shim's — therefore suggest ending every running session first, by letting each finish or with `atr stop`,
-so root removes inside the account's tree while none of that account's processes runs, then print the package directory
-to remove and the provisioning command after it, composed by `ai_tools_entrypoint_verify__find_package_dir`
-from the entrypoint's own version directory and the manifest's `npm_package`, so the operator reads the paths this host
-has. Where the entrypoint does not sit inside a package directory, the refusal names the provisioning command alone
-rather than guessing a path.
+since a session executing from the package loses it when the directory goes, then print the removal of the package
+directory and the provisioning command after it. The directory is composed
+by `ai_tools_entrypoint_verify__find_package_dir` from the entrypoint's own version directory and the manifest's
+`npm_package`, so the operator reads the paths this host has, and is printed as one shell word. **The removal is printed
+as a command run as the sandbox account**, `sudo -u SANDBOX_USER rm -rf -- <package dir>`: every directory of the path
+inside the toolchain is that account's, a link it plants at one of them redirects the removal, and run as the account
+the redirected removal reaches only a path that account could already remove. `rm` comes from a system directory,
+so the step does not execute a file the account writes and takes plain `sudo -u`, as [Root runs none
+of the toolchain](#root-runs-none-of-the-toolchain) states for such a step. Where the entrypoint does not sit inside
+a package directory, or the composed path is not one shell word, the refusal names the provisioning command alone rather
+than guessing a path.
 
 **What the weaker tier does not decide.** The version on both sides of that decision comes from `package.json`
 in the toolchain, which the sandbox account owns and the updater writes, and the version directory the stable launcher
