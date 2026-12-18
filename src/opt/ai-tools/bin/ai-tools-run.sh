@@ -1013,9 +1013,9 @@ if [[ "${entrypoint_pin_verdict}" == mismatch || "${entrypoint_pin_verdict}" == 
         && entrypoint_package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${session_exec_path}" \
                "$(ai_tools_providers__read_agent_manifest_field "${agent_name}" npm_package || true)" 2>/dev/null || true)"
     if [[ -n "${entrypoint_package_dir}" ]]; then
-        printf -v entrypoint_package_dir '%q' "${entrypoint_package_dir}"
+        printf -v quoted_entrypoint_package_dir '%q' "${entrypoint_package_dir}"
         entrypoint_remedy=( 'End every running session first -- let each finish, or stop them all:' \
-            '  atr stop' "  sudo -u @SANDBOX_USER@ rm -rf -- ${entrypoint_package_dir}" "${entrypoint_remedy[@]}" )
+            '  atr stop' "  sudo -u @SANDBOX_USER@ rm -rf -- ${quoted_entrypoint_package_dir}" "${entrypoint_remedy[@]}" )
     fi
 fi
 
