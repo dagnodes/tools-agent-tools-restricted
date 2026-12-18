@@ -1052,6 +1052,7 @@ else
         out="$(run_pin_gate_fixture no)" && rc=0 || rc=$?
         refused "control: the readable fixture under a mismatching pin reaches the pin gate (${pin_gate_agent})" \
             MSG-H7S2 "${rc}" "${out}"
+        pin_gate_mismatch_out="${out}"
         write_pin_fixture "${pin_gate_entrypoint_sha256}"
         chmod 0111 "${pin_gate_entrypoint}"
         if runuser -u "${SANDBOX_USER}" -- test -r "${pin_gate_entrypoint}"; then
@@ -1061,7 +1062,23 @@ else
                 out="$(run_pin_gate_fixture "${setting}")" && rc=0 || rc=$?
                 refused "ai-tools-run refuses a pinned entrypoint the account cannot read, requirement ${setting} (${pin_gate_agent})" \
                     MSG-G5R6 "${rc}" "${out}"
+                [[ "${setting}" == no ]] && pin_gate_unreadable_out="${out}"
             done
+            # Both refusals end with the one removal the library composes from the real entrypoint path, run
+            # as the sandbox account; an entrypoint outside the package tree takes the provisioning command alone.
+            pin_gate_mismatch_remove="$(grep ' rm -rf ' <<<"${pin_gate_mismatch_out}" || true)"
+            pin_gate_unreadable_remove="$(grep ' rm -rf ' <<<"${pin_gate_unreadable_out:-}" || true)"
+            if [[ "${pin_gate_relative}" != lib/node_modules/* ]]; then
+                [[ -z "${pin_gate_mismatch_remove}${pin_gate_unreadable_remove}" ]] \
+                    && pass "an entrypoint outside the package tree is replaced by the provisioning command alone (${pin_gate_agent})" \
+                    || fail "a removal was printed for an entrypoint outside the package tree: ${pin_gate_mismatch_remove}"
+            elif [[ "${pin_gate_mismatch_remove}" =~ ^\ +sudo\ -u\ "${SANDBOX_USER}"\ rm\ -rf\ --\ "${pin_gate_version_dir}"/lib/node_modules/[^[:space:]]+$ \
+                    && "${pin_gate_unreadable_remove}" == "${pin_gate_mismatch_remove}" ]] \
+                    && ! grep -qF 'sudo rm' <<<"${pin_gate_mismatch_out}${pin_gate_unreadable_out:-}"; then
+                pass "mismatch and unreadable print the same removal, as ${SANDBOX_USER}, of the package directory (${pin_gate_agent})"
+            else
+                fail "the removal printed for mismatch and unreadable: '${pin_gate_mismatch_remove}' / '${pin_gate_unreadable_remove}'"
+            fi
         fi
         # A pin present and not read by the account: the launch cannot tell it from a pin that would read a mismatch,
         # so it refuses under MSG-X8E4 at every setting, where reading it as absent would start an unpinned session.
@@ -1196,6 +1213,32 @@ GATE
         pass "the installed shim's pin gate starts a session on ok and unpinned at their statuses alone, and refuses every other verdict under its code"
     else
         fail "the installed shim's pin gate: $(printf '%s; ' "${gate_faults[@]}")"
+    fi
+    # The same text composes the remedy the two replacement refusals end with. With the package-directory reader
+    # answering a fixture directory and `refuse` printing every line, `mismatch` and `unreadable` each print the one
+    # removal line, run as the sandbox account, and no `rm` as root; a directory holding a space is quoted for a shell.
+    remedy_probe="${TESTDIR:-$(mktemp -d)}/gate-remedy-probe.sh"
+    sed -e 's|^ai_tools_entrypoint_verify__find_package_dir() { return 1; }$|ai_tools_entrypoint_verify__find_package_dir() { printf /fixture/pkg; }|' \
+        -e 's|^audit() { :; }; refuse() .*$|audit() { :; }; refuse() { printf "%s\\n" "$@"; exit 1; }|' \
+        "${gate_probe}" > "${remedy_probe}"
+    remedy_mismatch="$(bash "${remedy_probe}" mismatch 1 no 2>&1 || true)"
+    remedy_unreadable="$(bash "${remedy_probe}" unreadable 2 no 2>&1 || true)"
+    remedy_want="  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/pkg"
+    if [[ "$(grep -c 'printf /fixture/pkg' "${remedy_probe}")" != 1 || "$(grep -c 'refuse() { printf' "${remedy_probe}")" != 1 ]]; then
+        fail "setup: the remedy probe does not carry its two stubs"
+    elif [[ "${remedy_mismatch}" == MSG-H7S2$'\n'* && "${remedy_unreadable}" == MSG-G5R6$'\n'* ]] \
+            && grep -qxF "${remedy_want}" <<<"${remedy_mismatch}" && grep -qxF "${remedy_want}" <<<"${remedy_unreadable}" \
+            && ! grep -qF 'sudo rm' <<<"${remedy_mismatch}${remedy_unreadable}"; then
+        pass "mismatch and unreadable each end with the removal of the package directory as ${SANDBOX_USER}"
+    else
+        fail "the removal line of mismatch and unreadable: $(tr '\n' '|' <<<"${remedy_mismatch}") / $(tr '\n' '|' <<<"${remedy_unreadable}")"
+    fi
+    sed -i 's|printf /fixture/pkg;|printf "/fixture/a b";|' "${remedy_probe}"
+    remedy_mismatch="$(bash "${remedy_probe}" mismatch 1 no 2>&1 || true)"
+    if grep -qxF "  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/a\\ b" <<<"${remedy_mismatch}"; then
+        pass "the removal quotes the directory for a shell, so a space does not split it into two paths"
+    else
+        fail "the removal of a directory holding a space: $(tr '\n' '|' <<<"${remedy_mismatch}")"
     fi
 fi
 

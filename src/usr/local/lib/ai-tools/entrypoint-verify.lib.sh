@@ -565,7 +565,8 @@ ai_tools_entrypoint_verify__read_installed_version() {
 #   is a no-op at an already-installed version, so reprovisioning leaves the modified file exactly where it is
 #   and the host goes on refusing with no explanation. Removing this directory is what makes the next
 #   `atr admin system bootstrap` fetch the package again. One reader, so the launch refusal and the relabel
-#   helper name the same path.
+#   helper name the same path, each in a removal run as the sandbox account, for the reason updater.rule.md gives
+#   with the remedy.
 #
 #   The entrypoint path and the package name reach a terminal inside a command carrying `rm -rf`, so each is
 #   clamped: the version directory must be absolute and `..`-free, and the package name only to the shape npm gives one.

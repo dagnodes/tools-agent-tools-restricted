@@ -148,17 +148,19 @@ else
 fi
 
 # ── The remedy for a changed binary ──────────────────────────────────────────────────────────
-# Where the package directory is derived, the remedy removes it and reprovisions; where it is not, the remedy is
-# the provisioning command alone, as the launch's refusal names it. The package-directory reader is stubbed both ways.
+# Where the package directory is derived, the remedy removes it as the sandbox account and reprovisions; where it is
+# not, the remedy is the provisioning command alone, as the launch's refusal names it. The package-directory reader is
+# stubbed both ways, and once to a directory holding a space, which the line quotes for a shell. The checkout's helper
+# carries the account as the token install.sh substitutes, so the probe takes the same substitution.
 section "the remedy names the provisioning command alone where no package directory is derived"
 remedy_probe="${TESTDIR}/remedy.sh"
 {
     extract_function "${HELPER}" say
-    extract_function "${HELPER}" reinstall_remedy
+    extract_function "${HELPER}" reinstall_remedy | sed "s/@SANDBOX_USER@/${SANDBOX_USER}/g"
     extract_function "${HELPER}" _ai_tools_relabel_agent__print_reinstall_remedy
     # shellcheck disable=SC2016  # the probe expands these, not this shell
     printf '%s\n' 'ai_tools_providers__read_agent_manifest_field() { printf "@acme/cli"; }' \
-        'ai_tools_entrypoint_verify__find_package_dir() { [[ -n "${1:-}" && "$1" == /fixture/pkg/* ]] && printf "/fixture/pkg"; return 0; }' \
+        'ai_tools_entrypoint_verify__find_package_dir() { case "${1:-}" in /fixture/pkg/*) printf /fixture/pkg ;; "/fixture/a b/"*) printf "/fixture/a b" ;; esac; return 0; }' \
         '_ai_tools_relabel_agent__print_reinstall_remedy acme "$1"'
 } > "${remedy_probe}"
 if ! command grep -q '^reinstall_remedy() {' "${remedy_probe}" \
@@ -166,10 +168,17 @@ if ! command grep -q '^reinstall_remedy() {' "${remedy_probe}" \
     fail "${HELPER} does not define the remedy functions, so the remedy cannot be driven"
 else
     OUT="$(bash "${remedy_probe}" /fixture/pkg/bin/acme 2>&1)" || true
-    if command grep -qF 'sudo rm -rf /fixture/pkg' <<< "${OUT}" && command grep -qF 'atr admin system bootstrap' <<< "${OUT}"; then
-        pass "control: a derived package directory is removed ahead of the provisioning command"
+    if command grep -qxF "  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/pkg" <<< "${OUT}" \
+            && ! command grep -qF 'sudo rm' <<< "${OUT}" && command grep -qF 'atr admin system bootstrap' <<< "${OUT}"; then
+        pass "control: a derived package directory is removed as ${SANDBOX_USER} ahead of the provisioning command, and not by root"
     else
         fail "control: the remedy over a package directory: ${OUT//$'\n'/ | }"
+    fi
+    OUT="$(bash "${remedy_probe}" '/fixture/a b/bin/acme' 2>&1)" || true
+    if command grep -qxF "  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/a\\ b" <<< "${OUT}"; then
+        pass "the removal quotes the directory for a shell, so a space does not split it into two paths"
+    else
+        fail "the removal of a directory holding a space: ${OUT//$'\n'/ | }"
     fi
     OUT="$(bash "${remedy_probe}" /fixture/elsewhere/acme 2>&1)" || true
     if command grep -qxF 'ai-tools-relabel-agent:   atr admin system bootstrap' <<< "${OUT}" \

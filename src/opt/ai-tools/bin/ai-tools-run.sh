@@ -1001,9 +1001,11 @@ audit info "entrypoint: agent=${agent_name} pin=${entrypoint_pin_verdict} requir
 
 # The remedy that replaces the binary, for the two refusals that end with it. It is NOT the provisioning command on its
 # own: its npm step is a no-op at an already-installed version, so a modified binary would survive it and every launch
-# would go on refusing. The package directory goes first, after every session has ended, so no process of this account
-# is running while root removes it; the operator lets each session finish or stops them all. The library composes
-# the directory, and prints nothing where the entrypoint does not sit inside one.
+# would go on refusing. The package directory goes first, after every session has ended, since a session executing
+# from the package loses it when the directory goes; the operator lets each session finish or stops them all.
+# The removal runs as this account, for the reason updater.rule.md gives with the remedy. The library composes
+# the directory, and prints nothing where the entrypoint does not sit inside one; the path goes through `printf %q`
+# after `--`, so the line pastes into a shell as the one command it prints.
 declare -a entrypoint_remedy=( '  atr admin system bootstrap' )
 if [[ "${entrypoint_pin_verdict}" == mismatch || "${entrypoint_pin_verdict}" == unreadable ]]; then
     entrypoint_package_dir=""
@@ -1011,8 +1013,9 @@ if [[ "${entrypoint_pin_verdict}" == mismatch || "${entrypoint_pin_verdict}" == 
         && entrypoint_package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${session_exec_path}" \
                "$(ai_tools_providers__read_agent_manifest_field "${agent_name}" npm_package || true)" 2>/dev/null || true)"
     if [[ -n "${entrypoint_package_dir}" ]]; then
+        printf -v entrypoint_package_dir '%q' "${entrypoint_package_dir}"
         entrypoint_remedy=( 'End every running session first -- let each finish, or stop them all:' \
-            '  atr stop' "  sudo rm -rf ${entrypoint_package_dir}" "${entrypoint_remedy[@]}" )
+            '  atr stop' "  sudo -u @SANDBOX_USER@ rm -rf -- ${entrypoint_package_dir}" "${entrypoint_remedy[@]}" )
     fi
 fi
 
