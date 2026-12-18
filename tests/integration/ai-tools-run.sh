@@ -1275,7 +1275,7 @@ gate_probe="${TESTDIR:-$(mktemp -d)}/gate-probe.sh"
         'ai_tools_entrypoint_verify__read_pin_kind() { printf verified; }' \
         'ai_tools_entrypoint_verify__read_stale_field() { return 1; }' \
         'ai_tools_entrypoint_verify__get_pin_path() { printf /fixture/pin; }' \
-        'ai_tools_providers__read_agent_manifest_field() { return 0; }'
+        'ai_tools_providers__read_agent_manifest_field() { [[ "$1" == acme && "$2" == npm_package ]] && printf @acme/agent; return 0; }'
     printf '%s\n' "${gate_text}"
     printf '%s\n' 'printf "started\n"'
 } > "${gate_probe}"
@@ -1308,17 +1308,17 @@ GATE
     else
         fail "the installed shim's pin gate: $(printf '%s; ' "${gate_faults[@]}")"
     fi
-    # The same text composes the replacement the refusals that end with it print. The probe's package-directory reader
-    # answers a fixture directory for the arguments the shim must pass -- the entrypoint, and the npm_package
-    # the manifest reader answers -- and does not print a path for any other, and `refuse` prints every line: `mismatch`
-    # and `unreadable` each end with the replacement, the removal run as the sandbox account, and print none of its
-    # lines twice, and `unreadable` keeps the relabel ahead of it. A directory holding a space is quoted for a shell.
-    # With the reader declining, as it does for a path that is not one shell word, each ends with the provisioning
-    # command alone.
+    # The same text composes the replacement the refusals that end with it print. The probe's manifest reader answers
+    # `acme`'s npm_package, and in the remedy probe the package-directory reader answers a fixture directory
+    # for the arguments the shim must pass -- the entrypoint and that package -- and does not print a path for any
+    # other, and `refuse` prints every line: `mismatch` and `unreadable` each end with the replacement, the removal run
+    # as the sandbox account, and print none of its lines twice, and `unreadable` keeps the relabel ahead of it.
+    # A directory holding a space is quoted for a shell. The refusal probe differs in the package-directory reader
+    # alone, which declines, as it does for a path that is not one shell word: each refusal keeps its code and ends
+    # with the provisioning command alone.
     remedy_probe="${TESTDIR:-$(mktemp -d)}/gate-remedy-probe.sh"
     refusal_probe="${TESTDIR:-$(mktemp -d)}/gate-refusal-probe.sh"
     sed -e 's|^ai_tools_entrypoint_verify__find_package_dir() { return 1; }$|ai_tools_entrypoint_verify__find_package_dir() { [[ "$1" == /fixture/acme \&\& "$2" == @acme/agent ]] \&\& printf /fixture/pkg; }|' \
-        -e 's|^ai_tools_providers__read_agent_manifest_field() { return 0; }$|ai_tools_providers__read_agent_manifest_field() { [[ "$2" == npm_package ]] \&\& printf @acme/agent; return 0; }|' \
         -e 's|^audit() { :; }; refuse() .*$|audit() { :; }; refuse() { printf "%s\\n" "$@"; exit 1; }|' \
         "${gate_probe}" > "${remedy_probe}"
     sed -e 's|^audit() { :; }; refuse() .*$|audit() { :; }; refuse() { printf "%s\\n" "$@"; exit 1; }|' \
@@ -1333,7 +1333,8 @@ GATE
     replacement_line="$(grep -nxF 'End every running session first -- let each finish, or stop them all:' \
         <<<"${remedy_unreadable}" || true)"
     if [[ "$(grep -c '&& printf /fixture/pkg; }$' "${remedy_probe}")" != 1 \
-            || "$(grep -c 'printf @acme/agent; return 0; }$' "${remedy_probe}")" != 1 \
+            || "$(grep -c '"$1" == acme && "$2" == npm_package ]] && printf @acme/agent; return 0; }$' "${remedy_probe}")" != 1 \
+            || "$(grep -c '"$1" == acme && "$2" == npm_package ]] && printf @acme/agent; return 0; }$' "${refusal_probe}")" != 1 \
             || "$(grep -c 'refuse() { printf' "${remedy_probe}")" != 1 \
             || "$(grep -c 'refuse() { printf' "${refusal_probe}")" != 1 \
             || "$(grep -c '^ai_tools_entrypoint_verify__find_package_dir() { return 1; }$' "${refusal_probe}")" != 1 ]]; then
@@ -1357,10 +1358,16 @@ GATE
         else
             fail "the removal of a directory holding a space: $(tr '\n' '|' <<<"${remedy_mismatch}")"
         fi
-        check_replacement "with the package directory not composed, mismatch ends with the provisioning command alone" \
-            "$(bash "${refusal_probe}" mismatch 1 no 2>&1 || true)" "  atr admin system bootstrap"
-        check_replacement "with the package directory not composed, unreadable ends with the provisioning command alone" \
-            "$(bash "${refusal_probe}" unreadable 2 no 2>&1 || true)" "  atr admin system bootstrap"
+        refusal_mismatch="$(bash "${refusal_probe}" mismatch 1 no 2>&1 || true)"
+        refusal_unreadable="$(bash "${refusal_probe}" unreadable 2 no 2>&1 || true)"
+        [[ "${refusal_mismatch}" == MSG-H7S2$'\n'* ]] \
+            && check_replacement "with the package directory not composed, mismatch ends with the provisioning command alone" \
+                "${refusal_mismatch}" "  atr admin system bootstrap" \
+            || fail "the mismatch refusal probe did not refuse under MSG-H7S2: $(tr '\n' '|' <<<"${refusal_mismatch}")"
+        [[ "${refusal_unreadable}" == MSG-G5R6$'\n'* ]] \
+            && check_replacement "with the package directory not composed, unreadable ends with the provisioning command alone" \
+                "${refusal_unreadable}" "  atr admin system bootstrap" \
+            || fail "the unreadable refusal probe did not refuse under MSG-G5R6: $(tr '\n' '|' <<<"${refusal_unreadable}")"
     fi
 fi
 
