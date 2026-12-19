@@ -1054,7 +1054,7 @@ assert_acl_records() {  # assert_acl_records <what> <want-status> <want-records>
     local -a acl_records=()
     shift 3
     printf '%s\0' "$@" > "${work}/masked.list"
-    ai_tools_project_permissions__read_acls_naming_other_accounts "${work}/masked.list" "${work}" "${ma}" \
+    ai_tools_project_permissions__read_project_acl_records "${work}/masked.list" "${work}" "${ma}" \
         "${scan_uid}" 2 "${scan_gid}" acl_records read_detail || read_status=$?
     for (( index = 0; index < ${#acl_records[@]}; index += 5 )); do
         entry=""
@@ -1069,6 +1069,8 @@ assert_acl_records() {  # assert_acl_records <what> <want-status> <want-records>
                 1) entry="none" ;;
                 *) entry="unparsed" ;;
             esac
+        elif [[ "${acl_records[index]}" == skip ]]; then
+            entry="${acl_records[index+4]}"
         fi
         got+="${acl_records[index]}:${acl_records[index+1]#"${ma}"}:${acl_records[index+2]}:${entry} "
     done
@@ -1107,6 +1109,18 @@ feed"
         scan_uid_saved="${scan_uid}" scan_uid=4242
         assert_acl_records "a path held by an account other than the operator and the sandbox account" 0 "" \
             "${ma}/other-group"
+        # The root takes a record whatever it holds: one the walk does not write says why, so a reading without a record
+        # of it is told from one that read it.
+        assert_acl_records "a root held by another account takes a skip record" 0 "skip::d:owner " "${ma}"
+        scan_uid="${scan_uid_saved}"
+        chmod 0700 "${ma}"
+        assert_acl_records "an owner-only root takes a skip record" 0 "skip::d:owner-only " "${ma}"
+        chmod 0750 "${ma}"
+        assert_acl_records "control: the open root takes its ACL record" 0 "acl::d:none " "${ma}"
+        assert_acl_records "a child gone since the walk listed it is not a record" 0 "" "${ma}/gone"
+        assert_acl_records "control: the same list with a child that is there" 0 "acl:/other-group:f:group:65533:rw- " \
+            "${ma}/gone" "${ma}/other-group"
+        scan_uid_saved="${scan_uid}" scan_uid=4242
         scan_uid=op
         assert_acl_records "an operator id that is not a number" 1 "" "${ma}"
         scan_uid="${scan_uid_saved}"
@@ -1125,11 +1139,107 @@ feed"
         else
             skip "scan reader: a path that does not open" "root reads through a closed directory"
         fi
+        # A read of the descriptor held that fails is not a path that is gone: the records program is run
+        # with os.getxattr replaced for one path by a call failing ENOENT, and the path reads as unread, the stream
+        # still ends in its end record, and the program exits 4. The same program with the real call is the control.
+        records_run() {  # records_run <prelude> <path...>: the records program, the prelude run ahead of its body
+            local prelude="$1" status=0 detail=""
+            shift
+            printf '%s\0' "$@" > "${work}/records.list"
+            /usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}${prelude}${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS}" \
+                "${ma}" "${scan_uid}" 2 "${scan_gid}" < "${work}/records.list" > "${work}/records.out" \
+                2>/dev/null || status=$?
+            run_records=()
+            _ai_tools_project_permissions__read_record_capture "${work}/records.out" "$#" run_records detail \
+                || status="${status}+capture"
+            run_status="${status}"
+        }
+        failing_lookup='
+_real_getxattr = os.getxattr
+def _failing_getxattr(path, *arguments, **keywords):
+    if os.readlink(path).endswith("/other-group"):
+        raise OSError(errno.ENOENT, "a lookup that failed")
+    return _real_getxattr(path, *arguments, **keywords)
+os.getxattr = _failing_getxattr
+'
+        records_run "${failing_lookup}" "${ma}/other-group"
+        if [[ "${run_status}" == 4 && "${run_records[0]:-}" == unread && "${run_records[4]:-}" == ENOENT ]]; then
+            pass "scan reader: a read of the descriptor held that fails ENOENT reads as unread, exit 4, the stream whole"
+        else
+            fail "scan reader: a failed descriptor read: status ${run_status}, [${run_records[*]:-}]"
+        fi
+        records_run "" "${ma}/other-group"
+        if [[ "${run_status}" == 0 && "${run_records[0]:-}" == acl ]]; then
+            pass "scan reader: control: the same path with the real call reads as its ACL record"
+        else
+            fail "scan reader: control: status ${run_status}, [${run_records[*]:-}] -- the case above is not evidence"
+        fi
     else
         skip "scan reader" "setfacl refused a default ACL on ${TESTDIR}"
     fi
 else
     skip "scan reader" "setfacl or /usr/bin/python3 not installed"
+fi
+
+section "project-permissions: the records stream's end, and a decoded ACL's validation (unit)"
+# _ai_tools_project_permissions__read_record_capture over crafted streams: a whole stream ends in an `end` record
+# counting the records before it and the paths listed; a stream short of it, one whose counts differ, one cut inside
+# a record, and a capture that does not read are each incomplete, with the whole records before the cut kept.
+capture_is() {  # capture_is <what> <file> <listed-count> <want-status> <want-records>
+    local status=0 detail="" got=""
+    local -a records=()
+    _ai_tools_project_permissions__read_record_capture "$2" "$3" records detail || status=$?
+    got="${records[*]:-}"
+    if (( status == $4 )) && [[ "${got}" == "$5" ]]; then
+        pass "records stream: $1 -> ${status} [${got}]${detail:+ (${detail})}"
+    else
+        fail "records stream: $1 -> ${status} [${got}] (${detail}), want $4 [$5]"
+    fi
+}
+record_stream() { printf '%s\0' "$@" > "${work}/stream"; }
+record_stream acl /p/a f 640 "user::rw-" end 1 2 "" ""
+capture_is "a whole stream" "${work}/stream" 2 0 "acl /p/a f 640 user::rw-"
+record_stream acl /p/a f 640 "user::rw-"
+capture_is "a stream short of its end record" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
+record_stream acl /p/a f 640 "user::rw-" end 1 3 "" ""
+capture_is "an end record counting another number of paths" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
+record_stream acl /p/a f 640 "user::rw-" end 2 2 "" ""
+capture_is "an end record counting another number of records" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
+record_stream acl /p/a f 640 "user::rw-" unread /p/b f
+capture_is "a stream cut inside a record" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
+capture_is "a capture that does not read" "${work}/no-such-stream" 2 1 ""
+
+# decode_acl over crafted values: each value outside the form the kernel writes raises, ahead of any reader's filter,
+# beside a valid control holding a named entry under a mask.
+if [[ -x /usr/bin/python3 ]]; then
+    decode_is() {  # decode_is <what> <want: ok|error> <python list of (tag, perm, id)>
+        local got
+        got="$(/usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}"'
+entries = '"$3"'
+data = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *entry) for entry in entries)
+try:
+    decode_acl(data)
+    print("ok")
+except ValueError as error:
+    print("error: %s" % error)
+' 2>&1)"
+        if [[ "${got}" == "$2"* ]]; then pass "decode: $1 -> ${got}"; else fail "decode: $1 -> ${got}, want $2"; fi
+    }
+    undefined=0xFFFFFFFF
+    base="(0x01, 6, ${undefined}), (0x04, 4, ${undefined}), (0x20, 0, ${undefined})"
+    decode_is "control: a valid ACL with a named entry under a mask" ok "[${base}, (0x02, 6, 5001), (0x10, 4, ${undefined})]"
+    decode_is "control: the base entries alone" ok "[${base}]"
+    decode_is "a header alone" error "[]"
+    decode_is "an entry set short of other::" error "[(0x01, 6, ${undefined}), (0x04, 4, ${undefined})]"
+    decode_is "an unknown tag" error "[${base}, (0x40, 4, ${undefined})]"
+    decode_is "a permission field outside rwx" error "[${base}, (0x02, 8, 5001), (0x10, 4, ${undefined})]"
+    decode_is "a qualifier on a base entry" error "[(0x01, 6, 0), (0x04, 4, ${undefined}), (0x20, 0, ${undefined})]"
+    decode_is "a named entry without a qualifier" error "[${base}, (0x02, 6, ${undefined}), (0x10, 4, ${undefined})]"
+    decode_is "one identity twice" error "[${base}, (0x02, 6, 5001), (0x02, 4, 5001), (0x10, 4, ${undefined})]"
+    decode_is "a base entry twice" error "[${base}, (0x20, 0, ${undefined})]"
+    decode_is "a named entry without a mask" error "[${base}, (0x08, 6, 5001)]"
+else
+    skip "decode" "/usr/bin/python3 not installed"
 fi
 
 finish

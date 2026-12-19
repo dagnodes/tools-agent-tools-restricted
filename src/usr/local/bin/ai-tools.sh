@@ -1748,23 +1748,25 @@ _ai_tools_ai_tools__build_scan_covering_lines() {
     done
 }
 
-# _ai_tools_ai_tools__scan_masked_entries <dir> <work-dir> <paths-array> <kinds-map> <details-map> <root-verdict-var>
-# <root-detail-var>
-# <detail-var>  -- fill <paths-array>, in the order the walk listed them, with the paths ai-tools-setfacl's walk would
-# leave because the mask it writes would bring another account's entry into effect, the calculation the helper decides
-# from (ai_tools_project_permissions__find_entry_gaining_permissions, passed the masks the helper writes), or because
-# their ACL did not read. <kinds-map> holds `entry` or `unread` under each path and <details-map> the entry
-# or the reason. The walk lists the paths the helper writes: the directories and regular files the operator
-# or the sandbox account holds, with a group or other bit, in any group; the skip list, the project's `.git` directory,
-# owner-only directories and this project's '!'-excluded subtrees pruned, a hit under an excluded or disabled line
-# or with a secret-named component (where the caller's secret_patterns_loaded says the owner's patterns loaded) dropped,
-# and a path under a directory already in the array dropped, since the helper leaves a directory with its subtree. Each
-# ACL is read as this account through ai_tools_project_permissions__read_acls_naming_other_accounts. The project root is
-# read first and decided apart: <root-verdict-var> takes `none`, `entry` or `unread`, and <root-detail-var> the entry
-# or the reason; a root whose reading did not complete is `unread`. Returns 1, with <detail-var> naming
-# why, when the walk or the reader did not complete; the paths it did read stay in the array. Detection: the helper's
-# own reading on the pinned inode decides.
-_ai_tools_ai_tools__scan_masked_entries() {
+# _ai_tools_ai_tools__read_claim_acl_review <dir> <work-dir> <paths-array> <kinds-map> <details-map> <root-verdict-var>
+# <root-detail-var> <detail-var>  -- fill <paths-array>, in the order the walk listed them, with the paths
+# ai-tools-setfacl's walk would leave because the mask it writes would bring another account's entry into effect,
+# the calculation the helper decides from (ai_tools_project_permissions__find_entry_gaining_permissions, passed
+# the masks the helper writes and the group the walk passes over on the path), or because their ACL did not read.
+# <kinds-map> holds `entry` or `unread` under each path and <details-map> the entry or the reason. The walk lists
+# the paths the helper writes: the directories and regular files the operator or the sandbox account holds, with a group
+# or other bit, in any group; the skip list, the project's `.git` directory, owner-only directories and this project's
+# '!'-excluded subtrees pruned, a hit under an excluded or disabled line or with a secret-named component (where
+# the caller's secret_patterns_loaded says the owner's patterns loaded) dropped, and a path under a directory already
+# in the array dropped, since the helper leaves a directory with its subtree. Each ACL is read as this account
+# through ai_tools_project_permissions__read_project_acl_records. The project root is read first and decided apart
+# from its own record: <root-verdict-var> takes `entry` or `unread`, with <root-detail-var> the entry or the reason,
+# or `none` for a root whose ACL does not hold an entry that gains a bit and for one the walk does not write (`skip`,
+# its owner or its seal, which the claim's own root checks refuse); a reading that does not hold a record of the root is
+# `unread`. A record whose ACL text the calculation does not read is `unread` for its path and leaves the scan
+# incomplete. Returns 1, with <detail-var> naming why, when the walk or the reader did not complete; the paths it did
+# read stay in the array. Detection: the helper's own reading on the pinned inode decides.
+_ai_tools_ai_tools__read_claim_acl_review() {
     local dir="$1" work="$2" exclusion status=0 reader_status=0 index state path type mode text entry entry_status
     local excluded_status operator_uid sandbox_uid sandbox_gid operators_gid reader_detail="" ancestor owner_mask
     local default_mask exempt_operators_group_id
@@ -1803,7 +1805,7 @@ _ai_tools_ai_tools__scan_masked_entries() {
     ai_tools_project_permissions__read_operators_group_id operators_gid || true
     if ! claim_write_list "${work}/masked.list" "${scan_paths[@]}"; then
         reader_status=1 reader_detail="the path list for the ACL reader could not be written"
-    elif ! ai_tools_project_permissions__read_acls_naming_other_accounts "${work}/masked.list" "${work}" "${dir}" \
+    elif ! ai_tools_project_permissions__read_project_acl_records "${work}/masked.list" "${work}" "${dir}" \
             "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" records reader_detail; then
         reader_status=1
     fi
@@ -1831,6 +1833,16 @@ _ai_tools_ai_tools__scan_masked_entries() {
             [[ "${secret_patterns_loaded:-false}" == true ]] && _ai_tools_ai_tools__is_secret_drift_path "${dir}" "${path}" \
                 && continue
         fi
+        if [[ "${state}" == skip ]]; then
+            # The reader writes a `skip` record for the root alone, naming why the walk does not write it.
+            if [[ "${path}" == "${dir}" ]]; then
+                _masked_scan_root_verdict=none _masked_scan_root_detail=""
+            else
+                [[ -n "${_masked_scan_detail}" ]] \
+                    || _masked_scan_detail="the ACL reader wrote a record this scan does not read: $(ai_tools_log__sanitize "${path}")"
+            fi
+            continue
+        fi
         entry="" entry_status=2 owner_mask="" default_mask="" exempt_operators_group_id=""
         [[ "${type}" == d ]] && default_mask=rwx
         ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${path}" "${operators_gid}"
@@ -1838,6 +1850,12 @@ _ai_tools_ai_tools__scan_masked_entries() {
             entry_status=0
             ai_tools_project_permissions__find_entry_gaining_permissions entry "${text}" "${owner_mask}" "${default_mask}" \
                 "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_operators_group_id}" || entry_status=$?
+            # A text the calculation does not read is a path not read, and a scan that did not read every path.
+            if (( entry_status == 2 )); then
+                text="its ACL text did not parse"
+                [[ -n "${_masked_scan_detail}" ]] \
+                    || _masked_scan_detail="an ACL text did not parse: $(ai_tools_log__sanitize "${path}")"
+            fi
         fi
         if [[ "${path}" == "${dir}" ]]; then
             case "${entry_status}" in
@@ -1856,20 +1874,17 @@ _ai_tools_ai_tools__scan_masked_entries() {
         fi
         [[ "${type}" == d ]] && left_directories["${path}"]=1
     done
-    # A complete reading that does not hold a record of the root read a root the walk does not write.
-    if (( reader_status == 0 )) && [[ "${_masked_scan_root_verdict}" == unread \
-            && "${_masked_scan_root_detail}" == "the reading did not reach it" ]]; then
-        _masked_scan_root_verdict=none _masked_scan_root_detail=""
-    fi
+    # A reading that does not hold a record of the root leaves it `unread`, the verdict it started at: the reader writes
+    # one for the root whatever it holds.
     [[ -z "${_masked_scan_detail}" ]]
 }
 
-# _ai_tools_ai_tools__is_left_for_entry <path>  -- 0 when the claim's walk leaves <path> for another account's entry
-# or an ACL that did not read: <path> is in _AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS, or sits under a directory it holds.
-# The owner-side read fills the map from _ai_tools_ai_tools__scan_masked_entries, so a drift list does not offer
-# a repair the helper does not make.
+# _ai_tools_ai_tools__is_excluded_from_acl_repair_review <path>  -- 0 when the claim's walk leaves <path> for another
+# account's entry or an ACL that did not read: <path> is in _AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS, or sits
+# under a directory it holds. The owner-side read fills the map from _ai_tools_ai_tools__read_claim_acl_review,
+# so a drift list does not offer a repair the helper does not make.
 declare -A _AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS=() _AI_TOOLS_AI_TOOLS__MASKED_LEFT_DIRECTORIES=()
-_ai_tools_ai_tools__is_left_for_entry() {
+_ai_tools_ai_tools__is_excluded_from_acl_repair_review() {
     local _path="$1"
     [[ -n "${_path}" && -n "${_AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS[${_path}]+set}" ]] && return 0
     # An associative array refuses the empty key, which the walk up from `/x` reaches, so the loop stops ahead of it.
@@ -2819,7 +2834,7 @@ label_drift_lines() {
 }
 
 # _ai_tools_ai_tools__format_masked_entry_lines <path...>  --
-# print each path _ai_tools_ai_tools__scan_masked_entries reported, with the entry the claim's mask would bring
+# print each path _ai_tools_ai_tools__read_claim_acl_review reported, with the entry the claim's mask would bring
 # into effect, or why its ACL did not read, and its ownership and mode as the owner-side read saw it. The entries are
 # read from the claim's masked_kinds and masked_details maps, in scope wherever the claim calls this.
 _ai_tools_ai_tools__format_masked_entry_lines() {
@@ -2860,7 +2875,7 @@ claim_load_libraries() {
             ai_tools_project_permissions__check_group ai_tools_project_permissions__find_paths_with_narrow_acl_entries \
             ai_tools_project_permissions__find_entry_gaining_permissions \
             ai_tools_project_permissions__read_operators_group_id ai_tools_project_permissions__get_exempt_group_id \
-            ai_tools_project_permissions__read_acls_naming_other_accounts; do
+            ai_tools_project_permissions__read_project_acl_records; do
         declare -F "${function}" >/dev/null 2>&1 || loaded=false
     done
     if ! ${loaded}; then
@@ -3220,13 +3235,14 @@ require_open_project_root() {
 }
 
 # _ai_tools_ai_tools__require_project_root_without_masked_entry <dir> <verdict> <detail> <has-registry-entry>  --
-# die when <verdict>, the owner-side read's reading of the project root's ACL (_ai_tools_ai_tools__scan_masked_entries),
-# is `entry` or `unread`: ai-tools-setfacl and ai-tools-setgid leave such a root and every path under it, so a claim
-# would register a tree in which it grants the agent no access. <detail> is the entry or why the ACL did not read.
-# Neither refusal names a command that changes the ACL: the entry is the operator's, and the refusal says to remove it
-# or narrow it to what it grants now. <has-registry-entry> is true for a root a registry line names, enabled
-# or disabled, whose line the refusal keeps. A directory projects create made is named by the refusal, so the create's
-# leftover-directory line is not printed. The consequence is cli.rule.md's (Claim in place).
+# die when <verdict>, the owner-side read's reading of the project root's ACL
+# (_ai_tools_ai_tools__read_claim_acl_review), is `entry` or `unread`: ai-tools-setfacl and ai-tools-setgid leave such
+# a root and every path under it, so a claim would register a tree in which it grants the agent no access. <detail> is
+# the entry or why the ACL did not read. Neither refusal names a command that changes the ACL: the entry is
+# the operator's, and the refusal says to remove it or narrow it to what it grants now. <has-registry-entry> is true
+# for a root a registry line names, enabled or disabled, whose line the refusal keeps. A directory projects create made
+# is named by the refusal, so the create's leftover-directory line is not printed. The consequence is cli.rule.md's
+# (Claim in place).
 _ai_tools_ai_tools__require_project_root_without_masked_entry() {
     local d="$1" verdict="$2" detail reason remedy has_registry_entry="$4"
     detail="$(ai_tools_log__sanitize "$3")"
@@ -3411,7 +3427,7 @@ inspect_write_tree_records() {
     local -A masked_kinds=() masked_details=()
     local masked_root_verdict="" masked_root_detail="" masked_written=0
     status=complete detail=""
-    _ai_tools_ai_tools__scan_masked_entries "${d}" "${CLAIM_WORK}" masked_paths masked_kinds masked_details masked_root_verdict \
+    _ai_tools_ai_tools__read_claim_acl_review "${d}" "${CLAIM_WORK}" masked_paths masked_kinds masked_details masked_root_verdict \
         masked_root_detail detail || status=incomplete
     inspect_write_record root-acl "${masked_root_verdict}" "${masked_root_detail}"
     for scanned_path in "${masked_paths[@]}"; do
@@ -3434,7 +3450,7 @@ inspect_write_tree_records() {
             skip_list_loaded=true
         fi
         for scanned_path in "${drift[@]}"; do
-            _ai_tools_ai_tools__is_left_for_entry "${scanned_path}" && continue
+            _ai_tools_ai_tools__is_excluded_from_acl_repair_review "${scanned_path}" && continue
             repair_reach=reachable
             if ${skip_list_loaded} && under_skip_listed_name "${d}" "${scanned_path}"; then repair_reach="skip-listed"; fi
             if [[ "${repair_reach}" == reachable ]]; then
@@ -3460,7 +3476,7 @@ inspect_write_tree_records() {
         status=complete detail=""
         narrow_acl_entry_scan "${d}" "${CLAIM_WORK}" paths_with_narrow_acl_entries detail || status=incomplete
         for scanned_path in "${paths_with_narrow_acl_entries[@]}"; do
-            _ai_tools_ai_tools__is_left_for_entry "${scanned_path}" && continue
+            _ai_tools_ai_tools__is_excluded_from_acl_repair_review "${scanned_path}" && continue
             (( narrow_acl_entries_written <= CLAIM_SCAN_CAP )) || break
             narrow_acl_entries_written=$(( narrow_acl_entries_written + 1 ))
             owner_group_mode_before="$(stat -c '%U:%G %a' -- "${scanned_path}" 2>/dev/null)" || owner_group_mode_before='?'
@@ -3948,7 +3964,7 @@ cmd_project_claim() {
     }
 
     # The paths ai-tools-setfacl and ai-tools-setgid leave for another account's ACL entry, from the owner-side read's
-    # scan (_ai_tools_ai_tools__scan_masked_entries); the helpers' own reading on each pinned path decides, and their
+    # scan (_ai_tools_ai_tools__read_claim_acl_review); the helpers' own reading on each pinned path decides, and their
     # closing lines count what they left. Shown on the no-op path too, since a re-claim leaves each as the first claim
     # did.
     _ai_tools_ai_tools__notice_masked_entries() {

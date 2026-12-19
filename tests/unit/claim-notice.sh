@@ -4,11 +4,12 @@
 # Hermetic check of what the claim reports ahead of its first write. The owner-only refusal reads the owner-side read's
 # mode of the project root and refuses a mode without a group or other bit, under one code for a root no registry line
 # names and another for a listed one, and the refusal of a root whose ACL holds another account's masked entry, or did
-# not read, takes the same pair of shapes. The registered projects under a target are read in the claim's own shell,
-# so a registry the readers refuse ends the claim. The refusal of a path under a directory the operator cannot enter
-# names, on a `--for` run, the traverse grant, the command again, the restore of the directory's ACL and the getfacl,
-# the refusal of a path that does not exist names the listing to a verb that acts on a registered project, and a claim
-# or a create overlapping an operator's ai-tools configuration directory is refused.
+# not read, takes the same pair of shapes; the root's verdict is read from the root's own record, so a reading without
+# one refuses. The registered projects under a target are read in the claim's own shell, so a registry the readers
+# refuse ends the claim. The refusal of a path under a directory the operator cannot enter names, on a `--for` run,
+# the traverse grant, the command again, the restore of the directory's ACL and the getfacl, the refusal of a path
+# that does not exist names the listing to a verb that acts on a registered project, and a claim or a create overlapping
+# an operator's ai-tools configuration directory is refused.
 #
 # Each function is read out of the checkout's ai-tools.sh as text, through extract_function, and run in a fresh shell
 # with die stubbed; a 750 root passing and a run without `--for` are the controls. The printed grant and restore also
@@ -135,6 +136,76 @@ else
     out="$(masked_root_run entry user:65534:rwx false /other)"
     command grep -qx "left=/other" <<<"${out}" && pass "a leftover-directory name for another directory is kept" \
         || fail "the refusal changed another directory's leftover-directory name: $(_san "${out}")"
+fi
+
+section "ai-tools projects claim: the root's verdict is read from the root's own record (unit)"
+# _ai_tools_ai_tools__read_claim_acl_review over a stubbed reader that returns a whole reading: a reading without
+# a record of the project root leaves the root `unread`, and the masked-entry refusal takes that verdict under MSG-F3Q3;
+# the root's ACL record and its `skip` record each read as `none`, the controls; and a record whose ACL text does not
+# parse reads `unread` and leaves the scan incomplete. The checkout's project-permissions.lib.sh supplies
+# the calculation; the walk runs over an empty fixture directory.
+review_text="$(extract_function "${CLI}" _ai_tools_ai_tools__read_claim_acl_review)"
+if [[ -z "${review_text}" || -z "${masked_root_text:-}" ]]; then
+    fail "ai-tools.sh does not define _ai_tools_ai_tools__read_claim_acl_review() in the form this file reads"
+else
+    review_dir="${TESTDIR}/review"; mkdir -p "${review_dir}"
+    # review_run <root-record> : the verdict, its detail and the scan's status, one per line, for a reading holding
+    #   <root-record> (`acl`, `skip`, `unparsed` or `none`) and one record of another path.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    review_run() {
+        "${BASH}" -c '
+            set -euo pipefail
+            source "$1"
+            OWNER_USER="$(id -un)" SANDBOX_USER="$(id -un)" SANDBOX_GROUP="$(id -gn)" SCAN_EXCLUSIONS=()
+            review_root_record="$3"
+            ai_tools_log__sanitize() { printf "%s" "$1"; }
+            ai_tools_skip_dirs__build_find_expression() { AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION=(); }
+            ai_tools_conf__is_path_excluded() { return 1; }
+            claim_write_list() { :; }
+            drift_walk_failure() { :; }
+            _ai_tools_ai_tools__build_scan_covering_lines() { local -n _covering_out="$1"; _covering_out=(); }
+            _ai_tools_ai_tools__is_secret_drift_path() { return 1; }
+            ai_tools_project_permissions__read_project_acl_records() {
+                local -n _records_out="$7"
+                _records_out=()
+                case "${review_root_record}" in
+                    acl)      _records_out+=(acl "$3" d 750 "$(printf "user::rwx\ngroup::r-x\nother::---")") ;;
+                    skip)     _records_out+=(skip "$3" d 700 owner-only) ;;
+                    unparsed) _records_out+=(acl "$3" d 750 "user::rwx") ;;
+                esac
+                _records_out+=(acl "$3/other" f 640 "$(printf "user::rw-\ngroup::r--\nother::---")")
+                return 0
+            }
+            eval "$2"
+            local_paths=() status=0
+            declare -A local_kinds=() local_details=()
+            root_verdict="" root_detail="" scan_detail=""
+            _ai_tools_ai_tools__read_claim_acl_review "$4" "$4" local_paths local_kinds local_details root_verdict \
+                root_detail scan_detail || status=$?
+            printf "%s\n%s\n%s\n" "${root_verdict}" "${root_detail}" "${status}"
+        ' _ "${ROOT}/src/usr/local/lib/ai-tools/project-permissions.lib.sh" "${review_text}" "$1" "${review_dir}" 2>&1
+    }
+    review_case() {  # review_case <root-record> <want-verdict> <want-status> <what>
+        local got verdict status
+        got="$(review_run "$1")"
+        verdict="$(head -n 1 <<<"${got}")" status="$(tail -n 1 <<<"${got}")"
+        if [[ "${verdict}" == "$2" && "${status}" == "$3" ]]; then
+            pass "$4 -> ${verdict}, scan status ${status}"
+        else
+            fail "$4 -> $(_san "${got}"), want $2 and scan status $3"
+        fi
+    }
+    review_case acl none 0 "control: a reading holding the root's ACL record reads the root as none"
+    review_case skip none 0 "control: a reading holding the root's skip record reads the root as none"
+    review_case none unread 0 "a whole reading that holds no record of the root reads the root as unread"
+    review_case unparsed unread 1 "a root record whose ACL text does not parse reads unread and the scan as incomplete"
+    no_root_out="$(review_run none)"; no_root_verdict="${no_root_out%%$'\n'*}"
+    out="$(masked_root_run "${no_root_verdict}" "the reading did not reach it" false "")"
+    if [[ "$(head -n 1 <<<"${out}")" == MSG-F3Q3 && "$(tail -n 1 <<<"${out}")" == "rc=1" ]]; then
+        pass "a scan without a record of the root refuses the claim under MSG-F3Q3 with exit 1"
+    else
+        fail "a scan without a record of the root: $(_san "${out}")"
+    fi
 fi
 
 section "ai-tools projects claim: the registered projects under the target are read in the claim's own shell (unit)"
