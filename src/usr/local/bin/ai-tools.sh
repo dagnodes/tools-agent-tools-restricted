@@ -3159,17 +3159,19 @@ label_drift_lines() {
 }
 
 # _ai_tools_ai_tools__format_masked_entry_lines <path...>  --
-# print each path _ai_tools_ai_tools__read_claim_acl_review reported, with the entry the claim's mask would bring
-# into effect, or why its ACL did not read, and its ownership and mode as the owner-side read saw it. The entries are
-# read from the claim's masked_kinds and masked_details maps, in scope wherever the claim calls this.
+# print each path _ai_tools_ai_tools__read_claim_acl_review reported: its ownership and mode as the owner-side read saw
+# them, with the conflicting entry or why its ACL was not verified, then the path on a line of its own, so a long path
+# or entry does not move the columns. The entries are read from the claim's masked_kinds and masked_details maps,
+# in scope wherever the claim calls this.
 _ai_tools_ai_tools__format_masked_entry_lines() {
     local _path _detail _og _m
     for _path in "$@"; do
         if [[ "${masked_kinds[${_path}]:-}" == entry ]]; then _detail="${masked_details[${_path}]:-?}"
-        else _detail="ACL not read: ${masked_details[${_path}]:-?}"; fi
+        else _detail="ACL not verified (${masked_details[${_path}]:-?})"; fi
         IFS=' ' read -r _og _m <<< "${PATH_DETAIL_BEFORE[${_path}]:-? ?}"
-        printf '        %s%-18s %-4s %-16s %s%s\n' "${C_DIM}" "${_og}" "${_m:-?}" "$(ai_tools_log__sanitize "${_detail}")" \
-            "$(ai_tools_log__sanitize "${_path}")" "${C_RST}"
+        [[ ! "${_m:-}" =~ ^[0-7]{1,4}$ ]] || printf -v _m '%04o' "$(( 8#${_m} ))"
+        printf '      %s%-13s %-6s %s%s\n' "${C_DIM}" "${_og}" "${_m:-?}" "$(ai_tools_log__sanitize "${_detail}")" "${C_RST}"
+        printf '        %s\n\n' "$(ai_tools_log__sanitize "${_path}")"
     done
 }
 
@@ -3751,6 +3753,7 @@ inspect_write_tree_records() {
     local -a masked_paths=()
     local -A masked_kinds=() masked_details=()
     local masked_root_verdict="" masked_root_detail="" masked_written=0 left_other_bits=0 left_mode
+    local -i left_entry_total=0 left_unread_total=0
     status=complete detail=""
     _ai_tools_ai_tools__read_claim_acl_review "${d}" "${CLAIM_WORK}" masked_paths masked_kinds masked_details masked_root_verdict \
         masked_root_detail detail || status=incomplete
@@ -3758,8 +3761,9 @@ inspect_write_tree_records() {
     for scanned_path in "${masked_paths[@]}"; do
         _AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS["${scanned_path}"]=1
         [[ -d "${scanned_path}" && ! -L "${scanned_path}" ]] && _AI_TOOLS_AI_TOOLS__MASKED_LEFT_DIRECTORIES["${scanned_path}"]=1
-        # Whether the removal is needed is read over every path the walk leaves, ahead of the list's cap; a mode
-        # that does not read counts, since the removal reads it again as root.
+        # The totals, and whether the removal is needed, are read over every path the walk leaves, ahead of the list's
+        # cap; a mode that does not read counts for the removal, since the removal reads it again as root.
+        if [[ "${masked_kinds[${scanned_path}]}" == entry ]]; then left_entry_total+=1; else left_unread_total+=1; fi
         left_mode="$(stat -c '%a' -- "${scanned_path}" 2>/dev/null)" || left_mode=""
         if [[ ! "${left_mode}" =~ ^[0-7]+$ ]] || (( 8#${left_mode} & 07 )); then
             left_other_bits=$(( left_other_bits + 1 ))
@@ -3771,7 +3775,7 @@ inspect_write_tree_records() {
             "${masked_details[${scanned_path}]}" "${owner_group_mode_before}"
     done
     inspect_write_record scan masked-entries "${status}" "${detail}"
-    inspect_write_record left-other-bits "${left_other_bits}"
+    inspect_write_record left-paths "${left_entry_total}" "${left_unread_total}" "${left_other_bits}"
 
     if ${scan_group} && [[ "${owngap}" == false ]]; then
         local -a drift=()
@@ -3887,7 +3891,7 @@ claim_read_owner_inspection() {
     local listed="$1" status=0 line exclusion encoded failure=""
     local -a options=() fields=() inspect_lines=()
     local -A state_seen=() scan_seen=()
-    local root_acl_seen="" left_other_bits_seen=""
+    local root_acl_seen="" left_paths_seen=""
     INSPECT_FAILURE=""
     if [[ -z "${SELF_PATH}" ]]; then
         INSPECT_FAILURE="the path of the ai-tools command did not resolve, so projects inspect was not run"
@@ -3930,8 +3934,8 @@ claim_read_owner_inspection() {
         INSPECT_FAILURE="projects inspect did not report the project directory's ACL"
         return 1
     fi
-    if [[ -z "${left_other_bits_seen}" ]]; then
-        INSPECT_FAILURE="projects inspect did not report the bits for other accounts on the paths the claim leaves"
+    if [[ -z "${left_paths_seen}" ]]; then
+        INSPECT_FAILURE="projects inspect did not report the totals of the paths the claim leaves"
         return 1
     fi
     local -a required_scans=(sealed-setgid ancestor-config masked-entries)
@@ -4025,9 +4029,11 @@ claim_apply_inspect_record() {
             [[ -z "${root_acl_seen}" ]] || return 1
             case "${fields[1]}" in none|entry|unread) ;; *) return 1 ;; esac
             root_acl_verdict="${fields[1]}" root_acl_detail="${fields[2]}" root_acl_seen=1 ;;
-        left-other-bits:2)
-            [[ -z "${left_other_bits_seen}" && "${fields[1]}" =~ ^[0-9]+$ ]] || return 1
-            left_other_bits_count="${fields[1]}" left_other_bits_seen=1 ;;
+        left-paths:4)
+            [[ -z "${left_paths_seen}" && "${fields[1]}" =~ ^[0-9]+$ && "${fields[2]}" =~ ^[0-9]+$ \
+                && "${fields[3]}" =~ ^[0-9]+$ ]] || return 1
+            left_entry_total="${fields[1]}" left_unread_total="${fields[2]}" left_other_bits_count="${fields[3]}"
+            left_paths_seen=1 ;;
         masked-entry:5)
             case "${fields[2]}" in entry|unread) ;; *) return 1 ;; esac
             PATH_DETAIL_BEFORE["${fields[1]}"]="${fields[4]}"
@@ -4220,6 +4226,7 @@ cmd_project_claim() {
     local -a sealed_setgid=() ancestor_configs=() masked_paths=()
     local -A masked_kinds=() masked_details=()
     local masked_scan_detail="" masked_capped=false root_acl_verdict="" root_acl_detail="" left_other_bits_count=0
+    local left_entry_total=0 left_unread_total=0
     local sealed_setgid_scan_result=complete ancestor_config_scan_result=complete
     local scan_wanted=false
     { ${listed} || ${reenable}; } && scan_wanted=true
@@ -4308,25 +4315,50 @@ cmd_project_claim() {
     # did.
     _ai_tools_ai_tools__notice_masked_entries() {
         if (( ${#masked_paths[@]} )); then
-            local _masked_path _entry_count=0 _unread_count=0 _counts=""
-            for _masked_path in "${masked_paths[@]}"; do
-                if [[ "${masked_kinds[${_masked_path}]}" == entry ]]; then _entry_count=$(( _entry_count + 1 ))
-                else _unread_count=$(( _unread_count + 1 )); fi
-            done
-            (( _entry_count == 0 )) \
-                || _counts="${_entry_count} path(s) hold an ACL entry for another account or group that the claim's mask would bring into effect."
-            (( _unread_count == 0 )) \
-                || _counts+="${_counts:+ }${_unread_count} path(s) hold an ACL that did not read as ${OWNER_USER}."
-            ! ${masked_capped} || _counts+=" The list stops at ${CLAIM_SCAN_CAP}."
-            headline_warn "NOTICE: paths the claim leaves for another account's ACL entry" \
-                "${_counts} The claim leaves each as it is but for its bits for other accounts, which come off, and a directory with every path under it, so the claim does not give the agent access to them. Remove the entry, or narrow it to what it grants now, then claim again to include the path."
-            item_listing "path(s) with the entry" _ai_tools_ai_tools__format_masked_entry_lines "${masked_paths[@]}"
-            ! ${masked_capped} || say "        ${C_DIM}(list capped at ${CLAIM_SCAN_CAP} paths)${C_RST}"
+            local _entries_line="${left_entry_total} paths" _unverified_line="${left_unread_total} paths"
+            (( left_entry_total != 1 )) || _entries_line="1 path"
+            (( left_unread_total != 1 )) || _unverified_line="1 path"
+            headline_warn "NOTICE: some paths may be skipped during the claim" \
+                "The claim avoids granting access where an ACL change would widen another account's permissions or where the ACL cannot be verified." \
+                "Existing agent access may remain."
+            say ""
+            say "$(printf '    %-28s%s' "Scan scope:" "Project tree excluding .git")"
+            (( left_entry_total == 0 )) || say "$(printf '    %-28s%s' "Conflicting ACL entries:" "${_entries_line}")"
+            (( left_unread_total == 0 )) || say "$(printf '    %-28s%s' "Unverified ACLs:" "${_unverified_line}")"
+            say ""
+            say "    Affected paths:"
+            say ""
+            item_listing "affected paths" _ai_tools_ai_tools__format_masked_entry_lines "${masked_paths[@]}"
+            ! ${masked_capped} || say "      ${C_DIM}(list capped at ${CLAIM_SCAN_CAP} paths)${C_RST}"
+            say "    What the claim does"
+            say ""
+            say "      - Preserves existing named ACL entries and masks."
+            say "      - Attempts to remove permissions for others (o=)."
+            say "      - Skips the contents of affected directories."
+            say "      - Checks each path again before changing it."
+            say ""
+            say "    How to include these paths"
+            say ""
+            if (( left_entry_total )); then
+                say "      Conflicting ACL entries"
+                say "        Review and remove or narrow the conflicting entries."
+                say ""
+            fi
+            if (( left_unread_total )); then
+                say "      Unverified ACLs"
+                say "        Resolve the ACL reading errors."
+                say ""
+            fi
+            say "      Then run the claim again:"
+            say "        ${C_BOLD}$(format_projects_command claim "${d}")${C_RST}"
+            say ""
+            say "    This is a preview. The final counts may differ."
+            say "    Paths under .git are reported separately when processed."
         fi
         if [[ -n "${masked_scan_detail}" ]]; then
-            say "      ${C_DIM}the scan for other accounts' ACL entries did not read every path as ${OWNER_USER}${C_RST}"
+            say "      ${C_DIM}the scan for conflicting ACL entries did not read every path as ${OWNER_USER}${C_RST}"
             say "      ${C_DIM}($(ai_tools_log__sanitize "${masked_scan_detail}")), so the list may be short;${C_RST}"
-            say "      ${C_DIM}the claim's helpers read each path again before they write it${C_RST}"
+            say "      ${C_DIM}the claim's helpers check each path again before they change it${C_RST}"
         fi
     }
 

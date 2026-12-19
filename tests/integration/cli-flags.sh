@@ -897,13 +897,16 @@ drive_rows() {
     seed
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pm"
     expect "a first claim over masked entries exits 0"                rc_is 0
-    expect "the review prints the notice"                             out_has_text "NOTICE: paths the claim leaves for another account's ACL entry"
-    expect "the notice lists the file with its entry"                 out_line_has_text "user:65533:rw-" "${R}/pm/file"
-    expect "the notice lists the directory with its entry"            out_line_has_text "user:65533:rwx" "${R}/pm/dir"
+    # notice_lists <entry> <path>: the notice names <entry> on a line and <path> on the line after it.
+    notice_lists() { grep -A1 -F -- "$1" <<<"${out}" | grep -qxF -- "        $2"; }
+    expect "the review prints the notice"                             out_has_text "NOTICE: some paths may be skipped during the claim"
+    expect "the notice counts the three conflicting entries"          out_line_has_text "Conflicting ACL entries:" "3 paths"
+    expect "the notice lists the file under its entry"                notice_lists "user:65533:rw-" "${R}/pm/file"
+    expect "the notice lists the directory under its entry"           notice_lists "user:65533:rwx" "${R}/pm/dir"
     expect "the notice leaves out the file under the left directory"  out_lacks_text "${R}/pm/dir/inner"
     expect "the notice leaves out the plain file"                     out_lacks_text "${R}/pm/plain"
     expect "outside the clone area the notice lists the operators group's masked entry" \
-        out_line_has_text "group:$(getent group ai-ops | cut -d: -f3):rw-" "${R}/pm/ops"
+        notice_lists "group:$(getent group ai-ops | cut -d: -f3):rw-" "${R}/pm/ops"
     expect "the claim still walks the tree"                           cli_called ai-tools-setfacl "${R}/pm$"
 
     # A project root holding such an entry is refused before the first write: a first claim under one code, a listed
@@ -946,7 +949,7 @@ drive_rows() {
     rm -f "${R}/pq/moved-in.txt"
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pq"
     expect "a second claim with only left paths closes at 0"          rc_is 0
-    expect "the second claim prints the notice again"                 out_has_text "NOTICE: paths the claim leaves for another account's ACL entry"
+    expect "the second claim prints the notice again"                 out_has_text "NOTICE: some paths may be skipped during the claim"
 
     # ── B4b. Claim: the permissions for others on a path the claim leaves ──────────────
     # A claimed tree whose one other pending step would be the label, which a getenforce reporting SELinux disabled
