@@ -924,8 +924,16 @@ in_parse() {  # in_parse <stream-file> <child-status> [verify]
          skipped_capped=false label_drift=() label_subject_types=(); declare -A label_drift_types=()
          label_scan_detail="" label_capped=false sealed_setgid=() ancestor_configs=() sealed_setgid_scan_result=complete
          ancestor_config_scan_result=complete paths_with_narrow_acl_entries=() narrow_acl_entry_before=() narrow_acl_entry_scan_detail="" narrow_acl_entry_capped=false
+         masked_paths=() masked_scan_detail="" masked_capped=false root_acl_verdict="" root_acl_detail=""
+         declare -A masked_kinds=() masked_details=()
          listed=true; [[ "${mode}" == unlisted ]] && listed=false
          rc=0; claim_read_owner_inspection "${listed}" || rc=$?
+         if [[ "${mode}" == masked ]]; then
+             printf "rc=%s root=%s/%s masked=%s/%s/%s detail=%s\n" "${rc}" "${root_acl_verdict}" "${root_acl_detail}" \
+                 "${masked_paths[0]:-}" "${masked_kinds[${masked_paths[0]:-x}]:-}" "${masked_details[${masked_paths[0]:-x}]:-}" \
+                 "${masked_scan_detail}"
+             exit 0
+         fi
          if [[ "${mode}" == detail ]]; then
              # The listing the Review block prints: the owner-side readings, each path once.
              path_detail_lines "${drift[@]}" "${sealed_setgid[@]}"
@@ -946,7 +954,7 @@ printf '%s\n' 'state	filemode	false' 'state	git	true' 'state	owngap	false' 'stat
     'state	labelled	na' 'state	pristine	false' 'state	root-mode	750' \
     'group-drift	/proj/a\tb	op:dev 664	file	reachable	secret' 'scan	group	complete	' \
     'narrow-acl-entry-path	/proj/e1	op:ai-tools 660' 'scan	narrow-acl-entries	complete	' \
-    'scan	sealed-setgid	complete	' > "${in_stream}.base"
+    'scan	sealed-setgid	complete	' 'root-acl	none	' 'scan	masked-entries	complete	' > "${in_stream}.base"
 { cat "${in_stream}.base"; printf 'scan\tancestor-config\tcomplete\t\n'; } > "${in_stream}"
 grep -v root-mode "${in_stream}" > "${in_stream}.missing"
 { cat "${in_stream}"; printf 'scan\tlabel\tcomplete\t\\q\n'; } > "${in_stream}.undecoded"
@@ -956,6 +964,13 @@ cp "${in_stream}.base" "${in_stream}.no-ancestor-config"
 grep -v $'^scan\tgroup\t' "${in_stream}" > "${in_stream}.no-group"
 grep -v $'^scan\tnarrow-acl-entries\t' "${in_stream}" > "${in_stream}.no-narrow-acl-entries"
 sed $'s/^state\tlabelled\tna$/state\tlabelled\ttrue/' "${in_stream}" > "${in_stream}.no-label"
+grep -v $'^scan\tmasked-entries\t' "${in_stream}" > "${in_stream}.no-masked-entries"
+grep -v $'^root-acl\t' "${in_stream}" > "${in_stream}.no-root-acl"
+{ cat "${in_stream}"; printf 'root-acl\tnone\t\n'; } > "${in_stream}.root-acl-twice"
+sed $'s/^root-acl\tnone\t$/root-acl\tmasked\tuser:65534:rwx/' "${in_stream}" > "${in_stream}.root-acl-verdict"
+# A path the scan names, with its entry and its owner's reading, and a root it names, read back by the parser.
+sed $'s/^root-acl\tnone\t$/root-acl\tentry\tuser:65534:rwx/' "${in_stream}" > "${in_stream}.masked"
+printf 'masked-entry\t/proj/m1\tentry\tuser:65534:rw-\top:op 640\n' >> "${in_stream}.masked"
 # A second record for one scan kind, and for one state token.
 { cat "${in_stream}"; printf 'scan\tsealed-setgid\tcomplete\t\n'; } > "${in_stream}.scan-twice"
 { cat "${in_stream}"; printf 'state\tgit\tfalse\n'; } > "${in_stream}.state-twice"
@@ -984,12 +999,26 @@ else
     if [[ "${in_out}" == "rc=1 failure=a record of projects inspect did not decode"* ]]; then
         pass "a record that does not decode is a tree not read"
     else fail "the parser over an undecodable record printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
-    for in_scan in sealed-setgid ancestor-config group narrow-acl-entries label; do
+    for in_scan in sealed-setgid ancestor-config group narrow-acl-entries label masked-entries; do
         in_out="$(in_parse "${in_stream}.no-${in_scan}" 0)" || true
         if [[ "${in_out}" == "rc=1 failure=projects inspect did not report its ${in_scan} scan"* ]]; then
             pass "a stream missing the ${in_scan} scan the claim asked for is a tree not read"
         else fail "the parser over a stream missing the ${in_scan} scan printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
     done
+    in_out="$(in_parse "${in_stream}.no-root-acl" 0)" || true
+    if [[ "${in_out}" == "rc=1 failure=projects inspect did not report the project directory's ACL"* ]]; then
+        pass "a stream without the project directory's ACL reading is a tree not read"
+    else fail "the parser over a stream without root-acl printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    for in_bad in root-acl-twice root-acl-verdict; do
+        in_out="$(in_parse "${in_stream}.${in_bad}" 0)" || true
+        if [[ "${in_out}" == "rc=1 failure=projects inspect printed a record the claim does not read"* ]]; then
+            pass "a stream with ${in_bad//-/ } is a tree not read"
+        else fail "the parser over ${in_bad} printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    done
+    in_out="$(in_parse "${in_stream}.masked" 0 masked)" || true
+    if [[ "${in_out}" == "rc=0 root=entry/user:65534:rwx masked=/proj/m1/entry/user:65534:rw- detail=" ]]; then
+        pass "the root's reading and a named path are read back with their entries"
+    else fail "the parser over a masked stream printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
     in_out="$(in_parse "${in_stream}.no-group" 0 unlisted)" || true
     if [[ "${in_out}" == "rc=0 failure="* ]]; then
         pass "control: an unlisted claim does not ask for the group scan, and a stream without it reads whole"

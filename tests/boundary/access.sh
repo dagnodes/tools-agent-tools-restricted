@@ -601,7 +601,9 @@ fi
 # On a file the operator holds in a claimed tree, the agent co-writes the content and does not set the permissions:
 # a `chmod g+x`, a raised mask and a narrowed entry are each the owner's (chmod(2) and acl_set_file(3) require it),
 # so the agent cannot give itself an execute the owner did not, nor put the file into a state a re-claim reports.
-# The attempts target a fixture in this file's testdir, read back afterwards against the state it was given.
+# The same rule keeps it from adding an entry for another account or lowering the mask under one, the state a claim
+# leaves a path in (unit/setfacl.sh and integration/cli-flags.sh are that runtime half). The attempts target a fixture
+# in this file's testdir, read back afterwards against the state it was given.
 acl_file="${TESTDIR}/claimed/data"
 mkdir -p "${TESTDIR}/claimed"; : > "${acl_file}"
 chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${TESTDIR}/claimed"
@@ -613,12 +615,13 @@ if runuser -u "${SANDBOX_USER}" -- test -w "${acl_file}" 2>/dev/null; then
 else
     fail "control: the agent cannot write the claimed fixture -- the probes below are not evidence"
 fi
-for acl_try in "chmod g+x" "setfacl -m m::rwx" "setfacl -m g:${SANDBOX_GROUP}:rw-"; do
+for acl_try in "chmod g+x" "setfacl -m m::rwx" "setfacl -m g:${SANDBOX_GROUP}:rw-" "setfacl -m u:65533:rw-" \
+        "setfacl -n -m m::r--"; do
     # shellcheck disable=SC2086  # each probe is a command and its options, split on purpose
     runuser -u "${SANDBOX_USER}" -- ${acl_try} "${acl_file}" >/dev/null 2>&1 || true
 done
 if [[ "$(getfacl -p -c "${acl_file}" 2>/dev/null; stat -c '%a' "${acl_file}")" == "${acl_before}" ]]; then
-    pass "the agent cannot chmod g+x, raise the mask or narrow an entry on a file the operator holds"
+    pass "the agent cannot chmod g+x, raise or lower the mask, narrow an entry or add another account's on a file the operator holds"
 else
     fail "the agent changed the permissions of a file the operator holds: $(getfacl -p -c "${acl_file}" 2>/dev/null | tr '\n' ' ') $(stat -c '%a' "${acl_file}")"
 fi

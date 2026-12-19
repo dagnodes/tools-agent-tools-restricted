@@ -344,6 +344,21 @@ else
     fail "--gate over .venv and node_modules: rc=${LD_RC}, .venv/.env $(perm "${full}/.venv/.env"), node_modules/.env $(perm "${full}/node_modules/.env"): $(tr '\n' '|' < "${TESTDIR}/gate.err")"
 fi
 
+# (9) The gate does not read ACL entries: a secret under a directory the claim's walks leave for another account's
+#     masked entry is found and locked as anywhere else, so the claim's later steps leave it sealed.
+left="${proj}/leftcase"
+mkdir -p "${left}/shared"; : > "${left}/shared/.env"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${left}"
+chmod 0750 "${left}" "${left}/shared"; chmod 0644 "${left}/shared/.env"
+setfacl -n -m "u:65533:rwx,m::r-x" "${left}/shared"
+run_gate "${left}"
+if (( LD_RC == 0 )) && cmp -s "${TESTDIR}/gate.out" <(printf '%s\0' "${left}/shared/.env") \
+        && [[ "$(perm "${left}/shared/.env")" == 600 ]]; then
+    pass "--gate locks a secret under a directory holding another account's masked entry"
+else
+    fail "--gate under a left directory: rc=${LD_RC}, .env $(perm "${left}/shared/.env"): $(tr '\n' '|' < "${TESTDIR}/gate.err")"
+fi
+
 # A secret-patterns file that is present and cannot be read refuses the sweep before its first write (exit 1,
 # under the library's code): a sweep on the baseline would skip the names the operator wrote, and a `--gate` caller
 # reads exit 0 as every secret locked. Driven through the loader's file hook at a directory, the one unreadable state

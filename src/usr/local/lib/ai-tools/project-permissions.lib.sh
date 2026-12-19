@@ -485,6 +485,9 @@ ai_tools_project_permissions__check_group_fd() {
 #   * its owner, by numeric UID, is the operator or the sandbox account (the helper's own eligibility rule, so a path
 #     the helper refused cannot pass on a group and ACL that already matched);
 #   * it is not owner-only (the claim honours that seal, and the path is still not shared);
+#   * it does not hold an entry for another account that the claim's mask would bring into effect
+#     (ai_tools_project_permissions__find_masked_entry): the claim's helpers leave such a path, so the detail names
+#     the entry;
 #   * its group is the sandbox group, and a directory carries setgid;
 #   * each named entry of the specification is written `rwx`, as the repair writes it, and grants in effect exactly
 #     the owner's permissions (ai_tools_project_permissions__get_owner_permissions), the mask the repair sets, so
@@ -516,6 +519,13 @@ _ai_tools_project_permissions__evaluate_group() {
     fi
     if (( (8#${_mode} & 8#077) == 0 )); then
         _evaluate_detail="owner-only (mode ${_mode}): the claim leaves a sealed path as it is"
+        return 0
+    fi
+    local _acl_text="" _masked_entry=""
+    if _ai_tools_project_permissions__read_capture "${_acl_file}" _acl_text \
+            && ai_tools_project_permissions__find_masked_entry _masked_entry "${_acl_text}" "${_mode}" "${_operator_uid}" \
+                "${_sandbox_uid}" "${_sandbox_gid}"; then
+        _evaluate_detail="left for another account's ACL entry ${_masked_entry}, which the claim's mask would bring into effect"
         return 0
     fi
     if [[ "${_gid}" != "${_sandbox_gid}" ]]; then

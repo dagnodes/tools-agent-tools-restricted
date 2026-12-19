@@ -825,6 +825,71 @@ drive_rows() {
         cli_stub_reset
     fi
 
+    # ── B4. Claim: another account's masked entry ───────────────────────────────────────
+    # A tree holding an entry for uid 65533 that the claim's mask would bring into effect, on a file and on a directory.
+    # The owner-side read lists both under the review's notice, with the entry, and leaves out the file under the left
+    # directory and the plain file beside them; the helpers are stubs, so the walk itself is unit/setfacl.sh's.
+    section "ai-tools.projects.claim: a path whose ACL holds another account's masked entry"
+    mkdir -p "${R}/pm/dir"; : > "${R}/pm/file"; : > "${R}/pm/dir/inner"; : > "${R}/pm/plain"
+    chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pm"
+    chmod 0750 "${R}/pm" "${R}/pm/dir"; chmod 0640 "${R}/pm/file" "${R}/pm/dir/inner" "${R}/pm/plain"
+    setfacl -n -m "u:65533:rw-,m::r--" "${R}/pm/file"; setfacl -n -m "u:65533:rwx,m::r-x" "${R}/pm/dir"
+    # The operators group's entry, which the clone area grants by design, is left out of the reading.
+    : > "${R}/pm/ops"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pm/ops"; chmod 0640 "${R}/pm/ops"
+    setfacl -n -m "g:ai-ops:rw-,m::r--" "${R}/pm/ops"
+    seed
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pm"
+    expect "a first claim over masked entries exits 0"                rc_is 0
+    expect "the review prints the notice"                             out_has_text "NOTICE: paths the claim leaves for another account's ACL entry"
+    expect "the notice lists the file with its entry"                 out_line_has_text "user:65533:rw-" "${R}/pm/file"
+    expect "the notice lists the directory with its entry"            out_line_has_text "user:65533:rwx" "${R}/pm/dir"
+    expect "the notice leaves out the file under the left directory"  out_lacks_text "${R}/pm/dir/inner"
+    expect "the notice leaves out the plain file"                     out_lacks_text "${R}/pm/plain"
+    expect "the notice leaves out the operators group's masked entry" out_lacks_text "${R}/pm/ops"
+    expect "the claim still walks the tree"                           cli_called ai-tools-setfacl "${R}/pm$"
+
+    # A project root holding such an entry is refused before the first write: a first claim under one code, a listed
+    # root and a disabled one under the other, each with the registry byte-identical and no helper reached. The same
+    # root without the entry is the control that the claim goes on.
+    mkdir -p "${R}/pr"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pr"; chmod 0750 "${R}/pr"
+    setfacl -n -m "u:65533:rwx,m::r-x" "${R}/pr"
+    local masked_line masked_code masked_before
+    for masked_line in "" "@ ${R}/pr" "% ${R}/pr"; do
+        if [[ -n "${masked_line}" ]]; then seed "${masked_line}"; masked_code=MSG-W8K8; else seed; masked_code=MSG-F3Q3; fi
+        masked_before="$(sha "${AL}")"
+        cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pr"
+        assert_msg "${masked_code}" "${out}" "a root holding a masked entry, registry '${masked_line:-none}', is refused"
+        expect "that refusal exits 1"                                 rc_is 1
+        expect "that refusal names the entry"                         out_has_text "user:65533:rwx"
+        expect "that refusal leaves the registry byte-identical"      test "$(sha "${AL}")" = "${masked_before}"
+        expect "that refusal reaches no helper"                       cli_log_empty
+    done
+    setfacl -x "u:65533" "${R}/pr"
+    seed; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pr"
+    expect "control: the root without the entry is claimed"           rc_is 0
+
+    # On a re-claim, a file moved in with the projects user's group that holds a masked entry is left out of the group
+    # drift list, and a file in the sandbox group carrying an earlier claim's narrow entries and a masked entry is left
+    # out of the narrow-entry list, so neither is offered for a repair the walk does not make. The moved-in file beside
+    # them is the control that the drift scan ran. With that file gone and no other step pending, a second claim closes
+    # at 0 and prints the notice again.
+    claimed_fixture "${R}/pq"
+    : > "${R}/pq/left-drift"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pq/left-drift"; chmod 0640 "${R}/pq/left-drift"
+    setfacl -n -m "u:65533:rw-,m::r--" "${R}/pq/left-drift"
+    : > "${R}/pq/left-narrow"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${R}/pq/left-narrow"; chmod 0660 "${R}/pq/left-narrow"
+    setfacl -n -m "u:${PROJECTS_USER}:rw-,g:${SANDBOX_GROUP}:rw-,u:65533:rw-,m::r--" "${R}/pq/left-narrow"
+    seed "@ ${R}/pq"; seed_gc "${R}/pq"
+    cli_stub_reset; drive cli_stdout ai-tools.projects.claim "$(f format)" tsv "$(f yes)" "${R}/pq"
+    expect "control: the moved-in file is group drift"                out_line_has_text group-not-fixed "${R}/pq/moved-in.txt"
+    expect "the masked drifted file takes no row"                     out_lacks_text "${R}/pq/left-drift"
+    expect "the masked narrow file takes no row"                      out_lacks_text "${R}/pq/left-narrow"
+    expect "the notice lists both"                                    test -n "$(grep -F "${R}/pq/left-drift" "${R}/.stderr")" -a -n "$(grep -F "${R}/pq/left-narrow" "${R}/.stderr")"
+    expect "the page offers no entries repair"                        test -z "$(grep -F "ACL entries from an earlier claim" "${R}/.stderr")"
+    rm -f "${R}/pq/moved-in.txt"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pq"
+    expect "a second claim with only left paths closes at 0"          rc_is 0
+    expect "the second claim prints the notice again"                 out_has_text "NOTICE: paths the claim leaves for another account's ACL entry"
+
     # ── C. Create ─────────────────────────────────────────────────────────────────────
     section "ai-tools.projects.create"
     seed "@ ${R}/pa"
@@ -877,13 +942,14 @@ drive_rows() {
         expect "and the mode bits under .git hold no group write or other bits" git_modes_withheld "${R}/new-nogit-${um}"
     done
     expect "and .git stays readable to its group, for a later share" test -z "$(find "${R}/new-nogit-077/.git" ! -perm -g=r -print -quit)"
-    # The parent's default ACL also names a third account and a second group, the shape of the clone area's
+    # The parent's default ACL also names a third account and the operators group, the shape of the clone area's
     # `group:ai-ops` entry: the create strips every extended entry and the default ACL under .git, so the mode bits
-    # alone decide who reads it.
-    local sg_parent="${R}/sg-parent" third_group
-    third_group="$(id -gn nobody)"
+    # alone decide who reads it. The third account's entry is one the new root's mode leaves in effect, and the claim
+    # leaves the operators group's out of its reading, so the root is claimed (unit/setfacl.sh holds a third account's
+    # masked entry).
+    local sg_parent="${R}/sg-parent"
     mkdir -p "${sg_parent}"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${sg_parent}"; chmod 2770 "${sg_parent}"
-    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:u:nobody:rwx,d:g:${third_group}:rwx" "${sg_parent}"
+    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:u:nobody:r-x,d:g:ai-ops:rwx" "${sg_parent}"
     git_acl_stripped() {  # git_acl_stripped <dir>: no named entry and no default entry under .git
         ! grep -qE '^(default:|(user|group):[^:])' <<<"$(getfacl -R -p -- "$1/.git" 2>/dev/null)"
     }

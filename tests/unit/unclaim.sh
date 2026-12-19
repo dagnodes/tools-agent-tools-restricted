@@ -313,6 +313,36 @@ else
     fail "the secret patterns are loaded at line ${load_line}, ahead of the operator binding at ${known_line} -- the walk reads the baseline, never the operator's file"
 fi
 
+# A path the claim left for another account's masked entry is reverted like any other path the unclaim accepts: its ACL
+# is cleared, the other account's entry with it, and it is regrouped to the target group without group write. The file
+# beside it, carrying the claim's own entries, is the control.
+section "ai-tools-unclaim: a path the claim left for another account's entry"
+ul="${TESTDIR}/unclaim-left"
+mkdir -p "${ul}"; : > "${ul}/left"; : > "${ul}/claimed"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ul}"
+chmod 2770 "${ul}"; chmod 0640 "${ul}/left"; chmod 0660 "${ul}/claimed"
+chgrp "${SANDBOX_GROUP}" "${ul}" "${ul}/claimed"
+setfacl -n -m "u:65533:rw-,m::r--" "${ul}/left"
+setfacl -m "g:${SANDBOX_GROUP}:rwX,o::-" "${ul}/claimed"
+if command grep -q "^user:65533:rw-" <<<"$(getfacl -p -n "${ul}/left" 2>/dev/null)"; then
+    pass "fixture: the left file holds uid 65533's masked entry"
+else
+    fail "fixture: the left file holds no entry for uid 65533 -- the case below is not evidence"
+fi
+mk_allowlist "@ ${ul}"
+setsid "${HELPER}" "${ul}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || true
+if ! command grep -q "^user:65533:" <<<"$(getfacl -p -n "${ul}/left" 2>/dev/null)" \
+        && [[ "$(stat -c '%a %G' "${ul}/left")" == "640 ${PROJECTS_GROUP}" ]]; then
+    pass "the unclaim clears the left file's ACL, the other account's entry with it, and keeps it 640 in the target group"
+else
+    fail "the left file after the unclaim: $(stat -c '%a %G' "${ul}/left") $(getfacl -p -n "${ul}/left" 2>/dev/null | tr '\n' ' ')"
+fi
+if ! agentacl "${ul}/claimed" && [[ "$(stat -c '%a %G' "${ul}/claimed")" == "640 ${PROJECTS_GROUP}" ]]; then
+    pass "control: the claimed file beside it is handed back as any path is"
+else
+    fail "control: the claimed file after the unclaim: $(stat -c '%a %G' "${ul}/claimed")"
+fi
+
 section "ai-tools.projects.unclaim: hand-back group resolution (unit)"
 readonly CLI="/usr/local/bin/ai-tools"
 if [[ ! -x "${CLI}" ]]; then

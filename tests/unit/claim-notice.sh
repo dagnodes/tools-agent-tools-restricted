@@ -3,7 +3,8 @@
 # tests/unit/claim-notice.sh
 # Hermetic check of what the claim reports ahead of its first write. The owner-only refusal reads the owner-side read's
 # mode of the project root and refuses a mode without a group or other bit, under one code for a root no registry line
-# names and another for a listed one. The refusal of a path under a directory the operator cannot enter names,
+# names and another for a listed one, and the refusal of a root whose ACL holds another account's masked entry, or did
+# not read, takes the same pair of shapes. The refusal of a path under a directory the operator cannot enter names,
 # on a `--for` run, the traverse grant, the command again, the restore of the directory's ACL and the getfacl,
 # the refusal of a path that does not exist names the listing to a verb that acts on a registered project, and a claim
 # or a create overlapping an operator's ai-tools configuration directory is refused.
@@ -86,6 +87,54 @@ out="$(refusal_left 700 false /p)"
 out="$(refusal_left 700 false /other)"
 [[ "${out}" == "left=/other" ]] && pass "a leftover-directory name for another directory is kept" \
     || fail "the refusal changed another directory's leftover-directory name: $(_san "${out}")"
+
+section "ai-tools projects claim: a root whose ACL holds another account's masked entry is refused (unit)"
+# _ai_tools_ai_tools__require_project_root_without_masked_entry over the owner-side read's verdicts for the project
+# root: `none` passes (the control), and `entry` and `unread` are refused under one code for a root no registry line
+# names and another for a listed one, each with exit 1 and its reason; the leftover-directory name of projects create is
+# cleared for that root alone.
+masked_root_text="$(extract_function "${CLI}" _ai_tools_ai_tools__require_project_root_without_masked_entry)"
+if [[ -z "${masked_root_text}" ]]; then
+    fail "ai-tools.sh does not define _ai_tools_ai_tools__require_project_root_without_masked_entry() in the form this file reads"
+else
+    # masked_root_run <verdict> <detail> <has-entry> <create-left-tree> : the stubbed die's arguments, one per line,
+    #   where it refuses, then `left=<CREATE_LEFT_TREE>` and `rc=<status>`.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    masked_root_run() {
+        "${BASH}" -c '
+            set -euo pipefail
+            CREATE_LEFT_TREE="$5" OWNER_USER=op
+            ai_tools_log__sanitize() { printf "%s" "$1"; }
+            die() { printf "%s\n" "$@"; printf "left=%s\n" "${CREATE_LEFT_TREE}"; exit 1; }
+            eval "$1"
+            rc=0; ( _ai_tools_ai_tools__require_project_root_without_masked_entry /p "$2" "$3" "$4" ) || rc=$?
+            printf "rc=%s\n" "${rc}"
+        ' _ "${masked_root_text}" "$1" "$2" "$3" "$4" 2>/dev/null
+    }
+    out="$(masked_root_run none "" false "")"
+    [[ "${out}" == "rc=0" ]] && pass "a root whose ACL names no entry passes, with no code printed (control)" \
+        || fail "control: a root with verdict none did not pass: $(_san "${out}")"
+    for row in "entry false MSG-F3Q3 a first claim of a root holding another account's masked entry" \
+               "entry true MSG-W8K8 a re-claim of a listed or disabled root holding one" \
+               "unread false MSG-F3Q3 a first claim of a root whose ACL did not read" \
+               "unread true MSG-W8K8 a re-claim of a listed or disabled root whose ACL did not read"; do
+        read -r verdict has_entry code what <<<"${row}"
+        out="$(masked_root_run "${verdict}" "user:65534:rwx" "${has_entry}" /p)"
+        if [[ "$(head -n 1 <<<"${out}")" == "${code}" && "$(tail -n 1 <<<"${out}")" == "rc=1" ]] \
+                && command grep -qF "user:65534:rwx" <<<"${out}" && command grep -qx "left=" <<<"${out}"; then
+            pass "${what} is refused under ${code} with exit 1, naming the reading, the leftover name cleared"
+        else
+            fail "${what}: expected ${code}, the reading and rc=1, got $(_san "${out}")"
+        fi
+    done
+    out="$(masked_root_run unread EACCES false /p)"
+    command grep -qF "did not read as op (EACCES)" <<<"${out}" && ! command grep -qF "Remove the entry" <<<"${out}" \
+        && pass "the unread root's refusal names the read and does not name an entry to remove" \
+        || fail "the unread root's refusal: $(_san "${out}")"
+    out="$(masked_root_run entry user:65534:rwx false /other)"
+    command grep -qx "left=/other" <<<"${out}" && pass "a leftover-directory name for another directory is kept" \
+        || fail "the refusal changed another directory's leftover-directory name: $(_san "${out}")"
+fi
 
 section "ai-tools projects: a path under a directory the operator cannot enter names the grant's whole round trip (unit)"
 # refuse_unreachable_path and the functions it calls, read as text and run with die stubbed to print its arguments one

@@ -611,6 +611,19 @@ gc_is "control: a 0770 file whose named entries grant rwx" "${gc_file}" match "$
 chmod 0660 "${gc_file}"
 gc_is "owned by a third account" "${gc_file}" drift 4343 "${my_gid}" "${good_access[@]}"
 gc_is "in another group" "${gc_file}" drift "${my_uid}" 4343 "${good_access[@]}"
+# A path the claim's helpers left for another account's masked entry reads as drift naming the entry, ahead of its
+# group; the same entry in effect under the mask the walk writes is not one, and the path matches.
+chmod 0640 "${gc_file}"
+printf '%s\n' user::rw- user:65533:rw- group::r-- mask::r-- other::--- > "${acl_fixture}"
+ai_tools_project_permissions__check_group "${gc_file}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" gc_outcome gc_detail
+if [[ "${gc_outcome}" == drift && "${gc_detail}" == *"left for another account's ACL entry user:65533:rw-"* ]]; then
+    pass "group_check: a file left for another account's masked entry -> drift (${gc_detail})"
+else
+    fail "group_check: a file left for another account's masked entry -> ${gc_outcome} (${gc_detail})"
+fi
+chmod 0660 "${gc_file}"
+gc_is "control: another account's entry in effect under the walk's mask" "${gc_file}" match "${my_uid}" "${my_gid}" \
+    user::rw- "user:${op_uid}:rwx" user:65533:rw- group::rw- "group:${my_gid}:rwx" mask::rw- other::---
 chmod g-s "${gc_dir}"  # a numeric chmod keeps a directory's setgid bit
 gc_is "a directory without setgid" "${gc_dir}" drift "${my_uid}" "${my_gid}" \
     "${good_dir_access[@]}" "${good_default[@]}"
