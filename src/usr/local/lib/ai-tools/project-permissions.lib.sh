@@ -786,14 +786,18 @@ if unread:
 }
 
 # _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS  -- the body ai_tools_project_permissions__read_project_acl_records
-# runs after _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER, with the root, the operator's uid, the sandbox account's
-# uid and the sandbox group's gid as its arguments and the NUL-separated list on stdin. It writes five NUL-terminated
-# fields per record and closes the stream with an `end` record counting the records before it and the paths it read,
-# so a stream cut short is not read as a complete one; it exits 4 after naming the first path it did not read. A program
-# of its own, so a test runs it with a call replaced.
+# and ai_tools_project_permissions__read_tree_acl_records run after _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER,
+# with the root, the operator's uid, the sandbox account's uid, the sandbox group's gid and the selection (`claim`
+# or `every`) as its arguments and the NUL-separated list on stdin. It writes five NUL-terminated fields per record
+# and closes the stream with an `end` record counting the records before it and the paths it read, so a stream cut short
+# is not read as a complete one; it exits 4 after naming the first path it did not read. A program of its own, so a test
+# runs it with a call replaced.
 readonly _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS='
 root = os.fsencode(sys.argv[1]).rstrip(b"/")
 uid, sandbox_uid, gid = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+if sys.argv[5] not in ("claim", "every"):
+    raise SystemExit("the selection is not one the reader takes")
+select_every = sys.argv[5] == "every"
 paths = sys.stdin.buffer.read().split(b"\0")
 if paths and paths[-1] == b"":
     paths.pop()
@@ -850,7 +854,7 @@ for path in paths:
             continue
         path_type = b"d" if stat.S_ISDIR(st.st_mode) else b"f"
         mode = format(st.st_mode & 0o7777, "o").encode()
-        if st.st_uid not in (uid, sandbox_uid) or not st.st_mode & 0o077:
+        if not select_every and (st.st_uid not in (uid, sandbox_uid) or not st.st_mode & 0o077):
             if path == root:
                 emit(b"skip", path, path_type, mode, b"owner" if st.st_uid not in (uid, sandbox_uid) else b"owner-only")
             continue
@@ -862,7 +866,7 @@ for path in paths:
         else:
             access = decode_acl(access_value)
         default = decode_acl(default_value) if default_value is not None else []
-        if path != root and not names_other_account(access) and not names_other_account(default):
+        if not select_every and path != root and not names_other_account(access) and not names_other_account(default):
             continue
         text = "\n".join(lines(access, "") + lines(default, "default:"))
     except (ValueError, DescriptorReadError) as error:
@@ -906,6 +910,23 @@ if unread:
 # that was not, or why the reader did not finish (python3 failing, <root> not opening, an id that is not a number,
 # a stream cut short), with the whole records read before it kept.
 ai_tools_project_permissions__read_project_acl_records() {
+    _ai_tools_project_permissions__read_acl_records claim "$@"
+}
+
+# ai_tools_project_permissions__read_tree_acl_records <list-file> <work-dir> <root> <records-array> <detail-var>  --
+# the reading ai_tools_project_permissions__read_project_acl_records makes, with every listed directory and regular file
+# taking an `acl` or an `unread` record whatever its owner, its mode and its entries: the selection clone opening reads,
+# since every path of a private clone is owner-only and the opening writes each one. Returns as that function does.
+ai_tools_project_permissions__read_tree_acl_records() {
+    _ai_tools_project_permissions__read_acl_records every "$1" "$2" "$3" 0 0 0 "$4" "$5"
+}
+
+# _ai_tools_project_permissions__read_acl_records <claim|every> <list-file> <work-dir> <root> <operator-uid>
+# <sandbox-uid> <sandbox-gid> <records-array> <detail-var>  -- the reading both public readers make, under
+# the selection the first argument names.
+_ai_tools_project_permissions__read_acl_records() {
+    local _selection="$1"
+    shift
     local _list="$1" _work="$2" _root="$3" _operator_uid="$4" _sandbox_uid="$5" _sandbox_gid="$6" _status=0 _first=""
     local _capture_detail="" _listed_count=0
     local -n _acl_records="$7" _acl_records_detail="$8"
@@ -921,8 +942,8 @@ ai_tools_project_permissions__read_project_acl_records() {
     fi
     _listed_count="${#_listed[@]}"
     { /usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS}" \
-        "${_root}" "${_operator_uid}" "${_sandbox_uid}" "${_sandbox_gid}" < "${_list}" > "${_work}/masked.out" \
-        2> "${_work}/masked.err"; } 2>/dev/null || _status=$?
+        "${_root}" "${_operator_uid}" "${_sandbox_uid}" "${_sandbox_gid}" "${_selection}" < "${_list}" \
+        > "${_work}/masked.out" 2> "${_work}/masked.err"; } 2>/dev/null || _status=$?
     if ! _ai_tools_project_permissions__read_record_capture "${_work}/masked.out" "${_listed_count}" _acl_records \
             _capture_detail; then
         (( _status != 0 )) || _status=1

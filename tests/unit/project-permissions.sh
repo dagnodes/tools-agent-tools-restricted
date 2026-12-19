@@ -1139,6 +1139,24 @@ feed"
         else
             skip "scan reader: a path that does not open" "root reads through a closed directory"
         fi
+        # The `every` selection, the one clone opening reads: every listed directory and regular file takes a record,
+        # an owner-only file, one held by another account and one without another account's entry among them, beside
+        # the claim's selection over the same list as the control that leaves those out.
+        printf '%s\0' "${ma}" "${ma}/plain" "${ma}/sealed" "${ma}/gone" > "${work}/every.list"
+        every_status=0 every_detail=""; every_records=()
+        ai_tools_project_permissions__read_tree_acl_records "${work}/every.list" "${work}" "${ma}" every_records \
+            every_detail || every_status=$?
+        every_got=""
+        for (( index = 0; index < ${#every_records[@]}; index += 5 )); do
+            every_got+="${every_records[index]}:${every_records[index+1]#"${ma}"}:${every_records[index+3]} "
+        done
+        if (( every_status == 0 )) && [[ "${every_got}" == "acl::750 acl:/plain:640 acl:/sealed:600 " ]]; then
+            pass "tree reader: every listed path takes a record, the owner-only one included -> [${every_got}]"
+        else
+            fail "tree reader: status ${every_status} [${every_got}] (${every_detail})"
+        fi
+        assert_acl_records "control: the claim's selection over the same list leaves the plain and the sealed file out" 0 \
+            "acl::d:none " "${ma}" "${ma}/plain" "${ma}/sealed" "${ma}/gone"
         # A read of the descriptor held that fails is not a path that is gone: the records program is run
         # with os.getxattr replaced for one path by a call failing ENOENT, and the path reads as unread, the stream
         # still ends in its end record, and the program exits 4. The same program with the real call is the control.
@@ -1147,7 +1165,7 @@ feed"
             shift
             printf '%s\0' "$@" > "${work}/records.list"
             /usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}${prelude}${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS}" \
-                "${ma}" "${scan_uid}" 2 "${scan_gid}" < "${work}/records.list" > "${work}/records.out" \
+                "${ma}" "${scan_uid}" 2 "${scan_gid}" claim < "${work}/records.list" > "${work}/records.out" \
                 2>/dev/null || status=$?
             run_records=()
             _ai_tools_project_permissions__read_record_capture "${work}/records.out" "$#" run_records detail \

@@ -110,6 +110,8 @@ make_fixtures() {
     # token.
     N_SRC="$(ai_test_name src)"; N_C2="$(ai_test_name c2)"; N_C3="$(ai_test_name c3)"
     N_C4="$(ai_test_name c4)"; N_C5="$(ai_test_name c5)"
+    N_OPEN_ROOT="$(ai_test_name opening-root)"; N_OPEN_ENTRY="$(ai_test_name opening-entry)"
+    N_OPEN_AREA="$(ai_test_name opening-area)"
     declare -gA N_CL=([077]="$(ai_test_name clone-077)" [027]="$(ai_test_name clone-027)" [002]="$(ai_test_name clone-002)")
     SRC="${R}/${N_SRC}"
     mk_operator_conf "${CONF}" "${PROJECTS_USER}" "${FOR_USER}"
@@ -230,7 +232,8 @@ norm() {
         -e "s#\\b${PROJECTS_GROUP}\\b#\$OPGRP#g" -e "s#\\b${FOR_GROUP}\\b#\$FORGRP#g" \
         -e "s#\\b${SANDBOX_GROUP}\\b#\$SBGRP#g" \
         -e "s#${N_SRC}#\$SRC#g" -e "s#${N_C2}#\$C2#g" -e "s#${N_C3}#\$C3#g" -e "s#${N_C4}#\$C4#g" \
-        -e "s#${N_C5}#\$C5#g" -e "s#${N_CL[077]}#\$CL077#g" -e "s#${N_CL[027]}#\$CL027#g" -e "s#${N_CL[002]}#\$CL002#g"
+        -e "s#${N_C5}#\$C5#g" -e "s#${N_CL[077]}#\$CL077#g" -e "s#${N_CL[027]}#\$CL027#g" -e "s#${N_CL[002]}#\$CL002#g" \
+        -e "s#${N_OPEN_ROOT}#\$OPENROOT#g" -e "s#${N_OPEN_ENTRY}#\$OPENENTRY#g" -e "s#${N_OPEN_AREA}#\$OPENAREA#g"
 }
 # state_digest: the registries and the fixture tree (type, mode, path), less the shim, the log and git's internals,
 # hashed. Commit ids and times are left out, since they differ per run.
@@ -1831,6 +1834,7 @@ EOF
     seed
     cli_stub_reset; drive cli ai-tools.projects.clone "${SRC}"
     expect "clone exits 0"                                            rc_is 0
+    expect "a clone without another account's entry opens without the opening's stop" out_lacks_text MSG-B3Q8
     expect "clone lands under the sandbox area, named after the source" test -d "${SBROOT}/${N_SRC}/.git"
     expect "clone pushes the default branch, sandbox/<base>"          test -n "$(remote_tip sandbox/main)"
     expect "clone registers the clone"                                st_is "${SBROOT}/${N_SRC}" enabled
@@ -1880,6 +1884,68 @@ EOF
     mkdir -m 700 "${sealed}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${sealed}"
     cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${N_C4}"
     expect "a resume on an opened clone keeps a directory sealed inside it at 700" test "$(perm "${sealed}")" = 700
+
+    # The clone opening stops ahead of its first write where a path of the private clone holds another account's entry
+    # that the opening's masks would widen, or where the reading cannot be made. A stopped clone stays private,
+    # unregistered and untouched by a root step, and keeps the guard a failed gate wrote; a resume stops again while
+    # the entry stands and opens once it is gone. The section's first clone, without such a path, opens without
+    # the stop.
+    clone_private_unopened() {  # clone_private_unopened <clone>: owner-only root, unregistered, no root step reached
+        [[ "$(perm "$1")" == 700 && "$(st "$1")" == absent ]] && ! cli_called ai-tools-setgid && ! cli_called ai-tools-setfacl
+    }
+    # A root holding a masked entry: the area's default ACL names a third account, which the root inherits masked by its
+    # 0700 create mode, and the opening's mask would bring into effect.
+    local open_root="${N_OPEN_ROOT}" open_entry="${N_OPEN_ENTRY}" open_area="${N_OPEN_AREA}"
+    setfacl -m "d:u:65533:r-x" "${SBROOT}"
+    seed; cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_root}" "${SRC}"
+    expect "a clone whose root holds a masked entry: the root holds it masked" \
+        bash -c 'grep -qE "^user:65533:r-x[[:space:]]+#effective:---" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"' _ "${SBROOT}/${open_root}"
+    assert_msg MSG-B3Q8 "${out}" "a clone whose root holds a masked entry stops ahead of its first write"
+    expect "that stop exits 1"                                        rc_is 1
+    expect "that stop names the root and the entry"                   out_line_has_text "${SBROOT}/${open_root}" "Path:"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_root}"
+    # The entry goes without a mask recalculation, which would raise the mask to the group entry's r-x and leave
+    # the root opened rather than private.
+    setfacl -k "${SBROOT}"; setfacl -n -x "u:65533" "${SBROOT}/${open_root}"
+    expect "control: without the entry the root is still owner-only"  test "$(perm "${SBROOT}/${open_root}")" = 700
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_root}"
+    expect "once the entry is gone, the resume opens the clone"       rc_is 0
+    expect "and registers it"                                         st_is "${SBROOT}/${open_root}" enabled
+    # An entry a path inside the clone holds: a clone the failed gate left private, then a file given another account's
+    # masked entry, then a resume.
+    seed; cli_stub_reset; cli_stub_fail ai-tools-lockdown
+    drive cli ai-tools.projects.clone "$(f dir)" "${open_entry}" "${SRC}"
+    expect "control: the failed gate leaves the clone private with its guard" \
+        bash -c '[[ "$(stat -c %a "$1")" == 700 ]] && grep -q ai-tools-lockdown-guard "$1/CLAUDE.md"' _ "${SBROOT}/${open_entry}"
+    setfacl -n -m "u:65533:rw-,m::---" "${SBROOT}/${open_entry}/README.md"
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_entry}"
+    assert_msg MSG-B3Q8 "${out}" "a resume over a file holding a masked entry stops"
+    expect "that stop names the file"                                 out_line_has_text "${SBROOT}/${open_entry}/README.md" "Path:"
+    expect "that stop names the entry"                                out_line_has_text "user:65533:rw-" "ACL entry:"
+    expect "that stop names the bits the access mask would grant"     out_has_text "would grant read and write"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_entry}"
+    expect "the guard stays in the clone"                             grep -q ai-tools-lockdown-guard "${SBROOT}/${open_entry}/CLAUDE.md"
+    expect "the file keeps its mode"                                  test "$(perm "${SBROOT}/${open_entry}/README.md")" = 600
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_entry}"
+    assert_msg MSG-B3Q8 "${out}" "a second resume stops again while the entry stands"
+    setfacl -n -x "u:65533" "${SBROOT}/${open_entry}/README.md"
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_entry}"
+    expect "once the entry is gone, the resume opens the clone"       rc_is 0
+    expect "and clears the guard"                                     test ! -e "${SBROOT}/${open_entry}/CLAUDE.md"
+    # An area whose default ACL does not read: a getfacl that fails on the default ACL alone stands ahead of the real
+    # one for this row.
+    local getfacl_fails="${R}/getfacl-fails-bin"
+    mkdir -p "${getfacl_fails}"
+    printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -d ] && exit 1; done\nexec /usr/bin/getfacl "$@"\n' > "${getfacl_fails}/getfacl"
+    chmod 0755 "${getfacl_fails}" "${getfacl_fails}/getfacl"
+    RUN_EXTRA_ENV=(PATH="${getfacl_fails}:${selinux_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    seed; cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_area}" "${SRC}"
+    assert_msg MSG-S6N9 "${out}" "an area whose default ACL does not read stops the opening"
+    expect "that stop names the area's default ACL"                   out_has_text "Could not read the default ACL on ${SBROOT}"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_area}"
+    RUN_EXTRA_ENV=(PATH="${selinux_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_area}"
+    expect "control: with the default ACL read, the resume opens the clone" rc_is 0
 
     cli_stub_reset; drive cli ai-tools.projects.clone "${SRC}" "$(f from)"
     expect "clone --from without a value is refused"                  rc_not0

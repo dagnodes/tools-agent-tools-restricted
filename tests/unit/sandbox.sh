@@ -8,8 +8,9 @@
 # with (allowlist_exclusions), the re-claim's SELinux drift scan (label_drift_scan), and the checks the claim runs
 # after its Apply block (claim_verify_label, claim_verify_group), and both ends of the owner-side read the claim makes
 # them through (cmd_project_inspect's record stream, and the claim's parser of it). The clone's open steps
-# (clone_privately, normalize_clone, the order sandbox_finalize runs them and the root helpers in, and its read-back,
-# clone_access_ready) are driven too, the group a clone holds as an operator outside SANDBOX_GROUP among them.
+# (clone_privately, the reading that stops the opening ahead of its first write, normalize_clone, the order
+# sandbox_finalize runs them and the root helpers in, and its read-back, clone_access_ready) are driven too, the group
+# a clone holds as an operator outside SANDBOX_GROUP among them.
 #
 # The ai-tools.projects.clone pair:
 #   * sandbox_default_branch -- composes the DEFAULT sandbox branch (sandbox/<leaf-of-from>) with no
@@ -1221,26 +1222,33 @@ finalize_order='
     drop_lockdown_guard()  { printf "drop_lockdown_guard " >&3; }
     clear_lockdown_guard() { printf "clear_lockdown_guard " >&3; }
     clone_is_private()     { [[ "${stub_private}" == yes ]]; }
+    _ai_tools_ai_tools__find_clone_opening_conflict() {
+        printf "opening_check " >&3
+        [[ "${stub_opening}" == ok ]] && return 0
+        CLONE_OPENING_KIND=entry CLONE_OPENING_PATH="$1/f" CLONE_OPENING_DETAIL=user:65533:rw-
+        CLONE_OPENING_MASK_SET=access CLONE_OPENING_CURRENT_MASK=--- CLONE_OPENING_PROPOSED_MASK=rw-
+        return 1
+    }
     relabel_clone()        { printf "relabel_clone " >&3; [[ "${stub_label}" == ok ]]; }
     normalize_clone()      { printf "normalize_clone " >&3; }
     reg_ownership()        { printf "reg_ownership:%s " "$2" >&3; }
     claim_setfacl()        { printf "claim_setfacl:%s " "$2" >&3; }
     clone_access_ready()   { printf "clone_access_ready " >&3; [[ "${stub_ready}" == yes ]]; }
     reg_safedir()          { printf "reg_safedir " >&3; return 0; }
-    stub_private="${args[1]}"; stub_label="${args[2]}"; stub_ready="${args[3]:-yes}"
+    stub_private="${args[1]}"; stub_label="${args[2]}"; stub_ready="${args[3]:-yes}"; stub_opening="${args[4]:-ok}"
     rc=0; sandbox_finalize "${args[0]}" >/dev/null 2>&1 || rc=$?
     printf "returned=%s" "${rc}" >&3
 '
-opening_steps="reg_allow relabel_clone clear_lockdown_guard normalize_clone reg_ownership:force claim_setfacl:true"
+opening_steps="reg_allow opening_check relabel_clone clear_lockdown_guard normalize_clone reg_ownership:force claim_setfacl:true"
 order="$(call_script "${finalize_order}" "${TESTDIR}/clone" yes ok 2>/dev/null || true)"
 if [[ "${order}" == "${opening_steps} clone_access_ready reg_safedir returned=0" ]]; then
-    pass "a private clone is relabelled before its guard comes off, opened, then regrouped and setgid by root"
+    pass "a private clone is read for the opening, relabelled before its guard comes off, opened, then regrouped and setgid by root"
 else
     fail "the finalize order on a private clone was: ${order:-<none>}"
 fi
 order="$(call_script "${finalize_order}" "${TESTDIR}/clone" no ok 2>/dev/null || true)"
 if [[ "${order}" == "reg_allow clear_lockdown_guard clone_access_ready reg_safedir returned=0" ]]; then
-    pass "a resume over a clone already opened runs neither the relabel, the normalize nor the root steps, and reads it back"
+    pass "a resume over a clone already opened runs neither the opening's reading, the relabel, the normalize nor the root steps, and reads it back"
 else
     fail "the finalize order on an opened clone was: ${order:-<none>}"
 fi
@@ -1252,10 +1260,101 @@ else
 fi
 order_status=0
 order="$(call_script "${finalize_order}" "${TESTDIR}/clone" yes failed 2>/dev/null)" || order_status=$?
-if [[ "${order}" == "reg_allow relabel_clone unreg_allow " ]] && (( order_status != 0 )); then
+if [[ "${order}" == "reg_allow opening_check relabel_clone unreg_allow " ]] && (( order_status != 0 )); then
     pass "a failed clone label stops the create with the guard in place, the entry rolled back and nothing opened"
 else
     fail "the finalize after a failed clone label ran: ${order:-<none>} (exit ${order_status})"
+fi
+order_status=0
+order="$(call_script "${finalize_order}" "${TESTDIR}/clone" yes ok yes conflict 2>/dev/null)" || order_status=$?
+if [[ "${order}" == "reg_allow opening_check unreg_allow " ]] && (( order_status != 0 )); then
+    pass "an opening that would widen another account's entry stops ahead of the label, the entry rolled back and the guard in place"
+else
+    fail "the finalize after an opening conflict ran: ${order:-<none>} (exit ${order_status})"
+fi
+
+# ── The clone opening's reading ─────────────────────────────────────────────────────────────────
+# The opening reads each path normalize_clone writes, ahead of its first write, and stops on a path where one of its
+# writes would give another account's entry a permission, and on each reading it could not make. The fixture is
+# a private clone in an area without a default ACL: the clone as git leaves it under umask 077 reads clean, the control;
+# a file given another account's entry under a mask of --- reads as that entry, with the mask it holds and the one
+# the opening's chmod would set; the same file among the locked paths, which normalize_clone prunes, reads clean;
+# and, once the area carries a default ACL, a directory's default entry the area's default mask would widen reads
+# under the default set. A walk that failed, a record that did not read, and an area whose default ACL did not read each
+# stop it with their own kind.
+section "_ai_tools_ai_tools__find_clone_opening_conflict: the opening is read ahead of its first write (unit)"
+op_area="${TESTDIR}/opening-area"; op_clone="${op_area}/clone"
+mkdir -p "${op_clone}/sub"
+printf 'x\n' > "${op_clone}/f"; printf 'y\n' > "${op_clone}/sub/g"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${op_area}"
+chmod 0755 "${op_area}"; chmod 0700 "${op_clone}" "${op_clone}/sub"; chmod 0600 "${op_clone}/f" "${op_clone}/sub/g"
+# shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
+opening_case='
+    declare -F _ai_tools_ai_tools__find_clone_opening_conflict >/dev/null || exit 98
+    case "${args[1]}" in
+        area-unread) getfacl() { local a; for a in "$@"; do [[ "${a}" != -d ]] || return 1; done; command getfacl "$@"; } ;;
+        walk-failed) find() { printf "find: a directory did not read\n" >&2; return 1; } ;;
+        record-unread)
+            claim_load_libraries >/dev/null 2>&1 || exit 97
+            ai_tools_project_permissions__read_tree_acl_records() {
+                local -n _stub_records="$4" _stub_detail="$5"
+                _stub_records=(unread "${args[0]}/f" f "" "Permission denied")
+                _stub_detail="1 path did not read"
+                return 1
+            } ;;
+    esac
+    rc=0; _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" "${args[@]:2}" >/dev/null 2>&1 || rc=$?
+    printf "rc=%s kind=%s path=%s detail=%s set=%s current=%s proposed=%s\n" "${rc}" "${CLONE_OPENING_KIND}" \
+        "${CLONE_OPENING_PATH}" "${CLONE_OPENING_DETAIL}" "${CLONE_OPENING_MASK_SET}" "${CLONE_OPENING_CURRENT_MASK}" \
+        "${CLONE_OPENING_PROPOSED_MASK}"
+'
+op_rc=0
+op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null)" || op_rc=$?
+if [[ "${op_rc}" -eq 98 ]]; then
+    skip "the clone opening's reading" "the installed CLI predates the opening's reading; deploy the checkout first"
+else
+    if [[ "${op_out}" == "rc=0 kind= path= "* ]]; then
+        pass "a private clone holding no other account's entry reads clean (control)"
+    else
+        fail "control: the private clone did not read clean: ${op_out:-<none>} (exit ${op_rc})"
+    fi
+    setfacl -n -m "u:65533:rw-,m::---" "${op_clone}/f"
+    if [[ "$(getfacl -p -c -n -- "${op_clone}/f" 2>/dev/null)" == *$'user:65533:rw-\t#effective:---'* ]]; then
+        pass "control: the fixture file holds another account's entry under a mask of ---"
+    else
+        fail "control: the fixture file's ACL is not the one the case reads: $(getfacl -p -c -n -- "${op_clone}/f" 2>&1 | tr '\n' '|')"
+    fi
+    op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=1 kind=entry path=${op_clone}/f detail=user:65533:rw- set=access current=--- proposed=rw-" ]]; then
+        pass "a file whose entry the opening's chmod would bring into effect stops it, naming the entry and both masks"
+    else
+        fail "a file holding a masked entry read as: ${op_out:-<none>}"
+    fi
+    op_out="$(call_script "${opening_case}" "${op_clone}" none "${op_clone}/f" 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=0 kind= path= "* ]]; then
+        pass "the same file among the locked paths, which the opening leaves, reads clean"
+    else
+        fail "a locked file holding a masked entry read as: ${op_out:-<none>}"
+    fi
+    setfacl -x "u:65533" "${op_clone}/f"
+    setfacl -n -m "d:u::rwx,d:g::---,d:o::---,d:u:65533:rwx,d:m::r-x" "${op_clone}/sub"
+    setfacl -m "d:u:65534:r-x,d:m::rwx" "${op_area}"
+    op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=1 kind=entry path=${op_clone}/sub detail=default:user:65533:rwx set=default current=r-x proposed=rwx" ]]; then
+        pass "a directory's default entry the area's default mask would widen stops the opening under the default set"
+    else
+        fail "a directory holding a default entry under a narrower default mask read as: ${op_out:-<none>}"
+    fi
+    setfacl -k "${op_clone}/sub" "${op_area}"
+    for op_row in "area-unread area ${op_area}" "walk-failed list ${op_clone}" "record-unread unread ${op_clone}/f"; do
+        read -r op_reading op_kind op_path <<<"${op_row}"
+        op_out="$(call_script "${opening_case}" "${op_clone}" "${op_reading}" 2>/dev/null || true)"
+        if [[ "${op_out}" == "rc=1 kind=${op_kind} path=${op_path} detail="?* ]]; then
+            pass "${op_reading}: the opening stops as ${op_kind}, naming ${op_path##*/}"
+        else
+            fail "${op_reading}: expected kind ${op_kind} for ${op_path}: ${op_out:-<none>}"
+        fi
+    done
 fi
 
 # ── relabel_clone: a host with no ai_tools policy ─────────────────────────────────────────────
