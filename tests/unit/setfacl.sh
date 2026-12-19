@@ -681,7 +681,8 @@ chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mr}"
 chmod 0750 "${mr}" "${mr}/sub" "${mr}/.git"; chmod 0640 "${mr}/sub/file" "${mr}/.git/file"
 setfacl -n -m "user:65533:rwx,mask::r-x" "${mr}"
 mk_allowlist "@ ${mr}"
-mr_err="$(setsid "${HELPER}" --with-git "${mr}" < /dev/null 2>&1 >/dev/null || true)"
+mr_rc=0
+mr_err="$(setsid "${HELPER}" --with-git "${mr}" < /dev/null 2>&1 >/dev/null)" || mr_rc=$?
 if ! g "${mr}" && ! g "${mr}/sub" && ! g "${mr}/sub/file" && ! g "${mr}/.git/file" \
         && [[ "$(stat -c '%G' "${mr}/.git/file")" == "${PROJECTS_GROUP}" ]]; then
     pass "a project root the reading names: no path under it is written, .git's included"
@@ -689,12 +690,17 @@ else
     fail "a project root the reading names: a path under it carries the group entry: $(getfacl -p -R "${mr}" 2>/dev/null | command grep -c "^group:${SANDBOX_GROUP}:")"
 fi
 assert_msg MSG-W9K4 "${mr_err}" "the project root left for another account's entry is reported"
-setfacl -x "user:65533" "${mr}"
-setsid "${HELPER}" --with-git "${mr}" < /dev/null > /dev/null 2>&1 || true
-if g "${mr}/sub/file" && g "${mr}/.git/file"; then
-    pass "control: the same tree with the root's entry removed takes the project ACL, .git's included"
+if (( mr_rc == 4 )); then
+    pass "a project root left for another account's entry exits 4"
 else
-    fail "control: the tree without the root's entry was not written -- the case above is not evidence"
+    fail "a project root left for another account's entry exited ${mr_rc}, want 4"
+fi
+setfacl -x "user:65533" "${mr}"
+mr_rc=0; setsid "${HELPER}" --with-git "${mr}" < /dev/null > /dev/null 2>&1 || mr_rc=$?
+if g "${mr}/sub/file" && g "${mr}/.git/file" && (( mr_rc == 0 )); then
+    pass "control: the same tree with the root's entry removed takes the project ACL, .git's included, and exits 0"
+else
+    fail "control: the tree without the root's entry was not written, or exited ${mr_rc} -- the case above is not evidence"
 fi
 
 # An ACL that does not read: the path is left with its bits for other accounts removed, under a status of its own.

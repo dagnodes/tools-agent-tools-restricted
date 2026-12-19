@@ -16,9 +16,10 @@
 # is, what the strip removes and why `setfacl -m` on a sealed path would grant are owner-only.lib.sh's. A path whose ACL
 # holds an entry for another account or group that the mask this walk writes would bring into effect, or whose ACL did
 # not read, is left as it is but for its bits for other accounts, which come off; a directory takes its subtree with it,
-# and a project root left so takes the `--with-git` pass with it (ownership-and-hooks.rule.md, ref-section-y9z4). Every
-# skip is counted and reported: on the project ROOT it means the sandbox account has no way into the tree,
-# and under `--with-git` it means the history the operator asked to share was not shared.
+# and a project root left so takes the `--with-git` pass with it and exits 4 for an entry and 5 for an ACL that did not
+# read (ownership-and-hooks.rule.md, ref-section-y9z4). Every skip is counted and reported: on the project ROOT it means
+# the sandbox account has no way into the tree, and under `--with-git` it means the history the operator asked to share
+# was not shared.
 #
 # Under `--remove-other-bits` the walk makes the same reading on every path it reaches and writes one thing: it takes
 # the permissions for others (o=) off each path it leaves for another account's entry or for an ACL that did not read.
@@ -45,10 +46,12 @@ export PATH
 # instead of at each site. A leading message code (msg.lib.sh states the form) is printed on its own line ahead
 # of the message, the shape tests/lib/harness.sh's assert_msg reads. Matched inline, since this helper reports
 # before msg.lib.sh is loaded. Each refusal exits at its own site: this helper's statuses are 2 (usage), 3 (an unusable
-# library, a protected root, or a root overlapping an operator's configuration) and 0 (a completed walk, and a target it
-# declines silently), so there is no one status for a die() to carry. The printed text is left in _warn_text,
-# and the code it printed in _warn_code, for a site that also records the situation through log.lib.sh: the log call
-# passes the variable, so the code literal stays at the emit call the reference index reads as its definition
+# library, a protected root, or a root overlapping an operator's configuration), 4 and 5 (a project root the walk left
+# for an entry, and for an ACL that did not read), 1 (a removal under `--remove-other-bits` that did not take,
+# or a match the libraries could not make) and 0 (a completed walk, and a target it declines silently), so there is no
+# one status for a die() to carry. The printed text is left in _warn_text, and the code it printed in _warn_code,
+# for a site that also records the situation through log.lib.sh: the log call passes the variable, so the code literal
+# stays at the emit call the reference index reads as its definition
 # (messaging.rule.md).
 _warn_text="" _warn_code=""
 warn() {
@@ -430,11 +433,13 @@ declare -a expr=( "${canonical}" -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]
                   '(' -type d -o -type f ')' -print0 )
 
 declare -i applied=0 walk_status=0
-find "${expr[@]}" 2>/dev/null \
+# find's own status is not the walk's: a path it could not read gives 1, which would read as the walk's stop on a match
+# the libraries could not make.
+{ find "${expr[@]}" 2>/dev/null || true; } \
     | { declare -a skip=()
         declare -i owneronly=0 thirdparty=0 drifted=0 rc=0 left_entry=0 left_unread=0 kept_entry=0 kept_unread=0
         declare -i other_bits_removed=0
-        declare root_thirdparty=false root_left=false
+        declare root_thirdparty=false root_left_status=0
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
         while IFS= read -r -d '' p; do
@@ -467,7 +472,7 @@ find "${expr[@]}" 2>/dev/null \
                     # A left directory keeps its subtree out of the walk, as an owner-only one does: a grant inside it
                     # would open what the claim left.
                     skip+=("${p}")
-                    [[ "${p}" == "${canonical}" ]] && root_left=true
+                    [[ "${p}" != "${canonical}" ]] || root_left_status="${rc}"
                     ! ${_AI_TOOLS_SETFACL__OTHER_BITS_REMOVED} || other_bits_removed=$(( other_bits_removed + 1 ))
                     if (( rc == 6 )); then
                         left_entry=$(( left_entry + 1 ))
@@ -515,25 +520,34 @@ find "${expr[@]}" 2>/dev/null \
         fi
         _ai_tools_setfacl__report_left_paths "" "${left_entry}" "${left_unread}" "${kept_entry}" "${kept_unread}"
         # The counts are this subshell's, so a removal that did not take, and a project root the walk left, reach
-        # the rest of the run as the status.
+        # the rest of the run as the status: 11, then 10 for a root left for an entry and 12 for one whose ACL did not
+        # read.
         if ${REMOVE_OTHER_BITS} && (( kept_entry + kept_unread )); then exit 11; fi
-        if ${root_left}; then exit 10; fi
+        if (( root_left_status == 6 )); then exit 10; fi
+        if (( root_left_status == 7 )); then exit 12; fi
       } || walk_status=$?
+
+# The walk exits 10, 11 or 12 for the outcomes its closing lines name; any other non-zero status is a walk that stopped,
+# a match the libraries could not make among them, and a run that did not complete.
+case "${walk_status}" in 0|10|11|12) ;; *) exit 1 ;; esac
+
+# The removal mode writes the bits alone, and a walk whose removal did not take on a path is a step that did not apply.
+if ${REMOVE_OTHER_BITS}; then
+    if (( walk_status == 11 )); then exit 1; fi
+    exit 0
+fi
 
 # .git normalization (opt-in via `--with-git`): the main walk skips .git, but when the operator intends the agent
 # to share git history, normalize it here in one pass -- group GROUP + setgid on its dirs and the same default+access
 # group ACL, so commits the operator makes stay agent-accessible. Secret-named and '!'-excluded entries are still
 # skipped (a stray credential committed into .git stays private). A `.git` FILE (submodule/worktree pointer) is not
 # a tree to normalize, so the `-d` guard skips it. Idempotent. The loop runs in this shell (process substitution, not
-# a pipe), so the counter survives. A project root the main walk left for another account's entry takes `.git` with it:
-# the pass keeps a skip list of its own, and `.git` sits under the root the walk left. The removal mode writes the bits
-# alone, and a walk whose removal did not take on a path is a step that did not apply.
-if ${REMOVE_OTHER_BITS}; then
-    (( walk_status == 11 )) && exit 1
-    exit 0
-fi
+# a pipe), so the counter survives. A project root the main walk left for another account's entry, or for an ACL
+# that did not read, takes `.git` with it: the pass keeps a skip list of its own, and `.git` sits under the root
+# the walk
+# left.
 gitdir="${canonical}/.git"
-if ${WITH_GIT} && (( walk_status == 10 )); then
+if ${WITH_GIT} && (( walk_status == 10 || walk_status == 12 )); then
     ai_tools_log__structured info "left ${gitdir} with the project root, which the walk left" "AI_TOOLS_PATH=${gitdir}"
 elif ${WITH_GIT} && [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
     declare -i git_applied=0
@@ -589,4 +603,8 @@ elif ${WITH_GIT} && [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
         "${git_kept_unread}"
 fi
 
+# A project root the walk left is a grant that did not happen, reported apart from a completed walk's 0 so the claim
+# reports the step as not applied and why.
+if (( walk_status == 10 )); then exit 4; fi
+if (( walk_status == 12 )); then exit 5; fi
 exit 0

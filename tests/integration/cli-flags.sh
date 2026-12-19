@@ -993,6 +993,37 @@ drive_rows() {
     RUN_EXTRA_ENV=()
     cli_stub_reset
 
+    # ── B4c. Claim: a project root a walking helper left ──────────────────────────────
+    # The stubbed setgid helper exits 4, the status for a project root it left for another account's entry, and then
+    # the stubbed ACL helper exits 5, the status for a root whose ACL did not read. The claim says the step was not
+    # applied, skips the steps after it, keeps the registry line, names the step and the reason, and exits 1, by its own
+    # path and not the one a failed root step takes, which asks whether to go on and closes with its own block. A failed
+    # root step of another status is the control that takes that path.
+    section "ai-tools.projects.claim: a project root a walking helper left"
+    local left_root="${R}/plr"
+    mkdir -p "${left_root}"; printf '# left\n' > "${left_root}/README.md"
+    chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${left_root}"; chmod 0750 "${left_root}"; chmod 0640 "${left_root}/README.md"
+    seed; cli_stub_reset; cli_stub_fail_status ai-tools-setgid 4
+    drive cli ai-tools.projects.claim "$(f yes)" "${left_root}"
+    expect "a root the setgid helper left ends the claim at 1"        rc_is 1
+    expect "the step line says it was not applied"                    out_has_text "Group and setgid: not applied -- project directory ACL check failed"
+    expect "the block names the step"                                 out_line_has_text "Stopped at:" "Group and setgid"
+    expect "the block names the reason"                               out_has_text "Granting access would widen another account's"
+    expect "the steps after it are skipped"                           not_called ai-tools-setfacl
+    expect "not by the close of a failed root step"                   out_lacks_text "WARNING: the claim did not complete"
+    expect "the registry line stays"                                  st_is "${left_root}" enabled
+    seed; cli_stub_reset; cli_stub_fail_status ai-tools-setfacl 5
+    drive cli ai-tools.projects.claim "$(f yes)" "${left_root}"
+    expect "a root whose ACL the ACL helper did not read ends the claim at 1" rc_is 1
+    expect "the block names that step"                                out_line_has_text "Stopped at:" "Group-permission ACL"
+    expect "and that reason"                                          out_has_text "The project directory's ACL could not be verified."
+    seed; cli_stub_reset; cli_stub_fail_status ai-tools-setfacl 1
+    drive cli ai-tools.projects.claim "$(f yes)" "${left_root}"
+    expect "control: a failed ACL step of another status closes as a failed root step" \
+        out_has_text "WARNING: the claim did not complete"
+    expect "and does not name a stop at the step"                     out_lacks_text "Stopped at:"
+    cli_stub_reset
+
     # ── B5. Claim: a directory holding registered projects ─────────────────────────────
     # A target with registered projects under it and no line of its own: the review warns and asks, with a default of No
     # that neither `--yes` nor AI_TOOLS_ASSUME_YES answers. Without a terminal, with `--yes`, with the variable,

@@ -737,6 +737,7 @@ sudo_grant_missing() {
 # The answer decides only which steps are ATTEMPTED; what a partial result means is the caller's to report, and differs
 # per verb (cli.rule.md).
 ROOT_STEP_FAILURES=0
+CLAIM_ROOT_LEFT_STEP="" CLAIM_ROOT_LEFT_STATUS=0
 _root_step_asked=false
 _root_step_carry_on=1
 note_root_failure() {
@@ -751,6 +752,21 @@ note_root_failure() {
         fi
     fi
     return "${_root_step_carry_on}"
+}
+
+# note_root_step <status> <step>  -- read a claim's root step's <status>: 0 goes on; a status a walking helper gives
+# for a project root it left records <step> and the status in CLAIM_ROOT_LEFT_STEP and CLAIM_ROOT_LEFT_STATUS, counts
+# the step and stops the claim without note_root_failure's question, since another password does not change
+# what the helper read on the root; any other status is note_root_failure's. Returns 1 where the claim stops.
+note_root_step() {
+    local status="$1" step="$2"
+    (( status != 0 )) || return 0
+    if (( status == HELPER_ROOT_LEFT_ENTRY_STATUS || status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
+        CLAIM_ROOT_LEFT_STEP="${step}" CLAIM_ROOT_LEFT_STATUS="${status}"
+        ROOT_STEP_FAILURES=$(( ROOT_STEP_FAILURES + 1 ))
+        return 1
+    fi
+    note_root_failure
 }
 
 # confirm <prompt> <y|n>  -- the shared yes/no prompt (ai_tools_msg__confirm; see msg.lib.sh): the explicit default
@@ -2039,13 +2055,18 @@ find_sealed_setgid_directories() {
 reg_ownership() {
     local dir="$1" force="${2:-}"
     if [[ "${force}" != force ]] && ! dir_owngap "${dir}"; then
-        say "    ownership: already group ${SANDBOX_GROUP}, setgid"
+        say "    Group and setgid: already group ${SANDBOX_GROUP}, setgid"
         return 0
     fi
-    if sudo "${SETGID_BIN}" "${dir}"; then
-        say "    ownership: set group ${SANDBOX_GROUP} + setgid on the project directories"
+    local setgid_status=0
+    sudo "${SETGID_BIN}" "${dir}" || setgid_status=$?
+    if (( setgid_status == 0 )); then
+        say "    Group and setgid: set group ${SANDBOX_GROUP} + setgid on the project directories"
+    elif (( setgid_status == HELPER_ROOT_LEFT_ENTRY_STATUS || setgid_status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
+        say "    Group and setgid: not applied -- project directory ACL check failed"
+        return "${setgid_status}"
     else
-        warn "ownership: could not set group/setgid on ${dir} -- run it by hand:"
+        warn "Group and setgid: could not set them on ${dir} -- run it by hand:"
         say  "      ${C_BOLD}sudo ${SETGID_BIN} ${dir}${C_RST}"
         return 1
     fi
@@ -2715,6 +2736,9 @@ run_lockdown() {
 readonly RELABEL_NOT_APPLICABLE_STATUS=5
 # The revert completed except on the hardlinked paths the helper listed on stderr, which keep their current type.
 readonly RELABEL_PARTIAL_REVERT_STATUS=4
+# ai-tools-setgid and ai-tools-setfacl left the project root, so the step did not apply on any path: for another
+# account's ACL entry the claim's mask would bring into effect, and for an ACL that did not read.
+readonly HELPER_ROOT_LEFT_ENTRY_STATUS=4 HELPER_ROOT_LEFT_UNREAD_STATUS=5
 # The tree walker the helper runs could not start, so no path was reverted; the helper's line says why.
 readonly RELABEL_WALKER_UNAVAILABLE_STATUS=6
 run_relabel() {
@@ -2990,8 +3014,13 @@ claim_setfacl() {
         say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} ${d}${C_RST}"
         return 0
     fi
-    if run_setfacl "${d}" "${with_git}" "${skip_drifted}"; then
-        say "    group-permission ACL: applied${note}"
+    local setfacl_status=0
+    run_setfacl "${d}" "${with_git}" "${skip_drifted}" || setfacl_status=$?
+    if (( setfacl_status == 0 )); then
+        say "    Group-permission ACL: applied${note}"
+    elif (( setfacl_status == HELPER_ROOT_LEFT_ENTRY_STATUS || setfacl_status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
+        say "    Group-permission ACL: not applied -- project directory ACL check failed"
+        return "${setfacl_status}"
     else
         warn "could not apply the project ACL -- run it by hand:"
         say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} ${d}${C_RST}"
@@ -4735,19 +4764,23 @@ cmd_project_claim() {
         reg_safedir "${d}" || note_root_failure || stopped=true
     fi
     ${need_filemode} && reg_filemode "${d}"
+    local step_status
     if ! ${stopped}; then
+        step_status=0
         if [[ "${owngap}" == true ]]; then
-            reg_ownership "${d}" || note_root_failure || stopped=true
+            reg_ownership "${d}" || step_status=$?
         elif ${do_drift}; then
-            reg_ownership "${d}" force || note_root_failure || stopped=true
+            reg_ownership "${d}" force || step_status=$?
         fi
+        note_root_step "${step_status}" "Group and setgid" || stopped=true
     fi
     # The walk regroups every path with a foreign group unless told otherwise, and it also runs for the ACL and `.git`
     # steps; where the group scan ran and its repair was not accepted, it leaves those paths as the scan found them.
     local skip_drifted=false
     if ${scan_wanted} && [[ "${owngap}" == false ]] && ! ${do_drift}; then skip_drifted=true; fi
     if ! ${stopped} && { ${need_acl} || ${do_git} || ${do_drift} || ${needs_acl_entry_repair}; }; then
-        claim_setfacl "${d}" "${do_git}" "${skip_drifted}" || note_root_failure || stopped=true
+        step_status=0; claim_setfacl "${d}" "${do_git}" "${skip_drifted}" || step_status=$?
+        note_root_step "${step_status}" "Group-permission ACL" || stopped=true
     fi
     if ! ${stopped} && ${run_removal}; then
         claim_remove_other_bits "${d}" || note_root_failure || stopped=true
@@ -4759,6 +4792,15 @@ cmd_project_claim() {
     claim_drift_records
     unreadable_steps_note
 
+    # A step a helper did not apply because it left the project root ends the claim here, at 1, with the registry line
+    # and the steps already applied in place.
+    if [[ -n "${CLAIM_ROOT_LEFT_STEP}" ]]; then
+        _ai_tools_ai_tools__stop_claim_root_left "${d}" "${CLAIM_ROOT_LEFT_STEP}" "${CLAIM_ROOT_LEFT_STATUS}"
+        ai_tools_log__structured warning \
+            "claim of ${d} stopped -- ${CLAIM_ROOT_LEFT_STEP}: the helper left the project directory" \
+            "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"
+        exit 1
+    fi
     # A claim whose access-granting steps did not apply exits 1 in place of the ✓: no success mark over a project
     # the agent has no group or ACL entry into. The registry entries stand, so a re-run applies what is missing.
     if (( ROOT_STEP_FAILURES )); then
@@ -4788,6 +4830,41 @@ cmd_project_claim() {
     ai_tools_log__structured info "claimed project ${d}" \
         "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
     claim_end
+}
+
+# _ai_tools_ai_tools__stop_claim_root_left <dir> <step> <status>  -- the block a claim ends with where a walking helper
+# left the project root <dir> at <step>, <status> naming the reason (HELPER_ROOT_LEFT_ENTRY_STATUS,
+# HELPER_ROOT_LEFT_UNREAD_STATUS): the frame states the partial state in fixed text, the project, the step
+# and the reason follow it, then the claim again once the root's ACL is settled, and the unclaim that withdraws
+# the claim with what it does not restore.
+_ai_tools_ai_tools__stop_claim_root_left() {
+    local dir="$1" step="$2" status="$3"
+    headline_warn "WARNING: claim stopped before completion" \
+        "The project directory failed its ACL check." \
+        "The remaining steps were skipped." \
+        "The project remains registered." \
+        "Changes already made remain in effect."
+    say ""
+    say "$(printf '    %-15s%s' "Project:" "$(ai_tools_log__sanitize "${dir}")")"
+    say "$(printf '    %-15s%s' "Stopped at:" "${step}")"
+    if (( status == HELPER_ROOT_LEFT_ENTRY_STATUS )); then
+        say "$(printf '    %-15s%s' "Reason:" "Granting access would widen another account's")"
+        say "$(printf '    %-15s%s' "" "or group's ACL permissions.")"
+    else
+        say "$(printf '    %-15s%s' "Reason:" "The project directory's ACL could not be verified.")"
+    fi
+    say ""
+    say "    The agent may already have access to this project."
+    say ""
+    say "    Review the project directory's ACL and resolve the issue"
+    say "    reported above, then run the claim again:"
+    say "      ${C_BOLD}$(format_projects_command claim "${dir}")${C_RST}"
+    say ""
+    say "    To withdraw the claim instead:"
+    say "      ${C_BOLD}$(format_projects_command unclaim "${dir}")${C_RST}"
+    say ""
+    say "    Unclaim removes extended ACL entries and does not restore"
+    say "    the project's original permissions."
 }
 
 # claim_end -- end a claim that applied its steps with the report state's status (ai-tools-records(5)), which the rows

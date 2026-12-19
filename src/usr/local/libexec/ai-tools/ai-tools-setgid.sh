@@ -20,7 +20,9 @@
 # which `ai-tools-{setfacl,lockdown,chown}` share. A directory whose ACL holds an entry for another account or group
 # that the claim's mask would bring into effect, or whose ACL did not read, is left with its subtree too, its mode as it
 # is (ownership-and-hooks.rule.md, ref-section-y9z4). The project's `.git` is left out too, whatever the skip list
-# holds: sharing it is `ai-tools-setfacl --with-git`'s, behind the claim's own question.
+# holds: sharing it is `ai-tools-setfacl --with-git`'s, behind the claim's own question. A project root the walk leaves
+# exits 4 for an entry and 5 for an ACL that did not read, apart from a completed walk's 0, so the claim reports
+# the step as not applied and why.
 #
 # Idempotent: applies only the dirs that need it, safe to run every session start.
 #
@@ -215,10 +217,12 @@ _is_allowed() {
 _is_excluded "${canonical}" && exit 0
 _is_allowed  "${canonical}" || exit 0
 
-# _ai_tools_setgid__find_skipped_start_component: print "<directory>\t<reason>" for the first directory the walk skips,
-# read from each allowed root covering the start down to the start, and return 1 where none is. A mode that does not
-# read counts as a skip, since the seal it would show is not ruled out, and so does an ACL that does not read, since
-# the entry it would show for another account is not ruled out either.
+# _ai_tools_setgid__find_skipped_start_component: print "<directory>\t<reason>\t<kind>" for the first directory the walk
+# skips, read from each allowed root covering the start down to the start, and return 1 where none is. <kind> is `entry`
+# for another account's entry and `unread` for an ACL that did not read, the two reasons the walk itself leaves
+# a directory for, and `other` for every other. A mode that does not read counts as a skip, since the seal it would show
+# is not ruled out, and so does an ACL that does not read, since the entry it would show for another account is not
+# ruled out either.
 _ai_tools_setgid__find_skipped_start_component() {
     local root component rest segment mode acl_text entry owner_mask exempt_operators_group_id
     local -i secret_rc entry_search_status
@@ -227,22 +231,22 @@ _ai_tools_setgid__find_skipped_start_component() {
         component="${root}" rest="${canonical#"${root}"}"
         while :; do
             if [[ "${component}" == "${root}/.git" ]]; then
-                printf '%s\tthe project'"'"'s .git\n' "${component}"; return 0
+                printf '%s\tthe project'"'"'s .git\tother\n' "${component}"; return 0
             fi
             # The classifier is called here rather than through _ai_tools_setgid__is_secret_path, whose exit would end
             # this command substitution alone and read as no skip; a match it could not make is a skip.
             secret_rc=0
             ai_tools_secret_patterns__is_secret_path "${component}" || secret_rc=$?
             if (( secret_rc == 0 )); then
-                printf '%s\ta secret-named directory\n' "${component}"; return 0
+                printf '%s\ta secret-named directory\tother\n' "${component}"; return 0
             elif (( secret_rc != 1 )); then
-                printf '%s\ta directory whose secret match failed\n' "${component}"; return 0
+                printf '%s\ta directory whose secret match failed\tother\n' "${component}"; return 0
             fi
             if ! mode="$(stat -c '%a' -- "${component}" 2>/dev/null)"; then
-                printf '%s\ta directory whose mode did not read\n' "${component}"; return 0
+                printf '%s\ta directory whose mode did not read\tother\n' "${component}"; return 0
             fi
             if ai_tools_owner_only__is_owner_only "${mode}"; then
-                printf '%s\tan owner-only directory\n' "${component}"; return 0
+                printf '%s\tan owner-only directory\tother\n' "${component}"; return 0
             fi
             entry_search_status=0
             if ! ai_tools_project_permissions__get_owner_permissions owner_mask "${mode}" \
@@ -257,10 +261,10 @@ _ai_tools_setgid__find_skipped_start_component() {
                     || entry_search_status=$?
             fi
             if (( entry_search_status == 0 )); then
-                printf '%s\ta directory holding another account'"'"'s ACL entry the claim'"'"'s mask would bring into effect (%s)\n' \
+                printf '%s\ta directory holding another account'"'"'s ACL entry the claim'"'"'s mask would bring into effect (%s)\tentry\n' \
                     "${component}" "${entry}"; return 0
             elif (( entry_search_status != 1 )); then
-                printf '%s\ta directory whose ACL did not read\n' "${component}"; return 0
+                printf '%s\ta directory whose ACL did not read\tunread\n' "${component}"; return 0
             fi
             [[ -n "${rest}" ]] || break
             rest="${rest#/}" segment="${rest%%/*}"
@@ -271,10 +275,16 @@ _ai_tools_setgid__find_skipped_start_component() {
     return 1
 }
 if skipped_start="$(_ai_tools_setgid__find_skipped_start_component)"; then
-    warn MSG-J8R9 "refused the start ${canonical}: it is at or under ${skipped_start%%$'\t'*} (${skipped_start#*$'\t'}), which a walk from the project root skips -- no directory was normalized"
+    skipped_component="${skipped_start%%$'\t'*}" skipped_rest="${skipped_start#*$'\t'}"
+    skipped_reason="${skipped_rest%$'\t'*}" skipped_kind="${skipped_rest##*$'\t'}"
+    warn MSG-J8R9 "refused the start ${canonical}: it is at or under ${skipped_component} (${skipped_reason}), which a walk from the project root skips -- no directory was normalized"
     ai_tools_log__coded warning "${_warn_code}" \
-        "refused the start ${canonical}: at or under ${skipped_start%%$'\t'*} (${skipped_start#*$'\t'})" \
+        "refused the start ${canonical}: at or under ${skipped_component} (${skipped_reason})" \
         "AI_TOOLS_RESULT=refused"
+    # A start the walk itself would leave, a claim's project root among them, takes the walk's status for a left root,
+    # so the claim reports the step as not applied and why.
+    if [[ "${skipped_component}" == "${canonical}" && "${skipped_kind}" == entry ]]; then exit 4; fi
+    if [[ "${skipped_component}" == "${canonical}" && "${skipped_kind}" == unread ]]; then exit 5; fi
     exit 3
 fi
 
@@ -372,13 +382,16 @@ _safe_setgid() {
 # subtree -- never flipping the group anywhere under a private/secret dir.
 ai_tools_skip_dirs__build_find_expression setgid '' "${canonical}"
 declare -a expr=( "${canonical}" -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" -type d -print0 )
+declare -i walk_status=0
 
-find "${expr[@]}" 2>/dev/null \
+# find's own status is not the walk's: a directory it could not read gives 1, which would read as the walk's stop
+# on a match the libraries could not make.
+{ find "${expr[@]}" 2>/dev/null || true; } \
     | { declare -a skip=()
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
         declare -i sealed=0 foreign=0 thirdparty=0 rc=0 left_entry=0 left_unread=0
-        declare root_thirdparty=false
+        declare root_thirdparty=false root_left_status=0
         while IFS= read -r -d '' d; do
             _under_skip "${d}" && continue
             # The project's `.git` is ai-tools-setfacl `--with-git`'s alone, the share the claim asks about: pruned here
@@ -401,6 +414,7 @@ find "${expr[@]}" 2>/dev/null \
                 [[ "${d}" == "${canonical}" ]] && root_thirdparty=true
             elif (( rc == 4 || rc == 5 )); then
                 skip+=("${d}")          # a left dir takes its subtree with it, as a sealed one does
+                [[ "${d}" != "${canonical}" ]] || root_left_status="${rc}"
                 if (( rc == 4 )); then
                     left_entry=$(( left_entry + 1 ))
                     ai_tools_log__structured info "left ${d} for ${_AI_TOOLS_SETGID__LEFT_ENTRY}" "AI_TOOLS_PATH=${d}"
@@ -447,6 +461,14 @@ find "${expr[@]}" 2>/dev/null \
             ai_tools_log__coded warning "${_warn_code}" \
                 "left a third-party setgid bit on ${foreign} owner-only path(s) under ${canonical}"
         fi
-      } || true
+        # The counts are this subshell's, so a project root the walk left reaches the run as the status: 10
+        # for an entry, 12 for an ACL that did not read.
+        if (( root_left_status == 4 )); then exit 10; fi
+        if (( root_left_status == 5 )); then exit 12; fi
+      } || walk_status=$?
 
+# The walk's status: 1 where a match the libraries could not make stopped it, 10 and 12 where it left the project root.
+if (( walk_status == 10 )); then exit 4; fi
+if (( walk_status == 12 )); then exit 5; fi
+if (( walk_status != 0 )); then exit 1; fi
 exit 0

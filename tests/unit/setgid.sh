@@ -301,6 +301,27 @@ else
     fail "the report does not count two directories: $(_san "${md_err}")"
 fi
 
+# A project root holding such an entry takes its whole tree out of the walk and exits 4, which the claim reports
+# as the step not applied; the same root with the entry removed is walked and exits 0.
+mdr="${TESTDIR}/masked-root-dir"
+mkdir -p "${mdr}/inner"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mdr}"; chmod 0750 "${mdr}" "${mdr}/inner"
+setfacl -n -m "user:65533:rwx,mask::r-x" "${mdr}"
+mk_allowlist "@ ${mdr}"
+mdr_rc=0; setsid "${HELPER}" "${mdr}" < /dev/null > /dev/null 2>&1 || mdr_rc=$?
+if (( mdr_rc == 4 )) && [[ "$(stat -c '%G' "${mdr}/inner")" == "${PROJECTS_GROUP}" ]]; then
+    pass "a project root left for another account's entry exits 4, the directory under it left in its group"
+else
+    fail "a left project root: exit ${mdr_rc}, ${mdr}/inner is $(stat -c '%G %a' "${mdr}/inner")"
+fi
+setfacl -x "user:65533" "${mdr}"
+mdr_rc=0; setsid "${HELPER}" "${mdr}" < /dev/null > /dev/null 2>&1 || mdr_rc=$?
+if (( mdr_rc == 0 )) && [[ "$(stat -c '%G' "${mdr}/inner")" == "${SANDBOX_GROUP}" ]]; then
+    pass "control: the same root without the entry is walked and exits 0"
+else
+    fail "control: the root without the entry exited ${mdr_rc}, ${mdr}/inner is $(stat -c '%G %a' "${mdr}/inner")"
+fi
+
 # ── The operators group's entry, outside and inside the clone area ─────────────────────────────────────────────────
 # The walk passes over the operators group's entry on a path under the clone area alone
 # (ai_tools_project_permissions__get_exempt_group_id): a directory holding it masked is left outside the area
