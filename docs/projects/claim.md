@@ -93,6 +93,26 @@ offered at all: the claim says why and names `atr projects clone` as the way
 in. The grant is
 [ref-section-d7d5](../../.claude/rules/cli.rule.md#ref-section-d7d5).
 
+```text
+WARNING: the sandbox account cannot reach this project
+  The claim can continue, but granting traversal would also widen access
+  within another registered project.
+  No traverse grant is offered.
+
+    Project:             /home/you/src/app/tools
+    Blocking directory:  /home/you/src/app
+    Registered project:  /home/you/src/app
+    Affected ACL entry:  user:alex:r-x
+    Access mask:         --- -> --x
+```
+
+Nor is it offered on a parent that is, or sits inside, a project of your
+registry, enabled or disabled, where the search permission it adds would also
+reach another account or group: an entry the parent's ACL mask holds back,
+or the parent's own group where that is neither the agent's group nor, inside
+the clone area, the operators group. The claim goes on, and the block names
+the entry; review that directory's ACL and claim again, or work in a clone.
+
 ## Secret lockdown before any access
 
 The scan runs before any step that widens the agent's access, and it is
@@ -142,20 +162,34 @@ performs acts inside the project, and a launch reports them again. A file moved
 into the project is readable to the agent; one left outside it is not.
 
 ```text
-NOTICE: paths the claim leaves for another account's ACL entry
-  2 path(s) hold an ACL entry for another account or group that the claim's
-  mask would bring into effect. The claim leaves each as it is ...
-        you:you            640  user:alex:rw-    /home/you/src/app/notes.txt
-        you:you            750  group:team:rwx   /home/you/src/app/shared
+NOTICE: some paths may be skipped during the claim
+  The claim avoids granting access where an ACL change would widen another
+  account's permissions or where the ACL cannot be verified.
+  Existing agent access may remain.
+
+    Scan scope:                 Project tree excluding .git
+    Conflicting ACL entries:    2 paths
+
+    Affected paths:
+
+      you:you       0640   user:alex:rw-
+        /home/you/src/app/notes.txt
+
+      you:you       0750   group:team:rwx
+        /home/you/src/app/shared
 ```
 
-On a path whose ACL holds an entry for another account or group that the path's
-mode holds back in part, the agent's grant would let the rest of that entry
-through. The claim leaves such a path as it is, but for its bits for other
-accounts, and a directory with everything under it, so the agent does not get
-access to it through the claim; [Permissions](permissions.md) has
-what that means and how to let a later claim include the path. The claim also
-sets `core.filemode true` with git, which writes `.git/config` anew,
+On a path whose ACL holds an entry for another account or group that its ACL
+mask holds back in part, raising the mask for the agent's grant would give
+that entry the rest. The claim skips its grant on such a path, and on one
+whose ACL is unverified, leaving the named ACL entries and the mask as they are
+but for the permissions for others, and a directory with everything under it;
+[Permissions](permissions.md) has what that means and how to let a later claim
+include the path. The notice is a preview of the tree outside `.git`: each walk
+reads every path again before it changes it, and counts what it skips
+under `.git`. The entry for the `ai-ops` group does not conflict on a path
+inside the clone area, as [Permissions](permissions.md) explains. The claim
+also sets `core.filemode true` with git, which writes `.git/config` anew,
 so an entry another account held on that file is not on the new one.
 
 Two more notices name what the claim saw and left alone:
@@ -196,6 +230,15 @@ files in from elsewhere, after you change permissions by hand, or when a claim
 stopped part-way. A re-claim repairs group, permissions and the label; it does
 not hand files back, so a file the agent wrote stays owned by the sandbox
 account until you run `atr projects handback` ([Handback](handback.md)).
+
+Where a re-claim has no other step pending and a path the claim skips still
+gives permissions to others, the Review block names a step of its own, behind
+the proceed question, which removes those permissions alone:
+
+```text
+    - remove permissions for others (o=) from 1 path where
+      the agent's access cannot be safely extended
+```
 
 Files you moved in are the usual reason to need one: `mv` keeps a file's old
 group and type, so the agent cannot write that one file while everything
@@ -292,14 +335,34 @@ accounts](../operators/service-accounts.md)). A refusal names `svc-ci`'s
 registry as `~svc-ci/.config/ai-tools/project-registry`, and each command it
 prints carries `--for svc-ci`.
 
+## A claim that stops before completion
+
+```text
+WARNING: claim stopped before completion
+  The project directory failed its ACL check.
+  The remaining steps were skipped.
+  The project remains registered.
+  Changes already made remain in effect.
+```
+
+The claim reads the project directory's ACL before its first write and refuses
+one it would skip. Where the directory's ACL changes after that, so a step's
+walk skips the directory itself, the claim stops at that step: the steps
+after it do not run, the registry line and the steps already applied stay,
+and the agent may already have access. The block names the step and the reason.
+Review the directory's ACL and claim again, or withdraw the claim
+with `atr projects unclaim`, which removes the extended ACL entries and does
+not restore the project's original permissions.
+
 ## Exit status
 
 0 when the tree is claimed or there was no work; 1 when the path was refused,
-the disabled project was not re-enabled, or a root step failed, the last
-with the pending steps named — a re-run applies exactly those; 2 for a rejected
-command line (a missing directory, an unknown option, a `--format` other than
-`tsv`); 3 when the path is a protected system directory or a home root; 4
-when a drifted file was left as it was or a scan stopped early; 5 when a file's
-state or part of the tree could not be read, and when the tree could not be
-read as its owner at all, in which case the claim leaves the tree
-and the registries as they were. `man ai-tools` has the full list.
+the disabled project was not re-enabled, a root step failed, the last
+with the pending steps named — a re-run applies exactly those — or the claim
+stopped at a step that skipped the project directory; 2 for a rejected command
+line (a missing directory, an unknown option, a `--format` other than `tsv`); 3
+when the path is a protected system directory or a home root; 4 when a drifted
+file was left as it was or a scan stopped early; 5 when a file's state or part
+of the tree could not be read, and when the tree could not be read as its owner
+at all, in which case the claim leaves the tree and the registries as they
+were. `man ai-tools` has the full list.

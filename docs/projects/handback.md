@@ -35,6 +35,23 @@ before a backup that does not preserve ACLs, so plain ownership carries your
 access into the copy, and after `atr stop`, which names it for each project it
 ended a session in ([Stopping a running session](../sessions/stop.md)).
 
+## A directory whose ACL mask is kept
+
+```text
+ai-tools-chown: handed back /home/you/src/api/out with its ACL mask kept at
+r-x, mode 2755 -> 2750 -- raising the mask to rwx would give user:alex:rwx
+additional permissions; review all ACL entries before widening the mask
+```
+
+A directory the agent created is handed back with group write, unless its ACL
+holds an entry for another account or group that the raised ACL mask would
+widen, or its ACL could not be verified. The handback then keeps the mask
+and removes the permissions for others alone. The agent may lose write there,
+and keeps what the kept mask allows. To give it write anyway, review every
+entry first with `getfacl -e`: `chmod g+w` on the directory raises the mask
+for each masked entry, not only the one the line names, and the agent also
+needs search permission on the directory and its parents to use it.
+
 It is not the opposite of a claim: `projects unclaim` takes the agent's access
 off a tree ([Unclaim](unclaim.md)); this command changes who owns files inside
 a tree the agent keeps working in ([Project lifecycle](index.md)).

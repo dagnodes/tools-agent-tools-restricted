@@ -84,21 +84,25 @@ standing "keep this private" signal, a sealed directory takes its whole subtree
 with it, and the claim reports how many paths it left alone
 ([Lockdown](lockdown.md) has the seal).
 
-**A path another account reaches through an ACL entry is left as it is.**
-An entry such as `user:alex:rw-` on a `640` file gives alex read alone, since
-the file's mode holds the rest back; the claim's grant would let the rest
-through. So the claim leaves such a path: its owner, group and ACL stay, its
-bits for other accounts are removed, a directory takes everything under it
-along, and the claim lists the path before its question and counts it after.
-The claim does not give the agent access to the path, and with the bits
-for other accounts gone the agent reaches it only through an entry an earlier
-claim wrote there. In a tree you share with other accounts through ACL entries,
-that can be most of the files you created. To let a later claim include a path,
-remove the entry, or narrow it to what it grants now, and claim again;
-`getfacl -e` shows both. A claim by an earlier release had given such entries
-their full permissions, and this release does not narrow them back. The entry
-for the `ai-ops` group, which every project created in the clone area takes
-from that area, is not one of them: its members are the operators.
+**A path with a conflicting ACL entry is skipped.** An entry such
+as `user:alex:rw-` on a `640` file gives alex read alone, since the file's ACL
+mask holds the rest back; the claim's grant raises the mask, which would give
+alex write as well. So the claim skips its ACL grant on a path where raising
+the mask would give another account or group additional permissions, and on one
+whose ACL is unverified: the path's owner, group, named ACL entries and ACL
+mask stay, its permissions for others (`o=`) are removed, a directory takes
+everything under it along, and the claim lists the path before its question
+and counts it after. The claim does not add a grant to such a path,
+and existing agent access may remain, through an entry an earlier claim wrote
+there. In a tree you share with other accounts through ACL entries, that can be
+most of the files you created. To let a later claim include a path, remove
+or narrow the conflicting entry and claim again; `getfacl -e` shows both.
+A re-claim that runs no ACL walk removes the permissions for others from such
+a path as a step of its own, behind the proceed question. A claim by an earlier
+release had given such entries their full permissions, and this release does
+not narrow them back. The entry for the `ai-ops` group, which every project
+created in the clone area takes from that area, does not conflict on a path
+inside the clone area: its members are the operators.
 
 **World access is removed at claim time and does not come back.** A claim
 closes other-access on every path it touches, and an unclaim then drops
