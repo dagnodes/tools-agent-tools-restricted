@@ -52,7 +52,6 @@
 readonly AI_TOOLS_RELABEL__PROJECT_TYPE="ai_tools_project_t"
 # A project's build-output directories; a manifest names the directories (build_output_dirs).
 readonly AI_TOOLS_RELABEL__PROJECT_BUILD_TYPE="ai_tools_project_build_t"
-readonly AI_TOOLS_RELABEL__SANDBOX_ROOT="/var/opt/ai-tools/sandbox-projects"
 # An agent's entrypoint: the label that drives the exec transition into ai_tools_t.
 readonly AI_TOOLS_RELABEL__ENTRYPOINT_TYPE="ai_tools_exec_t"
 # Every agent's own config directory -- the same type as the rest of the agent's home state, so the confined domain may
@@ -80,6 +79,11 @@ readonly AI_TOOLS_RELABEL__NODE_VERSIONS_ROOT="/opt/ai-tools/.nvm/versions/node"
 source "${BASH_SOURCE[0]%/*}/providers.lib.sh" 2>/dev/null || true
 # shellcheck source=SCRIPTDIR/control-plane.lib.sh
 source "${BASH_SOURCE[0]%/*}/control-plane.lib.sh" 2>/dev/null || true
+# The clone area's path is project-permissions.lib.sh's (AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT), the one definition
+# the readers of a project path's ACL share. Required: a load that does not define it returns here, before any labelling
+# function is defined, so a caller's check for those functions refuses.
+# shellcheck source=SCRIPTDIR/project-permissions.lib.sh
+source "${BASH_SOURCE[0]%/*}/project-permissions.lib.sh" || return 1
 
 # ── Serializing writes to the policy store ───────────────────────────────────────────────────
 # semanage serializes on the policy store and reports an error to whichever process finds it held, rather than waiting
@@ -209,7 +213,7 @@ ai_tools_relabel__get_skipped_hardlink_count() {
 
 # _ai_tools_relabel__is_under_sandbox_root <dir>: 0 if <dir> lies under the statically-labelled sandbox root,
 # whose subtree ai_tools.fc already maps to ai_tools_project_t.
-_ai_tools_relabel__is_under_sandbox_root() { [[ "$1/" == "${AI_TOOLS_RELABEL__SANDBOX_ROOT}/"* ]]; }
+_ai_tools_relabel__is_under_sandbox_root() { [[ "$1/" == "${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}/"* ]]; }
 
 # _ai_tools_relabel__list_build_output_names: print the build-output directory names every installed integration
 #   declares (build_output_dirs), one per line, deduplicated. A name is accepted only as one plain

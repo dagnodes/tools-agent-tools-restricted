@@ -106,19 +106,20 @@ fi
 # does not tell a directory the claim leaves from one it opens, so the walk refuses here.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/project-permissions.lib.sh
 source /usr/local/lib/ai-tools/project-permissions.lib.sh 2>/dev/null || true
-if ! declare -F ai_tools_project_permissions__find_entry_gaining_permissions >/dev/null 2>&1; then
+if ! declare -F ai_tools_project_permissions__find_entry_gaining_permissions >/dev/null 2>&1 \
+        || ! declare -F ai_tools_project_permissions__get_exempt_group_id >/dev/null 2>&1 \
+        || ! declare -F ai_tools_project_permissions__read_operators_group_id >/dev/null 2>&1; then
     # The same library defect ai-tools-setfacl reports under this code, so the two helpers share it: it is DEFINED there
     # and cited here from a format string (messaging.rule.md's twin rule).
     printf 'MSG-D3E3\nai-tools-setgid: FATAL: project-permissions.lib.sh did not load -- no ACL reading to decide from\n' >&2
     exit 3
 fi
-# The operators group by number, whose entries the reading leaves out (AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP).
-# A group that does not resolve leaves it empty, and the reading then counts those entries too, so more directories are
-# left.
-_AI_TOOLS_SETGID__OPERATORS_GID="$(getent group "${AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP}" 2>/dev/null \
-    | cut -d: -f3)" || _AI_TOOLS_SETGID__OPERATORS_GID=""
-[[ "${_AI_TOOLS_SETGID__OPERATORS_GID}" =~ ^[0-9]+$ ]] || _AI_TOOLS_SETGID__OPERATORS_GID=""
-readonly _AI_TOOLS_SETGID__OPERATORS_GID
+# The operators group by number, whose entries the calculation passes over on a path under the clone area
+# (ai_tools_project_permissions__get_exempt_group_id). A group that does not resolve leaves it empty,
+# and the calculation then counts those entries on every directory, so more directories are left.
+_AI_TOOLS_SETGID__OPERATORS_GROUP_ID=""
+ai_tools_project_permissions__read_operators_group_id _AI_TOOLS_SETGID__OPERATORS_GROUP_ID || true
+readonly _AI_TOOLS_SETGID__OPERATORS_GROUP_ID
 
 # Protected-paths backstop (safe-paths.lib.sh): refuse to act on a system directory even when the allowlist includes it.
 # See safe-paths.rule.md.
@@ -219,7 +220,7 @@ _is_allowed  "${canonical}" || exit 0
 # read counts as a skip, since the seal it would show is not ruled out, and so does an ACL that does not read, since
 # the entry it would show for another account is not ruled out either.
 _ai_tools_setgid__find_skipped_start_component() {
-    local root component rest segment mode acl_text entry owner_mask
+    local root component rest segment mode acl_text entry owner_mask exempt_operators_group_id
     local -i secret_rc entry_search_status
     for root in "${allowed_directories[@]}"; do
         [[ "${canonical}" == "${root}" || "${canonical}" == "${root}/"* ]] || continue
@@ -249,9 +250,11 @@ _ai_tools_setgid__find_skipped_start_component() {
                         2>/dev/null)" || [[ -z "${acl_text}" ]]; then
                 entry_search_status=2
             else
+                ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${component}" \
+                    "${_AI_TOOLS_SETGID__OPERATORS_GROUP_ID}"
                 ai_tools_project_permissions__find_entry_gaining_permissions entry "${acl_text}" "${owner_mask}" rwx \
-                    "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" \
-                    "${_AI_TOOLS_SETGID__OPERATORS_GID}" || entry_search_status=$?
+                    "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" "${exempt_operators_group_id}" \
+                    || entry_search_status=$?
             fi
             if (( entry_search_status == 0 )); then
                 printf '%s\ta directory holding another account'"'"'s ACL entry the claim'"'"'s mask would bring into effect (%s)\n' \
@@ -327,8 +330,10 @@ _safe_setgid() {
     # (ai_tools_project_permissions__find_entry_gaining_permissions): the claim leaves such a directory, and one
     # whose ACL did not read, out of the agent's group with its subtree, and does not write a mode, since the bits
     # for other accounts are ai-tools-setfacl's to remove.
-    local acl_text="" entry_search_status=0 owner_mask=""
+    local acl_text="" entry_search_status=0 owner_mask="" exempt_operators_group_id=""
     _AI_TOOLS_SETGID__LEFT_ENTRY=""
+    ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${dir}" \
+        "${_AI_TOOLS_SETGID__OPERATORS_GROUP_ID}"
     if ! ai_tools_project_permissions__get_owner_permissions owner_mask "${got_mode}" \
             || ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
                 2>/dev/null)" || [[ -z "${acl_text}" ]]; then
@@ -336,7 +341,7 @@ _safe_setgid() {
     else
         ai_tools_project_permissions__find_entry_gaining_permissions _AI_TOOLS_SETGID__LEFT_ENTRY "${acl_text}" \
             "${owner_mask}" rwx "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" \
-            "${_AI_TOOLS_SETGID__OPERATORS_GID}" || entry_search_status=$?
+            "${exempt_operators_group_id}" || entry_search_status=$?
     fi
     if (( entry_search_status != 1 )); then
         exec {fd}<&-

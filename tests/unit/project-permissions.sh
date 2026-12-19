@@ -621,6 +621,43 @@ else
     skip "gaining entry, live" "setfacl or getfacl not installed"
 fi
 
+section "project-permissions: the exempt group, one decision per path (unit)"
+# get_exempt_group_id over a table of paths, compared by component against the clone area's one definition: the area's
+# descendants take the operators group's id, the area itself, a sibling sharing its name as a prefix and a path
+# elsewhere take none, and so does an id that is not one.
+exempt_is() {  # exempt_is <what> <path> <operators-gid> <want>
+    local got="unset"
+    ai_tools_project_permissions__get_exempt_group_id got "$2" "$3"
+    [[ "${got}" == "$4" ]] && pass "exempt group: $1 -> '${got}'" || fail "exempt group: $1 -> '${got}', want '$4'"
+}
+exempt_area="${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}"
+[[ "${exempt_area}" == /var/opt/ai-tools/sandbox-projects ]] \
+    && pass "exempt group: the clone area is /var/opt/ai-tools/sandbox-projects" \
+    || fail "exempt group: the clone area reads '${exempt_area}'"
+exempt_is "a clone under the area" "${exempt_area}/clone" 990 990
+exempt_is "a file deep under the area" "${exempt_area}/clone/sub/file" 990 990
+exempt_is "the area itself" "${exempt_area}" 990 ""
+exempt_is "the area with a trailing slash" "${exempt_area}/" 990 ""
+exempt_is "a sibling sharing the area's name as a prefix" "${exempt_area}-other/clone" 990 ""
+exempt_is "the area's parent" "${exempt_area%/*}/clone" 990 ""
+exempt_is "a path elsewhere" /home/op/project 990 ""
+exempt_is "an operators group that did not resolve" "${exempt_area}/clone" "" ""
+exempt_is "an operators group id that is not a number" "${exempt_area}/clone" ops ""
+# The reader over a stubbed group database: a resolved group gives its id, and a group the database does not hold,
+# or one whose id field is not a number, gives none with status 1.
+exempt_read() {  # exempt_read <what> <getent-output|absent> <want-status> <want-id>
+    local got="unset" status=0
+    if [[ "$2" == absent ]]; then getent() { return 2; }; else getent() { printf '%s\n' "${exempt_entry}"; }; fi
+    exempt_entry="$2"
+    ai_tools_project_permissions__read_operators_group_id got || status=$?
+    unset -f getent
+    (( status == $3 )) && [[ "${got}" == "$4" ]] && pass "operators group id: $1 -> ${status} '${got}'" \
+        || fail "operators group id: $1 -> ${status} '${got}', want $3 '$4'"
+}
+exempt_read "a resolved group" "ai-ops:x:990:op" 0 990
+exempt_read "a group the database does not hold" absent 1 ""
+exempt_read "an id field that is not a number" "ai-ops:x:ops:op" 1 ""
+
 section "project-permissions: group_check, the repair's postconditions (unit)"
 # The owner, group and mode come from the real fixture; its ACL from a canned getfacl. The fixture belongs to this run's
 # account and group, which stand in for the sandbox account and the sandbox group; the operator is uid 4242.
@@ -642,7 +679,7 @@ gc_is() {  # gc_is <what> <path> <want-outcome> <sandbox-uid> <sandbox-gid> <fix
     local what="$1" path="$2" want="$3" sandbox_uid="$4" sandbox_gid="$5" outcome detail
     shift 5
     printf '%s\n' "$@" > "${acl_fixture}"
-    ai_tools_project_permissions__check_group "${path}" "${work}" "${op_uid}" "${sandbox_uid}" "${sandbox_gid}" \
+    ai_tools_project_permissions__check_group "${path}" "${work}" "${op_uid}" "${sandbox_uid}" "${sandbox_gid}" "" \
         outcome detail
     if [[ "${outcome}" == "${want}" ]]; then
         pass "group_check: ${what} -> ${want}${detail:+ (${detail})}"
@@ -704,12 +741,42 @@ gc_is "in another group" "${gc_file}" drift "${my_uid}" 4343 "${good_access[@]}"
 # group; the same entry in effect under the mask the walk writes is not one, and the path matches.
 chmod 0640 "${gc_file}"
 printf '%s\n' user::rw- user:65533:rw- group::r-- mask::r-- other::--- > "${acl_fixture}"
-ai_tools_project_permissions__check_group "${gc_file}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" gc_outcome gc_detail
+ai_tools_project_permissions__check_group "${gc_file}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" gc_outcome \
+    gc_detail
 if [[ "${gc_outcome}" == drift && "${gc_detail}" == *"left for another account's ACL entry user:65533:rw-"* ]]; then
     pass "group_check: a file left for another account's masked entry -> drift (${gc_detail})"
 else
     fail "group_check: a file left for another account's masked entry -> ${gc_outcome} (${gc_detail})"
 fi
+# The exempt group: the verification and the calculation the scan makes, given the same ACL and the group
+# get_exempt_group_id gives for a path, answer alike, for a path inside the clone area and one outside it. The fixture's
+# masked entry is gid 990's, standing in for the operators group.
+printf '%s\n' user::rw- group::r-- group:990:rw- mask::r-- other::--- > "${acl_fixture}"
+for exempt_case in inside outside unresolved; do
+    exempt_gid="" exempt_operators=990 exempt_scan_status=0 exempt_scan_entry=""
+    case "${exempt_case}" in
+        inside) exempt_label="a path inside the clone area" ;;
+        outside) exempt_label="a path outside the clone area" ;;
+        *) exempt_label="a path inside the clone area, the operators group unresolved" ;;
+    esac
+    exempt_path="${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}/clone/file"
+    [[ "${exempt_case}" == outside ]] && exempt_path=/srv/project/file
+    [[ "${exempt_case}" == unresolved ]] && exempt_operators=""
+    ai_tools_project_permissions__get_exempt_group_id exempt_gid "${exempt_path}" "${exempt_operators}"
+    ai_tools_project_permissions__find_entry_gaining_permissions exempt_scan_entry "$(cat -- "${acl_fixture}")" rw- "" \
+        "${op_uid}" "${my_uid}" "${my_gid}" "${exempt_gid}" || exempt_scan_status=$?
+    ai_tools_project_permissions__check_group "${gc_file}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "${exempt_gid}" \
+        gc_outcome gc_detail
+    exempt_verify_names=false
+    [[ "${gc_detail}" == *"left for another account's ACL entry group:990:rw-"* ]] && exempt_verify_names=true
+    exempt_want=true; [[ "${exempt_case}" == inside ]] && exempt_want=false
+    if { (( exempt_scan_status == 0 )) && [[ "${exempt_want}" == true ]] && ${exempt_verify_names}; } \
+            || { (( exempt_scan_status == 1 )) && [[ "${exempt_want}" == false ]] && ! ${exempt_verify_names}; }; then
+        pass "exempt group, ${exempt_label}: the scan's calculation (${exempt_scan_status}) and the verification (${gc_outcome}) agree"
+    else
+        fail "exempt group, ${exempt_label}: scan ${exempt_scan_status} '${exempt_scan_entry}', verification ${gc_outcome} (${gc_detail})"
+    fi
+done
 chmod 0660 "${gc_file}"
 gc_is "control: another account's entry in effect under the walk's mask" "${gc_file}" match "${my_uid}" "${my_gid}" \
     user::rw- "user:${op_uid}:rwx" user:65533:rw- group::rw- "group:${my_gid}:rwx" mask::rw- other::---
@@ -757,7 +824,7 @@ export -n acl_fixture
 # is the control, and must read as a match.
 assert_live_group_check_outcome() {  # assert_live_group_check_outcome <what> <path> <want-outcome>
     local live_outcome='' live_detail=''
-    ai_tools_project_permissions__check_group "$2" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+    ai_tools_project_permissions__check_group "$2" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" \
         live_outcome live_detail
     [[ "${live_outcome}" == "$3" ]] \
         && pass "group_check, live: $1 -> $3${live_detail:+ (${live_detail})}" \
@@ -800,7 +867,7 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
         assert_fd_group_check_outcome() {  # assert_fd_group_check_outcome <what> <path> <want-outcome>
             local fd_outcome='' fd_detail='' fd
             exec {fd}< "$2"
-            ai_tools_project_permissions__check_group_fd "${fd}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+            ai_tools_project_permissions__check_group_fd "${fd}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" \
                 fd_outcome fd_detail
             exec {fd}<&-
             [[ "${fd_outcome}" == "$3" ]] \
@@ -837,7 +904,7 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
                 fd_outcome='' fd_detail=''
                 exec {named_fd}< "${named_path}"
                 ai_tools_project_permissions__check_group_fd "${named_fd}" "${work}" "${my_uid}" "${sandbox_stand_in}" \
-                    "${my_gid}" fd_outcome fd_detail
+                    "${my_gid}" "" fd_outcome fd_detail
                 exec {named_fd}<&-
                 want=drift; [[ "${named_entry}" != none ]] || want=match
                 [[ "${fd_outcome}" == "${want}" ]] \
@@ -860,7 +927,7 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
             fd_outcome='' fd_detail=''
             exec {named_fd}< "${sandbox_owned}"
             ai_tools_project_permissions__check_group_fd "${named_fd}" "${work}" "${operator_stand_in}" "${my_uid}" \
-                "${my_gid}" fd_outcome fd_detail
+                "${my_gid}" "" fd_outcome fd_detail
             exec {named_fd}<&-
             want=match; [[ "${named_entry}" != d:* ]] || want=drift
             [[ "${fd_outcome}" == "${want}" ]] \
@@ -869,7 +936,7 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
             [[ "${named_entry}" == none ]] || setfacl -n -x "${named_entry%:*}" "${sandbox_owned}"
         done
         fd_outcome='' fd_detail=''
-        ai_tools_project_permissions__check_group_fd 999 "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+        ai_tools_project_permissions__check_group_fd 999 "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" \
             fd_outcome fd_detail
         [[ "${fd_outcome}" == unknown ]] \
             && pass "group_check_fd: a descriptor that is not open -> unknown (${fd_detail})" \

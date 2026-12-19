@@ -233,7 +233,7 @@ drive_safe_setgid() {
         source /usr/local/lib/ai-tools/project-permissions.lib.sh
         ai_tools_log__structured() { :; }
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"
-        _AI_TOOLS_SETGID__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETGID__OPERATORS_GID=""
+        _AI_TOOLS_SETGID__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETGID__OPERATORS_GROUP_ID=""
         if [[ "${2:-}" == unreadable-acl ]]; then getfacl() { return 1; }; fi
         eval "$(extract_function "${HELPER}" _safe_setgid)"
         _safe_setgid "$1"
@@ -273,14 +273,9 @@ fi
 # as the control.
 section "ai-tools-setgid: a directory whose ACL holds another account's masked entry"
 md="${TESTDIR}/masked-dirs"
-mkdir -p "${md}/masked/inner" "${md}/settled/drifted" "${md}/control/inner" "${md}/ops"
+mkdir -p "${md}/masked/inner" "${md}/settled/drifted" "${md}/control/inner"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${md}"
-chmod 0750 "${md}" "${md}/masked" "${md}/masked/inner" "${md}/settled/drifted" "${md}/control" "${md}/control/inner" \
-    "${md}/ops"
-# The operators group's entry, which the clone area grants by design, is left out of the reading: a directory holding it
-# masked is normalized like any other.
-md_ops=false
-if getent group ai-ops >/dev/null 2>&1; then setfacl -n -m "group:ai-ops:rwx,mask::r-x" "${md}/ops"; md_ops=true; fi
+chmod 0750 "${md}" "${md}/masked" "${md}/masked/inner" "${md}/settled/drifted" "${md}/control" "${md}/control/inner"
 setfacl -n -m "user:65533:rwx,mask::r-x" "${md}/masked"
 chgrp "${SANDBOX_GROUP}" "${md}/settled"; chmod 2755 "${md}/settled"
 setfacl -n -m "group:65533:rwx,mask::r-x" "${md}/settled"
@@ -299,20 +294,61 @@ if [[ "$(stat -c '%G' "${md}/control/inner")" == "${SANDBOX_GROUP}" ]] \
 else
     fail "control: ${md}/control/inner is $(stat -c '%G %a' "${md}/control/inner") -- the case above is not evidence"
 fi
-if ${md_ops}; then
-    if [[ "$(stat -c '%G' "${md}/ops")" == "${SANDBOX_GROUP}" ]] && (( (8#$(stat -c '%a' "${md}/ops") & 8#2000) != 0 )); then
-        pass "a directory whose masked entry is the operators group's is normalized"
-    else
-        fail "the operators group's directory was left: $(stat -c '%G %a' "${md}/ops")"
-    fi
-else
-    skip "the operators group's entry" "no ai-ops group on this host"
-fi
 assert_msg MSG-R9N6 "${md_err}" "the directories left for another account's entry are reported"
 if command grep -q "^ai-tools-setgid: left 2 director(ies)" <<< "${md_err}"; then
     pass "the report counts the two directories the reading names"
 else
     fail "the report does not count two directories: $(_san "${md_err}")"
+fi
+
+# ── The operators group's entry, outside and inside the clone area ─────────────────────────────────────────────────
+# The walk passes over the operators group's entry on a path under the clone area alone
+# (ai_tools_project_permissions__get_exempt_group_id): a directory holding it masked is left outside the area
+# and normalized inside it, and a third account's masked entry inside the area is still left. Each fixture's entry is
+# read back masked first.
+section "ai-tools-setgid: the operators group's entry, outside and inside the clone area"
+ops_area=/var/opt/ai-tools/sandbox-projects
+if ! getent group ai-ops >/dev/null 2>&1; then
+    skip "the operators group's entry" "no ai-ops group on this host"
+elif [[ ! -d "${ops_area}" ]]; then
+    skip "the operators group's entry" "no clone area at ${ops_area}"
+else
+    ops_outside="${TESTDIR}/ops-outside" ops_inside=""
+    mkdir -p "${ops_outside}/ops"
+    mk_fixture_dir ops_inside "${ops_area}" setgid-area
+    mkdir -p "${ops_inside}/ops" "${ops_inside}/third"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ops_outside}" "${ops_inside}"
+    chmod 0750 "${ops_outside}" "${ops_outside}/ops" "${ops_inside}" "${ops_inside}/ops" "${ops_inside}/third"
+    setfacl -n -m "group:ai-ops:rwx,mask::r-x" "${ops_outside}/ops" "${ops_inside}/ops"
+    setfacl -n -m "user:65533:rwx,mask::r-x" "${ops_inside}/third"
+    ops_gid="$(getent group ai-ops | cut -d: -f3)"
+    # ops_masked <path> <entry>: <entry>, numeric, holds rwx with r-x in effect.
+    ops_masked() { command grep -qE "^$2:rwx[[:space:]]+#effective:r-x" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"; }
+    ops_normalized() { [[ "$(stat -c '%G' "$1")" == "${SANDBOX_GROUP}" ]] && (( (8#$(stat -c '%a' "$1") & 8#2000) != 0 )); }
+    if ops_masked "${ops_outside}/ops" "group:${ops_gid}" && ops_masked "${ops_inside}/ops" "group:${ops_gid}" \
+            && ops_masked "${ops_inside}/third" user:65533; then
+        pass "fixture: each directory holds its entry at rwx with r-x in effect"
+        mk_allowlist "@ ${ops_outside}" "@ ${ops_inside}"
+        setsid "${HELPER}" "${ops_outside}" < /dev/null > /dev/null 2>&1 || true
+        setsid "${HELPER}" "${ops_inside}" < /dev/null > /dev/null 2>&1 || true
+        if ! ops_normalized "${ops_outside}/ops" && [[ "$(stat -c '%G' "${ops_outside}/ops")" == "${PROJECTS_GROUP}" ]]; then
+            pass "outside the clone area, a directory holding the operators group's masked entry is left"
+        else
+            fail "outside the clone area the directory was normalized: $(stat -c '%G %a' "${ops_outside}/ops")"
+        fi
+        if ops_normalized "${ops_inside}/ops"; then
+            pass "inside the clone area, the directory whose masked entry is the operators group's is normalized"
+        else
+            fail "inside the clone area the operators group's directory was left: $(stat -c '%G %a' "${ops_inside}/ops")"
+        fi
+        if ! ops_normalized "${ops_inside}/third"; then
+            pass "inside the clone area, a third account's masked entry still leaves the directory"
+        else
+            fail "inside the clone area the third account's directory was normalized: $(stat -c '%G %a' "${ops_inside}/third")"
+        fi
+    else
+        fail "fixture: a directory does not hold its masked entry -- the cases are not evidence"
+    fi
 fi
 
 # ── A registry the grammar refuses: the target is left as it was ─────────────────────────

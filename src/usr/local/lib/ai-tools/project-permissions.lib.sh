@@ -22,10 +22,45 @@ fi
 readonly _AI_TOOLS_PROJECT_PERMISSIONS__LOADED=1
 
 # The operators group, whose entries the layout grants on the shared clone area (layout.lib.sh), so a project created
-# or claimed there carries them by design. The reading of another account's masked entry leaves this group out, as it
-# leaves out the operator and the sandbox group: its members are the operators, and the sandbox account is not one.
-# shellcheck disable=SC2034  # read by ai-tools-setfacl, ai-tools-setgid and the claim's scan in ai-tools
+# or claimed there carries them by design. On a path strictly under the clone area the calculation passes over this
+# group's entries, as it passes over the operator's and the sandbox group's: its members are the operators,
+# and the sandbox account is not one. Elsewhere its entry is another account's
+# (ai_tools_project_permissions__get_exempt_group_id).
 readonly AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP="ai-ops"
+
+# The clone area, the one definition its readers share: the exempt group's decision and relabel.lib.sh's static-label
+# test. It is a constant of this root-owned file and not an environment name, so a root helper and the claim's
+# owner-side read decide a path alike, and the CLI's operator-set AI_TOOLS_SANDBOX_ROOT does not move it.
+readonly AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT="/var/opt/ai-tools/sandbox-projects"
+
+# ai_tools_project_permissions__read_operators_group_id <output-variable>  -- set <output-variable> to the id
+# AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP has in the group database, and return 0. Returns 1 with the variable
+# empty where the group does not resolve to an id, and the exempt group is then none everywhere.
+ai_tools_project_permissions__read_operators_group_id() {
+    local -n _operators_group_id_out="$1"
+    local _entry="" _name _password _id
+    _operators_group_id_out=""
+    _entry="$(getent group "${AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP}" 2>/dev/null)" || return 1
+    IFS=: read -r _name _password _id _ <<< "${_entry}"
+    [[ "${_id}" =~ ^[0-9]+$ ]] || return 1
+    _operators_group_id_out="${_id}"
+}
+
+# ai_tools_project_permissions__get_exempt_group_id <output-variable> <canonical-path> <operators-gid>  -- set
+# <output-variable> to the group whose entries the calculation passes over on <canonical-path>, its <exempt-gid>
+# (ai_tools_project_permissions__find_entry_gaining_permissions): <operators-gid> for a path strictly
+# under AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT, compared by path component, and the empty string at the area itself,
+# outside it, and where <operators-gid> is not an id. Every reader of a project path's ACL passes the group this gives
+# for that path. Pure.
+ai_tools_project_permissions__get_exempt_group_id() {
+    local -n _exempt_group_id_out="$1"
+    local _path="$2" _operators_gid="$3" _below
+    _exempt_group_id_out=""
+    [[ "${_operators_gid}" =~ ^[0-9]+$ && "${_path}" == "${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}/"* ]] || return 0
+    _below="${_path#"${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}/"}"
+    [[ -n "${_below}" ]] || return 0
+    _exempt_group_id_out="${_operators_gid}"
+}
 
 # ai_tools_project_permissions__build_acl_specification <output-variable> <operator> <sandbox-group>  -- set
 # <output-variable> to the `setfacl -m` specification a claim applies: the operator's named grant and the sandbox
@@ -435,16 +470,18 @@ _ai_tools_project_permissions__read_pinned() {
     _pinned_out="${_pinned#* }"
 }
 
-# ai_tools_project_permissions__check_group <path> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <outcome-var>
-# <detail-var>  -- test the postconditions a claim's group and ACL repair establishes on <path>, reading the owner,
-# group, mode and ACL from one pinned object (_ai_tools_project_permissions__read_pinned) and deciding them
+# ai_tools_project_permissions__check_group <path> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <exempt-gid>
+# <outcome-var> <detail-var>  -- test the postconditions a claim's group and ACL repair establishes on <path>, reading
+# the owner, group, mode and ACL from one pinned object (_ai_tools_project_permissions__read_pinned) and deciding them
 # with _ai_tools_project_permissions__evaluate_group. <outcome-var> gets `match` when every one holds, `drift`
 # with <detail-var> naming the first that does not, or `unknown` with <detail-var> naming what could not be read;
 # a symlink, FIFO, device or socket is `unknown`, since the repair does not apply to it, and so is an object other than
-# the one the path names.
+# the one the path names. <exempt-gid> is the group the walk passes over on <path>
+# (ai_tools_project_permissions__get_exempt_group_id), the empty string where it passes over none; it is required,
+# so a caller cannot leave it out and read an entry the walk passes over.
 ai_tools_project_permissions__check_group() {
     local _path="$1" _work="$2" _read="" _status=0 _uid _gid _mode _type
-    local -n _group_outcome="$6" _group_detail="$7"
+    local -n _group_outcome="$7" _group_detail="$8"
     _group_outcome=unknown _group_detail=""
     _ai_tools_project_permissions__read_pinned "${_path}" "${_work}" _read || _status=$?
     case "${_status}" in
@@ -454,17 +491,17 @@ ai_tools_project_permissions__check_group() {
     esac
     IFS=' ' read -r _uid _gid _mode _type <<< "${_read}"
     _ai_tools_project_permissions__evaluate_group "${_uid}" "${_gid}" "${_mode}" "${_type}" "${_work}/acl.out" \
-        "$3" "$4" "$5" "$6" "$7"
+        "$3" "$4" "$5" "$6" "$7" "$8"
 }
 
-# ai_tools_project_permissions__check_group_fd <fd> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <outcome-var>
-# <detail-var>  -- ai_tools_project_permissions__check_group over a descriptor the caller holds, for a root helper that
-# changed the inode through /proc/self/fd/<fd>: the owner, group, mode and type are read with `stat -L` and the ACL
-# with getfacl through that link, into <work-dir>/acl.out and acl.err, so both name the object the caller changed.
-# The outcomes are check_group's; a read that fails or writes to stderr is `unknown`.
+# ai_tools_project_permissions__check_group_fd <fd> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <exempt-gid>
+# <outcome-var> <detail-var>  -- ai_tools_project_permissions__check_group over a descriptor the caller holds,
+# for a root helper that changed the inode through /proc/self/fd/<fd>: the owner, group, mode and type are read
+# with `stat -L` and the ACL with getfacl through that link, into <work-dir>/acl.out and acl.err, so both name
+# the object the caller changed. The outcomes are check_group's; a read that fails or writes to stderr is `unknown`.
 ai_tools_project_permissions__check_group_fd() {
     local _fd="$1" _work="$2" _read="" _status=0 _uid _gid _mode _type
-    local -n _group_fd_outcome="$6" _group_fd_detail="$7"
+    local -n _group_fd_outcome="$7" _group_fd_detail="$8"
     local LC_ALL=C
     _group_fd_outcome=unknown _group_fd_detail=""
     _read="$(stat -L -c '%u %g %a %F' -- "/proc/self/fd/${_fd}" 2>/dev/null)" || _read=""
@@ -476,11 +513,12 @@ ai_tools_project_permissions__check_group_fd() {
     fi
     IFS=' ' read -r _uid _gid _mode _type <<< "${_read}"
     _ai_tools_project_permissions__evaluate_group "${_uid}" "${_gid}" "${_mode}" "${_type}" "${_work}/acl.out" \
-        "$3" "$4" "$5" "$6" "$7"
+        "$3" "$4" "$5" "$6" "$7" "$8"
 }
 
 # _ai_tools_project_permissions__evaluate_group <uid> <gid> <mode> <type> <acl-file> <operator-uid> <sandbox-uid>
-# <sandbox-gid> <outcome-var> <detail-var>  -- decide the claim's group and ACL postconditions from one object's
+# <sandbox-gid> <exempt-gid> <outcome-var> <detail-var>  -- decide the claim's group and ACL postconditions from one
+# object's
 # readings: its numeric owner, group, octal mode, `stat` %F type, and its ACL as getfacl --numeric --no-effective wrote
 # it to <acl-file>. <outcome-var> gets `match` when every one holds, `drift` with <detail-var> naming the first that
 # does not, or `unknown` with <detail-var> naming what could not be read. In order:
@@ -489,8 +527,9 @@ ai_tools_project_permissions__check_group_fd() {
 #     the helper refused cannot pass on a group and ACL that already matched);
 #   * it is not owner-only (the claim honours that seal, and the path is still not shared);
 #   * it does not hold an entry for another account that the claim's mask would bring into effect
-#     (ai_tools_project_permissions__find_entry_gaining_permissions, passed the masks ai-tools-setfacl writes):
-#     the claim's helpers leave such a path, so the detail names the entry;
+#     (ai_tools_project_permissions__find_entry_gaining_permissions, passed the masks ai-tools-setfacl writes
+#     and <exempt-gid>): the claim's helpers leave such a path, so the detail names the entry, and an ACL
+#     the calculation does not read is `unknown`;
 #   * its group is the sandbox group, and a directory carries setgid;
 #   * each named entry of the specification is written `rwx`, as the repair writes it, and grants in effect exactly
 #     the owner's permissions (ai_tools_project_permissions__get_owner_permissions), the mask the repair sets, so
@@ -503,8 +542,8 @@ ai_tools_project_permissions__check_group_fd() {
 #     under it can be another account's. The claim's traverse grant writes such an entry, `--x`, on a directory.
 _ai_tools_project_permissions__evaluate_group() {
     local _uid="$1" _gid="$2" _mode="$3" _type="$4" _acl_file="$5" _operator_uid="$6" _sandbox_uid="$7"
-    local _sandbox_gid="$8"
-    local -n _evaluate_outcome="$9" _evaluate_detail="${10}"
+    local _sandbox_gid="$8" _exempt_gid="$9"
+    local -n _evaluate_outcome="${10}" _evaluate_detail="${11}"
     local LC_ALL=C _specification _entry _key _need _set_need _have _set _written
     local -A _access=() _default=()
     local -a _entries=() _sets=(_access)
@@ -524,15 +563,22 @@ _ai_tools_project_permissions__evaluate_group() {
         _evaluate_detail="owner-only (mode ${_mode}): the claim leaves a sealed path as it is"
         return 0
     fi
-    local _acl_text="" _gaining_entry="" _owner_mask="" _default_mask=""
+    local _acl_text="" _gaining_entry="" _owner_mask="" _default_mask="" _entry_search_status=2
     [[ "${_type}" == directory ]] && _default_mask=rwx
     if _ai_tools_project_permissions__read_capture "${_acl_file}" _acl_text \
-            && ai_tools_project_permissions__get_owner_permissions _owner_mask "${_mode}" \
-            && ai_tools_project_permissions__find_entry_gaining_permissions _gaining_entry "${_acl_text}" "${_owner_mask}" \
-                "${_default_mask}" "${_operator_uid}" "${_sandbox_uid}" "${_sandbox_gid}" ""; then
-        _evaluate_detail="left for another account's ACL entry ${_gaining_entry}, which the claim's mask would bring into effect"
-        return 0
+            && ai_tools_project_permissions__get_owner_permissions _owner_mask "${_mode}"; then
+        _entry_search_status=0
+        ai_tools_project_permissions__find_entry_gaining_permissions _gaining_entry "${_acl_text}" "${_owner_mask}" \
+            "${_default_mask}" "${_operator_uid}" "${_sandbox_uid}" "${_sandbox_gid}" "${_exempt_gid}" \
+            || _entry_search_status=$?
     fi
+    case "${_entry_search_status}" in
+        0) _evaluate_detail="left for another account's ACL entry ${_gaining_entry}, which the claim's mask would bring into effect"
+           return 0 ;;
+        1) ;;
+        *) _evaluate_outcome=unknown _evaluate_detail="its ACL could not be read"
+           return 0 ;;
+    esac
     if [[ "${_gid}" != "${_sandbox_gid}" ]]; then
         _evaluate_detail="group ${_gid} is not the sandbox group"
         return 0

@@ -137,7 +137,8 @@ _ai_tools_secrets__require_libraries() {
     for required_function in ai_tools_log__sanitize ai_tools_safe_paths__open_pinned_path ai_tools_owner_only__lock_fd \
             ai_tools_owner_only__is_owner_only ai_tools_secret_patterns__load ai_tools_secret_patterns__is_exempt_path \
             ai_tools_secret_patterns__is_shipped_set_in_force ai_tools_conf__format_exclusion_line \
-            ai_tools_project_permissions__build_acl_specification ai_tools_project_permissions__check_group_fd; do
+            ai_tools_project_permissions__build_acl_specification ai_tools_project_permissions__check_group_fd \
+            ai_tools_project_permissions__read_operators_group_id ai_tools_project_permissions__get_exempt_group_id; do
         declare -F "${required_function}" >/dev/null \
             || _ai_tools_secrets__die MSG-Z5P9 "the installed libraries do not define ${required_function} -- no path was changed; reinstall ai-tools-base"
     done
@@ -525,17 +526,18 @@ _ai_tools_secrets__find_blocking_ancestor() {
     return 1
 }
 
-# _ai_tools_secrets__unlock_fd <fd> <type>: give the agent the claim's grant on the pinned inode -- the sandbox group,
-# setgid on a directory, a directory's default entries, and the claim's named entries under a mask of the owner's
-# permissions, as ai-tools-setfacl writes them -- and decide the result with the claim's own comparison over the same
-# descriptor (ai_tools_project_permissions__check_group_fd). The inode's ACL is first written
-# to <work-dir>/starting.acl, the starting state _ai_tools_secrets__restore_starting_state puts back, and a read
-# that fails ends the change ahead of its first write. On an owner-only inode the writes ahead of the access entries do
-# not grant the agent access, so the access entries, one setxattr, are the write that grants, and they go last. Returns
-# 0 with the mode read back in _AI_TOOLS_SECRETS__UNLOCKED_MODE; 1 with _AI_TOOLS_SECRETS__UNLOCK_DETAIL naming the call
-# or the postcondition that failed, and _AI_TOOLS_SECRETS__UNLOCK_WROTE `true` once a write was made.
+# _ai_tools_secrets__unlock_fd <fd> <type> <exempt-gid>: give the agent the claim's grant on the pinned inode --
+# the sandbox group, setgid on a directory, a directory's default entries, and the claim's named entries under a mask
+# of the owner's permissions, as ai-tools-setfacl writes them -- and decide the result with the claim's own comparison
+# over the same descriptor (ai_tools_project_permissions__check_group_fd), passing over the group <exempt-gid> names
+# for the path. The inode's ACL is first written to <work-dir>/starting.acl, the starting state
+# _ai_tools_secrets__restore_starting_state puts back, and a read that fails ends the change ahead of its first write.
+# On an owner-only inode the writes ahead of the access entries do not grant the agent access, so the access entries,
+# one setxattr, are the write that grants, and they go last. Returns 0 with the mode read back
+# in _AI_TOOLS_SECRETS__UNLOCKED_MODE; 1 with _AI_TOOLS_SECRETS__UNLOCK_DETAIL naming the call or the postcondition
+# that failed, and _AI_TOOLS_SECRETS__UNLOCK_WROTE `true` once a write was made.
 _ai_tools_secrets__unlock_fd() {
-    local fd="$1" file_type="$2" path="/proc/self/fd/$1" mask="" outcome="" detail="" mode=""
+    local fd="$1" file_type="$2" exempt_group_id="$3" path="/proc/self/fd/$1" mask="" outcome="" detail="" mode=""
     _AI_TOOLS_SECRETS__UNLOCKED_MODE="" _AI_TOOLS_SECRETS__UNLOCK_DETAIL="" _AI_TOOLS_SECRETS__UNLOCK_WROTE=false
     if ! ai_tools_project_permissions__get_owner_permissions mask "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}"; then
         _AI_TOOLS_SECRETS__UNLOCK_DETAIL="its mode could not be read"; return 1
@@ -562,7 +564,7 @@ _ai_tools_secrets__unlock_fd() {
     fi
     ai_tools_project_permissions__check_group_fd "${fd}" "${_AI_TOOLS_SECRETS__WORK_DIR}" \
         "${_AI_TOOLS_SECRETS__OPERATOR_UID}" "${_AI_TOOLS_SECRETS__SANDBOX_UID}" "${_AI_TOOLS_SECRETS__SANDBOX_GROUP_ID}" \
-        outcome detail
+        "${exempt_group_id}" outcome detail
     if [[ "${outcome}" != match ]]; then
         _AI_TOOLS_SECRETS__UNLOCK_DETAIL="the read-back reads ${outcome}: ${detail}"; return 1
     fi
@@ -661,7 +663,7 @@ _ai_tools_secrets__find_unopened_ancestor() {
 # _AI_TOOLS_SECRETS__UNOPENED_DIRECTORIES associative, which collects the directories not opened.
 _ai_tools_secrets__apply() {
     local index path shown fd file_type pinned_uid result verb state apply_status describe_status line ancestor
-    local acl_conflict_status changed_since_list outcome starting
+    local acl_conflict_status changed_since_list outcome starting exempt_group_id
     local -a not_changed=()
     local -i changed=0
     for index in "${_AI_TOOLS_SECRETS__ORDERED_INDEXES[@]}"; do
@@ -710,7 +712,9 @@ _ai_tools_secrets__apply() {
                 "${_AI_TOOLS_SECRETS__OPERATOR_GROUP}" "${_AI_TOOLS_SECRETS__OPERATOR_UID}" || apply_status=$?
             result="${_AI_TOOLS_SECRETS__OWNER} ${AI_TOOLS_OWNER_ONLY__LOCK_MODE}" verb=locked
         else
-            _ai_tools_secrets__unlock_fd "${fd}" "${file_type}" || apply_status=$?
+            ai_tools_project_permissions__get_exempt_group_id exempt_group_id "${path}" \
+                "${_AI_TOOLS_SECRETS__OPERATORS_GROUP_ID}"
+            _ai_tools_secrets__unlock_fd "${fd}" "${file_type}" "${exempt_group_id}" || apply_status=$?
             result="group @SANDBOX_GROUP@, mode ${_AI_TOOLS_SECRETS__UNLOCKED_MODE}" verb=opened
         fi
         if (( apply_status != 0 )); then
@@ -801,6 +805,11 @@ source /usr/local/lib/ai-tools/secret-patterns.lib.sh
 source /usr/local/lib/ai-tools/project-permissions.lib.sh
 _ai_tools_secrets__require_libraries
 export AI_TOOLS_MSG_FULLWIDTH=1
+# The operators group's id, whose entries the unlock passes over on a path under the clone area
+# (ai_tools_project_permissions__get_exempt_group_id); a group that does not resolve passes over none.
+_AI_TOOLS_SECRETS__OPERATORS_GROUP_ID=""
+ai_tools_project_permissions__read_operators_group_id _AI_TOOLS_SECRETS__OPERATORS_GROUP_ID || true
+readonly _AI_TOOLS_SECRETS__OPERATORS_GROUP_ID
 
 declare -A _AI_TOOLS_SECRETS__NAMED_PATH_SET=()
 _ai_tools_secrets__check_paths

@@ -1767,7 +1767,7 @@ _ai_tools_ai_tools__build_scan_covering_lines() {
 _ai_tools_ai_tools__scan_masked_entries() {
     local dir="$1" work="$2" exclusion status=0 reader_status=0 index state path type mode text entry entry_status
     local excluded_status operator_uid sandbox_uid sandbox_gid operators_gid reader_detail="" ancestor owner_mask
-    local default_mask
+    local default_mask exempt_operators_group_id
     local -n _masked_scan_paths="$3" _masked_scan_kinds="$4" _masked_scan_details="$5"
     local -n _masked_scan_root_verdict="$6" _masked_scan_root_detail="$7" _masked_scan_detail="$8"
     local -a skip=( -path "${dir}/.git" -type d -prune -o -type d ! -perm /077 -prune ) walked=() scan_paths=() records=()
@@ -1798,10 +1798,9 @@ _ai_tools_ai_tools__scan_masked_entries() {
     operator_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || operator_uid=""
     sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
     sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
-    # The operators group's entries are left out of the reading; a gid that does not resolve leaves them in.
-    operators_gid="$(getent group "${AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP}" 2>/dev/null | cut -d: -f3)" \
-        || operators_gid=""
-    [[ "${operators_gid}" =~ ^[0-9]+$ ]] || operators_gid=""
+    # The operators group, whose entries the calculation passes over on a path under the clone area; a group that does
+    # not resolve leaves them in on every path, as the helpers do.
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
     if ! claim_write_list "${work}/masked.list" "${scan_paths[@]}"; then
         reader_status=1 reader_detail="the path list for the ACL reader could not be written"
     elif ! ai_tools_project_permissions__read_acls_naming_other_accounts "${work}/masked.list" "${work}" "${dir}" \
@@ -1832,12 +1831,13 @@ _ai_tools_ai_tools__scan_masked_entries() {
             [[ "${secret_patterns_loaded:-false}" == true ]] && _ai_tools_ai_tools__is_secret_drift_path "${dir}" "${path}" \
                 && continue
         fi
-        entry="" entry_status=2 owner_mask="" default_mask=""
+        entry="" entry_status=2 owner_mask="" default_mask="" exempt_operators_group_id=""
         [[ "${type}" == d ]] && default_mask=rwx
+        ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${path}" "${operators_gid}"
         if [[ "${state}" == acl ]] && ai_tools_project_permissions__get_owner_permissions owner_mask "${mode}"; then
             entry_status=0
             ai_tools_project_permissions__find_entry_gaining_permissions entry "${text}" "${owner_mask}" "${default_mask}" \
-                "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${operators_gid}" || entry_status=$?
+                "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_operators_group_id}" || entry_status=$?
         fi
         if [[ "${path}" == "${dir}" ]]; then
             case "${entry_status}" in
@@ -2859,6 +2859,7 @@ claim_load_libraries() {
             ai_tools_project_permissions__check_label ai_tools_project_permissions__read_lstat_outcomes \
             ai_tools_project_permissions__check_group ai_tools_project_permissions__find_paths_with_narrow_acl_entries \
             ai_tools_project_permissions__find_entry_gaining_permissions \
+            ai_tools_project_permissions__read_operators_group_id ai_tools_project_permissions__get_exempt_group_id \
             ai_tools_project_permissions__read_acls_naming_other_accounts; do
         declare -F "${function}" >/dev/null 2>&1 || loaded=false
     done
@@ -3032,9 +3033,12 @@ claim_verify_label() {
 # path `unverified`.
 claim_verify_group() {
     local -n _verify_group_paths="$1" _verify_group_outcomes="$2" _verify_group_details="$3"
-    local index outcome detail operator_uid="" sandbox_uid="" sandbox_gid=""
+    local index outcome detail operator_uid="" sandbox_uid="" sandbox_gid="" operators_gid="" exempt_operators_group_id
     local -a absence=()
     _verify_group_outcomes=() _verify_group_details=()
+    # The group the walk passes over on each path (ai_tools_project_permissions__get_exempt_group_id), so the check
+    # and the walk decide one entry alike.
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
     operator_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || operator_uid=""
     sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
     sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
@@ -3056,8 +3060,10 @@ claim_verify_group() {
                     _verify_group_details[index]="the operator, the sandbox account or its group did not resolve to an id"
                     continue
                 fi
+                ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id \
+                    "${_verify_group_paths[index]}" "${operators_gid}"
                 ai_tools_project_permissions__check_group "${_verify_group_paths[index]}" "${CLAIM_WORK}" \
-                    "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" outcome detail
+                    "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_operators_group_id}" outcome detail
                 case "${outcome}" in
                     match) _verify_group_outcomes[index]=fixed ;;
                     drift) _verify_group_outcomes[index]=not-fixed ;;

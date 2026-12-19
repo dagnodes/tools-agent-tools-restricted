@@ -99,7 +99,7 @@ grant_of() {
     local outcome="" detail=""
     mkdir -p "${TESTDIR}/verify"
     ai_tools_project_permissions__check_group "$1" "${TESTDIR}/verify" "${PROJECTS_UID}" "${sandbox_uid}" \
-        "${sandbox_gid}" outcome detail
+        "${sandbox_gid}" "" outcome detail
     printf '%s%s' "${outcome}" "${detail:+ (${detail})}"
 }
 

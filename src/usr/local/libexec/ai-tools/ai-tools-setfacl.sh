@@ -85,7 +85,9 @@ readonly GROUP="@SANDBOX_GROUP@"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/project-permissions.lib.sh
 source /usr/local/lib/ai-tools/project-permissions.lib.sh 2>/dev/null || true
 if ! declare -F ai_tools_project_permissions__build_acl_specification >/dev/null 2>&1 \
-        || ! declare -F ai_tools_project_permissions__find_entry_gaining_permissions >/dev/null 2>&1; then
+        || ! declare -F ai_tools_project_permissions__find_entry_gaining_permissions >/dev/null 2>&1 \
+        || ! declare -F ai_tools_project_permissions__get_exempt_group_id >/dev/null 2>&1 \
+        || ! declare -F ai_tools_project_permissions__read_operators_group_id >/dev/null 2>&1; then
     warn MSG-D3E3 "FATAL: project-permissions.lib.sh did not load -- no ACL specification to apply"
     exit 3
 fi
@@ -101,12 +103,12 @@ readonly SANDBOX_UID
 _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "@SANDBOX_GROUP@" 2>/dev/null | cut -d: -f3)" || _AI_TOOLS_SETFACL__SANDBOX_GID=""
 [[ "${_AI_TOOLS_SETFACL__SANDBOX_GID}" =~ ^[0-9]+$ ]] || _AI_TOOLS_SETFACL__SANDBOX_GID=-1
 readonly _AI_TOOLS_SETFACL__SANDBOX_GID
-# The operators group by number, whose entries the reading leaves out (AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP).
-# A group that does not resolve leaves it empty, and the reading then counts those entries too, so more paths are left.
-_AI_TOOLS_SETFACL__OPERATORS_GID="$(getent group "${AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP}" 2>/dev/null \
-    | cut -d: -f3)" || _AI_TOOLS_SETFACL__OPERATORS_GID=""
-[[ "${_AI_TOOLS_SETFACL__OPERATORS_GID}" =~ ^[0-9]+$ ]] || _AI_TOOLS_SETFACL__OPERATORS_GID=""
-readonly _AI_TOOLS_SETFACL__OPERATORS_GID
+# The operators group by number, whose entries the calculation passes over on a path under the clone area
+# (ai_tools_project_permissions__get_exempt_group_id). A group that does not resolve leaves it empty,
+# and the calculation then counts those entries on every path, so more paths are left.
+_AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
+ai_tools_project_permissions__read_operators_group_id _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID || true
+readonly _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID
 
 # Shared leveled logger: journald (always) + the root-only file /var/log/ai-tools/setfacl.log. Best-effort -- a no-op
 # fallback keeps the helper working if the lib is missing.
@@ -306,8 +308,10 @@ _safe_setfacl() {
     # entries and mask as they are, and one whose ACL did not read as well, and takes its bits for other accounts away
     # through the pinned inode with chmod, which does not recalculate the mask. Read ahead of the drift decision,
     # so a drifted path keeps its group too.
-    local acl_text="" entry_search_status=0 path_mask="" default_mask=""
+    local acl_text="" entry_search_status=0 path_mask="" default_mask="" exempt_operators_group_id=""
     [[ "${got_ftype}" == directory ]] && default_mask=rwx
+    ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${path}" \
+        "${_AI_TOOLS_SETFACL__OPERATORS_GROUP_ID}"
     _AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false
     if ! ai_tools_project_permissions__get_owner_permissions path_mask "${got_mode}" \
             || ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
@@ -316,7 +320,7 @@ _safe_setfacl() {
     else
         ai_tools_project_permissions__find_entry_gaining_permissions _AI_TOOLS_SETFACL__LEFT_ENTRY "${acl_text}" \
             "${path_mask}" "${default_mask}" "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETFACL__SANDBOX_GID}" \
-            "${_AI_TOOLS_SETFACL__OPERATORS_GID}" || entry_search_status=$?
+            "${exempt_operators_group_id}" || entry_search_status=$?
     fi
     if (( entry_search_status != 1 )); then
         if (( 8#${got_mode} & 07 )); then

@@ -834,7 +834,7 @@ drive_rows() {
     chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pm"
     chmod 0750 "${R}/pm" "${R}/pm/dir"; chmod 0640 "${R}/pm/file" "${R}/pm/dir/inner" "${R}/pm/plain"
     setfacl -n -m "u:65533:rw-,m::r--" "${R}/pm/file"; setfacl -n -m "u:65533:rwx,m::r-x" "${R}/pm/dir"
-    # The operators group's entry, which the clone area grants by design, is left out of the reading.
+    # The operators group's entry is passed over under the clone area alone, so outside it the notice lists the file.
     : > "${R}/pm/ops"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pm/ops"; chmod 0640 "${R}/pm/ops"
     setfacl -n -m "g:ai-ops:rw-,m::r--" "${R}/pm/ops"
     seed
@@ -845,7 +845,8 @@ drive_rows() {
     expect "the notice lists the directory with its entry"            out_line_has_text "user:65533:rwx" "${R}/pm/dir"
     expect "the notice leaves out the file under the left directory"  out_lacks_text "${R}/pm/dir/inner"
     expect "the notice leaves out the plain file"                     out_lacks_text "${R}/pm/plain"
-    expect "the notice leaves out the operators group's masked entry" out_lacks_text "${R}/pm/ops"
+    expect "outside the clone area the notice lists the operators group's masked entry" \
+        out_line_has_text "group:$(getent group ai-ops | cut -d: -f3):rw-" "${R}/pm/ops"
     expect "the claim still walks the tree"                           cli_called ai-tools-setfacl "${R}/pm$"
 
     # A project root holding such an entry is refused before the first write: a first claim under one code, a listed
@@ -998,14 +999,12 @@ drive_rows() {
         expect "and the mode bits under .git hold no group write or other bits" git_modes_withheld "${R}/new-nogit-${um}"
     done
     expect "and .git stays readable to its group, for a later share" test -z "$(find "${R}/new-nogit-077/.git" ! -perm -g=r -print -quit)"
-    # The parent's default ACL also names a third account and the operators group, the shape of the clone area's
-    # `group:ai-ops` entry: the create strips every extended entry and the default ACL under .git, so the mode bits
-    # alone decide who reads it. The third account's entry is one the new root's mode leaves in effect, and the claim
-    # leaves the operators group's out of its reading, so the root is claimed (unit/setfacl.sh holds a third account's
-    # masked entry).
+    # The parent's default ACL also names a third account: the create strips every extended entry and the default ACL
+    # under .git, so the mode bits alone decide who reads it. The third account's entry is one the new root's mode
+    # leaves in effect, so the root is claimed (unit/setfacl.sh holds a third account's masked entry).
     local sg_parent="${R}/sg-parent"
     mkdir -p "${sg_parent}"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${sg_parent}"; chmod 2770 "${sg_parent}"
-    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:u:nobody:r-x,d:g:ai-ops:rwx" "${sg_parent}"
+    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:u:nobody:r-x" "${sg_parent}"
     git_acl_stripped() {  # git_acl_stripped <dir>: no named entry and no default entry under .git
         ! grep -qE '^(default:|(user|group):[^:])' <<<"$(getfacl -R -p -- "$1/.git" 2>/dev/null)"
     }
@@ -1023,7 +1022,43 @@ drive_rows() {
     sandbox_refused() { ! sandbox_reads "$1"; }
     expect "control: the sandbox account reads the new tree's README" sandbox_reads "${sg_parent}/new/README.md"
     expect "the sandbox account is refused the declined .git"        sandbox_refused "${sg_parent}/new/.git/HEAD"
-    rm -rf "${sg_parent}" "${R}"/new-nogit-{022,002,000,077}
+
+    # The operators group's entry, which the layout grants on the clone area, is passed over on a path under that area
+    # alone (ai_tools_project_permissions__get_exempt_group_id). Under a parent outside the area whose default ACL holds
+    # it, the new root's 0750 masks its write and the claim refuses the root before any grant; under a parent inside
+    # the real clone area, the same masked entry is passed over and the create goes on. Each root's entry is read back
+    # masked, so a root that did not inherit it cannot read as one the claim passed over.
+    ops_gid="$(getent group ai-ops 2>/dev/null | cut -d: -f3)"
+    ops_root_masked() {  # ops_root_masked <dir>: the operators group's entry, rwx with r-x in effect
+        grep -qE "^group:${ops_gid}:rwx[[:space:]]+#effective:r-x" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"
+    }
+    local ops_parent="${R}/ops-parent" ops_before
+    mkdir -p "${ops_parent}"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ops_parent}"; chmod 2770 "${ops_parent}"
+    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:g:ai-ops:rwx" "${ops_parent}"
+    ops_before="$(sha "${AL}")"
+    cli_stub_reset; drive cli_tty 'n\n' ai-tools.projects.create "${ops_parent}/new"
+    expect "outside the clone area: the new root holds the operators group's entry masked" ops_root_masked "${ops_parent}/new"
+    assert_msg MSG-F3Q3 "${out}" "outside the clone area, the operators group's masked entry refuses the new root"
+    expect "that refusal exits 1"                                    rc_is 1
+    expect "that refusal leaves the registry byte-identical"         test "$(sha "${AL}")" = "${ops_before}"
+    ops_no_grant() { ! cli_called ai-tools-setgid && ! cli_called ai-tools-setfacl; }
+    expect "that refusal reaches neither grant helper"               ops_no_grant
+    local ops_area=/var/opt/ai-tools/sandbox-projects ops_area_parent=""
+    if [[ ! -d "${ops_area}" ]]; then
+        skip "the create under the clone area" "no clone area at ${ops_area}"
+    elif ! runuser -u "${PROJECTS_USER}" -- test -w "${ops_area}"; then
+        skip "the create under the clone area" "${PROJECTS_USER} does not write ${ops_area}: not in ai-ops on this host"
+    else
+        mk_fixture_dir ops_area_parent "${ops_area}" cli-create-area
+        chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ops_area_parent}"; chmod 2770 "${ops_area_parent}"
+        cli_stub_reset; drive cli_tty 'n\n' ai-tools.projects.create "${ops_area_parent}/new"
+        expect "inside the clone area: the new root holds the operators group's entry masked" \
+            ops_root_masked "${ops_area_parent}/new"
+        expect "inside the clone area, the create over the same masked entry exits 0" rc_is 0
+        expect "and the claim's walk is asked for the new root"       cli_called ai-tools-setfacl "${ops_area_parent}/new$"
+        expect "and the registry holds the new root"                  st_is "${ops_area_parent}/new" enabled
+    fi
+    rm -rf "${sg_parent}" "${ops_parent}" "${R}"/new-nogit-{022,002,000,077}
     # A claim that stops after the create's mkdir: a failed safe.directory step, which no terminal declines to go
     # past, ends the run 1 with the directory in place, and the run names it and the claim that finishes it.
     cli_stub_reset; cli_stub_fail ai-tools-safedir

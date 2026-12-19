@@ -328,7 +328,7 @@ drive_safe_setfacl() {
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/project-permissions.lib.sh
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false
-        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GID=""
+        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
         eval "$(extract_function "${HELPER}" _safe_setfacl)"
@@ -552,12 +552,6 @@ make_masked_path control-unmasked-file file 0660 "user:65533:rw-"
 make_masked_path control-read-entry    file 0640 "user:65533:r--"
 make_masked_path control-owner-only    file 0600 "user:65533:rw-"
 make_masked_path .git/masked-git-file  file 0640 "user:65533:rw-"
-# The operators group's entry, which the clone area grants by design, is left out of the reading: a file holding it
-# masked is walked like any other path.
-ops_group_present=false
-if getent group ai-ops >/dev/null 2>&1; then
-    make_masked_path ops-file file 0640 "group:ai-ops:rw-"; ops_group_present=true
-fi
 make_masked_path .git/plain-git-file   file 0640
 chmod 0750 "${me}" "${me}/.git"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${me}"
@@ -617,21 +611,66 @@ if [[ "$(kept_state "${me}/.git/masked-git-file")" == "${masked_before[.git/mask
 else
     fail "--with-git over .git: masked $(kept_state "${me}/.git/masked-git-file"), plain carries the group entry: $(g "${me}/.git/plain-git-file" && echo yes || echo no)"
 fi
-if ${ops_group_present}; then
-    if g "${me}/ops-file" && command grep -q "^group:ai-ops:rw-" <<<"$(getfacl -p -- "${me}/ops-file" 2>/dev/null)"; then
-        pass "a file whose masked entry is the operators group's takes the project ACL"
-    else
-        fail "the operators group's file was left: $(getfacl -p -- "${me}/ops-file" 2>/dev/null | tr '\n' ' ')"
-    fi
-else
-    skip "the operators group's entry" "no ai-ops group on this host"
-fi
 assert_msg MSG-W9K4 "${me_err}" "the paths left for another account's entry are reported"
 if command grep -q "^ai-tools-setfacl: left 4 path(s)" <<< "${me_err}" \
         && command grep -q "^ai-tools-setfacl: left 1 path(s) under .git" <<< "${me_err}"; then
     pass "the report counts four paths in the tree and one under .git"
 else
     fail "the report does not count 4 and 1: $(_san "${me_err}")"
+fi
+
+# The operators group's entry, which the layout grants on the clone area: the walk passes over it on a path
+# under that area alone (ai_tools_project_permissions__get_exempt_group_id). The same masked entry is left in a project
+# outside the area, walked in a project inside it, and a third account's masked entry inside it is left there too. Each
+# fixture's entry is read back masked before the walk, so a fixture that did not take its entry cannot read as a walked
+# path.
+section "ai-tools-setfacl: the operators group's entry, outside and inside the clone area"
+ops_area=/var/opt/ai-tools/sandbox-projects
+if ! getent group ai-ops >/dev/null 2>&1; then
+    skip "the operators group's entry" "no ai-ops group on this host"
+elif [[ ! -d "${ops_area}" ]]; then
+    skip "the operators group's entry" "no clone area at ${ops_area}"
+else
+    ops_outside="${TESTDIR}/ops-outside" ops_inside=""
+    mkdir -p "${ops_outside}"
+    mk_fixture_dir ops_inside "${ops_area}" setfacl-area
+    # ops_fixture <root> <file> <entry>: a 0640 file holding <entry> under a mask of r--, in a 0750 project root.
+    ops_fixture() {
+        printf 'fixture\n' > "$1/$2"
+        setfacl -n -m "$3,mask::r--" -- "$1/$2"; chmod 0640 -- "$1/$2"
+    }
+    ops_fixture "${ops_outside}" ops-file "group:ai-ops:rw-"
+    ops_fixture "${ops_inside}" ops-file "group:ai-ops:rw-"
+    ops_fixture "${ops_inside}" third-file "user:65533:rw-"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ops_outside}" "${ops_inside}"
+    chmod 0750 "${ops_outside}" "${ops_inside}"
+    ops_gid="$(getent group ai-ops | cut -d: -f3)"
+    # ops_masked <path> <entry>: <entry>, numeric, holds rw- with r-- in effect.
+    ops_masked() { command grep -qE "^$2:rw-[[:space:]]+#effective:r--" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"; }
+    if ops_masked "${ops_outside}/ops-file" "group:${ops_gid}" && ops_masked "${ops_inside}/ops-file" "group:${ops_gid}" \
+            && ops_masked "${ops_inside}/third-file" user:65533; then
+        pass "fixture: each file holds its entry at rw- with r-- in effect"
+        mk_allowlist "@ ${ops_outside}" "@ ${ops_inside}"
+        setsid "${HELPER}" "${ops_outside}" < /dev/null > /dev/null 2>&1 || true
+        setsid "${HELPER}" "${ops_inside}" < /dev/null > /dev/null 2>&1 || true
+        if ! g "${ops_outside}/ops-file" && ops_masked "${ops_outside}/ops-file" "group:${ops_gid}"; then
+            pass "outside the clone area, the operators group's masked entry leaves the file as it is"
+        else
+            fail "outside the clone area the file was written: $(getfacl -p -- "${ops_outside}/ops-file" 2>/dev/null | tr '\n' ' ')"
+        fi
+        if g "${ops_inside}/ops-file" && command grep -q "^group:ai-ops:rw-" <<<"$(getfacl -p -- "${ops_inside}/ops-file" 2>/dev/null)"; then
+            pass "inside the clone area, the file whose masked entry is the operators group's takes the project ACL"
+        else
+            fail "inside the clone area the operators group's file was left: $(getfacl -p -- "${ops_inside}/ops-file" 2>/dev/null | tr '\n' ' ')"
+        fi
+        if ! g "${ops_inside}/third-file" && ops_masked "${ops_inside}/third-file" user:65533; then
+            pass "inside the clone area, a third account's masked entry still leaves the file"
+        else
+            fail "inside the clone area the third account's file was written: $(getfacl -p -- "${ops_inside}/third-file" 2>/dev/null | tr '\n' ' ')"
+        fi
+    else
+        fail "fixture: a file does not hold its masked entry -- the cases are not evidence"
+    fi
 fi
 
 # A project root the reading names takes the tree with it, and the `--with-git` pass with it: no path under the root is
@@ -678,7 +717,7 @@ drive_unread_acl() {
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/project-permissions.lib.sh
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false
-        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GID=""
+        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
         if [[ "$2" == true ]]; then getfacl() { return 1; }; fi
