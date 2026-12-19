@@ -573,7 +573,7 @@ _ai_tools_project_permissions__evaluate_group() {
             || _entry_search_status=$?
     fi
     case "${_entry_search_status}" in
-        0) _evaluate_detail="left for another account's ACL entry ${_gaining_entry}, which the claim's mask would bring into effect"
+        0) _evaluate_detail="has a conflicting ACL entry ${_gaining_entry}: raising the ACL mask would give another account or group additional permissions"
            return 0 ;;
         1) ;;
         *) _evaluate_outcome=unknown _evaluate_detail="its ACL could not be read"

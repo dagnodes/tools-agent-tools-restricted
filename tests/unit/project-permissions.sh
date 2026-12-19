@@ -737,16 +737,16 @@ gc_is "control: a 0770 file whose named entries grant rwx" "${gc_file}" match "$
 chmod 0660 "${gc_file}"
 gc_is "owned by a third account" "${gc_file}" drift 4343 "${my_gid}" "${good_access[@]}"
 gc_is "in another group" "${gc_file}" drift "${my_uid}" 4343 "${good_access[@]}"
-# A path the claim's helpers left for another account's masked entry reads as drift naming the entry, ahead of its
-# group; the same entry in effect under the mask the walk writes is not one, and the path matches.
+# A path holding another account's masked entry reads as drift naming the entry as observed, ahead of its group;
+# the same entry in effect under the mask the walk writes is not one, and the path matches.
 chmod 0640 "${gc_file}"
 printf '%s\n' user::rw- user:65533:rw- group::r-- mask::r-- other::--- > "${acl_fixture}"
 ai_tools_project_permissions__check_group "${gc_file}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" gc_outcome \
     gc_detail
-if [[ "${gc_outcome}" == drift && "${gc_detail}" == *"left for another account's ACL entry user:65533:rw-"* ]]; then
-    pass "group_check: a file left for another account's masked entry -> drift (${gc_detail})"
+if [[ "${gc_outcome}" == drift && "${gc_detail}" == *"has a conflicting ACL entry user:65533:rw-"* ]]; then
+    pass "group_check: a file holding another account's masked entry -> drift (${gc_detail})"
 else
-    fail "group_check: a file left for another account's masked entry -> ${gc_outcome} (${gc_detail})"
+    fail "group_check: a file holding another account's masked entry -> ${gc_outcome} (${gc_detail})"
 fi
 # The exempt group: the verification and the calculation the scan makes, given the same ACL and the group
 # get_exempt_group_id gives for a path, answer alike, for a path inside the clone area and one outside it. The fixture's
@@ -768,7 +768,7 @@ for exempt_case in inside outside unresolved; do
     ai_tools_project_permissions__check_group "${gc_file}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "${exempt_gid}" \
         gc_outcome gc_detail
     exempt_verify_names=false
-    [[ "${gc_detail}" == *"left for another account's ACL entry group:990:rw-"* ]] && exempt_verify_names=true
+    [[ "${gc_detail}" == *"has a conflicting ACL entry group:990:rw-"* ]] && exempt_verify_names=true
     exempt_want=true; [[ "${exempt_case}" == inside ]] && exempt_want=false
     if { (( exempt_scan_status == 0 )) && [[ "${exempt_want}" == true ]] && ${exempt_verify_names}; } \
             || { (( exempt_scan_status == 1 )) && [[ "${exempt_want}" == false ]] && ! ${exempt_verify_names}; }; then
