@@ -2075,7 +2075,7 @@ no path named \-\- ${_AI_TOOLS_SECRETS__DIRECTION} takes one or more paths
 .TP
 .B MSG-G5P7
 ERROR.
-an ACL entry for another account or group would take effect with the agent's grant: $(_ai_tools_secrets__format_path "${path}") carries ${_AI_TOOLS_SECRETS__ACL_CONFLICT}, which the path's mode masks now and the unlock's mask would not \-\- remove or narrow that entry first, or leave the path locked
+cannot unlock $(_ai_tools_secrets__format_path "${path}") \-\- the proposed ${unlock_mask} would give ACL entry ${_AI_TOOLS_SECRETS__ACL_CONFLICT} additional permissions${gain_scope}; remove or narrow that entry first, or leave the path locked
 .TP
 .B MSG-J3M3
 ERROR.

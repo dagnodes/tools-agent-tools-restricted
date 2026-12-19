@@ -138,6 +138,7 @@ _ai_tools_secrets__require_libraries() {
             ai_tools_owner_only__is_owner_only ai_tools_secret_patterns__load ai_tools_secret_patterns__is_exempt_path \
             ai_tools_secret_patterns__is_shipped_set_in_force ai_tools_conf__format_exclusion_line \
             ai_tools_project_permissions__build_acl_specification ai_tools_project_permissions__check_group_fd \
+            ai_tools_project_permissions__find_entry_gaining_permissions \
             ai_tools_project_permissions__read_operators_group_id ai_tools_project_permissions__get_exempt_group_id; do
         declare -F "${required_function}" >/dev/null \
             || _ai_tools_secrets__die MSG-Z5P9 "the installed libraries do not define ${required_function} -- no path was changed; reinstall ai-tools-base"
@@ -344,12 +345,12 @@ _ai_tools_secrets__format_exemption_remedy() {
 # _ai_tools_secrets__decide_unlock: fill _AI_TOOLS_SECRETS__APPLY_INDEXES, list it, and ask. A path that is not
 # owner-only is reported and left as it is. A path whose owner bits are empty is refused, since the grant is the owner's
 # permissions and would leave it sealed. A path whose ACL the unlock would not leave as the operator left it is refused
-# (_ai_tools_secrets__find_acl_conflict), and the entry stays, as the operator's. A secret-named path that no '!' line
-# covers is refused with the line to add, since the next lockdown or claim would lock it again. A path under a directory
-# the agent does not enter (_ai_tools_secrets__find_blocking_ancestor) is refused, an owner-only one the run names
-# excepted, since the run opens it first.
+# (_ai_tools_secrets__find_unlock_conflict), and the entry stays, as the operator's. A secret-named path that no '!'
+# line covers is refused with the line to add, since the next lockdown or claim would lock it again. A path
+# under a directory the agent does not enter (_ai_tools_secrets__find_blocking_ancestor) is refused, an owner-only one
+# the run names excepted, since the run opens it first.
 _ai_tools_secrets__decide_unlock() {
-    local index path mode directory directory_mode conflict_status
+    local index path mode directory directory_mode conflict_status exempt_group_id unlock_mask owner_permissions gain_scope
     local -a notes=()
     for index in "${!_AI_TOOLS_SECRETS__CHECK_PATHS[@]}"; do
         path="${_AI_TOOLS_SECRETS__CHECK_PATHS[index]}" mode="${_AI_TOOLS_SECRETS__CHECK_MODES[index]}"
@@ -366,13 +367,25 @@ _ai_tools_secrets__decide_unlock() {
             continue
         fi
         conflict_status=0
-        _ai_tools_secrets__find_acl_conflict "${path}" "${mode}" || conflict_status=$?
+        ai_tools_project_permissions__get_exempt_group_id exempt_group_id "${path}" "${_AI_TOOLS_SECRETS__OPERATORS_GROUP_ID}"
+        _ai_tools_secrets__find_unlock_conflict "${path}" "${mode}" "${exempt_group_id}" || conflict_status=$?
         case "${conflict_status}:${_AI_TOOLS_SECRETS__ACL_CONFLICT_KIND}" in
             0:sandbox-user)
                 _ai_tools_secrets__record_refusal MSG-E5N4 "an ACL entry names @SANDBOX_USER@ itself, which decides its access ahead of the group an unlock grants: $(_ai_tools_secrets__format_path "${path}") carries ${_AI_TOOLS_SECRETS__ACL_CONFLICT} -- remove that entry first, or leave the path locked"
                 continue ;;
             0:widened)
-                _ai_tools_secrets__record_refusal MSG-G5P7 "an ACL entry for another account or group would take effect with the agent's grant: $(_ai_tools_secrets__format_path "${path}") carries ${_AI_TOOLS_SECRETS__ACL_CONFLICT}, which the path's mode masks now and the unlock's mask would not -- remove or narrow that entry first, or leave the path locked"
+                # The mask named is the one the entry is under: an access entry's is the owner's permissions
+                # after the unlock, a default entry's `rwx`, which reaches the paths created under the directory.
+                # An entry can hold part of its permissions in effect already, so the line names a gain and not an entry
+                # taking
+                # effect.
+                if [[ "${_AI_TOOLS_SECRETS__ACL_CONFLICT}" == default:* ]]; then
+                    unlock_mask="default mask of rwx" gain_scope=" on newly created files or directories"
+                else
+                    ai_tools_project_permissions__get_owner_permissions owner_permissions "${mode}" || owner_permissions='?'
+                    unlock_mask="access mask of ${owner_permissions}" gain_scope=""
+                fi
+                _ai_tools_secrets__record_refusal MSG-G5P7 "cannot unlock $(_ai_tools_secrets__format_path "${path}") -- the proposed ${unlock_mask} would give ACL entry ${_AI_TOOLS_SECRETS__ACL_CONFLICT} additional permissions${gain_scope}; remove or narrow that entry first, or leave the path locked"
                 continue ;;
             1:*) ;;
             *)  _ai_tools_secrets__record_refusal MSG-D2F6 "its ACL could not be read: $(_ai_tools_secrets__format_path "${path}")"
@@ -418,45 +431,40 @@ _ai_tools_secrets__decide_unlock() {
 }
 
 # ── Apply ────────────────────────────────────────────────────────────────────
-# _ai_tools_secrets__find_acl_conflict <path> <octal-mode>: read <path>'s ACL and set _AI_TOOLS_SECRETS__ACL_CONFLICT
-# to the first entry an unlock at <octal-mode>'s owner bits would not leave as the operator left it, with its kind
-# in _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND, and return 0. `sandbox-user` is an entry, access or default, naming
+# _ai_tools_secrets__find_unlock_conflict <path> <octal-mode> <exempt-gid>: read <path>'s ACL and set
+# _AI_TOOLS_SECRETS__ACL_CONFLICT to the first entry an unlock at <octal-mode>'s owner bits would not leave
+# as the operator left it, with its kind in _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND, and return 0. The text is read
+# through the claim's parser, ahead of either test, by the claim's calculation
+# (ai_tools_project_permissions__find_entry_gaining_permissions). `sandbox-user` is an entry, access or default, naming
 # the sandbox account's uid, which decides that account's access ahead of every group entry (acl(5)), so the group grant
-# would not reach it. `widened` is a named entry for another account or group that the unlock's mask would bring
-# into effect: an access entry sharing a bit with the owner's permissions, which become the mask, or a default entry
-# granting any, since the default write recalculates the default mask. The operator's own entry and the sandbox group's
-# are the grant and are rewritten. Return 1 when no entry conflicts, and 2 when the ACL does not read.
-_ai_tools_secrets__find_acl_conflict() {
-    local acl line rest tag qualifier permissions owner_permissions="" index widens
+# would not reach it; it is decided apart from the calculation, which passes over that account. `widened` is a named
+# entry for another account or group, other than the group <exempt-gid> names for the path, that holds a bit
+# the unlock's masks add to the masks it is under now: the access mask becomes the owner's permissions and the default
+# mask `rwx`, so a default entry already in effect is not one. The operator's own entry and the sandbox group's are
+# the grant and are rewritten. Return 1 when no entry conflicts, and 2 when the ACL does not read or does not parse.
+_ai_tools_secrets__find_unlock_conflict() {
+    local acl line rest tag qualifier permissions owner_permissions="" entry_search_status=0 gaining_entry=""
     _AI_TOOLS_SECRETS__ACL_CONFLICT="" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=""
     ai_tools_project_permissions__get_owner_permissions owner_permissions "$2" || return 2
     acl="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "$1" 2>/dev/null)" || return 2
     [[ -n "${acl}" ]] || return 2
+    ai_tools_project_permissions__find_entry_gaining_permissions gaining_entry "${acl}" "${owner_permissions}" rwx \
+        "${_AI_TOOLS_SECRETS__OPERATOR_UID}" "${_AI_TOOLS_SECRETS__SANDBOX_UID}" "${_AI_TOOLS_SECRETS__SANDBOX_GROUP_ID}" \
+        "$3" || entry_search_status=$?
+    (( entry_search_status != 2 )) || return 2
+    # The text parsed, so each line is an entry the claim's parser accepts.
     while IFS= read -r line; do
         rest="${line#default:}"
         IFS=: read -r tag qualifier permissions <<< "${rest}"
-        [[ -n "${qualifier}" ]] || continue
-        case "${tag}:${qualifier}" in
-            "user:${_AI_TOOLS_SECRETS__SANDBOX_UID}")
-                _AI_TOOLS_SECRETS__ACL_CONFLICT="${line}" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=sandbox-user
-                return 0 ;;
-            "user:${_AI_TOOLS_SECRETS__OPERATOR_UID}"|"group:${_AI_TOOLS_SECRETS__SANDBOX_GROUP_ID}") continue ;;
-            user:*|group:*) ;;
-            *) continue ;;
-        esac
-        widens=false
-        if [[ "${line}" == default:* ]]; then
-            [[ "${permissions}" == --- ]] || widens=true
-        else
-            for index in 0 1 2; do
-                [[ "${permissions:index:1}" == - || "${owner_permissions:index:1}" == - ]] || widens=true
-            done
-        fi
-        if ${widens}; then
-            _AI_TOOLS_SECRETS__ACL_CONFLICT="${line}" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=widened
+        if [[ "${tag}:${qualifier}" == "user:${_AI_TOOLS_SECRETS__SANDBOX_UID}" ]]; then
+            _AI_TOOLS_SECRETS__ACL_CONFLICT="${line}" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=sandbox-user
             return 0
         fi
     done <<< "${acl}"
+    if (( entry_search_status == 0 )); then
+        _AI_TOOLS_SECRETS__ACL_CONFLICT="${gaining_entry}" _AI_TOOLS_SECRETS__ACL_CONFLICT_KIND=widened
+        return 0
+    fi
     return 1
 }
 
@@ -691,8 +699,10 @@ _ai_tools_secrets__apply() {
         changed_since_list=false
         if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]]; then
             acl_conflict_status=0
-            _ai_tools_secrets__find_acl_conflict "/proc/self/fd/${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" \
-                || acl_conflict_status=$?
+            ai_tools_project_permissions__get_exempt_group_id exempt_group_id "${path}" \
+                "${_AI_TOOLS_SECRETS__OPERATORS_GROUP_ID}"
+            _ai_tools_secrets__find_unlock_conflict "/proc/self/fd/${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" \
+                "${exempt_group_id}" || acl_conflict_status=$?
             if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" != "${_AI_TOOLS_SECRETS__CHECK_MODES[index]}" ]] \
                     || (( acl_conflict_status != 1 )); then
                 changed_since_list=true
