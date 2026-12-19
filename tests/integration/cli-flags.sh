@@ -998,8 +998,10 @@ drive_rows() {
     expect "and calls no helper that writes"                          not_called ai-tools-setfacl
     seed "@ ${R}/prg"; seed_gc "${R}/prg"
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prg"
-    expect "control: the .git share, which no terminal answers yes to, runs the grant walk" \
-        cli_called ai-tools-setfacl "^--with-git${T}${R}/prg$"
+    expect "control: the .git share, a question a run without a terminal answers yes, exits 0" rc_is 0
+    expect "and runs the grant walk, leaving the declined group repair's paths" \
+        cli_called ai-tools-setfacl "^--with-git${T}--skip-drifted${T}${R}/prg$"
+    expect "as the one ai-tools-setfacl call"                       test "$(cli_call_count ai-tools-setfacl)" = 1
     expect "and the removal does not run beside it" \
         bash -c '! grep -q -- "^--remove-other-bits" <<<"$1"' _ "$(cli_calls ai-tools-setfacl)"
     seed "@ ${R}/prf"; seed_gc "${R}/prf"
