@@ -1062,11 +1062,12 @@ ahead of the re-enable offer: a root no registry line names under `MSG-F3Q3`, a 
 under `MSG-W8K8`, its line kept. A root whose ACL did not read is refused the same way, since the reading is not ruled
 out. Neither refusal names a command that changes the ACL: the entry is the operator's to remove or narrow.
 
-**A claim that could not apply its root steps does not report success.** `reg_safedir`, `reg_ownership`,
-`claim_setfacl`, `claim_relabel` and `grant_ancestor_traversal` each return non-zero when their step did not take,
-the Apply block counts that, and a non-zero count closes the flow with a warning naming what is pending and **exit 1**
-instead of the `claimed` ✓. The registries stand either way, and the claim is idempotent, so a re-run applies exactly
-what is missing.
+**A claim that could not apply its root steps does not report success.**\1what is missing. A step whose walking helper
+skipped the project root itself, which `ai-tools-setgid` and `ai-tools-setfacl` report with a status of their own
+for a conflicting entry and for an ACL that did not read (`HELPER_ROOT_LEFT_ENTRY_STATUS`,
+`HELPER_ROOT_LEFT_UNREAD_STATUS`), stops the claim there without `note_root_failure`'s question, since another password
+does not change what the helper read: the steps after it do not run, the registry line and the steps applied stay,
+and the claim ends at 1 under a block naming the step, the reason, the claim again and the unclaim.
 
 **The path is resolved as the invoker, and the tree is read as its owner.** `projects claim` refuses a path
 under a directory the invoker cannot enter, naming that directory (`resolve_existing_path`,
@@ -1123,15 +1124,25 @@ Where the owner cannot list the project root, the Review block says the scan was
 notice, and where the walk could not read a directory inside the tree, that the scan is incomplete, beside the paths it
 did reach.
 
-**The Review block lists the paths the claim leaves for another account's entry**, on every claim and on the no-op path
-as well, since a first claim's walk is the one that would bring such entries into effect across a tree
-(`_ai_tools_ai_tools__scan_masked_entries`, in the owner-side read). The scan lists the paths `ai-tools-setfacl`'s walk
-writes, reads each ACL as the owner, component by component without following a link, and decides each with the helpers'
-reading; a path under a directory it names is left out, since the helpers leave the subtree. A path whose ACL did not
-read is listed as such, and a scan that did not complete says so under the list, as the sealed-setgid notice does.
-The scan is detection: each helper reads the pinned path again before it writes, so a path the scan did not name
-and a helper does is left as well, and counted on the helper's stderr. Neither the list nor the count reaches the record
-stream, as the sealed-setgid notice and the owner-only count do not, and neither changes the claim's exit status.
+**The Review block previews the paths the claim may skip**, on every claim and on the no-op path as well, since a first
+claim's walk is the one that would bring a conflicting entry into effect across a tree
+(`_ai_tools_ai_tools__read_claim_acl_review`, in the owner-side read). The scan lists the paths `ai-tools-setfacl`'s
+walk writes outside `.git`, reads each ACL as the owner, component by component without following a link, and decides
+each with the helpers' reading; a path under a directory it names is left out, since the helpers leave the subtree.
+A path whose ACL did not read is listed as unverified, and a scan that did not complete says so under the list,
+as the sealed-setgid notice does. The counts are the whole scan's, carried in the owner-side read's `left-paths` record
+with the number of those paths holding permissions for others, so a list the cap stops does not shorten them. The scan
+is detection: each helper reads the pinned path again before it writes, so a path the scan did not name and a helper
+does is skipped as well, and counted on the helper's stderr, and the helpers count what they skip under `.git`. Neither
+the list nor the count reaches the record stream, as the sealed-setgid notice and the owner-only count do not,
+and neither changes the claim's exit status.
+
+**A re-claim whose ACL walk does not run removes the permissions for others from those paths**, as a step of its own:
+where the `left-paths` record counts a path holding them and neither the ACL step nor the entries repair is pending,
+the Review block names the removal and the proceed confirm covers it, and the Apply block runs
+`ai-tools-setfacl --remove-other-bits` unless an accepted `.git` share or group repair runs the grant walk,
+which removes them itself. The helper's own count of the paths it changed is the result line, and a removal that did not
+take is a root step that did not apply. A tree without such a path ends as before, on the fully-claimed line.
 
 ### A directory holding registered projects
 
@@ -1232,8 +1243,8 @@ decode, and a path it does not answer leave each path without an outcome `unveri
 the pass. A re-scan does not decide `fixed`, since a path can be missing from one because the scan was capped, failed,
 or excludes it; a check that cannot be read yields `unverified` and never `fixed`, a confirmed absence yields `gone`,
 and the group check reads owner, group, mode and ACL from one pinned object, so its result is an observation
-of that object rather than a guarantee against a later change. A path the helper left for another account's entry
-although the scan did not list it, an ACL changed between the two reads, reads `not-fixed`, its detail naming the entry.
+of that object rather than a guarantee against a later change. A path holding a conflicting entry although the scan did
+not list it, an ACL changed between the two reads, reads `not-fixed`, its detail naming the entry the check observes.
 
 **The outcome a re-claim reports per drifted path**
 
@@ -1281,6 +1292,15 @@ access, so the grant is applied with `-n` and the mask set to what it was plus e
 whose header states the call). A masked entry that holds execute still gains traverse with the account, and the prompt
 lists each one under its path. An ancestor the account can already traverse is not listed, which is what makes the grant
 idempotent. On a `--for` run the ancestors belong to the target, so the grant runs through `run_as_owner`.
+
+**The grant is not offered on an ancestor inside a registered project where its search bit would reach another
+account.** An ancestor that is a project of the run's registry, enabled or disabled, or lies inside one, is read
+with `_ai_tools_ai_tools__find_traverse_grant_conflict`: a named entry the claim's calculation names for the current
+mask with search added, or the owning group's entry holding search where the directory's group is neither the sandbox
+group nor the operators group the walks pass over there. Such an ancestor ends the walk as a blocker no grant covers,
+and a reading that did not complete blocks it as an ACL that did not read does. The claim goes on, and its block names
+the directory, the project, the entry and both masks, with the clone as the other way in; a create there stops
+before anything exists. Outside every project the question is as before, and its list keeps each entry the grant widens.
 
 ## Create <a id="ref-section-x8s5"></a>
 
@@ -1478,30 +1498,36 @@ removes the default ACL alone (`setfacl -k`), which changes neither, and the bit
 
 1. Writes the registry entry, since the lockdown acts only on a registered path. A failed gate rolls it back.
 2. Runs the same secret gate as a claim.
-3. Labels the clone while its root is still owner-only (`relabel_clone`).
-4. Opens the tree with `normalize_clone`: group `rwX` and the ACL the area would have given each path, with every path
+3. Reads every path `normalize_clone` would write, as the operator, with the masks of each of its writes
+   (`_ai_tools_ai_tools__find_clone_opening_conflict`): the group bits `chmod g+rwX` raises, then the merge's access
+   mask and, on a directory, the area's default mask. A path whose named entry one of them adds a bit to stops the setup
+   under `MSG-B3Q8`, and a walk that did not complete, a path whose ACL did not read and an area whose default ACL did
+   not read stop it under `MSG-S6N9`, ahead of the first write.
+4. Labels the clone while its root is still owner-only (`relabel_clone`).
+5. Opens the tree with `normalize_clone`: group `rwX` and the ACL the area would have given each path, with every path
    the gate locked pruned. Its chmods run as the operator, so they clear the setgid bit on each directory they change.
-5. Sets the setgid bits again as root, through the two helpers a claim runs: `ai-tools-setgid` on the work tree's
+6. Sets the setgid bits again as root, through the two helpers a claim runs: `ai-tools-setgid` on the work tree's
    directories, then `ai-tools-setfacl --with-git`, which also normalizes `.git` and regroups an opened path left
-   in another group. They follow step 4 because its chmods would clear the bits again. Both leave an owner-only
+   in another group. They follow step 5 because its chmods would clear the bits again. Both leave an owner-only
    or secret-named path as it is, so every path the gate locked stays locked.
-6. Reads the tree back with `clone_access_ready`: the root and `.git` carry the setgid bit, and every path with a group
+7. Reads the tree back with `clone_access_ready`: the root and `.git` carry the setgid bit, and every path with a group
    permission bit is in the root's group.
-7. Adds the clone's `safe.directory` entry.
+8. Adds the clone's `safe.directory` entry.
 
-A clone that fails step 5, 6 or 7 stays registered and opened, is reported not ready with the commands that finish it,
+A clone that fails step 6, 7 or 8 stays registered and opened, is reported not ready with the commands that finish it,
 and exits 1. A registry line the writer cannot write back refuses the clone ahead of the branch push (`MSG-A5Y2`), since
-the registry write follows the push and the clone. A declined or failed gate, and a label the clone root does not take,
-**fail closed**: the clone stays on disk, private and unregistered, and the resume command is printed. A host
-where SELinux runs with no `ai_tools` policy, a DAC-only state (`ai_tools_confinement__evaluate_dac_only_state`),
-creates the clone unlabelled and says so, since the type does not exist there; a module shipped and not loaded,
-and a reading that cannot be made, keep the stop. A declined or failed gate also leaves a guard `CLAUDE.md` (sentinel
-`ai-tools-lockdown-guard`) telling the agent to wait until the lockdown runs, with a real `CLAUDE.md` preserved
-by `git mv` to `CLAUDE.md.bak`. Re-running `projects clone` on the clone path resumes `sandbox_finalize`, which removes
-the guard and restores the original on success. A resume is idempotent: the label, `normalize_clone` and the root steps
-run while the root is still owner-only (`clone_is_private`), the state the private create and a stopped finalize each
-leave, so a resume over an opened clone re-runs the gate and the read-back and leaves the tree's modes alone,
-and a directory the operator sealed inside it keeps its mode.
+the registry write follows the push and the clone. A declined or failed gate, an opening stopped at step 3, and a label
+the clone root does not take, **fail closed**: the clone stays on disk, private and unregistered, and the resume command
+is printed. A host where SELinux runs with no `ai_tools` policy, a DAC-only state
+(`ai_tools_confinement__evaluate_dac_only_state`), creates the clone unlabelled and says so, since the type does not
+exist there; a module shipped and not loaded, and a reading that cannot be made, keep the stop. A declined or failed
+gate also leaves a guard `CLAUDE.md` (sentinel `ai-tools-lockdown-guard`) telling the agent to wait until the lockdown
+runs, with a real `CLAUDE.md` preserved by `git mv` to `CLAUDE.md.bak`. Re-running `projects clone` on the clone path
+resumes `sandbox_finalize`, which removes the guard and restores the original on success. A resume is idempotent:
+the opening's reading, the label, `normalize_clone` and the root steps run while the root is still owner-only
+(`clone_is_private`), the state the private create and a stopped finalize each leave, so a resume over an opened clone
+re-runs the gate and the read-back and leaves the tree's modes alone, and a directory the operator sealed inside it
+keeps its mode.
 
 The shared area carries the `ai-ops` ACL entries its layout rows state — read-and-traverse on `/var/opt/ai-tools`, `rwx`
 with a matching default on `sandbox-projects`, written by the layout reconcile over the first state `install.sh`

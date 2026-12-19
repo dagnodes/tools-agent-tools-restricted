@@ -840,8 +840,14 @@ difference while dropping a difference in the SELinux user alone, an owner-only 
 read a stray line among the records as an incomplete scan that still reports the drift it read. Its last section drives
 the two verifiers the claim runs after its Apply block over a stubbed `restorecon`, and pins that a batch which fails is
 never read as `fixed`. `relabel_clone` is driven over the host readings with `restorecon` stubbed: the one state
-the launch proceeds through creates the clone unlabelled, and every other keeps the stop. The clone's group is driven
-as the projects user outside `SANDBOX_GROUP`, over a clone area of the real one's owner, group and mode:
+the launch proceeds through creates the clone unlabelled, and every other keeps the stop. The reading that stops
+the clone's opening (`_ai_tools_ai_tools__find_clone_opening_conflict`) is driven over a private fixture clone: a file
+whose masked entry the opening's chmod would widen stops it with both masks, the same file among the locked paths does
+not, a default entry the area's default mask would widen stops it under the default set, and a walk that failed,
+a record that did not read and an area default ACL that did not read each stop it with their own kind, beside the clone
+as git leaves it as the control. The owner-side read's `left-paths` record is held to the whole scan, past
+the masked-entry records the cap writes, and the claim's parser to reading it as its own record. The clone's group is
+driven as the projects user outside `SANDBOX_GROUP`, over a clone area of the real one's owner, group and mode:
 through `clone_privately`, `normalize_clone`, the two root helpers `sandbox_finalize` runs, and a ref and a file written
 afterwards, with each stage's mode and owner per path printed as `note` lines, so a run before a change and one after it
 compare as a table. Its control is the operator's `setfacl -b` on a fresh root, which must clear the setgid bit
@@ -1052,7 +1058,12 @@ an operator's `~/.config/ai-tools`, a path under it, `~/.config`, which holds it
 through a symbolic link in a home the runner enters, and passes a sibling and an operator the account database does not
 hold; a failed lookup, a home that is not an absolute path and an `operator.conf` the reader could not read
 or an `OPERATORS` value it marks invalid refuse under their own codes, and an absent `OPERATORS` key still guards
-the target.
+the target. `_ai_tools_ai_tools__find_traverse_grant_conflict` is run over fixture directories and registries: inside
+a registered project, at its root and inside a disabled one, an entry the traverse grant's search bit would widen is
+named with the project and both masks, and so is the owning group's entry where the group is another group, while
+the same ACL outside every project, an entry without search, a mask holding search and the sandbox group's own entry
+leave the grant offered; an ACL and a registry that do not read are status 2, and `find_blocking_ancestors` run with its
+readings stubbed ends at the conflicting directory, beside the walk outside a project as the control.
 
 `postupgrade.sh` is that same reconciliation seen from the RPM side: `atr admin system post-upgrade` end to end,
 from dispatch through the registry to each treatment (see [providers](providers.rule.md)
