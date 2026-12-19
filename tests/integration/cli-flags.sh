@@ -891,6 +891,9 @@ drive_rows() {
     chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pm"
     chmod 0750 "${R}/pm" "${R}/pm/dir"; chmod 0640 "${R}/pm/file" "${R}/pm/dir/inner" "${R}/pm/plain"
     setfacl -n -m "u:65533:rw-,m::r--" "${R}/pm/file"; setfacl -n -m "u:65533:rwx,m::r-x" "${R}/pm/dir"
+    # The file under the left directory holds a masked entry of its own, so its absence from the notice is the left
+    # directory's doing, which a re-claim after the directory's entry is removed shows.
+    setfacl -n -m "u:65533:rw-,m::r--" "${R}/pm/dir/inner"
     # The operators group's entry is passed over under the clone area alone, so outside it the notice lists the file.
     : > "${R}/pm/ops"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pm/ops"; chmod 0640 "${R}/pm/ops"
     setfacl -n -m "g:ai-ops:rw-,m::r--" "${R}/pm/ops"
@@ -908,6 +911,11 @@ drive_rows() {
     expect "outside the clone area the notice lists the operators group's masked entry" \
         notice_lists "group:$(getent group ai-ops | cut -d: -f3):rw-" "${R}/pm/ops"
     expect "the claim still walks the tree"                           cli_called ai-tools-setfacl "${R}/pm$"
+    setfacl -x "u:65533" "${R}/pm/dir"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pm"
+    expect "with the directory's entry gone, the notice lists the file under it with its own entry" \
+        notice_lists "user:65533:rw-" "${R}/pm/dir/inner"
+    expect "and no longer the directory" bash -c '! grep -qxF -- "        $1" <<<"$2"' _ "${R}/pm/dir" "${out}"
 
     # A project root holding such an entry is refused before the first write: a first claim under one code, a listed
     # root and a disabled one under the other, each with the registry byte-identical and no helper reached. The same
