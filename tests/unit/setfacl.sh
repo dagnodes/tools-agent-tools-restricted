@@ -612,8 +612,8 @@ else
     fail "--with-git over .git: masked $(kept_state "${me}/.git/masked-git-file"), plain carries the group entry: $(g "${me}/.git/plain-git-file" && echo yes || echo no)"
 fi
 assert_msg MSG-W9K4 "${me_err}" "the paths left for another account's entry are reported"
-if command grep -q "^ai-tools-setfacl: left 4 path(s)" <<< "${me_err}" \
-        && command grep -q "^ai-tools-setfacl: left 1 path(s) under .git" <<< "${me_err}"; then
+if command grep -q "^ai-tools-setfacl: skipped ACL grants on 4 paths --" <<< "${me_err}" \
+        && command grep -q "^ai-tools-setfacl: skipped ACL grants on 1 path under .git --" <<< "${me_err}"; then
     pass "the report counts four paths in the tree and one under .git"
 else
     fail "the report does not count 4 and 1: $(_san "${me_err}")"
@@ -753,7 +753,7 @@ mu_report="$(
     _ai_tools_setfacl__report_left_paths "" 0 2 0 1 2>&1
 )"
 assert_msg MSG-E5K8 "${mu_report}" "the paths whose ACL did not read are reported under their own code"
-if command grep -q "left 2 path(s) whose ACL did not read.*stayed on 1 of them" <<< "${mu_report}" \
+if command grep -q "skipped ACL grants on 2 paths -- their ACLs could not be verified.*from 1 of these paths" <<< "${mu_report}" \
         && ! command grep -qx MSG-W9K4 <<< "${mu_report}"; then
     pass "the report counts them apart from the paths left for an entry, with the one whose bits stayed"
 else

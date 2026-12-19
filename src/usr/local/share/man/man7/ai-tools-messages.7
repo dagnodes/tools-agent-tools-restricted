@@ -2192,7 +2192,7 @@ under .git, ${git_thirdparty} path(s) were NOT shared \-\- owned by neither ${PR
 .TP
 .B MSG-E5K8
 WARNING.
-left ${left_unread} path(s)${scope} whose ACL did not read as they are but for their bits for other accounts, and the agent gets no access to them${kept_note}
+skipped ACL grants on ${paths}${scope} \-\- their ACLs could not be verified \-\- existing agent access may remain${kept_note}
 .TP
 .B MSG-F3U3
 WARNING.
@@ -2232,7 +2232,7 @@ setfacl not found \-\- skipping ACL normalization for ${TARGET}
 .TP
 .B MSG-W9K4
 WARNING.
-left ${left_entry} path(s)${scope} as they are but for their bits for other accounts: each holds an ACL entry for another account or group that the claim's mask would bring into effect, and the agent gets no access to them${kept_note} \-\- remove the entry, or narrow it to what it grants now, then claim again
+skipped ACL grants on ${paths}${scope} \-\- raising the ACL mask would give another account or group additional permissions \-\- existing agent access may remain${kept_note}
 .TP
 .B MSG-X6T6
 WARNING.
@@ -2249,7 +2249,7 @@ left ${thirdparty} director(ies) owned by neither ${PROJECTS_USER} nor @SANDBOX_
 .TP
 .B MSG-E2V9
 WARNING.
-left ${left_unread} director(ies) whose ACL did not read, and what is under them, out of the agent's group
+skipped group and setgid changes on ${left_directories} and their contents \-\- their ACLs could not be verified
 .TP
 .B MSG-J8R9
 WARNING.
@@ -2257,7 +2257,7 @@ refused the start ${canonical}: it is at or under ${skipped_component} (${skippe
 .TP
 .B MSG-R9N6
 WARNING.
-left ${left_entry} director(ies) and what is under them out of the agent's group: each holds an ACL entry for another account or group that the claim's mask would bring into effect \-\- remove the entry, or narrow it to what it grants now, then claim again
+skipped group and setgid changes on ${left_directories} and their contents \-\- raising the ACL mask would give another account or group additional permissions
 .TP
 .B MSG-V6Q7
 WARNING.

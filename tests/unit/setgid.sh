@@ -295,7 +295,7 @@ else
     fail "control: ${md}/control/inner is $(stat -c '%G %a' "${md}/control/inner") -- the case above is not evidence"
 fi
 assert_msg MSG-R9N6 "${md_err}" "the directories left for another account's entry are reported"
-if command grep -q "^ai-tools-setgid: left 2 director(ies)" <<< "${md_err}"; then
+if command grep -q "^ai-tools-setgid: skipped group and setgid changes on 2 directories" <<< "${md_err}"; then
     pass "the report counts the two directories the reading names"
 else
     fail "the report does not count two directories: $(_san "${md_err}")"

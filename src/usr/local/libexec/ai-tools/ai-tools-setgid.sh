@@ -443,16 +443,17 @@ declare -i walk_status=0
             ai_tools_log__coded warning "${_warn_code}" \
                 "left ${thirdparty} director(ies) under ${canonical} untouched: owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@"
         fi
-        # The remedy does not name a command with the path: the entry is the operator's to remove or narrow.
         if (( left_entry )); then
-            warn MSG-R9N6 "left ${left_entry} director(ies) and what is under them out of the agent's group: each holds an ACL entry for another account or group that the claim's mask would bring into effect -- remove the entry, or narrow it to what it grants now, then claim again"
+            left_directories="${left_entry} directories"; (( left_entry != 1 )) || left_directories="1 directory"
+            warn MSG-R9N6 "skipped group and setgid changes on ${left_directories} and their contents -- raising the ACL mask would give another account or group additional permissions"
             ai_tools_log__coded warning "${_warn_code}" \
-                "left ${left_entry} director(ies) under ${canonical} for another account's ACL entry"
+                "skipped group and setgid changes on ${left_directories} under ${canonical} for a conflicting ACL entry"
         fi
         if (( left_unread )); then
-            warn MSG-E2V9 "left ${left_unread} director(ies) whose ACL did not read, and what is under them, out of the agent's group"
+            left_directories="${left_unread} directories"; (( left_unread != 1 )) || left_directories="1 directory"
+            warn MSG-E2V9 "skipped group and setgid changes on ${left_directories} and their contents -- their ACLs could not be verified"
             ai_tools_log__coded warning "${_warn_code}" \
-                "left ${left_unread} director(ies) under ${canonical} whose ACL did not read"
+                "skipped group and setgid changes on ${left_directories} under ${canonical} whose ACLs could not be verified"
         fi
         # Surfaced, never silent: a setgid the operator may have set on purpose is the one piece of residue this walk
         # declines to remove, so the operator has to hear that it stayed.

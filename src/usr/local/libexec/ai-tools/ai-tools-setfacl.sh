@@ -407,21 +407,29 @@ _safe_setfacl() {
 }
 
 # _ai_tools_setfacl__report_left_paths <scope> <left-for-an-entry> <left-unread> <kept-for-an-entry> <kept-unread>  --
-# warn, and log, how many paths a walk left for another account's entry and how many it left because their ACL did not
-# read, with how many of each kept their bits for other accounts. <scope> follows the count on each line (` under .git`
-# for that pass). The remedy does not name a command with the path: the entry is the operator's to remove or narrow.
+# warn, and log, how many paths a walk skipped the ACL grant on for a conflicting ACL entry and how many for an ACL
+# that did not read, with how many of each kept their permissions for others (o=). <scope> follows the count on each
+# line (` under .git` for that pass).
 _ai_tools_setfacl__report_left_paths() {
-    local scope="$1" kept_note=""
+    local scope="$1" kept_note="" paths
     local -i left_entry="$2" left_unread="$3" kept_entry="$4" kept_unread="$5"
     if (( left_entry )); then
-        kept_note=""; (( kept_entry == 0 )) || kept_note="; the bits for other accounts stayed on ${kept_entry} of them"
-        warn MSG-W9K4 "left ${left_entry} path(s)${scope} as they are but for their bits for other accounts: each holds an ACL entry for another account or group that the claim's mask would bring into effect, and the agent gets no access to them${kept_note} -- remove the entry, or narrow it to what it grants now, then claim again"
-        ai_tools_log__coded warning "${_warn_code}" "left ${left_entry} path(s) under ${canonical}${scope:+/.git} for another account's ACL entry${kept_note}"
+        paths="${left_entry} paths"; (( left_entry != 1 )) || paths="1 path"
+        kept_note=""
+        (( kept_entry == 0 )) \
+            || kept_note=" -- could not remove permissions for others (o=) from ${kept_entry} of these paths"
+        warn MSG-W9K4 "skipped ACL grants on ${paths}${scope} -- raising the ACL mask would give another account or group additional permissions -- existing agent access may remain${kept_note}"
+        ai_tools_log__coded warning "${_warn_code}" \
+            "skipped ACL grants on ${paths} under ${canonical}${scope:+/.git} for a conflicting ACL entry${kept_note}"
     fi
     if (( left_unread )); then
-        kept_note=""; (( kept_unread == 0 )) || kept_note="; the bits for other accounts stayed on ${kept_unread} of them"
-        warn MSG-E5K8 "left ${left_unread} path(s)${scope} whose ACL did not read as they are but for their bits for other accounts, and the agent gets no access to them${kept_note}"
-        ai_tools_log__coded warning "${_warn_code}" "left ${left_unread} path(s) under ${canonical}${scope:+/.git} whose ACL did not read${kept_note}"
+        paths="${left_unread} paths"; (( left_unread != 1 )) || paths="1 path"
+        kept_note=""
+        (( kept_unread == 0 )) \
+            || kept_note=" -- could not remove permissions for others (o=) from ${kept_unread} of these paths"
+        warn MSG-E5K8 "skipped ACL grants on ${paths}${scope} -- their ACLs could not be verified -- existing agent access may remain${kept_note}"
+        ai_tools_log__coded warning "${_warn_code}" \
+            "skipped ACL grants on ${paths} under ${canonical}${scope:+/.git} whose ACLs could not be verified${kept_note}"
     fi
 }
 
