@@ -231,10 +231,10 @@ from the walk, not hidden from the agent — a skipped tree's files stay agent-o
 an unusually large batch logs a journald hint naming the artifact opt-in.
 
 The session chooses where the walk starts (the handback socket's `SETGID` verb), and the walk makes the project `.git`
-prune, the secret-name skip and the owner-only seal only at and under that start, so a start that is, or sits inside,
-one of those directories is refused (`MSG-J8R9`, exit 3) before the first change: a start the session names does not
-reach a directory one of those three leaves alone. The skip list is a walk cost and not one of them, so a start inside
-a skipped tree is walked.
+prune, the secret-name skip, the owner-only seal and the reading of another account's entry only
+at and under that start, so a start that is, or sits inside, a directory one of them leaves alone is refused
+(`MSG-J8R9`, exit 3, naming the reason) before the first change: a start the session names does not reach such
+a directory. The skip list is a walk cost and not one of them, so a start inside a skipped tree is walked.
 
 Setgid handles group *ownership* inheritance; a POSIX ACL handles *permission* inheritance in both directions. The root
 helper `ai-tools-setfacl` (run at project claim, see [cli](cli.rule.md)) applies a **default** ACL
@@ -258,6 +258,25 @@ permissions again. `other::---` is pinned explicitly rather than cloned from eac
 which on a permissive-umask directory would otherwise seed `default:other::r-x` and leak read access to every future
 file.
 
+**A path whose ACL holds an entry for another account that this mask would bring into effect is left.** A named entry
+for a user other than the operator and the sandbox account, or a group other than `SANDBOX_GROUP` and the operators
+group `ai-ops`, that the path's mask holds back would take effect with the mask the walk writes, giving that account
+access the operator's mode withheld. The operators group is left out because the layout grants it on the shared clone
+area, so a project created or claimed there carries its entry by design, and its members are the operators; a host
+where the group does not resolve to an id leaves its entries in the reading, which leaves more paths. `ai-tools-setfacl`
+and `ai-tools-setgid` read each pinned path's ACL after the owner and owner-only guards, `ai-tools-setgid` ahead of its
+return for a directory already in order, and decide with `ai_tools_project_permissions__find_masked_entry`, the reading
+the claim's scan makes too. A path it names, or whose ACL did not read, keeps its owner, group, named entries and mask:
+`ai-tools-setfacl` removes its bits for other accounts through the pinned descriptor with `chmod`, which does not
+recalculate the mask, and writes nothing else on it, and a directory takes its subtree out of both walks,
+as an owner-only one does. A project root left so takes the `--with-git` pass with it, since `.git` sits under it. Each
+helper counts what it left by reason, under a code of its own. The claim does not give the agent access to such a path;
+with its bits for other accounts gone, the agent reaches one only through what an earlier claim wrote on it, the sandbox
+group under the mask the path holds. A path left this way and owner-only once those bits are gone is counted
+with the owner-only paths from the next walk on. The steps that do not grant keep their behaviour: the secret gate seals
+a secret-named path under a left directory as anywhere else ([secret-handling](secret-handling.rule.md)),
+and the claim's `core.filemode` write is git's, which writes `.git/config` anew without an entry the old file held.
+
 The group grant and the mask leave a path's mode at the owner's digit repeated in the group's and `0` for other,
 and an unclaim normalizes them, since the pre-claim mode is not recorded, which is why the claim's page says to back
 up first. A walk is a claim that runs `ai-tools-setfacl`. The table reads left to right: the mode a path holds while
@@ -272,6 +291,7 @@ there, and `745` for a `755`. The cases that do not follow from the group column
 | The path | Mode | The agent | After a walk | After unclaim |
 |---|---|---|---|---|
 | found at `600`, `700`, `400` | as found: the owner-only seal ([ref-definition-e3h3](secret-handling.rule.md#ref-definition-e3h3)) | no access | as found | as found |
+| **found holding another account's entry the claim's mask would bring into effect**, or an ACL that did not read | as found, its bits for other accounts removed | no access through the claim | as found | **its ACL cleared, the other account's entry with it**, in the target group, group write removed |
 | found at `640`, `644`, `660`, `664`, `666`, `670` | `660` | read, write | `660` | `640` |
 | found at `750`, `755`, `775`, `777` | `770` | read, write, run | `770` | `750` |
 | found at `711`, `731` / `701` | `770` | read, write, run | `770` | `710` / `700` |
