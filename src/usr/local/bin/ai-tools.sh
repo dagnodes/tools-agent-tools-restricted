@@ -1171,6 +1171,32 @@ list_entries_under() {
     return 0
 }
 
+# _ai_tools_ai_tools__read_nested_registry_entries <dir> <entries-array>  --
+# fill <entries-array> with each registry entry strictly under <dir>, enabled or disabled, in file order. The read runs
+# in the caller's shell, so a refusal ends the claim itself: a registry the readers refuse ends it
+# (die_registry_refused), and so does a listing whose count is not the one read_path_class read into CLASS_NESTED,
+# the record every verb decides from, since the file changed between the two reads. A registry file that does not exist
+# does not hold an entry.
+_ai_tools_ai_tools__read_nested_registry_entries() {
+    local listing="" status=0 line
+    local -n _claim_nested_entries="$2"
+    _claim_nested_entries=()
+    if [[ -e "${ALLOWLIST}" || -L "${ALLOWLIST}" ]]; then
+        listing="$(ai_tools_conf__list_registry_entries_under "${ALLOWLIST}" "$1")" || status=$?
+        case "${status}" in
+            0)   ;;
+            3)   die_registry_refused ;;
+            *)   die "cannot read the project registry ${REGISTRY_DISPLAY_PATH} -- nothing changed" ;;
+        esac
+    fi
+    if [[ -n "${listing}" ]]; then
+        while IFS= read -r line; do _claim_nested_entries+=("${line%%$'\t'*}"); done <<< "${listing}"
+    fi
+    if (( ${#_claim_nested_entries[@]} != CLASS_NESTED )); then
+        die MSG-Q4V7 "the project registry ${REGISTRY_DISPLAY_PATH} listed ${#_claim_nested_entries[@]} project(s) under ${1} where it counted ${CLASS_NESTED} -- the file changed during the claim; nothing changed, re-run it"
+    fi
+}
+
 # list_lines_naming <dir>  -- print every raw registry line whose path, its sign set aside, names <dir>.
 list_lines_naming() {
     local raw entry
@@ -4122,10 +4148,20 @@ cmd_project_claim() {
         say "  excluded by the '!' line(s) in ${REGISTRY_DISPLAY_PATH} -- no session starts under them, and the claim skips them:"
         printf '      %s\n' "${claim_excluded[@]}"
     fi
-    # A claim of an ancestor of registered projects puts each of them inside this one, so the block names them.
+    # A claim of an ancestor of registered projects puts each of them inside this one. A directory with a line of its
+    # own holding them is an earlier decision, so the block names them; one without its own line gives the agent every
+    # entry of the directory, so the claim asks first, with a default of No that `-y` and AI_TOOLS_ASSUME_YES do not
+    # answer and a run without a terminal takes (cli.rule.md, ref-table-s7c5).
     local -a claim_nested=()
-    mapfile -t claim_nested < <(list_entries_under "${d}")
-    if (( ${#claim_nested[@]} )); then
+    _ai_tools_ai_tools__read_nested_registry_entries "${d}" claim_nested
+    if (( ${#claim_nested[@]} )) && [[ "${listed}" != true ]]; then
+        headline_warn "WARNING: this directory holds registered projects" \
+            "${d} holds ${#claim_nested[@]} project(s) registered in ${REGISTRY_DISPLAY_PATH}. Claiming it gives the agent every entry of the directory, the files and directories that are not projects among them, and each project listed here ends up inside this one."
+        printf '      %s\n' "${claim_nested[@]}"
+        say "      ${C_DIM}projects another operator registered under it are not read here${C_RST}"
+        confirm "Claim ${d} with the projects inside it?" n \
+            || die "aborted -- ${d} and the project registry are as they were"
+    elif (( ${#claim_nested[@]} )); then
         say "  registered project(s) under it, each keeping its own line in ${REGISTRY_DISPLAY_PATH}:"
         printf '      %s\n' "${claim_nested[@]}"
     fi

@@ -890,6 +890,62 @@ drive_rows() {
     expect "a second claim with only left paths closes at 0"          rc_is 0
     expect "the second claim prints the notice again"                 out_has_text "NOTICE: paths the claim leaves for another account's ACL entry"
 
+    # ── B5. Claim: a directory holding registered projects ─────────────────────────────
+    # A target with registered projects under it and no line of its own: the review warns and asks, with a default of No
+    # that neither `--yes` nor AI_TOOLS_ASSUME_YES answers. Without a terminal, with `--yes`, with the variable,
+    # and with Enter on a terminal, the claim ends at 1 with the registry byte-identical and no helper reached; a Yes
+    # goes on to the review, here declined at the proceed question. A target without an entry under it, and a registered
+    # target holding one, are not asked; a target whose one entry under it is disabled is.
+    section "ai-tools.projects.claim: a directory holding registered projects"
+    mkdir -p "${R}/pp/app" "${R}/pp/tools" "${R}/pp/notes"
+    chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pp"; chmod 0750 "${R}/pp" "${R}/pp/app" "${R}/pp/tools" "${R}/pp/notes"
+    local nested_before nested_way
+    seed "@ ${R}/pp/app" "% ${R}/pp/tools"; nested_before="$(sha "${AL}")"
+    for nested_way in plain yes assume; do
+        cli_stub_reset
+        case "${nested_way}" in
+            plain)  drive cli ai-tools.projects.claim "${R}/pp" ;;
+            yes)    drive cli ai-tools.projects.claim "$(f yes)" "${R}/pp" ;;
+            assume) RUN_EXTRA_ENV=(AI_TOOLS_ASSUME_YES=1); drive cli ai-tools.projects.claim "$(f yes)" "${R}/pp"; RUN_EXTRA_ENV=() ;;
+        esac
+        expect "the warning is printed (${nested_way})"               out_has_text "WARNING: this directory holds registered projects"
+        expect "the warning lists the disabled entry (${nested_way})" out_has_text "${R}/pp/tools"
+        expect "the claim declines at 1 (${nested_way})"              rc_is 1
+        expect "the registry is byte-identical (${nested_way})"       test "$(sha "${AL}")" = "${nested_before}"
+        expect "no helper is reached (${nested_way})"                 cli_log_empty
+    done
+    if command -v script >/dev/null 2>&1; then
+        cli_stub_reset; drive cli_tty '\n' ai-tools.projects.claim "${R}/pp"
+        expect "Enter takes the default and declines"                 rc_is 1
+        expect "Enter leaves the registry byte-identical"             test "$(sha "${AL}")" = "${nested_before}"
+        cli_stub_reset; drive cli_tty 'y\nn\n' ai-tools.projects.claim "${R}/pp"
+        expect "a Yes goes on to the review"                          out_has_text "pending:"
+        expect "a Yes reaches the proceed question"                   out_has_text "Apply these pending steps"
+        expect "the declined proceed leaves the registry as it was"   test "$(sha "${AL}")" = "${nested_before}"
+    else
+        skip "the nested-projects question on a terminal" "script(1) not available for a pseudo-terminal"
+    fi
+    seed "@ ${R}/pp/app"
+    cli_stub_reset; drive cli ai-tools.projects.claim "${R}/pp/notes"
+    expect "a target without an entry under it is not asked"          out_lacks_text "WARNING: this directory holds registered projects"
+    seed "@ ${R}/pp" "@ ${R}/pp/app"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pp"
+    expect "a registered target holding one is not asked"             out_lacks_text "WARNING: this directory holds registered projects"
+    expect "and names it on the plain line"                           out_has_text "registered project(s) under it"
+    seed "% ${R}/pp/tools"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pp"
+    expect "a target whose one entry under it is disabled is asked"   out_has_text "WARNING: this directory holds registered projects"
+    # A `--for` claim reads the target operator's registry, through its snapshot, and not the invoker's.
+    mkdir -p "${R}/fornest/inner"; chown -R "${FOR_USER}:${FOR_GROUP}" "${R}/fornest"; chmod 0755 "${R}/fornest" "${R}/fornest/inner"
+    seed; seed_for "@ ${R}/fornest/inner"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f for)" "${FOR_USER}" "$(f yes)" "${R}/fornest"
+    expect "a --for claim asks from the target's registry"            out_has_text "WARNING: this directory holds registered projects"
+    expect "and declines at 1 without a terminal"                     rc_is 1
+    seed "@ ${R}/fornest/inner"; seed_for
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f for)" "${FOR_USER}" "$(f yes)" "${R}/fornest"
+    expect "control: the invoker's entry under it is not read on a --for claim" \
+        out_lacks_text "WARNING: this directory holds registered projects"
+
     # ── C. Create ─────────────────────────────────────────────────────────────────────
     section "ai-tools.projects.create"
     seed "@ ${R}/pa"

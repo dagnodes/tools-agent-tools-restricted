@@ -4,8 +4,9 @@
 # Hermetic check of what the claim reports ahead of its first write. The owner-only refusal reads the owner-side read's
 # mode of the project root and refuses a mode without a group or other bit, under one code for a root no registry line
 # names and another for a listed one, and the refusal of a root whose ACL holds another account's masked entry, or did
-# not read, takes the same pair of shapes. The refusal of a path under a directory the operator cannot enter names,
-# on a `--for` run, the traverse grant, the command again, the restore of the directory's ACL and the getfacl,
+# not read, takes the same pair of shapes. The registered projects under a target are read in the claim's own shell,
+# so a registry the readers refuse ends the claim. The refusal of a path under a directory the operator cannot enter
+# names, on a `--for` run, the traverse grant, the command again, the restore of the directory's ACL and the getfacl,
 # the refusal of a path that does not exist names the listing to a verb that acts on a registered project, and a claim
 # or a create overlapping an operator's ai-tools configuration directory is refused.
 #
@@ -134,6 +135,59 @@ else
     out="$(masked_root_run entry user:65534:rwx false /other)"
     command grep -qx "left=/other" <<<"${out}" && pass "a leftover-directory name for another directory is kept" \
         || fail "the refusal changed another directory's leftover-directory name: $(_san "${out}")"
+fi
+
+section "ai-tools projects claim: the registered projects under the target are read in the claim's own shell (unit)"
+# _ai_tools_ai_tools__read_nested_registry_entries over fixture registries, read through the checkout's conf.lib.sh:
+# the entries under the target, a disabled one among them, in file order; a target with none; a registry that does not
+# exist; a registry the readers refuse, which ends the claim through die_registry_refused rather than reading as no
+# project; and a count that is not the classifier's, under MSG-Q4V7.
+nested_text="$(extract_function "${CLI}" _ai_tools_ai_tools__read_nested_registry_entries)"
+conf_lib="${ROOT}/src/usr/local/lib/ai-tools/conf.lib.sh"
+if [[ -z "${nested_text}" ]]; then
+    fail "ai-tools.sh does not define _ai_tools_ai_tools__read_nested_registry_entries() in the form this file reads"
+elif [[ ! -r "${conf_lib}" ]]; then
+    fail "conf.lib.sh not readable at ${conf_lib}"
+else
+    mkdir -p "${TESTDIR}/nested/dev/app" "${TESTDIR}/nested/dev/tools" "${TESTDIR}/nested/dev/notes"
+    nd="${TESTDIR}/nested/dev"
+    printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ ${nd}/app" "% ${nd}/tools" "! ${nd}/notes" \
+        > "${TESTDIR}/registry-nested"
+    printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ relative/entry" > "${TESTDIR}/registry-refused"
+    chmod 0600 "${TESTDIR}/registry-nested" "${TESTDIR}/registry-refused"
+    # nested_run <registry> <dir> <class-nested> : the entries one per line, `rc=<status>`, or the stubbed die's lines.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    nested_run() {
+        "${BASH}" -c '
+            set -euo pipefail
+            source "$5" 2>/dev/null
+            ALLOWLIST="$2" REGISTRY_DISPLAY_PATH="~/.config/ai-tools/project-registry" CLASS_NESTED="$4"
+            die() { printf "%s\n" "$@"; exit 1; }
+            die_registry_refused() { printf "registry-refused\n"; exit 1; }
+            eval "$1"
+            entries=()
+            rc=0; _ai_tools_ai_tools__read_nested_registry_entries "$3" entries || rc=$?
+            printf "%s\n" "${entries[@]}"
+            printf "rc=%s\n" "${rc}"
+        ' _ "${nested_text}" "$1" "$2" "$3" "${conf_lib}" 2>/dev/null || true
+    }
+    out="$(nested_run "${TESTDIR}/registry-nested" "${nd}" 2)"
+    [[ "${out}" == "${nd}/app"$'\n'"${nd}/tools"$'\n'"rc=0" ]] \
+        && pass "the enabled and the disabled entry under the target are listed in file order, the excluded line is not" \
+        || fail "the entries under the target: $(_san "${out}")"
+    out="$(nested_run "${TESTDIR}/registry-nested" "${nd}/app" 0)"
+    [[ "${out}" == $'\n'"rc=0" || "${out}" == "rc=0" ]] && pass "a target without an entry under it lists none" \
+        || fail "a target without an entry under it: $(_san "${out}")"
+    out="$(nested_run "${TESTDIR}/no-such-registry" "${nd}" 0)"
+    [[ "${out}" == $'\n'"rc=0" || "${out}" == "rc=0" ]] && pass "a registry that does not exist holds no project" \
+        || fail "a registry that does not exist: $(_san "${out}")"
+    out="$(nested_run "${TESTDIR}/registry-refused" "${nd}" 0)"
+    [[ "${out}" == "registry-refused" ]] && pass "a registry the readers refuse ends the claim, not read as no project" \
+        || fail "a refused registry: $(_san "${out}")"
+    out="$(nested_run "${TESTDIR}/registry-nested" "${nd}" 3)"
+    [[ "$(head -n 1 <<<"${out}")" == MSG-Q4V7 ]] && command grep -qF "listed 2 project(s)" <<<"${out}" \
+        && pass "a listing whose count is not the classifier's ends the claim under MSG-Q4V7" \
+        || fail "a listing that disagrees with its count: $(_san "${out}")"
 fi
 
 section "ai-tools projects: a path under a directory the operator cannot enter names the grant's whole round trip (unit)"
