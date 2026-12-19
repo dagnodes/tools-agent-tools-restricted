@@ -626,6 +626,53 @@ else
     fail "the agent changed the permissions of a file the operator holds: $(getfacl -p -c "${acl_file}" 2>/dev/null | tr '\n' ' ') $(stat -c '%a' "${acl_file}")"
 fi
 
+# The same rule on a directory the operator holds in a claimed tree, the boundary half of the reading every writer makes
+# before it raises a mask (unit/setfacl.sh, unit/setgid.sh, unit/chown.sh and integration/cli-flags.sh are the runtime
+# half): the agent writes entries into the directory and does not add an access or a default ACL entry for another
+# account on it, nor raise its mask, since acl_set_file(3) takes the directory's owner.
+acl_dir="${TESTDIR}/claimed"
+acl_dir_before="$(getfacl -p -c "${acl_dir}" 2>/dev/null; stat -c '%a' "${acl_dir}")"
+if runuser -u "${SANDBOX_USER}" -- test -w "${acl_dir}" 2>/dev/null; then
+    pass "control: the agent can write entries into the claimed directory"
+else
+    fail "control: the agent cannot write into the claimed directory -- the probes below are not evidence"
+fi
+for acl_try in "setfacl -m u:65533:rwx" "setfacl -m d:u:65533:rwx" "setfacl -m m::rwx" "setfacl -k"; do
+    # shellcheck disable=SC2086  # each probe is a command and its options, split on purpose
+    runuser -u "${SANDBOX_USER}" -- ${acl_try} "${acl_dir}" >/dev/null 2>&1 || true
+done
+if [[ "$(getfacl -p -c "${acl_dir}" 2>/dev/null; stat -c '%a' "${acl_dir}")" == "${acl_dir_before}" ]]; then
+    pass "the agent cannot add another account's access or default entry, raise the mask or drop the default ACL on a directory the operator holds"
+else
+    fail "the agent changed the ACL of a directory the operator holds: $(getfacl -p -c "${acl_dir}" 2>/dev/null | tr '\n' ' ')"
+fi
+
+# The clone area's own ACL, which the operators group's exemption in the walks' reading rests on: the agent does not add
+# an entry to it, nor change its default ACL, or a clone created there would inherit an entry the layout did not grant.
+# The area is live host state, so its ACL is dumped first and restored from the dump if a probe ever changed it.
+clone_area=/var/opt/ai-tools/sandbox-projects
+if [[ ! -d "${clone_area}" ]]; then
+    skip "the clone area's ACL" "${clone_area} does not exist on this host"
+else
+    getfacl -p "${clone_area}" > "${TESTDIR}/clone-area.acl" 2>/dev/null
+    area_before="$(getfacl -p -c "${clone_area}" 2>/dev/null; stat -c '%a %U:%G' "${clone_area}")"
+    if [[ -s "${TESTDIR}/clone-area.acl" ]]; then
+        pass "control: the clone area's ACL reads as root"
+    else
+        fail "control: the clone area's ACL did not read as root -- the probes below are not evidence"
+    fi
+    for acl_try in "setfacl -m u:65533:rwx" "setfacl -m d:u:65533:rwx" "setfacl -m d:g:${SANDBOX_GROUP}:rwx" "setfacl -k"; do
+        # shellcheck disable=SC2086  # each probe is a command and its options, split on purpose
+        runuser -u "${SANDBOX_USER}" -- ${acl_try} "${clone_area}" >/dev/null 2>&1 || true
+    done
+    if [[ "$(getfacl -p -c "${clone_area}" 2>/dev/null; stat -c '%a %U:%G' "${clone_area}")" == "${area_before}" ]]; then
+        pass "the agent cannot add an entry to the clone area's ACL or change its default ACL"
+    else
+        fail "the agent changed the clone area's ACL: $(getfacl -p -c "${clone_area}" 2>/dev/null | tr '\n' ' ') -- restoring it"
+        setfacl --restore="${TESTDIR}/clone-area.acl" 2>/dev/null || true
+    fi
+fi
+
 # The project root's mode, from the agent's side: the boundary half of the claim's owner-only refusal and the launch
 # wrapper's (unit/claim-notice.sh and integration/cli-flags.sh are the runtime half). The claim and the wrapper read
 # the root's mode to decide whether a session can start there, and chmod(2) takes the directory's owner, so the agent
