@@ -901,7 +901,11 @@ drive_rows() {
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pm"
     expect "a first claim over masked entries exits 0"                rc_is 0
     # notice_lists <entry> <path>: the notice names <entry> on a line and <path> on the line after it.
-    notice_lists() { grep -A1 -F -- "$1" <<<"${out}" | grep -qxF -- "        $2"; }
+    notice_lists() {
+        local entry_lines
+        entry_lines="$(grep -A1 -F -- "$1" <<<"${out}")" || entry_lines=""
+        grep -qxF -- "        $2" <<<"${entry_lines}"
+    }
     expect "the review prints the notice"                             out_has_text "NOTICE: some paths may be skipped during the claim"
     expect "the notice counts the three conflicting entries"          out_line_has_text "Conflicting ACL entries:" "3 paths"
     expect "the notice lists the file under its entry"                notice_lists "user:65533:rw-" "${R}/pm/file"
