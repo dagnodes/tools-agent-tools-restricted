@@ -828,6 +828,60 @@ drive_rows() {
         cli_stub_reset
     fi
 
+    # ── B3b. Claim: the traverse grant inside a registered project ─────────────────────
+    # An ancestor the sandbox account does not traverse, inside the registered project ${R}/tgp: one holding uid 65533's
+    # entry under a mask of ---, one whose group entry holds search under that mask, in the projects user's group
+    # and in the sandbox group. The grant's mask would bring search into effect for the first two, so the claim does not
+    # offer it there and names the directory, the project and the entry; in the sandbox group, and for the same entry
+    # outside every project, the grant is offered as before, and a run without a terminal declines it and prints
+    # the setfacl. The claims take `--yes` and no answer typed, so the rows run on a host with SELinux enabled as well.
+    # A create at a location under the first ancestor is refused before anything exists.
+    section "ai-tools.projects.claim: the traverse grant inside a registered project"
+    local tg_dir
+    for tg_dir in tgp/n tgp/g tgp/s tgo/n; do
+        mkdir -p "${R}/${tg_dir}/inner"; printf '# inner\n' > "${R}/${tg_dir}/inner/README.md"
+    done
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${R}/tgp" "${R}/tgo"
+    chmod 0755 "${R}/tgp" "${R}/tgo"
+    chmod 0700 "${R}/tgp/n" "${R}/tgp/g" "${R}/tgp/s" "${R}/tgo/n"
+    chmod 0750 "${R}/tgp/n/inner" "${R}/tgp/g/inner" "${R}/tgp/s/inner" "${R}/tgo/n/inner"
+    chgrp "${SANDBOX_GROUP}" "${R}/tgp/s"
+    setfacl -n -m "u:65533:r-x,m::---" "${R}/tgp/n" "${R}/tgo/n"
+    setfacl -n -m "g::r-x,m::---" "${R}/tgp/g" "${R}/tgp/s"
+    tg_unchanged() {  # tg_unchanged <dir>: the directory holds no entry for the sandbox account, and its mask is ---
+        local acl; acl="$(getfacl -p -c -n -- "$1" 2>/dev/null)" || return 1
+        ! grep -q "^user:$(id -u "${SANDBOX_USER}"):" <<<"${acl}" && grep -qx "mask::---" <<<"${acl}"
+    }
+    expect "control: the sandbox account cannot enter the named entry's directory" \
+        bash -c '! runuser -u "$1" -- test -x "$2"' _ "${SANDBOX_USER}" "${R}/tgp/n"
+    seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgp/n/inner"
+    expect "a claim under a directory whose named entry the grant would widen goes on" rc_is 0
+    expect "the block names the blocking directory"                   out_line_has_text "Blocking directory:" "${R}/tgp/n"
+    expect "the block names the registered project"                   out_line_has_text "Registered project:" "${R}/tgp"
+    expect "the block names the entry"                                out_line_has_text "Affected ACL entry:" "user:65533:r-x"
+    expect "the block names both masks"                               out_line_has_text "Access mask:" "--- -> --x"
+    expect "the block names the clone"                                out_has_text "atr projects clone"
+    expect "the grant is not offered there"                           out_lacks_text "parent directories block the agent"
+    expect "the directory's ACL is as it was"                         tg_unchanged "${R}/tgp/n"
+    seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgp/g/inner"
+    expect "an owning group of another group: the block names its entry" \
+        out_line_has_text "Affected ACL entry:" "group::r-x (owning group ${PROJECTS_GROUP})"
+    expect "and the grant is not offered there"                       out_lacks_text "parent directories block the agent"
+    expect "and the directory's ACL is as it was"                     tg_unchanged "${R}/tgp/g"
+    seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgp/s/inner"
+    expect "an owning group that is the sandbox group: the grant is offered" out_has_text "parent directories block the agent"
+    expect "and its setfacl is printed without a terminal"            out_line_has_text "setfacl" "${R}/tgp/s"
+    expect "and no block names an entry"                              out_lacks_text "Affected ACL entry:"
+    seed; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgo/n/inner"
+    expect "outside every project the same entry leaves the grant offered" out_has_text "parent directories block the agent"
+    expect "and its setfacl is printed without a terminal"            out_line_has_text "setfacl" "${R}/tgo/n"
+    seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.create "${R}/tgp/n/new"
+    expect "a create under that directory is refused"                 rc_not0
+    expect "that refusal says nothing was created"                    out_has_text "Nothing has been created."
+    expect "and names the entry"                                      out_line_has_text "Affected ACL entry:" "user:65533:r-x"
+    expect "and the location does not exist"                          test ! -e "${R}/tgp/n/new"
+    cli_stub_reset
+
     # ── B4. Claim: another account's masked entry ───────────────────────────────────────
     # A tree holding an entry for uid 65533 that the claim's mask would bring into effect, on a file and on a directory.
     # The owner-side read lists both under the review's notice, with the entry, and leaves out the file under the left

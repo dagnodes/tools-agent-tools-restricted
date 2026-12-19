@@ -6,10 +6,11 @@
 # names and another for a listed one, and the refusal of a root whose ACL holds another account's masked entry, or did
 # not read, takes the same pair of shapes; the root's verdict is read from the root's own record, so a reading without
 # one refuses. The registered projects under a target are read in the claim's own shell, so a registry the readers
-# refuse ends the claim. The refusal of a path under a directory the operator cannot enter names, on a `--for` run,
-# the traverse grant, the command again, the restore of the directory's ACL and the getfacl, the refusal of a path
-# that does not exist names the listing to a verb that acts on a registered project, and a claim or a create overlapping
-# an operator's ai-tools configuration directory is refused.
+# refuse ends the claim. The traverse grant is not offered on an ancestor inside a registered project where its search
+# bit would come into effect for another account's entry. The refusal of a path under a directory the operator cannot
+# enter names, on a `--for` run, the traverse grant, the command again, the restore of the directory's ACL
+# and the getfacl, the refusal of a path that does not exist names the listing to a verb that acts on a registered
+# project, and a claim or a create overlapping an operator's ai-tools configuration directory is refused.
 #
 # Each function is read out of the checkout's ai-tools.sh as text, through extract_function, and run in a fresh shell
 # with die stubbed; a 750 root passing and a run without `--for` are the controls. The printed grant and restore also
@@ -259,6 +260,119 @@ else
     [[ "$(head -n 1 <<<"${out}")" == MSG-Q4V7 ]] && command grep -qF "listed 2 project(s)" <<<"${out}" \
         && pass "a listing whose count is not the classifier's ends the claim under MSG-Q4V7" \
         || fail "a listing that disagrees with its count: $(_san "${out}")"
+fi
+
+section "ai-tools projects claim: the traverse grant is not offered where it widens an entry inside a project (unit)"
+# _ai_tools_ai_tools__find_traverse_grant_conflict over fixture directories and registries, read through the checkout's
+# conf.lib.sh and project-permissions.lib.sh. Inside a registered project, at its root, and inside a disabled one,
+# a named entry that the grant's search bit brings into effect is named with the project and both masks, and so is
+# the owning group's entry where the directory's group is another group; the same ACL outside every project, an entry
+# without search, a mask that already holds it, a directory without a mask, and the owning group being the sandbox group
+# each leave the grant offered. An ACL that does not read and a registry the readers refuse are status 2. The sandbox
+# group's id is answered by a getent stub, so the owning-group rows do not depend on the groups of the account running
+# the file. find_blocking_ancestors is then run with the traverse and safe-paths readings stubbed: the conflict ends
+# the walk at the directory with no grant listed, and the same walk outside a project lists it.
+traverse_text=""
+for fn in _ai_tools_ai_tools__find_traverse_grant_conflict find_blocking_ancestors; do
+    traverse_text+="$(extract_function "${CLI}" "${fn}")"$'\n'
+done
+pp_lib="${ROOT}/src/usr/local/lib/ai-tools/project-permissions.lib.sh"
+if [[ "${traverse_text}" != *"_ai_tools_ai_tools__find_traverse_grant_conflict()"*"find_blocking_ancestors()"* ]]; then
+    fail "ai-tools.sh does not define the traverse grant's conflict reading in the form this file reads"
+elif ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&1; then
+    skip "the traverse grant's conflict reading" "setfacl or getfacl is not on this host"
+else
+    tw="${TESTDIR}/traverse"
+    mkdir -p "${tw}/tg/n" "${tw}/tg/rw" "${tw}/tg/rx" "${tw}/tg/g" "${tw}/tg/plain" "${tw}/td/n" "${tw}/out/n"
+    chmod 0755 "${tw}" "${tw}/tg" "${tw}/td" "${tw}/out"
+    chmod 0700 "${tw}/tg/n" "${tw}/tg/rw" "${tw}/tg/rx" "${tw}/tg/g" "${tw}/tg/plain" "${tw}/td/n" "${tw}/out/n"
+    setfacl -n -m "u:65533:r-x,m::---" "${tw}/tg/n" "${tw}/td/n" "${tw}/out/n"
+    setfacl -n -m "u:65533:rw-,m::---" "${tw}/tg/rw"
+    setfacl -n -m "u:65533:r-x,m::r-x" "${tw}/tg/rx"
+    setfacl -n -m "g::r-x,m::---" "${tw}/tg/g"
+    printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ ${tw}/tg" "% ${tw}/td" > "${tw}/registry"
+    printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ relative/entry" > "${tw}/registry-refused"
+    chmod 0600 "${tw}/registry" "${tw}/registry-refused"
+    tw_gid="$(stat -c '%g' "${tw}/tg/g")"
+    # traverse_run <registry> <dir> <sandbox-gid> [getfacl-fails] : the reading's status and the names it set.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    traverse_run() {
+        env SANDBOX_USER="${SANDBOX_USER}" SANDBOX_GROUP="${SANDBOX_GROUP}" "${BASH}" -c '
+            set -euo pipefail
+            source "$6" 2>/dev/null
+            ALLOWLIST="$2" OWNER_USER="$(id -un)" stub_sandbox_gid="$4" stub_pp_lib="$7"
+            claim_load_libraries() { source "${stub_pp_lib}"; }
+            getent() {
+                if [[ "$1" == group && "$2" == "${SANDBOX_GROUP}" ]]; then
+                    printf "%s:x:%s:\n" "$2" "${stub_sandbox_gid}"; return 0
+                fi
+                command getent "$@"
+            }
+            [[ "$5" != getfacl-fails ]] || getfacl() { return 1; }
+            eval "$1"
+            rc=0; _ai_tools_ai_tools__find_traverse_grant_conflict "$3" || rc=$?
+            printf "rc=%s project=%s entry=%s masks=%s:%s\n" "${rc}" "${TRAVERSAL_BLOCKED_PROJECT:-}" \
+                "${TRAVERSAL_BLOCKED_ENTRY:-}" "${TRAVERSAL_BLOCKED_CURRENT_MASK:-}" "${TRAVERSAL_BLOCKED_PROPOSED_MASK:-}"
+        ' _ "${traverse_text}" "$1" "$2" "$3" "${4:-}" "${conf_lib}" "${pp_lib}" 2>/dev/null || true
+    }
+    while IFS='|' read -r tr_dir tr_gid tr_want tr_what; do
+        out="$(traverse_run "${tw}/registry" "${tw}/${tr_dir}" "${tr_gid}")"
+        if [[ "${out}" == "${tr_want}" ]]; then
+            pass "${tr_what}"
+        else
+            fail "${tr_what}: expected '${tr_want}', got $(_san "${out}")"
+        fi
+    done <<EOF
+out/n|1|rc=0 project= entry= masks=:|outside every project, a named entry the grant would widen leaves the grant offered (control)
+tg/n|1|rc=1 project=${tw}/tg entry=user:65533:r-x masks=---:--x|inside a registered project, that entry is named with the project and both masks
+tg|1|rc=0 project= entry= masks=:|the registered project's own root without such an entry leaves the grant offered
+td/n|1|rc=1 project=${tw}/td entry=user:65533:r-x masks=---:--x|inside a disabled project, that entry is named too
+tg/rw|1|rc=0 project= entry= masks=:|an entry without search does not gain from the grant
+tg/rx|1|rc=0 project= entry= masks=:|a mask that already holds search does not widen the entry
+tg/plain|1|rc=0 project= entry= masks=:|a directory without a mask does not hold an entry the grant widens
+tg/g|1|rc=1 project=${tw}/tg entry=group::r-x masks=---:--x|the owning group's entry is named where the group is another group
+tg/g|${tw_gid}|rc=0 project= entry= masks=:|the owning group's entry is passed over where the group is the sandbox group
+EOF
+    setfacl -n -m "u:65533:r-x,m::---" "${tw}/tg"
+    out="$(traverse_run "${tw}/registry" "${tw}/tg" 1)"
+    [[ "${out}" == "rc=1 project=${tw}/tg entry=user:65533:r-x masks=---:--x" ]] \
+        && pass "the registered project's own root holding that entry is named as the project" \
+        || fail "the project root holding the entry: $(_san "${out}")"
+    setfacl -b "${tw}/tg"; chmod 0755 "${tw}/tg"
+    out="$(traverse_run "${tw}/registry" "${tw}/tg/n" 1 getfacl-fails)"
+    [[ "${out}" == "rc=2 "* ]] && pass "an ACL that does not read is status 2, not the grant offered" \
+        || fail "an ACL that does not read: $(_san "${out}")"
+    out="$(traverse_run "${tw}/registry-refused" "${tw}/tg/n" 1)"
+    [[ "${out}" == "rc=2 "* ]] && pass "a registry the readers refuse is status 2, not a directory outside every project" \
+        || fail "a refused registry: $(_san "${out}")"
+    # walk_run <dir> : find_blocking_ancestors with every fixture directory read as blocking and grantable.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    walk_run() {
+        env SANDBOX_USER="${SANDBOX_USER}" SANDBOX_GROUP="${SANDBOX_GROUP}" "${BASH}" -c '
+            set -euo pipefail
+            source "$4" 2>/dev/null
+            ALLOWLIST="$2" OWNER_USER="$(id -un)" stub_pp_lib="$5" stub_fixture="$6"
+            claim_load_libraries() { source "${stub_pp_lib}"; }
+            getent() {
+                if [[ "$1" == group && "$2" == "${SANDBOX_GROUP}" ]]; then printf "%s:x:1:\n" "$2"; return 0; fi
+                command getent "$@"
+            }
+            agent_can_traverse() { [[ "$1" != "${stub_fixture}" && "$1" != "${stub_fixture}"/* ]]; }
+            grantable_ancestor() { return 0; }
+            eval "$1"
+            find_blocking_ancestors "$3"
+            printf "blocked=%s entry=%s grants=%s\n" "${TRAVERSAL_BLOCKED_PATH}" "${TRAVERSAL_BLOCKED_ENTRY}" \
+                "${TRAVERSAL_GRANT_PATHS[*]}"
+        ' _ "${traverse_text}" "${tw}/registry" "$1" "${conf_lib}" "${pp_lib}" "${tw}" 2>/dev/null || true
+    }
+    out="$(walk_run "${tw}/tg/n/inner")"
+    [[ "${out}" == "blocked=${tw}/tg/n entry=user:65533:r-x grants=" ]] \
+        && pass "the walk ends at the directory the grant would widen an entry on, with no grant listed" \
+        || fail "the walk inside a project: $(_san "${out}")"
+    out="$(walk_run "${tw}/out/n/inner")"
+    [[ "${out}" == "blocked= entry= grants=${tw}/out/n ${tw}/out ${tw}" ]] \
+        && pass "the same walk outside every project lists each blocking directory for the grant (control)" \
+        || fail "the walk outside a project: $(_san "${out}")"
 fi
 
 section "ai-tools projects: a path under a directory the operator cannot enter names the grant's whole round trip (unit)"

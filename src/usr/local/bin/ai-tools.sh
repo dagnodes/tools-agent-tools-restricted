@@ -2105,31 +2105,95 @@ grantable_ancestor() {
 }
 
 # find_blocking_ancestors <dir>  -- detect the traverse gap between the sandbox account and <dir>: fills
-# TRAVERSAL_GRANT_PATHS (each blocking ancestor a grant may cover: operator-owned, not a protected system directory)
+# TRAVERSAL_GRANT_PATHS (each blocking ancestor a grant may cover: operator-owned, not a protected system directory,
+# and not one where _ai_tools_ai_tools__find_traverse_grant_conflict names an entry the grant would widen)
 # and TRAVERSAL_BLOCKED_PATH (the first blocking ancestor no grant may cover, empty when none),
-# with TRAVERSAL_BLOCKED_REASON naming why where the reason is the read rather than the directory. Read-only
+# with TRAVERSAL_BLOCKED_REASON naming why where the reason is the read rather than the directory,
+# and TRAVERSAL_BLOCKED_PROJECT, TRAVERSAL_BLOCKED_ENTRY, TRAVERSAL_BLOCKED_CURRENT_MASK
+# and TRAVERSAL_BLOCKED_PROPOSED_MASK naming the entry where the reason is one the grant would widen. Read-only
 # and unprivileged. An ancestor whose ACL could not be read (agent_can_traverse returns 2) is the blocker, whoever owns
 # it: no grant is offered on a state the walk did not read. The walk reads every ancestor up to `/`, since the kernel
 # resolves each component on its own and a `700` parent of a `755` directory blocks the path as surely as the reverse;
 # it ends early only at a blocker no grant covers, since a grant on a directory inside that blocker could not open
 # the path.
 find_blocking_ancestors() {
-    local dir="$1" anc traverse=0
+    local dir="$1" anc traverse=0 conflict=0
     TRAVERSAL_GRANT_PATHS=(); TRAVERSAL_BLOCKED_PATH=""; TRAVERSAL_BLOCKED_REASON=""
+    TRAVERSAL_BLOCKED_PROJECT="" TRAVERSAL_BLOCKED_ENTRY="" TRAVERSAL_BLOCKED_CURRENT_MASK=""
+    TRAVERSAL_BLOCKED_PROPOSED_MASK=""
     anc="$(dirname "${dir}")"
     while [[ "${anc}" != / && "${anc}" != . ]]; do
         traverse=0; agent_can_traverse "${anc}" || traverse=$?
         if (( traverse == 2 )); then
             TRAVERSAL_BLOCKED_PATH="${anc}"; TRAVERSAL_BLOCKED_REASON="its permissions could not be read"; break
         elif (( traverse != 0 )); then
-            if grantable_ancestor "${anc}"; then
-                TRAVERSAL_GRANT_PATHS+=("${anc}")
-            else
+            if ! grantable_ancestor "${anc}"; then
                 TRAVERSAL_BLOCKED_PATH="${anc}"; break
             fi
+            conflict=0; _ai_tools_ai_tools__find_traverse_grant_conflict "${anc}" || conflict=$?
+            case "${conflict}" in
+                0) TRAVERSAL_GRANT_PATHS+=("${anc}") ;;
+                1) TRAVERSAL_BLOCKED_PATH="${anc}"; break ;;
+                *) TRAVERSAL_BLOCKED_PATH="${anc}"; TRAVERSAL_BLOCKED_REASON="its permissions could not be read"; break ;;
+            esac
         fi
         anc="$(dirname "${anc}")"
     done
+}
+
+# _ai_tools_ai_tools__find_traverse_grant_conflict <dir>  -- decide whether the traverse grant may be offered on <dir>,
+# a blocking ancestor grantable_ancestor accepted. Where <dir> is a project of the registry the run reads, enabled
+# or disabled, or lies inside one, the grant is not offered when the search bit it adds to the mask
+# (traverse_grant_plan) would come into effect for another account: a named entry
+# ai_tools_project_permissions__find_entry_gaining_permissions names for the current mask with search added, the owning
+# operator, the sandbox account and the group the walks pass over on <dir> left out; or the owning group's entry holding
+# search, where the directory's group is neither the sandbox group nor that group. Returns 0 where the grant may be
+# offered, a directory without a mask among them, since it does not hold a named entry and the mask the grant writes
+# there is its group entry's bits with search. Returns 1 with TRAVERSAL_BLOCKED_PROJECT, TRAVERSAL_BLOCKED_ENTRY,
+# TRAVERSAL_BLOCKED_CURRENT_MASK and TRAVERSAL_BLOCKED_PROPOSED_MASK naming the project and the first such entry, and 2
+# where the registry, the ACL, the directory's group or an identity did not read, since a gain is not ruled out.
+_ai_tools_ai_tools__find_traverse_grant_conflict() {
+    local dir="$1" record state own enclosing enclosing_state rest project acl line mask="" group_entry_bits="" proposed
+    local owner_uid sandbox_uid sandbox_gid operators_gid="" exempt_gid group_id gaining_entry="" status=0
+    [[ -e "${ALLOWLIST}" || -L "${ALLOWLIST}" ]] || return 0
+    record="$(ai_tools_conf__read_registry_path_class "${ALLOWLIST}" "${dir}" 2>/dev/null)" || return 2
+    IFS=$'\t' read -r state own enclosing enclosing_state rest <<< "${record}"
+    if [[ "${own}" == project || "${own}" == disabled ]]; then
+        project="${dir}"
+    elif [[ "${enclosing_state}" == enabled || "${enclosing_state}" == disabled ]]; then
+        project="${enclosing}"
+    else
+        return 0
+    fi
+    claim_load_libraries
+    acl="$(getfacl -p -c -E -n -- "${dir}" 2>/dev/null)" || return 2
+    group_id="$(stat -c '%g' -- "${dir}" 2>/dev/null)" || return 2
+    while IFS= read -r line; do
+        case "${line}" in
+            mask::*)  mask="${line##*:}" ;;
+            group::*) group_entry_bits="${line##*:}" ;;
+        esac
+    done <<< "${acl}"
+    [[ -n "${mask}" ]] || return 0
+    [[ "${mask}" =~ ^[r-][w-][x-]$ && "${group_entry_bits}" =~ ^[r-][w-][x-]$ && "${group_id}" =~ ^[0-9]+$ ]] || return 2
+    proposed="${mask:0:2}x"
+    owner_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || return 2
+    sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || return 2
+    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || return 2
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
+    ai_tools_project_permissions__get_exempt_group_id exempt_gid "${dir}" "${operators_gid}"
+    ai_tools_project_permissions__find_entry_gaining_permissions gaining_entry "${acl}" "${proposed}" "" \
+        "${owner_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_gid}" || status=$?
+    case "${status}" in
+        0) ;;
+        1) [[ "${group_entry_bits}" == *x* && "${mask}" != *x* && "${group_id}" != "${sandbox_gid}" \
+                && "${group_id}" != "${exempt_gid}" ]] || return 0
+           gaining_entry="group::${group_entry_bits}" ;;
+        *) return 2 ;;
+    esac
+    TRAVERSAL_BLOCKED_PROJECT="${project}" TRAVERSAL_BLOCKED_ENTRY="${gaining_entry}"
+    TRAVERSAL_BLOCKED_CURRENT_MASK="${mask}" TRAVERSAL_BLOCKED_PROPOSED_MASK="${proposed}"
+    return 1
 }
 
 # confirm_ancestor_traversal <dir>  -- the reachability block's question, asked on find_blocking_ancestors's result (the
@@ -2137,10 +2201,16 @@ find_blocking_ancestors() {
 # listing under each path every entry the grant widens beside the account's own (traverse_grant_plan). Sets
 # TRAVERSAL_GRANT_CONFIRMED and does not set the ACL: an accepted grant is an access-widening step, so the caller runs
 # the secret gate on it and applies it with grant_ancestor_traversal in the Apply block, after the gate. A blocker no
-# grant covers gets the warning naming the clone as the way in. The reachability story is cli.rule.md's.
+# grant covers gets the warning naming the clone as the way in, and one the grant would widen an entry
+# on (_ai_tools_ai_tools__warn_traverse_grant_conflict) the block naming the entry first. The reachability story is
+# cli.rule.md's.
 confirm_ancestor_traversal() {
     local dir="$1" a
     TRAVERSAL_GRANT_CONFIRMED=false
+    if [[ -n "${TRAVERSAL_BLOCKED_PATH}" && -n "${TRAVERSAL_BLOCKED_ENTRY}" ]]; then
+        _ai_tools_ai_tools__warn_traverse_grant_conflict "${dir}"
+        return 0
+    fi
     if [[ -n "${TRAVERSAL_BLOCKED_PATH}" ]]; then
         local why blocked_owner
         blocked_owner="$(stat -c '%U' "${TRAVERSAL_BLOCKED_PATH}" 2>/dev/null || echo '?')"
@@ -2203,6 +2273,45 @@ confirm_ancestor_traversal() {
             say "      ${C_BOLD}setfacl $(join_words "${grant_argv[@]}") -- $(_quote_path "${a}")${C_RST}"
         done
     fi
+}
+
+# _ai_tools_ai_tools__say_traverse_grant_conflict <label> <path>  -- print, under a block's frame, the values behind
+# a traverse grant find_blocking_ancestors does not offer: <path> under <label>, the blocking directory, the registered
+# project, the entry and the masks, then what the proposed mask would give the entry. The caller's frame holds fixed
+# text alone, so a long path widens neither the frame nor its wrap.
+_ai_tools_ai_tools__say_traverse_grant_conflict() {
+    local label="$1" path="$2" entry group_name
+    entry="$(ai_tools_log__sanitize "${TRAVERSAL_BLOCKED_ENTRY}")"
+    if [[ "${TRAVERSAL_BLOCKED_ENTRY}" == group::* ]]; then
+        group_name="$(stat -c '%G' -- "${TRAVERSAL_BLOCKED_PATH}" 2>/dev/null)" || group_name="?"
+        entry+=" (owning group $(ai_tools_log__sanitize "${group_name}"))"
+    fi
+    say ""
+    say "$(printf '    %-21s%s' "${label}:" "$(ai_tools_log__sanitize "${path}")")"
+    say "$(printf '    %-21s%s' "Blocking directory:" "$(ai_tools_log__sanitize "${TRAVERSAL_BLOCKED_PATH}")")"
+    say "$(printf '    %-21s%s' "Registered project:" "$(ai_tools_log__sanitize "${TRAVERSAL_BLOCKED_PROJECT}")")"
+    say "$(printf '    %-21s%s' "Affected ACL entry:" "${entry}")"
+    say "$(printf '    %-21s%s -> %s' "Access mask:" "${TRAVERSAL_BLOCKED_CURRENT_MASK}" "${TRAVERSAL_BLOCKED_PROPOSED_MASK}")"
+    say ""
+    say "    The proposed mask would give this entry search permission."
+    say ""
+}
+
+# _ai_tools_ai_tools__warn_traverse_grant_conflict <dir>  -- the reachability block for a blocking ancestor
+# find_blocking_ancestors does not offer the grant on: the claim goes on, the grant would widen access inside another
+# registered project, the values behind that, and the two ways to the project, in place once the operator settled
+# the directory's ACL, or through a clone.
+_ai_tools_ai_tools__warn_traverse_grant_conflict() {
+    local dir="$1"
+    headline_warn "WARNING: the sandbox account cannot reach this project" \
+        "The claim can continue, but granting traversal would also widen access within another registered project." \
+        "No traverse grant is offered."
+    _ai_tools_ai_tools__say_traverse_grant_conflict Project "${dir}"
+    say "    To use the project in place, review the blocking directory's"
+    say "    ACL and resolve the conflict, then run the claim again."
+    say ""
+    say "    Alternatively, work in an isolated sandbox clone:"
+    say "      ${C_BOLD}atr projects clone $(_quote_path "${dir}")${C_RST}"
 }
 
 # traverse_grant_plan <dir> <argv-var> <widened-var> [<account>]  -- compute the setfacl arguments that give <account>,
@@ -4772,17 +4881,26 @@ cmd_project_create() {
         # and this verb's whole subject is a project that does not exist yet, so there is no source to name.
         local why blocked_owner
         blocked_owner="$(stat -c '%U' "${TRAVERSAL_BLOCKED_PATH}" 2>/dev/null || true)"
-        if [[ -n "${TRAVERSAL_BLOCKED_REASON}" ]]; then
-            why="${TRAVERSAL_BLOCKED_REASON}, so no grant is offered on it"
-        elif [[ -z "${blocked_owner}" ]]; then
-            why="its owner cannot be read from here"
-        elif [[ "${blocked_owner}" != "${OWNER_USER}" ]]; then
-            why="it belongs to ${blocked_owner}, not to ${OWNER_USER}"
+        if [[ -n "${TRAVERSAL_BLOCKED_ENTRY}" ]]; then
+            headline_warn "WARNING: the sandbox account cannot reach this location" \
+                "Nothing has been created. Granting traversal would also widen access within a registered project." \
+                "No traverse grant is offered."
+            _ai_tools_ai_tools__say_traverse_grant_conflict Location "${d}"
+            say "    Review the blocking directory's ACL and resolve the conflict, or"
+            say "    choose a location the sandbox account can already reach."
         else
-            why="it is a protected system directory"
+            if [[ -n "${TRAVERSAL_BLOCKED_REASON}" ]]; then
+                why="${TRAVERSAL_BLOCKED_REASON}, so no grant is offered on it"
+            elif [[ -z "${blocked_owner}" ]]; then
+                why="its owner cannot be read from here"
+            elif [[ "${blocked_owner}" != "${OWNER_USER}" ]]; then
+                why="it belongs to ${blocked_owner}, not to ${OWNER_USER}"
+            else
+                why="it is a protected system directory"
+            fi
+            headline_warn "WARNING: the agent could not reach a project here" \
+                "the sandbox account cannot traverse ${TRAVERSAL_BLOCKED_PATH} (${why}), so it could not enter a project created at ${d}. Nothing has been created. Create the project somewhere the sandbox account can reach: every parent directory has to be one it can already enter, or one you own and can grant traverse on."
         fi
-        headline_warn "WARNING: the agent could not reach a project here" \
-            "the sandbox account cannot traverse ${TRAVERSAL_BLOCKED_PATH} (${why}), so it could not enter a project created at ${d}. Nothing has been created. Create the project somewhere the sandbox account can reach: every parent directory has to be one it can already enter, or one you own and can grant traverse on."
 
         # One alternative is offered, and only after it has been CHECKED on this host rather than assumed: the owner's
         # home is the usual reachable location, but whether it is depends on its ancestry, which differs per host.
