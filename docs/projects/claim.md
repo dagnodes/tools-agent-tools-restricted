@@ -30,8 +30,10 @@ A claim is a sequence of self-contained blocks, each with its own headline, its
 own list and its own decision. In the order they appear on the page:
 
 1. **Review** — the pending steps, the notices about the tree, the drift
-   reports of a re-claim, then the proceed confirm, which covers exactly
-   the steps listed:
+   reports of a re-claim, a question of its own for a directory that holds
+   registered projects ([A directory that holds
+   projects](#a-directory-that-holds-projects)), then the proceed confirm,
+   which covers exactly the steps listed:
 
    ```text
    Apply these pending steps to the tree in place? [y/N] (default: No):
@@ -139,6 +141,23 @@ The claim reports the files and changes none of them, since every step it
 performs acts inside the project, and a launch reports them again. A file moved
 into the project is readable to the agent; one left outside it is not.
 
+```text
+NOTICE: paths the claim leaves for another account's ACL entry
+  2 path(s) hold an ACL entry for another account or group that the claim's
+  mask would bring into effect. The claim leaves each as it is ...
+        you:you            640  user:alex:rw-    /home/you/src/app/notes.txt
+        you:you            750  group:team:rwx   /home/you/src/app/shared
+```
+
+On a path whose ACL holds an entry for another account or group that the path's
+mode holds back in part, the agent's grant would let the rest of that entry
+through. The claim leaves such a path as it is, but for its bits for other
+accounts, and a directory with everything under it, so the agent does not get
+access to it through the claim; [Permissions](permissions.md) has
+what that means and how to let a later claim include the path. The claim also
+sets `core.filemode true` with git, which writes `.git/config` anew,
+so an entry another account held on that file is not on the new one.
+
 Two more notices name what the claim saw and left alone:
 
 - **Setgid on an owner-only directory** held by a group that is neither
@@ -212,13 +231,38 @@ A claim refuses, before it writes anything:
   is yours to keep or change. On a project already listed or disabled,
   the refusal keeps its line, and `atr projects list` marks the row
   with the mode;
+- a directory whose own ACL holds such an entry for another account,
+  or whose ACL the claim cannot read, since the claim would leave the directory
+  and everything under it and grant the agent no access there. On a project
+  already listed or disabled, the refusal keeps its line;
 - a path inside an operator's `~/.config/ai-tools`, that directory itself,
   or a directory holding it, such as `~/.config`, which holds the operator's
   project registry and secret patterns. The same holds
   for `atr projects create`.
 
-A directory with registered projects under it is claimed as one project,
-and the Review block names the projects it holds.
+## A directory that holds projects
+
+```text
+WARNING: this directory holds registered projects
+  /home/you/src holds 2 project(s) registered in ~/.config/ai-tools/project-registry.
+  Claiming it gives the agent every entry of the directory, ...
+      /home/you/src/app
+      /home/you/src/tools
+Claim /home/you/src with the projects inside it? [y/N] (default: No):
+```
+
+A claim of a directory with projects registered under it gives the agent
+everything in that directory, the files and directories that are not projects
+among them, and each project ends up inside the new one. Where the directory
+has no line of its own in your project registry, the Review block lists
+the projects and asks before anything else, with a default of No. `--yes` does
+not answer this question and neither does `AI_TOOLS_ASSUME_YES`: the claim
+a launch offers asks it too, and a run without a terminal stops there
+with the tree and the registry as they were. A directory already registered
+with projects inside it is an earlier decision, and a re-claim of it names them
+without asking. The list comes from the registry the run reads, yours
+or, with `--for`, that operator's; projects another operator registered there
+are not read.
 
 ## For another operator
 

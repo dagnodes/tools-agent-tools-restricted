@@ -158,6 +158,10 @@ the provider or entrypoint library (${providers_lib}, ${verify_lib}) did not loa
 ERROR.
 could not read ${FOR_OPERATOR}'s project registry \-\- nothing changed
 .TP
+.B MSG-F3Q3
+ERROR.
+refusing to claim \-\- ${d}: ${reason}
+.TP
 .B MSG-F4D8
 ERROR.
 this is not a claimed project, but ${#nested[@]} claimed project(s) are nested under it: ${d}
@@ -342,6 +346,10 @@ this project contains ${#nested[@]} other claimed project(s), listed above: ${d}
 WARNING.
 label\-not\-fixed
 .TP
+.B MSG-Q4V7
+ERROR.
+the project registry ${REGISTRY_DISPLAY_PATH} listed ${#_claim_nested_entries[@]} project(s) under ${1} where it counted ${CLASS_NESTED} \-\- the file changed during the claim; nothing changed, re\-run it
+.TP
 .B MSG-Q6Q8
 ERROR.
 ai\-tools: refusing to run as the sandbox account ${SANDBOX_USER}
@@ -479,6 +487,10 @@ Documented in
 .B MSG-W4S7
 ERROR.
 this path is excluded, not a project: $1
+.TP
+.B MSG-W8K8
+ERROR.
+no change applied to the project root ${d}: ${reason}
 .TP
 .B MSG-X3G7
 ERROR.
@@ -2158,6 +2170,10 @@ FATAL: project\-permissions.lib.sh did not load \-\- no ACL specification to app
 WARNING.
 under .git, ${git_thirdparty} path(s) were NOT shared \-\- owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@
 .TP
+.B MSG-E5K8
+WARNING.
+left ${left_unread} path(s)${scope} whose ACL did not read as they are but for their bits for other accounts, and the agent gets no access to them${kept_note}
+.TP
 .B MSG-F3U3
 WARNING.
 FATAL: project\-permissions.lib.sh built no ACL specification for ${PROJECTS_USER}
@@ -2190,6 +2206,10 @@ cannot load ${SECRET_PATTERNS_LIB}, which decides which paths are secrets \-\- n
 WARNING.
 setfacl not found \-\- skipping ACL normalization for ${TARGET}
 .TP
+.B MSG-W9K4
+WARNING.
+left ${left_entry} path(s)${scope} as they are but for their bits for other accounts: each holds an ACL entry for another account or group that the claim's mask would bring into effect, and the agent gets no access to them${kept_note} \-\- remove the entry, or narrow it to what it grants now, then claim again
+.TP
 .B MSG-X6T6
 WARNING.
 left ${drifted} path(s) with a group other than ${GROUP} as they are, without the project ACL
@@ -2203,9 +2223,17 @@ cannot load ${SECRET_PATTERNS_LIB}, which decides which directories are secrets 
 WARNING.
 left ${thirdparty} director(ies) owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@ untouched \-\- the agent gets no access to them
 .TP
+.B MSG-E2V9
+WARNING.
+left ${left_unread} director(ies) whose ACL did not read, and what is under them, out of the agent's group
+.TP
 .B MSG-J8R9
 WARNING.
 refused the start ${canonical}: it is at or under ${skipped_start%%$'\et'*} (${skipped_start#*$'\et'}), which a walk from the project root skips \-\- no directory was normalized
+.TP
+.B MSG-R9N6
+WARNING.
+left ${left_entry} director(ies) and what is under them out of the agent's group: each holds an ACL entry for another account or group that the claim's mask would bring into effect \-\- remove the entry, or narrow it to what it grants now, then claim again
 .TP
 .B MSG-V6Q7
 WARNING.
