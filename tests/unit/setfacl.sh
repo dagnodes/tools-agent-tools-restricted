@@ -327,7 +327,7 @@ drive_safe_setfacl() {
         source /usr/local/lib/ai-tools/owner-only.lib.sh
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/project-permissions.lib.sh
-        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false
+        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false REMOVE_OTHER_BITS=false
         _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
@@ -722,7 +722,7 @@ drive_unread_acl() {
         source /usr/local/lib/ai-tools/owner-only.lib.sh
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/project-permissions.lib.sh
-        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false
+        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false REMOVE_OTHER_BITS=false
         _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"

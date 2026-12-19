@@ -980,7 +980,10 @@ drive_rows() {
         : > "${R}/${removal_tree}/left-o"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${R}/${removal_tree}/left-o"
         chmod 0664 "${R}/${removal_tree}/left-o"; setfacl -n -m "u:65533:rw-,m::r--" "${R}/${removal_tree}/left-o"
     done
+    # The repository git makes inside the claimed fixture inherits its setgid group and default ACL, which reads
+    # as a .git already shared; the projects user's own group makes it one the claim offers to share.
     runuser -u "${PROJECTS_USER}" -- git -C "${R}/prg" init -q 2>/dev/null
+    chgrp "${PROJECTS_GROUP}" "${R}/prg/.git"
     expect "control: the left file holds read for others under its masked entry" test "$(perm "${R}/prm/left-o")" = 644
     seed "@ ${R}/prm"; seed_gc "${R}/prm"
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
@@ -1184,7 +1187,7 @@ drive_rows() {
     mkdir -p "${ops_parent}"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ops_parent}"; chmod 2770 "${ops_parent}"
     setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:g:ai-ops:rwx" "${ops_parent}"
     ops_before="$(sha "${AL}")"
-    cli_stub_reset; drive cli_tty 'n\n' ai-tools.projects.create "${ops_parent}/new"
+    cli_stub_reset; drive cli ai-tools.projects.create "${ops_parent}/new"
     expect "outside the clone area: the new root holds the operators group's entry masked" ops_root_masked "${ops_parent}/new"
     assert_msg MSG-F3Q3 "${out}" "outside the clone area, the operators group's masked entry refuses the new root"
     expect "that refusal exits 1"                                    rc_is 1
@@ -2042,7 +2045,7 @@ EOF
     # 0700 create mode, and the opening's mask would bring into effect.
     local open_root="${N_OPEN_ROOT}" open_entry="${N_OPEN_ENTRY}" open_area="${N_OPEN_AREA}"
     setfacl -m "d:u:65533:r-x" "${SBROOT}"
-    seed; cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_root}" "${SRC}"
+    cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_root}" "${SRC}"
     expect "a clone whose root holds a masked entry: the root holds it masked" \
         bash -c 'grep -qE "^user:65533:r-x[[:space:]]+#effective:---" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"' _ "${SBROOT}/${open_root}"
     assert_msg MSG-B3Q8 "${out}" "a clone whose root holds a masked entry stops ahead of its first write"
@@ -2058,7 +2061,7 @@ EOF
     expect "and registers it"                                         st_is "${SBROOT}/${open_root}" enabled
     # An entry a path inside the clone holds: a clone the failed gate left private, then a file given another account's
     # masked entry, then a resume.
-    seed; cli_stub_reset; cli_stub_fail ai-tools-lockdown
+    cli_stub_reset; cli_stub_fail ai-tools-lockdown
     drive cli ai-tools.projects.clone "$(f dir)" "${open_entry}" "${SRC}"
     expect "control: the failed gate leaves the clone private with its guard" \
         bash -c '[[ "$(stat -c %a "$1")" == 700 ]] && grep -q ai-tools-lockdown-guard "$1/CLAUDE.md"' _ "${SBROOT}/${open_entry}"
@@ -2084,7 +2087,7 @@ EOF
     printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -d ] && exit 1; done\nexec /usr/bin/getfacl "$@"\n' > "${getfacl_fails}/getfacl"
     chmod 0755 "${getfacl_fails}" "${getfacl_fails}/getfacl"
     RUN_EXTRA_ENV=(PATH="${getfacl_fails}:${selinux_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
-    seed; cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_area}" "${SRC}"
+    cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_area}" "${SRC}"
     assert_msg MSG-S6N9 "${out}" "an area whose default ACL does not read stops the opening"
     expect "that stop names the area's default ACL"                   out_has_text "Could not read the default ACL on ${SBROOT}"
     expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_area}"

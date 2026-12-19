@@ -624,7 +624,8 @@ fi
 # A session-start pass asks for the group pass (SETGID) over the project and then hands each sandbox-owned path back
 # (CHOWN). Over a sandbox-owned directory holding another account's rwx entry under a mask of r-x, the group pass leaves
 # it, since the claim's mask would bring the entry into effect, and the handback keeps its mask, since rwx would:
-# the two leave the same mask. The installed root helpers answer the stubbed client's calls, so the run is root's;
+# the two leave the same mask. The installed root helpers answer the stubbed client's calls, so the run is root's, each
+# under setsid, without a controlling terminal, as the daemon runs it, so ai-tools-chown does not ask on the terminal;
 # the plain directory beside it, its mask raised to rwx by the handback, is the control that the calls reached
 # the helpers.
 section "sweep bound: a session start's group pass and handback leave a directory's mask alike"
@@ -655,8 +656,8 @@ else
         ss_calls="${TESTDIR}/session-start.calls"; : > "${ss_calls}"
         ss_client="printf '%s %s\n' \"\$1\" \"\$2\" >> $(printf '%q' "${ss_calls}")
             case \"\$1\" in
-                SETGID) ${SETGID_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 ;;
-                CHOWN)  ${CHOWN_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 ;;
+                SETGID) setsid -w ${SETGID_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 ;;
+                CHOWN)  setsid -w ${CHOWN_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 ;;
             esac"
         # shellcheck disable=SC2016  # the inner bash expands these
         bash -c '
