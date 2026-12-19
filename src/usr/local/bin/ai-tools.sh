@@ -1751,22 +1751,23 @@ _ai_tools_ai_tools__build_scan_covering_lines() {
 # _ai_tools_ai_tools__scan_masked_entries <dir> <work-dir> <paths-array> <kinds-map> <details-map> <root-verdict-var>
 # <root-detail-var>
 # <detail-var>  -- fill <paths-array>, in the order the walk listed them, with the paths ai-tools-setfacl's walk would
-# leave because the mask it writes would bring another account's entry into effect, the reading the helper decides
-# from (ai_tools_project_permissions__find_masked_entry), or because their ACL did not read. <kinds-map> holds `entry`
-# or `unread` under each path and <details-map> the entry or the reason. The walk lists the paths the helper writes:
-# the directories and regular files the operator or the sandbox account holds, with a group or other bit, in any group;
-# the skip list, the project's `.git` directory, owner-only directories and this project's '!'-excluded subtrees pruned,
-# a hit under an excluded or disabled line or with a secret-named component (where the caller's secret_patterns_loaded
-# says the owner's patterns loaded) dropped, and a path under a directory already in the array dropped, since the helper
-# leaves a directory with its subtree. Each ACL is read as this account
-# through ai_tools_project_permissions__read_acls_naming_other_accounts. The project root is read first and decided
-# apart: <root-verdict-var> takes `none`, `entry` or `unread`, and <root-detail-var> the entry or the reason; a root
-# whose reading did not complete is `unread`. Returns 1, with <detail-var> naming why, when the walk or the reader did
-# not complete; the paths it did read stay in the array. Detection: the helper's own reading on the pinned inode
-# decides.
+# leave because the mask it writes would bring another account's entry into effect, the calculation the helper decides
+# from (ai_tools_project_permissions__find_entry_gaining_permissions, passed the masks the helper writes), or because
+# their ACL did not read. <kinds-map> holds `entry` or `unread` under each path and <details-map> the entry
+# or the reason. The walk lists the paths the helper writes: the directories and regular files the operator
+# or the sandbox account holds, with a group or other bit, in any group; the skip list, the project's `.git` directory,
+# owner-only directories and this project's '!'-excluded subtrees pruned, a hit under an excluded or disabled line
+# or with a secret-named component (where the caller's secret_patterns_loaded says the owner's patterns loaded) dropped,
+# and a path under a directory already in the array dropped, since the helper leaves a directory with its subtree. Each
+# ACL is read as this account through ai_tools_project_permissions__read_acls_naming_other_accounts. The project root is
+# read first and decided apart: <root-verdict-var> takes `none`, `entry` or `unread`, and <root-detail-var> the entry
+# or the reason; a root whose reading did not complete is `unread`. Returns 1, with <detail-var> naming
+# why, when the walk or the reader did not complete; the paths it did read stay in the array. Detection: the helper's
+# own reading on the pinned inode decides.
 _ai_tools_ai_tools__scan_masked_entries() {
     local dir="$1" work="$2" exclusion status=0 reader_status=0 index state path type mode text entry entry_status
-    local excluded_status operator_uid sandbox_uid sandbox_gid operators_gid reader_detail="" ancestor
+    local excluded_status operator_uid sandbox_uid sandbox_gid operators_gid reader_detail="" ancestor owner_mask
+    local default_mask
     local -n _masked_scan_paths="$3" _masked_scan_kinds="$4" _masked_scan_details="$5"
     local -n _masked_scan_root_verdict="$6" _masked_scan_root_detail="$7" _masked_scan_detail="$8"
     local -a skip=( -path "${dir}/.git" -type d -prune -o -type d ! -perm /077 -prune ) walked=() scan_paths=() records=()
@@ -1831,11 +1832,12 @@ _ai_tools_ai_tools__scan_masked_entries() {
             [[ "${secret_patterns_loaded:-false}" == true ]] && _ai_tools_ai_tools__is_secret_drift_path "${dir}" "${path}" \
                 && continue
         fi
-        entry="" entry_status=2
-        if [[ "${state}" == acl ]]; then
+        entry="" entry_status=2 owner_mask="" default_mask=""
+        [[ "${type}" == d ]] && default_mask=rwx
+        if [[ "${state}" == acl ]] && ai_tools_project_permissions__get_owner_permissions owner_mask "${mode}"; then
             entry_status=0
-            ai_tools_project_permissions__find_masked_entry entry "${text}" "${mode}" "${operator_uid}" "${sandbox_uid}" \
-                "${sandbox_gid}" "${operators_gid}" || entry_status=$?
+            ai_tools_project_permissions__find_entry_gaining_permissions entry "${text}" "${owner_mask}" "${default_mask}" \
+                "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${operators_gid}" || entry_status=$?
         fi
         if [[ "${path}" == "${dir}" ]]; then
             case "${entry_status}" in
@@ -2856,7 +2858,8 @@ claim_load_libraries() {
             ai_tools_records_tsv__frame_item_components ai_tools_project_permissions__check_label_batch \
             ai_tools_project_permissions__check_label ai_tools_project_permissions__read_lstat_outcomes \
             ai_tools_project_permissions__check_group ai_tools_project_permissions__find_paths_with_narrow_acl_entries \
-            ai_tools_project_permissions__find_masked_entry ai_tools_project_permissions__read_acls_naming_other_accounts; do
+            ai_tools_project_permissions__find_entry_gaining_permissions \
+            ai_tools_project_permissions__read_acls_naming_other_accounts; do
         declare -F "${function}" >/dev/null 2>&1 || loaded=false
     done
     if ! ${loaded}; then

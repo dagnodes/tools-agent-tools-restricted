@@ -4,9 +4,10 @@
 # The POSIX ACL a claim grants on a project tree, and the per-path checks that read whether a path carries
 # what the claim gives it. ai-tools-setfacl applies the specification; the claim (ai-tools) collects its drift
 # and verifies its repairs with the checks, so the verifier tests the entries the helper writes rather than a copy
-# of them. It also holds the reading of a named entry for another account that the claim's mask would bring into effect
-# (ai_tools_project_permissions__find_masked_entry), which ai-tools-setfacl, ai-tools-setgid and the claim's scan each
-# decide from, so the helpers and the notice cannot name different paths for one ACL.
+# of them. It also holds the calculation of whether a mask a writer would write gives another account's named entry
+# a permission (ai_tools_project_permissions__find_entry_gaining_permissions), which each writer of a project path's
+# mask and each reader predicting one decides from, passing the masks the write proposes, so two components cannot
+# decide one ACL two ways.
 #
 # Sourcing the library defines functions and does not touch the filesystem or resolve a name. The specification is
 # a pure function over the identities its caller passes: the helper passes names, the checks pass numeric ids, which is
@@ -62,31 +63,32 @@ ai_tools_project_permissions__get_owner_permissions() {
     printf -v "${_output}" '%s' "${_result}"
 }
 
-# ai_tools_project_permissions__find_masked_entry <output-variable> <acl-text> <octal-mode> <operator-uid> <sandbox-uid>
-# <sandbox-gid> [<operators-gid>]  -- set <output-variable> to the first line of <acl-text> that is a named entry for
-# a user other than <operator-uid> and <sandbox-uid>, or for a group other than <sandbox-gid> and <operators-gid>
-# (AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP's id, left out where empty, so a caller that cannot resolve it leaves
-# more paths), and that the claim's ACL write would give a permission bit it does not have in effect now, and return 0.
-# An access entry gains a bit it holds where the owner's permissions in <octal-mode> hold it
-# (ai_tools_project_permissions__get_owner_permissions, the mask ai-tools-setfacl writes) and the access mask lacks it;
-# a default entry gains a bit it holds where the default mask lacks it, since the claim's default write recalculates
-# that mask over the group-class entries, the sandbox group's `rwx` among them. An entry whose bits are in effect
-# already is not named: the claim leaves its account where it was. Returns 1 with the variable empty when no entry is
-# named, and 2 with the variable empty when the reading cannot be made: <acl-text> does not parse
-# as `getfacl --omit-header --numeric --no-effective` writes it (_ai_tools_project_permissions__parse_acl_text),
-# <octal-mode> does not read as an octal mode, an id holds a character other than a digit, or <output-variable> does not
-# name a shell variable. Pure: it reads its arguments alone.
-ai_tools_project_permissions__find_masked_entry() {
-    local _output="$1" _text="$2" _mode="$3" _operator_uid="$4" _sandbox_uid="$5" _sandbox_gid="$6"
-    local _operators_gid="${7:-}"
-    local LC_ALL=C _owner_permissions="" _line _rest _tag _qualifier _permissions _mask _index
-    local -A _masked_access=() _masked_default=()
+# ai_tools_project_permissions__find_entry_gaining_permissions <output-variable> <acl-text> <access-mask>
+# <default-mask> <operator-uid> <sandbox-uid> <sandbox-gid> <exempt-gid>  -- set <output-variable> to the first line
+# of <acl-text> that is a named entry for another account and holds a permission bit the mask its caller would write
+# adds to the mask the entry is under now, and return 0: with that write the entry gains the bit in effect
+# (`entry & proposed & ~current`). Another account is a user other than <operator-uid> and <sandbox-uid>, or a group
+# other than <sandbox-gid> and <exempt-gid>, which may be empty. An access entry is compared with <access-mask>
+# and the access ACL's mask, a default entry with <default-mask> and the default ACL's mask. An empty <default-mask> is
+# a caller that does not write a default, distinct from `---`, and no default entry is named for it. The owning group's
+# entry, `group::`, is not read: a caller writing a mask on a path whose group is not the sandbox group reads it itself.
+# Returns 1 with the variable empty when no entry gains a bit, and 2 with the variable empty when <acl-text> does not
+# parse as `getfacl --omit-header --numeric --no-effective` writes it (_ai_tools_project_permissions__parse_acl_text,
+# before any entry is read), a mask is not an `rwx` triple, an id holds a character other than a digit,
+# or <output-variable> does not name a shell variable. Pure: it reads its arguments
+# alone.
+ai_tools_project_permissions__find_entry_gaining_permissions() {
+    local _output="$1" _text="$2" _access_mask="$3" _default_mask="$4" _operator_uid="$5" _sandbox_uid="$6"
+    local _sandbox_gid="$7" _exempt_gid="${8-}"
+    local LC_ALL=C _line _rest _tag _qualifier _permissions _proposed _current _index
+    local -A _gaining_access=() _gaining_default=()
     [[ "${_output}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 2
     printf -v "${_output}" '%s' ''
     [[ "${_operator_uid}" =~ ^[0-9]+$ && "${_sandbox_uid}" =~ ^[0-9]+$ && "${_sandbox_gid}" =~ ^[0-9]+$ ]] || return 2
-    [[ "${_operators_gid}" =~ ^[0-9]*$ ]] || return 2
-    ai_tools_project_permissions__get_owner_permissions _owner_permissions "${_mode}" || return 2
-    _ai_tools_project_permissions__parse_acl_text "${_text}" _masked_access _masked_default || return 2
+    [[ "${_exempt_gid}" =~ ^[0-9]*$ ]] || return 2
+    [[ "${_access_mask}" =~ ^[r-][w-][x-]$ ]] || return 2
+    [[ -z "${_default_mask}" || "${_default_mask}" =~ ^[r-][w-][x-]$ ]] || return 2
+    _ai_tools_project_permissions__parse_acl_text "${_text}" _gaining_access _gaining_default || return 2
     while IFS= read -r _line; do
         [[ -n "${_line}" ]] || continue
         _rest="${_line#default:}"
@@ -95,15 +97,16 @@ ai_tools_project_permissions__find_masked_entry() {
         case "${_tag}:${_qualifier}" in
             "user:${_operator_uid}"|"user:${_sandbox_uid}"|"group:${_sandbox_gid}") continue ;;
         esac
-        [[ -z "${_operators_gid}" || "${_tag}:${_qualifier}" != "group:${_operators_gid}" ]] || continue
+        [[ -z "${_exempt_gid}" || "${_tag}:${_qualifier}" != "group:${_exempt_gid}" ]] || continue
         if [[ "${_line}" == default:* ]]; then
-            _mask="${_masked_default[mask:]}"
+            [[ -n "${_default_mask}" ]] || continue
+            _proposed="${_default_mask}" _current="${_gaining_default[mask:]}"
         else
-            _mask="${_masked_access[mask:]}"
+            _proposed="${_access_mask}" _current="${_gaining_access[mask:]}"
         fi
         for _index in 0 1 2; do
-            [[ "${_permissions:_index:1}" != - && "${_mask:_index:1}" == - ]] || continue
-            [[ "${_line}" == default:* || "${_owner_permissions:_index:1}" != - ]] || continue
+            [[ "${_permissions:_index:1}" != - && "${_proposed:_index:1}" != - && "${_current:_index:1}" == - ]] \
+                || continue
             printf -v "${_output}" '%s' "${_line}"
             return 0
         done
@@ -486,8 +489,8 @@ ai_tools_project_permissions__check_group_fd() {
 #     the helper refused cannot pass on a group and ACL that already matched);
 #   * it is not owner-only (the claim honours that seal, and the path is still not shared);
 #   * it does not hold an entry for another account that the claim's mask would bring into effect
-#     (ai_tools_project_permissions__find_masked_entry): the claim's helpers leave such a path, so the detail names
-#     the entry;
+#     (ai_tools_project_permissions__find_entry_gaining_permissions, passed the masks ai-tools-setfacl writes):
+#     the claim's helpers leave such a path, so the detail names the entry;
 #   * its group is the sandbox group, and a directory carries setgid;
 #   * each named entry of the specification is written `rwx`, as the repair writes it, and grants in effect exactly
 #     the owner's permissions (ai_tools_project_permissions__get_owner_permissions), the mask the repair sets, so
@@ -521,11 +524,13 @@ _ai_tools_project_permissions__evaluate_group() {
         _evaluate_detail="owner-only (mode ${_mode}): the claim leaves a sealed path as it is"
         return 0
     fi
-    local _acl_text="" _masked_entry=""
+    local _acl_text="" _gaining_entry="" _owner_mask="" _default_mask=""
+    [[ "${_type}" == directory ]] && _default_mask=rwx
     if _ai_tools_project_permissions__read_capture "${_acl_file}" _acl_text \
-            && ai_tools_project_permissions__find_masked_entry _masked_entry "${_acl_text}" "${_mode}" "${_operator_uid}" \
-                "${_sandbox_uid}" "${_sandbox_gid}"; then
-        _evaluate_detail="left for another account's ACL entry ${_masked_entry}, which the claim's mask would bring into effect"
+            && ai_tools_project_permissions__get_owner_permissions _owner_mask "${_mode}" \
+            && ai_tools_project_permissions__find_entry_gaining_permissions _gaining_entry "${_acl_text}" "${_owner_mask}" \
+                "${_default_mask}" "${_operator_uid}" "${_sandbox_uid}" "${_sandbox_gid}" ""; then
+        _evaluate_detail="left for another account's ACL entry ${_gaining_entry}, which the claim's mask would bring into effect"
         return 0
     fi
     if [[ "${_gid}" != "${_sandbox_gid}" ]]; then
@@ -698,10 +703,10 @@ if unread:
 # ai_tools_project_permissions__read_acls_naming_other_accounts <list-file> <work-dir> <root> <operator-uid>
 # <sandbox-uid> <sandbox-gid> <records-array> <detail-var>  -- read the ACL of each NUL-separated path in <list-file>,
 # <root> itself or a path under it, for the claim's scan of the paths its walk would give another account's masked entry
-# effect on (ai_tools_project_permissions__find_masked_entry decides each). Each path is reached and its ACL decoded
-# through _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER, and every fact is read from the final object: a directory
-# or a regular file held by <operator-uid> or <sandbox-uid>, with a group or other bit, in any group -- the paths
-# ai-tools-setfacl's walk writes. Fills <records-array>, in list order, with five fields per record:
+# effect on (ai_tools_project_permissions__find_entry_gaining_permissions decides each). Each path is reached and its
+# ACL decoded through _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER, and every fact is read from the final object:
+# a directory or a regular file held by <operator-uid> or <sandbox-uid>, with a group or other bit, in any group --
+# the paths ai-tools-setfacl's walk writes. Fills <records-array>, in list order, with five fields per record:
 #   * `acl`, the path, `d` or `f`, its octal mode as `stat -c %a` prints it, and its ACL as
 #     `getfacl --omit-header --numeric --no-effective` prints it, for a path whose access or default ACL holds a named
 #     entry for a user other than the two ids or a group other than <sandbox-gid>, and for <root> whatever it holds;

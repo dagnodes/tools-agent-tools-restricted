@@ -106,7 +106,7 @@ fi
 # does not tell a directory the claim leaves from one it opens, so the walk refuses here.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/project-permissions.lib.sh
 source /usr/local/lib/ai-tools/project-permissions.lib.sh 2>/dev/null || true
-if ! declare -F ai_tools_project_permissions__find_masked_entry >/dev/null 2>&1; then
+if ! declare -F ai_tools_project_permissions__find_entry_gaining_permissions >/dev/null 2>&1; then
     # The same library defect ai-tools-setfacl reports under this code, so the two helpers share it: it is DEFINED there
     # and cited here from a format string (messaging.rule.md's twin rule).
     printf 'MSG-D3E3\nai-tools-setgid: FATAL: project-permissions.lib.sh did not load -- no ACL reading to decide from\n' >&2
@@ -219,8 +219,8 @@ _is_allowed  "${canonical}" || exit 0
 # read counts as a skip, since the seal it would show is not ruled out, and so does an ACL that does not read, since
 # the entry it would show for another account is not ruled out either.
 _ai_tools_setgid__find_skipped_start_component() {
-    local root component rest segment mode acl_text entry
-    local -i secret_rc masked_status
+    local root component rest segment mode acl_text entry owner_mask
+    local -i secret_rc entry_search_status
     for root in "${allowed_directories[@]}"; do
         [[ "${canonical}" == "${root}" || "${canonical}" == "${root}/"* ]] || continue
         component="${root}" rest="${canonical#"${root}"}"
@@ -243,19 +243,20 @@ _ai_tools_setgid__find_skipped_start_component() {
             if ai_tools_owner_only__is_owner_only "${mode}"; then
                 printf '%s\tan owner-only directory\n' "${component}"; return 0
             fi
-            masked_status=0
-            if ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "${component}" \
-                    2>/dev/null)" || [[ -z "${acl_text}" ]]; then
-                masked_status=2
+            entry_search_status=0
+            if ! ai_tools_project_permissions__get_owner_permissions owner_mask "${mode}" \
+                    || ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "${component}" \
+                        2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+                entry_search_status=2
             else
-                ai_tools_project_permissions__find_masked_entry entry "${acl_text}" "${mode}" "${PROJECTS_UID}" \
-                    "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" "${_AI_TOOLS_SETGID__OPERATORS_GID}" \
-                    || masked_status=$?
+                ai_tools_project_permissions__find_entry_gaining_permissions entry "${acl_text}" "${owner_mask}" rwx \
+                    "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" \
+                    "${_AI_TOOLS_SETGID__OPERATORS_GID}" || entry_search_status=$?
             fi
-            if (( masked_status == 0 )); then
+            if (( entry_search_status == 0 )); then
                 printf '%s\ta directory holding another account'"'"'s ACL entry the claim'"'"'s mask would bring into effect (%s)\n' \
                     "${component}" "${entry}"; return 0
-            elif (( masked_status != 1 )); then
+            elif (( entry_search_status != 1 )); then
                 printf '%s\ta directory whose ACL did not read\n' "${component}"; return 0
             fi
             [[ -n "${rest}" ]] || break
@@ -321,23 +322,25 @@ _safe_setgid() {
         exec {fd}<&-
         return 2
     fi
-    # Another account's entry (ai_tools_project_permissions__find_masked_entry), read from the pinned inode ahead
-    # of the return for a directory already in order: the claim leaves such a directory, and one whose ACL did not read,
-    # out of the agent's group with its subtree, and does not write a mode, since the bits for other accounts are
-    # ai-tools-setfacl's to remove.
-    local acl_text="" masked_status=0
+    # Another account's entry, read from the pinned inode ahead of the return for a directory already in order,
+    # against the masks ai-tools-setfacl writes, the owner's permissions and a default `rwx`
+    # (ai_tools_project_permissions__find_entry_gaining_permissions): the claim leaves such a directory, and one
+    # whose ACL did not read, out of the agent's group with its subtree, and does not write a mode, since the bits
+    # for other accounts are ai-tools-setfacl's to remove.
+    local acl_text="" entry_search_status=0 owner_mask=""
     _AI_TOOLS_SETGID__LEFT_ENTRY=""
-    if ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
-            2>/dev/null)" || [[ -z "${acl_text}" ]]; then
-        masked_status=2
+    if ! ai_tools_project_permissions__get_owner_permissions owner_mask "${got_mode}" \
+            || ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
+                2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+        entry_search_status=2
     else
-        ai_tools_project_permissions__find_masked_entry _AI_TOOLS_SETGID__LEFT_ENTRY "${acl_text}" "${got_mode}" \
-            "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" "${_AI_TOOLS_SETGID__OPERATORS_GID}" \
-            || masked_status=$?
+        ai_tools_project_permissions__find_entry_gaining_permissions _AI_TOOLS_SETGID__LEFT_ENTRY "${acl_text}" \
+            "${owner_mask}" rwx "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" \
+            "${_AI_TOOLS_SETGID__OPERATORS_GID}" || entry_search_status=$?
     fi
-    if (( masked_status != 1 )); then
+    if (( entry_search_status != 1 )); then
         exec {fd}<&-
-        (( masked_status == 0 )) && return 4
+        (( entry_search_status == 0 )) && return 4
         return 5
     fi
     # No work to do when already group GROUP and already setgid.

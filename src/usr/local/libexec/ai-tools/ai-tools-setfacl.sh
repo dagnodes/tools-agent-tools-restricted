@@ -85,7 +85,7 @@ readonly GROUP="@SANDBOX_GROUP@"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/project-permissions.lib.sh
 source /usr/local/lib/ai-tools/project-permissions.lib.sh 2>/dev/null || true
 if ! declare -F ai_tools_project_permissions__build_acl_specification >/dev/null 2>&1 \
-        || ! declare -F ai_tools_project_permissions__find_masked_entry >/dev/null 2>&1; then
+        || ! declare -F ai_tools_project_permissions__find_entry_gaining_permissions >/dev/null 2>&1; then
     warn MSG-D3E3 "FATAL: project-permissions.lib.sh did not load -- no ACL specification to apply"
     exit 3
 fi
@@ -300,27 +300,30 @@ _safe_setfacl() {
         exec {fd}<&-
         return 2
     fi
-    # Another account's entry: the mask this walk writes copies the owner's permissions, so a named entry the path's
-    # mask holds back now would take effect with it (ai_tools_project_permissions__find_masked_entry). The claim leaves
-    # such a path's owner, group, named entries and mask as they are, and one whose ACL did not read as well, and takes
-    # its bits for other accounts away through the pinned inode with chmod, which does not recalculate the mask. Read
-    # ahead of the drift decision, so a drifted path keeps its group too.
-    local acl_text="" masked_status=0
+    # Another account's entry: the mask this walk writes copies the owner's permissions, and a directory's default mask
+    # becomes `rwx`, so a named entry either mask holds back now would take effect with it
+    # (ai_tools_project_permissions__find_entry_gaining_permissions). The claim leaves such a path's owner, group, named
+    # entries and mask as they are, and one whose ACL did not read as well, and takes its bits for other accounts away
+    # through the pinned inode with chmod, which does not recalculate the mask. Read ahead of the drift decision,
+    # so a drifted path keeps its group too.
+    local acl_text="" entry_search_status=0 path_mask="" default_mask=""
+    [[ "${got_ftype}" == directory ]] && default_mask=rwx
     _AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false
-    if ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
-            2>/dev/null)" || [[ -z "${acl_text}" ]]; then
-        masked_status=2
+    if ! ai_tools_project_permissions__get_owner_permissions path_mask "${got_mode}" \
+            || ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
+                2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+        entry_search_status=2
     else
-        ai_tools_project_permissions__find_masked_entry _AI_TOOLS_SETFACL__LEFT_ENTRY "${acl_text}" "${got_mode}" \
-            "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETFACL__SANDBOX_GID}" "${_AI_TOOLS_SETFACL__OPERATORS_GID}" \
-            || masked_status=$?
+        ai_tools_project_permissions__find_entry_gaining_permissions _AI_TOOLS_SETFACL__LEFT_ENTRY "${acl_text}" \
+            "${path_mask}" "${default_mask}" "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETFACL__SANDBOX_GID}" \
+            "${_AI_TOOLS_SETFACL__OPERATORS_GID}" || entry_search_status=$?
     fi
-    if (( masked_status != 1 )); then
+    if (( entry_search_status != 1 )); then
         if (( 8#${got_mode} & 07 )); then
             chmod -- o-rwx "/proc/self/fd/${fd}" 2>/dev/null || _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=true
         fi
         exec {fd}<&-
-        (( masked_status == 0 )) && return 6
+        (( entry_search_status == 0 )) && return 6
         return 7
     fi
     local rc=0
@@ -354,8 +357,6 @@ _safe_setfacl() {
     # execute. A plain `-m` recalculates the mask to the union of the group-class entries, which a file created
     # under a default ACL inherits with `x` (the clone area's among them). A directory's default set keeps `rwx`,
     # the access a path created inside it inherits under the mask its create mode sets.
-    local path_mask=""
-    ai_tools_project_permissions__get_owner_permissions path_mask "${got_mode}" || { exec {fd}<&-; return 1; }
     case "${got_ftype}" in
         directory)
             setfacl -n -m "${ACL_SPEC},mask::${path_mask}" "/proc/self/fd/${fd}" 2>/dev/null || rc=1

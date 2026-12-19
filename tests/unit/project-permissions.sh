@@ -17,8 +17,9 @@
 #   * the ACL reader and group_check: the mask limits the named entries and group:: alone (acl(5)), a named entry with
 #     no mask, a duplicate and an incomplete set are unknown, and each postcondition -- owner, seal, group, setgid, each
 #     entry in effect, the default set -- fails on its own; a real setfacl of the specification is the live control;
-#   * the entry a claim's mask would bring into effect, as a table of ACL texts, with the walk's own write applied
-#     by setfacl as the live control that the reading names an entry where the entry's effective permissions change;
+#   * the entry a mask a writer proposes gives a permission, as a table of ACL texts and over every case of one named
+#     entry with the expected result computed apart from the library, with the walk's own write applied by setfacl
+#     as the live control that the calculation names an entry where the write adds a bit to what it grants;
 #   * the two tree readers over real ACLs: the entries an earlier claim wrote narrower than rwx, and the ACLs
 #     the claim's scan reads, each refusing a path it could not reach and keeping the records read before it.
 #
@@ -400,90 +401,166 @@ acl_is "getfacl failing" 1
 getfacl() { printf 'user::rw-\ngroup::r--\nother::---\n'; printf 'getfacl: a warning\n' >&2; }
 acl_is "getfacl writing to stderr" 1
 
-section "project-permissions: the entry a claim's mask would bring into effect (unit)"
-# find_masked_entry over a table of ACL texts: the operator is uid 1000, the sandbox account uid 978 and its group gid
-# 977. Each row names the entry the reading returns, or the status where it names none (1) or cannot read (2).
-masked_is() {  # masked_is <what> <mode> <want-status> <want-entry> <acl-line...>
-    local what="$1" mode="$2" want_status="$3" want_entry="$4" got="unset" status=0
-    shift 4
-    ai_tools_project_permissions__find_masked_entry got "$(printf '%s\n' "$@")" "${mode}" 1000 978 977 || status=$?
+section "project-permissions: the entry a proposed mask gives a permission (unit)"
+# find_entry_gaining_permissions over a table of ACL texts: the operator is uid 1000, the sandbox account uid 978
+# and its group gid 977. Each row passes the access and default masks a writer proposes and names the entry
+# the calculation returns, or the status where it names none (1) or cannot read (2).
+gaining_is() {  # gaining_is <what> <access-mask> <default-mask> <want-status> <want-entry> <acl-line...>
+    local what="$1" access_mask="$2" default_mask="$3" want_status="$4" want_entry="$5" got="unset" status=0
+    shift 5
+    ai_tools_project_permissions__find_entry_gaining_permissions got "$(printf '%s\n' "$@")" "${access_mask}" \
+        "${default_mask}" 1000 978 977 "" || status=$?
     if (( status == want_status )) && [[ "${got}" == "${want_entry}" ]]; then
-        pass "masked entry: ${what} -> ${status}${got:+ (${got})}"
+        pass "gaining entry: ${what} -> ${status}${got:+ (${got})}"
     else
-        fail "masked entry: ${what} -> ${status} '${got}', want ${want_status} '${want_entry}'"
+        fail "gaining entry: ${what} -> ${status} '${got}', want ${want_status} '${want_entry}'"
     fi
 }
-masked_is "a 640 file with another account's rw- entry under r--" 640 0 "user:65534:rw-" \
+gaining_is "a 640 file with another account's rw- entry under r--, the claim's rw-" rw- "" 0 "user:65534:rw-" \
     user::rw- user:65534:rw- group::r-- mask::r-- other::---
-masked_is "a 640 file with another group's rw- entry under r--" 640 0 "group:65534:rw-" \
+gaining_is "a 640 file with another group's rw- entry under r--" rw- "" 0 "group:65534:rw-" \
     user::rw- group::r-- group:65534:rw- mask::r-- other::---
-masked_is "a 604 file with another account's rw- entry under ---" 604 0 "user:65534:rw-" \
+gaining_is "a 604 file with another account's rw- entry under ---" rw- "" 0 "user:65534:rw-" \
     user::rw- user:65534:rw- group::--- mask::--- other::r--
-masked_is "a 750 directory with another account's rwx entry under r-x" 750 0 "user:65534:rwx" \
+gaining_is "a 750 directory with another account's rwx entry under r-x" rwx rwx 0 "user:65534:rwx" \
     user::rwx user:65534:rwx group::r-x mask::r-x other::---
-masked_is "a directory whose default entry alone gains a bit" 750 0 "default:user:65534:rwx" \
+gaining_is "a directory whose default entry alone gains a bit" rwx rwx 0 "default:user:65534:rwx" \
     user::rwx group::r-x other::--- \
     default:user::rwx default:user:65534:rwx default:group::r-x default:mask::r-x default:other::---
-masked_is "a default group entry gaining a bit" 750 0 "default:group:65534:rw-" \
+gaining_is "a default group entry gaining a bit" rwx rwx 0 "default:group:65534:rw-" \
     user::rwx group::r-x other::--- \
     default:user::rwx default:group::r-x default:group:65534:rw- default:mask::r-x default:other::---
-masked_is "an owner-only file with another account's entry under ---" 600 0 "user:65534:rw-" \
+gaining_is "an owner-only file with another account's entry under ---" rw- "" 0 "user:65534:rw-" \
     user::rw- user:65534:rw- group::--- mask::--- other::---
-masked_is "the first of two entries that gain a bit" 640 0 "user:65533:-w-" \
+gaining_is "the first of two entries that gain a bit" rw- "" 0 "user:65533:-w-" \
     user::rw- user:65533:-w- user:65534:rw- group::r-- mask::r-- other::---
-masked_is "control: a 660 file whose entry is in effect already" 660 1 "" \
+gaining_is "control: a 660 file whose entry is in effect already" rw- "" 1 "" \
     user::rw- user:65534:rw- group::rw- mask::rw- other::---
-masked_is "control: a 640 file with a read-only entry" 640 1 "" \
+gaining_is "control: a 640 file with a read-only entry" rw- "" 1 "" \
     user::rw- user:65534:r-- group::r-- mask::r-- other::---
-masked_is "an entry holding a bit the owner lacks" 440 1 "" \
+gaining_is "an entry holding a bit the proposed mask withholds" r-- "" 1 "" \
     user::r-- user:65534:rw- group::r-- mask::r-- other::---
-masked_is "a default entry in effect already under its default mask" 700 1 "" \
+gaining_is "a default entry in effect already under its default mask" rwx rwx 1 "" \
     user::rwx group::--- other::--- \
     default:user::rwx default:user:65534:r-x default:group::--- default:mask::r-x default:other::---
-masked_is "the operator's own narrow entry" 640 1 "" \
+gaining_is "the operator's own narrow entry" rw- "" 1 "" \
     user::rw- user:1000:rw- group::r-- mask::r-- other::---
-masked_is "the sandbox account's entry" 640 1 "" \
+gaining_is "the sandbox account's entry" rw- "" 1 "" \
     user::rw- user:978:rw- group::r-- mask::r-- other::---
-masked_is "the sandbox group's entry, access and default" 750 1 "" \
+gaining_is "the sandbox group's entry, access and default" rwx rwx 1 "" \
     user::rwx group::r-x group:977:rwx mask::r-x other::--- \
     default:user::rwx default:group::r-x default:group:977:rwx default:mask::r-x default:other::---
-masked_is "a path without a mask" 644 1 "" user::rw- group::r-- other::r--
-masked_is "an entry beside a blank separator line" 640 0 "user:65534:rw-" \
+gaining_is "a path without a mask" rw- "" 1 "" user::rw- group::r-- other::r--
+gaining_is "an entry beside a blank separator line" rw- "" 0 "user:65534:rw-" \
     user::rw- user:65534:rw- group::r-- mask::r-- other::--- ""
-masked_is "a named entry with no mask" 640 2 "" user::rw- user:65534:rw- group::r-- other::---
-masked_is "a line that does not parse" 640 2 "" user::rw- "user:nobody:rw-" group::r-- mask::r-- other::---
-masked_is "an #effective: comment" 640 2 "" user::rw- "user:65534:rw-	#effective:r--" group::r-- mask::r-- other::---
-masked_is "the empty text" 640 2 ""
-masked_is "a mode that is not octal" 9 2 "" user::rw- user:65534:rw- group::r-- mask::r-- other::---
-# The operators group's entry, its id passed as the seventh argument, is left out as the sandbox group's is; without
-# the argument it is another group's entry like any other, the control.
-masked_status=0 masked_got=""
-ai_tools_project_permissions__find_masked_entry masked_got "$(printf '%s\n' user::rw- group::r-- group:990:rw- mask::r-- other::---)" \
-    640 1000 978 977 990 || masked_status=$?
-(( masked_status == 1 )) && pass "masked entry: the operators group's entry, its id given -> 1" \
-    || fail "masked entry: the operators group's entry, its id given -> ${masked_status} '${masked_got}'"
-masked_is "control: the same entry without the operators group's id" 640 0 "group:990:rw-" \
+# A writer's own target decides: on a 0550 directory a named rwx entry under r-x keeps its bits under the claim's mask,
+# the owner's r-x, and gains write under the handback's rwx.
+gaining_is "a 0550 directory's rwx entry under r-x, the claim's r-x" r-x rwx 1 "" \
+    user::r-x user:65534:rwx group::r-x mask::r-x other::---
+gaining_is "the same directory, the handback's rwx" rwx "" 0 "user:65534:rwx" \
+    user::r-x user:65534:rwx group::r-x mask::r-x other::---
+gaining_is "a default entry, for a caller that writes no default" rwx "" 1 "" \
+    user::rwx group::r-x other::--- \
+    default:user::rwx default:user:65534:rwx default:group::r-x default:mask::r-x default:other::---
+gaining_is "control: the same default entry under a default mask of ---" rwx --- 1 "" \
+    user::rwx group::r-x other::--- \
+    default:user::rwx default:user:65534:rwx default:group::r-x default:mask::r-x default:other::---
+gaining_is "an entry in effect that the proposed mask narrows" rw- "" 1 "" \
+    user::rw- user:65534:rwx group::r-- mask::rwx other::---
+gaining_is "an entry losing read and gaining write" -w- "" 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "a named entry with no mask" rw- "" 2 "" user::rw- user:65534:rw- group::r-- other::---
+gaining_is "a line that does not parse" rw- "" 2 "" user::rw- "user:nobody:rw-" group::r-- mask::r-- other::---
+gaining_is "an #effective: comment" rw- "" 2 "" user::rw- "user:65534:rw-	#effective:r--" group::r-- mask::r-- other::---
+gaining_is "the empty text" rw- "" 2 ""
+gaining_is "an access mask that is not a triple" rwz "" 2 "" user::rw- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "an empty access mask" "" "" 2 "" user::rw- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "a default mask that is not a triple" rw- rw 2 "" user::rw- user:65534:rw- group::r-- mask::r-- other::---
+
+# Each identity that does not read, beside a valid ACL whose calculation answers 1 with every identity valid, so the 2
+# comes from the identity alone. The exempt group's id given is left out as the sandbox group's is.
+gaining_valid_acl="$(printf '%s\n' user::rw- group::r-- group:990:r-- mask::r-- other::---)"
+gaining_by_ids() {  # gaining_by_ids <what> <want-status> <operator> <sandbox-uid> <sandbox-gid> <exempt-gid>
+    local what="$1" want="$2" got="" status=0
+    ai_tools_project_permissions__find_entry_gaining_permissions got "${gaining_valid_acl}" rw- "" "$3" "$4" "$5" "$6" \
+        || status=$?
+    (( status == want )) && pass "gaining entry: ${what} -> ${status}" \
+        || fail "gaining entry: ${what} -> ${status} '${got}', want ${want}"
+}
+gaining_by_ids "control: every identity valid" 1 1000 978 977 ""
+gaining_by_ids "an operator id that is not a number" 2 op 978 977 ""
+gaining_by_ids "a sandbox account id that is not a number" 2 1000 sb 977 ""
+gaining_by_ids "a sandbox group id that is not a number" 2 1000 978 sbg ""
+gaining_by_ids "an empty sandbox group id" 2 1000 978 "" ""
+gaining_by_ids "an exempt group id that is not a number" 2 1000 978 977 ops
+gaining_status=0 gaining_got=""
+ai_tools_project_permissions__find_entry_gaining_permissions gaining_got \
+    "$(printf '%s\n' user::rw- group::r-- group:990:rw- mask::r-- other::---)" rw- "" 1000 978 977 990 \
+    || gaining_status=$?
+(( gaining_status == 1 )) && pass "gaining entry: the exempt group's entry, its id given -> 1" \
+    || fail "gaining entry: the exempt group's entry, its id given -> ${gaining_status} '${gaining_got}'"
+gaining_is "control: the same entry without an exempt group" rw- "" 0 "group:990:rw-" \
     user::rw- group::r-- group:990:rw- mask::r-- other::---
-masked_status=0
-ai_tools_project_permissions__find_masked_entry masked_got "user::rw-" 640 1000 978 977 ops || masked_status=$?
-(( masked_status == 2 )) && pass "masked entry: an operators group id that is not a number -> 2" \
-    || fail "masked entry: an operators group id that is not a number -> ${masked_status}"
-masked_status=0
-ai_tools_project_permissions__find_masked_entry masked_got "user::rw-" 640 op 978 977 || masked_status=$?
-(( masked_status == 2 )) && pass "masked entry: an operator id that is not a number -> 2" \
-    || fail "masked entry: an operator id that is not a number -> ${masked_status}"
-masked_status=0
-ai_tools_project_permissions__find_masked_entry 'not a name' "user::rw-" 640 1000 978 977 || masked_status=$?
-(( masked_status == 2 )) && pass "masked entry: an output that is not a variable name -> 2" \
-    || fail "masked entry: an output that is not a variable name -> ${masked_status}"
+gaining_status=0
+ai_tools_project_permissions__find_entry_gaining_permissions 'not a name' "${gaining_valid_acl}" rw- "" 1000 978 977 "" \
+    || gaining_status=$?
+(( gaining_status == 2 )) && pass "gaining entry: an output that is not a variable name -> 2" \
+    || fail "gaining entry: an output that is not a variable name -> ${gaining_status}"
+
+# The calculation over every case of one named entry: owner permissions, current mask and entry each over the eight
+# triples, for a named user and a named group, in the access ACL and in the default one. The access case proposes
+# the owner's permissions as the claim does; the default case proposes `rwx` and varies the owner, which must not change
+# its answer. The expected result is computed here, apart from the library: the bits the entry holds that the proposed
+# mask adds to the current one. Every case is asserted, a mismatch printing its inputs and both results, and each row
+# then holds the number of gains to its count.
+gaining_letters=(--- --x -w- -wx r-- r-x rw- rwx)
+gaining_table_row() {  # gaining_table_row <access|default> <user|group> <want-gains>
+    local acl_type="$1" tag="$2" want_gains="$3" text line want_status got status prefix="" proposed_default=""
+    local -i owner mask entry gained gains=0 cases=0 mismatches=0
+    [[ "${acl_type}" == default ]] && prefix=default: proposed_default=rwx
+    for (( owner = 0; owner < 8; owner++ )); do
+        for (( mask = 0; mask < 8; mask++ )); do
+            for (( entry = 0; entry < 8; entry++ )); do
+                line="${prefix}${tag}:5001:${gaining_letters[entry]}"
+                if [[ "${acl_type}" == access ]]; then
+                    text="user::${gaining_letters[owner]}"$'\n'"${line}"$'\n'"group::---"$'\n'"mask::${gaining_letters[mask]}"$'\n'"other::---"
+                    gained=$(( entry & owner & ~mask & 7 ))
+                else
+                    text="user::rwx"$'\n'"group::---"$'\n'"other::---"$'\n'"default:user::rwx"$'\n'"${line}"
+                    text+=$'\n'"default:group::---"$'\n'"default:mask::${gaining_letters[mask]}"$'\n'"default:other::---"
+                    gained=$(( entry & 7 & ~mask ))
+                fi
+                want_status=1; (( gained == 0 )) || { want_status=0; gains+=1; }
+                got="" status=0
+                ai_tools_project_permissions__find_entry_gaining_permissions got "${text}" "${gaining_letters[owner]}" \
+                    "${proposed_default}" 1000 978 977 "" || status=$?
+                cases+=1
+                if (( status != want_status )) || { (( want_status == 0 )) && [[ "${got}" != "${line}" ]]; } \
+                        || { (( want_status == 1 )) && [[ -n "${got}" ]]; }; then
+                    mismatches+=1
+                    fail "gaining entry, case: ${acl_type} ${tag} owner ${gaining_letters[owner]} mask ${gaining_letters[mask]} entry ${gaining_letters[entry]} proposed ${gaining_letters[owner]}/${proposed_default:-none}: got ${status} '${got}', want ${want_status}"
+                fi
+            done
+        done
+    done
+    if (( mismatches == 0 && cases == 512 && gains == want_gains )); then
+        pass "gaining entry, table: ${acl_type} ${tag}: ${cases} cases, ${gains} gain a bit"
+    else
+        fail "gaining entry, table: ${acl_type} ${tag}: ${cases} cases, ${gains} gains (want 512, ${want_gains}), ${mismatches} mismatched"
+    fi
+}
+gaining_table_row access user 169
+gaining_table_row access group 169
+gaining_table_row default user 296
+gaining_table_row default group 296
 
 # The live control: the write ai-tools-setfacl makes, applied by setfacl to a fixture of each named shape and of each
-# control, and the entry's effective permissions read before and after. The reading names an entry exactly
-# where the write changed what that entry grants. This run's account and group stand in for the operator and the sandbox
-# group, and uid 65533 for the other account.
+# control, and the entry's effective permissions read before and after. The calculation names an entry exactly
+# where the write adds a bit to what that entry grants; a write that only narrows an entry is not a gain. This run's
+# account and group stand in for the operator and the sandbox group, and uid 65533 for the other account.
 if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; then
-    live_masked="${TESTDIR}/masked-live" live_uid="$(id -u)" live_gid="$(id -g)"
-    mkdir -p "${live_masked}"
+    live_gaining="${TESTDIR}/gaining-live" live_uid="$(id -u)" live_gid="$(id -g)"
+    mkdir -p "${live_gaining}"
     effective_of() {  # effective_of <path> <entry-prefix>: the effective permissions getfacl prints for the entry
         local acl line=""
         acl="$(command getfacl -p -n -- "$1" 2>/dev/null)" || { printf '?'; return; }
@@ -491,45 +568,57 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
         [[ -n "${line}" ]] || { printf '?'; return; }
         if [[ "${line}" == *"#effective:"* ]]; then printf '%s' "${line##*#effective:}"; else printf '%s' "${line##*:}"; fi
     }
-    live_masked_case() {  # live_masked_case <what> <type> <mode> <acl-modification> <entry-prefix>
-        local what="$1" type="$2" mode="$3" modification="$4" prefix="$5" path before after acl_text got="" status=0
-        path="${live_masked}/${what// /-}"
-        if [[ "${type}" == d ]]; then mkdir "${path}"; else : > "${path}"; fi
+    added_bits() {  # added_bits <before> <after>: the letters <after> holds that <before> does not, `-` elsewhere
+        local index result=""
+        for index in 0 1 2; do
+            if [[ "${2:index:1}" != - && "${1:index:1}" == - ]]; then result+="${2:index:1}"; else result+=-; fi
+        done
+        printf '%s' "${result}"
+    }
+    live_gaining_case() {  # live_gaining_case <what> <type> <mode> <acl-modification> <entry-prefix>
+        local what="$1" type="$2" mode="$3" modification="$4" prefix="$5" path before after added acl_text got=""
+        local status=0 owner_mask="" default_mask=""
+        path="${live_gaining}/${what// /-}"
+        if [[ "${type}" == d ]]; then mkdir "${path}"; default_mask=rwx; else : > "${path}"; fi
         chmod "${mode}" "${path}"
         if ! setfacl -n -m "${modification}" "${path}" 2>/dev/null; then
-            fail "masked entry, live: ${what}: setfacl refused the fixture's entry"; return
+            fail "gaining entry, live: ${what}: setfacl refused the fixture's entry"; return
         fi
         before="$(effective_of "${path}" "${prefix}")"
         acl_text="$(command getfacl --absolute-names --omit-header --numeric --no-effective -- "${path}" 2>/dev/null)"
-        ai_tools_project_permissions__find_masked_entry got "${acl_text}" "$(stat -c '%a' -- "${path}")" 1 2 "${live_gid}" \
-            || status=$?
-        local owner_mask=""
         ai_tools_project_permissions__get_owner_permissions owner_mask "$(stat -c '%a' -- "${path}")"
+        ai_tools_project_permissions__find_entry_gaining_permissions got "${acl_text}" "${owner_mask}" "${default_mask}" \
+            1 2 "${live_gid}" "" || status=$?
         setfacl -n -m "user:${live_uid}:rwx,group:${live_gid}:rwx,other::---,mask::${owner_mask}" "${path}"
         [[ "${type}" == d ]] && setfacl -d -m "user:${live_uid}:rwx,group:${live_gid}:rwx,other::---" "${path}"
         after="$(effective_of "${path}" "${prefix}")"
+        added="$(added_bits "${before}" "${after}")"
         if [[ "${before}" == '?' || "${after}" == '?' ]]; then
-            fail "masked entry, live: ${what}: the entry's effective permissions did not read (${before} -> ${after})"
-        elif [[ "${before}" != "${after}" && "${status}" == 0 ]] || [[ "${before}" == "${after}" && "${status}" == 1 ]]; then
-            pass "masked entry, live: ${what}: ${prefix} ${before} -> ${after}, reading ${status}${got:+ (${got})}"
+            fail "gaining entry, live: ${what}: the entry's effective permissions did not read (${before} -> ${after})"
+        elif [[ "${added}" != --- && "${status}" == 0 ]] || [[ "${added}" == --- && "${status}" == 1 ]]; then
+            pass "gaining entry, live: ${what}: ${prefix} ${before} -> ${after}, added ${added}, calculation ${status}${got:+ (${got})}"
         else
-            fail "masked entry, live: ${what}: ${prefix} ${before} -> ${after}, but the reading is ${status}${got:+ (${got})}"
+            fail "gaining entry, live: ${what}: ${prefix} ${before} -> ${after}, added ${added}, but the calculation is ${status}${got:+ (${got})}"
         fi
     }
-    if setfacl -m "u:65533:r--" "${live_masked}" 2>/dev/null; then
-        setfacl -b "${live_masked}"
-        live_masked_case "640 file rw- entry" f 640 "u:65533:rw-,m::r--" "user:65533"
-        live_masked_case "604 file rw- entry" f 604 "u:65533:rw-,m::---" "user:65533"
-        live_masked_case "750 directory rwx entry" d 750 "u:65533:rwx,m::r-x" "user:65533"
-        live_masked_case "directory default rwx entry" d 750 "d:u:65533:rwx,d:m::r-x" "default:user:65533"
-        live_masked_case "control 660 file rw- entry" f 660 "u:65533:rw-,m::rw-" "user:65533"
-        live_masked_case "control 640 file r-- entry" f 640 "u:65533:r--,m::r--" "user:65533"
-        live_masked_case "control default entry in effect" d 750 "d:u:65533:r-x,d:m::r-x" "default:user:65533"
+    if setfacl -m "u:65533:r--" "${live_gaining}" 2>/dev/null; then
+        setfacl -b "${live_gaining}"
+        live_gaining_case "640 file rw- entry" f 640 "u:65533:rw-,m::r--" "user:65533"
+        live_gaining_case "604 file rw- entry" f 604 "u:65533:rw-,m::---" "user:65533"
+        live_gaining_case "750 directory rwx entry" d 750 "u:65533:rwx,m::r-x" "user:65533"
+        live_gaining_case "directory default rwx entry" d 750 "d:u:65533:rwx,d:m::r-x" "default:user:65533"
+        live_gaining_case "control 660 file rw- entry" f 660 "u:65533:rw-,m::rw-" "user:65533"
+        live_gaining_case "control 640 file r-- entry" f 640 "u:65533:r--,m::r--" "user:65533"
+        live_gaining_case "control default entry in effect" d 750 "d:u:65533:r-x,d:m::r-x" "default:user:65533"
+        # The narrowing control: on a 640 file whose rwx entry is in effect under an rwx mask, the walk's rw- takes
+        # execute away and does not add a bit, so the calculation answers 1 where a test of changed permissions would
+        # not.
+        live_gaining_case "control 640 file rwx entry narrowed" f 640 "u:65533:rwx,m::rwx" "user:65533"
     else
-        skip "masked entry, live" "setfacl refused an ACL on ${TESTDIR}"
+        skip "gaining entry, live" "setfacl refused an ACL on ${TESTDIR}"
     fi
 else
-    skip "masked entry, live" "setfacl or getfacl not installed"
+    skip "gaining entry, live" "setfacl or getfacl not installed"
 fi
 
 section "project-permissions: group_check, the repair's postconditions (unit)"
@@ -888,10 +977,13 @@ fi
 section "project-permissions: the ACLs the claim's scan reads (unit, live)"
 # Real ACLs set with setfacl and read back through the kernel's xattr. The reader returns a record for each path
 # the walk writes whose access or default ACL names another account or group, and for the root whatever it holds; each
-# record's ACL text is the form find_masked_entry reads, so the scan's verdict is the reading's. This run's account
-# stands in for the operator, uid 2 for the sandbox account, and this run's group for the sandbox group.
+# record's ACL text is the form find_entry_gaining_permissions reads, so the scan's verdict is the calculation's
+# over the masks ai-tools-setfacl writes. A record whose text the calculation does not read shows as `unparsed`, apart
+# from `none`, so a text that does not parse is not read as a path with no entry. This run's account stands
+# in for the operator, uid 2 for the sandbox account, and this run's group for the sandbox group.
 assert_acl_records() {  # assert_acl_records <what> <want-status> <want-records> <path...>
     local what="$1" want_status="$2" want_records="$3" read_status=0 read_detail="" index got="" entry=""
+    local owner_mask default_mask entry_status
     local -a acl_records=()
     shift 3
     printf '%s\0' "$@" > "${work}/masked.list"
@@ -900,8 +992,16 @@ assert_acl_records() {  # assert_acl_records <what> <want-status> <want-records>
     for (( index = 0; index < ${#acl_records[@]}; index += 5 )); do
         entry=""
         if [[ "${acl_records[index]}" == acl ]]; then
-            ai_tools_project_permissions__find_masked_entry entry "${acl_records[index+4]}" "${acl_records[index+3]}" \
-                "${scan_uid}" 2 "${scan_gid}" || entry="none"
+            owner_mask="" default_mask="" entry_status=0
+            [[ "${acl_records[index+2]}" == d ]] && default_mask=rwx
+            ai_tools_project_permissions__get_owner_permissions owner_mask "${acl_records[index+3]}" || owner_mask=bad
+            ai_tools_project_permissions__find_entry_gaining_permissions entry "${acl_records[index+4]}" "${owner_mask}" \
+                "${default_mask}" "${scan_uid}" 2 "${scan_gid}" "" || entry_status=$?
+            case "${entry_status}" in
+                0) ;;
+                1) entry="none" ;;
+                *) entry="unparsed" ;;
+            esac
         fi
         got+="${acl_records[index]}:${acl_records[index+1]#"${ma}"}:${acl_records[index+2]}:${entry} "
     done
