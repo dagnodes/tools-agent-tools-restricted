@@ -77,6 +77,29 @@ else
     fail "non-allowlisted path was reclaimed: $(own "${of}")"
 fi
 
+# (C2) A directory whose mask the handback keeps is a path handed back: its report reaches the reclaim's output
+# under its code, and the tally counts it with the others, not with the paths that were not handed back. The directory
+# beside it without an entry is the control.
+km="${TESTDIR}/kept-mask"; mkdir -p "${km}/masked" "${km}/plain"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${km}"; chmod 0750 "${km}"
+chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${km}/masked" "${km}/plain"; chmod 0755 "${km}/masked" "${km}/plain"
+setfacl -n -m "u:65533:rwx,m::r-x" "${km}/masked"
+mk_allowlist "@ ${km}"
+km_out="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" setsid "${HELPER}" "${km}" < /dev/null 2>&1 > /dev/null \
+    || true)"
+assert_msg MSG-H4R4 "${km_out}" "the kept mask of a directory reaches the reclaim's output"
+if grep -qE 'handed back 2 path\(s\) under' <<<"${km_out}" && ! grep -qx MSG-J4W5 <<<"${km_out}"; then
+    pass "the tally counts the directory whose mask was kept as handed back, with no path left"
+else
+    fail "the reclaim's tally over a kept mask: $(_san "${km_out}")"
+fi
+if [[ "$(own "${km}/masked")" == "${PROJECTS_USER}" && "$(stat -c '%a' "${km}/plain")" == 770 ]]; then
+    pass "control: both directories are the operator's, the plain one at 770"
+else
+    fail "control: masked=$(own "${km}/masked") plain=$(stat -c '%a' "${km}/plain")"
+fi
+mk_allowlist "@ ${proj}"
+
 # (D) The children's stderr is folded: a message every ai-tools-chown child writes -- a refused registry of another
 # operator, which each child loads again -- prints once with the number of paths, ahead of the tally. Driven on the fold
 # itself, from the checkout's helper where the suite runs from one, since a second operator's refused registry is not

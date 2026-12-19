@@ -1502,13 +1502,25 @@ too many arguments
 ERROR.
 FATAL: cannot source ${1}
 .TP
+.B MSG-H4R4
+WARNING.
+handed back ${shown} with its ACL mask kept at ${kept_bits}, mode ${mode_change} \-\- raising the mask to rwx would give ${kept_entry} additional permissions; review all ACL entries before widening the mask
+.TP
 .B MSG-N5C5
 WARNING.
 unknown option: ${arg}
 .TP
+.B MSG-R6F8
+WARNING.
+could not complete handback of ${shown} \-\- ${failure_detail}
+.TP
 .B MSG-V6P4
 WARNING.
 FATAL: owner\-only.lib.sh defines no residue strip
+.TP
+.B MSG-Z4H5
+WARNING.
+handed back ${shown} with its group bits kept at ${kept_bits}, mode ${mode_change} \-\- could not verify its ACL
 .SS ai-tools-launch
 .TP
 .B MSG-R3Q4
