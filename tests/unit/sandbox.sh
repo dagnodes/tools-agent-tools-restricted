@@ -716,6 +716,29 @@ else
         fail "projects inspect over a closed root printed '$(tr '\n' '~' <<<"${in_out}")'"
     fi
 
+    # The count of the paths the claim leaves holding permissions for others is read over every path the walk leaves,
+    # ahead of the cap the masked-entry records take: one such file beside a left file without them and a plain file,
+    # then 202 such files, more than the cap writes records for.
+    in_left="${in_work}/left"; in_many="${in_work}/left-many"
+    mkdir -p "${in_left}" "${in_many}"
+    printf 'x\n' > "${in_left}/left-o"; printf 'x\n' > "${in_left}/left-no-o"; printf 'x\n' > "${in_left}/plain"
+    for (( in_i = 0; in_i < 202; in_i++ )); do printf 'x\n' > "${in_many}/f${in_i}"; done
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${in_left}" "${in_many}"; chmod 0750 "${in_left}" "${in_many}"
+    chmod 0644 "${in_left}/left-o" "${in_left}/plain" "${in_many}"/f*; chmod 0640 "${in_left}/left-no-o"
+    setfacl -n -m "u:65533:rw-,m::r--" "${in_left}/left-o" "${in_left}/left-no-o" "${in_many}"/f*
+    in_out="$(inspect_run "${in_left}" "${in_work}/empty.in")" || true
+    if inspect_has "${in_out}" "left-other-bits|1|" && [[ "$(inspect_count "${in_out}" "masked-entry|")" == 2 ]]; then
+        pass "of two left files, the one holding permissions for others is counted, and both are listed"
+    else
+        fail "projects inspect over a left file with permissions for others printed '$(tr '\n' '~' <<<"${in_out}")'"
+    fi
+    in_out="$(inspect_run "${in_many}" "${in_work}/empty.in")" || true
+    if inspect_has "${in_out}" "left-other-bits|202|" && [[ "$(inspect_count "${in_out}" "masked-entry|")" == 201 ]]; then
+        pass "202 such files are counted whole, past the 201 records the cap writes"
+    else
+        fail "projects inspect over 202 left files printed count '$(grep '^left-other-bits' <<<"${in_out}")' and $(inspect_count "${in_out}" "masked-entry|") records"
+    fi
+
     # From a working directory the reader cannot enter, the one `sudo -u <owner>` hands the read when the invoker
     # stands in its own home: GNU find exits 1 when it cannot return to that directory, so a read that walked from it
     # would report a complete scan as incomplete.
@@ -926,9 +949,15 @@ in_parse() {  # in_parse <stream-file> <child-status> [verify]
          label_scan_detail="" label_capped=false sealed_setgid=() ancestor_configs=() sealed_setgid_scan_result=complete
          ancestor_config_scan_result=complete paths_with_narrow_acl_entries=() narrow_acl_entry_before=() narrow_acl_entry_scan_detail="" narrow_acl_entry_capped=false
          masked_paths=() masked_scan_detail="" masked_capped=false root_acl_verdict="" root_acl_detail=""
+         left_other_bits_count=0
          declare -A masked_kinds=() masked_details=()
          listed=true; [[ "${mode}" == unlisted ]] && listed=false
          rc=0; claim_read_owner_inspection "${listed}" || rc=$?
+         if [[ "${mode}" == removal ]]; then
+             printf "rc=%s count=%s kept=%s capped=%s failure=%s\n" "${rc}" "${left_other_bits_count}" \
+                 "${#masked_paths[@]}" "${masked_capped}" "${INSPECT_FAILURE}"
+             exit 0
+         fi
          if [[ "${mode}" == masked ]]; then
              printf "rc=%s root=%s/%s masked=%s/%s/%s detail=%s\n" "${rc}" "${root_acl_verdict}" "${root_acl_detail}" \
                  "${masked_paths[0]:-}" "${masked_kinds[${masked_paths[0]:-x}]:-}" "${masked_details[${masked_paths[0]:-x}]:-}" \
@@ -955,7 +984,8 @@ printf '%s\n' 'state	filemode	false' 'state	git	true' 'state	owngap	false' 'stat
     'state	labelled	na' 'state	pristine	false' 'state	root-mode	750' \
     'group-drift	/proj/a\tb	op:dev 664	file	reachable	secret' 'scan	group	complete	' \
     'narrow-acl-entry-path	/proj/e1	op:ai-tools 660' 'scan	narrow-acl-entries	complete	' \
-    'scan	sealed-setgid	complete	' 'root-acl	none	' 'scan	masked-entries	complete	' > "${in_stream}.base"
+    'scan	sealed-setgid	complete	' 'root-acl	none	' 'scan	masked-entries	complete	' 'left-other-bits	0' \
+    > "${in_stream}.base"
 { cat "${in_stream}.base"; printf 'scan\tancestor-config\tcomplete\t\n'; } > "${in_stream}"
 grep -v root-mode "${in_stream}" > "${in_stream}.missing"
 { cat "${in_stream}"; printf 'scan\tlabel\tcomplete\t\\q\n'; } > "${in_stream}.undecoded"
@@ -972,6 +1002,14 @@ sed $'s/^root-acl\tnone\t$/root-acl\tmasked\tuser:65534:rwx/' "${in_stream}" > "
 # A path the scan names, with its entry and its owner's reading, and a root it names, read back by the parser.
 sed $'s/^root-acl\tnone\t$/root-acl\tentry\tuser:65534:rwx/' "${in_stream}" > "${in_stream}.masked"
 printf 'masked-entry\t/proj/m1\tentry\tuser:65534:rw-\top:op 640\n' >> "${in_stream}.masked"
+# The count of the paths the claim leaves holding permissions for others: missing, twice, and not a number, each a tree
+# not read; and a count of 1 beside more masked-entry records than the list keeps, none of which the count is read from.
+grep -v $'^left-other-bits\t' "${in_stream}" > "${in_stream}.no-left-other-bits"
+{ cat "${in_stream}"; printf 'left-other-bits\t0\n'; } > "${in_stream}.left-other-bits-twice"
+sed $'s/^left-other-bits\t0$/left-other-bits\tx/' "${in_stream}" > "${in_stream}.left-other-bits-word"
+{ sed $'s/^left-other-bits\t0$/left-other-bits\t1/' "${in_stream}"
+  for (( in_i = 0; in_i <= 200; in_i++ )); do printf 'masked-entry\t/proj/m%s\tentry\tuser:65534:rw-\top:op 640\n' "${in_i}"; done
+} > "${in_stream}.beyond-cap"
 # A second record for one scan kind, and for one state token.
 { cat "${in_stream}"; printf 'scan\tsealed-setgid\tcomplete\t\n'; } > "${in_stream}.scan-twice"
 { cat "${in_stream}"; printf 'state\tgit\tfalse\n'; } > "${in_stream}.state-twice"
@@ -1020,6 +1058,20 @@ else
     if [[ "${in_out}" == "rc=0 root=entry/user:65534:rwx masked=/proj/m1/entry/user:65534:rw- detail=" ]]; then
         pass "the root's reading and a named path are read back with their entries"
     else fail "the parser over a masked stream printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    in_out="$(in_parse "${in_stream}.no-left-other-bits" 0)" || true
+    if [[ "${in_out}" == "rc=1 failure=projects inspect did not report the bits for other accounts on the paths the claim leaves"* ]]; then
+        pass "a stream without the count of left paths holding permissions for others is a tree not read"
+    else fail "the parser over a stream without left-other-bits printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    for in_bad in left-other-bits-twice left-other-bits-word; do
+        in_out="$(in_parse "${in_stream}.${in_bad}" 0)" || true
+        if [[ "${in_out}" == "rc=1 failure=projects inspect printed a record the claim does not read"* ]]; then
+            pass "a stream with ${in_bad//-/ } is a tree not read"
+        else fail "the parser over ${in_bad} printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    done
+    in_out="$(in_parse "${in_stream}.beyond-cap" 0 removal)" || true
+    if [[ "${in_out}" == "rc=0 count=1 kept=200 capped=true failure=" ]]; then
+        pass "the removal is read from its own record, beside a list the cap stopped"
+    else fail "the parser over a stream past the cap printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
     in_out="$(in_parse "${in_stream}.no-group" 0 unlisted)" || true
     if [[ "${in_out}" == "rc=0 failure="* ]]; then
         pass "control: an unlisted claim does not ask for the group scan, and a stream without it reads whole"

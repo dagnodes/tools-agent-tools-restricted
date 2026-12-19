@@ -948,6 +948,51 @@ drive_rows() {
     expect "a second claim with only left paths closes at 0"          rc_is 0
     expect "the second claim prints the notice again"                 out_has_text "NOTICE: paths the claim leaves for another account's ACL entry"
 
+    # ── B4b. Claim: the permissions for others on a path the claim leaves ──────────────
+    # A claimed tree whose one other pending step would be the label, which a getenforce reporting SELinux disabled
+    # takes away, holding a file the claim leaves for uid 65533's masked entry, with read for others. The re-claim names
+    # the removal, runs `ai-tools-setfacl --remove-other-bits` and not the grant walk, and says so; with the permissions
+    # gone, as the helper leaves them (unit/setfacl.sh drives the helper), a second re-claim ends as a fully claimed
+    # project. The same tree with a `.git` to share, a question a run without a terminal answers yes, runs the grant
+    # walk and not the removal; a removal the stubbed helper fails ends the claim as a root step that did not apply.
+    section "ai-tools.projects.claim: the permissions for others on a path the claim leaves"
+    local removal_off="${R}/selinux-off-removal-bin" removal_tree
+    mkdir -p "${removal_off}"; printf '#!/bin/sh\necho Disabled\n' > "${removal_off}/getenforce"
+    chmod 0755 "${removal_off}" "${removal_off}/getenforce"
+    RUN_EXTRA_ENV=(PATH="${removal_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    for removal_tree in prm prg prf; do
+        claimed_fixture "${R}/${removal_tree}"; rm -f "${R}/${removal_tree}/moved-in.txt"
+        : > "${R}/${removal_tree}/left-o"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${R}/${removal_tree}/left-o"
+        chmod 0664 "${R}/${removal_tree}/left-o"; setfacl -n -m "u:65533:rw-,m::r--" "${R}/${removal_tree}/left-o"
+    done
+    runuser -u "${PROJECTS_USER}" -- git -C "${R}/prg" init -q 2>/dev/null
+    expect "control: the left file holds read for others under its masked entry" test "$(perm "${R}/prm/left-o")" = 644
+    seed "@ ${R}/prm"; seed_gc "${R}/prm"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
+    expect "a re-claim with such a path exits 0"                      rc_is 0
+    expect "the review names the removal"                             out_has_text "remove permissions for others (o=) from 1 path where"
+    expect "the claim runs the removal"                               cli_called ai-tools-setfacl "^--remove-other-bits${T}${R}/prm$"
+    expect "and no other ai-tools-setfacl walk"                       test "$(cli_call_count ai-tools-setfacl)" = 1
+    expect "the result line names the removal"                        out_has_text "Permissions for others (o=) removed"
+    chmod o-rwx "${R}/prm/left-o"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
+    expect "with the permissions gone, a second re-claim has nothing to do" out_has_text "already fully claimed -- nothing to do"
+    expect "and calls no helper that writes"                          not_called ai-tools-setfacl
+    seed "@ ${R}/prg"; seed_gc "${R}/prg"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prg"
+    expect "control: the .git share, which no terminal answers yes to, runs the grant walk" \
+        cli_called ai-tools-setfacl "^--with-git${T}${R}/prg$"
+    expect "and the removal does not run beside it" \
+        bash -c '! grep -q -- "^--remove-other-bits" <<<"$1"' _ "$(cli_calls ai-tools-setfacl)"
+    seed "@ ${R}/prf"; seed_gc "${R}/prf"
+    cli_stub_reset; cli_stub_fail ai-tools-setfacl; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prf"
+    expect "a removal that fails ends the claim at 1"                 rc_is 1
+    expect "it says the permissions may remain"                       out_has_text "WARNING: permissions for others may remain"
+    expect "it prints the command that retries it"                    out_line_has_text "--remove-other-bits" "${R}/prf"
+    expect "and the claim says it did not complete"                   out_has_text "WARNING: the claim did not complete"
+    RUN_EXTRA_ENV=()
+    cli_stub_reset
+
     # ── B5. Claim: a directory holding registered projects ─────────────────────────────
     # A target with registered projects under it and no line of its own: the review warns and asks, with a default of No
     # that neither `--yes` nor AI_TOOLS_ASSUME_YES answers. Without a terminal, with `--yes`, with the variable,

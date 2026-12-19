@@ -754,6 +754,107 @@ else
     fail "the unread report: $(_san "${mu_report}")"
 fi
 
+# The removal mode: the walk reads every path and takes the permissions for others off the paths it leaves, and writes
+# nothing else. The tree holds a left file and a left directory with permissions for others, a file under the left
+# directory, a plain file, and an owner-only directory carrying the sandbox residue; the grant walk over the same tree
+# is the control that the plain file and the residue are ones a write would change. A chmod that fails is driven
+# through the extracted pinned-descriptor function, since root's chmod does not fail on a fixture.
+section "ai-tools-setfacl: --remove-other-bits takes the permissions for others off the paths it leaves, and writes nothing else"
+rb_make() {  # rb_make <dir>: the removal mode's fixture tree
+    mkdir -p "$1/left-dir" "$1/oo"
+    printf 'x\n' > "$1/left-file"; printf 'y\n' > "$1/plain"; printf 'z\n' > "$1/left-dir/inner"
+    chmod 0644 "$1/left-file" "$1/plain" "$1/left-dir/inner"; chmod 0755 "$1/left-dir"; chmod 0750 "$1"
+    setfacl -n -m "u:65533:rw-,m::r--" "$1/left-file"
+    setfacl -n -m "u:65533:rwx,m::r-x" "$1/left-dir"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1"
+    chgrp "${SANDBOX_GROUP}" "$1/oo"; setfacl -m "d:g:${SANDBOX_GROUP}:rwx" "$1/oo"; chmod 2700 "$1/oo"
+}
+rb="${TESTDIR}/removal" rb_control="${TESTDIR}/removal-control"
+rb_make "${rb}"; rb_make "${rb_control}"
+declare -A rb_before=()
+for rb_case in left-file left-dir; do rb_before["${rb_case}"]="$(kept_state "${rb}/${rb_case}")"; done
+if [[ "$(stat -c '%a' "${rb}/oo")" == 2700 ]] && dg "${rb}/oo" && [[ "$(stat -c '%a' "${rb}/left-file")" == 644 ]]; then
+    pass "fixture: the owner-only directory carries the setgid bit and a default entry, the left file is 644"
+else
+    fail "fixture: $(stat -c '%a' "${rb}/oo") $(stat -c '%a' "${rb}/left-file") -- the cases below are not evidence"
+fi
+mk_allowlist "@ ${rb}" "@ ${rb_control}"
+rb_rc=0
+rb_out="$(setsid "${HELPER}" --remove-other-bits "${rb}" < /dev/null 2>"${TESTDIR}/removal.err")" || rb_rc=$?
+if (( rb_rc == 0 )) && [[ "${rb_out}" == "removed 2" ]]; then
+    pass "the removal exits 0 and prints the count of paths it changed"
+else
+    fail "the removal: rc=${rb_rc}, stdout '$(_san "${rb_out}")', stderr $(_san "$(cat "${TESTDIR}/removal.err")")"
+fi
+if [[ "$(stat -c '%a' "${rb}/left-file")" == 640 && "$(stat -c '%a' "${rb}/left-dir")" == 750 ]] \
+        && [[ "$(kept_state "${rb}/left-file")" == "${rb_before[left-file]}" ]] \
+        && [[ "$(kept_state "${rb}/left-dir")" == "${rb_before[left-dir]}" ]]; then
+    pass "the left paths lose their permissions for others and keep their owner, group, named entries and mask"
+else
+    fail "the left paths: $(stat -c '%a' "${rb}/left-file") $(kept_state "${rb}/left-file"), $(stat -c '%a' "${rb}/left-dir") $(kept_state "${rb}/left-dir")"
+fi
+if [[ "$(stat -c '%a' "${rb}/plain")" == 644 && "$(stat -c '%a' "${rb}/left-dir/inner")" == 644 ]] \
+        && ! g "${rb}/plain" && ! g "${rb}/left-dir/inner"; then
+    pass "a plain file and a file under the left directory are not written"
+else
+    fail "a path the removal does not leave was written: plain $(stat -c '%a' "${rb}/plain"), inner $(stat -c '%a' "${rb}/left-dir/inner")"
+fi
+if [[ "$(stat -c '%a' "${rb}/oo")" == 2700 ]] && dg "${rb}/oo"; then
+    pass "an owner-only directory keeps its residue in this mode"
+else
+    fail "the owner-only directory's residue was stripped: $(stat -c '%a' "${rb}/oo") $(getfacl -p "${rb}/oo" 2>/dev/null | tr '\n' ' ')"
+fi
+setsid "${HELPER}" "${rb_control}" < /dev/null > /dev/null 2>&1 || true
+if g "${rb_control}/plain" && ! dg "${rb_control}/oo" && [[ "$(stat -c '%a' "${rb_control}/oo")" == 700 ]]; then
+    pass "control: the grant walk over the same tree grants the plain file and strips the residue"
+else
+    fail "control: the grant walk left plain $(getfacl -p "${rb_control}/plain" 2>/dev/null | tr '\n' ' ') and oo $(stat -c '%a' "${rb_control}/oo")"
+fi
+rb_rc=0
+rb_err="$(setsid "${HELPER}" --remove-other-bits --with-git "${rb_control}" < /dev/null 2>&1 >/dev/null)" || rb_rc=$?
+assert_msg MSG-U8F9 "${rb_err}" "the removal mode beside --with-git is refused"
+if (( rb_rc == 2 )) && [[ "$(stat -c '%a' "${rb_control}/left-file")" == 640 ]]; then
+    pass "that refusal exits 2"
+else
+    fail "the refused combination: rc=${rb_rc}"
+fi
+# drive_removal_fd <path> : _safe_setfacl under the removal mode, with chmod failing on o-rwx; prints its status
+# and whether it kept the permissions for others.
+drive_removal_fd() {
+    # shellcheck disable=SC2034  # the extracted function reads the globals set here
+    (
+        set -euo pipefail
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/safe-paths.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/project-permissions.lib.sh
+        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false REMOVE_OTHER_BITS=true
+        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
+        ACL_SPEC=""
+        ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
+        chmod() { [[ "${2:-}" != o-rwx ]] || return 1; command chmod "$@"; }
+        eval "$(extract_function "${HELPER}" _safe_setfacl)"
+        rc=0; _safe_setfacl "$1" || rc=$?
+        printf 'rc=%s kept=%s removed=%s\n' "${rc}" "${_AI_TOOLS_SETFACL__OTHER_BITS_KEPT}" \
+            "${_AI_TOOLS_SETFACL__OTHER_BITS_REMOVED}"
+    )
+}
+rb_make "${TESTDIR}/removal-fd"
+rb_out="$(drive_removal_fd "${TESTDIR}/removal-fd/left-file")"
+if [[ "${rb_out}" == "rc=6 kept=true removed=false" && "$(stat -c '%a' "${TESTDIR}/removal-fd/left-file")" == 644 ]]; then
+    pass "a chmod that fails keeps the permissions for others and says so, the walk's cause to exit 1"
+else
+    fail "a chmod that fails under the removal mode: '$(_san "${rb_out}")', $(stat -c '%a' "${TESTDIR}/removal-fd/left-file")"
+fi
+rb_out="$(drive_removal_fd "${TESTDIR}/removal-fd/plain")"
+if [[ "${rb_out}" == "rc=8 kept=false removed=false" ]] && ! g "${TESTDIR}/removal-fd/plain"; then
+    pass "a path the reading does not leave returns 8 with nothing written"
+else
+    fail "a plain path under the removal mode: '$(_san "${rb_out}")'"
+fi
+
 section "ai-tools-setfacl: a root overlapping an operator's ai-tools configuration is refused"
 # The projects user's real ~/.config, which holds ~/.config/ai-tools, read as root. The fixture registry does not list
 # it, so a helper that did not refuse would exit 0 without acting; the first section's walk over a listed root is

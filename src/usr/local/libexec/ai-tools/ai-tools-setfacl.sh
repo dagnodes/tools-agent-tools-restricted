@@ -20,6 +20,12 @@
 # skip is counted and reported: on the project ROOT it means the sandbox account has no way into the tree,
 # and under `--with-git` it means the history the operator asked to share was not shared.
 #
+# Under `--remove-other-bits` the walk makes the same reading on every path it reaches and writes one thing: it takes
+# the permissions for others (o=) off each path it leaves for another account's entry or for an ACL that did not read.
+# It does not write a group, a setgid bit, an entry or a mask, and it does not strip an owner-only path's residue.
+# The claim runs it on a re-claim that does not run the grant walk. It prints `removed <count>` on stdout, the paths
+# whose permissions for others it took off, and exits 1 when they stayed on a path.
+#
 # Alongside the ACL, the walk normalizes the primary group of a DRIFTED path -- group-accessible yet not group
 # @SANDBOX_GROUP@ (it arrived by rename, inheriting neither the setgid group nor the default ACL) -- so a re-claim's
 # drift scan (acl_drift_scan in the CLI) finds the tree settled. Under `--skip-drifted` the main walk leaves a drifted
@@ -52,15 +58,18 @@ warn() {
     printf 'ai-tools-setfacl: %s\n' "${_warn_text}" >&2
 }
 
-# Args: an optional --with-git flag (anywhere) enables the one-shot .git normalization pass, and an optional
-# --skip-drifted leaves drifted paths out of the main walk; the remaining argument is the absolute project path.
+# Args: an optional --with-git flag (anywhere) enables the one-shot .git normalization pass, an optional
+# --skip-drifted leaves drifted paths out of the main walk, and --remove-other-bits, which takes neither, makes the walk
+# the removal alone; the remaining argument is the absolute project path.
 WITH_GIT=false
 SKIP_DRIFTED=false
+REMOVE_OTHER_BITS=false
 TARGET=""
 for arg in "$@"; do
     case "${arg}" in
         --with-git) WITH_GIT=true ;;
         --skip-drifted) SKIP_DRIFTED=true ;;
+        --remove-other-bits) REMOVE_OTHER_BITS=true ;;
         -*) warn MSG-C3V2 "unknown option: ${arg}"; exit 2 ;;
         *)  if [[ -z "${TARGET}" ]]; then
                 TARGET="${arg}"
@@ -69,9 +78,15 @@ for arg in "$@"; do
             fi ;;
     esac
 done
-[[ -n "${TARGET}" ]] \
-    || { printf 'usage: ai-tools-setfacl [--with-git] [--skip-drifted] <absolute-project-path>\n' >&2; exit 2; }
-readonly TARGET WITH_GIT SKIP_DRIFTED
+[[ -n "${TARGET}" ]] || {
+    printf 'usage: ai-tools-setfacl [--with-git] [--skip-drifted] <absolute-project-path>\n' >&2
+    printf '       ai-tools-setfacl --remove-other-bits <absolute-project-path>\n' >&2
+    exit 2
+}
+if ${REMOVE_OTHER_BITS} && { ${WITH_GIT} || ${SKIP_DRIFTED}; }; then
+    warn MSG-U8F9 "--remove-other-bits cannot be combined with --with-git or --skip-drifted"; exit 2
+fi
+readonly TARGET WITH_GIT SKIP_DRIFTED REMOVE_OTHER_BITS
 
 # Operator-identity resolver (operator.lib.sh): resolves the operator that owns the project. A missing lib leaves
 # ai_tools_operator__resolve_owner a fail-closed stub, so the tree is left untouched.
@@ -263,8 +278,10 @@ _is_allowed  "${canonical}" || exit 0
 # pass's. The type is read from the pinned inode, so a `.git` swapped between a file and a directory cannot have
 # the directory treated as the pointer. Returns 6 for a path left for another account's entry, with the entry
 # in _AI_TOOLS_SETFACL__LEFT_ENTRY, and 7 for one whose ACL did not read; either way _AI_TOOLS_SETFACL__OTHER_BITS_KEPT
-# says whether the bits for other accounts stayed on it.
-_AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false
+# says whether the bits for other accounts stayed on it, and _AI_TOOLS_SETFACL__OTHER_BITS_REMOVED whether this call
+# took them off. Under `--remove-other-bits` an owner-only path keeps its residue, and a path the reading does not leave
+# returns 8 without a write.
+_AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false _AI_TOOLS_SETFACL__OTHER_BITS_REMOVED=false
 _safe_setfacl() {
     local path="$1" normalize="${2:-}" expect_ident fd got_ident got_uid got_grp got_mode got_ftype
     expect_ident="$(stat -c '%d:%i' "${path}" 2>/dev/null)" || return 1
@@ -297,8 +314,8 @@ _safe_setfacl() {
     # (owner-only.lib.sh), and report it: an owner-only .git under `--with-git` is a deliberate no-op the operator has
     # to be told about, not a share that quietly skipped.
     if ai_tools_owner_only__is_owner_only "${got_mode}"; then
-        ai_tools_owner_only__strip_sandbox_residue "${fd}" "${got_ftype}" "${got_grp}" "${got_mode}" \
-            "${PROJECTS_GROUP:-}" || true
+        ${REMOVE_OTHER_BITS} || ai_tools_owner_only__strip_sandbox_residue "${fd}" "${got_ftype}" "${got_grp}" \
+            "${got_mode}" "${PROJECTS_GROUP:-}" || true
         exec {fd}<&-
         return 2
     fi
@@ -312,7 +329,7 @@ _safe_setfacl() {
     [[ "${got_ftype}" == directory ]] && default_mask=rwx
     ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${path}" \
         "${_AI_TOOLS_SETFACL__OPERATORS_GROUP_ID}"
-    _AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false
+    _AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false _AI_TOOLS_SETFACL__OTHER_BITS_REMOVED=false
     if ! ai_tools_project_permissions__get_owner_permissions path_mask "${got_mode}" \
             || ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
                 2>/dev/null)" || [[ -z "${acl_text}" ]]; then
@@ -324,11 +341,19 @@ _safe_setfacl() {
     fi
     if (( entry_search_status != 1 )); then
         if (( 8#${got_mode} & 07 )); then
-            chmod -- o-rwx "/proc/self/fd/${fd}" 2>/dev/null || _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=true
+            if chmod -- o-rwx "/proc/self/fd/${fd}" 2>/dev/null; then
+                _AI_TOOLS_SETFACL__OTHER_BITS_REMOVED=true
+            else
+                _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=true
+            fi
         fi
         exec {fd}<&-
         (( entry_search_status == 0 )) && return 6
         return 7
+    fi
+    if ${REMOVE_OTHER_BITS}; then
+        exec {fd}<&-
+        return 8
     fi
     local rc=0
     # Group ownership (plus setgid on dirs) so future entries inherit group GROUP -- the ownership inheritance
@@ -408,6 +433,7 @@ declare -i applied=0 walk_status=0
 find "${expr[@]}" 2>/dev/null \
     | { declare -a skip=()
         declare -i owneronly=0 thirdparty=0 drifted=0 rc=0 left_entry=0 left_unread=0 kept_entry=0 kept_unread=0
+        declare -i other_bits_removed=0
         declare root_thirdparty=false root_left=false
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
@@ -436,11 +462,13 @@ find "${expr[@]}" 2>/dev/null \
                    # in ai-tools-setgid.
                    [[ "${p}" == "${canonical}" ]] && root_thirdparty=true ;;
                 4) drifted=$(( drifted + 1 )) ;;
+                8) ;;
                 6|7)
                     # A left directory keeps its subtree out of the walk, as an owner-only one does: a grant inside it
                     # would open what the claim left.
                     skip+=("${p}")
                     [[ "${p}" == "${canonical}" ]] && root_left=true
+                    ! ${_AI_TOOLS_SETFACL__OTHER_BITS_REMOVED} || other_bits_removed=$(( other_bits_removed + 1 ))
                     if (( rc == 6 )); then
                         left_entry=$(( left_entry + 1 ))
                         ! ${_AI_TOOLS_SETFACL__OTHER_BITS_KEPT} || kept_entry=$(( kept_entry + 1 ))
@@ -453,8 +481,17 @@ find "${expr[@]}" 2>/dev/null \
             esac
         done
         # The counts are local to this subshell (pipe); log them here.
-        ai_tools_log__structured info "ACL-normalized ${applied} path(s) under ${canonical}" \
-            "AI_TOOLS_RESULT=ok"
+        if ${REMOVE_OTHER_BITS}; then
+            printf 'removed %d\n' "${other_bits_removed}"
+            removal_result=ok
+            (( kept_entry + kept_unread == 0 )) || removal_result=failed
+            ai_tools_log__structured info \
+                "removed the permissions for others from ${other_bits_removed} path(s) the claim leaves under ${canonical}" \
+                "AI_TOOLS_RESULT=${removal_result}"
+        else
+            ai_tools_log__structured info "ACL-normalized ${applied} path(s) under ${canonical}" \
+                "AI_TOOLS_RESULT=ok"
+        fi
         if (( owneronly )); then
             warn MSG-C9Z6 "left ${owneronly} owner-only path(s) (0600/0700) out of the sandbox account's reach"
             ai_tools_log__coded info "${_warn_code}" \
@@ -477,7 +514,9 @@ find "${expr[@]}" 2>/dev/null \
                 "left ${thirdparty} path(s) under ${canonical} untouched: owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@"
         fi
         _ai_tools_setfacl__report_left_paths "" "${left_entry}" "${left_unread}" "${kept_entry}" "${kept_unread}"
-        # The counts are this subshell's, so a project root the walk left reaches the `--with-git` pass as the status.
+        # The counts are this subshell's, so a removal that did not take, and a project root the walk left, reach
+        # the rest of the run as the status.
+        if ${REMOVE_OTHER_BITS} && (( kept_entry + kept_unread )); then exit 11; fi
         if ${root_left}; then exit 10; fi
       } || walk_status=$?
 
@@ -487,7 +526,12 @@ find "${expr[@]}" 2>/dev/null \
 # skipped (a stray credential committed into .git stays private). A `.git` FILE (submodule/worktree pointer) is not
 # a tree to normalize, so the `-d` guard skips it. Idempotent. The loop runs in this shell (process substitution, not
 # a pipe), so the counter survives. A project root the main walk left for another account's entry takes `.git` with it:
-# the pass keeps a skip list of its own, and `.git` sits under the root the walk left.
+# the pass keeps a skip list of its own, and `.git` sits under the root the walk left. The removal mode writes the bits
+# alone, and a walk whose removal did not take on a path is a step that did not apply.
+if ${REMOVE_OTHER_BITS}; then
+    (( walk_status == 11 )) && exit 1
+    exit 0
+fi
 gitdir="${canonical}/.git"
 if ${WITH_GIT} && (( walk_status == 10 )); then
     ai_tools_log__structured info "left ${gitdir} with the project root, which the walk left" "AI_TOOLS_PATH=${gitdir}"

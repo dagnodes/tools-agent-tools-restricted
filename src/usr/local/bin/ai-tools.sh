@@ -2999,6 +2999,31 @@ claim_setfacl() {
     fi
 }
 
+# claim_remove_other_bits <dir>  -- take the permissions for others (o=) off each path the claim leaves for another
+# account's entry or for an ACL that did not read, through `ai-tools-setfacl --remove-other-bits`, on a claim whose ACL
+# walk does not run, and say how many paths the helper changed, from the `removed <count>` line it prints. Returns
+# non-zero where sudo is missing, or the helper failed or kept the permissions on a path, which the caller counts
+# as a root step that did not apply.
+claim_remove_other_bits() {
+    local d="$1" helper_output="" removed=""
+    if command -v sudo >/dev/null 2>&1 && helper_output="$(sudo "${SETFACL_BIN}" --remove-other-bits "${d}")"; then
+        [[ "${helper_output}" =~ ^removed\ ([0-9]+)$ ]] && removed="${BASH_REMATCH[1]}"
+        case "${removed}" in
+            "") say "    Permissions for others (o=) removed." ;;
+            0)  say "    No permissions for others needed removal." ;;
+            1)  say "    Permissions for others (o=) removed from 1 path." ;;
+            *)  say "    Permissions for others (o=) removed from ${removed} paths." ;;
+        esac
+        [[ "${removed}" == 0 ]] || say "    Existing ACL entries and masks preserved."
+        return 0
+    fi
+    headline_warn "WARNING: permissions for others may remain" "The claim could not complete this step."
+    say ""
+    say "    Retry the removal manually:"
+    say "      ${C_BOLD}sudo ${SETFACL_BIN} --remove-other-bits $(_quote_path "${d}")${C_RST}"
+    return 1
+}
+
 # path_detail_lines <path...>  -- print each path prefixed with its owner:group and mode, the columns that show
 # at a glance why a path is flagged (the foreign or agent group) and whether its mode is what the operator expects.
 # Shared by the claim's drift report and the unclaim's residue report: both answer the same question about a path,
@@ -3696,7 +3721,7 @@ inspect_write_tree_records() {
     # the reading names.
     local -a masked_paths=()
     local -A masked_kinds=() masked_details=()
-    local masked_root_verdict="" masked_root_detail="" masked_written=0
+    local masked_root_verdict="" masked_root_detail="" masked_written=0 left_other_bits=0 left_mode
     status=complete detail=""
     _ai_tools_ai_tools__read_claim_acl_review "${d}" "${CLAIM_WORK}" masked_paths masked_kinds masked_details masked_root_verdict \
         masked_root_detail detail || status=incomplete
@@ -3704,6 +3729,12 @@ inspect_write_tree_records() {
     for scanned_path in "${masked_paths[@]}"; do
         _AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS["${scanned_path}"]=1
         [[ -d "${scanned_path}" && ! -L "${scanned_path}" ]] && _AI_TOOLS_AI_TOOLS__MASKED_LEFT_DIRECTORIES["${scanned_path}"]=1
+        # Whether the removal is needed is read over every path the walk leaves, ahead of the list's cap; a mode
+        # that does not read counts, since the removal reads it again as root.
+        left_mode="$(stat -c '%a' -- "${scanned_path}" 2>/dev/null)" || left_mode=""
+        if [[ ! "${left_mode}" =~ ^[0-7]+$ ]] || (( 8#${left_mode} & 07 )); then
+            left_other_bits=$(( left_other_bits + 1 ))
+        fi
         (( masked_written <= CLAIM_SCAN_CAP )) || continue
         masked_written=$(( masked_written + 1 ))
         owner_group_mode_before="$(stat -c '%U:%G %a' -- "${scanned_path}" 2>/dev/null)" || owner_group_mode_before='?'
@@ -3711,6 +3742,7 @@ inspect_write_tree_records() {
             "${masked_details[${scanned_path}]}" "${owner_group_mode_before}"
     done
     inspect_write_record scan masked-entries "${status}" "${detail}"
+    inspect_write_record left-other-bits "${left_other_bits}"
 
     if ${scan_group} && [[ "${owngap}" == false ]]; then
         local -a drift=()
@@ -3826,7 +3858,7 @@ claim_read_owner_inspection() {
     local listed="$1" status=0 line exclusion encoded failure=""
     local -a options=() fields=() inspect_lines=()
     local -A state_seen=() scan_seen=()
-    local root_acl_seen=""
+    local root_acl_seen="" left_other_bits_seen=""
     INSPECT_FAILURE=""
     if [[ -z "${SELF_PATH}" ]]; then
         INSPECT_FAILURE="the path of the ai-tools command did not resolve, so projects inspect was not run"
@@ -3867,6 +3899,10 @@ claim_read_owner_inspection() {
     # one would read as a complete scan that found no path.
     if [[ -z "${root_acl_seen}" ]]; then
         INSPECT_FAILURE="projects inspect did not report the project directory's ACL"
+        return 1
+    fi
+    if [[ -z "${left_other_bits_seen}" ]]; then
+        INSPECT_FAILURE="projects inspect did not report the bits for other accounts on the paths the claim leaves"
         return 1
     fi
     local -a required_scans=(sealed-setgid ancestor-config masked-entries)
@@ -3960,6 +3996,9 @@ claim_apply_inspect_record() {
             [[ -z "${root_acl_seen}" ]] || return 1
             case "${fields[1]}" in none|entry|unread) ;; *) return 1 ;; esac
             root_acl_verdict="${fields[1]}" root_acl_detail="${fields[2]}" root_acl_seen=1 ;;
+        left-other-bits:2)
+            [[ -z "${left_other_bits_seen}" && "${fields[1]}" =~ ^[0-9]+$ ]] || return 1
+            left_other_bits_count="${fields[1]}" left_other_bits_seen=1 ;;
         masked-entry:5)
             case "${fields[2]}" in entry|unread) ;; *) return 1 ;; esac
             PATH_DETAIL_BEFORE["${fields[1]}"]="${fields[4]}"
@@ -4151,7 +4190,7 @@ cmd_project_claim() {
     local label_scan_detail="" label_capped=false
     local -a sealed_setgid=() ancestor_configs=() masked_paths=()
     local -A masked_kinds=() masked_details=()
-    local masked_scan_detail="" masked_capped=false root_acl_verdict="" root_acl_detail=""
+    local masked_scan_detail="" masked_capped=false root_acl_verdict="" root_acl_detail="" left_other_bits_count=0
     local sealed_setgid_scan_result=complete ancestor_config_scan_result=complete
     local scan_wanted=false
     { ${listed} || ${reenable}; } && scan_wanted=true
@@ -4429,6 +4468,10 @@ cmd_project_claim() {
     if [[ "${owngap}" == true ]] || ${need_acl} || ${need_label} || ${needs_acl_entry_repair}; then
         heavy=true
     fi
+    # The permissions for others on the paths the claim leaves come off in the ACL walk where one runs, and in the walk
+    # claim_remove_other_bits runs where none does; the answers to the questions settle which walk runs.
+    local removal_pending=false
+    if (( left_other_bits_count )) && ! ${need_acl} && ! ${needs_acl_entry_repair}; then removal_pending=true; fi
     # Not said on a pristine tree (cli.rule.md, `projects create`). The warning is what the operator sees of the fact
     # that an unclaim normalizes rather than restores (ai-tools-unclaim's header).
     if ${heavy} && ! ${fresh}; then
@@ -4471,7 +4514,7 @@ cmd_project_claim() {
             && ! ${need_filemode} && ! ${need_acl} && ! ${need_label} && ! ${need_git} \
             && ! ${git_unreadable} && ! ${filemode_unreadable} \
             && (( ${#drift[@]} == 0 && ${#label_drift[@]} == 0 && ${#paths_with_narrow_acl_entries[@]} == 0 \
-                  && ${#TRAVERSAL_GRANT_PATHS[@]} == 0 )); then
+                  && ${#TRAVERSAL_GRANT_PATHS[@]} == 0 && left_other_bits_count == 0 )); then
         skip_listed_note
         sealed_setgid_note
         ancestor_config_note
@@ -4506,6 +4549,12 @@ cmd_project_claim() {
     ${need_acl} && say "    - apply group-permission ACL (default + access g:${SANDBOX_GROUP}:rwx, masked to your own permissions on each path)"
     ${needs_acl_entry_repair} \
         && say "    - apply the group-permission ACL again: ${narrow_acl_entry_path_count} file(s) carry an earlier claim's entries"
+    if ${removal_pending}; then
+        local removal_paths="${left_other_bits_count} paths"
+        (( left_other_bits_count != 1 )) || removal_paths="1 path"
+        say "    - remove permissions for others (o=) from ${removal_paths} where"
+        say "      the agent's access cannot be safely extended"
+    fi
     ${need_label} && say "    - apply SELinux ai_tools_project_t label"
     (( ${#label_drift[@]} )) \
         && say "    - SELinux type differs on ${#label_drift[@]} path(s) -- you will be asked to relabel the tree (default no)"
@@ -4542,7 +4591,7 @@ cmd_project_claim() {
 
     # Heavy steps close the Review block behind the proceed confirm, which `--yes` pre-answers with the SELinux type
     # question; a pristine tree skips it with the warnings it authorizes.
-    if ${heavy} && ! ${fresh}; then
+    if { ${heavy} || ${removal_pending}; } && ! ${fresh}; then
         ${ASSUME_YES} || confirm "Apply these pending steps to the tree in place?" n \
             || die "aborted"
     fi
@@ -4663,9 +4712,12 @@ cmd_project_claim() {
     # ── Apply block: the approved steps run back to back, each reporting one result line; the closing ✓ is the claim's
     # completion. The headline opens only over a step that runs: with every repair declined there is none, and an empty
     # block would read as work done. ──
+    local run_removal=false
+    if ${removal_pending} && ! ${do_git} && ! ${do_drift}; then run_removal=true; fi
     local apply_steps=false
     if [[ "${safedir}" != true || "${owngap}" == true ]] || ${need_filemode} || ${need_acl} || ${do_git} \
-            || ${need_label} || ${do_drift} || ${do_label_drift} || ${needs_acl_entry_repair} || ${TRAVERSAL_GRANT_CONFIRMED}; then
+            || ${need_label} || ${do_drift} || ${do_label_drift} || ${needs_acl_entry_repair} \
+            || ${TRAVERSAL_GRANT_CONFIRMED} || ${run_removal}; then
         apply_steps=true
     fi
     if ${apply_steps}; then headline "Applying claim steps" "${d}"; fi
@@ -4696,6 +4748,9 @@ cmd_project_claim() {
     if ${scan_wanted} && [[ "${owngap}" == false ]] && ! ${do_drift}; then skip_drifted=true; fi
     if ! ${stopped} && { ${need_acl} || ${do_git} || ${do_drift} || ${needs_acl_entry_repair}; }; then
         claim_setfacl "${d}" "${do_git}" "${skip_drifted}" || note_root_failure || stopped=true
+    fi
+    if ! ${stopped} && ${run_removal}; then
+        claim_remove_other_bits "${d}" || note_root_failure || stopped=true
     fi
     if ! ${stopped} && { ${need_label} || ${do_label_drift}; }; then
         claim_relabel "${d}" || note_root_failure || stopped=true
