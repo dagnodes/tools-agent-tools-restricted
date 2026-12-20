@@ -47,7 +47,7 @@ if [[ "$(own "${wt}")" == "${PROJECTS_USER}" && "$(own "${go}")" == "${PROJECTS_
 else
     fail "default did not reclaim: app.js=$(own "${wt}") .git/obj=$(own "${go}")"
 fi
-if grep -qE 'agent-owned path\(s\) under' <<<"${runA_out}" \
+if grep -qE 'agent-owned paths? under .*, including:' <<<"${runA_out}" \
         && grep -qE 'handed back [0-9]+ path\(s\)' <<<"${runA_out}"; then
     pass "batch run reports the pre-scan count and the handed-back total"
 else

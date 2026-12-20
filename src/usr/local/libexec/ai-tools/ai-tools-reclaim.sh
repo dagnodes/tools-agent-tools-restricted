@@ -143,7 +143,8 @@ if (( ${#paths[@]} == 0 )); then
     exit 0
 fi
 
-warn "${#paths[@]} agent-owned path(s) under ${canonical}, e.g.:"
+paths_counted="${#paths[@]} agent-owned paths"; (( ${#paths[@]} != 1 )) || paths_counted="1 agent-owned path"
+warn "${paths_counted} under ${canonical}, including:"
 for path in "${paths[@]:0:3}"; do
     read -r og m < <(stat -c '%U:%G %a' "${path}" 2>/dev/null) || { og='?'; m='?'; }
     printf '  %-18s %-4s %s\n' "${og}" "${m}" "$(ai_tools_log__sanitize "${path}")" >&2
@@ -164,7 +165,8 @@ done
 
 # Default yes: handing agent-written files back to their operator is the reclaim's whole point, so Enter (and a no-tty
 # batch run) proceeds; n leaves ownership as it stands.
-if ! ai_tools_msg__confirm "Hand back all ${#paths[@]} path(s)?" y; then
+hand_back_question="Hand back all ${#paths[@]} paths?"; (( ${#paths[@]} != 1 )) || hand_back_question="Hand back 1 path?"
+if ! ai_tools_msg__confirm "${hand_back_question}" y; then
     warn MSG-T9M5 "declined; ownership left as it stands"
     ai_tools_log__coded info "${_warn_code}" "reclaim: declined for ${canonical}" \
         "AI_TOOLS_RESULT=refused"
