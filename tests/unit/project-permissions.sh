@@ -590,9 +590,9 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
         done
         printf '%s' "${result}"
     }
-    live_gaining_case() {  # live_gaining_case <what> <type> <mode> <acl-modification> <entry-prefix>
-        local what="$1" type="$2" mode="$3" modification="$4" prefix="$5" path before after added acl_text got=""
-        local status=0 owner_mask="" default_mask=""
+    live_gaining_case() {  # live_gaining_case <what> <type> <mode> <acl-modification> <entry-prefix> [expect-loss]
+        local what="$1" type="$2" mode="$3" modification="$4" prefix="$5" expect_loss="${6:-}" path before after added
+        local acl_text got="" status=0 owner_mask="" default_mask="" removed
         path="${live_gaining}/${what// /-}"
         if [[ "${type}" == d ]]; then mkdir "${path}"; default_mask=rwx; else : > "${path}"; fi
         chmod "${mode}" "${path}"
@@ -615,6 +615,14 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
         else
             fail "gaining entry, live: ${what}: ${prefix} ${before} -> ${after}, added ${added}, but the calculation is ${status}${got:+ (${got})}"
         fi
+        if [[ -n "${expect_loss}" ]]; then
+            removed="$(added_bits "${after}" "${before}")"
+            if [[ "${removed}" != --- ]]; then
+                pass "gaining entry, live: ${what}: the write takes ${removed} away from the entry in effect"
+            else
+                fail "gaining entry, live: ${what}: the narrowing control lost no bit (${before} -> ${after}) -- it is not evidence"
+            fi
+        fi
     }
     if setfacl -m "u:65533:r--" "${live_gaining}" 2>/dev/null; then
         setfacl -b "${live_gaining}"
@@ -625,10 +633,11 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
         live_gaining_case "control 660 file rw- entry" f 660 "u:65533:rw-,m::rw-" "user:65533"
         live_gaining_case "control 640 file r-- entry" f 640 "u:65533:r--,m::r--" "user:65533"
         live_gaining_case "control default entry in effect" d 750 "d:u:65533:r-x,d:m::r-x" "default:user:65533"
-        # The narrowing control: on a 640 file whose rwx entry is in effect under an rwx mask, the walk's rw- takes
-        # execute away and does not add a bit, so the calculation answers 1 where a test of changed permissions would
-        # not.
-        live_gaining_case "control 640 file rwx entry narrowed" f 640 "u:65533:rwx,m::rwx" "user:65533"
+        # The narrowing control: a file chmod'ed 640 whose mask the fixture then sets to rwx, so it reads 670, holds
+        # an rwx entry in effect; the walk's rw- takes execute away and does not add a bit, so the calculation answers 1
+        # where a test of changed permissions would not, and the loss is asserted beside it.
+        live_gaining_case "control 670 file (640 under an rwx mask) rwx entry narrowed" f 640 "u:65533:rwx,m::rwx" \
+            "user:65533" expect-loss
     else
         skip "gaining entry, live" "setfacl refused an ACL on ${TESTDIR}"
     fi
@@ -785,8 +794,12 @@ for exempt_case in inside outside unresolved; do
     exempt_verify_names=false
     [[ "${gc_detail}" == *"has a conflicting ACL entry group:990:rw-"* ]] && exempt_verify_names=true
     exempt_want=true; [[ "${exempt_case}" == inside ]] && exempt_want=false
+    # Inside the area the verification passes over the entry and reaches its next check, the operator's entry
+    # the fixture lacks, so the alternate verdict is that drift, named, and not any detail without the conflict.
+    exempt_alternate="access: user:${op_uid}: is written as no entry, not rwx"
     if { (( exempt_scan_status == 0 )) && [[ "${exempt_want}" == true ]] && ${exempt_verify_names}; } \
-            || { (( exempt_scan_status == 1 )) && [[ "${exempt_want}" == false ]] && ! ${exempt_verify_names}; }; then
+            || { (( exempt_scan_status == 1 )) && [[ "${exempt_want}" == false ]] && [[ "${gc_outcome}" == drift \
+                 && "${gc_detail}" == "${exempt_alternate}" ]]; }; then
         pass "exempt group, ${exempt_label}: the scan's calculation (${exempt_scan_status}) and the verification (${gc_outcome}) agree"
     else
         fail "exempt group, ${exempt_label}: scan ${exempt_scan_status} '${exempt_scan_entry}', verification ${gc_outcome} (${gc_detail})"

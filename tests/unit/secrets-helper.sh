@@ -392,6 +392,17 @@ if command grep -qE '^default:mask::r-x' <<<"$(getfacl -p -n "${proj}/opendir" 2
     else
         fail "a default entry in effect: $(_san "$(cat "${TESTDIR}/unlock.out")")"
     fi
+    # Accepted on a terminal, the unlock opens the directory, exits 0, and leaves the named entry as the operator set
+    # it, still in effect under the default mask the unlock writes.
+    run_helper_answering y "${TESTDIR}/unlock.out" unlock "${proj}/opendir"
+    unlocked_acl="$(getfacl -p -n "${proj}/opendir" 2>/dev/null)"
+    if (( HELPER_RC == 0 )) && command grep -qE '^default:user:65533:r-x([[:space:]]|$)' <<<"${unlocked_acl}" \
+            && ! command grep -qE '^default:user:65533:r-x[[:space:]]+#effective:(-|r-)-' <<<"${unlocked_acl}" \
+            && [[ "$(stat -c '%a' "${proj}/opendir")" == 2770 ]]; then
+        pass "an accepted unlock exits 0, opens the directory to 2770, and the default entry stays in effect"
+    else
+        fail "the accepted unlock: rc=${HELPER_RC}, $(stat -c '%a' "${proj}/opendir"), $(tr '\n' ' ' <<<"${unlocked_acl}"): $(_san "$(cat "${TESTDIR}/unlock.out")")"
+    fi
 else
     fail "fixture: the default mask was not recalculated to r-x -- the case is not evidence"
 fi

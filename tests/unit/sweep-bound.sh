@@ -654,9 +654,16 @@ else
             <<<"$(getfacl -p -n -- "${SS_PROJECT}/masked" 2>/dev/null)"; then
         pass "fixture: the sandbox-owned directory holds uid 65533's rwx entry at r-x"
         ss_calls="${TESTDIR}/session-start.calls"; : > "${ss_calls}"
+        # The client records each call, the group pass's exit status, and the masked directory's owner, group, mode
+        # and mask as the group pass left them, ahead of any handback.
         ss_client="printf '%s %s\n' \"\$1\" \"\$2\" >> $(printf '%q' "${ss_calls}")
             case \"\$1\" in
-                SETGID) setsid -w ${SETGID_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 ;;
+                SETGID) ss_rc=0; setsid -w ${SETGID_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 || ss_rc=\$?
+                        printf 'SETGID-STATUS %s\n' \"\${ss_rc}\" >> $(printf '%q' "${ss_calls}")
+                        printf 'AFTER-SETGID %s mask %s\n' \"\$(stat -c '%U:%G %a' $(printf '%q' "${SS_PROJECT}/masked"))\" \\
+                            \"\$(getfacl -p -n -- $(printf '%q' "${SS_PROJECT}/masked") 2>/dev/null | sed -n 's/^mask:://p')\" \\
+                            >> $(printf '%q' "${ss_calls}")
+                        return \"\${ss_rc}\" ;;
                 CHOWN)  setsid -w ${CHOWN_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 ;;
             esac"
         # shellcheck disable=SC2016  # the inner bash expands these
@@ -674,6 +681,19 @@ else
             pass "control: the session-start pass asked for the group pass and the handback of the directory"
         else
             fail "control: the session-start pass's calls: $(_san "$(cat "${ss_calls}")")"
+        fi
+        ss_setgid_line="$(command grep -nxF "SETGID ${SS_PROJECT}" "${ss_calls}" | cut -d: -f1 | awk 'NR == 1')"
+        ss_chown_line="$(command grep -nxF "CHOWN ${SS_PROJECT}/masked" "${ss_calls}" | cut -d: -f1 | awk 'NR == 1')"
+        if command grep -qxF "SETGID-STATUS 0" "${ss_calls}" && (( ${ss_setgid_line:-0} > 0 \
+                && ${ss_chown_line:-0} > ${ss_setgid_line:-0} )); then
+            pass "the group pass exits 0, ahead of the directory's handback"
+        else
+            fail "the group pass's status and order: $(_san "$(cat "${ss_calls}")")"
+        fi
+        if command grep -qxF "AFTER-SETGID ${SANDBOX_USER}:${SANDBOX_GROUP} 750 mask r-x" "${ss_calls}"; then
+            pass "between the two, the masked directory is still the sandbox account's at 750, mask r-x, without the setgid bit"
+        else
+            fail "the masked directory after the group pass: $(_san "$(command grep AFTER-SETGID "${ss_calls}")")"
         fi
         if [[ "$(stat -c '%U' "${SS_PROJECT}/masked")" == "${PROJECTS_USER}" && "$(ss_mask "${SS_PROJECT}/masked")" == "${ss_before}" ]] \
                 && (( (8#$(stat -c '%a' "${SS_PROJECT}/masked") & 8#2000) == 0 )); then

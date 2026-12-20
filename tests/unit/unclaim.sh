@@ -315,22 +315,23 @@ fi
 
 # A path the claim left for another account's masked entry is reverted like any other path the unclaim accepts: its ACL
 # is cleared, the other account's entry with it, and it is regrouped to the target group without group write. One such
-# file starts at 640 in the target group, and one in the sandbox group with group write in effect and the entry's
-# execute withheld by the mask, so the regroup, the write removal and the cleared ACL each show on it. The file beside
-# them, carrying the claim's own entries, is the control.
+# file starts at 640 in the target group, and one at 760 in the sandbox group, its rwx entry held at rw- by the mask
+# while its owner executes it, so the claim's mask of rwx would bring the entry's execute into effect and the claim
+# leaves it; the regroup, the write removal and the cleared ACL each show on it, 760 to 740. The file beside them,
+# carrying the claim's own entries, is the control.
 section "ai-tools-unclaim: a path the claim left for another account's entry"
 ul="${TESTDIR}/unclaim-left"
 mkdir -p "${ul}"; : > "${ul}/left"; : > "${ul}/left-shared"; : > "${ul}/claimed"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ul}"
-chmod 2770 "${ul}"; chmod 0640 "${ul}/left"; chmod 0660 "${ul}/claimed" "${ul}/left-shared"
+chmod 2770 "${ul}"; chmod 0640 "${ul}/left"; chmod 0660 "${ul}/claimed"; chmod 0760 "${ul}/left-shared"
 chgrp "${SANDBOX_GROUP}" "${ul}" "${ul}/claimed" "${ul}/left-shared"
 setfacl -n -m "u:65533:rw-,m::r--" "${ul}/left"
 setfacl -n -m "u:65533:rwx,g::rw-,m::rw-" "${ul}/left-shared"
 setfacl -m "g:${SANDBOX_GROUP}:rwX,o::-" "${ul}/claimed"
 if command grep -q "^user:65533:rw-" <<<"$(getfacl -p -n "${ul}/left" 2>/dev/null)" \
-        && [[ "$(stat -c '%a %G' "${ul}/left-shared")" == "660 ${SANDBOX_GROUP}" ]] \
+        && [[ "$(stat -c '%a %G' "${ul}/left-shared")" == "760 ${SANDBOX_GROUP}" ]] \
         && command grep -qx "user:65533:rwx[[:space:]]*#effective:rw-" <<<"$(getfacl -p -n "${ul}/left-shared" 2>/dev/null)"; then
-    pass "fixture: both left files hold uid 65533's masked entry, the second at 660 in the sandbox group"
+    pass "fixture: both left files hold uid 65533's masked entry, the second at 760 in the sandbox group"
 else
     fail "fixture: the left files are not as the cases below need -- they are not evidence"
 fi
@@ -341,9 +342,9 @@ if (( ul_rc == 0 )); then
 else
     fail "the unclaim over the left files exited ${ul_rc}"
 fi
-if [[ "$(getfacl -p -c -n "${ul}/left-shared" 2>/dev/null)" == $'user::rw-\ngroup::r--\nother::---' ]] \
-        && [[ "$(stat -c '%a %G' "${ul}/left-shared")" == "640 ${PROJECTS_GROUP}" ]]; then
-    pass "the shared left file is regrouped, loses group write, and holds the base ACL alone"
+if [[ "$(getfacl -p -c -n "${ul}/left-shared" 2>/dev/null)" == $'user::rwx\ngroup::r--\nother::---' ]] \
+        && [[ "$(stat -c '%a %G' "${ul}/left-shared")" == "740 ${PROJECTS_GROUP}" ]]; then
+    pass "the shared left file is regrouped, loses group write, and holds the base ACL alone: 760 to 740"
 else
     fail "the shared left file after the unclaim: $(stat -c '%a %G' "${ul}/left-shared") $(getfacl -p -c -n "${ul}/left-shared" 2>/dev/null | tr '\n' ' ')"
 fi

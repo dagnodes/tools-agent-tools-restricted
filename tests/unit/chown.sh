@@ -488,31 +488,34 @@ kept_dir() {
     mkdir "${d}"; chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${d}"; chmod "$2" "${d}"
     [[ -z "${3:-}" ]] || setfacl -n -m "$3" "${d}"
 }
-for kept_case in "kept-750 0750 750" "kept-550 0550 550" "kept-755 0755 750"; do
-    read -r kept_name kept_mode kept_want <<<"${kept_case}"
+# The 755 directory starts in the projects user's group, a group other than the one the handback gives it, so its row
+# reads the regroup and the whole mode change, 755 -> 750, from the report; each run's exit status is read.
+for kept_case in "kept-750 0750 750 750" "kept-550 0550 550 550" "kept-755 0755 750 755 -> 750"; do
+    read -r kept_name kept_mode kept_want kept_report <<<"${kept_case}"
     kept_dir "${kept_name}" "${kept_mode}" "u:65533:rwx,m::r-x"
+    [[ "${kept_name}" != kept-755 ]] || chgrp "${PROJECTS_GROUP}" "${proj}/${kept_name}"
     if ! entry_masked "${proj}/${kept_name}" user:65533:rwx r-x; then
         fail "fixture: ${kept_name} does not hold uid 65533's rwx entry at r-x -- the case is not evidence"; continue
     fi
-    kept_err="${TESTDIR}/${kept_name}.err"; run "${proj}/${kept_name}" "${kept_err}"
+    kept_start_group="$(stat -c '%G' "${proj}/${kept_name}")"
+    kept_err="${TESTDIR}/${kept_name}.err" kept_rc=0
+    setsid "${HELPER}" "${proj}/${kept_name}" < /dev/null > /dev/null 2>"${kept_err}" || kept_rc=$?
     kept_out="$(cat "${kept_err}")"
-    if [[ "$(stat -c '%U:%G' "${proj}/${kept_name}")" == "${PROJECTS_USER}:${SANDBOX_GROUP}" \
+    if (( kept_rc == 0 )) && [[ "$(stat -c '%U:%G' "${proj}/${kept_name}")" == "${PROJECTS_USER}:${SANDBOX_GROUP}" \
             && "$(perm "${proj}/${kept_name}")" == "${kept_want}" && "$(mask_of "${proj}/${kept_name}")" == r-x ]] \
             && entry_masked "${proj}/${kept_name}" user:65533:rwx r-x; then
-        pass "a ${kept_mode} directory with uid 65533's rwx entry under r-x: handed back, ${kept_want}, the mask still r-x"
+        pass "a ${kept_mode} directory in ${kept_start_group} with uid 65533's rwx entry under r-x: exit 0, handed back to ${SANDBOX_GROUP}, ${kept_want}, the mask still r-x"
     else
-        fail "the ${kept_mode} directory ended $(stat -c '%U:%G' "${proj}/${kept_name}") $(perm "${proj}/${kept_name}") mask $(mask_of "${proj}/${kept_name}")"
+        fail "the ${kept_mode} directory: exit ${kept_rc}, ended $(stat -c '%U:%G' "${proj}/${kept_name}") $(perm "${proj}/${kept_name}") mask $(mask_of "${proj}/${kept_name}")"
     fi
     assert_msg MSG-H4R4 "${kept_out}" "the ${kept_mode} directory whose mask the handback kept is reported"
-    if command grep -qF "mode ${kept_mode#0}" <<<"${kept_out}" && command grep -qF "user:65533:rwx" <<<"${kept_out}" \
+    if command grep -qF "mode ${kept_report} --" <<<"${kept_out}" && command grep -qF "user:65533:rwx" <<<"${kept_out}" \
             && command grep -qF "with its ACL mask kept at r-x" <<<"${kept_out}"; then
-        pass "its report names the entry, the mask it kept and the mode it ended at"
+        pass "its report names the entry, the mask it kept and the mode, ${kept_report}"
     else
         fail "its report: $(_san "${kept_out}")"
     fi
 done
-# A mask that allows write and search and withholds read from an entry holding it: the handback's rwx would add read,
-# so the mask stays `-wx`, and the sandbox group, under that mask, still writes there.
 kept_dir kept-wx 0730 "u:65533:rwx,m::-wx"
 run "${proj}/kept-wx"
 if [[ "$(mask_of "${proj}/kept-wx")" == -wx ]] && runuser -u "${SANDBOX_USER}" -- touch "${proj}/kept-wx/agent-file" 2>/dev/null; then
