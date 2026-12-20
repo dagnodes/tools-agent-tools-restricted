@@ -1393,6 +1393,17 @@ drive_rows() {
     expect "that stop exits 1"                                       rc_is 1
     expect "the directory is gone, and no grant helper ran"          cr_stopped "${cr_parent}/new-for"
     expect "the target's registry holds no line for it"              test "$(st_for "${cr_parent}/new-for")" = absent
+    # The read of the new root and the removal of a stopped one run as the target on a `--for` run, so a caller sudo
+    # does not let run getfacl, rmdir or stat as the target is refused before the snapshot and the mkdir.
+    local cr_command
+    for cr_command in getfacl rmdir stat; do
+        seed_for; cli_stub_reset; cli_stub_no_grant "${cr_command}"
+        drive cli ai-tools.projects.create "$(f for)" "${FOR_USER}" "${cr_parent}/new-runas-${cr_command}"
+        assert_msg MSG-Z6Q6 "${out}" "create --for without a grant to run ${cr_command} as the target is refused"
+        expect "that refusal exits 1 (${cr_command})"                rc_is 1
+        expect "before the mkdir (${cr_command})"                    test ! -e "${cr_parent}/new-runas-${cr_command}"
+        expect "and before the snapshot, with no helper called (${cr_command})" cli_log_empty
+    done
     setfacl -b "${cr_parent}"
     seed; cli_stub_reset; drive cli_tty 'n\n' ai-tools.projects.create "${cr_parent}/new-plain"
     expect "control: the same parent without the entry creates and claims as before" rc_is 0

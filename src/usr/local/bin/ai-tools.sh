@@ -9022,7 +9022,7 @@ require_runas_target() {
     [[ -n "${FOR_OPERATOR}" ]] || return 0
     local -a needed=()
     case "${COMMAND}" in
-        "projects create") needed=(mkdir git tee chmod chgrp setfacl "${SELF_PATH}") ;;
+        "projects create") needed=(mkdir getfacl rmdir stat git tee chmod chgrp setfacl "${SELF_PATH}") ;;
         "projects claim")  needed=("${SELF_PATH}") ;;
         "projects remove") needed=(stat find rm) ;;
         *) return 0 ;;
