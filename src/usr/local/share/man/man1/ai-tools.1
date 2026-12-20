@@ -671,8 +671,9 @@ Take back ownership of the files the agent wrote under the project \(em includin
 the
 .B .git
 tree the per-session sweeps skip \(em without unclaiming it: the project stays
-registered and the agent keeps its access. This is the on-demand form of the
-ownership handback. Runs via
+registered. A directory whose ACL mask the handback keeps, where raising it would
+widen another account's entry, can leave the agent unable to go on writing in it.
+This is the on-demand form of the ownership handback. Runs via
 .BR sudo .
 Without
 .I DIRECTORY
@@ -1147,8 +1148,17 @@ the
 .B "rm \-rf"
 that removes them. For
 .B "projects claim"
-it covers a SELinux label step that failed: the other steps applied, and
-a re-run applies the label. For
+it covers a step that did not complete, a walk that could not write a path
+among them: the steps that completed stay applied, and the command each failed
+step printed runs it again, since a re-run schedules its steps from the project
+directory's state and does not repeat a write that failed inside the tree;
+a SELinux label step that failed is one a re-run applies. For
+.B "projects create"
+it also covers a new directory whose ACL, inherited from its parent, would give
+another account a permission once opened, or does not read: the directory is
+removed. For
+.B "projects handback"
+it covers a path whose handback did not complete. For
 .B "projects unclaim"
 it covers a label reversal that failed, or that left hardlinked files at their
 type: the registries and the hand-back applied, and the printed command

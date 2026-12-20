@@ -113,6 +113,12 @@ or the parent's own group where that is neither the agent's group nor, inside
 the clone area, the operators group. The claim goes on, and the block names
 the entry; review that directory's ACL and claim again, or work in a clone.
 
+The question and the grant each read every parent again. A parent whose ACL
+no longer allows the grant, or cannot be verified, is left out of the question,
+and at the grant it is not changed: `Traverse access was not granted.` names
+the directory and the reason, without a `setfacl` line, and the claim counts
+the step as not complete.
+
 ## Secret lockdown before any access
 
 The scan runs before any step that widens the agent's access, and it is
@@ -354,11 +360,33 @@ Review the directory's ACL and claim again, or withdraw the claim
 with `atr projects unclaim`, which removes the extended ACL entries and does
 not restore the project's original permissions.
 
+## A step that does not complete
+
+```text
+WARNING
+  Claim completed with permission errors. Some paths may remain
+  inaccessible to the agent.
+
+  2 steps did not complete.
+  Correct the reported errors, then retry the affected steps using
+  the commands shown above.
+```
+
+A step that did not run, and a walk that could not write a path, do not
+complete. The walk goes on past such a path and reports how many it could not
+write; the log names each one and the operation that failed. The step's line
+prints the command that runs the step again. Where steps remain, the claim then
+asks whether to go on with them (default No). A claim that tried every step
+closes as above. One that stopped before a step closes with `WARNING: the claim
+did not complete` and the `atr projects claim` that applies the steps it did
+not try. A second claim does not repeat a write that failed inside the tree,
+since it schedules its steps from the project directory's state: the command
+the step printed does.
+
 ## Exit status
 
 0 when the tree is claimed or there was no work; 1 when the path was refused,
-the disabled project was not re-enabled, a root step failed, the last
-with the pending steps named — a re-run applies exactly those — or the claim
+the disabled project was not re-enabled, a step did not complete, or the claim
 stopped at a step that skipped the project directory; 2 for a rejected command
 line (a missing directory, an unknown option, a `--format` other than `tsv`); 3
 when the path is a protected system directory or a home root; 4 when a drifted

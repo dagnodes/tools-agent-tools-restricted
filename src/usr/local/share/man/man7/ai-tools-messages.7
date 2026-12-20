@@ -210,6 +210,10 @@ ai\-tools: do not run as root \-\- run as the projects user, without sudo
 ERROR.
 projects secrets unlock does not take \-\-yes: its question is answered at a terminal, after the list
 .TP
+.B MSG-H8K4
+ERROR.
+project creation stopped \-\- ACL verification failed
+.TP
 .B MSG-J2A7
 ERROR.
 unknown projects claim option: ${a} (allowed: \-y/\-\-yes, \-\-format tsv)
@@ -469,6 +473,10 @@ unknown projects clone option: $1 (see: atr \-\-help)
 .B MSG-V3N7
 ERROR.
 the provider resolver is unavailable: ${ENABLED_AGENTS_ERROR}
+.TP
+.B MSG-V8K9
+ERROR.
+project creation stopped \-\- inherited ACL conflict
 .TP
 .B MSG-V8Z5
 ERROR.
@@ -2174,6 +2182,10 @@ ERROR.
 the installed libraries do not define ${required_function} \-\- no path was changed; reinstall ai\-tools\-base
 .SS ai-tools-setfacl
 .TP
+.B MSG-A7R8
+WARNING.
+could not finish scanning ${scanned} (find exited ${listing_status:\-without a status}).
+.TP
 .B MSG-C3V2
 WARNING.
 unknown option: ${arg}
@@ -2228,7 +2240,11 @@ WARNING.
 .TP
 .B MSG-V3W8
 WARNING.
-setfacl not found \-\- skipping ACL normalization for ${TARGET}
+setfacl not found. The ACL step could not run for ${TARGET}.
+.TP
+.B MSG-V7C5
+WARNING.
+ACL changes failed on ${paths}${scope}. Other paths may have been updated.
 .TP
 .B MSG-W9K4
 WARNING.
@@ -2251,9 +2267,17 @@ left ${thirdparty} director(ies) owned by neither ${PROJECTS_USER} nor @SANDBOX_
 WARNING.
 skipped group and setgid changes on ${left_directories} and their contents \-\- their ACLs could not be verified
 .TP
+.B MSG-J5G5
+WARNING.
+could not finish scanning project directories (find exited ${listing_end:\-without a status}).
+.TP
 .B MSG-J8R9
 WARNING.
 refused the start ${canonical}: it is at or under ${skipped_component} (${skipped_reason}), which a walk from the project root skips \-\- no directory was normalized
+.TP
+.B MSG-N4Y8
+WARNING.
+group or setgid changes failed on ${failed_directories}. Other directories may have been updated.
 .TP
 .B MSG-R9N6
 WARNING.

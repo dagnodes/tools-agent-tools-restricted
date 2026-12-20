@@ -20,9 +20,9 @@ in on its first line and acts on it.
 Walks the project and hands every file the agent still owns back to you,
 with the same checks the handback that runs by itself applies
 ([Permissions](permissions.md)): a file you wrote is not touched,
-and a secret-named file comes back yours alone. The project stays claimed
-and the agent keeps its access; only the owner of those files moves. It runs
-through `sudo`.
+and a secret-named file comes back yours alone. The project stays claimed,
+and the files' owner moves to you; what a directory whose ACL mask is kept
+leaves the agent is below. It runs through `sudo`.
 
 ## When to run it
 
@@ -51,6 +51,16 @@ and keeps what the kept mask allows. To give it write anyway, review every
 entry first with `getfacl -e`: `chmod g+w` on the directory raises the mask
 for each masked entry, not only the one the line names, and the agent also
 needs search permission on the directory and its parents to use it.
+
+Before it asks, the review states this for a run whose paths include
+a directory.
+
+## A file that is not handed back
+
+Where a file's handback does not complete, the run prints what was reported
+for it, closes with how many paths it handed back and how many it did not, and
+`atr projects handback` exits 1. A directory whose mask was kept counts as
+handed back.
 
 It is not the opposite of a claim: `projects unclaim` takes the agent's access
 off a tree ([Unclaim](unclaim.md)); this command changes who owns files inside
