@@ -406,7 +406,8 @@ if command grep -qE '^default:mask::r-x' <<<"$(getfacl -p -n "${proj}/opendir" 2
 else
     fail "fixture: the default mask was not recalculated to r-x -- the case is not evidence"
 fi
-setfacl -k "${proj}/opendir"
+# The accepted unlock opened the directory, so the held-back case starts from a fresh, owner-only tree.
+build_tree
 setfacl -n -m "d:u::rwx,d:g::---,d:o::---,d:u:65533:rwx,d:m::r-x" "${proj}/opendir"
 refused "an owner-only directory carrying another account's default entry the default mask holds back" MSG-G5P7 1 \
     unlock "${proj}/opendir"
