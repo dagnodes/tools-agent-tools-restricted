@@ -1093,7 +1093,7 @@ retag_allow() {
         fi
         if ! report_unrenderable_registry_line; then
             warn "could not ${op} ${dir} in ${FOR_OPERATOR}'s project registry -- run:"
-            say  "      ${C_BOLD}sudo ${ALLOWLIST_BIN} --operator ${FOR_OPERATOR} --${op} ${dir}${C_RST}"
+            say  "      ${C_BOLD}sudo ${ALLOWLIST_BIN} --operator ${FOR_OPERATOR} --${op} $(_quote_path "${dir}")${C_RST}"
         fi
         return 1
     fi
@@ -1540,14 +1540,14 @@ reg_safedir() {
     fi
     if ! command -v sudo >/dev/null 2>&1; then
         warn "sudo not found -- cannot register git safe.directory automatically"
-        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} $(_quote_path "${dir}")${C_RST}"
         return 0
     fi
     if sudo "${SAFEDIR_BIN}" "${dir}"; then
         say "    git safe.directory: added"
     else
         warn "could not register git safe.directory -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} $(_quote_path "${dir}")${C_RST}"
         return 1
     fi
 }
@@ -1566,14 +1566,14 @@ unreg_safedir() {
     fi
     if ! command -v sudo >/dev/null 2>&1; then
         warn "sudo not found -- cannot remove git safe.directory automatically"
-        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} --remove ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} --remove $(_quote_path "${dir}")${C_RST}"
         return 0
     fi
     if sudo "${SAFEDIR_BIN}" --remove "${dir}"; then
         say "    git safe.directory: removed"
     else
         warn "could not remove git safe.directory -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} --remove ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} --remove $(_quote_path "${dir}")${C_RST}"
         return 1
     fi
 }
@@ -2078,7 +2078,7 @@ reg_ownership() {
         return "${setgid_status}"
     else
         warn "Group and setgid changes did not complete." "To retry this step manually, run"
-        say  "      ${C_BOLD}sudo ${SETGID_BIN} ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SETGID_BIN} $(_quote_path "${dir}")${C_RST}"
         return 1
     fi
 }
@@ -3153,7 +3153,7 @@ claim_relabel() {
     local d="$1"
     if ! command -v sudo >/dev/null 2>&1; then
         warn "sudo not found -- cannot apply the SELinux label automatically"
-        say  "      ${C_BOLD}sudo ${RELABEL_BIN} ${d}${C_RST}"
+        say  "      ${C_BOLD}sudo ${RELABEL_BIN} $(_quote_path "${d}")${C_RST}"
         return 0
     fi
     local relabel_status=0
@@ -3164,7 +3164,7 @@ claim_relabel() {
         say "    SELinux label: not applicable on this host (the helper's line above says why)"
     else
         warn "could not apply the SELinux label -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${RELABEL_BIN} ${d}${C_RST}"
+        say  "      ${C_BOLD}sudo ${RELABEL_BIN} $(_quote_path "${d}")${C_RST}"
         return 1
     fi
 }
@@ -3180,7 +3180,7 @@ claim_setfacl() {
     ${skip_drifted} && flag+=" --skip-drifted"
     if ! command -v sudo >/dev/null 2>&1; then
         warn "sudo not found -- cannot apply the project ACL automatically"
-        say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} ${d}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} $(_quote_path "${d}")${C_RST}"
         return 0
     fi
     local setfacl_status=0
@@ -3192,7 +3192,7 @@ claim_setfacl() {
         return "${setfacl_status}"
     else
         warn "Group-permission ACL changes did not complete." "To retry this step manually, run"
-        say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} ${d}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} $(_quote_path "${d}")${C_RST}"
         return 1
     fi
 }
@@ -5960,7 +5960,7 @@ cmd_unclaim_unlisted() {
     hb_group="${HANDBACK_GROUP}"; hb_hint="${HANDBACK_HINT}"
     if [[ -z "${hb_group}" ]]; then
         [[ -n "${hb_hint}" ]] \
-            && say "      run it later with: ${C_BOLD}sudo ${UNCLAIM_BIN} ${d} <group> ${helper_flags[*]}${C_RST}"
+            && say "      run it later with: ${C_BOLD}sudo ${UNCLAIM_BIN} $(_quote_path "${d}") <group> ${helper_flags[*]}${C_RST}"
         die "nothing to do without a hand-back group -- there are no registries to drop for an unregistered tree"
     fi
 
@@ -5970,7 +5970,7 @@ cmd_unclaim_unlisted() {
             "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
     else
         warn "could not normalize the tree -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${UNCLAIM_BIN} ${d} ${hb_group} ${helper_flags[*]}${C_RST}"
+        say  "      ${C_BOLD}sudo ${UNCLAIM_BIN} $(_quote_path "${d}") ${hb_group} ${helper_flags[*]}${C_RST}"
         exit 1
     fi
 }
@@ -6569,8 +6569,8 @@ sandbox_finalize() {
     if ! ${access_ok}; then
         headline_warn "WARNING: the agent cannot use the clone yet" \
             "${dst} is created, secured and registered, but a path in it is outside the clone's group or a directory lacks the setgid bit, so the agent cannot read the tree. These commands set group ${SANDBOX_GROUP} and the setgid bit; nothing else about the clone needs redoing:"
-        say  "      ${C_BOLD}sudo ${SETGID_BIN} ${dst}${C_RST}"
-        say  "      ${C_BOLD}sudo ${SETFACL_BIN} --with-git ${dst}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SETGID_BIN} $(_quote_path "${dst}")${C_RST}"
+        say  "      ${C_BOLD}sudo ${SETFACL_BIN} --with-git $(_quote_path "${dst}")${C_RST}"
         ai_tools_log__structured warning \
             "sandbox ${dst} registered with a path outside the clone's group or a directory without setgid" \
             "AI_TOOLS_PROJECT=${dst}"

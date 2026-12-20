@@ -1181,6 +1181,14 @@ drive_rows() {
     expect "its step line says the changes did not complete"          out_has_text "Group-permission ACL changes did not complete."
     expect "it is not followed by the question"                       out_lacks_text "Some changes may already have been applied."
     expect "and the claim closes completed with permission errors"    out_has_text "Claim completed with permission errors."
+    # A project path holding a space: each retry command the step lines print carries the path as one word.
+    local walk_spaced="${R}/pwf spaced"
+    mkdir -p "${walk_spaced}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${walk_spaced}"; chmod 0750 "${walk_spaced}"
+    seed; cli_stub_reset; cli_stub_fail ai-tools-setgid ai-tools-setfacl
+    drive cli_tty 'y\n' ai-tools.projects.claim "$(f yes)" "${walk_spaced}"
+    expect "the group step's retry names a spaced path as one word"   out_has_text "ai-tools-setgid $(printf '%q' "${walk_spaced}")"
+    expect "and the ACL step's retry too"                             out_has_text "ai-tools-setfacl $(printf '%q' "${walk_spaced}")"
+    rm -rf "${walk_spaced}"
     RUN_EXTRA_ENV=()
     cli_stub_reset
 
