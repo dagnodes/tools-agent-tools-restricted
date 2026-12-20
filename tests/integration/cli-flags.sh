@@ -852,6 +852,10 @@ drive_rows() {
         local acl; acl="$(getfacl -p -c -n -- "$1" 2>/dev/null)" || return 1
         ! grep -q "^user:$(id -u "${SANDBOX_USER}"):" <<<"${acl}" && grep -qx "mask::---" <<<"${acl}"
     }
+    tg_unchanged_entry() {  # tg_unchanged_entry <dir>: the directory holds no entry for the sandbox account
+        local acl; acl="$(getfacl -p -c -n -- "$1" 2>/dev/null)" || return 1
+        ! grep -q "^user:$(id -u "${SANDBOX_USER}"):" <<<"${acl}"
+    }
     expect "control: the sandbox account cannot enter the named entry's directory" \
         bash -c '! runuser -u "$1" -- test -x "$2"' _ "${SANDBOX_USER}" "${R}/tgp/n"
     seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgp/n/inner"
@@ -880,6 +884,43 @@ drive_rows() {
     expect "that refusal says nothing was created"                    out_has_text "Nothing has been created."
     expect "and names the entry"                                      out_line_has_text "Affected ACL entry:" "user:65533:r-x"
     expect "and the location does not exist"                          test ! -e "${R}/tgp/n/new"
+    # The review offers the grant on an ancestor inside the registered project ${R}/tgq, and the apply reads it again:
+    # a getfacl ahead of the real one on the run's PATH answers for that ancestor with uid 65533's entry under a mask
+    # of --- once the call log holds the gate's call, which comes between the question and the apply. The apply does
+    # not write, names the directory and the entry, prints no setfacl command, and the claim, every step tried, closes
+    # completed with permission errors and without pointing at a command. The grant is accepted on a terminal, and
+    # a getenforce reporting SELinux disabled keeps the label step out, as B3's rows do.
+    local tgq_bin="${R}/getfacl-after-gate-bin" tgq_why=""
+    if ! runuser -u "${SANDBOX_USER}" -- test -x "${R}" 2>/dev/null; then
+        tgq_why="the sandbox account cannot enter ${R}, so the grant would fall on a directory outside the fixtures"
+    elif ! command -v script >/dev/null 2>&1; then
+        tgq_why="script(1) not available for a pseudo-terminal"
+    fi
+    if [[ -n "${tgq_why}" ]]; then
+        skip "the traverse grant read again at the apply" "${tgq_why}"
+    else
+        mkdir -p "${R}/tgq/a/inner" "${tgq_bin}"; printf '# inner\n' > "${R}/tgq/a/inner/README.md"
+        chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${R}/tgq"
+        chmod 0755 "${R}/tgq"; chmod 0700 "${R}/tgq/a"; chmod 0750 "${R}/tgq/a/inner"
+        printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\nif [ "$last" = "%s" ] && grep -q "^ai-tools-lockdown" "%s"; then\n    printf "user::rwx\\nuser:65533:r-x\\ngroup::---\\nmask::---\\nother::---\\n"; exit 0\nfi\nexec %s "$@"\n' \
+            "${R}/tgq/a" "${CLI_STUB_LOG}" "$(type -P getfacl)" > "${tgq_bin}/getfacl"
+        printf '#!/bin/sh\necho Disabled\n' > "${tgq_bin}/getenforce"
+        chmod 0755 "${tgq_bin}" "${tgq_bin}/getfacl" "${tgq_bin}/getenforce"
+        RUN_EXTRA_ENV=(PATH="${tgq_bin}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+        seed "@ ${R}/tgq"; cli_stub_reset
+        drive cli_tty 'y\n' ai-tools.projects.claim "$(f yes)" "${R}/tgq/a/inner"
+        expect "control: the review offers the grant on the ancestor"    out_has_text "parent directories block the agent"
+        expect "control: the gate runs ahead of the apply"               cli_called ai-tools-lockdown "^--gate${T}"
+        expect "the apply's own reading stops the grant"                 out_has_text "Traverse access was not granted."
+        expect "and names the entry"                                     out_line_has_text "Affected ACL entry:" "user:65533:r-x"
+        expect "and the mask it proposed"                                out_line_has_text "Proposed access mask:" "--- -> --x"
+        expect "the ancestor takes no entry for the sandbox account"      tg_unchanged_entry "${R}/tgq/a"
+        expect "no setfacl command is printed for it"                    out_lacks_text "setfacl -n -m u:${SANDBOX_USER}:--x"
+        expect "the claim ends at 1"                                     rc_is 1
+        expect "and closes completed with permission errors"             out_has_text "Claim completed with permission errors."
+        expect "without pointing at a command"                           out_has_text "Correct the reported errors before continuing work in this project."
+        RUN_EXTRA_ENV=()
+    fi
     cli_stub_reset
 
     # ── B4. Claim: another account's masked entry ───────────────────────────────────────

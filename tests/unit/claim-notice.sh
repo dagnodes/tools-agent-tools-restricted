@@ -263,21 +263,27 @@ else
 fi
 
 section "ai-tools projects claim: the traverse grant is not offered where it widens an entry inside a project (unit)"
-# _ai_tools_ai_tools__find_traverse_grant_conflict over fixture directories and registries, read through the checkout's
+# _ai_tools_ai_tools__read_traverse_grant over fixture directories and registries, read through the checkout's
 # conf.lib.sh and project-permissions.lib.sh. Inside a registered project, at its root, and inside a disabled one,
 # a named entry that the grant's search bit brings into effect is named with the project and both masks, and so is
 # the owning group's entry where the directory's group is another group; the same ACL outside every project, an entry
 # without search, a mask that already holds it, a directory without a mask, and the owning group being the sandbox group
-# each leave the grant offered. An ACL that does not read and a registry the readers refuse are status 2. The sandbox
-# group's id is answered by a getent stub, so the owning-group rows do not depend on the groups of the account running
-# the file. find_blocking_ancestors is then run with the traverse and safe-paths readings stubbed: the conflict ends
-# the walk at the directory with no grant listed, and the same walk outside a project lists it.
+# each leave the grant offered. An ACL that does not read, a text holding a named entry without a mask, and a registry
+# the readers refuse are status 2, and a valid base ACL is an offer. The sandbox group's id is answered by a getent
+# stub, so the owning-group rows do not depend on the groups of the account running the file. find_blocking_ancestors
+# is then run with the traverse and safe-paths readings stubbed: the conflict ends the walk at the directory with
+# no grant listed, and the same walk outside a project lists it. grant_ancestor_traversal over a reading that changed
+# after the review -- an offer at the review, then a blocking entry or a text that does not validate -- does not
+# write, names the directory and the reason, prints no setfacl command, and returns non-zero with
+# TRAVERSAL_GRANT_WITHOUT_COMMAND set, the step the claim counts.
 traverse_text=""
-for fn in _ai_tools_ai_tools__find_traverse_grant_conflict find_blocking_ancestors; do
+for fn in _ai_tools_ai_tools__read_traverse_grant find_blocking_ancestors grant_ancestor_traversal \
+          _ai_tools_ai_tools__warn_traverse_grant_not_applied; do
     traverse_text+="$(extract_function "${CLI}" "${fn}")"$'\n'
 done
+traverse_text+="join_words() { local IFS=' '; printf '%s' \"\$*\"; }"$'\n'
 pp_lib="${ROOT}/src/usr/local/lib/ai-tools/project-permissions.lib.sh"
-if [[ "${traverse_text}" != *"_ai_tools_ai_tools__find_traverse_grant_conflict()"*"find_blocking_ancestors()"* ]]; then
+if [[ "${traverse_text}" != *"_ai_tools_ai_tools__read_traverse_grant()"*"find_blocking_ancestors()"* ]]; then
     fail "ai-tools.sh does not define the traverse grant's conflict reading in the form this file reads"
 elif ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&1; then
     skip "the traverse grant's conflict reading" "setfacl or getfacl is not on this host"
@@ -294,13 +300,14 @@ else
     printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ relative/entry" > "${tw}/registry-refused"
     chmod 0600 "${tw}/registry" "${tw}/registry-refused"
     tw_gid="$(stat -c '%g' "${tw}/tg/g")"
-    # traverse_run <registry> <dir> <sandbox-gid> [getfacl-fails] : the reading's status and the names it set.
+    # traverse_run <registry> <dir> <sandbox-gid> [getfacl-fails|text=<acl>] : the reading's status and the names it
+    #   set; `text=` makes getfacl print <acl>, its entries separated by `,`.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     traverse_run() {
         env SANDBOX_USER="${SANDBOX_USER}" SANDBOX_GROUP="${SANDBOX_GROUP}" "${BASH}" -c '
             set -euo pipefail
             source "$6" 2>/dev/null
-            ALLOWLIST="$2" OWNER_USER="$(id -un)" stub_sandbox_gid="$4" stub_pp_lib="$7"
+            ALLOWLIST="$2" OWNER_USER="$(id -un)" stub_sandbox_gid="$4" stub_pp_lib="$7" stub_mode="$5"
             claim_load_libraries() { source "${stub_pp_lib}"; }
             getent() {
                 if [[ "$1" == group && "$2" == "${SANDBOX_GROUP}" ]]; then
@@ -308,11 +315,13 @@ else
                 fi
                 command getent "$@"
             }
-            [[ "$5" != getfacl-fails ]] || getfacl() { return 1; }
+            [[ "${stub_mode}" != getfacl-fails ]] || getfacl() { return 1; }
+            [[ "${stub_mode}" != text=* ]] || getfacl() { tr "," "\n" <<<"${stub_mode#text=}"; }
             eval "$1"
-            rc=0; _ai_tools_ai_tools__find_traverse_grant_conflict "$3" || rc=$?
-            printf "rc=%s project=%s entry=%s masks=%s:%s\n" "${rc}" "${TRAVERSAL_BLOCKED_PROJECT:-}" \
-                "${TRAVERSAL_BLOCKED_ENTRY:-}" "${TRAVERSAL_BLOCKED_CURRENT_MASK:-}" "${TRAVERSAL_BLOCKED_PROPOSED_MASK:-}"
+            rc=0; _ai_tools_ai_tools__read_traverse_grant "$3" || rc=$?
+            printf "rc=%s project=%s entry=%s masks=%s:%s\n" "${rc}" "${TRAVERSE_GRANT_BLOCKED_PROJECT:-}" \
+                "${TRAVERSE_GRANT_BLOCKED_ENTRY:-}" "${TRAVERSE_GRANT_BLOCKED_CURRENT_MASK:-}" \
+                "${TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK:-}"
         ' _ "${traverse_text}" "$1" "$2" "$3" "${4:-}" "${conf_lib}" "${pp_lib}" 2>/dev/null || true
     }
     while IFS='|' read -r tr_dir tr_gid tr_want tr_what; do
@@ -345,6 +354,64 @@ EOF
     out="$(traverse_run "${tw}/registry-refused" "${tw}/tg/n" 1)"
     [[ "${out}" == "rc=2 "* ]] && pass "a registry the readers refuse is status 2, not a directory outside every project" \
         || fail "a refused registry: $(_san "${out}")"
+    out="$(traverse_run "${tw}/registry" "${tw}/tg/plain" 1 "text=user::rwx,user:65533:r-x,group::---,other::---")"
+    [[ "${out}" == "rc=2 "* ]] && pass "a text holding a named entry without a mask is status 2, not a directory without a mask" \
+        || fail "a named entry without a mask: $(_san "${out}")"
+    out="$(traverse_run "${tw}/registry" "${tw}/tg/plain" 1 "text=user::rwx,group::---,other::---")"
+    [[ "${out}" == "rc=0 project= entry= masks=:" ]] && pass "control: a valid base ACL inside a project is offered" \
+        || fail "a valid base ACL: $(_san "${out}")"
+    # apply_run <acl-at-apply> : the review reads tg/plain's real ACL and offers the grant; the apply reads <acl> (with
+    #   `,` between entries) and decides from it. Prints the apply's status, whether a setfacl ran, whether the step
+    #   lacks a command, and the output.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    apply_run() {
+        env SANDBOX_USER="${SANDBOX_USER}" SANDBOX_GROUP="${SANDBOX_GROUP}" "${BASH}" -c '
+            set -euo pipefail
+            source "$4" 2>/dev/null
+            ALLOWLIST="$2" OWNER_USER="$(id -un)" stub_pp_lib="$5" stub_fixture="$6" stub_apply_acl="$7"
+            claim_load_libraries() { source "${stub_pp_lib}"; }
+            getent() {
+                if [[ "$1" == group && "$2" == "${SANDBOX_GROUP}" ]]; then printf "%s:x:1:\n" "$2"; return 0; fi
+                command getent "$@"
+            }
+            agent_can_traverse() { [[ "$1" != "${stub_fixture}" && "$1" != "${stub_fixture}"/* ]]; }
+            grantable_ancestor() { return 0; }
+            ai_tools_log__sanitize() { printf "%s" "$1"; }
+            say() { printf "%s\n" "$*"; }
+            warn() { printf "WARN %s\n" "$@"; }
+            run_as_owner() { "$@"; }
+            setfacl() { printf "SETFACL-CALLED\n"; }
+            eval "$1"
+            find_blocking_ancestors "$3/inner"
+            [[ " ${TRAVERSAL_GRANT_PATHS[*]} " == *" $3 "* ]] || { printf "review did not offer\n"; exit 0; }
+            TRAVERSAL_GRANT_PATHS=("$3")
+            getfacl() { tr "," "\n" <<<"${stub_apply_acl}"; }
+            rc=0; grant_ancestor_traversal || rc=$?
+            printf "rc=%s without-command=%s\n" "${rc}" "${TRAVERSAL_GRANT_WITHOUT_COMMAND}"
+        ' _ "${traverse_text}" "${tw}/registry" "$1" "${conf_lib}" "${pp_lib}" "${tw}" "$2" 2>/dev/null || true
+    }
+    out="$(apply_run "${tw}/tg/plain" "user::rwx,user:65533:r-x,group::---,mask::---,other::---")"
+    if [[ "${out}" == *"rc=1 without-command=true"* && "${out}" != *SETFACL-CALLED* && "${out}" != *"setfacl "* ]] \
+            && grep -qxF "WARN Traverse access was not granted." <<<"${out}" \
+            && grep -qF "would also give another account or group permission to enter this directory." <<<"${out}" \
+            && grep -qF "user:65533:r-x" <<<"${out}"; then
+        pass "an apply whose own reading blocks the grant does not write, names the entry, prints no command, and counts the step"
+    else
+        fail "the apply over a reading that blocks: $(_san "${out}")"
+    fi
+    out="$(apply_run "${tw}/tg/plain" "user::rwx,user:65533:r-x,group::---,other::---")"
+    if [[ "${out}" == *"rc=1 without-command=true"* && "${out}" != *SETFACL-CALLED* && "${out}" != *"setfacl "* ]] \
+            && grep -qxF "WARN The directory's ACL could not be verified." <<<"${out}"; then
+        pass "an apply whose own reading does not validate does not write, prints no command, and counts the step"
+    else
+        fail "the apply over a reading that does not validate: $(_san "${out}")"
+    fi
+    out="$(apply_run "${tw}/tg/plain" "user::rwx,group::---,other::---")"
+    if [[ "${out}" == *"rc=0 without-command=false"* && "${out}" == *SETFACL-CALLED* ]]; then
+        pass "control: an apply whose own reading offers the grant writes it"
+    else
+        fail "control: the apply over a reading that offers: $(_san "${out}")"
+    fi
     # walk_run <dir> : find_blocking_ancestors with every fixture directory read as blocking and grantable.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     walk_run() {
@@ -378,10 +445,11 @@ fi
 section "ai-tools projects: a path under a directory the operator cannot enter names the grant's whole round trip (unit)"
 # refuse_unreachable_path and the functions it calls, read as text and run with die stubbed to print its arguments one
 # per line, the sanitizer an identity, grantable_ancestor answering the case's status and getfacl printing the case's
-# ACL for the blocked directory. join_words is a one-line definition, which extract_function would read on past, so it
+# ACL for the blocked directory, its accounts by id under `-n` and by name otherwise, with id and getent answering
+# for the fixture's accounts. join_words is a one-line definition, which extract_function would read on past, so it
 # is defined here as written.
 unreachable_text="join_words() { local IFS=' '; printf '%s' \"\$*\"; }"$'\n'
-for fn in _quote_path _ai_tools_ai_tools__format_current_command traverse_grant_plan \
+for fn in _quote_path _ai_tools_ai_tools__format_current_command _ai_tools_ai_tools__read_traverse_grant \
           _ai_tools_ai_tools__plan_traverse_restore refuse_unreachable_path; do
     unreachable_text+="$(extract_function "${CLI}" "${fn}")"$'\n'
 done
@@ -393,17 +461,27 @@ unreachable_run() {
         set -euo pipefail
         IFS=$'"'"'\n\t'"'"'
         GRANT_STATUS="$4" FIXTURE_ACL="$5"
-        INVOKING_USER=op OWNER_USER=svc FOR_OPERATOR="$3" SANDBOX_USER=ai-tools
-        SANDBOX_ROOT=/var/opt/ai-tools/sandbox-projects
+        INVOKING_USER=op OWNER_USER=svc FOR_OPERATOR="$3" SANDBOX_USER=ai-tools SANDBOX_GROUP=ai-tools ALLOWLIST=""
+        SANDBOX_ROOT=/var/opt/ai-tools/sandbox-projects stub_pp_lib="$6"
         COMMAND="$2"; COMMAND_TOKENS=2
         IFS=" " read -r -a COMMAND_LINE <<<"${COMMAND}"; COMMAND_LINE+=("/home/svc/a dir/p")
         ai_tools_log__sanitize() { printf "%s" "$1"; }
         grantable_ancestor() { return "${GRANT_STATUS}"; }
-        getfacl() { [[ "${FIXTURE_ACL}" != - ]] || return 1; tr "," "\n" <<<"${FIXTURE_ACL}"; }
+        claim_load_libraries() { source "${stub_pp_lib}"; }
+        id() { case "${2:-}" in op) printf "1001\n" ;; svc) printf "1002\n" ;; ai-tools) printf "1003\n" ;; *) return 1 ;; esac; }
+        getent() { [[ "$1" == group && "$2" == ai-tools ]] && { printf "ai-tools:x:1003:\n"; return 0; }; return 2; }
+        stat() { printf "1002\n"; }
+        getfacl() {
+            [[ "${FIXTURE_ACL}" != - ]] || return 1
+            local argument numeric=false
+            for argument in "$@"; do [[ "${argument}" != -n ]] || numeric=true; done
+            if ${numeric}; then tr "," "\n" <<<"${FIXTURE_ACL//user:op:/user:1001:}"
+            else tr "," "\n" <<<"${FIXTURE_ACL}"; fi
+        }
         die() { printf "%s\n" "$@"; exit 1; }
         eval "$1"
         refuse_unreachable_path "/home/svc/a dir/p" /home/svc/.config
-    ' _ "${unreachable_text}" "$1" "$2" "$3" "$4" 2>/dev/null || true
+    ' _ "${unreachable_text}" "$1" "$2" "$3" "$4" "${pp_lib}" 2>/dev/null || true
 }
 # unreachable_line_number <output> <line> : the number of the line equal to <line>, or 0.
 unreachable_line_number() { grep -nxF -- "$2" <<<"$1" | awk -F: 'NR == 1 { print $1 }' || true; }
@@ -487,10 +565,12 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
             dir="$2" invoker="$4"
             setfacl -n --set "$3" -- "${dir}"
             before="$(getfacl -p -c -E -- "${dir}")"
-            SANDBOX_USER=ai-tools
+            SANDBOX_USER=ai-tools SANDBOX_GROUP=ai-tools OWNER_USER="${invoker}" ALLOWLIST="" stub_pp_lib="$5"
+            claim_load_libraries() { source "${stub_pp_lib}"; }
             eval "$1"
-            grant_argv=() widened=() restore_argv=()
-            traverse_grant_plan "${dir}" grant_argv widened "${invoker}"
+            restore_argv=()
+            _ai_tools_ai_tools__read_traverse_grant "${dir}" "${invoker}"
+            grant_argv=("${TRAVERSE_GRANT_ARGV[@]}")
             _ai_tools_ai_tools__plan_traverse_restore "${dir}" "${invoker}" restore_argv
             setfacl "${grant_argv[@]}" -- "${dir}"
             granted="$(getfacl -p -c -E -- "${dir}")"
@@ -498,7 +578,7 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
             setfacl "${restore_argv[@]}" -- "${dir}"
             after="$(getfacl -p -c -E -- "${dir}")"
             [[ "${after}" == "${before}" ]] && printf "same\n" || printf "before: %s | after: %s\n" "${before}" "${after}"
-        ' _ "${unreachable_text}" "$1" "$2" "${invoker}" 2>&1 || true
+        ' _ "${unreachable_text}" "$1" "$2" "${invoker}" "${pp_lib}" 2>&1 || true
     }
     mkdir "${TESTDIR}/control" "${TESTDIR}/basic" "${TESTDIR}/masked" "${TESTDIR}/own-entry"
     # The control: `setfacl -m` and `setfacl -x` without `-n` recalculate the mask, so the same fixture does not come

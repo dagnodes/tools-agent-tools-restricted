@@ -861,7 +861,8 @@ _ai_tools_ai_tools__format_current_command() {
 }
 
 # _ai_tools_ai_tools__plan_traverse_restore <dir> <account> <argv-var>  -- set <argv-var> to the setfacl arguments
-# that return <dir>'s access ACL to the state read now once traverse_grant_plan's grant for <account> has been applied:
+# that return <dir>'s access ACL to the state read now once _ai_tools_ai_tools__read_traverse_grant's grant
+# for <account> has been applied:
 # the account's own entry back to the permissions it holds now, or removed, and the mask back to what it is now,
 # or removed where <dir> has no mask now, which is the case where it does not carry a named entry either. Returns 1,
 # with <argv-var> empty, where the ACL could not be read or an entry the restore names is outside the shape setfacl
@@ -897,8 +898,8 @@ _ai_tools_ai_tools__plan_traverse_restore() {
 # for `projects create` and `projects claim`, a location both accounts reach, the clone area as the example;
 # and, where grantable_ancestor permits a grant on the directory -- the predicate the claim's own traverse grant passes,
 # so a protected system directory and any home root but the target's own are never offered -- the traverse grant, this
-# command again, the restore of the directory's ACL, and the getfacl that shows it. The grant is traverse_grant_plan's
-# for the invoker, `-n` with the mask raised to carry execute, since a recalculated mask would widen every masked entry;
+# command again, the restore of the directory's ACL, and the getfacl that shows it. The grant is
+# _ai_tools_ai_tools__read_traverse_grant's plan for the invoker, `-n` with the mask raised to carry execute, since a recalculated mask would widen every masked entry;
 # the restore puts back the invoker's entry and the mask as read before the grant. The invoker reads that ACL, since
 # <ancestor>'s parent is one it enters, and the refusal names each entry the raised mask gives traverse while the grant
 # stands. The grant serves the run alone: the path is resolved at the CLI, and the tree is read and written
@@ -917,8 +918,11 @@ refuse_unreachable_path() {
             "projects create"|"projects claim")
                 remedy_lines+=("Put the project in a directory both ${INVOKING_USER} and ${FOR_OPERATOR} reach, such as one under ${SANDBOX_ROOT}.") ;;
         esac
-        if grantable_ancestor "$2" \
-                && traverse_grant_plan "$2" grant_argv grant_widened "${INVOKING_USER}" \
+        local grant_reading=0
+        _ai_tools_ai_tools__read_traverse_grant "$2" "${INVOKING_USER}" || grant_reading=$?
+        grant_argv=("${TRAVERSE_GRANT_ARGV[@]+"${TRAVERSE_GRANT_ARGV[@]}"}")
+        grant_widened=("${TRAVERSE_GRANT_WIDENED[@]+"${TRAVERSE_GRANT_WIDENED[@]}"}")
+        if grantable_ancestor "$2" && (( grant_reading != 2 )) \
                 && _ai_tools_ai_tools__plan_traverse_restore "$2" "${INVOKING_USER}" restore_argv; then
             quoted_ancestor="$(_quote_path "$2")"
             remedy_lines+=("${blocked_ancestor} belongs to ${OWNER_USER}, so root or ${OWNER_USER} can let ${INVOKING_USER} pass through it for this command: add the traverse-only grant, run the command again as ${INVOKING_USER}, then restore the directory's ACL. getfacl then shows the ACL as it was before the grant. A re-run that names a further directory prints a grant and a restore of its own: keep every grant until the command completes, then run each restore.")
@@ -2134,7 +2138,7 @@ grantable_ancestor() {
 
 # find_blocking_ancestors <dir>  -- detect the traverse gap between the sandbox account and <dir>: fills
 # TRAVERSAL_GRANT_PATHS (each blocking ancestor a grant may cover: operator-owned, not a protected system directory,
-# and not one where _ai_tools_ai_tools__find_traverse_grant_conflict names an entry the grant would widen)
+# and one _ai_tools_ai_tools__read_traverse_grant offers the grant on)
 # and TRAVERSAL_BLOCKED_PATH (the first blocking ancestor no grant may cover, empty when none),
 # with TRAVERSAL_BLOCKED_REASON naming why where the reason is the read rather than the directory,
 # and TRAVERSAL_BLOCKED_PROJECT, TRAVERSAL_BLOCKED_ENTRY, TRAVERSAL_BLOCKED_CURRENT_MASK
@@ -2158,10 +2162,14 @@ find_blocking_ancestors() {
             if ! grantable_ancestor "${anc}"; then
                 TRAVERSAL_BLOCKED_PATH="${anc}"; break
             fi
-            conflict=0; _ai_tools_ai_tools__find_traverse_grant_conflict "${anc}" || conflict=$?
+            conflict=0; _ai_tools_ai_tools__read_traverse_grant "${anc}" || conflict=$?
             case "${conflict}" in
                 0) TRAVERSAL_GRANT_PATHS+=("${anc}") ;;
-                1) TRAVERSAL_BLOCKED_PATH="${anc}"; break ;;
+                1) TRAVERSAL_BLOCKED_PATH="${anc}" TRAVERSAL_BLOCKED_PROJECT="${TRAVERSE_GRANT_BLOCKED_PROJECT}"
+                   TRAVERSAL_BLOCKED_ENTRY="${TRAVERSE_GRANT_BLOCKED_ENTRY}"
+                   TRAVERSAL_BLOCKED_CURRENT_MASK="${TRAVERSE_GRANT_BLOCKED_CURRENT_MASK}"
+                   TRAVERSAL_BLOCKED_PROPOSED_MASK="${TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK}"
+                   break ;;
                 *) TRAVERSAL_BLOCKED_PATH="${anc}"; TRAVERSAL_BLOCKED_REASON="its permissions could not be read"; break ;;
             esac
         fi
@@ -2169,64 +2177,96 @@ find_blocking_ancestors() {
     done
 }
 
-# _ai_tools_ai_tools__find_traverse_grant_conflict <dir>  -- decide whether the traverse grant may be offered on <dir>,
-# a blocking ancestor grantable_ancestor accepted. Where <dir> is a project of the registry the run reads, enabled
-# or disabled, or lies inside one, the grant is not offered when the search bit it adds to the mask
-# (traverse_grant_plan) would come into effect for another account: a named entry
-# ai_tools_project_permissions__find_entry_gaining_permissions names for the current mask with search added, the owning
-# operator, the sandbox account and the group the walks pass over on <dir> left out; or the owning group's entry holding
-# search, where the directory's group is neither the sandbox group nor that group. Returns 0 where the grant may be
-# offered, a directory without a mask among them, since it does not hold a named entry and the mask the grant writes
-# there is its group entry's bits with search. Returns 1 with TRAVERSAL_BLOCKED_PROJECT, TRAVERSAL_BLOCKED_ENTRY,
-# TRAVERSAL_BLOCKED_CURRENT_MASK and TRAVERSAL_BLOCKED_PROPOSED_MASK naming the project and the first such entry, and 2
-# where the registry, the ACL, the directory's group or an identity did not read, since a gain is not ruled out.
-_ai_tools_ai_tools__find_traverse_grant_conflict() {
-    local dir="$1" record state own enclosing enclosing_state rest project acl line mask="" group_entry_bits="" proposed
-    local owner_uid sandbox_uid sandbox_gid operators_gid="" exempt_gid group_id gaining_entry="" status=0
-    [[ -e "${ALLOWLIST}" || -L "${ALLOWLIST}" ]] || return 0
-    record="$(ai_tools_conf__read_registry_path_class "${ALLOWLIST}" "${dir}" 2>/dev/null)" || return 2
-    IFS=$'\t' read -r state own enclosing enclosing_state rest <<< "${record}"
-    if [[ "${own}" == project || "${own}" == disabled ]]; then
-        project="${dir}"
-    elif [[ "${enclosing_state}" == enabled || "${enclosing_state}" == disabled ]]; then
-        project="${enclosing}"
-    else
-        return 0
-    fi
+# _ai_tools_ai_tools__read_traverse_grant <dir> [<account>]  -- read <dir>'s ACL once, by path as this account,
+# and decide from that one text whether the traverse-only grant for <account>, the sandbox account by default, is
+# offered on <dir>, with the plan for it. The text is validated through the claim's calculation
+# (ai_tools_project_permissions__find_entry_gaining_permissions), so a text holding a named entry without a mask, which
+# acl(5) does not write, is unread, and a valid base ACL is an offer. TRAVERSE_GRANT_ARGV holds the setfacl arguments:
+# `-n`, the account's `--x` entry, and the mask set to what it is plus execute -- `group::` where <dir> has no mask,
+# as setfacl derives one -- since `setfacl -m` would recalculate the mask to the union of every group-class entry and
+# give a masked `group:devs:rwx` full access. TRAVERSE_GRANT_WIDENED names each other masked entry holding execute that
+# the raised mask lets pass, as `<tag>:<name> <perms>`. Where <dir> is a project of the registry the run reads, enabled
+# or disabled, or lies inside one, the grant is not offered when the search bit it adds would come into effect for
+# another account: a named entry the calculation names for the proposed mask, the owning operator, <account>,
+# the sandbox group and the group the walks pass over on <dir> left out, or the owning group's entry holding search
+# where the directory's group is neither the sandbox group nor that group.
+#
+# Returns 0, an offer; 1, blocked, with TRAVERSE_GRANT_BLOCKED_PROJECT, _ENTRY, _CURRENT_MASK and _PROPOSED_MASK naming
+# the project, the entry and the two masks; and 2, unread, with the plan empty, where the ACL, the registry,
+# the directory's group or an identity did not read, or the text did not validate. The directory's owner and root are
+# the accounts that change its ACL between two calls, so the review, the question and the apply each call it and act
+# on their own result.
+TRAVERSE_GRANT_ARGV=() TRAVERSE_GRANT_WIDENED=()
+TRAVERSE_GRANT_BLOCKED_PROJECT="" TRAVERSE_GRANT_BLOCKED_ENTRY="" TRAVERSE_GRANT_BLOCKED_CURRENT_MASK=""
+TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK=""
+_ai_tools_ai_tools__read_traverse_grant() {
+    local dir="$1" account="${2:-${SANDBOX_USER}}" acl line tag qualifier perms mask="" group_entry_bits="" base proposed
+    local record state own enclosing enclosing_state rest project="" owner_uid account_uid sandbox_gid operators_gid=""
+    local exempt_gid="" group_id gaining_entry="" status=0 name
+    local -a masked=()
+    TRAVERSE_GRANT_ARGV=() TRAVERSE_GRANT_WIDENED=()
+    TRAVERSE_GRANT_BLOCKED_PROJECT="" TRAVERSE_GRANT_BLOCKED_ENTRY="" TRAVERSE_GRANT_BLOCKED_CURRENT_MASK=""
+    TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK=""
     claim_load_libraries
-    acl="$(getfacl -p -c -E -n -- "${dir}" 2>/dev/null)" || return 2
+    acl="$(LC_ALL=C getfacl -p -c -E -n -- "${dir}" 2>/dev/null)" || return 2
     group_id="$(stat -c '%g' -- "${dir}" 2>/dev/null)" || return 2
+    owner_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || return 2
+    account_uid="$(id -u "${account}" 2>/dev/null)" || return 2
+    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || return 2
+    [[ "${group_id}" =~ ^[0-9]+$ ]] || return 2
     while IFS= read -r line; do
-        case "${line}" in
-            mask::*)  mask="${line##*:}" ;;
-            group::*) group_entry_bits="${line##*:}" ;;
+        IFS=: read -r tag qualifier perms <<< "${line}"
+        case "${tag}:${qualifier}" in
+            mask:)                 mask="${perms}" ;;
+            group:)                group_entry_bits="${perms}"; masked+=("group: ${perms}") ;;
+            "user:${account_uid}") ;;
+            user:|other:|default*) ;;
+            user:*) name="$(getent passwd "${qualifier}" 2>/dev/null | cut -d: -f1)" || name=""
+                    masked+=("user:${name:-${qualifier}} ${perms}") ;;
+            group:*) name="$(getent group "${qualifier}" 2>/dev/null | cut -d: -f1)" || name=""
+                     masked+=("group:${name:-${qualifier}} ${perms}") ;;
         esac
     done <<< "${acl}"
-    [[ -n "${mask}" ]] || return 0
-    [[ "${mask}" =~ ^[r-][w-][x-]$ && "${group_entry_bits}" =~ ^[r-][w-][x-]$ && "${group_id}" =~ ^[0-9]+$ ]] || return 2
-    proposed="${mask:0:2}x"
-    owner_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || return 2
-    sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || return 2
-    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || return 2
+    base="${mask:-${group_entry_bits}}"
+    [[ "${base}" =~ ^[r-][w-][x-]$ ]] || return 2
+    proposed="${base:0:2}x"
     ai_tools_project_permissions__read_operators_group_id operators_gid || true
     ai_tools_project_permissions__get_exempt_group_id exempt_gid "${dir}" "${operators_gid}"
     ai_tools_project_permissions__find_entry_gaining_permissions gaining_entry "${acl}" "${proposed}" "" \
-        "${owner_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_gid}" || status=$?
-    case "${status}" in
-        0) ;;
-        1) [[ "${group_entry_bits}" == *x* && "${mask}" != *x* && "${group_id}" != "${sandbox_gid}" \
-                && "${group_id}" != "${exempt_gid}" ]] || return 0
-           gaining_entry="group::${group_entry_bits}" ;;
-        *) return 2 ;;
-    esac
-    TRAVERSAL_BLOCKED_PROJECT="${project}" TRAVERSAL_BLOCKED_ENTRY="${gaining_entry}"
-    TRAVERSAL_BLOCKED_CURRENT_MASK="${mask}" TRAVERSAL_BLOCKED_PROPOSED_MASK="${proposed}"
+        "${owner_uid}" "${account_uid}" "${sandbox_gid}" "${exempt_gid}" || status=$?
+    (( status != 2 )) || return 2
+    TRAVERSE_GRANT_ARGV=(-n -m "u:${account}:--x" -m "m::${proposed}")
+    if [[ "${base}" != *x* ]]; then
+        for line in "${masked[@]}"; do
+            [[ "${line##* }" == *x* ]] && TRAVERSE_GRANT_WIDENED+=("${line}")
+        done
+    fi
+    # The project reading: a registry no reader accepts is a gain not ruled out.
+    if [[ -e "${ALLOWLIST}" || -L "${ALLOWLIST}" ]]; then
+        record="$(ai_tools_conf__read_registry_path_class "${ALLOWLIST}" "${dir}" 2>/dev/null)" \
+            || { TRAVERSE_GRANT_ARGV=() TRAVERSE_GRANT_WIDENED=(); return 2; }
+        IFS=$'\t' read -r state own enclosing enclosing_state rest <<< "${record}"
+        if [[ "${own}" == project || "${own}" == disabled ]]; then
+            project="${dir}"
+        elif [[ "${enclosing_state}" == enabled || "${enclosing_state}" == disabled ]]; then
+            project="${enclosing}"
+        fi
+    fi
+    [[ -n "${project}" && -n "${mask}" ]] || return 0
+    if (( status == 1 )); then
+        [[ "${group_entry_bits}" == *x* && "${mask}" != *x* && "${group_id}" != "${sandbox_gid}" \
+            && "${group_id}" != "${exempt_gid}" ]] || return 0
+        gaining_entry="group::${group_entry_bits}"
+    fi
+    TRAVERSE_GRANT_BLOCKED_PROJECT="${project}" TRAVERSE_GRANT_BLOCKED_ENTRY="${gaining_entry}"
+    TRAVERSE_GRANT_BLOCKED_CURRENT_MASK="${mask}" TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK="${proposed}"
     return 1
 }
 
 # confirm_ancestor_traversal <dir>  -- the reachability block's question, asked on find_blocking_ancestors's result (the
 # CALLER runs it first): a default-NO confirm for a traverse-only `u:SANDBOX_USER:--x` entry on each blocking ancestor,
-# listing under each path every entry the grant widens beside the account's own (traverse_grant_plan). Sets
+# listing under each path every entry the grant widens beside the account's own, from its own reading of each ancestor
+# (_ai_tools_ai_tools__read_traverse_grant), which leaves out one it does not offer the grant on. Sets
 # TRAVERSAL_GRANT_CONFIRMED and does not set the ACL: an accepted grant is an access-widening step, so the caller runs
 # the secret gate on it and applies it with grant_ancestor_traversal in the Apply block, after the gate. A blocker no
 # grant covers gets the warning naming the clone as the way in, and one the grant would widen an entry
@@ -2260,14 +2300,38 @@ confirm_ancestor_traversal() {
 
     headline_warn "WARNING: parent directories block the agent" \
         "the sandbox account must be able to traverse every parent directory to reach the project; the grant below is traverse-only (enter, never list or read): u:${SANDBOX_USER}:--x"
-    local -a grant_argv=() grant_widened=() entry
+    # The question reads each ancestor again and lists the ones its own reading offers; an ancestor whose reading now
+    # blocks the grant, or does not read, is named and left out of the grant.
+    local -a grant_widened=() offered=() entry
+    local reading
     for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do
         say "      ${a}"
-        traverse_grant_plan "${a}" grant_argv grant_widened || continue
+        reading=0; _ai_tools_ai_tools__read_traverse_grant "${a}" || reading=$?
+        case "${reading}" in
+            0) ;;
+            1) say "        Not offered: another account or group would also gain traverse access."
+               say ""
+               continue ;;
+            *) say "        Not offered: the directory's ACL could not be verified."
+               say ""
+               continue ;;
+        esac
+        offered+=("${a}")
+        grant_widened=("${TRAVERSE_GRANT_WIDENED[@]+"${TRAVERSE_GRANT_WIDENED[@]}"}")
         (( ${#grant_widened[@]} )) || continue
         say "        the mask on it rises to carry execute, so these entries gain traverse with the account:"
         for entry in "${grant_widened[@]}"; do say "          ${entry}"; done
     done
+    local question="Grant the sandbox account traverse-only access on them?"
+    if (( ${#offered[@]} < ${#TRAVERSAL_GRANT_PATHS[@]} )); then
+        # Some were left out: the question names the directories that remain eligible, and there is none to ask
+        # about where none remains.
+        TRAVERSAL_GRANT_PATHS=("${offered[@]+"${offered[@]}"}")
+        if (( ${#TRAVERSAL_GRANT_PATHS[@]} == 0 )); then return 0; fi
+        say "    The grant covers the remaining eligible directories:"
+        for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do say "      ${a}"; done
+        question="Grant the sandbox account traverse-only access on the remaining eligible directories?"
+    fi
 
     # The owner's own HOME ROOT is the one entry in that list whose consequence is stated, as a condition the named
     # command answers on this host; the condition itself is safe-paths.rule.md's.
@@ -2292,13 +2356,13 @@ confirm_ancestor_traversal() {
     # AI_TOOLS_ASSUME_YES (which only fast-tracks default-YES questions) nor the claim's own -y reaches it. A run
     # with no terminal therefore declines, and prints the commands so the refusal is actionable rather than merely
     # recorded.
-    if confirm "Grant the sandbox account traverse-only access on them?" n; then
+    if confirm "${question}" n; then
         TRAVERSAL_GRANT_CONFIRMED=true
     else
         say "    reach: left as-is -- the agent may be unable to enter ${dir}"
         have_tty || for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do
-            traverse_grant_plan "${a}" grant_argv grant_widened || grant_argv=(-n -m "u:${SANDBOX_USER}:--x")
-            say "      ${C_BOLD}setfacl $(join_words "${grant_argv[@]}") -- $(_quote_path "${a}")${C_RST}"
+            _ai_tools_ai_tools__read_traverse_grant "${a}" || continue
+            say "      ${C_BOLD}setfacl $(join_words "${TRAVERSE_GRANT_ARGV[@]}") -- $(_quote_path "${a}")${C_RST}"
         done
     fi
 }
@@ -2342,65 +2406,63 @@ _ai_tools_ai_tools__warn_traverse_grant_conflict() {
     say "      ${C_BOLD}atr projects clone $(_quote_path "${dir}")${C_RST}"
 }
 
-# traverse_grant_plan <dir> <argv-var> <widened-var> [<account>]  -- compute the setfacl arguments that give <account>,
-# the sandbox account by default, traverse on <dir> without raising the mask past execute, and the entries that gain
-# traverse alongside it. `setfacl -m` recalculates the mask to the union of every group-class entry, so a directory
-# holding `group:devs:rwx` under `mask::---` would end with `mask::rwx` and that group at full access; `-n` keeps
-# the mask as it is, which leaves the new entry with no effect where the mask lacks execute. So the call is `-n`
-# with the mask set explicitly to what it was -- `group::` where the directory has no mask, as setfacl derives one --
-# plus execute. Every other masked entry that holds execute then gains it in effect, and <widened-var> names each
-# as `<tag>:<name> <perms>` for the prompt. Returns 1 with both empty where the ACL could not be read, so no call is
-# made on a state that was not read.
-traverse_grant_plan() {
-    local dir="$1" account="${4:-${SANDBOX_USER}}"
-    local -n _plan_argv="$2" _plan_widened="$3"
-    local acl line tag name perms mask="" owning_group_perms="" base
-    local -a masked=()
-    _plan_argv=(); _plan_widened=()
-    acl="$(getfacl -p -c -E -- "${dir}" 2>/dev/null)" || return 1
-    while IFS= read -r line; do
-        IFS=: read -r tag name perms <<< "${line}"
-        case "${tag}:${name}" in
-            "mask:")                mask="${perms}" ;;
-            "group:")               owning_group_perms="${perms}"; masked+=("${tag}:${name} ${perms}") ;;
-            "user:${account}")      ;;
-            user:|other:|default*)  ;;
-            user:*|group:*)         masked+=("${tag}:${name} ${perms}") ;;
-        esac
-    done <<< "${acl}"
-    base="${mask:-${owning_group_perms}}"
-    [[ "${base}" =~ ^[r-][w-][x-]$ ]] || return 1
-    _plan_argv=(-n -m "u:${account}:--x" -m "m::${base:0:2}x")
-    [[ "${base}" == *x* ]] && return 0
-    for line in "${masked[@]}"; do
-        [[ "${line##* }" == *x* ]] && _plan_widened+=("${line}")
-    done
-    return 0
-}
-
 # grant_ancestor_traversal  -- apply the grant confirm_ancestor_traversal accepted: one traverse-only ACL entry
-# per blocking ancestor, each reported on its own result line, and a manual command for one that could not be set.
-# Unprivileged, since the operator owns those directories; the CALLER runs the secret gate first. The call is
-# traverse_grant_plan's, so the mask rises to execute and no further. Returns non-zero when any ancestor was not
-# granted, an ACL that could not be read included: one left blocking keeps the project out of reach whatever the others
-# took, so the caller counts it as a step that did not apply.
+# per blocking ancestor, each reported on its own result line. Unprivileged, since the operator owns those directories;
+# the CALLER runs the secret gate first. Each ancestor is read again (_ai_tools_ai_tools__read_traverse_grant), and
+# the call written is that reading's, so the mask rises to execute and no further: where the reading offers the grant,
+# a setfacl that fails prints the manual command; where it blocks the grant or does not read, the ancestor is not
+# written, the block names it and the reason, and no command is printed, which TRAVERSAL_GRANT_WITHOUT_COMMAND records
+# for the claim's closing block. Returns non-zero when any ancestor was not granted: one left blocking keeps the project
+# out of reach whatever the others took, so the caller counts it as a step that did not apply.
+TRAVERSAL_GRANT_WITHOUT_COMMAND=false
 grant_ancestor_traversal() {
-    local a failed=false
-    local -a grant_argv=() grant_widened=()
+    local a failed=false status
+    TRAVERSAL_GRANT_WITHOUT_COMMAND=false
     for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do
+        status=0; _ai_tools_ai_tools__read_traverse_grant "${a}" || status=$?
+        if (( status == 1 )); then
+            failed=true TRAVERSAL_GRANT_WITHOUT_COMMAND=true
+            _ai_tools_ai_tools__warn_traverse_grant_not_applied "${a}" blocked
+            continue
+        elif (( status != 0 )); then
+            failed=true TRAVERSAL_GRANT_WITHOUT_COMMAND=true
+            _ai_tools_ai_tools__warn_traverse_grant_not_applied "${a}" unread
+            continue
+        fi
         # A --for run's ancestors belong to the TARGET, so an unprivileged setfacl by the invoker fails on every one
         # of them; run_as_owner applies it as the owner instead.
-        if traverse_grant_plan "${a}" grant_argv grant_widened \
-                && run_as_owner setfacl "${grant_argv[@]}" -- "${a}" 2>/dev/null; then
+        if run_as_owner setfacl "${TRAVERSE_GRANT_ARGV[@]}" -- "${a}" 2>/dev/null; then
             say "    reach: u:${SANDBOX_USER}:--x ${a}"
         else
             failed=true
-            (( ${#grant_argv[@]} )) || grant_argv=(-n -m "u:${SANDBOX_USER}:--x")
             warn "reach: could not grant on ${a} -- run it as ${OWNER_USER} or as root:"
-            say  "      ${C_BOLD}setfacl $(join_words "${grant_argv[@]}") -- $(_quote_path "${a}")${C_RST}"
+            say  "      ${C_BOLD}setfacl $(join_words "${TRAVERSE_GRANT_ARGV[@]}") -- $(_quote_path "${a}")${C_RST}"
         fi
     done
     ! ${failed}
+}
+
+# _ai_tools_ai_tools__warn_traverse_grant_not_applied <dir> <blocked|unread>  -- the block for an ancestor the apply's
+# own reading does not offer the grant on: the frame holds the fixed text, the directory and, for a grant another
+# account's entry would gain from, the project, the entry and the mask the grant proposed follow it. It does not print
+# a command: a manual setfacl is for an offered grant whose write failed.
+_ai_tools_ai_tools__warn_traverse_grant_not_applied() {
+    local dir="$1" reason="$2"
+    if [[ "${reason}" == blocked ]]; then
+        warn "Traverse access was not granted." \
+             "Granting it would also give another account or group permission to enter this directory."
+        say "$(printf '    %-23s%s' "Directory:" "$(ai_tools_log__sanitize "${dir}")")"
+        say "$(printf '    %-23s%s' "Registered project:" "$(ai_tools_log__sanitize "${TRAVERSE_GRANT_BLOCKED_PROJECT}")")"
+        say "$(printf '    %-23s%s' "Affected ACL entry:" "$(ai_tools_log__sanitize "${TRAVERSE_GRANT_BLOCKED_ENTRY}")")"
+        say "$(printf '    %-23s%s -> %s' "Proposed access mask:" "${TRAVERSE_GRANT_BLOCKED_CURRENT_MASK}" "${TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK}")"
+        say ""
+        say "    Review the directory's ACL before trying again."
+        return 0
+    fi
+    warn "Traverse access was not granted." "The directory's ACL could not be verified."
+    say "$(printf '    %-23s%s' "Directory:" "$(ai_tools_log__sanitize "${dir}")")"
+    say ""
+    say "    Resolve the ACL verification error before trying again."
 }
 
 # normalize_clone <dir> [locked-path...]  -- open a freshly created clone's modes and ACL: group rwX on every path
@@ -4813,6 +4875,7 @@ cmd_project_claim() {
     # apply, and does not ask note_root_failure's question, which is about a password round.
     if ${TRAVERSAL_GRANT_CONFIRMED} && ! grant_ancestor_traversal; then
         ROOT_STEP_FAILURES=$(( ROOT_STEP_FAILURES + 1 ))
+        ! ${TRAVERSAL_GRANT_WITHOUT_COMMAND} || ROOT_STEP_FAILURES_WITHOUT_COMMAND=$(( ROOT_STEP_FAILURES_WITHOUT_COMMAND + 1 ))
     fi
 
     # A failed step asks once before the next is attempted (note_root_failure), and only where a pending step remains;

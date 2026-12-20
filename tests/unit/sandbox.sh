@@ -1169,8 +1169,8 @@ else
     # gr_plan <name>: print the widened entries the plan names for a fixture, one per line.
     gr_plan() {
         # shellcheck disable=SC2016  # the expansions are the inner shell's
-        call_script 'declare -a argv=() widened=(); traverse_grant_plan "${args[0]}" argv widened || exit 3
-            printf "%s\n" "${widened[@]}"' "${ct_work}/$1" 2>/dev/null
+        call_script '_ai_tools_ai_tools__read_traverse_grant "${args[0]}" || exit 3
+            printf "%s\n" "${TRAVERSE_GRANT_WIDENED[@]}"' "${ct_work}/$1" 2>/dev/null
     }
     # gr_apply <name>: run the grant over a fixture as the projects user; the function reads its list from the global.
     gr_apply() {
@@ -1179,15 +1179,15 @@ else
     }
     gr_out="$(gr_plan maskw)" || true
     if [[ "${gr_out}" == "group:${PROJECTS_GROUP} rwx" ]]; then
-        pass "traverse_grant_plan names the masked entry that gains traverse"
+        pass "the traverse reading names the masked entry that gains traverse"
     else
-        fail "traverse_grant_plan over a masked rwx group: $(tr '\n' '|' <<< "${gr_out}")"
+        fail "the traverse reading over a masked rwx group: $(tr '\n' '|' <<< "${gr_out}")"
     fi
     gr_out="$(gr_plan bare)" || true
     if [[ -z "${gr_out}" ]]; then
-        pass "traverse_grant_plan names no entry on a directory with no mask"
+        pass "the traverse reading names no entry on a directory with no mask"
     else
-        fail "traverse_grant_plan over a bare 700 directory: $(tr '\n' '|' <<< "${gr_out}")"
+        fail "the traverse reading over a bare 700 directory: $(tr '\n' '|' <<< "${gr_out}")"
     fi
     if gr_apply maskw && gr_apply bare; then
         gr_acl="$(getfacl -p -c -E -- "${ct_work}/maskw" 2>/dev/null | tr '\n' ' ')"
