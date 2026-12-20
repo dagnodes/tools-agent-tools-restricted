@@ -3887,10 +3887,11 @@ claim_run_inspect() {
 # non-zero, a record did not decode or is not one the stream carries, a state token is missing, repeated or outside its
 # set, or a scan the child's contract runs is missing or repeated; the claim then stops before any write.
 INSPECT_FAILURE=""
+readonly INSPECT_COUNT_PATTERN='^(0|[1-9][0-9]{0,17})$'
 claim_read_owner_inspection() {
     local listed="$1" status=0 line exclusion encoded failure=""
     local -a options=() fields=() inspect_lines=()
-    local -A state_seen=() scan_seen=()
+    local -A state_seen=() scan_seen=() listed_left_paths=([entry]=0 [unread]=0)
     local root_acl_seen="" left_paths_seen=""
     INSPECT_FAILURE=""
     if [[ -z "${SELF_PATH}" ]]; then
@@ -3936,6 +3937,10 @@ claim_read_owner_inspection() {
     fi
     if [[ -z "${left_paths_seen}" ]]; then
         INSPECT_FAILURE="projects inspect did not report the totals of the paths the claim leaves"
+        return 1
+    fi
+    if (( listed_left_paths[entry] > left_entry_total || listed_left_paths[unread] > left_unread_total )); then
+        INSPECT_FAILURE="projects inspect listed more paths the claim leaves than its totals count"
         return 1
     fi
     local -a required_scans=(sealed-setgid ancestor-config masked-entries)
@@ -4030,12 +4035,16 @@ claim_apply_inspect_record() {
             case "${fields[1]}" in none|entry|unread) ;; *) return 1 ;; esac
             root_acl_verdict="${fields[1]}" root_acl_detail="${fields[2]}" root_acl_seen=1 ;;
         left-paths:4)
-            [[ -z "${left_paths_seen}" && "${fields[1]}" =~ ^[0-9]+$ && "${fields[2]}" =~ ^[0-9]+$ \
-                && "${fields[3]}" =~ ^[0-9]+$ ]] || return 1
+            # Canonical decimals of at most 18 digits, which bash arithmetic holds whole and reads as decimal, and the paths
+            # holding permissions for others at most the paths counted.
+            [[ -z "${left_paths_seen}" && "${fields[1]}" =~ ${INSPECT_COUNT_PATTERN} \
+                && "${fields[2]}" =~ ${INSPECT_COUNT_PATTERN} && "${fields[3]}" =~ ${INSPECT_COUNT_PATTERN} ]] || return 1
+            (( fields[3] <= fields[1] + fields[2] )) || return 1
             left_entry_total="${fields[1]}" left_unread_total="${fields[2]}" left_other_bits_count="${fields[3]}"
             left_paths_seen=1 ;;
         masked-entry:5)
             case "${fields[2]}" in entry|unread) ;; *) return 1 ;; esac
+            listed_left_paths["${fields[2]}"]=$(( ${listed_left_paths[${fields[2]}]} + 1 ))
             PATH_DETAIL_BEFORE["${fields[1]}"]="${fields[4]}"
             if (( ${#masked_paths[@]} < CLAIM_SCAN_CAP )); then
                 masked_paths+=("${fields[1]}")

@@ -1001,13 +1001,20 @@ grep -v $'^root-acl\t' "${in_stream}" > "${in_stream}.no-root-acl"
 { cat "${in_stream}"; printf 'root-acl\tnone\t\n'; } > "${in_stream}.root-acl-twice"
 sed $'s/^root-acl\tnone\t$/root-acl\tmasked\tuser:65534:rwx/' "${in_stream}" > "${in_stream}.root-acl-verdict"
 # A path the scan names, with its entry and its owner's reading, and a root it names, read back by the parser.
-sed $'s/^root-acl\tnone\t$/root-acl\tentry\tuser:65534:rwx/' "${in_stream}" > "${in_stream}.masked"
-printf 'masked-entry\t/proj/m1\tentry\tuser:65534:rw-\top:op 640\n' >> "${in_stream}.masked"
+sed $'s/^root-acl\tnone\t$/root-acl\tentry\tuser:65534:rwx/' "${in_stream}" > "${in_stream}.longer-list"
+printf 'masked-entry\t/proj/m1\tentry\tuser:65534:rw-\top:op 640\n' >> "${in_stream}.longer-list"
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t1\t0\t0/' "${in_stream}.longer-list" > "${in_stream}.masked"
 # The count of the paths the claim leaves holding permissions for others: missing, twice, and not a number, each a tree
 # not read; and a count of 1 beside more masked-entry records than the list keeps, none of which the count is read from.
 grep -v $'^left-paths\t' "${in_stream}" > "${in_stream}.no-left-paths"
 { cat "${in_stream}"; printf 'left-paths\t0\t0\t0\n'; } > "${in_stream}.left-paths-twice"
 sed $'s/^left-paths\t0\t0\t0$/left-paths\t0\tx\t0/' "${in_stream}" > "${in_stream}.left-paths-word"
+# Counts outside what the producer writes: more paths holding permissions for others than paths counted, a leading zero
+# bash arithmetic reads as octal, and a count past the 18 digits its arithmetic holds whole.
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t0\t0\t1/' "${in_stream}" > "${in_stream}.left-paths-more-other-bits"
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t0\t0\t08/' "${in_stream}" > "${in_stream}.left-paths-leading-zero"
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t1000000000000000000\t0\t0/' "${in_stream}" \
+    > "${in_stream}.left-paths-past-the-bound"
 { sed $'s/^left-paths\t0\t0\t0$/left-paths\t201\t0\t1/' "${in_stream}"
   for (( in_i = 0; in_i <= 200; in_i++ )); do printf 'masked-entry\t/proj/m%s\tentry\tuser:65534:rw-\top:op 640\n' "${in_i}"; done
 } > "${in_stream}.beyond-cap"
@@ -1063,12 +1070,17 @@ else
     if [[ "${in_out}" == "rc=1 failure=projects inspect did not report the totals of the paths the claim leaves"* ]]; then
         pass "a stream without the totals of the paths the claim leaves is a tree not read"
     else fail "the parser over a stream without left-paths printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
-    for in_bad in left-paths-twice left-paths-word; do
+    for in_bad in left-paths-twice left-paths-word left-paths-more-other-bits left-paths-leading-zero \
+            left-paths-past-the-bound; do
         in_out="$(in_parse "${in_stream}.${in_bad}" 0)" || true
         if [[ "${in_out}" == "rc=1 failure=projects inspect printed a record the claim does not read"* ]]; then
             pass "a stream with ${in_bad//-/ } is a tree not read"
         else fail "the parser over ${in_bad} printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
     done
+    in_out="$(in_parse "${in_stream}.longer-list" 0)" || true
+    if [[ "${in_out}" == "rc=1 failure=projects inspect listed more paths the claim leaves than its totals count"* ]]; then
+        pass "a stream listing more paths the claim leaves than its totals count is a tree not read"
+    else fail "the parser over a list longer than its totals printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
     in_out="$(in_parse "${in_stream}.beyond-cap" 0 removal)" || true
     if [[ "${in_out}" == "rc=0 count=1 entries=201 unverified=0 kept=200 capped=true failure=" ]]; then
         pass "the removal and the totals are read from their own record, beside a list the cap stopped"
