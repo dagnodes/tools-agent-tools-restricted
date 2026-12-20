@@ -1718,6 +1718,75 @@ else
     fi
 fi
 
+# ── A fresh clone in the real clone area ──────────────────────────────────────────────────────
+# Clone opening stops on a path in a group other than SANDBOX_GROUP, so a fresh clone has to hold that group throughout
+# from the private clone on: the area's setgid bit gives the root the group and clone_privately keeps the bit, and git
+# creates every path under it. This reads it where the layout installs the area, with the ACL the layout gives it,
+# directly after clone_privately and ahead of the gate, as the operator outside SANDBOX_GROUP runs it. git runs
+# with neither the operator's nor the system's configuration, since a `core.sharedRepository` there makes git change
+# modes under .git and can leave later paths in the operator's group; the row holds for git's default configuration.
+# The control is the same read over the clone with one file moved to the operator's own group, which it must name.
+section "a fresh clone in the clone area holds ${SANDBOX_GROUP} on every path ahead of the gate (unit)"
+fc_area=/var/opt/ai-tools/sandbox-projects
+if (( EUID != 0 )) || ! getent group "${SANDBOX_GROUP}" >/dev/null 2>&1; then
+    skip "a fresh clone in the clone area" "needs root and the ${SANDBOX_GROUP} group"
+elif [[ ! -d "${fc_area}" ]]; then
+    skip "a fresh clone in the clone area" "no clone area at ${fc_area}"
+elif ! runuser -u "${PROJECTS_USER}" -- test -w "${fc_area}"; then
+    skip "a fresh clone in the clone area" "${PROJECTS_USER} does not write ${fc_area}: not in ai-ops on this host"
+elif [[ " $(id -nG "${PROJECTS_USER}" 2>/dev/null) " == *" ${SANDBOX_GROUP} "* ]]; then
+    skip "a fresh clone in the clone area" \
+        "${PROJECTS_USER} is in ${SANDBOX_GROUP}, so a path in that group does not show the clone keeps it"
+else
+    fc_work="${TESTDIR}/fresh-clone"; mkdir -p "${fc_work}"
+    chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${fc_work}"; chmod 0755 "${fc_work}"
+    fc_clone="${fc_area}/$(ai_test_name fresh-clone)"
+    _cleanup+=("${fc_clone}")
+    # The paths outside SANDBOX_GROUP, one per line, then the count of every path read, from one walk as root.
+    fc_read() {
+        local stray count
+        stray="$(find "${fc_clone}" -xdev ! -group "${SANDBOX_GROUP}" -print 2>/dev/null)" || return 1
+        count="$(find "${fc_clone}" -xdev -print 2>/dev/null | wc -l)" || return 1
+        printf '%s\ncount=%s\n' "${stray}" "${count}"
+    }
+    # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
+    fc_out="$(call_script '
+        export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+        work="${args[1]}"
+        git init -q --bare "${work}/origin.git"
+        git init -q -b main "${work}/seed"
+        mkdir -p "${work}/seed/sub/deeper"
+        printf "plain\n" > "${work}/seed/plain.txt"; printf "nested\n" > "${work}/seed/sub/deeper/nested.txt"
+        printf "#!/bin/sh\n" > "${work}/seed/run.sh"; chmod 0755 "${work}/seed/run.sh"
+        git -C "${work}/seed" add -A
+        git -C "${work}/seed" -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false \
+            commit -qm fixture
+        git -C "${work}/seed" push -q "${work}/origin.git" main
+        clone_privately "file://${work}/origin.git" main "${args[0]}" >/dev/null 2>&1 || { echo "clone=failed"; exit 0; }
+        echo "clone=done"
+    ' "${fc_clone}" "${fc_work}" 2>&1)" || true
+    if [[ "${fc_out}" != *clone=done* || ! -f "${fc_clone}/.git/HEAD" || ! -f "${fc_clone}/sub/deeper/nested.txt" ]]; then
+        fail "clone_privately could not clone the fixture into ${fc_area}: $(_san "${fc_out//$'\n'/ | }")"
+    elif ! fc_state="$(fc_read)"; then
+        fail "the clone in ${fc_area} could not be read for its groups"
+    else
+        fc_count="${fc_state##*count=}"; fc_stray="${fc_state%count=*}"; fc_stray="${fc_stray%$'\n'}"
+        note "fresh clone" "$(stat -c '%a %U:%G' -- "${fc_clone}"), ${fc_count} paths read"
+        if [[ -z "${fc_stray}" ]] && (( fc_count >= 12 )); then
+            pass "every path of a fresh clone in ${fc_area}, .git included, is in ${SANDBOX_GROUP} ahead of the gate (${fc_count} paths)"
+        else
+            fail "a fresh clone in ${fc_area}: ${fc_count} paths read, outside ${SANDBOX_GROUP}: $(_san "${fc_stray//$'\n'/ | }")"
+        fi
+        runuser -u "${PROJECTS_USER}" -- chgrp -- "${PROJECTS_GROUP}" "${fc_clone}/plain.txt"
+        fc_state="$(fc_read)" || fc_state=""
+        if [[ "${fc_state%count=*}" == "${fc_clone}/plain.txt"$'\n' ]]; then
+            pass "control: the read names a path the operator moved to ${PROJECTS_GROUP}, and that path alone"
+        else
+            fail "control: the read over a path moved to ${PROJECTS_GROUP} gave $(_san "${fc_state//$'\n'/ | }")"
+        fi
+    fi
+fi
+
 
 section "_ai_tools_ai_tools__is_secret_drift_path: the claim's [secret] mark reads the '!' exemptions (unit)"
 # The mark the owner-side read puts on a drift path: a path under a secret-named directory, or secret-named itself, is
