@@ -735,22 +735,45 @@ sudo_grant_missing() {
 # a mistyped password and an absent grant are indistinguishable at this point and call for opposite actions.
 #
 # The answer decides only which steps are ATTEMPTED; what a partial result means is the caller's to report, and differs
-# per verb (cli.rule.md).
-ROOT_STEP_FAILURES=0
+# per verb (cli.rule.md). A caller whose step is the last one pending passes `false`, and the failure is counted without
+# the question, whose only answer is then which closing block follows. ROOT_STEP_FAILURES_WITHOUT_COMMAND counts
+# the steps that did not complete without printing a command that runs them again, so a closing block points at commands
+# only where each failed step printed one.
+ROOT_STEP_FAILURES=0 ROOT_STEP_FAILURES_WITHOUT_COMMAND=0
+CLAIM_ROOT_LEFT_STEP="" CLAIM_ROOT_LEFT_STATUS=0
 _root_step_asked=false
 _root_step_carry_on=1
 note_root_failure() {
+    local steps_remain="${1:-true}"
     ROOT_STEP_FAILURES=$(( ROOT_STEP_FAILURES + 1 ))
+    ${steps_remain} || return 1
     if ! ${_root_step_asked}; then
         _root_step_asked=true
         say ""
-        if confirm "That step needed root and did not apply. Try the remaining steps? (each one asks for your password again)" n; then
+        say "  Some changes may already have been applied."
+        if confirm "Continue with the remaining steps? You may be asked for your password again." n; then
             _root_step_carry_on=0
         else
             _root_step_carry_on=1
         fi
     fi
     return "${_root_step_carry_on}"
+}
+
+# note_root_step <status> <step> [<steps-remain>]  -- read a claim's root step's <status>: 0 goes on; a status a walking
+# helper gives for a project root it left records <step> and the status in CLAIM_ROOT_LEFT_STEP
+# and CLAIM_ROOT_LEFT_STATUS, counts the step and stops the claim without note_root_failure's question, since another
+# password does not change what the helper read on the root; any other status is note_root_failure's, with
+# <steps-remain>. Returns 1 where the claim stops.
+note_root_step() {
+    local status="$1" step="$2" steps_remain="${3:-true}"
+    (( status != 0 )) || return 0
+    if (( status == HELPER_ROOT_LEFT_ENTRY_STATUS || status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
+        CLAIM_ROOT_LEFT_STEP="${step}" CLAIM_ROOT_LEFT_STATUS="${status}"
+        ROOT_STEP_FAILURES=$(( ROOT_STEP_FAILURES + 1 ))
+        return 1
+    fi
+    note_root_failure "${steps_remain}"
 }
 
 # confirm <prompt> <y|n>  -- the shared yes/no prompt (ai_tools_msg__confirm; see msg.lib.sh): the explicit default
@@ -838,7 +861,8 @@ _ai_tools_ai_tools__format_current_command() {
 }
 
 # _ai_tools_ai_tools__plan_traverse_restore <dir> <account> <argv-var>  -- set <argv-var> to the setfacl arguments
-# that return <dir>'s access ACL to the state read now once traverse_grant_plan's grant for <account> has been applied:
+# that return <dir>'s access ACL to the state read now once _ai_tools_ai_tools__read_traverse_grant's grant
+# for <account> has been applied:
 # the account's own entry back to the permissions it holds now, or removed, and the mask back to what it is now,
 # or removed where <dir> has no mask now, which is the case where it does not carry a named entry either. Returns 1,
 # with <argv-var> empty, where the ACL could not be read or an entry the restore names is outside the shape setfacl
@@ -874,13 +898,13 @@ _ai_tools_ai_tools__plan_traverse_restore() {
 # for `projects create` and `projects claim`, a location both accounts reach, the clone area as the example;
 # and, where grantable_ancestor permits a grant on the directory -- the predicate the claim's own traverse grant passes,
 # so a protected system directory and any home root but the target's own are never offered -- the traverse grant, this
-# command again, the restore of the directory's ACL, and the getfacl that shows it. The grant is traverse_grant_plan's
-# for the invoker, `-n` with the mask raised to carry execute, since a recalculated mask would widen every masked entry;
-# the restore puts back the invoker's entry and the mask as read before the grant. The invoker reads that ACL, since
-# <ancestor>'s parent is one it enters, and the refusal names each entry the raised mask gives traverse while the grant
-# stands. The grant serves the run alone: the path is resolved at the CLI, and the tree is read and written
-# as the target. The walk names the first directory the invoker cannot enter, so a re-run names the next, and each grant
-# stays until the command completes.
+# command again, the restore of the directory's ACL, and the getfacl that shows it. The grant is
+# _ai_tools_ai_tools__read_traverse_grant's plan for the invoker, `-n` with the mask raised to carry execute, since
+# a recalculated mask would widen every masked entry; the restore puts back the invoker's entry and the mask as read
+# before the grant. The invoker reads that ACL, since <ancestor>'s parent is one it enters, and the refusal names each
+# entry the raised mask gives traverse while the grant stands. The grant serves the run alone: the path is resolved
+# at the CLI, and the tree is read and written as the target. The walk names the first directory the invoker cannot
+# enter, so a re-run names the next, and each grant stays until the command completes.
 refuse_unreachable_path() {
     local path blocked_ancestor quoted_ancestor
     path="$(ai_tools_log__sanitize "$1")"
@@ -894,8 +918,11 @@ refuse_unreachable_path() {
             "projects create"|"projects claim")
                 remedy_lines+=("Put the project in a directory both ${INVOKING_USER} and ${FOR_OPERATOR} reach, such as one under ${SANDBOX_ROOT}.") ;;
         esac
-        if grantable_ancestor "$2" \
-                && traverse_grant_plan "$2" grant_argv grant_widened "${INVOKING_USER}" \
+        local grant_reading=0
+        _ai_tools_ai_tools__read_traverse_grant "$2" "${INVOKING_USER}" || grant_reading=$?
+        grant_argv=("${TRAVERSE_GRANT_ARGV[@]+"${TRAVERSE_GRANT_ARGV[@]}"}")
+        grant_widened=("${TRAVERSE_GRANT_WIDENED[@]+"${TRAVERSE_GRANT_WIDENED[@]}"}")
+        if grantable_ancestor "$2" && (( grant_reading != 2 )) \
                 && _ai_tools_ai_tools__plan_traverse_restore "$2" "${INVOKING_USER}" restore_argv; then
             quoted_ancestor="$(_quote_path "$2")"
             remedy_lines+=("${blocked_ancestor} belongs to ${OWNER_USER}, so root or ${OWNER_USER} can let ${INVOKING_USER} pass through it for this command: add the traverse-only grant, run the command again as ${INVOKING_USER}, then restore the directory's ACL. getfacl then shows the ACL as it was before the grant. A re-run that names a further directory prints a grant and a restore of its own: keep every grant until the command completes, then run each restore.")
@@ -1066,7 +1093,7 @@ retag_allow() {
         fi
         if ! report_unrenderable_registry_line; then
             warn "could not ${op} ${dir} in ${FOR_OPERATOR}'s project registry -- run:"
-            say  "      ${C_BOLD}sudo ${ALLOWLIST_BIN} --operator ${FOR_OPERATOR} --${op} ${dir}${C_RST}"
+            say  "      ${C_BOLD}sudo ${ALLOWLIST_BIN} --operator ${FOR_OPERATOR} --${op} $(_quote_path "${dir}")${C_RST}"
         fi
         return 1
     fi
@@ -1169,6 +1196,32 @@ list_entries_under() {
     listing="$(ai_tools_conf__list_registry_entries_under "${ALLOWLIST}" "$1")" || die_registry_refused
     [[ -n "${listing}" ]] && cut -f1 <<< "${listing}"
     return 0
+}
+
+# _ai_tools_ai_tools__read_nested_registry_entries <dir> <entries-array>  --
+# fill <entries-array> with each registry entry strictly under <dir>, enabled or disabled, in file order. The read runs
+# in the caller's shell, so a refusal ends the claim itself: a registry the readers refuse ends it
+# (die_registry_refused), and so does a listing whose count is not the one read_path_class read into CLASS_NESTED,
+# the record every verb decides from, since the file changed between the two reads. A registry file that does not exist
+# does not hold an entry.
+_ai_tools_ai_tools__read_nested_registry_entries() {
+    local listing="" status=0 line
+    local -n _claim_nested_entries="$2"
+    _claim_nested_entries=()
+    if [[ -e "${ALLOWLIST}" || -L "${ALLOWLIST}" ]]; then
+        listing="$(ai_tools_conf__list_registry_entries_under "${ALLOWLIST}" "$1")" || status=$?
+        case "${status}" in
+            0)   ;;
+            3)   die_registry_refused ;;
+            *)   die "cannot read the project registry ${REGISTRY_DISPLAY_PATH} -- nothing changed" ;;
+        esac
+    fi
+    if [[ -n "${listing}" ]]; then
+        while IFS= read -r line; do _claim_nested_entries+=("${line%%$'\t'*}"); done <<< "${listing}"
+    fi
+    if (( ${#_claim_nested_entries[@]} != CLASS_NESTED )); then
+        die MSG-Q4V7 "the project registry ${REGISTRY_DISPLAY_PATH} listed ${#_claim_nested_entries[@]} project(s) under ${1} where it counted ${CLASS_NESTED} -- the file changed during the claim; nothing changed, re-run it"
+    fi
 }
 
 # list_lines_naming <dir>  -- print every raw registry line whose path, its sign set aside, names <dir>.
@@ -1487,14 +1540,14 @@ reg_safedir() {
     fi
     if ! command -v sudo >/dev/null 2>&1; then
         warn "sudo not found -- cannot register git safe.directory automatically"
-        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} $(_quote_path "${dir}")${C_RST}"
         return 0
     fi
     if sudo "${SAFEDIR_BIN}" "${dir}"; then
         say "    git safe.directory: added"
     else
         warn "could not register git safe.directory -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} $(_quote_path "${dir}")${C_RST}"
         return 1
     fi
 }
@@ -1513,14 +1566,14 @@ unreg_safedir() {
     fi
     if ! command -v sudo >/dev/null 2>&1; then
         warn "sudo not found -- cannot remove git safe.directory automatically"
-        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} --remove ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} --remove $(_quote_path "${dir}")${C_RST}"
         return 0
     fi
     if sudo "${SAFEDIR_BIN}" --remove "${dir}"; then
         say "    git safe.directory: removed"
     else
         warn "could not remove git safe.directory -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} --remove ${dir}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SAFEDIR_BIN} --remove $(_quote_path "${dir}")${C_RST}"
         return 1
     fi
 }
@@ -1657,10 +1710,11 @@ acl_drift_scan() {
 # of it matches them. Returns 1, with <detail-var> naming why, when the walk, the ACL reader or the covering match did
 # not complete; the hits it did read stay in the array.
 narrow_acl_entry_scan() {
-    local dir="$1" work="$2" exclusion resolved status=0 excluded_status path operator_uid sandbox_gid reader_detail=""
+    local dir="$1" work="$2" exclusion status=0 excluded_status path operator_uid sandbox_gid reader_detail=""
     local -n _narrow_acl_scan_paths="$3" _narrow_acl_scan_detail="$4"
     # `.git` is pruned as a directory, the `--with-git` pass's; a worktree's or a submodule's `.git` file is
     # a candidate, as the walk grants it.
+    # shellcheck disable=SC2034  # covering is filled and read through its name by the builder and the matcher
     local -a skip=( -path "${dir}/.git" -type d -prune -o -type d ! -perm /077 -prune ) candidates=() narrow=() covering=()
     _narrow_acl_scan_paths=() _narrow_acl_scan_detail=""
     for exclusion in "${SCAN_EXCLUSIONS[@]+"${SCAN_EXCLUSIONS[@]}"}"; do
@@ -1688,12 +1742,7 @@ narrow_acl_entry_scan() {
         [[ -n "${_narrow_acl_scan_detail}" ]] \
             || _narrow_acl_scan_detail="$(ai_tools_log__sanitize "${reader_detail:-the path list for the ACL reader could not be written}")"
     fi
-    for exclusion in "${SCAN_EXCLUSIONS[@]+"${SCAN_EXCLUSIONS[@]}"}"; do
-        covering+=("${exclusion}")
-        ai_tools_conf__has_glob_characters "${exclusion}" && continue
-        resolved="$(realpath -e -- "${exclusion}" 2>/dev/null)" || continue
-        [[ "${resolved}" == "${exclusion}" ]] || covering+=("${resolved}")
-    done
+    _ai_tools_ai_tools__build_scan_covering_lines covering
     for path in "${narrow[@]}"; do
         excluded_status=0
         ai_tools_conf__is_path_excluded "${path}" covering || excluded_status=$?
@@ -1708,6 +1757,170 @@ narrow_acl_entry_scan() {
         _narrow_acl_scan_paths+=("${path}")
     done
     [[ -z "${_narrow_acl_scan_detail}" ]]
+}
+
+# _ai_tools_ai_tools__build_scan_covering_lines <covering-array>  -- fill <covering-array> with the registry lines
+# a scan drops a hit under as the claim's walks skip it: each line SCAN_EXCLUSIONS holds, and beside each glob-free one
+# the path `realpath -e` gives it, as the loader adds it for the helpers. ai_tools_conf__is_path_excluded matches a path
+# against the array.
+_ai_tools_ai_tools__build_scan_covering_lines() {
+    local -n _scan_covering_lines="$1"
+    local _exclusion _resolved
+    _scan_covering_lines=()
+    for _exclusion in "${SCAN_EXCLUSIONS[@]+"${SCAN_EXCLUSIONS[@]}"}"; do
+        _scan_covering_lines+=("${_exclusion}")
+        ai_tools_conf__has_glob_characters "${_exclusion}" && continue
+        _resolved="$(realpath -e -- "${_exclusion}" 2>/dev/null)" || continue
+        [[ "${_resolved}" == "${_exclusion}" ]] || _scan_covering_lines+=("${_resolved}")
+    done
+}
+
+# _ai_tools_ai_tools__read_claim_acl_review <dir> <work-dir> <paths-array> <kinds-map> <details-map> <root-verdict-var>
+# <root-detail-var> <detail-var>  -- fill <paths-array>, in the order the walk listed them, with the paths
+# ai-tools-setfacl's walk would leave because the mask it writes would bring another account's entry into effect,
+# the calculation the helper decides from (ai_tools_project_permissions__find_entry_gaining_permissions, passed
+# the masks the helper writes and the group the walk passes over on the path), or because their ACL did not read.
+# <kinds-map> holds `entry` or `unread` under each path and <details-map> the entry or the reason. The walk lists
+# the paths the helper writes: the directories and regular files the operator or the sandbox account holds, with a group
+# or other bit, in any group; the skip list, the project's `.git` directory, owner-only directories and this project's
+# '!'-excluded subtrees pruned, a hit under an excluded or disabled line or with a secret-named component (where
+# the caller's secret_patterns_loaded says the owner's patterns loaded) dropped, and a path under a directory already
+# in the array dropped, since the helper leaves a directory with its subtree. Each ACL is read as this account
+# through ai_tools_project_permissions__read_project_acl_records. The project root is read first and decided apart
+# from its own record: <root-verdict-var> takes `entry` or `unread`, with <root-detail-var> the entry or the reason,
+# or `none` for a root whose ACL does not hold an entry that gains a bit and for one the walk does not write (`skip`,
+# its owner or its seal, which the claim's own root checks refuse); a reading that does not hold a record of the root is
+# `unread`. A record whose ACL text the calculation does not read is `unread` for its path and leaves the scan
+# incomplete. Returns 1, with <detail-var> naming why, when the walk or the reader did not complete; the paths it did
+# read stay in the array. Detection: the helper's own reading on the pinned inode decides.
+_ai_tools_ai_tools__read_claim_acl_review() {
+    local dir="$1" work="$2" exclusion status=0 reader_status=0 index state path type mode text entry entry_status
+    local excluded_status operator_uid sandbox_uid sandbox_gid operators_gid reader_detail="" ancestor owner_mask
+    local default_mask exempt_operators_group_id
+    local -n _masked_scan_paths="$3" _masked_scan_kinds="$4" _masked_scan_details="$5"
+    local -n _masked_scan_root_verdict="$6" _masked_scan_root_detail="$7" _masked_scan_detail="$8"
+    local -a skip=( -path "${dir}/.git" -type d -prune -o -type d ! -perm /077 -prune ) walked=() scan_paths=() records=()
+    # shellcheck disable=SC2034  # filled and read through its name by the covering-lines builder and the matcher
+    local -a covering=()
+    local -A left_directories=()
+    _masked_scan_paths=() _masked_scan_kinds=() _masked_scan_details=() _masked_scan_detail=""
+    _masked_scan_root_verdict=unread _masked_scan_root_detail="the reading did not reach it"
+    for exclusion in "${SCAN_EXCLUSIONS[@]+"${SCAN_EXCLUSIONS[@]}"}"; do
+        [[ "${exclusion}" == "${dir}"/* ]] && skip+=( -o -path "${exclusion}" -prune )
+    done
+    AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION=()
+    ai_tools_skip_dirs__build_find_expression setfacl '' "${dir}" 2>/dev/null || true
+    { LC_ALL=C find "${dir}" -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" \( "${skip[@]}" \) -o \
+        \( -type d -o -type f \) \( -user "${OWNER_USER}" -o -user "${SANDBOX_USER}" \) -perm /077 -print0 \
+        > "${work}/masked.walk" 2> "${work}/masked.walk.err"; } 2>/dev/null || status=$?
+    if (( status != 0 )) || [[ ! -f "${work}/masked.walk.err" || -s "${work}/masked.walk.err" ]]; then
+        _masked_scan_detail="the ACL walk $(drift_walk_failure "${status}" "${work}/masked.walk.err")"
+    fi
+    # The walk's own order, which lists a directory ahead of the paths under it.
+    if ! mapfile -d '' -t walked 2>/dev/null < "${work}/masked.walk"; then
+        walked=()
+        [[ -n "${_masked_scan_detail}" ]] || _masked_scan_detail="the ACL walk's output could not be read"
+    fi
+    scan_paths=("${dir}")
+    for path in "${walked[@]}"; do [[ "${path}" == "${dir}" ]] || scan_paths+=("${path}"); done
+    # The identities claim_verify_group resolves, read the same way.
+    operator_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || operator_uid=""
+    sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
+    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
+    # The operators group, whose entries the calculation passes over on a path under the clone area; a group that does
+    # not resolve leaves them in on every path, as the helpers do.
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
+    if ! claim_write_list "${work}/masked.list" "${scan_paths[@]}"; then
+        reader_status=1 reader_detail="the path list for the ACL reader could not be written"
+    elif ! ai_tools_project_permissions__read_project_acl_records "${work}/masked.list" "${work}" "${dir}" \
+            "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" records reader_detail; then
+        reader_status=1
+    fi
+    (( reader_status == 0 )) || [[ -n "${_masked_scan_detail}" ]] \
+        || _masked_scan_detail="$(ai_tools_log__sanitize "${reader_detail}")"
+    _ai_tools_ai_tools__build_scan_covering_lines covering
+    for (( index = 0; index < ${#records[@]}; index += 6 )); do
+        state="${records[index]}" path="${records[index+1]}" type="${records[index+2]}" mode="${records[index+3]}"
+        text="${records[index+5]}"
+        if [[ "${path}" != "${dir}" ]]; then
+            ancestor="${path%/*}"
+            while [[ "${ancestor}" == "${dir}"/* && -z "${left_directories[${ancestor}]+set}" ]]; do
+                ancestor="${ancestor%/*}"
+            done
+            [[ -n "${left_directories[${ancestor}]+set}" ]] && continue
+            excluded_status=0
+            ai_tools_conf__is_path_excluded "${path}" covering || excluded_status=$?
+            case "${excluded_status}" in
+                0) continue ;;
+                1) ;;
+                *) [[ -n "${_masked_scan_detail}" ]] \
+                       || _masked_scan_detail="whether a registry line covers a path could not be read: $(ai_tools_log__sanitize "${path}")"
+                   continue ;;
+            esac
+            [[ "${secret_patterns_loaded:-false}" == true ]] && _ai_tools_ai_tools__is_secret_drift_path "${dir}" "${path}" \
+                && continue
+        fi
+        if [[ "${state}" == skip ]]; then
+            # The reader writes a `skip` record for the root alone, naming why the walk does not write it.
+            if [[ "${path}" == "${dir}" ]]; then
+                _masked_scan_root_verdict=none _masked_scan_root_detail=""
+            else
+                [[ -n "${_masked_scan_detail}" ]] \
+                    || _masked_scan_detail="the ACL reader wrote a record this scan does not read: $(ai_tools_log__sanitize "${path}")"
+            fi
+            continue
+        fi
+        entry="" entry_status=2 owner_mask="" default_mask="" exempt_operators_group_id=""
+        [[ "${type}" == d ]] && default_mask=rwx
+        ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${path}" "${operators_gid}"
+        if [[ "${state}" == acl ]] && ai_tools_project_permissions__get_owner_permissions owner_mask "${mode}"; then
+            entry_status=0
+            ai_tools_project_permissions__find_entry_gaining_permissions entry "${text}" "${owner_mask}" "${default_mask}" \
+                "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_operators_group_id}" || entry_status=$?
+            # A text the calculation does not read is a path not read, and a scan that did not read every path.
+            if (( entry_status == 2 )); then
+                text="its ACL text did not parse"
+                [[ -n "${_masked_scan_detail}" ]] \
+                    || _masked_scan_detail="an ACL text did not parse: $(ai_tools_log__sanitize "${path}")"
+            fi
+        fi
+        if [[ "${path}" == "${dir}" ]]; then
+            case "${entry_status}" in
+                0) _masked_scan_root_verdict=entry _masked_scan_root_detail="${entry}" ;;
+                1) _masked_scan_root_verdict=none _masked_scan_root_detail="" ;;
+                *) _masked_scan_root_detail="${text:-its ACL did not parse}" ;;
+            esac
+            continue
+        fi
+        (( entry_status != 1 )) || continue
+        _masked_scan_paths+=("${path}")
+        if (( entry_status == 0 )); then
+            _masked_scan_kinds["${path}"]=entry _masked_scan_details["${path}"]="${entry}"
+        else
+            _masked_scan_kinds["${path}"]=unread _masked_scan_details["${path}"]="${text:-its ACL did not parse}"
+        fi
+        [[ "${type}" == d ]] && left_directories["${path}"]=1
+    done
+    # A reading that does not hold a record of the root leaves it `unread`, the verdict it started at: the reader writes
+    # one for the root whatever it holds.
+    [[ -z "${_masked_scan_detail}" ]]
+}
+
+# _ai_tools_ai_tools__is_excluded_from_acl_repair_review <path>  -- 0 when the claim's walk leaves <path> for another
+# account's entry or an ACL that did not read: <path> is in _AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS, or sits
+# under a directory it holds. The owner-side read fills the map from _ai_tools_ai_tools__read_claim_acl_review,
+# so a drift list does not offer a repair the helper does not make.
+declare -A _AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS=() _AI_TOOLS_AI_TOOLS__MASKED_LEFT_DIRECTORIES=()
+_ai_tools_ai_tools__is_excluded_from_acl_repair_review() {
+    local _path="$1"
+    [[ -n "${_path}" && -n "${_AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS[${_path}]+set}" ]] && return 0
+    # An associative array refuses the empty key, which the walk up from `/x` reaches, so the loop stops ahead of it.
+    while [[ "${_path}" == */* ]]; do
+        _path="${_path%/*}"
+        [[ -n "${_path}" ]] || break
+        [[ -n "${_AI_TOOLS_AI_TOOLS__MASKED_LEFT_DIRECTORIES[${_path}]+set}" ]] && return 0
+    done
+    return 1
 }
 
 # label_drift_scan <dir> <work-dir> <paths-array> <types-map> <detail-var>  -- fill <paths-array> with the paths inside
@@ -1853,14 +2066,19 @@ find_sealed_setgid_directories() {
 reg_ownership() {
     local dir="$1" force="${2:-}"
     if [[ "${force}" != force ]] && ! dir_owngap "${dir}"; then
-        say "    ownership: already group ${SANDBOX_GROUP}, setgid"
+        say "    Group and setgid: already group ${SANDBOX_GROUP}, setgid"
         return 0
     fi
-    if sudo "${SETGID_BIN}" "${dir}"; then
-        say "    ownership: set group ${SANDBOX_GROUP} + setgid on the project directories"
+    local setgid_status=0
+    sudo "${SETGID_BIN}" "${dir}" || setgid_status=$?
+    if (( setgid_status == 0 )); then
+        say "    Group and setgid: set group ${SANDBOX_GROUP} + setgid on the project directories"
+    elif (( setgid_status == HELPER_ROOT_LEFT_ENTRY_STATUS || setgid_status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
+        say "    Group and setgid: not applied -- project directory ACL check failed"
+        return "${setgid_status}"
     else
-        warn "ownership: could not set group/setgid on ${dir} -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${SETGID_BIN} ${dir}${C_RST}"
+        warn "Group and setgid changes did not complete." "To retry this step manually, run"
+        say  "      ${C_BOLD}sudo ${SETGID_BIN} $(_quote_path "${dir}")${C_RST}"
         return 1
     fi
 }
@@ -1919,42 +2137,148 @@ grantable_ancestor() {
 }
 
 # find_blocking_ancestors <dir>  -- detect the traverse gap between the sandbox account and <dir>: fills
-# TRAVERSAL_GRANT_PATHS (each blocking ancestor a grant may cover: operator-owned, not a protected system directory)
+# TRAVERSAL_GRANT_PATHS (each blocking ancestor a grant may cover: operator-owned, not a protected system directory,
+# and one _ai_tools_ai_tools__read_traverse_grant offers the grant on)
 # and TRAVERSAL_BLOCKED_PATH (the first blocking ancestor no grant may cover, empty when none),
-# with TRAVERSAL_BLOCKED_REASON naming why where the reason is the read rather than the directory. Read-only
+# with TRAVERSAL_BLOCKED_REASON naming why where the reason is the read rather than the directory,
+# and TRAVERSAL_BLOCKED_PROJECT, TRAVERSAL_BLOCKED_ENTRY, TRAVERSAL_BLOCKED_CURRENT_MASK
+# and TRAVERSAL_BLOCKED_PROPOSED_MASK naming the entry where the reason is one the grant would widen. Read-only
 # and unprivileged. An ancestor whose ACL could not be read (agent_can_traverse returns 2) is the blocker, whoever owns
 # it: no grant is offered on a state the walk did not read. The walk reads every ancestor up to `/`, since the kernel
 # resolves each component on its own and a `700` parent of a `755` directory blocks the path as surely as the reverse;
 # it ends early only at a blocker no grant covers, since a grant on a directory inside that blocker could not open
 # the path.
 find_blocking_ancestors() {
-    local dir="$1" anc traverse=0
+    local dir="$1" anc traverse=0 conflict=0
     TRAVERSAL_GRANT_PATHS=(); TRAVERSAL_BLOCKED_PATH=""; TRAVERSAL_BLOCKED_REASON=""
+    TRAVERSAL_BLOCKED_PROJECT="" TRAVERSAL_BLOCKED_ENTRY="" TRAVERSAL_BLOCKED_CURRENT_MASK=""
+    TRAVERSAL_BLOCKED_PROPOSED_MASK=""
     anc="$(dirname "${dir}")"
     while [[ "${anc}" != / && "${anc}" != . ]]; do
         traverse=0; agent_can_traverse "${anc}" || traverse=$?
         if (( traverse == 2 )); then
             TRAVERSAL_BLOCKED_PATH="${anc}"; TRAVERSAL_BLOCKED_REASON="its permissions could not be read"; break
         elif (( traverse != 0 )); then
-            if grantable_ancestor "${anc}"; then
-                TRAVERSAL_GRANT_PATHS+=("${anc}")
-            else
+            if ! grantable_ancestor "${anc}"; then
                 TRAVERSAL_BLOCKED_PATH="${anc}"; break
             fi
+            conflict=0; _ai_tools_ai_tools__read_traverse_grant "${anc}" || conflict=$?
+            case "${conflict}" in
+                0) TRAVERSAL_GRANT_PATHS+=("${anc}") ;;
+                1) TRAVERSAL_BLOCKED_PATH="${anc}" TRAVERSAL_BLOCKED_PROJECT="${TRAVERSE_GRANT_BLOCKED_PROJECT}"
+                   TRAVERSAL_BLOCKED_ENTRY="${TRAVERSE_GRANT_BLOCKED_ENTRY}"
+                   TRAVERSAL_BLOCKED_CURRENT_MASK="${TRAVERSE_GRANT_BLOCKED_CURRENT_MASK}"
+                   TRAVERSAL_BLOCKED_PROPOSED_MASK="${TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK}"
+                   break ;;
+                *) TRAVERSAL_BLOCKED_PATH="${anc}"; TRAVERSAL_BLOCKED_REASON="its permissions could not be read"; break ;;
+            esac
         fi
         anc="$(dirname "${anc}")"
     done
 }
 
+# _ai_tools_ai_tools__read_traverse_grant <dir> [<account>]  -- read <dir>'s ACL once, by path as this account,
+# and decide from that one text whether the traverse-only grant for <account>, the sandbox account by default, is
+# offered on <dir>, with the plan for it. The text is validated through the claim's calculation
+# (ai_tools_project_permissions__find_entry_gaining_permissions), so a text holding a named entry without a mask, which
+# acl(5) does not write, is unread, and a valid base ACL is an offer. TRAVERSE_GRANT_ARGV holds the setfacl arguments:
+# `-n`, the account's `--x` entry, and the mask set to what it is plus execute -- `group::` where <dir> has no mask,
+# as setfacl derives one -- since `setfacl -m` would recalculate the mask to the union of every group-class entry and
+# give a masked `group:devs:rwx` full access. TRAVERSE_GRANT_WIDENED names each other masked entry holding execute that
+# the raised mask lets pass, as `<tag>:<name> <perms>`. Where <dir> is a project of the registry the run reads, enabled
+# or disabled, or lies inside one, the grant is not offered when the search bit it adds would come into effect for
+# another account: a named entry the calculation names for the proposed mask, the owning operator, <account>,
+# the sandbox group and the group the walks pass over on <dir> left out, or the owning group's entry holding search
+# where the directory's group is neither the sandbox group nor that group.
+#
+# Returns 0, an offer; 1, blocked, with TRAVERSE_GRANT_BLOCKED_PROJECT, _ENTRY, _CURRENT_MASK and _PROPOSED_MASK naming
+# the project, the entry and the two masks; and 2, unread, with the plan empty, where the ACL, the registry,
+# the directory's group or an identity did not read, or the text did not validate. The directory's owner and root are
+# the accounts that change its ACL between two calls, so the review, the question and the apply each call it and act
+# on their own result.
+TRAVERSE_GRANT_ARGV=() TRAVERSE_GRANT_WIDENED=()
+TRAVERSE_GRANT_BLOCKED_PROJECT="" TRAVERSE_GRANT_BLOCKED_ENTRY="" TRAVERSE_GRANT_BLOCKED_CURRENT_MASK=""
+TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK=""
+_ai_tools_ai_tools__read_traverse_grant() {
+    local dir="$1" account="${2:-${SANDBOX_USER}}" acl line tag qualifier perms mask="" group_entry_bits="" base proposed
+    local record state own enclosing enclosing_state rest project="" owner_uid account_uid sandbox_gid operators_gid=""
+    local exempt_gid="" group_id gaining_entry="" status=0 name
+    local -a masked=()
+    TRAVERSE_GRANT_ARGV=() TRAVERSE_GRANT_WIDENED=()
+    TRAVERSE_GRANT_BLOCKED_PROJECT="" TRAVERSE_GRANT_BLOCKED_ENTRY="" TRAVERSE_GRANT_BLOCKED_CURRENT_MASK=""
+    TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK=""
+    claim_load_libraries
+    acl="$(LC_ALL=C getfacl -p -c -E -n -- "${dir}" 2>/dev/null)" || return 2
+    group_id="$(stat -c '%g' -- "${dir}" 2>/dev/null)" || return 2
+    owner_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || return 2
+    account_uid="$(id -u "${account}" 2>/dev/null)" || return 2
+    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || return 2
+    [[ "${group_id}" =~ ^[0-9]+$ ]] || return 2
+    while IFS= read -r line; do
+        IFS=: read -r tag qualifier perms <<< "${line}"
+        case "${tag}:${qualifier}" in
+            mask:)                 mask="${perms}" ;;
+            group:)                group_entry_bits="${perms}"; masked+=("group: ${perms}") ;;
+            "user:${account_uid}") ;;
+            user:|other:|default*) ;;
+            user:*) name="$(getent passwd "${qualifier}" 2>/dev/null | cut -d: -f1)" || name=""
+                    masked+=("user:${name:-${qualifier}} ${perms}") ;;
+            group:*) name="$(getent group "${qualifier}" 2>/dev/null | cut -d: -f1)" || name=""
+                     masked+=("group:${name:-${qualifier}} ${perms}") ;;
+        esac
+    done <<< "${acl}"
+    base="${mask:-${group_entry_bits}}"
+    [[ "${base}" =~ ^[r-][w-][x-]$ ]] || return 2
+    proposed="${base:0:2}x"
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
+    ai_tools_project_permissions__get_exempt_group_id exempt_gid "${dir}" "${operators_gid}"
+    ai_tools_project_permissions__find_entry_gaining_permissions gaining_entry "${acl}" "${proposed}" "" \
+        "${owner_uid}" "${account_uid}" "${sandbox_gid}" "${exempt_gid}" || status=$?
+    (( status != 2 )) || return 2
+    TRAVERSE_GRANT_ARGV=(-n -m "u:${account}:--x" -m "m::${proposed}")
+    if [[ "${base}" != *x* ]]; then
+        for line in "${masked[@]}"; do
+            [[ "${line##* }" == *x* ]] && TRAVERSE_GRANT_WIDENED+=("${line}")
+        done
+    fi
+    # The project reading: a registry no reader accepts is a gain not ruled out.
+    if [[ -e "${ALLOWLIST}" || -L "${ALLOWLIST}" ]]; then
+        record="$(ai_tools_conf__read_registry_path_class "${ALLOWLIST}" "${dir}" 2>/dev/null)" \
+            || { TRAVERSE_GRANT_ARGV=() TRAVERSE_GRANT_WIDENED=(); return 2; }
+        IFS=$'\t' read -r state own enclosing enclosing_state rest <<< "${record}"
+        if [[ "${own}" == project || "${own}" == disabled ]]; then
+            project="${dir}"
+        elif [[ "${enclosing_state}" == enabled || "${enclosing_state}" == disabled ]]; then
+            project="${enclosing}"
+        fi
+    fi
+    [[ -n "${project}" && -n "${mask}" ]] || return 0
+    if (( status == 1 )); then
+        [[ "${group_entry_bits}" == *x* && "${mask}" != *x* && "${group_id}" != "${sandbox_gid}" \
+            && "${group_id}" != "${exempt_gid}" ]] || return 0
+        gaining_entry="group::${group_entry_bits}"
+    fi
+    TRAVERSE_GRANT_BLOCKED_PROJECT="${project}" TRAVERSE_GRANT_BLOCKED_ENTRY="${gaining_entry}"
+    TRAVERSE_GRANT_BLOCKED_CURRENT_MASK="${mask}" TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK="${proposed}"
+    return 1
+}
+
 # confirm_ancestor_traversal <dir>  -- the reachability block's question, asked on find_blocking_ancestors's result (the
 # CALLER runs it first): a default-NO confirm for a traverse-only `u:SANDBOX_USER:--x` entry on each blocking ancestor,
-# listing under each path every entry the grant widens beside the account's own (traverse_grant_plan). Sets
+# listing under each path every entry the grant widens beside the account's own, from its own reading of each ancestor
+# (_ai_tools_ai_tools__read_traverse_grant), which leaves out one it does not offer the grant on. Sets
 # TRAVERSAL_GRANT_CONFIRMED and does not set the ACL: an accepted grant is an access-widening step, so the caller runs
 # the secret gate on it and applies it with grant_ancestor_traversal in the Apply block, after the gate. A blocker no
-# grant covers gets the warning naming the clone as the way in. The reachability story is cli.rule.md's.
+# grant covers gets the warning naming the clone as the way in, and one the grant would widen an entry
+# on (_ai_tools_ai_tools__warn_traverse_grant_conflict) the block naming the entry first. The reachability story is
+# cli.rule.md's.
 confirm_ancestor_traversal() {
     local dir="$1" a
     TRAVERSAL_GRANT_CONFIRMED=false
+    if [[ -n "${TRAVERSAL_BLOCKED_PATH}" && -n "${TRAVERSAL_BLOCKED_ENTRY}" ]]; then
+        _ai_tools_ai_tools__warn_traverse_grant_conflict "${dir}"
+        return 0
+    fi
     if [[ -n "${TRAVERSAL_BLOCKED_PATH}" ]]; then
         local why blocked_owner
         blocked_owner="$(stat -c '%U' "${TRAVERSAL_BLOCKED_PATH}" 2>/dev/null || echo '?')"
@@ -1976,14 +2300,38 @@ confirm_ancestor_traversal() {
 
     headline_warn "WARNING: parent directories block the agent" \
         "the sandbox account must be able to traverse every parent directory to reach the project; the grant below is traverse-only (enter, never list or read): u:${SANDBOX_USER}:--x"
-    local -a grant_argv=() grant_widened=() entry
+    # The question reads each ancestor again and lists the ones its own reading offers; an ancestor whose reading now
+    # blocks the grant, or does not read, is named and left out of the grant.
+    local -a grant_widened=() offered=() entry
+    local reading
     for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do
         say "      ${a}"
-        traverse_grant_plan "${a}" grant_argv grant_widened || continue
+        reading=0; _ai_tools_ai_tools__read_traverse_grant "${a}" || reading=$?
+        case "${reading}" in
+            0) ;;
+            1) say "        Not offered: another account or group would also gain traverse access."
+               say ""
+               continue ;;
+            *) say "        Not offered: the directory's ACL could not be verified."
+               say ""
+               continue ;;
+        esac
+        offered+=("${a}")
+        grant_widened=("${TRAVERSE_GRANT_WIDENED[@]+"${TRAVERSE_GRANT_WIDENED[@]}"}")
         (( ${#grant_widened[@]} )) || continue
         say "        the mask on it rises to carry execute, so these entries gain traverse with the account:"
         for entry in "${grant_widened[@]}"; do say "          ${entry}"; done
     done
+    local question="Grant the sandbox account traverse-only access on them?"
+    if (( ${#offered[@]} < ${#TRAVERSAL_GRANT_PATHS[@]} )); then
+        # Some were left out: the question names the directories that remain eligible, and there is none to ask
+        # about where none remains.
+        TRAVERSAL_GRANT_PATHS=("${offered[@]+"${offered[@]}"}")
+        if (( ${#TRAVERSAL_GRANT_PATHS[@]} == 0 )); then return 0; fi
+        say "    The grant covers the remaining eligible directories:"
+        for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do say "      ${a}"; done
+        question="Grant the sandbox account traverse-only access on the remaining eligible directories?"
+    fi
 
     # The owner's own HOME ROOT is the one entry in that list whose consequence is stated, as a condition the named
     # command answers on this host; the condition itself is safe-paths.rule.md's.
@@ -2008,82 +2356,119 @@ confirm_ancestor_traversal() {
     # AI_TOOLS_ASSUME_YES (which only fast-tracks default-YES questions) nor the claim's own -y reaches it. A run
     # with no terminal therefore declines, and prints the commands so the refusal is actionable rather than merely
     # recorded.
-    if confirm "Grant the sandbox account traverse-only access on them?" n; then
+    if confirm "${question}" n; then
         TRAVERSAL_GRANT_CONFIRMED=true
     else
         say "    reach: left as-is -- the agent may be unable to enter ${dir}"
         have_tty || for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do
-            traverse_grant_plan "${a}" grant_argv grant_widened || grant_argv=(-n -m "u:${SANDBOX_USER}:--x")
-            say "      ${C_BOLD}setfacl $(join_words "${grant_argv[@]}") -- $(_quote_path "${a}")${C_RST}"
+            _ai_tools_ai_tools__read_traverse_grant "${a}" || continue
+            say "      ${C_BOLD}setfacl $(join_words "${TRAVERSE_GRANT_ARGV[@]}") -- $(_quote_path "${a}")${C_RST}"
         done
     fi
 }
 
-# traverse_grant_plan <dir> <argv-var> <widened-var> [<account>]  -- compute the setfacl arguments that give <account>,
-# the sandbox account by default, traverse on <dir> without raising the mask past execute, and the entries that gain
-# traverse alongside it. `setfacl -m` recalculates the mask to the union of every group-class entry, so a directory
-# holding `group:devs:rwx` under `mask::---` would end with `mask::rwx` and that group at full access; `-n` keeps
-# the mask as it is, which leaves the new entry with no effect where the mask lacks execute. So the call is `-n`
-# with the mask set explicitly to what it was -- `group::` where the directory has no mask, as setfacl derives one --
-# plus execute. Every other masked entry that holds execute then gains it in effect, and <widened-var> names each
-# as `<tag>:<name> <perms>` for the prompt. Returns 1 with both empty where the ACL could not be read, so no call is
-# made on a state that was not read.
-traverse_grant_plan() {
-    local dir="$1" account="${4:-${SANDBOX_USER}}"
-    local -n _plan_argv="$2" _plan_widened="$3"
-    local acl line tag name perms mask="" owning_group_perms="" base
-    local -a masked=()
-    _plan_argv=(); _plan_widened=()
-    acl="$(getfacl -p -c -E -- "${dir}" 2>/dev/null)" || return 1
-    while IFS= read -r line; do
-        IFS=: read -r tag name perms <<< "${line}"
-        case "${tag}:${name}" in
-            "mask:")                mask="${perms}" ;;
-            "group:")               owning_group_perms="${perms}"; masked+=("${tag}:${name} ${perms}") ;;
-            "user:${account}")      ;;
-            user:|other:|default*)  ;;
-            user:*|group:*)         masked+=("${tag}:${name} ${perms}") ;;
-        esac
-    done <<< "${acl}"
-    base="${mask:-${owning_group_perms}}"
-    [[ "${base}" =~ ^[r-][w-][x-]$ ]] || return 1
-    _plan_argv=(-n -m "u:${account}:--x" -m "m::${base:0:2}x")
-    [[ "${base}" == *x* ]] && return 0
-    for line in "${masked[@]}"; do
-        [[ "${line##* }" == *x* ]] && _plan_widened+=("${line}")
-    done
-    return 0
+# _ai_tools_ai_tools__say_traverse_grant_conflict <label> <path>  -- print, under a block's frame, the values behind
+# a traverse grant find_blocking_ancestors does not offer: <path> under <label>, the blocking directory, the registered
+# project, the entry and the masks, then what the proposed mask would give the entry. The caller's frame holds fixed
+# text alone, so a long path widens neither the frame nor its wrap.
+_ai_tools_ai_tools__say_traverse_grant_conflict() {
+    local label="$1" path="$2" entry group_name
+    entry="$(ai_tools_log__sanitize "${TRAVERSAL_BLOCKED_ENTRY}")"
+    if [[ "${TRAVERSAL_BLOCKED_ENTRY}" == group::* ]]; then
+        group_name="$(stat -c '%G' -- "${TRAVERSAL_BLOCKED_PATH}" 2>/dev/null)" || group_name="?"
+        entry+=" (owning group $(ai_tools_log__sanitize "${group_name}"))"
+    fi
+    say ""
+    say "$(printf '    %-21s%s' "${label}:" "$(ai_tools_log__sanitize "${path}")")"
+    say "$(printf '    %-21s%s' "Blocking directory:" "$(ai_tools_log__sanitize "${TRAVERSAL_BLOCKED_PATH}")")"
+    say "$(printf '    %-21s%s' "Registered project:" "$(ai_tools_log__sanitize "${TRAVERSAL_BLOCKED_PROJECT}")")"
+    say "$(printf '    %-21s%s' "Affected ACL entry:" "${entry}")"
+    say "$(printf '    %-21s%s -> %s' "Access mask:" "${TRAVERSAL_BLOCKED_CURRENT_MASK}" "${TRAVERSAL_BLOCKED_PROPOSED_MASK}")"
+    say ""
+    say "    The proposed mask would give this entry search permission."
+    say ""
+}
+
+# _ai_tools_ai_tools__warn_traverse_grant_conflict <dir>  -- the reachability block for a blocking ancestor
+# find_blocking_ancestors does not offer the grant on: the claim goes on, the grant would widen access inside another
+# registered project, the values behind that, and the two ways to the project, in place once the operator settled
+# the directory's ACL, or through a clone.
+_ai_tools_ai_tools__warn_traverse_grant_conflict() {
+    local dir="$1"
+    headline_warn "WARNING: the sandbox account cannot reach this project" \
+        "The claim can continue, but granting traversal would also widen access within another registered project." \
+        "No traverse grant is offered."
+    _ai_tools_ai_tools__say_traverse_grant_conflict Project "${dir}"
+    say "    To use the project in place, review the blocking directory's"
+    say "    ACL and resolve the conflict, then run the claim again."
+    say ""
+    say "    Alternatively, work in an isolated sandbox clone:"
+    say "      ${C_BOLD}atr projects clone $(_quote_path "${dir}")${C_RST}"
 }
 
 # grant_ancestor_traversal  -- apply the grant confirm_ancestor_traversal accepted: one traverse-only ACL entry
-# per blocking ancestor, each reported on its own result line, and a manual command for one that could not be set.
-# Unprivileged, since the operator owns those directories; the CALLER runs the secret gate first. The call is
-# traverse_grant_plan's, so the mask rises to execute and no further. Returns non-zero when any ancestor was not
-# granted, an ACL that could not be read included: one left blocking keeps the project out of reach whatever the others
-# took, so the caller counts it as a step that did not apply.
+# per blocking ancestor, each reported on its own result line. Unprivileged, since the operator owns those directories;
+# the CALLER runs the secret gate first. Each ancestor is read again (_ai_tools_ai_tools__read_traverse_grant), and
+# the call written is that reading's, so the mask rises to execute and no further: where the reading offers the grant,
+# a setfacl that fails prints the manual command; where it blocks the grant or does not read, the ancestor is not
+# written, the block names it and the reason, and no command is printed, which TRAVERSAL_GRANT_WITHOUT_COMMAND records
+# for the claim's closing block. Returns non-zero when any ancestor was not granted: one left blocking keeps the project
+# out of reach whatever the others took, so the caller counts it as a step that did not apply.
+TRAVERSAL_GRANT_WITHOUT_COMMAND=false
 grant_ancestor_traversal() {
-    local a failed=false
-    local -a grant_argv=() grant_widened=()
+    local a failed=false status
+    TRAVERSAL_GRANT_WITHOUT_COMMAND=false
     for a in "${TRAVERSAL_GRANT_PATHS[@]}"; do
+        status=0; _ai_tools_ai_tools__read_traverse_grant "${a}" || status=$?
+        if (( status == 1 )); then
+            failed=true TRAVERSAL_GRANT_WITHOUT_COMMAND=true
+            _ai_tools_ai_tools__warn_traverse_grant_not_applied "${a}" blocked
+            continue
+        elif (( status != 0 )); then
+            failed=true TRAVERSAL_GRANT_WITHOUT_COMMAND=true
+            _ai_tools_ai_tools__warn_traverse_grant_not_applied "${a}" unread
+            continue
+        fi
         # A --for run's ancestors belong to the TARGET, so an unprivileged setfacl by the invoker fails on every one
         # of them; run_as_owner applies it as the owner instead.
-        if traverse_grant_plan "${a}" grant_argv grant_widened \
-                && run_as_owner setfacl "${grant_argv[@]}" -- "${a}" 2>/dev/null; then
+        if run_as_owner setfacl "${TRAVERSE_GRANT_ARGV[@]}" -- "${a}" 2>/dev/null; then
             say "    reach: u:${SANDBOX_USER}:--x ${a}"
         else
             failed=true
-            (( ${#grant_argv[@]} )) || grant_argv=(-n -m "u:${SANDBOX_USER}:--x")
             warn "reach: could not grant on ${a} -- run it as ${OWNER_USER} or as root:"
-            say  "      ${C_BOLD}setfacl $(join_words "${grant_argv[@]}") -- $(_quote_path "${a}")${C_RST}"
+            say  "      ${C_BOLD}setfacl $(join_words "${TRAVERSE_GRANT_ARGV[@]}") -- $(_quote_path "${a}")${C_RST}"
         fi
     done
     ! ${failed}
 }
 
-# normalize_clone <dir> [locked-path...]  -- open a freshly created clone's modes and ACL: group rwX on every path
-# and `g+s` on every directory (the owner stays the projects user), with every <locked-path> -- the secret gate's finds,
-# locked owner-only by ai-tools-lockdown -- PRUNED from both walks, since re-opening one would undo the lockdown this
-# step follows. It prunes what THIS run's gate reported alone, which is why sandbox_finalize runs it once, while
+# _ai_tools_ai_tools__warn_traverse_grant_not_applied <dir> <blocked|unread>  -- the block for an ancestor the apply's
+# own reading does not offer the grant on: the frame holds the fixed text, the directory and, for a grant another
+# account's entry would gain from, the project, the entry and the mask the grant proposed follow it. It does not print
+# a command: a manual setfacl is for an offered grant whose write failed.
+_ai_tools_ai_tools__warn_traverse_grant_not_applied() {
+    local dir="$1" reason="$2"
+    if [[ "${reason}" == blocked ]]; then
+        warn "Traverse access was not granted." \
+             "Granting it would also give another account or group permission to enter this directory."
+        say "$(printf '    %-23s%s' "Directory:" "$(ai_tools_log__sanitize "${dir}")")"
+        say "$(printf '    %-23s%s' "Registered project:" "$(ai_tools_log__sanitize "${TRAVERSE_GRANT_BLOCKED_PROJECT}")")"
+        say "$(printf '    %-23s%s' "Affected ACL entry:" "$(ai_tools_log__sanitize "${TRAVERSE_GRANT_BLOCKED_ENTRY}")")"
+        say "$(printf '    %-23s%s -> %s' "Proposed access mask:" "${TRAVERSE_GRANT_BLOCKED_CURRENT_MASK}" "${TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK}")"
+        say ""
+        say "    Review the directory's ACL before trying again."
+        return 0
+    fi
+    warn "Traverse access was not granted." "The directory's ACL could not be verified."
+    say "$(printf '    %-23s%s' "Directory:" "$(ai_tools_log__sanitize "${dir}")")"
+    say ""
+    say "    Resolve the ACL verification error before trying again."
+}
+
+# normalize_clone <dir> <template> [locked-path...]  -- open a freshly created clone's modes and ACL: group rwX on every
+# path and `g+s` on every directory (the owner stays the projects user), with every <locked-path> -- the secret gate's
+# finds, locked owner-only by ai-tools-lockdown -- PRUNED from both walks, since re-opening one would undo the lockdown
+# this step follows. It prunes what THIS run's gate reported alone, which is why sandbox_finalize runs it once, while
 # the root is still owner-only (clone_is_private). The gate's walk covers every tree this opens (ai-tools-lockdown's
 # header). Both walks act on regular files and directories alone and stay on the clone's filesystem (`-xdev`): chmod
 # follows a symlink named on its command line, so a tracked symlink handed to it would change a target outside
@@ -2095,16 +2480,18 @@ grant_ancestor_traversal() {
 # in SANDBOX_GROUP the setgid bit does not hold after this walk, and sandbox_finalize's root steps that follow it set
 # the bit, and regroup a path git created in the operator's group.
 #
-# The clone is created without the area's default ACL (clone_privately), so the walk then gives every opened path
-# the access ACL the clone area's default ACL would have given it at creation, and every directory that default ACL
-# itself: the named and `group::` entries as the default holds them, and the mask the kernel derives from the create
-# mode -- `rwx` on a directory and on a file with an owner execute bit, `rw-` on any other file, the rule
-# ai-tools-setfacl applies to a claimed file. A umask-077 create does not leave a group or other execute bit, so this is
-# also what `chmod g+rwX` leaves after the inherited mask. A plain `setfacl -m` recalculates the mask from the entries
-# and would open every file to execute, so each class takes its mask explicitly under `-n`. `user::` and `other::` keep
-# the bits the create's umask 077 left.
+# <template> is the clone area's default ACL as _ai_tools_ai_tools__find_clone_opening_conflict read and validated it,
+# its entries separated by `,`, or empty where the area has no default ACL; this function does not read the area,
+# so the merge writes the template the check held each path to. The clone is created without the area's default ACL
+# (clone_privately), so the walk then gives every opened path the access ACL that default ACL would have given it
+# at creation, and every directory that default ACL itself: the named and `group::` entries as the default holds them,
+# and the mask the kernel derives from the create mode -- `rwx` on a directory and on a file with an owner execute bit,
+# `rw-` on any other file, the rule ai-tools-setfacl applies to a claimed file. A umask-077 create does not leave
+# a group or other execute bit, so this is also what `chmod g+rwX` leaves after the inherited mask. A plain `setfacl -m`
+# recalculates the mask from the entries and would open every file to execute, so each class takes its mask explicitly
+# under `-n`. `user::` and `other::` keep the bits the create's umask 077 left. An empty template writes no ACL.
 normalize_clone() {
-    local d="$1"; shift
+    local d="$1" template="$2"; shift 2
     local -a prune=() p pattern
     for p in "$@"; do
         find_pattern_literal pattern "${p}"
@@ -2113,23 +2500,284 @@ normalize_clone() {
     find "${d}" -xdev "${prune[@]}" '(' -type f -o -type d ')' -exec chmod g+rwX {} +
     find "${d}" -xdev "${prune[@]}" -type d -exec chmod g+s {} +
 
-    local area_acl entry access="" defaults=""
-    if ! area_acl="$(getfacl -p -c -E -d -- "${d%/*}" 2>/dev/null)"; then
-        warn "could not read the default ACL of ${d%/*}; the clone is open to group ${SANDBOX_GROUP} alone"
-        return 0
-    fi
-    while IFS= read -r entry; do
+    local entry access="" defaults=""
+    local -a template_entries=()
+    [[ -n "${template}" ]] || return 0
+    IFS=, read -r -a template_entries <<< "${template}"
+    for entry in "${template_entries[@]}"; do
         [[ -n "${entry}" ]] || continue
         defaults+="${defaults:+,}d:${entry}"
         case "${entry}" in
             user::*|mask::*|other::*) ;;
             *) access+="${access:+,}${entry}" ;;
         esac
-    done <<< "${area_acl}"
+    done
     [[ -n "${defaults}" ]] || return 0
     find "${d}" -xdev "${prune[@]}" -type d -exec setfacl -n -m "${access}${access:+,}m::rwx,${defaults}" {} +
     find "${d}" -xdev "${prune[@]}" -type f -perm -u+x -exec setfacl -n -m "${access}${access:+,}m::rwx" {} +
     find "${d}" -xdev "${prune[@]}" -type f ! -perm -u+x -exec setfacl -n -m "${access}${access:+,}m::rw-" {} +
+}
+
+# _ai_tools_ai_tools__find_clone_opening_conflict <dir> [locked-path...]  -- read, ahead of normalize_clone's first
+# write, whether opening the private clone <dir> would give another account a permission, and return 1
+# with CLONE_OPENING_KIND, CLONE_OPENING_PATH and CLONE_OPENING_DETAIL naming the first reason to stop, or 0
+# with CLONE_OPENING_TEMPLATE holding the merge normalize_clone writes, when the opening may write.
+#
+# The clone area's default ACL is read once, numeric, and validated whole through the claim's calculation, and leaves
+# a template, its entries joined by `,`, an absent default, which is an empty template and no merge, or a reading
+# that did not complete or did not validate (`area`), a mask outside the `rwx` shape among them. The template is checked
+# for what it grants: the merge writes its named entries on every path, so one granting a permission to an identity
+# the reading does not pass over -- the operator, the sandbox account, the sandbox group and the operators group a path
+# under the area takes -- stops the opening (`template`), naming the area and the entry. An entry of `---` does not
+# grant a permission, and the merge writing it narrows that identity.
+#
+# The paths are the ones normalize_clone writes: every directory and regular file of the clone, the root and owner-only
+# paths among them, without each <locked-path> and what is under it, read as this account
+# through ai_tools_project_permissions__read_tree_acl_records, whose record carries each path's owning group. A path
+# whose group is neither the sandbox group nor the group the walks pass over on it stops the opening whatever its bits
+# (`group`): `chmod g+rwX` raises its group bits, and where its mask is already full the merge still writes the area's
+# `group::` entry over the path's. Each other path is held to each write in its order,
+# through ai_tools_project_permissions__find_entry_gaining_permissions with the group the walks pass over on it:
+# `chmod g+rwX`, which raises the access mask by rw- and, on a directory or a path with an execute bit, x; then,
+# where the template is not empty, the merge, which writes a mask of rwx on a directory and on a file its owner
+# executes, rw- on any other file, and on a directory the template's default entries under its default mask. A path
+# stops the opening where either write adds a bit to one of its entries (`entry`). A path whose ACL did not read
+# or parse (`unread`) and a list that did not complete (`list`) stop it too, since the gain is not ruled out.
+# For an entry, CLONE_OPENING_MASK_SET (`access` or `default`), CLONE_OPENING_CURRENT_MASK
+# and CLONE_OPENING_PROPOSED_MASK name the mask the entry is under now and the one the write would put in its place.
+#
+# The check and normalize_clone are two walks of the operator's private tree: the clone root is 0700 between them, so
+# the operator and root are the accounts that change a path in it, and a descriptor-held opening is not built.
+CLONE_OPENING_TEMPLATE=""
+_ai_tools_ai_tools__find_clone_opening_conflict() {
+    local d="$1"; shift
+    local p pattern area_acl line area_default_mask="" status=0 reader_detail="" index state path type mode group text
+    local operator_uid sandbox_uid sandbox_gid operators_gid="" exempt_operators_group_id gaining_entry entry_search_status
+    local template_entry="" template_status=0 area_exempt_gid="" template_text="" masked_template_text=""
+    local -i mode_bits current_group raised
+    local raised_mask merged_mask merged_default_mask entry
+    local -a prune=() records=() template_lines=()
+    CLONE_OPENING_KIND="" CLONE_OPENING_PATH="" CLONE_OPENING_DETAIL="" CLONE_OPENING_TEMPLATE=""
+    CLONE_OPENING_MASK_SET="" CLONE_OPENING_CURRENT_MASK="" CLONE_OPENING_PROPOSED_MASK=""
+    claim_load_libraries
+    ensure_claim_work_directory
+    operator_uid="$(id -u 2>/dev/null)" || operator_uid=""
+    sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
+    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
+    # The area's default ACL, once: the template every later decision and the merge read.
+    if ! area_acl="$(LC_ALL=C getfacl -p -c -E -d -n -- "${d%/*}" 2>/dev/null)"; then
+        CLONE_OPENING_KIND=area CLONE_OPENING_PATH="${d%/*}" CLONE_OPENING_DETAIL="its default ACL did not read"
+        return 1
+    fi
+    while IFS= read -r line; do
+        [[ -n "${line}" ]] || continue
+        template_lines+=("${line}")
+        [[ "${line}" != mask::* ]] || area_default_mask="${line##*:}"
+    done <<< "${area_acl}"
+    if (( ${#template_lines[@]} )); then
+        template_text="$(printf '%s\n' "${template_lines[@]}")"
+        ai_tools_project_permissions__get_exempt_group_id area_exempt_gid "${d}" "${operators_gid}"
+        # The template validates as an ACL, read as written.
+        entry_search_status=0
+        ai_tools_project_permissions__find_entry_gaining_permissions entry "${template_text}" rwx "" "${operator_uid}" \
+            "${sandbox_uid}" "${sandbox_gid}" "${area_exempt_gid}" || entry_search_status=$?
+        if (( entry_search_status == 2 )); then
+            CLONE_OPENING_KIND=area CLONE_OPENING_PATH="${d%/*}" CLONE_OPENING_DETAIL="its default ACL did not validate"
+            return 1
+        fi
+        # What the merge grants: the same entries under a mask of ---, so every bit a named entry holds counts, for
+        # an identity the reading does not pass over on a path under the area.
+        for line in "${template_lines[@]}"; do
+            [[ "${line}" != mask::* ]] || line="mask::---"
+            masked_template_text+="${masked_template_text:+$'\n'}${line}"
+        done
+        ai_tools_project_permissions__find_entry_gaining_permissions template_entry "${masked_template_text}" rwx "" \
+            "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${area_exempt_gid}" || template_status=$?
+        if (( template_status == 0 )); then
+            CLONE_OPENING_KIND=template CLONE_OPENING_PATH="${d%/*}" CLONE_OPENING_DETAIL="default:${template_entry}"
+            return 1
+        elif (( template_status != 1 )); then
+            CLONE_OPENING_KIND=area CLONE_OPENING_PATH="${d%/*}" CLONE_OPENING_DETAIL="its default ACL did not validate"
+            return 1
+        fi
+        CLONE_OPENING_TEMPLATE="$(IFS=,; printf '%s' "${template_lines[*]}")"
+    fi
+    for p in "$@"; do
+        find_pattern_literal pattern "${p}"
+        prune+=( -path "${pattern}" -prune -o )
+    done
+    { LC_ALL=C find "${d}" -xdev "${prune[@]}" '(' -type f -o -type d ')' -print0 > "${CLAIM_WORK}/opening.list" \
+        2> "${CLAIM_WORK}/opening.err"; } 2>/dev/null || status=$?
+    if (( status != 0 )) || [[ -s "${CLAIM_WORK}/opening.err" ]]; then
+        CLONE_OPENING_KIND=list CLONE_OPENING_PATH="${d}" p=""
+        IFS= read -r p 2>/dev/null < "${CLAIM_WORK}/opening.err" || true
+        CLONE_OPENING_DETAIL="The directory walk exited with status ${status}${p:+ ($(ai_tools_log__sanitize "${p}"))}"
+        return 1
+    fi
+    if ! ai_tools_project_permissions__read_tree_acl_records "${CLAIM_WORK}/opening.list" "${CLAIM_WORK}" "${d}" records \
+            reader_detail; then
+        CLONE_OPENING_KIND=list CLONE_OPENING_PATH="${d}" CLONE_OPENING_DETAIL="${reader_detail}"
+        # An unread record names its path; a reading that stopped short of one names the clone.
+        for (( index = 0; index < ${#records[@]}; index += 6 )); do
+            [[ "${records[index]}" == unread ]] || continue
+            CLONE_OPENING_KIND=unread CLONE_OPENING_PATH="${records[index+1]}" CLONE_OPENING_DETAIL="${records[index+5]}"
+            break
+        done
+        return 1
+    fi
+    for (( index = 0; index < ${#records[@]}; index += 6 )); do
+        state="${records[index]}" path="${records[index+1]}" type="${records[index+2]}" mode="${records[index+3]}"
+        group="${records[index+4]}" text="${records[index+5]}"
+        if [[ "${state}" != acl || ! "${mode}" =~ ^[0-7]+$ || ! "${group}" =~ ^[0-9]+$ ]]; then
+            CLONE_OPENING_KIND=unread CLONE_OPENING_PATH="${path}" CLONE_OPENING_DETAIL="${text:-its ACL did not read}"
+            return 1
+        fi
+        ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${path}" "${operators_gid}"
+        if [[ "${group}" != "${sandbox_gid}" && "${group}" != "${exempt_operators_group_id}" ]]; then
+            CLONE_OPENING_KIND=group CLONE_OPENING_PATH="${path}" CLONE_OPENING_DETAIL="${group}"
+            return 1
+        fi
+        # chmod g+rwX: the group bits, which are the access mask on a path carrying an ACL, gain rw- and, on a directory
+        # or a path with an execute bit, x.
+        mode_bits=$(( 8#${mode} )) current_group=$(( (mode_bits >> 3) & 7 )) raised=$(( current_group | 6 ))
+        if [[ "${type}" == d ]] || (( mode_bits & 0111 )); then raised=$(( raised | 1 )); fi
+        raised_mask=""
+        for entry in 4:r 2:w 1:x; do
+            if (( raised & ${entry%%:*} )); then raised_mask+="${entry#*:}"; else raised_mask+=-; fi
+        done
+        local -a writes=("${raised_mask}:")
+        if [[ -n "${CLONE_OPENING_TEMPLATE}" ]]; then
+            if [[ "${type}" == d ]] || (( mode_bits & 0100 )); then merged_mask=rwx; else merged_mask=rw-; fi
+            merged_default_mask=""
+            [[ "${type}" != d ]] || merged_default_mask="${area_default_mask}"
+            writes+=("${merged_mask}:${merged_default_mask}")
+        fi
+        for entry in "${writes[@]}"; do
+            entry_search_status=0 gaining_entry=""
+            ai_tools_project_permissions__find_entry_gaining_permissions gaining_entry "${text}" "${entry%%:*}" \
+                "${entry#*:}" "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_operators_group_id}" \
+                || entry_search_status=$?
+            case "${entry_search_status}" in
+                0) CLONE_OPENING_KIND=entry CLONE_OPENING_PATH="${path}" CLONE_OPENING_DETAIL="${gaining_entry}"
+                   CLONE_OPENING_MASK_SET=access CLONE_OPENING_PROPOSED_MASK="${entry%%:*}"
+                   if [[ "${gaining_entry}" == default:* ]]; then
+                       CLONE_OPENING_MASK_SET=default CLONE_OPENING_PROPOSED_MASK="${entry#*:}"
+                   fi
+                   while IFS= read -r p; do
+                       if [[ "${CLONE_OPENING_MASK_SET}" == default && "${p}" == default:mask::* ]] \
+                               || [[ "${CLONE_OPENING_MASK_SET}" == access && "${p}" == mask::* ]]; then
+                           CLONE_OPENING_CURRENT_MASK="${p##*:}"
+                       fi
+                   done <<< "${text}"
+                   return 1 ;;
+                1) ;;
+                *) CLONE_OPENING_KIND=unread CLONE_OPENING_PATH="${path}" CLONE_OPENING_DETAIL="its ACL text did not parse"
+                   return 1 ;;
+            esac
+        done
+    done
+    return 0
+}
+
+# _ai_tools_ai_tools__stop_clone_opening <dir>  -- stop the setup of the private clone <dir> on the reason
+# _ai_tools_ai_tools__find_clone_opening_conflict left, in the shape a label the clone root does not take stops it:
+# the registry line written for the gate goes, the guard and the tree stay as the gate left them, and the command
+# that resumes the setup is printed. The lines answer why the setup stopped, the state the clone is in, what to correct
+# and how to resume. The remedy does not name a command with the path: the entry is the operator's, and a resume decides
+# whether the clone still needs opening from its root's mode, so a change there must keep the root owner-only.
+_ai_tools_ai_tools__stop_clone_opening() {
+    local dst="$1" shown_path gained="" letter name entry_bits proposed current index
+    unreg_allow "${dst}"
+    shown_path="$(ai_tools_log__sanitize "${CLONE_OPENING_PATH}")"
+    if [[ "${CLONE_OPENING_KIND}" == entry ]]; then
+        warn "Sandbox setup stopped -- opening the clone would grant additional permissions" \
+             "The clone remains on disk, unregistered, with an owner-only root."
+        say "    Path:       ${shown_path}"
+        say "    ACL entry:  $(ai_tools_log__sanitize "${CLONE_OPENING_DETAIL}")"
+        say ""
+        # The bits the write adds to what the entry holds: entry & proposed & ~current.
+        entry_bits="${CLONE_OPENING_DETAIL##*:}" proposed="${CLONE_OPENING_PROPOSED_MASK}" current="${CLONE_OPENING_CURRENT_MASK}"
+        if [[ "${entry_bits}" =~ ^[r-][w-][x-]$ && "${proposed}" =~ ^[r-][w-][x-]$ && "${current}" =~ ^[r-][w-][x-]$ ]]; then
+            for index in 0 1 2; do
+                letter="${entry_bits:index:1}"
+                [[ "${letter}" != - && "${proposed:index:1}" != - && "${current:index:1}" == - ]] || continue
+                case "${letter}" in r) name="read" ;; w) name="write" ;; *) name="execute" ;; esac
+                gained+="${gained:+ and }${name}"
+            done
+        fi
+        if [[ -n "${gained}" ]]; then
+            say "    Raising the ${CLONE_OPENING_MASK_SET} mask from ${current} to ${proposed} would grant ${gained}"
+            say "    permission to this entry."
+        else
+            say "    Opening the clone would give this entry additional permissions."
+        fi
+        say "    Remove or narrow the entry, keeping the clone root owner-only,"
+        say "    then resume setup:"
+        say ""
+        say "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
+        say ""
+        die MSG-B3Q8 "sandbox setup stopped -- ACL conflict"
+    fi
+    if [[ "${CLONE_OPENING_KIND}" == group ]]; then
+        local group_name
+        group_name="$(getent group "${CLONE_OPENING_DETAIL}" 2>/dev/null | cut -d: -f1)" || group_name=""
+        warn "Sandbox setup stopped because a path belongs to an unexpected group." \
+             "The clone remains private and unregistered."
+        say "    Path:            ${shown_path}"
+        say "    Current group:   $(ai_tools_log__sanitize "${group_name:-${CLONE_OPENING_DETAIL}}")"
+        say "    Expected group:  ${SANDBOX_GROUP}"
+        say ""
+        say "    Opening the clone could grant unintended access to members of"
+        say "    the current group."
+        if [[ "${CLONE_OPENING_PATH}" == "${dst}/.git" || "${CLONE_OPENING_PATH}" == "${dst}/.git/"* ]]; then
+            say ""
+            say "    Git settings such as core.sharedRepository can cause files and"
+            say "    directories under .git to inherit a different group."
+        fi
+        say ""
+        say "    Correct the group ownership, asking your administrator for help"
+        say "    if necessary. Keep the clone root owner-only, then resume setup:"
+        say ""
+        say "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
+        die MSG-W5B2 "sandbox setup stopped -- unexpected group ownership"
+    fi
+    if [[ "${CLONE_OPENING_KIND}" == template ]]; then
+        warn "Sandbox setup stopped because the clone area's default ACL could grant unintended access." \
+             "The clone remains private and unregistered."
+        say "    Clone area:  ${shown_path}"
+        say "    ACL entry:   $(ai_tools_log__sanitize "${CLONE_OPENING_DETAIL}")"
+        say ""
+        say "    Opening the clone would apply this entry to files and directories"
+        say "    throughout the clone, potentially granting another account access."
+        say ""
+        say "    Ask your administrator to review the clone area's default ACL."
+        say "    This setting affects other clones created in the same area."
+        say ""
+        say "    Once the conflict is resolved, resume setup:"
+        say ""
+        say "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
+        die MSG-F9B2 "sandbox setup stopped -- the clone area's default ACL could grant unintended access"
+    fi
+    warn "Sandbox setup stopped -- ACL verification failed" \
+         "The clone remains on disk, unregistered, with an owner-only root."
+    local resume_line="    Resolve the error, then resume setup:"
+    case "${CLONE_OPENING_KIND}" in
+        area) say "    Clone area:  ${shown_path}"
+              say ""
+              say "    The clone area's default ACL could not be verified."
+              say "    Setup cannot safely determine which permissions would be granted."
+              resume_line="    Ask your administrator to resolve the ACL verification error,"$'\n'"    then resume setup:" ;;
+        list) say "    Could not inspect every path under ${shown_path}."
+              say "    $(ai_tools_log__sanitize "${CLONE_OPENING_DETAIL}")." ;;
+        *)    say "    Could not verify the ACL on ${shown_path} ($(ai_tools_log__sanitize "${CLONE_OPENING_DETAIL}"))." ;;
+    esac
+    say ""
+    say "${resume_line}"
+    say ""
+    say "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
+    say ""
+    die MSG-S6N9 "sandbox setup stopped -- ACL verification failed"
 }
 
 # find_pattern_literal <output-variable> <path>  -- set <output-variable> to <path> escaped for find's `-path`/`-name`
@@ -2258,6 +2906,9 @@ run_lockdown() {
 readonly RELABEL_NOT_APPLICABLE_STATUS=5
 # The revert completed except on the hardlinked paths the helper listed on stderr, which keep their current type.
 readonly RELABEL_PARTIAL_REVERT_STATUS=4
+# ai-tools-setgid and ai-tools-setfacl left the project root, so the step did not apply on any path: for another
+# account's ACL entry the claim's mask would bring into effect, and for an ACL that did not read.
+readonly HELPER_ROOT_LEFT_ENTRY_STATUS=4 HELPER_ROOT_LEFT_UNREAD_STATUS=5
 # The tree walker the helper runs could not start, so no path was reverted; the helper's line says why.
 readonly RELABEL_WALKER_UNAVAILABLE_STATUS=6
 run_relabel() {
@@ -2503,7 +3154,7 @@ claim_relabel() {
     local d="$1"
     if ! command -v sudo >/dev/null 2>&1; then
         warn "sudo not found -- cannot apply the SELinux label automatically"
-        say  "      ${C_BOLD}sudo ${RELABEL_BIN} ${d}${C_RST}"
+        say  "      ${C_BOLD}sudo ${RELABEL_BIN} $(_quote_path "${d}")${C_RST}"
         return 0
     fi
     local relabel_status=0
@@ -2514,7 +3165,7 @@ claim_relabel() {
         say "    SELinux label: not applicable on this host (the helper's line above says why)"
     else
         warn "could not apply the SELinux label -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${RELABEL_BIN} ${d}${C_RST}"
+        say  "      ${C_BOLD}sudo ${RELABEL_BIN} $(_quote_path "${d}")${C_RST}"
         return 1
     fi
 }
@@ -2530,16 +3181,55 @@ claim_setfacl() {
     ${skip_drifted} && flag+=" --skip-drifted"
     if ! command -v sudo >/dev/null 2>&1; then
         warn "sudo not found -- cannot apply the project ACL automatically"
-        say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} ${d}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} $(_quote_path "${d}")${C_RST}"
         return 0
     fi
-    if run_setfacl "${d}" "${with_git}" "${skip_drifted}"; then
-        say "    group-permission ACL: applied${note}"
+    local setfacl_status=0
+    run_setfacl "${d}" "${with_git}" "${skip_drifted}" || setfacl_status=$?
+    if (( setfacl_status == 0 )); then
+        say "    Group-permission ACL: applied${note}"
+    elif (( setfacl_status == HELPER_ROOT_LEFT_ENTRY_STATUS || setfacl_status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
+        say "    Group-permission ACL: not applied -- project directory ACL check failed"
+        return "${setfacl_status}"
     else
-        warn "could not apply the project ACL -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} ${d}${C_RST}"
+        warn "Group-permission ACL changes did not complete." "To retry this step manually, run"
+        say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} $(_quote_path "${d}")${C_RST}"
         return 1
     fi
+}
+
+# claim_remove_other_bits <dir>  -- take the permissions for others (o=) off each path the claim leaves for another
+# account's entry or for an ACL that did not read, through `ai-tools-setfacl --remove-other-bits`, on a claim whose ACL
+# walk does not run, and say how many paths the helper changed, from the `removed <count>` line it prints. The step
+# applied where the helper exits 0 and its output is that one line, the count a canonical decimal; any other output
+# is a step that did not apply. Returns the helper's status for a project root it left
+# (HELPER_ROOT_LEFT_ENTRY_STATUS, HELPER_ROOT_LEFT_UNREAD_STATUS), which the caller reads through note_root_step, and 1
+# where sudo is missing, the helper failed, or its output is not the count, which the caller counts as a root step that
+# did not apply.
+claim_remove_other_bits() {
+    local d="$1" helper_output="" removed="" status=0
+    if command -v sudo >/dev/null 2>&1; then
+        helper_output="$(sudo "${SETFACL_BIN}" --remove-other-bits "${d}")" || status=$?
+        if (( status == HELPER_ROOT_LEFT_ENTRY_STATUS || status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
+            say "    Permissions for others (o=): incomplete -- project directory ACL check failed"
+            return "${status}"
+        fi
+        if (( status == 0 )) && [[ "${helper_output}" =~ ^removed\ (0|[1-9][0-9]{0,17})$ ]]; then
+            removed="${BASH_REMATCH[1]}"
+            case "${removed}" in
+                0)  say "    No permissions for others needed removal." ;;
+                1)  say "    Permissions for others (o=) removed from 1 path." ;;
+                *)  say "    Permissions for others (o=) removed from ${removed} paths." ;;
+            esac
+            [[ "${removed}" == 0 ]] || say "    Existing ACL entries and masks preserved."
+            return 0
+        fi
+    fi
+    headline_warn "WARNING: permissions for others may remain" "The claim could not complete this step."
+    say ""
+    say "    Retry the removal manually:"
+    say "      ${C_BOLD}sudo ${SETFACL_BIN} --remove-other-bits $(_quote_path "${d}")${C_RST}"
+    return 1
 }
 
 # path_detail_lines <path...>  -- print each path prefixed with its owner:group and mode, the columns that show
@@ -2647,6 +3337,23 @@ label_drift_lines() {
     done
 }
 
+# _ai_tools_ai_tools__format_masked_entry_lines <path...>  --
+# print each path _ai_tools_ai_tools__read_claim_acl_review reported: its ownership and mode as the owner-side read saw
+# them, with the conflicting entry or why its ACL was not verified, then the path on a line of its own, so a long path
+# or entry does not move the columns. The entries are read from the claim's masked_kinds and masked_details maps,
+# in scope wherever the claim calls this.
+_ai_tools_ai_tools__format_masked_entry_lines() {
+    local _path _detail _og _m
+    for _path in "$@"; do
+        if [[ "${masked_kinds[${_path}]:-}" == entry ]]; then _detail="${masked_details[${_path}]:-?}"
+        else _detail="ACL not verified (${masked_details[${_path}]:-?})"; fi
+        IFS=' ' read -r _og _m <<< "${PATH_DETAIL_BEFORE[${_path}]:-? ?}"
+        [[ ! "${_m:-}" =~ ^[0-7]{1,4}$ ]] || printf -v _m '%04o' "$(( 8#${_m} ))"
+        printf '      %s%-13s %-6s %s%s\n' "${C_DIM}" "${_og}" "${_m:-?}" "$(ai_tools_log__sanitize "${_detail}")" "${C_RST}"
+        printf '        %s\n\n' "$(ai_tools_log__sanitize "${_path}")"
+    done
+}
+
 # outcome_record <outcome> <kind> <path> <detail>  -- one page line recording what a run did about one path, indented
 # under its heading with the outcome and kind in aligned columns, uncoloured, so a grep for an outcome finds every path
 # it names; `--format tsv` carries the same outcomes for a script. The path is printed through the display sanitizer,
@@ -2671,7 +3378,10 @@ claim_load_libraries() {
             ai_tools_records_tsv__write_record \
             ai_tools_records_tsv__frame_item_components ai_tools_project_permissions__check_label_batch \
             ai_tools_project_permissions__check_label ai_tools_project_permissions__read_lstat_outcomes \
-            ai_tools_project_permissions__check_group ai_tools_project_permissions__find_paths_with_narrow_acl_entries; do
+            ai_tools_project_permissions__check_group ai_tools_project_permissions__find_paths_with_narrow_acl_entries \
+            ai_tools_project_permissions__find_entry_gaining_permissions \
+            ai_tools_project_permissions__read_operators_group_id ai_tools_project_permissions__get_exempt_group_id \
+            ai_tools_project_permissions__read_project_acl_records ai_tools_project_permissions__read_tree_acl_records; do
         declare -F "${function}" >/dev/null 2>&1 || loaded=false
     done
     if ! ${loaded}; then
@@ -2844,9 +3554,12 @@ claim_verify_label() {
 # path `unverified`.
 claim_verify_group() {
     local -n _verify_group_paths="$1" _verify_group_outcomes="$2" _verify_group_details="$3"
-    local index outcome detail operator_uid="" sandbox_uid="" sandbox_gid=""
+    local index outcome detail operator_uid="" sandbox_uid="" sandbox_gid="" operators_gid="" exempt_operators_group_id
     local -a absence=()
     _verify_group_outcomes=() _verify_group_details=()
+    # The group the walk passes over on each path (ai_tools_project_permissions__get_exempt_group_id), so the check
+    # and the walk decide one entry alike.
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
     operator_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || operator_uid=""
     sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
     sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
@@ -2868,8 +3581,10 @@ claim_verify_group() {
                     _verify_group_details[index]="the operator, the sandbox account or its group did not resolve to an id"
                     continue
                 fi
+                ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id \
+                    "${_verify_group_paths[index]}" "${operators_gid}"
                 ai_tools_project_permissions__check_group "${_verify_group_paths[index]}" "${CLAIM_WORK}" \
-                    "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" outcome detail
+                    "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_operators_group_id}" outcome detail
                 case "${outcome}" in
                     match) _verify_group_outcomes[index]=fixed ;;
                     drift) _verify_group_outcomes[index]=not-fixed ;;
@@ -3023,6 +3738,36 @@ require_open_project_root() {
         die MSG-B5D2 "the project root ${d} is mode ${mode} (owner-only) -- the claim leaves it as it is; no change applied, and no session can start here"
     fi
     die MSG-H6J3 "refusing to claim -- ${d} is mode ${mode} (owner-only); a claim leaves an owner-only mode as it is and does not grant the sandbox account access under it, and no session could start here"
+}
+
+# _ai_tools_ai_tools__require_project_root_without_masked_entry <dir> <verdict> <detail> <has-registry-entry>  --
+# die when <verdict>, the owner-side read's reading of the project root's ACL
+# (_ai_tools_ai_tools__read_claim_acl_review), is `entry` or `unread`: ai-tools-setfacl and ai-tools-setgid leave such
+# a root and every path under it, so a claim would register a tree in which it grants the agent no access. <detail> is
+# the entry or why the ACL did not read. Neither refusal names a command that changes the ACL: the entry is
+# the operator's, and the refusal says to remove it or narrow it to what it grants now. <has-registry-entry> is true
+# for a root a registry line names, enabled or disabled, whose line the refusal keeps. A directory projects create made
+# is named by the refusal, so the create's leftover-directory line is not printed. The consequence is cli.rule.md's
+# (Claim in place).
+_ai_tools_ai_tools__require_project_root_without_masked_entry() {
+    local d="$1" verdict="$2" detail reason remedy has_registry_entry="$4"
+    detail="$(ai_tools_log__sanitize "$3")"
+    case "${verdict}" in
+        none) return 0 ;;
+        entry)
+            reason="its ACL holds ${detail}, an entry for another account or group that the claim's mask would bring into effect."
+            remedy="Remove the entry, or narrow it to what it grants now, then claim again." ;;
+        *)
+            reason="its ACL did not read as ${OWNER_USER} (${detail})."
+            remedy="The claim reads that ACL before it changes anything; claim again once it reads." ;;
+    esac
+    [[ "${CREATE_LEFT_TREE}" != "${d}" ]] || CREATE_LEFT_TREE=""
+    if [[ "${has_registry_entry}" == true ]]; then
+        die MSG-W8K8 "no change applied to the project root ${d}: ${reason}" \
+            "The claim leaves such a directory and every path under it, so it would grant the agent nothing here. ${remedy}"
+    fi
+    die MSG-F3Q3 "refusing to claim -- ${d}: ${reason}" \
+        "The claim leaves such a directory and every path under it, so it would register a project it grants the agent nothing in. ${remedy}"
 }
 
 # ── The owner-side read: `projects inspect` ────────────────────────────────────────
@@ -3180,6 +3925,37 @@ inspect_write_tree_records() {
     fi
 
     local scanned_path owner_group_mode_before repair_reach secret status detail types_text
+    # The paths ai-tools-setfacl's walk leaves for another account's entry, on every claim: a first claim's walk is
+    # the one that would bring such an entry into effect across the tree. Read ahead of the drift scans, which leave
+    # these paths out of their lists, and the project root's verdict goes to the claim apart, which refuses a root
+    # the reading names.
+    local -a masked_paths=()
+    local -A masked_kinds=() masked_details=()
+    local masked_root_verdict="" masked_root_detail="" masked_written=0 left_other_bits=0 left_mode
+    local -i left_entry_total=0 left_unread_total=0
+    status=complete detail=""
+    _ai_tools_ai_tools__read_claim_acl_review "${d}" "${CLAIM_WORK}" masked_paths masked_kinds masked_details masked_root_verdict \
+        masked_root_detail detail || status=incomplete
+    inspect_write_record root-acl "${masked_root_verdict}" "${masked_root_detail}"
+    for scanned_path in "${masked_paths[@]}"; do
+        _AI_TOOLS_AI_TOOLS__MASKED_LEFT_PATHS["${scanned_path}"]=1
+        [[ -d "${scanned_path}" && ! -L "${scanned_path}" ]] && _AI_TOOLS_AI_TOOLS__MASKED_LEFT_DIRECTORIES["${scanned_path}"]=1
+        # The totals, and whether the removal is needed, are read over every path the walk leaves, ahead of the list's
+        # cap; a mode that does not read counts for the removal, since the removal reads it again as root.
+        if [[ "${masked_kinds[${scanned_path}]}" == entry ]]; then left_entry_total+=1; else left_unread_total+=1; fi
+        left_mode="$(stat -c '%a' -- "${scanned_path}" 2>/dev/null)" || left_mode=""
+        if [[ ! "${left_mode}" =~ ^[0-7]+$ ]] || (( 8#${left_mode} & 07 )); then
+            left_other_bits=$(( left_other_bits + 1 ))
+        fi
+        (( masked_written <= CLAIM_SCAN_CAP )) || continue
+        masked_written=$(( masked_written + 1 ))
+        owner_group_mode_before="$(stat -c '%U:%G %a' -- "${scanned_path}" 2>/dev/null)" || owner_group_mode_before='?'
+        inspect_write_record masked-entry "${scanned_path}" "${masked_kinds[${scanned_path}]}" \
+            "${masked_details[${scanned_path}]}" "${owner_group_mode_before}"
+    done
+    inspect_write_record scan masked-entries "${status}" "${detail}"
+    inspect_write_record left-paths "${left_entry_total}" "${left_unread_total}" "${left_other_bits}"
+
     if ${scan_group} && [[ "${owngap}" == false ]]; then
         local -a drift=()
         local skip_list_loaded=false reachable_count=0 skipped_count=0
@@ -3189,6 +3965,7 @@ inspect_write_tree_records() {
             skip_list_loaded=true
         fi
         for scanned_path in "${drift[@]}"; do
+            _ai_tools_ai_tools__is_excluded_from_acl_repair_review "${scanned_path}" && continue
             repair_reach=reachable
             if ${skip_list_loaded} && under_skip_listed_name "${d}" "${scanned_path}"; then repair_reach="skip-listed"; fi
             if [[ "${repair_reach}" == reachable ]]; then
@@ -3214,6 +3991,7 @@ inspect_write_tree_records() {
         status=complete detail=""
         narrow_acl_entry_scan "${d}" "${CLAIM_WORK}" paths_with_narrow_acl_entries detail || status=incomplete
         for scanned_path in "${paths_with_narrow_acl_entries[@]}"; do
+            _ai_tools_ai_tools__is_excluded_from_acl_repair_review "${scanned_path}" && continue
             (( narrow_acl_entries_written <= CLAIM_SCAN_CAP )) || break
             narrow_acl_entries_written=$(( narrow_acl_entries_written + 1 ))
             owner_group_mode_before="$(stat -c '%U:%G %a' -- "${scanned_path}" 2>/dev/null)" || owner_group_mode_before='?'
@@ -3288,10 +4066,12 @@ claim_run_inspect() {
 # non-zero, a record did not decode or is not one the stream carries, a state token is missing, repeated or outside its
 # set, or a scan the child's contract runs is missing or repeated; the claim then stops before any write.
 INSPECT_FAILURE=""
+readonly INSPECT_COUNT_PATTERN='^(0|[1-9][0-9]{0,17})$'
 claim_read_owner_inspection() {
     local listed="$1" status=0 line exclusion encoded failure=""
     local -a options=() fields=() inspect_lines=()
-    local -A state_seen=() scan_seen=()
+    local -A state_seen=() scan_seen=() listed_left_paths=([entry]=0 [unread]=0)
+    local root_acl_seen="" left_paths_seen=""
     INSPECT_FAILURE=""
     if [[ -z "${SELF_PATH}" ]]; then
         INSPECT_FAILURE="the path of the ai-tools command did not resolve, so projects inspect was not run"
@@ -3330,7 +4110,19 @@ claim_read_owner_inspection() {
     # The scans the child's contract runs (cmd_project_inspect): the sealed-setgid and ancestor-configuration scans
     # on every run, and each drift scan where this claim asked for it and the child's own state allows it. A missing
     # one would read as a complete scan that found no path.
-    local -a required_scans=(sealed-setgid ancestor-config)
+    if [[ -z "${root_acl_seen}" ]]; then
+        INSPECT_FAILURE="projects inspect did not report the project directory's ACL"
+        return 1
+    fi
+    if [[ -z "${left_paths_seen}" ]]; then
+        INSPECT_FAILURE="projects inspect did not report the totals of the paths the claim leaves"
+        return 1
+    fi
+    if (( listed_left_paths[entry] > left_entry_total || listed_left_paths[unread] > left_unread_total )); then
+        INSPECT_FAILURE="projects inspect listed more paths the claim leaves than its totals count"
+        return 1
+    fi
+    local -a required_scans=(sealed-setgid ancestor-config masked-entries)
     ${listed} && [[ "${owngap}" == false ]] && required_scans+=(group)
     ${listed} && [[ "${owngap}" == false && "${acl}" == false ]] && required_scans+=(narrow-acl-entries)
     ${listed} && [[ "${labelled}" == true ]] && required_scans+=(label)
@@ -3409,11 +4201,36 @@ claim_apply_inspect_record() {
                 label)
                     [[ "${fields[2]}" == complete ]] \
                         || label_scan_detail="${fields[3]:-the label scan as ${OWNER_USER} did not complete}" ;;
+                masked-entries)
+                    [[ "${fields[2]}" == complete ]] \
+                        || masked_scan_detail="${fields[3]:-the ACL scan as ${OWNER_USER} did not complete}" ;;
                 sealed-setgid)   sealed_setgid_scan_result="${fields[2]}" ;;
                 ancestor-config) ancestor_config_scan_result="${fields[2]}" ;;
                 *) return 1 ;;
             esac
             scan_seen["${fields[1]}"]=1 ;;
+        root-acl:3)
+            [[ -z "${root_acl_seen}" ]] || return 1
+            case "${fields[1]}" in none|entry|unread) ;; *) return 1 ;; esac
+            root_acl_verdict="${fields[1]}" root_acl_detail="${fields[2]}" root_acl_seen=1 ;;
+        left-paths:4)
+            # Canonical decimals of at most 18 digits, which bash arithmetic holds whole and reads as decimal,
+            # and the paths holding permissions for others at most the paths counted.
+            [[ -z "${left_paths_seen}" && "${fields[1]}" =~ ${INSPECT_COUNT_PATTERN} \
+                && "${fields[2]}" =~ ${INSPECT_COUNT_PATTERN} && "${fields[3]}" =~ ${INSPECT_COUNT_PATTERN} ]] || return 1
+            (( fields[3] <= fields[1] + fields[2] )) || return 1
+            left_entry_total="${fields[1]}" left_unread_total="${fields[2]}" left_other_bits_count="${fields[3]}"
+            left_paths_seen=1 ;;
+        masked-entry:5)
+            case "${fields[2]}" in entry|unread) ;; *) return 1 ;; esac
+            listed_left_paths["${fields[2]}"]=$(( ${listed_left_paths[${fields[2]}]} + 1 ))
+            PATH_DETAIL_BEFORE["${fields[1]}"]="${fields[4]}"
+            if (( ${#masked_paths[@]} < CLAIM_SCAN_CAP )); then
+                masked_paths+=("${fields[1]}")
+                masked_kinds["${fields[1]}"]="${fields[2]}" masked_details["${fields[1]}"]="${fields[3]}"
+            else
+                masked_capped=true
+            fi ;;
         sealed-setgid:3)   sealed_setgid+=("${fields[1]}"); PATH_DETAIL_BEFORE["${fields[1]}"]="${fields[2]}" ;;
         ancestor-config:3) ancestor_configs+=("${fields[1]}"); PATH_DETAIL_BEFORE["${fields[1]}"]="${fields[2]}" ;;
         *) return 1 ;;
@@ -3594,7 +4411,10 @@ cmd_project_claim() {
     local -a label_drift=() label_subject_types=()
     local -A label_drift_types=()
     local label_scan_detail="" label_capped=false
-    local -a sealed_setgid=() ancestor_configs=()
+    local -a sealed_setgid=() ancestor_configs=() masked_paths=()
+    local -A masked_kinds=() masked_details=()
+    local masked_scan_detail="" masked_capped=false root_acl_verdict="" root_acl_detail="" left_other_bits_count=0
+    local left_entry_total=0 left_unread_total=0
     local sealed_setgid_scan_result=complete ancestor_config_scan_result=complete
     local scan_wanted=false
     { ${listed} || ${reenable}; } && scan_wanted=true
@@ -3609,6 +4429,7 @@ cmd_project_claim() {
     local has_registry_entry=false
     { ${listed} || ${reenable}; } && has_registry_entry=true
     require_open_project_root "${d}" "${root_mode}" "${has_registry_entry}"
+    _ai_tools_ai_tools__require_project_root_without_masked_entry "${d}" "${root_acl_verdict}" "${root_acl_detail}" "${has_registry_entry}"
 
     # The trust list is read ahead of the re-enable offer, the first step that can write: a claim that cannot read it
     # does not describe its pending steps, and applies none.
@@ -3673,6 +4494,59 @@ cmd_project_claim() {
             else
                 say "      ${C_DIM}so a directory it could not read may carry such a bit${C_RST}"
             fi
+        fi
+    }
+
+    # The paths ai-tools-setfacl and ai-tools-setgid leave for another account's ACL entry, from the owner-side read's
+    # scan (_ai_tools_ai_tools__read_claim_acl_review); the helpers' own reading on each pinned path decides, and their
+    # closing lines count what they left. Shown on the no-op path too, since a re-claim leaves each as the first claim
+    # did.
+    _ai_tools_ai_tools__notice_masked_entries() {
+        if (( ${#masked_paths[@]} )); then
+            local _entries_line="${left_entry_total} paths" _unverified_line="${left_unread_total} paths"
+            (( left_entry_total != 1 )) || _entries_line="1 path"
+            (( left_unread_total != 1 )) || _unverified_line="1 path"
+            headline_warn "NOTICE: some paths may be skipped during the claim" \
+                "The claim avoids granting access where an ACL change would widen another account's permissions or where the ACL cannot be verified." \
+                "Existing agent access may remain."
+            say ""
+            say "$(printf '    %-28s%s' "Scan scope:" "Project tree excluding .git")"
+            (( left_entry_total == 0 )) || say "$(printf '    %-28s%s' "Conflicting ACL entries:" "${_entries_line}")"
+            (( left_unread_total == 0 )) || say "$(printf '    %-28s%s' "Unverified ACLs:" "${_unverified_line}")"
+            say ""
+            say "    Affected paths:"
+            say ""
+            item_listing "affected paths" _ai_tools_ai_tools__format_masked_entry_lines "${masked_paths[@]}"
+            ! ${masked_capped} || say "      ${C_DIM}(list capped at ${CLAIM_SCAN_CAP} paths)${C_RST}"
+            say "    What the claim does"
+            say ""
+            say "      - Preserves existing named ACL entries and masks."
+            say "      - Attempts to remove permissions for others (o=)."
+            say "      - Skips the contents of affected directories."
+            say "      - Checks each path again before changing it."
+            say ""
+            say "    How to include these paths"
+            say ""
+            if (( left_entry_total )); then
+                say "      Conflicting ACL entries"
+                say "        Review and remove or narrow the conflicting entries."
+                say ""
+            fi
+            if (( left_unread_total )); then
+                say "      Unverified ACLs"
+                say "        Resolve the ACL reading errors."
+                say ""
+            fi
+            say "      Then run the claim again:"
+            say "        ${C_BOLD}$(format_projects_command claim "${d}")${C_RST}"
+            say ""
+            say "    This is a preview. The final counts may differ."
+            say "    Paths under .git are reported separately when processed."
+        fi
+        if [[ -n "${masked_scan_detail}" ]]; then
+            say "      ${C_DIM}the scan for conflicting ACL entries did not read every path as ${OWNER_USER}${C_RST}"
+            say "      ${C_DIM}($(ai_tools_log__sanitize "${masked_scan_detail}")), so the list may be short;${C_RST}"
+            say "      ${C_DIM}the claim's helpers check each path again before they change it${C_RST}"
         fi
     }
 
@@ -3843,6 +4717,10 @@ cmd_project_claim() {
     if [[ "${owngap}" == true ]] || ${need_acl} || ${need_label} || ${needs_acl_entry_repair}; then
         heavy=true
     fi
+    # The permissions for others on the paths the claim leaves come off in the ACL walk where one runs, and in the walk
+    # claim_remove_other_bits runs where none does; the answers to the questions settle which walk runs.
+    local removal_pending=false
+    if (( left_other_bits_count )) && ! ${need_acl} && ! ${needs_acl_entry_repair}; then removal_pending=true; fi
     # Not said on a pristine tree (cli.rule.md, `projects create`). The warning is what the operator sees of the fact
     # that an unclaim normalizes rather than restores (ai-tools-unclaim's header).
     if ${heavy} && ! ${fresh}; then
@@ -3858,10 +4736,20 @@ cmd_project_claim() {
         say "  excluded by the '!' line(s) in ${REGISTRY_DISPLAY_PATH} -- no session starts under them, and the claim skips them:"
         printf '      %s\n' "${claim_excluded[@]}"
     fi
-    # A claim of an ancestor of registered projects puts each of them inside this one, so the block names them.
+    # A claim of an ancestor of registered projects puts each of them inside this one. A directory with a line of its
+    # own holding them is an earlier decision, so the block names them; one without its own line gives the agent every
+    # entry of the directory, so the claim asks first, with a default of No that `-y` and AI_TOOLS_ASSUME_YES do not
+    # answer and a run without a terminal takes (cli.rule.md, ref-table-s7c5).
     local -a claim_nested=()
-    mapfile -t claim_nested < <(list_entries_under "${d}")
-    if (( ${#claim_nested[@]} )); then
+    _ai_tools_ai_tools__read_nested_registry_entries "${d}" claim_nested
+    if (( ${#claim_nested[@]} )) && [[ "${listed}" != true ]]; then
+        headline_warn "WARNING: this directory holds registered projects" \
+            "${d} holds ${#claim_nested[@]} project(s) registered in ${REGISTRY_DISPLAY_PATH}. Claiming it gives the agent every entry of the directory, the files and directories that are not projects among them, and each project listed here ends up inside this one."
+        printf '      %s\n' "${claim_nested[@]}"
+        say "      ${C_DIM}projects another operator registered under it are not read here${C_RST}"
+        confirm "Claim ${d} with the projects inside it?" n \
+            || die "aborted -- ${d} and the project registry are as they were"
+    elif (( ${#claim_nested[@]} )); then
         say "  registered project(s) under it, each keeping its own line in ${REGISTRY_DISPLAY_PATH}:"
         printf '      %s\n' "${claim_nested[@]}"
     fi
@@ -3875,10 +4763,11 @@ cmd_project_claim() {
             && ! ${need_filemode} && ! ${need_acl} && ! ${need_label} && ! ${need_git} \
             && ! ${git_unreadable} && ! ${filemode_unreadable} \
             && (( ${#drift[@]} == 0 && ${#label_drift[@]} == 0 && ${#paths_with_narrow_acl_entries[@]} == 0 \
-                  && ${#TRAVERSAL_GRANT_PATHS[@]} == 0 )); then
+                  && ${#TRAVERSAL_GRANT_PATHS[@]} == 0 && left_other_bits_count == 0 )); then
         skip_listed_note
         sealed_setgid_note
         ancestor_config_note
+        _ai_tools_ai_tools__notice_masked_entries
         # With no grant to offer, this prints the blocked-ancestor warning alone, where there is one.
         confirm_ancestor_traversal "${d}"
         claim_scan_rows
@@ -3909,6 +4798,12 @@ cmd_project_claim() {
     ${need_acl} && say "    - apply group-permission ACL (default + access g:${SANDBOX_GROUP}:rwx, masked to your own permissions on each path)"
     ${needs_acl_entry_repair} \
         && say "    - apply the group-permission ACL again: ${narrow_acl_entry_path_count} file(s) carry an earlier claim's entries"
+    if ${removal_pending}; then
+        local removal_paths="${left_other_bits_count} paths"
+        (( left_other_bits_count != 1 )) || removal_paths="1 path"
+        say "    - remove permissions for others (o=) from ${removal_paths} where"
+        say "      the agent's access cannot be safely extended"
+    fi
     ${need_label} && say "    - apply SELinux ai_tools_project_t label"
     (( ${#label_drift[@]} )) \
         && say "    - SELinux type differs on ${#label_drift[@]} path(s) -- you will be asked to relabel the tree (default no)"
@@ -3932,6 +4827,7 @@ cmd_project_claim() {
     skip_listed_note
     sealed_setgid_note
     ancestor_config_note
+    _ai_tools_ai_tools__notice_masked_entries
 
     # The files listed here are the step's whole reason; the walk it runs covers the tree. An owner's chmod g+x
     # over entries written rwx does not show here, so the step does not reset a deliberate one on every re-claim.
@@ -3944,7 +4840,7 @@ cmd_project_claim() {
 
     # Heavy steps close the Review block behind the proceed confirm, which `--yes` pre-answers with the SELinux type
     # question; a pristine tree skips it with the warnings it authorizes.
-    if ${heavy} && ! ${fresh}; then
+    if { ${heavy} || ${removal_pending}; } && ! ${fresh}; then
         ${ASSUME_YES} || confirm "Apply these pending steps to the tree in place?" n \
             || die "aborted"
     fi
@@ -4065,9 +4961,12 @@ cmd_project_claim() {
     # ── Apply block: the approved steps run back to back, each reporting one result line; the closing ✓ is the claim's
     # completion. The headline opens only over a step that runs: with every repair declined there is none, and an empty
     # block would read as work done. ──
+    local run_removal=false
+    if ${removal_pending} && ! ${do_git} && ! ${do_drift}; then run_removal=true; fi
     local apply_steps=false
     if [[ "${safedir}" != true || "${owngap}" == true ]] || ${need_filemode} || ${need_acl} || ${do_git} \
-            || ${need_label} || ${do_drift} || ${do_label_drift} || ${needs_acl_entry_repair} || ${TRAVERSAL_GRANT_CONFIRMED}; then
+            || ${need_label} || ${do_drift} || ${do_label_drift} || ${needs_acl_entry_repair} \
+            || ${TRAVERSAL_GRANT_CONFIRMED} || ${run_removal}; then
         apply_steps=true
     fi
     if ${apply_steps}; then headline "Applying claim steps" "${d}"; fi
@@ -4077,44 +4976,85 @@ cmd_project_claim() {
     # apply, and does not ask note_root_failure's question, which is about a password round.
     if ${TRAVERSAL_GRANT_CONFIRMED} && ! grant_ancestor_traversal; then
         ROOT_STEP_FAILURES=$(( ROOT_STEP_FAILURES + 1 ))
+        ! ${TRAVERSAL_GRANT_WITHOUT_COMMAND} || ROOT_STEP_FAILURES_WITHOUT_COMMAND=$(( ROOT_STEP_FAILURES_WITHOUT_COMMAND + 1 ))
     fi
 
-    # A failed step asks once before the next is attempted (note_root_failure); stopping is the safe direction here.
-    local stopped=false
+    # A failed step asks once before the next is attempted (note_root_failure), and only where a pending step remains;
+    # stopping is the safe direction here. A pending step not tried after a stop sets steps_skipped, which decides
+    # the closing block: a No after the last pending step skips none.
+    local stopped=false steps_skipped=false group_step=false acl_step=false label_step=false
+    if [[ "${owngap}" == true ]] || ${do_drift}; then group_step=true; fi
+    if ${need_acl} || ${do_git} || ${do_drift} || ${needs_acl_entry_repair}; then acl_step=true; fi
+    if ${need_label} || ${do_label_drift}; then label_step=true; fi
+    local after_safedir=false after_group=false after_acl=false
+    if ${group_step} || ${acl_step} || ${run_removal} || ${label_step}; then after_safedir=true; fi
+    if ${acl_step} || ${run_removal} || ${label_step}; then after_group=true; fi
+    if ${run_removal} || ${label_step}; then after_acl=true; fi
     if [[ "${safedir}" != true ]]; then
-        reg_safedir "${d}" || note_root_failure || stopped=true
+        reg_safedir "${d}" || note_root_failure "${after_safedir}" || stopped=true
     fi
     ${need_filemode} && reg_filemode "${d}"
-    if ! ${stopped}; then
-        if [[ "${owngap}" == true ]]; then
-            reg_ownership "${d}" || note_root_failure || stopped=true
-        elif ${do_drift}; then
-            reg_ownership "${d}" force || note_root_failure || stopped=true
+    local step_status
+    if ${group_step}; then
+        if ${stopped}; then
+            steps_skipped=true
+        else
+            step_status=0
+            if [[ "${owngap}" == true ]]; then
+                reg_ownership "${d}" || step_status=$?
+            else
+                reg_ownership "${d}" force || step_status=$?
+            fi
+            note_root_step "${step_status}" "Group and setgid" "${after_group}" || stopped=true
         fi
     fi
     # The walk regroups every path with a foreign group unless told otherwise, and it also runs for the ACL and `.git`
     # steps; where the group scan ran and its repair was not accepted, it leaves those paths as the scan found them.
     local skip_drifted=false
     if ${scan_wanted} && [[ "${owngap}" == false ]] && ! ${do_drift}; then skip_drifted=true; fi
-    if ! ${stopped} && { ${need_acl} || ${do_git} || ${do_drift} || ${needs_acl_entry_repair}; }; then
-        claim_setfacl "${d}" "${do_git}" "${skip_drifted}" || note_root_failure || stopped=true
+    if ${acl_step}; then
+        if ${stopped}; then
+            steps_skipped=true
+        else
+            step_status=0; claim_setfacl "${d}" "${do_git}" "${skip_drifted}" || step_status=$?
+            note_root_step "${step_status}" "Group-permission ACL" "${after_acl}" || stopped=true
+        fi
     fi
-    if ! ${stopped} && { ${need_label} || ${do_label_drift}; }; then
-        claim_relabel "${d}" || note_root_failure || stopped=true
+    if ${run_removal}; then
+        if ${stopped}; then
+            steps_skipped=true
+        else
+            step_status=0; claim_remove_other_bits "${d}" || step_status=$?
+            note_root_step "${step_status}" "Permissions for others (o=)" "${label_step}" || stopped=true
+        fi
+    fi
+    if ${label_step}; then
+        if ${stopped}; then
+            steps_skipped=true
+        else
+            claim_relabel "${d}" || note_root_failure false || stopped=true
+        fi
     fi
     say ""
     claim_drift_records
     unreadable_steps_note
 
-    # A claim whose access-granting steps did not apply exits 1 in place of the ✓: no success mark over a project
-    # the agent has no group or ACL entry into. The registry entries stand, so a re-run applies what is missing.
-    if (( ROOT_STEP_FAILURES )); then
-        headline_warn "WARNING: the claim did not complete" \
-            "${d} is registered, but ${ROOT_STEP_FAILURES} step(s) that grant the agent access did not apply, so it cannot work there yet. Each is named above with the command that applies it. Re-running the claim is the simpler route -- it is idempotent and does only what is still missing:"
-        say "      ${C_BOLD}$(format_projects_command claim "${d}")${C_RST}"
+    # A step a helper did not apply because it left the project root ends the claim here, at 1, with the registry line
+    # and the steps already applied in place.
+    if [[ -n "${CLAIM_ROOT_LEFT_STEP}" ]]; then
+        _ai_tools_ai_tools__stop_claim_root_left "${d}" "${CLAIM_ROOT_LEFT_STEP}" "${CLAIM_ROOT_LEFT_STATUS}"
         ai_tools_log__structured warning \
-            "claim of ${d} incomplete -- ${ROOT_STEP_FAILURES} root step(s) did not apply" \
+            "claim of ${d} stopped -- ${CLAIM_ROOT_LEFT_STEP}: the helper left the project directory" \
             "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"
+        exit 1
+    fi
+    # A claim whose steps did not all complete exits 1 in place of the ✓, under one of two blocks: where every pending
+    # step was tried, the claim completed with permission errors; where a stop left a pending step untried, the claim
+    # did not complete. Each points at the commands the step lines printed. Neither says a second claim repeats a write
+    # that failed, since a claim schedules a walk from the root's state, which a walk that failed on an interior path
+    # does not change. The registry entries stand.
+    if (( ROOT_STEP_FAILURES )); then
+        _ai_tools_ai_tools__close_claim_with_failed_steps "${d}" "${steps_skipped}"
         exit 1
     fi
     # `no change applied` is said only where no step that writes could have run: no registry entry, no secret scan, no
@@ -4135,6 +5075,83 @@ cmd_project_claim() {
     ai_tools_log__structured info "claimed project ${d}" \
         "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
     claim_end
+}
+
+# _ai_tools_ai_tools__close_claim_with_failed_steps <dir> <steps-skipped>  -- the block a claim ends with where
+# ROOT_STEP_FAILURES steps did not complete. <steps-skipped> is `true` where a stop left a pending step untried:
+# the claim did not complete, and the claim again applies the steps it did not try; `false` where every pending step was
+# tried: the claim completed with permission errors. The block points at the commands the failed steps printed
+# where each printed one (ROOT_STEP_FAILURES_WITHOUT_COMMAND), and logs the outcome.
+_ai_tools_ai_tools__close_claim_with_failed_steps() {
+    local dir="$1" steps_skipped="$2" steps="${ROOT_STEP_FAILURES} steps" retry
+    (( ROOT_STEP_FAILURES != 1 )) || steps="1 step"
+    if ${steps_skipped}; then
+        if (( ROOT_STEP_FAILURES_WITHOUT_COMMAND )); then
+            retry="Follow the instructions for the failed steps above."
+            (( ROOT_STEP_FAILURES != 1 )) || retry="Follow the instructions for the failed step above."
+        else
+            retry="Correct the reported errors and retry the failed steps using the commands shown above."
+            (( ROOT_STEP_FAILURES != 1 )) \
+                || retry="Correct the reported errors and retry the failed step using the command shown above."
+        fi
+        headline_warn "WARNING: the claim did not complete" \
+            "The project is registered. Changes already made remain in place." "" \
+            "${steps^} failed. The remaining steps were not attempted." "" \
+            "${retry} Then run the claim again to apply the remaining steps."
+        say "      ${C_BOLD}$(format_projects_command claim "${dir}")${C_RST}"
+        ai_tools_log__structured warning \
+            "claim of ${dir} incomplete -- ${steps} failed, the remaining steps not attempted" \
+            "AI_TOOLS_PROJECT=${dir}" "AI_TOOLS_RESULT=failed"
+        return 0
+    fi
+    if (( ROOT_STEP_FAILURES_WITHOUT_COMMAND )); then
+        retry="Correct the reported errors before continuing work in this project."
+    else
+        retry="Correct the reported errors, then retry the affected steps using the commands shown above."
+        (( ROOT_STEP_FAILURES != 1 )) \
+            || retry="Correct the reported errors, then retry the affected step using the command shown above."
+    fi
+    headline_warn "WARNING" \
+        "Claim completed with permission errors. Some paths may remain inaccessible to the agent." "" \
+        "${steps^} did not complete." "${retry}"
+    ai_tools_log__structured warning \
+        "claim of ${dir} completed with permission errors -- ${steps} did not complete" \
+        "AI_TOOLS_PROJECT=${dir}" "AI_TOOLS_RESULT=failed"
+}
+
+# _ai_tools_ai_tools__stop_claim_root_left <dir> <step> <status>  -- the block a claim ends with where a walking helper
+# left the project root <dir> at <step>, <status> naming the reason (HELPER_ROOT_LEFT_ENTRY_STATUS,
+# HELPER_ROOT_LEFT_UNREAD_STATUS): the frame states the partial state in fixed text, the project, the step
+# and the reason follow it, then the claim again once the root's ACL is settled, and the unclaim that withdraws
+# the claim with what it does not restore.
+_ai_tools_ai_tools__stop_claim_root_left() {
+    local dir="$1" step="$2" status="$3"
+    headline_warn "WARNING: claim stopped before completion" \
+        "The project directory failed its ACL check." \
+        "The remaining steps were skipped." \
+        "The project remains registered." \
+        "Changes already made remain in effect."
+    say ""
+    say "$(printf '    %-15s%s' "Project:" "$(ai_tools_log__sanitize "${dir}")")"
+    say "$(printf '    %-15s%s' "Stopped at:" "${step}")"
+    if (( status == HELPER_ROOT_LEFT_ENTRY_STATUS )); then
+        say "$(printf '    %-15s%s' "Reason:" "Granting access would widen another account's")"
+        say "$(printf '    %-15s%s' "" "or group's ACL permissions.")"
+    else
+        say "$(printf '    %-15s%s' "Reason:" "The project directory's ACL could not be verified.")"
+    fi
+    say ""
+    say "    The agent may already have access to this project."
+    say ""
+    say "    Review the project directory's ACL and resolve the issue"
+    say "    reported above, then run the claim again:"
+    say "      ${C_BOLD}$(format_projects_command claim "${dir}")${C_RST}"
+    say ""
+    say "    To withdraw the claim instead:"
+    say "      ${C_BOLD}$(format_projects_command unclaim "${dir}")${C_RST}"
+    say ""
+    say "    Unclaim removes extended ACL entries and does not restore"
+    say "    the project's original permissions."
 }
 
 # claim_end -- end a claim that applied its steps with the report state's status (ai-tools-records(5)), which the rows
@@ -4164,6 +5181,110 @@ refuse_unresolved_parent() {
         "       mkdir -p $(_quote_path "${parent}")"
 }
 
+# _ai_tools_ai_tools__find_create_root_conflict <dir>  -- read the ACL of <dir>, the directory projects create has just
+# made 0700, as its owner (run_as_owner), and decide with the claim's calculation whether a mask the create
+# or the claim writes on it would bring another account's entry into effect: the masks the calculation is given are
+# `rwx` on the access set and on the default set, the widest the create's 0750 and the claim's walk write, with
+# the owner, the sandbox account, the sandbox group and the group the walks pass over on <dir> left out. The entries
+# are the ones the parent's default ACL handed the directory. The claim's own reading does not serve here: its reader
+# reports a root at an owner-only mode as one the walk does not write, ahead of its ACL. Returns 0 where no entry gains
+# a bit; 1 with CREATE_ROOT_ENTRY naming the first that does and CREATE_ROOT_CURRENT_MASK the mask of its set; and 2
+# with CREATE_ROOT_DETAIL `unread` where the ACL did not read and `invalid` where its text did not validate, an identity
+# that did not resolve among them.
+CREATE_ROOT_ENTRY="" CREATE_ROOT_CURRENT_MASK="" CREATE_ROOT_DETAIL=""
+_ai_tools_ai_tools__find_create_root_conflict() {
+    local dir="$1" acl_text="" owner_uid sandbox_uid sandbox_gid operators_gid="" exempt_gid="" status=0 line
+    CREATE_ROOT_ENTRY="" CREATE_ROOT_CURRENT_MASK="" CREATE_ROOT_DETAIL=""
+    claim_load_libraries
+    if ! acl_text="$(LC_ALL=C run_as_owner getfacl --absolute-names --omit-header --numeric --no-effective -- "${dir}" \
+            2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+        CREATE_ROOT_DETAIL=unread
+        return 2
+    fi
+    owner_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || owner_uid=""
+    sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
+    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
+    ai_tools_project_permissions__get_exempt_group_id exempt_gid "${dir}" "${operators_gid}"
+    ai_tools_project_permissions__find_entry_gaining_permissions CREATE_ROOT_ENTRY "${acl_text}" rwx rwx \
+        "${owner_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_gid}" || status=$?
+    case "${status}" in
+        0)  while IFS= read -r line; do
+                if [[ "${CREATE_ROOT_ENTRY}" == default:* && "${line}" == default:mask::* ]] \
+                        || [[ "${CREATE_ROOT_ENTRY}" != default:* && "${line}" == mask::* ]]; then
+                    CREATE_ROOT_CURRENT_MASK="${line##*:}"
+                fi
+            done <<< "${acl_text}"
+            return 1 ;;
+        1)  return 0 ;;
+    esac
+    CREATE_ROOT_DETAIL=invalid
+    return 2
+}
+
+# _ai_tools_ai_tools__stop_create_at_root <dir> <status>  -- end projects create where
+# _ai_tools_ai_tools__find_create_root_conflict returned <status>, 1 for an entry that would gain and 2 for an ACL that
+# did not read: remove the empty directory the create made, as its owner, say which happened, name the parent directory
+# and the entry with the permissions it would gain, or the reason, and exit 1. CREATE_LEFT_TREE is cleared either way,
+# so the run's exit line does not offer a claim over a directory this check stopped; a directory that stays is named
+# here, owner-only where a read of its mode as the owner says so. It does not name a command that changes the ACL:
+# the entry is on the parent, and is the operator's to remove or narrow.
+_ai_tools_ai_tools__stop_create_at_root() {
+    local dir="$1" status="$2" parent="${1%/*}" outcome="" mode gained="" entry_bits index name holder=account
+    [[ -n "${parent}" ]] || parent=/
+    CREATE_LEFT_TREE=""
+    if run_as_owner rmdir -- "${dir}" 2>/dev/null; then
+        outcome="The new directory was removed."
+    elif mode="$(run_as_owner stat -c '%a' -- "${dir}" 2>/dev/null)" && [[ "${mode}" =~ ^[0-7]+$ ]] \
+            && (( (8#${mode} & 077) == 0 )); then
+        outcome="The directory could not be removed and remains owner-only."
+    else
+        outcome="The directory could not be removed."
+    fi
+    if (( status == 1 )); then
+        [[ "${CREATE_ROOT_ENTRY#default:}" != group:* ]] || holder=group
+        # The bits the masks the create and the claim write add to what the entry holds: entry & rwx & ~current.
+        entry_bits="${CREATE_ROOT_ENTRY##*:}"
+        if [[ "${entry_bits}" =~ ^[r-][w-][x-]$ && "${CREATE_ROOT_CURRENT_MASK}" =~ ^[r-][w-][x-]$ ]]; then
+            for index in 0 1 2; do
+                [[ "${entry_bits:index:1}" != - && "${CREATE_ROOT_CURRENT_MASK:index:1}" == - ]] || continue
+                case "${index}" in 0) name="read" ;; 1) name="write" ;; *) name="execute" ;; esac
+                gained+="${gained:+, }${name}"
+            done
+        fi
+        [[ "${gained}" != *", "* ]] || gained="${gained%, *} and ${gained##*, }"
+        warn "Project creation stopped to prevent unintended access." "${outcome}"
+        say "    Parent directory:  $(ai_tools_log__sanitize "${parent}")"
+        [[ "${outcome}" == "The new directory was removed." ]] \
+            || say "    Directory:         $(ai_tools_log__sanitize "${dir}")"
+        say "    ACL entry:         $(ai_tools_log__sanitize "${CREATE_ROOT_ENTRY}")"
+        say ""
+        say "    The new directory inherited this entry from its parent's default ACL."
+        if [[ -n "${gained}" ]]; then
+            say "    Opening the project would give this ${holder} ${gained} permission."
+        else
+            say "    Opening the project would give this ${holder} additional permissions."
+        fi
+        say ""
+        say "    Review the parent's default ACL and remove or narrow the entry,"
+        say "    or create the project in another location."
+        die MSG-V8K9 "project creation stopped -- inherited ACL conflict"
+    fi
+    warn "Project creation stopped because the new directory's permissions could not be verified." "${outcome}"
+    say "    Parent directory:  $(ai_tools_log__sanitize "${parent}")"
+    [[ "${outcome}" == "The new directory was removed." ]] \
+        || say "    Directory:         $(ai_tools_log__sanitize "${dir}")"
+    say ""
+    if [[ "${CREATE_ROOT_DETAIL}" == invalid ]]; then
+        say "    The new directory's ACL could not be verified."
+    else
+        say "    The new directory's ACL could not be read."
+    fi
+    say "    Resolve the ACL read error before trying again, or create the"
+    say "    project in another location."
+    die MSG-H8K4 "project creation stopped -- ACL verification failed"
+}
+
 # cmd_project_create <path>  -- create a NEW project directory and claim it: ONE mkdir, an empty git repository,
 # a README.md, then cmd_project_claim unchanged on the result. <path> is required with no cwd default. Every filesystem
 # step goes through run_as_owner, so a create under `--for` produces a TARGET-owned tree, the one
@@ -4181,6 +5302,16 @@ refuse_unresolved_parent() {
 # `-b` turns the mask it strips into the group bits, and a `002` umask, the default a user-private-group login takes,
 # has git build `.git` group-writable. The setgid and ACL walks skip `.git`, so only `ai-tools-setfacl --with-git` opens
 # it; a step that fails warns, and the claim's headline for the question says a decline leaves `.git` as git made it.
+#
+# The new root is read before it opens (_ai_tools_ai_tools__find_create_root_conflict): a directory made 0700 under
+# a parent's default ACL holds the parent's named entries under a mask of `---`, which the 0640 and 0750 that follow
+# and the claim's walk would raise. Where an entry would gain a bit, or the ACL does not read, the create stops before
+# `git init` and removes the empty directory. The README's mode does not take a reading of its own: the README takes
+# its named entries from the root's default ACL, which holds the entries the root's access ACL holds, both from
+# the parent, so where the root passes the reading at `rwx` every named entry holding a bit names an identity
+# the reading passes over. The README's mask at its creation, which acl(5) sets from the create mode, is not `---`,
+# and the argument rests on the entries and not on that mask. The owning group's entry is not read: the 0750 gives
+# the directory's group `r-x` until the claim regroups it, on a directory with an ACL as on one without.
 cmd_project_create() {
     local a path=""
     for a in "$@"; do
@@ -4283,17 +5414,26 @@ cmd_project_create() {
         # and this verb's whole subject is a project that does not exist yet, so there is no source to name.
         local why blocked_owner
         blocked_owner="$(stat -c '%U' "${TRAVERSAL_BLOCKED_PATH}" 2>/dev/null || true)"
-        if [[ -n "${TRAVERSAL_BLOCKED_REASON}" ]]; then
-            why="${TRAVERSAL_BLOCKED_REASON}, so no grant is offered on it"
-        elif [[ -z "${blocked_owner}" ]]; then
-            why="its owner cannot be read from here"
-        elif [[ "${blocked_owner}" != "${OWNER_USER}" ]]; then
-            why="it belongs to ${blocked_owner}, not to ${OWNER_USER}"
+        if [[ -n "${TRAVERSAL_BLOCKED_ENTRY}" ]]; then
+            headline_warn "WARNING: the sandbox account cannot reach this location" \
+                "Nothing has been created. Granting traversal would also widen access within a registered project." \
+                "No traverse grant is offered."
+            _ai_tools_ai_tools__say_traverse_grant_conflict Location "${d}"
+            say "    Review the blocking directory's ACL and resolve the conflict, or"
+            say "    choose a location the sandbox account can already reach."
         else
-            why="it is a protected system directory"
+            if [[ -n "${TRAVERSAL_BLOCKED_REASON}" ]]; then
+                why="${TRAVERSAL_BLOCKED_REASON}, so no grant is offered on it"
+            elif [[ -z "${blocked_owner}" ]]; then
+                why="its owner cannot be read from here"
+            elif [[ "${blocked_owner}" != "${OWNER_USER}" ]]; then
+                why="it belongs to ${blocked_owner}, not to ${OWNER_USER}"
+            else
+                why="it is a protected system directory"
+            fi
+            headline_warn "WARNING: the agent could not reach a project here" \
+                "the sandbox account cannot traverse ${TRAVERSAL_BLOCKED_PATH} (${why}), so it could not enter a project created at ${d}. Nothing has been created. Create the project somewhere the sandbox account can reach: every parent directory has to be one it can already enter, or one you own and can grant traverse on."
         fi
-        headline_warn "WARNING: the agent could not reach a project here" \
-            "the sandbox account cannot traverse ${TRAVERSAL_BLOCKED_PATH} (${why}), so it could not enter a project created at ${d}. Nothing has been created. Create the project somewhere the sandbox account can reach: every parent directory has to be one it can already enter, or one you own and can grant traverse on."
 
         # One alternative is offered, and only after it has been CHECKED on this host rather than assumed: the owner's
         # home is the usual reachable location, but whether it is depends on its ancestry, which differs per host.
@@ -4333,6 +5473,12 @@ cmd_project_create() {
     run_as_owner mkdir -m 0700 -- "${d}" || die "could not create ${d}"
     CREATE_LEFT_TREE="${d}"
     trap remove_run_files EXIT
+    # The root's reading, made while it is 0700 and before any path in it exists: an entry the parent's default ACL
+    # handed it that a mask the create or the claim writes would bring into effect stops the create, and so does an ACL
+    # that does not read.
+    local create_root_status=0
+    _ai_tools_ai_tools__find_create_root_conflict "${d}" || create_root_status=$?
+    (( create_root_status == 0 )) || _ai_tools_ai_tools__stop_create_at_root "${d}" "${create_root_status}"
     say "    created ${d}"
     if (( (8#${umask_would_be} & 077) == 0 )); then
         say "    ${C_DIM}modes set to 0750/0640 -- your umask ($(umask)) would have made them${C_RST}"
@@ -4815,7 +5961,7 @@ cmd_unclaim_unlisted() {
     hb_group="${HANDBACK_GROUP}"; hb_hint="${HANDBACK_HINT}"
     if [[ -z "${hb_group}" ]]; then
         [[ -n "${hb_hint}" ]] \
-            && say "      run it later with: ${C_BOLD}sudo ${UNCLAIM_BIN} ${d} <group> ${helper_flags[*]}${C_RST}"
+            && say "      run it later with: ${C_BOLD}sudo ${UNCLAIM_BIN} $(_quote_path "${d}") <group> ${helper_flags[*]}${C_RST}"
         die "nothing to do without a hand-back group -- there are no registries to drop for an unregistered tree"
     fi
 
@@ -4825,7 +5971,7 @@ cmd_unclaim_unlisted() {
             "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
     else
         warn "could not normalize the tree -- run it by hand:"
-        say  "      ${C_BOLD}sudo ${UNCLAIM_BIN} ${d} ${hb_group} ${helper_flags[*]}${C_RST}"
+        say  "      ${C_BOLD}sudo ${UNCLAIM_BIN} $(_quote_path "${d}") ${hb_group} ${helper_flags[*]}${C_RST}"
         exit 1
     fi
 }
@@ -5385,12 +6531,17 @@ sandbox_finalize() {
     # A resume over a clone already opened leaves the tree as it is (normalize_clone's header states why).
     local opening=false
     clone_is_private "${dst}" && opening=true
+    # Ahead of the opening's first write, the label: a path whose ACL the opening's masks would widen for another
+    # account, or whose ACL is not read, keeps the clone private, and a resume reads the tree again.
+    if ${opening} && ! _ai_tools_ai_tools__find_clone_opening_conflict "${dst}" "${SECRET_MATCH_PATHS[@]}"; then
+        _ai_tools_ai_tools__stop_clone_opening "${dst}"
+    fi
     if ${opening} && ! relabel_clone "${dst}"; then
         unreg_allow "${dst}"
-        warn "sandbox not labelled -- the clone stays private to you:" \
-             "not group-accessible, not registered; the agent has no access to it"
-        say  "    with the ai-tools-selinux policy loaded, finish the create:"
-        say  "      ${C_BOLD}atr projects clone ${dst}${C_RST}"
+        warn "Sandbox setup stopped -- the clone could not be labelled ai_tools_project_t" \
+             "The clone remains on disk, unregistered, with an owner-only root."
+        say  "    with the ai-tools-selinux policy loaded, resume setup:"
+        say  "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
         die MSG-Z7B9 "sandbox create stopped -- the clone could not be labelled ai_tools_project_t"
     fi
     clear_lockdown_guard "${dst}"
@@ -5398,7 +6549,7 @@ sandbox_finalize() {
     # under `set -e` would abort the create; each failure is reported at the close rather than left under the ✓.
     local access_ok=true
     if ${opening}; then
-        normalize_clone "${dst}" "${SECRET_MATCH_PATHS[@]}"
+        normalize_clone "${dst}" "${CLONE_OPENING_TEMPLATE}" "${SECRET_MATCH_PATHS[@]}"
         say "    access: opened to group ${SANDBOX_GROUP} (locked secrets stay private)"
         # The operator cannot give a path SANDBOX_GROUP or keep a setgid bit in it (normalize_clone's header), so root
         # does both through the two helpers a claim runs, in the claim's order: ai-tools-setgid on the work tree's
@@ -5419,8 +6570,8 @@ sandbox_finalize() {
     if ! ${access_ok}; then
         headline_warn "WARNING: the agent cannot use the clone yet" \
             "${dst} is created, secured and registered, but a path in it is outside the clone's group or a directory lacks the setgid bit, so the agent cannot read the tree. These commands set group ${SANDBOX_GROUP} and the setgid bit; nothing else about the clone needs redoing:"
-        say  "      ${C_BOLD}sudo ${SETGID_BIN} ${dst}${C_RST}"
-        say  "      ${C_BOLD}sudo ${SETFACL_BIN} --with-git ${dst}${C_RST}"
+        say  "      ${C_BOLD}sudo ${SETGID_BIN} $(_quote_path "${dst}")${C_RST}"
+        say  "      ${C_BOLD}sudo ${SETFACL_BIN} --with-git $(_quote_path "${dst}")${C_RST}"
         ai_tools_log__structured warning \
             "sandbox ${dst} registered with a path outside the clone's group or a directory without setgid" \
             "AI_TOOLS_PROJECT=${dst}"
@@ -6061,8 +7212,19 @@ cmd_project_handback() {
     say "  ${d}${C_DIM}$(${full} && printf ' (--full: incl. node_modules, .venv, ...)')${C_RST}"
     say "  ${C_DIM}-> ${OWNER_USER}:${SANDBOX_GROUP} (secret-named files stay ${OWNER_USER}:${OWNER_GROUP} 600)${C_RST}"
     # The helper reports the outcome itself -- the pre-scan count, the one whole-set confirm, then the `handed back N` /
-    # `nothing to reclaim` / `declined` line -- so no blanket success line here: the CLI states only what happened.
-    run_reclaim "${d}" "${passthru[@]}" || die "reclaim failed for ${d}"
+    # `nothing to reclaim` / `declined` line -- so no blanket success line here: the CLI states only what happened,
+    # and a run the helper ended non-zero, a child that failed among them, closes on a line and a record that say
+    # the handback did not complete.
+    local reclaim_status=0
+    run_reclaim "${d}" "${passthru[@]}" || reclaim_status=$?
+    if (( reclaim_status )); then
+        warn "Handback did not complete." "Some paths could not be handed back." \
+            "Review the errors above, correct the cause and run handback again."
+        ai_tools_log__structured warning \
+            "handback of ${d}$(${full} && printf ' (full)') did not complete -- ai-tools-reclaim exited ${reclaim_status}" \
+            "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"
+        exit 1
+    fi
     ai_tools_log__structured info "reclaim run for ${d}$(${full} && printf ' (full)')" \
         "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
 }
@@ -7861,7 +9023,7 @@ require_runas_target() {
     [[ -n "${FOR_OPERATOR}" ]] || return 0
     local -a needed=()
     case "${COMMAND}" in
-        "projects create") needed=(mkdir git tee chmod chgrp setfacl "${SELF_PATH}") ;;
+        "projects create") needed=(mkdir getfacl rmdir stat git tee chmod chgrp setfacl "${SELF_PATH}") ;;
         "projects claim")  needed=("${SELF_PATH}") ;;
         "projects remove") needed=(stat find rm) ;;
         *) return 0 ;;

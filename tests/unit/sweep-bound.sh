@@ -11,7 +11,8 @@
 # The bound narrows only which sandbox-owned paths a pass offers to ai-tools-chown; the `-user` test and the helper's
 # own guard decide what is handed back, so no boundary half is owed here. The library's functions are then driven
 # over fixtures: the moved-directory walk, the marker a run leaves, the failed-call count, the interrupted-session
-# notice and the leftover cleanup. Runs unprivileged or as root.
+# notice and the leftover cleanup. Runs unprivileged or as root; as root a session start's group pass and handback are
+# driven together through the installed helpers over a directory both leave.
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 
@@ -617,6 +618,97 @@ else
     ! grep -qxF "${DURING_PROJECT}/before.txt" "${TESTDIR}/during.offers" \
         && pass "control: the next pass does not offer a file untouched since before the sweep" \
         || fail "the next pass offered before.txt, so the bound did not hold"
+fi
+
+# ── A session start over a directory the claim's walks and the handback both leave ──────────────────────────────────
+# A session-start pass asks for the group pass (SETGID) over the project and then hands each sandbox-owned path back
+# (CHOWN). Over a sandbox-owned directory holding another account's rwx entry under a mask of r-x, the group pass leaves
+# it, since the claim's mask would bring the entry into effect, and the handback keeps its mask, since rwx would:
+# the two leave the same mask. The installed root helpers answer the stubbed client's calls, so the run is root's, each
+# under setsid, without a controlling terminal, as the daemon runs it, so ai-tools-chown does not ask on the terminal;
+# the plain directory beside it, its mask raised to rwx by the handback, is the control that the calls reached
+# the helpers.
+section "sweep bound: a session start's group pass and handback leave a directory's mask alike"
+SETGID_HELPER=/usr/local/libexec/ai-tools/ai-tools-setgid CHOWN_HELPER=/usr/local/libexec/ai-tools/ai-tools-chown
+if (( EUID != 0 )); then
+    skip "a session start over a masked directory" "the installed helpers run as root"
+elif [[ ! -x "${SETGID_HELPER}" || ! -x "${CHOWN_HELPER}" ]] || ! command -v jq >/dev/null 2>&1 || [[ ! -S "${SOCKET}" ]]; then
+    skip "a session start over a masked directory" "the installed helpers, jq or a socket to answer the sweep's check is missing"
+else
+    SS_PROJECT="${TESTDIR}/session-start-project" SS_STATE="${TESTDIR}/session-start-state"
+    mkdir -p "${SS_PROJECT}/masked" "${SS_PROJECT}/plain" "${SS_STATE}"
+    chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${SS_PROJECT}"; chmod 0750 "${SS_PROJECT}"
+    chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${SS_PROJECT}/masked" "${SS_PROJECT}/plain"
+    chmod 0750 "${SS_PROJECT}/masked" "${SS_PROJECT}/plain"
+    setfacl -n -m "u:65533:rwx,m::r-x" "${SS_PROJECT}/masked"
+    mk_allowlist "@ ${SS_PROJECT}"
+    export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns"
+    # The library as the installer substitutes it, so its walk selects the sandbox account's paths.
+    SS_LIB="${TESTDIR}/session-start-lib"; mkdir -p "${SS_LIB}"
+    for lib in "${ROOT}"/src/usr/local/lib/ai-tools/*.lib.sh; do
+        sed -e "s/@SANDBOX_USER@/${SANDBOX_USER}/g" -e "s/@SANDBOX_GROUP@/${SANDBOX_GROUP}/g" "${lib}" > "${SS_LIB}/${lib##*/}"
+    done
+    ss_mask() { command grep -E '^mask::' <<<"$(getfacl -p -n -- "$1" 2>/dev/null)" | cut -d: -f3; }
+    ss_before="$(ss_mask "${SS_PROJECT}/masked")"
+    if [[ "${ss_before}" == r-x ]] && command grep -qE '^user:65533:rwx[[:space:]]+#effective:r-x' \
+            <<<"$(getfacl -p -n -- "${SS_PROJECT}/masked" 2>/dev/null)"; then
+        pass "fixture: the sandbox-owned directory holds uid 65533's rwx entry at r-x"
+        ss_calls="${TESTDIR}/session-start.calls"; : > "${ss_calls}"
+        # The client records each call, the group pass's exit status, and the masked directory's owner, group, mode
+        # and mask as the group pass left them, ahead of any handback.
+        ss_client="printf '%s %s\n' \"\$1\" \"\$2\" >> $(printf '%q' "${ss_calls}")
+            case \"\$1\" in
+                SETGID) ss_rc=0; setsid -w ${SETGID_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 || ss_rc=\$?
+                        printf 'SETGID-STATUS %s\n' \"\${ss_rc}\" >> $(printf '%q' "${ss_calls}")
+                        printf 'AFTER-SETGID %s mask %s\n' \"\$(stat -c '%U:%G %a' $(printf '%q' "${SS_PROJECT}/masked"))\" \\
+                            \"\$(getfacl -p -n -- $(printf '%q' "${SS_PROJECT}/masked") 2>/dev/null | sed -n 's/^mask:://p')\" \\
+                            >> $(printf '%q' "${ss_calls}")
+                        return \"\${ss_rc}\" ;;
+                CHOWN)  setsid -w ${CHOWN_HELPER} \"\$2\" </dev/null >/dev/null 2>&1 ;;
+            esac"
+        # shellcheck disable=SC2016  # the inner bash expands these
+        bash -c '
+            set -euo pipefail
+            source "$1"
+            ai_tools_log__debug() { :; }; ai_tools_log__info() { :; }; ai_tools_log__warn() { :; }
+            eval "stub_client() { $5; }"
+            _AI_TOOLS_SESSION_SWEEP__HANDBACK_CLIENT=stub_client
+            _AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET="$4"
+            ai_tools_session_sweep__run "$2" "$3"
+            ' _ "${SS_LIB}/session-sweep.lib.sh" session-start "${SS_STATE}" "${SOCKET}" "${ss_client}" \
+            <<<"$(jq -cn --arg cwd "${SS_PROJECT}" '{cwd:$cwd, source:"startup"}')" >/dev/null 2>&1 || true
+        if command grep -qxF "SETGID ${SS_PROJECT}" "${ss_calls}" && command grep -qxF "CHOWN ${SS_PROJECT}/masked" "${ss_calls}"; then
+            pass "control: the session-start pass asked for the group pass and the handback of the directory"
+        else
+            fail "control: the session-start pass's calls: $(_san "$(cat "${ss_calls}")")"
+        fi
+        ss_setgid_line="$(command grep -nxF "SETGID ${SS_PROJECT}" "${ss_calls}" | cut -d: -f1 | awk 'NR == 1')"
+        ss_chown_line="$(command grep -nxF "CHOWN ${SS_PROJECT}/masked" "${ss_calls}" | cut -d: -f1 | awk 'NR == 1')"
+        if command grep -qxF "SETGID-STATUS 0" "${ss_calls}" && (( ${ss_setgid_line:-0} > 0 \
+                && ${ss_chown_line:-0} > ${ss_setgid_line:-0} )); then
+            pass "the group pass exits 0, ahead of the directory's handback"
+        else
+            fail "the group pass's status and order: $(_san "$(cat "${ss_calls}")")"
+        fi
+        if command grep -qxF "AFTER-SETGID ${SANDBOX_USER}:${SANDBOX_GROUP} 750 mask r-x" "${ss_calls}"; then
+            pass "between the two, the masked directory is still the sandbox account's at 750, mask r-x, without the setgid bit"
+        else
+            fail "the masked directory after the group pass: $(_san "$(command grep AFTER-SETGID "${ss_calls}")")"
+        fi
+        if [[ "$(stat -c '%U' "${SS_PROJECT}/masked")" == "${PROJECTS_USER}" && "$(ss_mask "${SS_PROJECT}/masked")" == "${ss_before}" ]] \
+                && (( (8#$(stat -c '%a' "${SS_PROJECT}/masked") & 8#2000) == 0 )); then
+            pass "the masked directory is handed back with the mask it had, r-x, and the group pass did not set its setgid bit"
+        else
+            fail "the masked directory ended $(stat -c '%U:%G %a' "${SS_PROJECT}/masked") mask $(ss_mask "${SS_PROJECT}/masked")"
+        fi
+        if [[ "$(stat -c '%U' "${SS_PROJECT}/plain")" == "${PROJECTS_USER}" ]] && (( (8#$(stat -c '%a' "${SS_PROJECT}/plain") & 070) == 070 )); then
+            pass "control: the plain directory beside it is handed back with its group bits raised to rwx"
+        else
+            fail "control: the plain directory ended $(stat -c '%U:%G %a' "${SS_PROJECT}/plain") -- the case above is not evidence"
+        fi
+    else
+        fail "fixture: the directory does not hold its masked entry -- the case is not evidence"
+    fi
 fi
 
 # ── The bound the library carries ────────────────────────────────────────────────────────────────────────────────────

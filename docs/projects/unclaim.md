@@ -26,10 +26,13 @@ Back up first: the pre-claim permissions are not recorded, and the claim
 and the forced unclaim each say so before asking. What comes off each path —
 the group owner, every extended ACL entry, group write, the setgid bit
 on directories and the label — is `man ai-tools`; world access the claim
-removed does not come back, and an owner-only path is untouched at both ends
-([Permissions](permissions.md) has what each path ends at). New files then take
-their mode from the creating account's umask again, which the claim's default
-ACL had been overriding (the [permissions
+removed does not come back, and an owner-only path keeps its mode while its ACL
+is cleared and it takes the new group ([Permissions](permissions.md) has
+what each path ends at). An unclaim removes every extended ACL entry, another
+account's entry on a path the claim left for it among them, so back up a tree
+you share with other accounts through ACL entries before you unclaim it. New
+files then take their mode from the creating account's umask again,
+which the claim's default ACL had been overriding (the [permissions
 cheatsheet](../linux-permissions-cheatsheet.txt) covers a default ACL replacing
 the umask). What comes off, and why the group owner is the route that has
 to close, is

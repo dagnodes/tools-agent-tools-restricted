@@ -66,6 +66,10 @@ projects create needs a path: it creates a NEW project directory.
 ERROR.
 could not add ${dir} to ${FOR_OPERATOR}'s project registry \-\- it is not registered
 .TP
+.B MSG-B3Q8
+ERROR.
+sandbox setup stopped \-\- ACL conflict
+.TP
 .B MSG-B3S8
 ERROR.
 paths of two projects in one run: ${real} is in ${CLASS_ENCLOSING}, and the first path in ${project}
@@ -158,6 +162,10 @@ the provider or entrypoint library (${providers_lib}, ${verify_lib}) did not loa
 ERROR.
 could not read ${FOR_OPERATOR}'s project registry \-\- nothing changed
 .TP
+.B MSG-F3Q3
+ERROR.
+refusing to claim \-\- ${d}: ${reason}
+.TP
 .B MSG-F4D8
 ERROR.
 this is not a claimed project, but ${#nested[@]} claimed project(s) are nested under it: ${d}
@@ -169,6 +177,10 @@ unknown projects unclaim option: ${a}
 .B MSG-F8G9
 ERROR.
 projects claim takes a single path
+.TP
+.B MSG-F9B2
+ERROR.
+sandbox setup stopped \-\- the clone area's default ACL could grant unintended access
 .TP
 .B MSG-G7D3
 ERROR.
@@ -201,6 +213,10 @@ ai\-tools: do not run as root \-\- run as the projects user, without sudo
 .B MSG-H7J5
 ERROR.
 projects secrets unlock does not take \-\-yes: its question is answered at a terminal, after the list
+.TP
+.B MSG-H8K4
+ERROR.
+project creation stopped \-\- ACL verification failed
 .TP
 .B MSG-J2A7
 ERROR.
@@ -342,6 +358,10 @@ this project contains ${#nested[@]} other claimed project(s), listed above: ${d}
 WARNING.
 label\-not\-fixed
 .TP
+.B MSG-Q4V7
+ERROR.
+the project registry ${REGISTRY_DISPLAY_PATH} listed ${#_claim_nested_entries[@]} project(s) under ${1} where it counted ${CLASS_NESTED} \-\- the file changed during the claim; nothing changed, re\-run it
+.TP
 .B MSG-Q6Q8
 ERROR.
 ai\-tools: refusing to run as the sandbox account ${SANDBOX_USER}
@@ -385,6 +405,10 @@ the directory $(ai_tools_log__sanitize "${CREATE_LEFT_TREE}") was created and it
 .B MSG-S6J8
 WARNING.
 before the deletion the tree held ${total} hardlinked file(s); each one's names outside the tree keep the SELinux type they carry, and the type those names take is yours to decide \-\- each command below lists the other names of one file${listed_clause}${incomplete_clause}
+.TP
+.B MSG-S6N9
+ERROR.
+sandbox setup stopped \-\- ACL verification failed
 .TP
 .B MSG-S6Q5
 ERROR.
@@ -454,6 +478,10 @@ unknown projects clone option: $1 (see: atr \-\-help)
 ERROR.
 the provider resolver is unavailable: ${ENABLED_AGENTS_ERROR}
 .TP
+.B MSG-V8K9
+ERROR.
+project creation stopped \-\- inherited ACL conflict
+.TP
 .B MSG-V8Z5
 ERROR.
 project path holds a control character: $(ai_tools_log__sanitize "$1") \-\- rename it first
@@ -479,6 +507,14 @@ Documented in
 .B MSG-W4S7
 ERROR.
 this path is excluded, not a project: $1
+.TP
+.B MSG-W5B2
+ERROR.
+sandbox setup stopped \-\- unexpected group ownership
+.TP
+.B MSG-W8K8
+ERROR.
+no change applied to the project root ${d}: ${reason}
 .TP
 .B MSG-X3G7
 ERROR.
@@ -1490,13 +1526,25 @@ too many arguments
 ERROR.
 FATAL: cannot source ${1}
 .TP
+.B MSG-H4R4
+WARNING.
+handed back ${shown} with its ACL mask kept at ${kept_bits}, mode ${mode_change} \-\- raising the mask to rwx would give ${kept_entry} additional permissions; review all ACL entries before widening the mask
+.TP
 .B MSG-N5C5
 WARNING.
 unknown option: ${arg}
 .TP
+.B MSG-R6F8
+WARNING.
+could not complete handback of ${shown} \-\- ${failure_detail}
+.TP
 .B MSG-V6P4
 WARNING.
 FATAL: owner\-only.lib.sh defines no residue strip
+.TP
+.B MSG-Z4H5
+WARNING.
+handed back ${shown} with its group bits kept at ${kept_bits}, mode ${mode_change} \-\- could not verify its ACL
 .SS ai-tools-launch
 .TP
 .B MSG-R3Q4
@@ -2051,7 +2099,7 @@ no path named \-\- ${_AI_TOOLS_SECRETS__DIRECTION} takes one or more paths
 .TP
 .B MSG-G5P7
 ERROR.
-an ACL entry for another account or group would take effect with the agent's grant: $(_ai_tools_secrets__format_path "${path}") carries ${_AI_TOOLS_SECRETS__ACL_CONFLICT}, which the path's mode masks now and the unlock's mask would not \-\- remove or narrow that entry first, or leave the path locked
+cannot unlock $(_ai_tools_secrets__format_path "${path}") \-\- the proposed ${unlock_mask} would give ACL entry ${_AI_TOOLS_SECRETS__ACL_CONFLICT} additional permissions${gain_scope}; remove or narrow that entry first, or leave the path locked
 .TP
 .B MSG-J3M3
 ERROR.
@@ -2142,6 +2190,10 @@ ERROR.
 the installed libraries do not define ${required_function} \-\- no path was changed; reinstall ai\-tools\-base
 .SS ai-tools-setfacl
 .TP
+.B MSG-A7R8
+WARNING.
+could not finish scanning ${scanned} (find exited ${listing_status:\-without a status}).
+.TP
 .B MSG-C3V2
 WARNING.
 unknown option: ${arg}
@@ -2157,6 +2209,10 @@ FATAL: project\-permissions.lib.sh did not load \-\- no ACL specification to app
 .B MSG-D8D7
 WARNING.
 under .git, ${git_thirdparty} path(s) were NOT shared \-\- owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@
+.TP
+.B MSG-E5K8
+WARNING.
+skipped ACL grants on ${paths}${scope} \-\- their ACLs could not be verified \-\- existing agent access may remain${kept_note}
 .TP
 .B MSG-F3U3
 WARNING.
@@ -2186,9 +2242,21 @@ the project directory itself is owned by neither ${PROJECTS_USER} nor @SANDBOX_U
 WARNING.
 cannot load ${SECRET_PATTERNS_LIB}, which decides which paths are secrets \-\- no ACL was granted under ${canonical}; reinstall the ai\-tools package
 .TP
+.B MSG-U8F9
+WARNING.
+\-\-remove\-other\-bits cannot be combined with \-\-with\-git or \-\-skip\-drifted
+.TP
 .B MSG-V3W8
 WARNING.
-setfacl not found \-\- skipping ACL normalization for ${TARGET}
+setfacl not found. The ACL step could not run for ${TARGET}.
+.TP
+.B MSG-V7C5
+WARNING.
+ACL changes failed on ${paths}${scope}. Other paths may have been updated.
+.TP
+.B MSG-W9K4
+WARNING.
+skipped ACL grants on ${paths}${scope} \-\- raising the ACL mask would give another account or group additional permissions \-\- existing agent access may remain${kept_note}
 .TP
 .B MSG-X6T6
 WARNING.
@@ -2203,9 +2271,25 @@ cannot load ${SECRET_PATTERNS_LIB}, which decides which directories are secrets 
 WARNING.
 left ${thirdparty} director(ies) owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@ untouched \-\- the agent gets no access to them
 .TP
+.B MSG-E2V9
+WARNING.
+skipped group and setgid changes on ${left_directories} and their contents \-\- their ACLs could not be verified
+.TP
+.B MSG-J5G5
+WARNING.
+could not finish scanning project directories (find exited ${listing_end:\-without a status}).
+.TP
 .B MSG-J8R9
 WARNING.
-refused the start ${canonical}: it is at or under ${skipped_start%%$'\et'*} (${skipped_start#*$'\et'}), which a walk from the project root skips \-\- no directory was normalized
+refused the start ${canonical}: it is at or under ${skipped_component} (${skipped_reason}), which a walk from the project root skips \-\- no directory was normalized
+.TP
+.B MSG-N4Y8
+WARNING.
+group or setgid changes failed on ${failed_directories}. Other directories may have been updated.
+.TP
+.B MSG-R9N6
+WARNING.
+skipped group and setgid changes on ${left_directories} and their contents \-\- raising the ACL mask would give another account or group additional permissions
 .TP
 .B MSG-V6Q7
 WARNING.

@@ -4,7 +4,10 @@
 # The POSIX ACL a claim grants on a project tree, and the per-path checks that read whether a path carries
 # what the claim gives it. ai-tools-setfacl applies the specification; the claim (ai-tools) collects its drift
 # and verifies its repairs with the checks, so the verifier tests the entries the helper writes rather than a copy
-# of them.
+# of them. It also holds the calculation of whether a mask a writer would write gives another account's named entry
+# a permission (ai_tools_project_permissions__find_entry_gaining_permissions), which each writer of a project path's
+# mask and each reader predicting one decides from, passing the masks the write proposes, so two components cannot
+# decide one ACL two ways.
 #
 # Sourcing the library defines functions and does not touch the filesystem or resolve a name. The specification is
 # a pure function over the identities its caller passes: the helper passes names, the checks pass numeric ids, which is
@@ -17,6 +20,47 @@ if [[ -n "${_AI_TOOLS_PROJECT_PERMISSIONS__LOADED:-}" ]]; then
     return 0
 fi
 readonly _AI_TOOLS_PROJECT_PERMISSIONS__LOADED=1
+
+# The operators group, whose entries the layout grants on the shared clone area (layout.lib.sh), so a project created
+# or claimed there carries them by design. On a path strictly under the clone area the calculation passes over this
+# group's entries, as it passes over the operator's and the sandbox group's: its members are the operators,
+# and the sandbox account is not one. Elsewhere its entry is another account's
+# (ai_tools_project_permissions__get_exempt_group_id).
+readonly AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP="ai-ops"
+
+# The clone area, the one definition its readers share: the exempt group's decision and relabel.lib.sh's static-label
+# test. It is a constant of this root-owned file and not an environment name, so a root helper and the claim's
+# owner-side read decide a path alike, and the CLI's operator-set AI_TOOLS_SANDBOX_ROOT does not move it.
+readonly AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT="/var/opt/ai-tools/sandbox-projects"
+
+# ai_tools_project_permissions__read_operators_group_id <output-variable>  -- set <output-variable> to the id
+# AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP has in the group database, and return 0. Returns 1 with the variable
+# empty where the group does not resolve to an id, and the exempt group is then none everywhere.
+ai_tools_project_permissions__read_operators_group_id() {
+    local -n _operators_group_id_out="$1"
+    local _entry="" _name _password _id
+    _operators_group_id_out=""
+    _entry="$(getent group "${AI_TOOLS_PROJECT_PERMISSIONS__OPERATORS_GROUP}" 2>/dev/null)" || return 1
+    IFS=: read -r _name _password _id _ <<< "${_entry}"
+    [[ "${_id}" =~ ^[0-9]+$ ]] || return 1
+    _operators_group_id_out="${_id}"
+}
+
+# ai_tools_project_permissions__get_exempt_group_id <output-variable> <canonical-path> <operators-gid>  -- set
+# <output-variable> to the group whose entries the calculation passes over on <canonical-path>, its <exempt-gid>
+# (ai_tools_project_permissions__find_entry_gaining_permissions): <operators-gid> for a path strictly
+# under AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT, compared by path component, and the empty string at the area itself,
+# outside it, and where <operators-gid> is not an id. Every reader of a project path's ACL passes the group this gives
+# for that path. Pure.
+ai_tools_project_permissions__get_exempt_group_id() {
+    local -n _exempt_group_id_out="$1"
+    local _path="$2" _operators_gid="$3" _below
+    _exempt_group_id_out=""
+    [[ "${_operators_gid}" =~ ^[0-9]+$ && "${_path}" == "${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}/"* ]] || return 0
+    _below="${_path#"${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}/"}"
+    [[ -n "${_below}" ]] || return 0
+    _exempt_group_id_out="${_operators_gid}"
+}
 
 # ai_tools_project_permissions__build_acl_specification <output-variable> <operator> <sandbox-group>  -- set
 # <output-variable> to the `setfacl -m` specification a claim applies: the operator's named grant and the sandbox
@@ -52,6 +96,57 @@ ai_tools_project_permissions__get_owner_permissions() {
         if (( _bits & (4 >> _index) )); then _result+="${_letters:_index:1}"; else _result+=-; fi
     done
     printf -v "${_output}" '%s' "${_result}"
+}
+
+# ai_tools_project_permissions__find_entry_gaining_permissions <output-variable> <acl-text> <access-mask>
+# <default-mask> <operator-uid> <sandbox-uid> <sandbox-gid> <exempt-gid>  -- set <output-variable> to the first line
+# of <acl-text> that is a named entry for another account and holds a permission bit the mask its caller would write
+# adds to the mask the entry is under now, and return 0: with that write the entry gains the bit in effect
+# (`entry & proposed & ~current`). Another account is a user other than <operator-uid> and <sandbox-uid>, or a group
+# other than <sandbox-gid> and <exempt-gid>, which may be empty. An access entry is compared with <access-mask>
+# and the access ACL's mask, a default entry with <default-mask> and the default ACL's mask. An empty <default-mask> is
+# a caller that does not write a default, distinct from `---`, and no default entry is named for it. The owning group's
+# entry, `group::`, is not read: a caller writing a mask on a path whose group is not the sandbox group reads it itself.
+# Returns 1 with the variable empty when no entry gains a bit, and 2 with the variable empty when <acl-text> does not
+# parse as `getfacl --omit-header --numeric --no-effective` writes it (_ai_tools_project_permissions__parse_acl_text,
+# before any entry is read), a mask is not an `rwx` triple, an id holds a character other than a digit,
+# or <output-variable> does not name a shell variable. Pure: it reads its arguments
+# alone.
+ai_tools_project_permissions__find_entry_gaining_permissions() {
+    local _output="$1" _text="$2" _access_mask="$3" _default_mask="$4" _operator_uid="$5" _sandbox_uid="$6"
+    local _sandbox_gid="$7" _exempt_gid="${8-}"
+    local LC_ALL=C _line _rest _tag _qualifier _permissions _proposed _current _index
+    local -A _gaining_access=() _gaining_default=()
+    [[ "${_output}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 2
+    printf -v "${_output}" '%s' ''
+    [[ "${_operator_uid}" =~ ^[0-9]+$ && "${_sandbox_uid}" =~ ^[0-9]+$ && "${_sandbox_gid}" =~ ^[0-9]+$ ]] || return 2
+    [[ "${_exempt_gid}" =~ ^[0-9]*$ ]] || return 2
+    [[ "${_access_mask}" =~ ^[r-][w-][x-]$ ]] || return 2
+    [[ -z "${_default_mask}" || "${_default_mask}" =~ ^[r-][w-][x-]$ ]] || return 2
+    _ai_tools_project_permissions__parse_acl_text "${_text}" _gaining_access _gaining_default || return 2
+    while IFS= read -r _line; do
+        [[ -n "${_line}" ]] || continue
+        _rest="${_line#default:}"
+        IFS=: read -r _tag _qualifier _permissions <<< "${_rest}"
+        [[ -n "${_qualifier}" ]] || continue
+        case "${_tag}:${_qualifier}" in
+            "user:${_operator_uid}"|"user:${_sandbox_uid}"|"group:${_sandbox_gid}") continue ;;
+        esac
+        [[ -z "${_exempt_gid}" || "${_tag}:${_qualifier}" != "group:${_exempt_gid}" ]] || continue
+        if [[ "${_line}" == default:* ]]; then
+            [[ -n "${_default_mask}" ]] || continue
+            _proposed="${_default_mask}" _current="${_gaining_default[mask:]}"
+        else
+            _proposed="${_access_mask}" _current="${_gaining_access[mask:]}"
+        fi
+        for _index in 0 1 2; do
+            [[ "${_permissions:_index:1}" != - && "${_proposed:_index:1}" != - && "${_current:_index:1}" == - ]] \
+                || continue
+            printf -v "${_output}" '%s' "${_line}"
+            return 0
+        done
+    done <<< "${_text}"
+    return 1
 }
 
 # _ai_tools_project_permissions__read_capture <file> <output-variable>  -- set <output-variable> to the whole content
@@ -204,8 +299,9 @@ ai_tools_project_permissions__check_label_batch() {
 # NUL-separated path in <list-file> with an errno-preserving lstat and fill the caller's indexed <outcome-array>,
 # in list order, with `exists`, `gone` (ENOENT or ENOTDIR: no entry at that path), or `unknown` (any other error: EACCES
 # from an ancestor without search permission for the caller, ELOOP, EIO). A dangling symlink exists. The paths stay
-# bytes from the file to os.lstat, so a name that is not UTF-8 is looked up as it is. python3 failing, a token outside
-# those three, or a count differing from the list's makes every entry `unknown`; a list the redirect fails to open
+# bytes from the file to os.lstat, so a name that is not UTF-8 is looked up as it is. python3 failing, a list whose last
+# path does not end in a NUL, a token outside those three, or a count differing from the list's makes every entry
+# `unknown`, since a list cut inside a path names a path that was not listed; a list the redirect fails to open
 # returns 1 with the array empty. `-I` keeps the interpreter from importing a module out of the caller's working
 # directory.
 ai_tools_project_permissions__read_lstat_outcomes() {
@@ -217,9 +313,11 @@ ai_tools_project_permissions__read_lstat_outcomes() {
     mapfile -d '' -t _paths 2>/dev/null < "${_list}" || return 1
     { /usr/bin/python3 -I -c '
 import errno, os, sys
-paths = sys.stdin.buffer.read().split(b"\0")
-if paths and paths[-1] == b"":
-    paths.pop()
+data = sys.stdin.buffer.read()
+if data and not data.endswith(b"\0"):
+    sys.stderr.write("the path list ends inside a path\n")
+    sys.exit(3)
+paths = data.split(b"\0")[:-1]
 for path in paths:
     try:
         os.lstat(path)
@@ -254,13 +352,23 @@ for path in paths:
 # (_ai_tools_project_permissions__read_capture), a line that does not parse (a blank separator line is accepted),
 # or a set that is incomplete.
 ai_tools_project_permissions__parse_acl() {
-    local _capture="$1"
+    local _capture_text=""
+    # A capture that did not read parses as the empty text, which clears both maps and returns 1: an empty set has no
+    # `user::` entry.
+    _ai_tools_project_permissions__read_capture "$1" _capture_text || _capture_text=""
+    _ai_tools_project_permissions__parse_acl_text "${_capture_text}" "$2" "$3"
+}
+
+# _ai_tools_project_permissions__parse_acl_text <acl-text> <access-map> <default-map>  -- the parse
+# ai_tools_project_permissions__parse_acl makes, over the text itself rather than a capture file, with the same maps
+# and the same statuses.
+_ai_tools_project_permissions__parse_acl_text() {
+    local _text="$1"
     local -n _acl_access="$2" _acl_default="$3"
-    local LC_ALL=C _text="" _line _set _key
+    local LC_ALL=C _line _set _key
     local pattern='^(default:)?(user|group|mask|other):([0-9]*):([r-][w-][x-])$'
     local -a _lines=()
     _acl_access=() _acl_default=()
-    _ai_tools_project_permissions__read_capture "${_capture}" _text || return 1
     [[ -n "${_text}" ]] && mapfile -t _lines <<< "${_text%$'\n'}"
     for _line in "${_lines[@]}"; do
         [[ -z "${_line}" ]] && continue
@@ -365,16 +473,18 @@ _ai_tools_project_permissions__read_pinned() {
     _pinned_out="${_pinned#* }"
 }
 
-# ai_tools_project_permissions__check_group <path> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <outcome-var>
-# <detail-var>  -- test the postconditions a claim's group and ACL repair establishes on <path>, reading the owner,
-# group, mode and ACL from one pinned object (_ai_tools_project_permissions__read_pinned) and deciding them
+# ai_tools_project_permissions__check_group <path> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <exempt-gid>
+# <outcome-var> <detail-var>  -- test the postconditions a claim's group and ACL repair establishes on <path>, reading
+# the owner, group, mode and ACL from one pinned object (_ai_tools_project_permissions__read_pinned) and deciding them
 # with _ai_tools_project_permissions__evaluate_group. <outcome-var> gets `match` when every one holds, `drift`
 # with <detail-var> naming the first that does not, or `unknown` with <detail-var> naming what could not be read;
 # a symlink, FIFO, device or socket is `unknown`, since the repair does not apply to it, and so is an object other than
-# the one the path names.
+# the one the path names. <exempt-gid> is the group the walk passes over on <path>
+# (ai_tools_project_permissions__get_exempt_group_id), the empty string where it passes over none; it is required,
+# so a caller cannot leave it out and read an entry the walk passes over.
 ai_tools_project_permissions__check_group() {
     local _path="$1" _work="$2" _read="" _status=0 _uid _gid _mode _type
-    local -n _group_outcome="$6" _group_detail="$7"
+    local -n _group_outcome="$7" _group_detail="$8"
     _group_outcome=unknown _group_detail=""
     _ai_tools_project_permissions__read_pinned "${_path}" "${_work}" _read || _status=$?
     case "${_status}" in
@@ -384,17 +494,17 @@ ai_tools_project_permissions__check_group() {
     esac
     IFS=' ' read -r _uid _gid _mode _type <<< "${_read}"
     _ai_tools_project_permissions__evaluate_group "${_uid}" "${_gid}" "${_mode}" "${_type}" "${_work}/acl.out" \
-        "$3" "$4" "$5" "$6" "$7"
+        "$3" "$4" "$5" "$6" "$7" "$8"
 }
 
-# ai_tools_project_permissions__check_group_fd <fd> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <outcome-var>
-# <detail-var>  -- ai_tools_project_permissions__check_group over a descriptor the caller holds, for a root helper that
-# changed the inode through /proc/self/fd/<fd>: the owner, group, mode and type are read with `stat -L` and the ACL
-# with getfacl through that link, into <work-dir>/acl.out and acl.err, so both name the object the caller changed.
-# The outcomes are check_group's; a read that fails or writes to stderr is `unknown`.
+# ai_tools_project_permissions__check_group_fd <fd> <work-dir> <operator-uid> <sandbox-uid> <sandbox-gid> <exempt-gid>
+# <outcome-var> <detail-var>  -- ai_tools_project_permissions__check_group over a descriptor the caller holds,
+# for a root helper that changed the inode through /proc/self/fd/<fd>: the owner, group, mode and type are read
+# with `stat -L` and the ACL with getfacl through that link, into <work-dir>/acl.out and acl.err, so both name
+# the object the caller changed. The outcomes are check_group's; a read that fails or writes to stderr is `unknown`.
 ai_tools_project_permissions__check_group_fd() {
     local _fd="$1" _work="$2" _read="" _status=0 _uid _gid _mode _type
-    local -n _group_fd_outcome="$6" _group_fd_detail="$7"
+    local -n _group_fd_outcome="$7" _group_fd_detail="$8"
     local LC_ALL=C
     _group_fd_outcome=unknown _group_fd_detail=""
     _read="$(stat -L -c '%u %g %a %F' -- "/proc/self/fd/${_fd}" 2>/dev/null)" || _read=""
@@ -406,11 +516,12 @@ ai_tools_project_permissions__check_group_fd() {
     fi
     IFS=' ' read -r _uid _gid _mode _type <<< "${_read}"
     _ai_tools_project_permissions__evaluate_group "${_uid}" "${_gid}" "${_mode}" "${_type}" "${_work}/acl.out" \
-        "$3" "$4" "$5" "$6" "$7"
+        "$3" "$4" "$5" "$6" "$7" "$8"
 }
 
 # _ai_tools_project_permissions__evaluate_group <uid> <gid> <mode> <type> <acl-file> <operator-uid> <sandbox-uid>
-# <sandbox-gid> <outcome-var> <detail-var>  -- decide the claim's group and ACL postconditions from one object's
+# <sandbox-gid> <exempt-gid> <outcome-var> <detail-var>  -- decide the claim's group and ACL postconditions from one
+# object's
 # readings: its numeric owner, group, octal mode, `stat` %F type, and its ACL as getfacl --numeric --no-effective wrote
 # it to <acl-file>. <outcome-var> gets `match` when every one holds, `drift` with <detail-var> naming the first that
 # does not, or `unknown` with <detail-var> naming what could not be read. In order:
@@ -418,6 +529,10 @@ ai_tools_project_permissions__check_group_fd() {
 #   * its owner, by numeric UID, is the operator or the sandbox account (the helper's own eligibility rule, so a path
 #     the helper refused cannot pass on a group and ACL that already matched);
 #   * it is not owner-only (the claim honours that seal, and the path is still not shared);
+#   * it does not hold an entry for another account that the claim's mask would bring into effect
+#     (ai_tools_project_permissions__find_entry_gaining_permissions, passed the masks ai-tools-setfacl writes
+#     and <exempt-gid>): the claim's helpers leave such a path, so the detail names the entry, and an ACL
+#     the calculation does not read is `unknown`;
 #   * its group is the sandbox group, and a directory carries setgid;
 #   * each named entry of the specification is written `rwx`, as the repair writes it, and grants in effect exactly
 #     the owner's permissions (ai_tools_project_permissions__get_owner_permissions), the mask the repair sets, so
@@ -430,8 +545,8 @@ ai_tools_project_permissions__check_group_fd() {
 #     under it can be another account's. The claim's traverse grant writes such an entry, `--x`, on a directory.
 _ai_tools_project_permissions__evaluate_group() {
     local _uid="$1" _gid="$2" _mode="$3" _type="$4" _acl_file="$5" _operator_uid="$6" _sandbox_uid="$7"
-    local _sandbox_gid="$8"
-    local -n _evaluate_outcome="$9" _evaluate_detail="${10}"
+    local _sandbox_gid="$8" _exempt_gid="$9"
+    local -n _evaluate_outcome="${10}" _evaluate_detail="${11}"
     local LC_ALL=C _specification _entry _key _need _set_need _have _set _written
     local -A _access=() _default=()
     local -a _entries=() _sets=(_access)
@@ -451,6 +566,22 @@ _ai_tools_project_permissions__evaluate_group() {
         _evaluate_detail="owner-only (mode ${_mode}): the claim leaves a sealed path as it is"
         return 0
     fi
+    local _acl_text="" _gaining_entry="" _owner_mask="" _default_mask="" _entry_search_status=2
+    [[ "${_type}" == directory ]] && _default_mask=rwx
+    if _ai_tools_project_permissions__read_capture "${_acl_file}" _acl_text \
+            && ai_tools_project_permissions__get_owner_permissions _owner_mask "${_mode}"; then
+        _entry_search_status=0
+        ai_tools_project_permissions__find_entry_gaining_permissions _gaining_entry "${_acl_text}" "${_owner_mask}" \
+            "${_default_mask}" "${_operator_uid}" "${_sandbox_uid}" "${_sandbox_gid}" "${_exempt_gid}" \
+            || _entry_search_status=$?
+    fi
+    case "${_entry_search_status}" in
+        0) _evaluate_detail="has a conflicting ACL entry ${_gaining_entry}: raising the ACL mask would give another account or group additional permissions"
+           return 0 ;;
+        1) ;;
+        *) _evaluate_outcome=unknown _evaluate_detail="its ACL could not be read"
+           return 0 ;;
+    esac
     if [[ "${_gid}" != "${_sandbox_gid}" ]]; then
         _evaluate_detail="group ${_gid} is not the sandbox group"
         return 0
@@ -512,90 +643,429 @@ _ai_tools_project_permissions__evaluate_group() {
     _evaluate_outcome=match _evaluate_detail=""
 }
 
+# _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER  -- the Python each reader of a tree's ACLs runs ahead of its own
+# body (ai_tools_project_permissions__find_paths_with_narrow_acl_entries,
+# ai_tools_project_permissions__read_project_acl_records): `open_under_root` reaches a listed path from the project root
+# one component at a time, each opened `O_PATH | O_NOFOLLOW` relative to the one before and every component but the last
+# as a directory, so a directory on the way swapped for a symlink after the caller listed the path is not followed;
+# `decode_acl` decodes the kernel's `system.posix_acl_*` value (a version-2 header, then 8-byte tag, permission and id
+# entries, acl(5)), so a path is read as bytes and no tool's escaping of a name is parsed. The ACL is read
+# through `/proc/self/fd`, and an `O_PATH` descriptor does not need read permission. `decode_acl` raises ValueError
+# for a value that is not a whole valid ACL, ahead of any reader's filter: a tag outside acl(5)'s six, a permission
+# field outside `rwx`, a qualifier on an entry that takes none or none on one that does, an identity twice, a base entry
+# missing, a named entry without a mask, and the header alone. The kernel writes every value it returns in that form,
+# so a value outside it is not read as an ACL with or without another account's entry. `read_path_list` reads
+# the NUL-separated list on stdin and exits 3 for one whose last path does not end in a NUL, since a list cut inside
+# a path names a path that was not listed.
+readonly _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER='
+import errno, os, stat, struct, sys
+
+ACL_UNDEFINED_ID = 0xFFFFFFFF
+ACL_TAG_NAMES = {0x01: "user", 0x02: "user", 0x04: "group", 0x08: "group", 0x10: "mask", 0x20: "other"}
+
+def open_under_root(project_root_fd, root, path, opened):
+    if not path.startswith(root + b"/"):
+        raise ValueError("not under the project root")
+    path_components = path[len(root) + 1:].split(b"/")
+    if b"" in path_components or b"." in path_components or b".." in path_components:
+        raise ValueError("not a plain path under the project root")
+    fd = project_root_fd
+    for part in path_components[:-1]:
+        fd = os.open(part, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+        opened.append(fd)
+    fd = os.open(path_components[-1], os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+    opened.append(fd)
+    return fd
+
+def read_path_list():
+    data = sys.stdin.buffer.read()
+    if data and not data.endswith(b"\0"):
+        sys.stderr.write("the path list ends inside a path\n")
+        sys.exit(3)
+    return data.split(b"\0")[:-1]
+
+def decode_acl(data):
+    if len(data) < 4 or (len(data) - 4) % 8 or struct.unpack_from("<I", data, 0)[0] != 2:
+        raise ValueError("the ACL does not decode")
+    entries = [struct.unpack_from("<HHI", data, offset) for offset in range(4, len(data), 8)]
+    seen = set()
+    for tag, perm, ident in entries:
+        if tag not in ACL_TAG_NAMES:
+            raise ValueError("the ACL holds an entry of an unknown tag")
+        if perm & ~7:
+            raise ValueError("the ACL holds a permission field outside rwx")
+        named = tag in (0x02, 0x08)
+        if named == (ident == ACL_UNDEFINED_ID):
+            raise ValueError("the ACL holds an entry whose qualifier does not fit its tag")
+        key = (tag, ident) if named else (tag, None)
+        if key in seen:
+            raise ValueError("the ACL holds an entry twice")
+        seen.add(key)
+    if not {(0x01, None), (0x04, None), (0x20, None)} <= seen:
+        raise ValueError("the ACL lacks a base entry")
+    if any(tag in (0x02, 0x08) for tag, perm, ident in entries) and (0x10, None) not in seen:
+        raise ValueError("the ACL holds a named entry without a mask")
+    return entries
+'
+
 # ai_tools_project_permissions__find_paths_with_narrow_acl_entries <list-file> <work-dir> <root> <operator-uid>
 # <sandbox-gid> <paths-array> <detail-var>  -- read the access ACL of each NUL-separated path in <list-file>, each one
 # under the directory <root>, and fill <paths-array>, in list order, with the paths carrying a `user:<operator-uid>`
 # or `group:<sandbox-gid>` entry written narrower than `rwx`: the entries a claim made before the owner-permissions mask
 # wrote (`rw-` on a file without an execute bit), which a walk resets (cli.rule.md, ref-section-a9b2). <root> is opened
-# once, and each path is reached from it one component at a time, every component opened `O_PATH | O_NOFOLLOW` relative
-# to the one before, so a directory on the way swapped for a symlink after the caller listed the path is not followed;
-# every fact the answer rests on is then read from the final object, which is a hit only while it is a regular file held
+# once, and each path is reached from it and its ACL decoded through _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER;
+# every fact the answer rests on is read from the final object, which is a hit only while it is a regular file held
 # by <operator-uid> in <sandbox-gid> with a group or other bit: an owner-only file is the operator's seal,
-# which the walk leaves alone, so listing one would put it on every re-claim. The ACL is the kernel's
-# `system.posix_acl_access` value, read through `/proc/self/fd` (an `O_PATH` descriptor does not need read permission)
-# and decoded from its binary form (a version-2 header, then 8-byte tag, permission and id entries, acl(5)), so a path
-# is read as bytes and no tool's escaping of a name is parsed. A path without an access ACL, on a filesystem without
-# ACLs, or no longer present is not a hit. Returns 0 when every path was read. Returns 1 with <detail-var> naming why --
-# a path outside <root>, a directory on its way that is no longer one (a symlink swapped in among them), a path
-# that could not be opened or read, an ACL that does not decode, python3 failing, an identity that is not a number --
-# and <paths-array> holding the hits read before it: an unread path is not one without the entries. `-I`
-# as for the lstat reader.
+# which the walk leaves alone, so listing one would put it on every re-claim. A path without an access ACL,
+# on a filesystem without ACLs, or no longer present when it is opened is not a hit. The reader closes its output
+# with an `end` record counting the hits before it and the paths it read, as the ACL records reader does. Returns 0
+# when every path was read and the output is whole. Returns 1 with <detail-var> naming why -- a path outside <root>,
+# a directory on its way that is no longer one (a symlink swapped in among them), a path that could not be opened
+# or read, a read of the descriptor held that failed, an ACL that does not decode, a list whose last path does not end
+# in a NUL, python3 failing, its output that could not be read, an output cut short or whose end record is absent
+# or counts otherwise, an identity that is not a number -- and <paths-array> holding the hits read whole before it:
+# an unread path is not one without the entries. `-I` as for the lstat reader.
 ai_tools_project_permissions__find_paths_with_narrow_acl_entries() {
-    local _list="$1" _work="$2" _root="$3" _operator_uid="$4" _sandbox_gid="$5" _status=0 _first=""
+    local _list="$1" _work="$2" _root="$3" _operator_uid="$4" _sandbox_gid="$5" _status=0 _first="" _capture_detail=""
+    local -i _listed_count
     local -n _narrow_paths="$6" _narrow_detail="$7"
+    local -a _listed=()
     _narrow_paths=() _narrow_detail=""
     if [[ ! "${_operator_uid}" =~ ^[0-9]+$ || ! "${_sandbox_gid}" =~ ^[0-9]+$ ]]; then
         _narrow_detail="the operator or the sandbox group did not resolve to an id"
         return 1
     fi
-    { /usr/bin/python3 -I -c '
-import errno, os, stat, struct, sys
+    if ! mapfile -d '' -t _listed 2>/dev/null < "${_list}"; then
+        _narrow_detail="the path list could not be read"
+        return 1
+    fi
+    _listed_count="${#_listed[@]}"
+    { /usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}"'
 root, uid, gid = os.fsencode(sys.argv[1]).rstrip(b"/"), int(sys.argv[2]), int(sys.argv[3])
-paths = sys.stdin.buffer.read().split(b"\0")
-if paths and paths[-1] == b"":
-    paths.pop()
-not_a_hit = {errno.ENODATA, errno.EOPNOTSUPP, errno.ENOENT}
+paths = read_path_list()
+no_value = {errno.ENODATA, errno.EOPNOTSUPP}
 unread = None
+hits = 0
 project_root_fd = os.open(root, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
 for path in paths:
-    if not path.startswith(root + b"/"):
-        unread = unread or "%s: not under the project root" % os.fsdecode(path)
-        continue
-    path_components = path[len(root) + 1:].split(b"/")
-    if b"" in path_components or b"." in path_components or b".." in path_components:
-        unread = unread or "%s: not a plain path under the project root" % os.fsdecode(path)
-        continue
     opened_component_fds = []
     try:
-        fd = project_root_fd
-        for part in path_components[:-1]:
-            fd = os.open(part, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
-            opened_component_fds.append(fd)
-        fd = os.open(path_components[-1], os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
-        opened_component_fds.append(fd)
+        try:
+            fd = open_under_root(project_root_fd, root, path, opened_component_fds)
+        except OSError as error:
+            if error.errno == errno.ENOENT:
+                continue
+            raise
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_uid != uid or st.st_gid != gid or not st.st_mode & 0o077:
             continue
-        data = os.getxattr("/proc/self/fd/%d" % fd, "system.posix_acl_access")
+        try:
+            data = os.getxattr("/proc/self/fd/%d" % fd, "system.posix_acl_access")
+        except OSError as error:
+            if error.errno in no_value:
+                continue
+            raise
+    except ValueError as error:
+        unread = unread or "%s: %s" % (os.fsdecode(path), error)
+        continue
     except OSError as error:
-        if error.errno in not_a_hit:
-            continue
-        # ENOTDIR on the way: a directory the listing named is now a symlink or a file.
+        # ENOTDIR on the way: a directory the listing named is now a symlink or a file. ENOENT past the open: the read
+        # of the descriptor held failed, which is not a path that is gone.
         unread = unread or "%s: %s" % (os.fsdecode(path), errno.errorcode.get(error.errno, error.errno))
         continue
     finally:
         for opened_component_fd in opened_component_fds:
             os.close(opened_component_fd)
-    if len(data) < 4 or (len(data) - 4) % 8 or struct.unpack_from("<I", data, 0)[0] != 2:
-        unread = unread or "%s: the ACL does not decode" % os.fsdecode(path)
+    try:
+        entries = decode_acl(data)
+    except ValueError as error:
+        unread = unread or "%s: %s" % (os.fsdecode(path), error)
         continue
-    for offset in range(4, len(data), 8):
-        tag, perm, ident = struct.unpack_from("<HHI", data, offset)
+    for tag, perm, ident in entries:
         if ((tag == 0x02 and ident == uid) or (tag == 0x08 and ident == gid)) and perm & 7 != 7:
             sys.stdout.buffer.write(path + b"\0")
+            hits += 1
             break
+sys.stdout.buffer.write(b"end\0%d\0%d\0" % (hits, len(paths)))
 if unread:
     sys.stderr.write(unread + "\n")
     sys.exit(4)
 ' "${_root}" "${_operator_uid}" "${_sandbox_gid}" < "${_list}" > "${_work}/narrow.out" 2> "${_work}/narrow.err"; } 2>/dev/null \
         || _status=$?
-    mapfile -d '' -t _narrow_paths 2>/dev/null < "${_work}/narrow.out" || _narrow_paths=()
+    if ! _ai_tools_project_permissions__read_narrow_capture "${_work}/narrow.out" "${_listed_count}" _narrow_paths \
+            _capture_detail; then
+        (( _status != 0 )) || _status=1
+    fi
     (( _status == 0 )) && [[ -f "${_work}/narrow.err" && ! -s "${_work}/narrow.err" ]] && return 0
     IFS= read -r _first 2>/dev/null < "${_work}/narrow.err" || true
     if (( _status == 4 )); then
         _narrow_detail="an ACL could not be read: ${_first}"
+    elif [[ -n "${_capture_detail}" && -z "${_first}" ]]; then
+        _narrow_detail="${_capture_detail}"
     else
         _narrow_detail="the ACL reader exited ${_status}${_first:+: ${_first}}"
     fi
+    return 1
+}
+
+# _ai_tools_project_permissions__read_narrow_capture <capture-file> <listed-count> <paths-array> <detail-var>  -- fill
+# <paths-array> with the hits ai_tools_project_permissions__find_paths_with_narrow_acl_entries's reader wrote
+# to <capture-file>, without its `end` record, and return 0 when the output is whole: every field complete, and the last
+# three the `end` record counting the hits before it and <listed-count> paths. A hit is an absolute path, so the first
+# `end` field opens the end record. Returns 1 with <detail-var> naming what is missing -- a capture that does not read,
+# a field cut short, an `end` record absent or cut, or one whose counts differ -- and <paths-array> holding the whole
+# hits ahead of it.
+_ai_tools_project_permissions__read_narrow_capture() {
+    local _file="$1" _listed_count="$2"
+    local -i _end_index
+    local -n _narrow_capture_paths="$3" _narrow_capture_detail="$4"
+    _narrow_capture_paths=() _narrow_capture_detail=""
+    _ai_tools_project_permissions__read_terminated_fields "${_file}" _narrow_capture_paths _narrow_capture_detail \
+        || true
+    for (( _end_index = 0; _end_index < ${#_narrow_capture_paths[@]}; _end_index++ )); do
+        [[ "${_narrow_capture_paths[_end_index]}" != end ]] || break
+    done
+    if (( _end_index + 3 == ${#_narrow_capture_paths[@]} )); then
+        if [[ -z "${_narrow_capture_detail}" && ( "${_narrow_capture_paths[_end_index+1]}" != "${_end_index}" \
+                || "${_narrow_capture_paths[_end_index+2]}" != "${_listed_count}" ) ]]; then
+            _narrow_capture_detail="the ACL reader's end record counts ${_narrow_capture_paths[_end_index+1]} hit(s) of ${_narrow_capture_paths[_end_index+2]} path(s), not ${_end_index} of ${_listed_count}"
+        fi
+    elif [[ -z "${_narrow_capture_detail}" ]]; then
+        _narrow_capture_detail="the ACL reader's output ends without its end record"
+    fi
+    _narrow_capture_paths=("${_narrow_capture_paths[@]:0:_end_index}")
+    [[ -z "${_narrow_capture_detail}" ]]
+}
+
+# _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS  -- the body ai_tools_project_permissions__read_project_acl_records
+# and ai_tools_project_permissions__read_tree_acl_records run after _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER,
+# with the root, the operator's uid, the sandbox account's uid, the sandbox group's gid and the selection (`claim`
+# or `every`) as its arguments and the NUL-separated list on stdin. It writes six NUL-terminated fields per record
+# and closes the stream with an `end` record counting the records before it and the paths it read, so a stream cut short
+# is not read as a complete one; it exits 4 after naming the first path it did not read. A program of its own, so a test
+# runs it with a call replaced.
+readonly _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS='
+root = os.fsencode(sys.argv[1]).rstrip(b"/")
+uid, sandbox_uid, gid = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+if sys.argv[5] not in ("claim", "every"):
+    raise SystemExit("the selection is not one the reader takes")
+select_every = sys.argv[5] == "every"
+paths = read_path_list()
+no_value = {errno.ENODATA, errno.EOPNOTSUPP}
+unread = None
+records = 0
+
+class DescriptorReadError(Exception):
+    pass
+
+def permissions(bits):
+    return "".join(letter if bits & bit else "-" for letter, bit in (("r", 4), ("w", 2), ("x", 1)))
+
+def lines(entries, prefix):
+    text = []
+    for tag, perm, ident in entries:
+        qualifier = str(ident) if tag in (0x02, 0x08) else ""
+        text.append("%s%s:%s:%s" % (prefix, ACL_TAG_NAMES[tag], qualifier, permissions(perm)))
+    return text
+
+def names_other_account(entries):
+    return any((tag == 0x02 and ident not in (uid, sandbox_uid)) or (tag == 0x08 and ident != gid)
+               for tag, perm, ident in entries)
+
+def read_value(fd, name):
+    try:
+        return os.getxattr("/proc/self/fd/%d" % fd, name)
+    except OSError as error:
+        if error.errno in no_value:
+            return None
+        raise DescriptorReadError(errno.errorcode.get(error.errno, str(error.errno)))
+
+def emit(*fields):
+    global records
+    sys.stdout.buffer.write(b"".join(field + b"\0" for field in fields))
+    records += 1
+
+project_root_fd = os.open(root, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+for path in paths:
+    opened_component_fds = []
+    path_type = b""
+    group = b""
+    try:
+        if path == root:
+            fd = project_root_fd
+        else:
+            try:
+                fd = open_under_root(project_root_fd, root, path, opened_component_fds)
+            except OSError as error:
+                if error.errno == errno.ENOENT:
+                    continue
+                raise
+        st = os.fstat(fd)
+        if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+            continue
+        path_type = b"d" if stat.S_ISDIR(st.st_mode) else b"f"
+        mode = format(st.st_mode & 0o7777, "o").encode()
+        group = b"%d" % st.st_gid
+        if not select_every and (st.st_uid not in (uid, sandbox_uid) or not st.st_mode & 0o077):
+            if path == root:
+                emit(b"skip", path, path_type, mode, group,
+                     b"owner" if st.st_uid not in (uid, sandbox_uid) else b"owner-only")
+            continue
+        access_value = read_value(fd, "system.posix_acl_access")
+        default_value = read_value(fd, "system.posix_acl_default") if path_type == b"d" else None
+        if access_value is None:
+            access = [(0x01, (st.st_mode >> 6) & 7, ACL_UNDEFINED_ID), (0x04, (st.st_mode >> 3) & 7, ACL_UNDEFINED_ID),
+                      (0x20, st.st_mode & 7, ACL_UNDEFINED_ID)]
+        else:
+            access = decode_acl(access_value)
+        default = decode_acl(default_value) if default_value is not None else []
+        if not select_every and path != root and not names_other_account(access) and not names_other_account(default):
+            continue
+        text = "\n".join(lines(access, "") + lines(default, "default:"))
+    except (ValueError, DescriptorReadError) as error:
+        unread = unread or "%s: %s" % (os.fsdecode(path), error)
+        emit(b"unread", path, path_type, b"", group, str(error).encode())
+        continue
+    except OSError as error:
+        reason = errno.errorcode.get(error.errno, str(error.errno))
+        unread = unread or "%s: %s" % (os.fsdecode(path), reason)
+        emit(b"unread", path, path_type, b"", group, reason.encode())
+        continue
+    finally:
+        for opened_component_fd in opened_component_fds:
+            os.close(opened_component_fd)
+    emit(b"acl", path, path_type, mode, group, text.encode())
+sys.stdout.buffer.write(b"end\0%d\0%d\0\0\0\0" % (records, len(paths)))
+if unread:
+    sys.stderr.write(unread + "\n")
+    sys.exit(4)
+'
+
+# ai_tools_project_permissions__read_project_acl_records <list-file> <work-dir> <root> <operator-uid> <sandbox-uid>
+# <sandbox-gid> <records-array> <detail-var>  -- read the ACL of each NUL-separated path in <list-file>, <root> itself
+# or a path under it, for the claim's scan of the paths its walk would give another account's masked entry effect on
+# (ai_tools_project_permissions__find_entry_gaining_permissions decides each). Each path is reached and its ACL decoded
+# through _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER, and every fact is read from the final object: a directory
+# or a regular file held by <operator-uid> or <sandbox-uid>, with a group or other bit, in any group -- the paths
+# ai-tools-setfacl's walk writes. Fills <records-array>, in list order, with six fields per record:
+#   * `acl`, the path, `d` or `f`, its octal mode as `stat -c %a` prints it, its owning group's id, and its ACL as
+#     `getfacl --omit-header --numeric --no-effective` prints it, for a path whose access or default ACL holds a named
+#     entry for a user other than the two ids or a group other than <sandbox-gid>, and for <root> whatever it holds;
+#     a path without an access ACL takes the three entries its mode holds;
+#   * `skip`, <root>, its type, its mode, its group's id, and `owner` or `owner-only`, for a root the walk does not
+#     write, so the root always takes a record that says why;
+#   * `unread`, the path, its type and its group's id where they were read, an empty mode, and why: a path that did not
+#     open (a directory on its way that is no longer one among them), a read of the descriptor held that failed, an ACL
+#     that does not decode as a whole valid ACL.
+# The type, the mode and the group come from one fstat of the object the ACL is read from.
+# A path that is gone when it is opened, one without an ACL value, and one on a filesystem without ACLs is not a record,
+# and neither is a path under <root> the walk does not write. Returns 0 when every path was read and the stream is
+# whole (_ai_tools_project_permissions__read_record_capture), and 1 with <detail-var> naming the first path
+# that was not, or why the reader did not finish (python3 failing, <root> not opening, an id that is not a number,
+# a list whose last path does not end in a NUL, a stream cut short), with the whole records read before it kept.
+ai_tools_project_permissions__read_project_acl_records() {
+    _ai_tools_project_permissions__read_acl_records claim "$@"
+}
+
+# ai_tools_project_permissions__read_tree_acl_records <list-file> <work-dir> <root> <records-array> <detail-var>  --
+# the reading ai_tools_project_permissions__read_project_acl_records makes, with every listed directory and regular file
+# taking an `acl` or an `unread` record whatever its owner, its mode and its entries: the selection clone opening reads,
+# since every path of a private clone is owner-only and the opening writes each one. Returns as that function does.
+ai_tools_project_permissions__read_tree_acl_records() {
+    _ai_tools_project_permissions__read_acl_records every "$1" "$2" "$3" 0 0 0 "$4" "$5"
+}
+
+# _ai_tools_project_permissions__read_acl_records <claim|every> <list-file> <work-dir> <root> <operator-uid>
+# <sandbox-uid> <sandbox-gid> <records-array> <detail-var>  -- the reading both public readers make, under
+# the selection the first argument names.
+_ai_tools_project_permissions__read_acl_records() {
+    local _selection="$1"
+    shift
+    local _list="$1" _work="$2" _root="$3" _operator_uid="$4" _sandbox_uid="$5" _sandbox_gid="$6" _status=0 _first=""
+    local _capture_detail="" _listed_count=0
+    local -n _acl_records="$7" _acl_records_detail="$8"
+    local -a _listed=()
+    _acl_records=() _acl_records_detail=""
+    if [[ ! "${_operator_uid}" =~ ^[0-9]+$ || ! "${_sandbox_uid}" =~ ^[0-9]+$ || ! "${_sandbox_gid}" =~ ^[0-9]+$ ]]; then
+        _acl_records_detail="the operator, the sandbox account or its group did not resolve to an id"
+        return 1
+    fi
+    if ! mapfile -d '' -t _listed 2>/dev/null < "${_list}"; then
+        _acl_records_detail="the path list could not be read"
+        return 1
+    fi
+    _listed_count="${#_listed[@]}"
+    { /usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS}" \
+        "${_root}" "${_operator_uid}" "${_sandbox_uid}" "${_sandbox_gid}" "${_selection}" < "${_list}" \
+        > "${_work}/masked.out" 2> "${_work}/masked.err"; } 2>/dev/null || _status=$?
+    if ! _ai_tools_project_permissions__read_record_capture "${_work}/masked.out" "${_listed_count}" _acl_records \
+            _capture_detail; then
+        (( _status != 0 )) || _status=1
+    fi
+    (( _status == 0 )) && [[ -f "${_work}/masked.err" && ! -s "${_work}/masked.err" ]] && return 0
+    IFS= read -r _first 2>/dev/null < "${_work}/masked.err" || true
+    if (( _status == 4 )); then
+        _acl_records_detail="an ACL could not be read: ${_first}"
+    elif [[ -n "${_capture_detail}" && -z "${_first}" ]]; then
+        _acl_records_detail="${_capture_detail}"
+    else
+        _acl_records_detail="the ACL reader exited ${_status}${_first:+: ${_first}}"
+    fi
+    return 1
+}
+
+# _ai_tools_project_permissions__read_terminated_fields <capture-file> <fields-array> <detail-var>  -- fill
+# <fields-array> with the NUL-terminated fields an ACL reader wrote to <capture-file>, and return 0 when the capture
+# reads and its last field ends in a NUL. Returns 1 with <detail-var> naming why -- a capture that does not read,
+# with <fields-array> empty, or one that ends inside a field, whose cut field is left out of <fields-array>.
+_ai_tools_project_permissions__read_terminated_fields() {
+    local _file="$1" _last_byte=""
+    local -n _terminated_fields="$2" _terminated_detail="$3"
+    _terminated_fields=() _terminated_detail=""
+    if ! mapfile -d '' -t _terminated_fields 2>/dev/null < "${_file}" \
+            || ! _last_byte="$(tail -c 1 -- "${_file}" 2>/dev/null | od -An -tx1 2>/dev/null)"; then
+        _terminated_fields=()
+        _terminated_detail="the ACL reader's output could not be read"
+        return 1
+    fi
+    [[ -n "${_last_byte}" && "${_last_byte//[[:space:]]/}" != 00 ]] || return 0
+    _terminated_fields=("${_terminated_fields[@]:0:${#_terminated_fields[@]}-1}")
+    _terminated_detail="the ACL reader's output ends inside a field"
+    return 1
+}
+
+# _ai_tools_project_permissions__read_record_capture <capture-file> <listed-count> <records-array> <detail-var>  -- fill
+# <records-array> with the six-field records the ACL records reader wrote to <capture-file>, without its `end` record,
+# and return 0 when the stream is whole: every record complete, and the last one the `end` record counting the records
+# before it and <listed-count> paths. Returns 1 with <detail-var> naming what is missing -- a capture that does not
+# read, a record cut short, a field cut short among them, an `end` record absent, or one whose counts differ -- and
+# <records-array> holding the complete records ahead of the cut.
+_ai_tools_project_permissions__read_record_capture() {
+    local _file="$1" _listed_count="$2" _count _last _counted_records _counted_paths
+    local -n _capture_records="$3" _capture_detail_out="$4"
+    _capture_records=() _capture_detail_out=""
+    if ! _ai_tools_project_permissions__read_terminated_fields "${_file}" _capture_records _capture_detail_out; then
+        (( ${#_capture_records[@]} )) || return 1
+        _capture_detail_out="the ACL reader's output ends inside a record"
+    fi
+    _count="${#_capture_records[@]}"
+    if (( _count % 6 )); then
+        _capture_records=("${_capture_records[@]:0:$(( _count / 6 * 6 ))}")
+        _count="${#_capture_records[@]}"
+        _capture_detail_out="the ACL reader's output ends inside a record"
+    fi
+    _last=$(( _count - 6 ))
+    if (( _count >= 6 )) && [[ "${_capture_records[_last]}" == end ]]; then
+        _counted_records="${_capture_records[_last+1]}" _counted_paths="${_capture_records[_last+2]}"
+        _capture_records=("${_capture_records[@]:0:_last}")
+        if [[ -z "${_capture_detail_out}" && "${_counted_records}" == "$(( _last / 6 ))" \
+                && "${_counted_paths}" == "${_listed_count}" ]]; then
+            return 0
+        fi
+        [[ -n "${_capture_detail_out}" ]] \
+            || _capture_detail_out="the ACL reader's end record counts ${_counted_records} record(s) of ${_counted_paths} path(s), not $(( _last / 6 )) of ${_listed_count}"
+        return 1
+    fi
+    [[ -n "${_capture_detail_out}" ]] || _capture_detail_out="the ACL reader's output ends without its end record"
     return 1
 }

@@ -455,17 +455,25 @@ so a result the function fails to publish aborts the test the same way it would 
 out of the helper as text through `extract_function` (`lib/harness.sh`), over a path whose ancestor is a symlink
 to a directory outside the project — a state the walk itself never emits — and assert that directory is left as it was,
 with the same function on a real path as the control; the predicate they share is pinned in `safe-paths.sh`,
-and why that guarantee carries a runtime half alone is [ref-section-u5h4](safe-paths.rule.md#ref-section-u5h4). No live
-daemon, no SELinux dependency, no wrapper. Run as root (needed to set arbitrary ownership and create third-party-owned
-fixtures). A fixture tree is `chown`ed to the projects user before the run, or the owner guard skips it.
-`secrets-helper.sh` drives `ai-tools-secrets` over a fixture project: each check before a path changes, refusing
-with the tree as it was; each row of the lock's table and of the unlock's, the unlock's read back through the claim's
-own verifier and by the bytes the sandbox account reads, and the printed `!` line followed as the refusal states
-over a file holding patterns, over a header alone and over a last pattern without its line feed, beside the line alone
-over the header as the control the loader refuses; each refusal of an ACL the unlock would not leave as it was, beside
-an entry that does not grant a permission as the control, and of a directory the agent does not search, by an entry
-naming the account or by the group and other bits; each question answered through a pseudo-terminal (`script`)
-and refused without a terminal; an unlock whose change fails, which the installed helper's fixed `PATH` keeps
+and why that guarantee carries a runtime half alone is [ref-section-u5h4](safe-paths.rule.md#ref-section-u5h4).
+`setfacl.sh` and `setgid.sh` drive a walk that could not write a path through a copy of the installed helper whose write
+commands are shell functions failing on a path a marker in its name selects, defined after the helper's own `PATH` line,
+which keeps a stub on `PATH` from reaching it: a path whose first write fails does not take a later write and is counted
+once while the other paths are written, a sealed path whose strip fails takes its subtree out, a path removed
+between the listing and the pin is not counted, a listing that fails after printing paths exits 1 under its code, beside
+the same listing completing as the control, and the ACL helper without `setfacl` exits 1 in both modes, as its removal
+mode does over a `chmod` that fails. `reclaim.sh` holds the handback to exit 0 over a directory whose mask it keeps,
+naming the directory's condition in the batch review, and to exit 1 after its tally where a copy of the helper runs
+a child that fails. No live daemon, no SELinux dependency, no wrapper. Run as root (needed to set arbitrary ownership
+and create third-party-owned fixtures). A fixture tree is `chown`ed to the projects user before the run, or the owner
+guard skips it. `secrets-helper.sh` drives `ai-tools-secrets` over a fixture project: each check before a path changes,
+refusing with the tree as it was; each row of the lock's table and of the unlock's, the unlock's read back
+through the claim's own verifier and by the bytes the sandbox account reads, and the printed `!` line followed
+as the refusal states over a file holding patterns, over a header alone and over a last pattern without its line feed,
+beside the line alone over the header as the control the loader refuses; each refusal of an ACL the unlock would not
+leave as it was, beside an entry that does not grant a permission as the control, and of a directory the agent does not
+search, by an entry naming the account or by the group and other bits; each question answered through a pseudo-terminal
+(`script`) and refused without a terminal; an unlock whose change fails, which the installed helper's fixed `PATH` keeps
 from a stub, so its apply functions are read out of it as text (`extract_function`) and run with `setfacl`
 and the read-back shell functions whose fault is selected by a name no helper function declares a local of and recorded
 each time it fires: each failure put back as it was while the paths around it open, a retry from `0400` and `0500`
@@ -840,13 +848,27 @@ difference while dropping a difference in the SELinux user alone, an owner-only 
 read a stray line among the records as an incomplete scan that still reports the drift it read. Its last section drives
 the two verifiers the claim runs after its Apply block over a stubbed `restorecon`, and pins that a batch which fails is
 never read as `fixed`. `relabel_clone` is driven over the host readings with `restorecon` stubbed: the one state
-the launch proceeds through creates the clone unlabelled, and every other keeps the stop. The clone's group is driven
-as the projects user outside `SANDBOX_GROUP`, over a clone area of the real one's owner, group and mode:
-through `clone_privately`, `normalize_clone`, the two root helpers `sandbox_finalize` runs, and a ref and a file written
-afterwards, with each stage's mode and owner per path printed as `note` lines, so a run before a change and one after it
-compare as a table. Its control is the operator's `setfacl -b` on a fresh root, which must clear the setgid bit
-for the fixture to show the defect, and the last check reads the files, the ref and the locked secret as the sandbox
-account.
+the launch proceeds through creates the clone unlabelled, and every other keeps the stop. The reading that stops
+the clone's opening (`_ai_tools_ai_tools__find_clone_opening_conflict`) is driven over a private fixture clone
+in the sandbox group: a file whose masked entry the opening's chmod would widen stops it with both masks, the same file
+among the locked paths does not, a default entry the template's default mask would widen stops it under the default set,
+an area default granting another account a permission stops it naming the area while one of `---` passes, a path
+in another group stops it without an ACL, with one and with a mask already `rwx`, and a walk that failed, a record
+that did not read, and an area default ACL that did not read or did not validate each stop it with their own kind,
+beside the clone under an area without a default ACL, and under one of the sandbox group's entry, as the controls.
+The merge is held to the template the check read, with a second read of the area stubbed to differ or to fail,
+and an empty template writes no ACL. The fresh-clone row runs `clone_privately` in the real clone area as the operator
+outside `SANDBOX_GROUP`, with neither the operator's nor the system's git configuration, and reads every path
+in the sandbox group ahead of the gate, beside the same clone with one file in the operator's group as the control;
+the opening's own reading, under the area's ACL as the layout installs it, reads the clone clean and stops at that file.
+The owner-side read's `left-paths` record is held to the whole scan, past the masked-entry records the cap writes, its
+counts to canonical decimals within the bound and to a list no longer than its totals, and the claim's parser to reading
+it as its own record. The clone's group is driven as the projects user outside `SANDBOX_GROUP`, over a clone area
+of the real one's owner, group and mode: through `clone_privately`, `normalize_clone`, the two root helpers
+`sandbox_finalize` runs, and a ref and a file written afterwards, with each stage's mode and owner per path printed
+as `note` lines, so a run before a change and one after it compare as a table. Its control is the operator's
+`setfacl -b` on a fresh root, which must clear the setgid bit for the fixture to show the defect, and the last check
+reads the files, the ref and the locked secret as the sandbox account.
 
 `project-permissions.sh` pins the checks that scan and the claim's verification rest on, unprivileged
 and against the checkout: every way `restorecon`'s output can be incomplete is asserted to read unknown, not `match`,
@@ -1052,7 +1074,16 @@ an operator's `~/.config/ai-tools`, a path under it, `~/.config`, which holds it
 through a symbolic link in a home the runner enters, and passes a sibling and an operator the account database does not
 hold; a failed lookup, a home that is not an absolute path and an `operator.conf` the reader could not read
 or an `OPERATORS` value it marks invalid refuse under their own codes, and an absent `OPERATORS` key still guards
-the target.
+the target. `_ai_tools_ai_tools__read_traverse_grant` is run over fixture directories and registries: inside
+a registered project, at its root and inside a disabled one, an entry the traverse grant's search bit would widen is
+named with the project and both masks, and so is the owning group's entry where the group is another group, while
+the same ACL outside every project, an entry without search, a mask holding search, a directory without a mask
+and the sandbox group's own entry leave the grant offered; an ACL and a registry that do not read and a text holding
+a named entry without a mask are status 2, a valid base ACL is an offer, and `find_blocking_ancestors` run with its
+readings stubbed ends at the conflicting directory, beside the walk outside a project as the control.
+`grant_ancestor_traversal` over a reading that changed after the review, to a blocking entry or a text that does not
+validate, does not write, names the directory and the reason, does not print a `setfacl` command and counts the step,
+beside an apply whose reading still offers the grant as the control.
 
 `postupgrade.sh` is that same reconciliation seen from the RPM side: `atr admin system post-upgrade` end to end,
 from dispatch through the registry to each treatment (see [providers](providers.rule.md)
@@ -1708,6 +1739,15 @@ under a fixture patterns file while a plain one is not, and a file on both drift
 when the relabel ran, driven over a fixture root `chcon`'d to the project type and skipped where SELinux is
 off or the fixture path has no default label.
 
+The clone rows run in a fixture clone area held by the operator, in the operator's group, with the root steps recorders,
+so the setgid bits the operator's walk sets hold there. The opening stops on a path outside the sandbox group,
+so the rows run with a `getent` first on the CLI's `PATH` that answers the sandbox group with the gid a fixture file
+names, beside the `getenforce` that reports SELinux off: the operator's group, behind a control that the shim answers
+it, for every row but the group stop's, whose gid no path of the clone holds. Each opening stop is driven fresh
+and over a resume, a fresh stop leaving the clone without a guard file and a resumed one the guard a failed gate wrote,
+with the cause removed as the control that the resume opens the clone. The group stop over a clone area as the host
+holds it, root-owned and setgid, is `unit/sandbox.sh`'s.
+
 The file pins its own umask. A umask is process state the CLI inherits through `runuser` (whose PAM stack carries no
 `pam_umask`), so the rows and the trace run under 022 whatever the host's login default, which is what makes a trace
 comparable across hosts and keeps a fixture readable by the account a row runs as. The verbs whose result a umask could
@@ -1777,31 +1817,37 @@ A third records the reach this vantage has and a session does not: the account's
 over its bus, which is why the route by which an environment variable would reach `nvm-update.service` is closed
 by the domain rather than by any permission — the unit *files* being root-owned is the half asserted here,
 and `selinux/avc/avc-testsuite.sh` asks the bus from inside a session, the one vantage whose answer is about the domain.
-The probe is read-only in both places, since no automated file writes live runtime state. `providers.sh` asserts
-the deployed half of "the sandbox cannot widen its own surface": none of `operator.conf`, `conf.lib.sh`,
-`providers.lib.sh`, the four provider directories, the manifests, fragments and contributed commands in them, codex's
-`/etc/codex` and the two managed files in it, or the `ai-tools-run` shim and the `bin` directory holding it is
-agent-writable — nor the launch wrapper, the launcher links, the launch hooks and `launch.d`, and the libraries
-the wrapper loads (`launch-wrapper`, `safe-paths`, `msg`), which is the one cross-principal escalation in the chain,
-code running **as the operator** before any drop to the sandbox account — while the NuGet restore cache the dotnet
-integration needs **is** — both directions matter, since a read-only cache breaks the integration as surely
-as a writable tools dir breaks the boundary. `admin-commands.d` and the `dotnet` command in it are the highest-privilege
-pair in that list: what a writable one would buy is not a wider session but a command `ai-tools-admin` runs as root. It
-is the counterpart to `unit/providers.sh` and `unit/admin-commands.sh`, which assert the runtime refusals; this one
-asserts the agent cannot reach the state those refusals exist to catch. `filters.sh` is the same pair for the command
-filters: the engine, `filters.d` and the rule sets in it, `operator.conf`, and the agent-side hook body are all asserted
-non-agent-writable — the engine because it is sourced as the agent on every Bash call, the rule sets because they decide
-what every command in a session becomes. `assets.sh` is the pair for the set verifier: the library, the shipped
-package-signing key and the keyring written from it, the bindings directory and each binding in it are asserted
-non-agent-writable and at the modes they ship with, since a writable one would let the agent name its own key as a set's
-signer; and the resolver's inputs and outputs -- `assets.lib.sh`, `operator.conf`, the three roots and the sets
-under them, the view, the lock, and each enabled agent's kind directories -- are asserted out of the agent's reach,
-with `atr admin assets reconcile` refused as that account. These probe **DAC and account state** from the sandbox
-account's vantage — they run as the sandbox *user*, not inside the `ai_tools_t` SELinux domain (a launched session),
-so they assert the filesystem/credential boundary; the SELinux enforcing posture is asserted separately
-in `integration/selinux.sh`. A property the **type layout alone** enforces is therefore not assertable here, and reads
-as its DAC answer: the agent's inability to write its own entrypoint is one (DAC permits it — the account owns
-that tree), so it is asserted in `integration/selinux.sh` as the layout the policy rests on, one check per swap vector.
+The probe is read-only in both places, since no automated file writes live runtime state. `access.sh` holds the reading
+that a claim's walks and a clone's opening pass the operators group over in the clone area alone: as the agent it
+attempts to add another account's access and default entry, raise the mask and drop the default ACL, first
+on a directory the operator holds, whose fixture carries a default entry and a mask that withholds a bit, and then
+on the clone area, reading the state back after each attempt and stopping at the first change. The clone area is live
+state, so its ACL is dumped first and an `EXIT` trap restores the dump wherever the section ends and reads it back,
+which is the one write the file can make and why it carries `# run.sh: serial`. `providers.sh` asserts the deployed half
+of "the sandbox cannot widen its own surface": none of `operator.conf`, `conf.lib.sh`, `providers.lib.sh`, the four
+provider directories, the manifests, fragments and contributed commands in them, codex's `/etc/codex` and the two
+managed files in it, or the `ai-tools-run` shim and the `bin` directory holding it is agent-writable — nor the launch
+wrapper, the launcher links, the launch hooks and `launch.d`, and the libraries the wrapper loads (`launch-wrapper`,
+`safe-paths`, `msg`), which is the one cross-principal escalation in the chain, code running **as the operator**
+before any drop to the sandbox account — while the NuGet restore cache the dotnet integration needs **is** — both
+directions matter, since a read-only cache breaks the integration as surely as a writable tools dir breaks the boundary.
+`admin-commands.d` and the `dotnet` command in it are the highest-privilege pair in that list: what a writable one would
+buy is not a wider session but a command `ai-tools-admin` runs as root. It is the counterpart to `unit/providers.sh`
+and `unit/admin-commands.sh`, which assert the runtime refusals; this one asserts the agent cannot reach the state those
+refusals exist to catch. `filters.sh` is the same pair for the command filters: the engine, `filters.d` and the rule
+sets in it, `operator.conf`, and the agent-side hook body are all asserted non-agent-writable — the engine because it is
+sourced as the agent on every Bash call, the rule sets because they decide what every command in a session becomes.
+`assets.sh` is the pair for the set verifier: the library, the shipped package-signing key and the keyring written
+from it, the bindings directory and each binding in it are asserted non-agent-writable and at the modes they ship
+with, since a writable one would let the agent name its own key as a set's signer; and the resolver's inputs and outputs
+-- `assets.lib.sh`, `operator.conf`, the three roots and the sets under them, the view, the lock, and each enabled
+agent's kind directories -- are asserted out of the agent's reach, with `atr admin assets reconcile` refused
+as that account. These probe **DAC and account state** from the sandbox account's vantage — they run as the sandbox
+*user*, not inside the `ai_tools_t` SELinux domain (a launched session), so they assert the filesystem/credential
+boundary; the SELinux enforcing posture is asserted separately in `integration/selinux.sh`. A property the **type layout
+alone** enforces is therefore not assertable here, and reads as its DAC answer: the agent's inability to write its own
+entrypoint is one (DAC permits it — the account owns that tree), so it is asserted in `integration/selinux.sh`
+as the layout the policy rests on, one check per swap vector.
 
 ## Quirks
 

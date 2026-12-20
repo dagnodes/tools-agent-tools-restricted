@@ -34,7 +34,7 @@ on a project in another enrolled operator's registry.
 | locked, its owner has no permission on it | refused: the agent would get none |
 | a locked directory its owner does not search | refused: the agent would not enter it |
 | locked, an ACL entry names the agent's own account | refused: that entry, not the group, decides its access |
-| locked, an ACL entry for another account its mode masks now | refused: the unlock would bring that entry into effect too |
+| locked, an ACL entry for another account its mode masks now, which the unlock's mask would widen | refused: the unlock would give that entry additional permissions |
 | inside a locked directory you do not name | refused, naming the directory |
 | inside a directory whose permissions keep the agent out | refused, naming the directory |
 

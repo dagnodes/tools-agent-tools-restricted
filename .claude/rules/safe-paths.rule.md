@@ -87,6 +87,10 @@ client. The identity comparison catches a swapped leaf and not a swapped ancesto
 the kernel's own name for the pinned inode to equal the path it authorized, through this predicate, called
 after the identity check and before the owner guard; the predicate's doc comment holds the mechanism. Each call site
 takes a non-zero status as a refusal, so a library that loads without defining it refuses the path the same way.
+Where a walk of `ai-tools-setfacl` or `ai-tools-setgid` could not pin a path it listed, it asks
+`ai_tools_safe_paths__is_path_absent`, which returns 0 for an `lstat` failing ENOENT or ENOTDIR alone: a path gone since
+the listing is passed over, and every other failure is a write that did not take, counted
+([ownership-and-hooks](ownership-and-hooks.rule.md)).
 
 `ai_tools_safe_paths__open_pinned_path` is that sequence as one function, which `ai-tools-lockdown`
 and `ai-tools-secrets` take their pin from; `ai-tools-chown`, `-setgid`, `-setfacl` and `-unclaim` keep sequences

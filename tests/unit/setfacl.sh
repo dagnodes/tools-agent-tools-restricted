@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/setfacl.sh
 # Hermetic unit tests for the deployed ai-tools-setfacl helper: the group-permission ACL it applies at project claim,
-# the opt-in `--with-git` .git normalization (group + setgid + ACL), its owner guard, and its secret/exclusion/skip-list
-# skips. Runs the installed helper against a /tmp testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST); reads and does
-# not write a path outside the testdir.
+# the opt-in `--with-git` .git normalization (group + setgid + ACL), its owner guard, its secret/exclusion/skip-list
+# skips, and the paths it leaves where the mask it writes would bring another account's entry into effect. Runs
+# the installed helper against a /tmp testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST); reads and does not write
+# a path outside the testdir.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -197,8 +198,8 @@ else fail "a secret inside .git was ACL'd under --with-git"; fi
 
 # (D2) The share a `projects create` accepts: a project root carrying the clone area's inherited entries (a named group
 # standing in for `ai-ops`, on the root's access and default ACL) over a `.git` the create stripped to its mode bits.
-# `--with-git` gives `.git` the sandbox group's entry and does not carry the root's named group into it, so after
-# the share an operator's access to another account's `.git` stays that owner's to grant.
+# `--with-git` gives `.git` the sandbox group's entry and does not carry the root's named group into it,
+# so after the share an operator's access to another account's `.git` stays that owner's to grant.
 if id nobody >/dev/null 2>&1; then
     share="${TESTDIR}/share"; third_group="$(id -gn nobody)"
     mkdir -p "${share}/.git/objects"; : > "${share}/.git/HEAD"; : > "${share}/.git/objects/o"
@@ -326,7 +327,8 @@ drive_safe_setfacl() {
         source /usr/local/lib/ai-tools/owner-only.lib.sh
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/project-permissions.lib.sh
-        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false
+        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false REMOVE_OTHER_BITS=false
+        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
         eval "$(extract_function "${HELPER}" _safe_setfacl)"
@@ -523,6 +525,595 @@ else
     fail "the worktree's .git pointer was left without the project ACL: $(getfacl -p "${wt}/.git" 2>/dev/null | tr '\n' ' ')"
 fi
 
+
+# ── Another account's entry the walk's mask would bring into effect ──────────────────────────────────────────────────
+# The cases the claim was driven over, run without a scan ahead of the helper: four paths whose ACL holds an entry
+# for uid or gid 65533 that the path's mask holds back, beside the controls. A case keeps its owner, its group, its
+# named entries and its mask, and loses its bits for other accounts; a file under a left directory is not written;
+# a control is written as any path is; and `--with-git` leaves such a path under `.git` while it shares the file beside
+# it. The tree is built under a parent without a default ACL, so each ACL holds the entries its case set and no
+# inherited one.
+section "ai-tools-setfacl: a path whose ACL holds another account's masked entry"
+me="${TESTDIR}/masked-entry"
+mkdir -p "${me}/.git"
+make_masked_path() {  # make_masked_path <name> <file|dir> <mode> [<entry>]
+    local path="${me}/$1"
+    if [[ "$2" == dir ]]; then mkdir -p -- "${path}"; else printf 'fixture %s\n' "$1" > "${path}"; fi
+    [[ -z "${4:-}" ]] || setfacl -m "$4" -- "${path}"
+    chmod "$3" -- "${path}"
+}
+make_masked_path masked-user-file      file 0640 "user:65533:rw-"
+make_masked_path masked-group-file     file 0640 "group:65533:rw-"
+make_masked_path masked-whole-file     file 0604 "user:65533:rw-"
+make_masked_path masked-user-dir       dir  0750 "user:65533:rwx"
+make_masked_path masked-user-dir/inner file 0640
+make_masked_path control-plain-file    file 0640
+make_masked_path control-unmasked-file file 0660 "user:65533:rw-"
+make_masked_path control-read-entry    file 0640 "user:65533:r--"
+make_masked_path control-owner-only    file 0600 "user:65533:rw-"
+make_masked_path .git/masked-git-file  file 0640 "user:65533:rw-"
+make_masked_path .git/plain-git-file   file 0640
+chmod 0750 "${me}" "${me}/.git"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${me}"
+# kept_state <path>: the owner, the group, the named entries and the mask, the state a left path keeps.
+kept_state() {
+    local acl
+    acl="$(getfacl -p -n --omit-header --no-effective -- "$1" 2>/dev/null)"
+    printf '%s %s' "$(stat -c '%U:%G' -- "$1")" "$(command grep -E '^(default:)?(user:[0-9]+|group:[0-9]+|mask:)' <<< "${acl}" | tr '\n' ' ')"
+}
+declare -A masked_before=()
+for me_case in masked-user-file masked-group-file masked-whole-file masked-user-dir masked-user-dir/inner \
+        control-owner-only .git/masked-git-file; do
+    masked_before["${me_case}"]="$(kept_state "${me}/${me_case}")"
+done
+if command grep -qx "user:65533:rw-[[:space:]]*#effective:r--" <<<"$(getfacl -p -n "${me}/masked-user-file" 2>/dev/null)"; then
+    pass "fixture: the 0640 file holds uid 65533's rw- entry at r-- in effect"
+else
+    fail "fixture: ${me}/masked-user-file does not hold a masked entry -- the cases below are not evidence: $(getfacl -p -n "${me}/masked-user-file" 2>/dev/null | tr '\n' ' ')"
+fi
+mk_allowlist "@ ${me}"
+me_err="$(setsid "${HELPER}" --with-git "${me}" < /dev/null 2>&1 >/dev/null || true)"
+for me_case in masked-user-file masked-group-file masked-whole-file masked-user-dir; do
+    if [[ "$(kept_state "${me}/${me_case}")" == "${masked_before[${me_case}]}" ]] \
+            && (( (8#$(stat -c '%a' "${me}/${me_case}") & 07) == 0 )) && ! g "${me}/${me_case}"; then
+        pass "${me_case} keeps its owner, group, named entries and mask, and its bits for other accounts are ---"
+    else
+        fail "${me_case} was written: $(stat -c '%a' "${me}/${me_case}") $(kept_state "${me}/${me_case}") (before ${masked_before[${me_case}]})"
+    fi
+done
+if [[ "$(stat -c '%a' "${me}/masked-whole-file")" == 600 ]]; then
+    pass "the 0604 file reads 600: its bits for other accounts went and its owner's stayed"
+else
+    fail "the 0604 file reads $(stat -c '%a' "${me}/masked-whole-file"), want 600"
+fi
+if [[ "$(kept_state "${me}/masked-user-dir/inner")" == "${masked_before[masked-user-dir/inner]}" ]] \
+        && ! g "${me}/masked-user-dir/inner" && [[ "$(stat -c '%a' "${me}/masked-user-dir/inner")" == 640 ]]; then
+    pass "a file under the left directory is not written"
+else
+    fail "a file under the left directory was written: $(stat -c '%a' "${me}/masked-user-dir/inner") $(kept_state "${me}/masked-user-dir/inner")"
+fi
+for me_case in control-plain-file control-unmasked-file control-read-entry; do
+    if g "${me}/${me_case}" && u "${me}/${me_case}"; then
+        pass "control: ${me_case} takes the project ACL"
+    else
+        fail "control: ${me_case} was left without the project ACL: $(getfacl -p "${me}/${me_case}" 2>/dev/null | tr '\n' ' ')"
+    fi
+done
+if [[ "$(kept_state "${me}/control-owner-only")" == "${masked_before[control-owner-only]}" ]] \
+        && [[ "$(stat -c '%a' "${me}/control-owner-only")" == 600 ]]; then
+    pass "control: the owner-only file is left as the owner-only guard leaves it"
+else
+    fail "control: the owner-only file changed: $(stat -c '%a' "${me}/control-owner-only") $(kept_state "${me}/control-owner-only")"
+fi
+if [[ "$(kept_state "${me}/.git/masked-git-file")" == "${masked_before[.git/masked-git-file]}" ]] \
+        && ! g "${me}/.git/masked-git-file" && g "${me}/.git/plain-git-file"; then
+    pass "--with-git leaves the masked file under .git and shares the file beside it"
+else
+    fail "--with-git over .git: masked $(kept_state "${me}/.git/masked-git-file"), plain carries the group entry: $(g "${me}/.git/plain-git-file" && echo yes || echo no)"
+fi
+assert_msg MSG-W9K4 "${me_err}" "the paths left for another account's entry are reported"
+if command grep -q "^ai-tools-setfacl: skipped ACL grants on 4 paths --" <<< "${me_err}" \
+        && command grep -q "^ai-tools-setfacl: skipped ACL grants on 1 path under .git --" <<< "${me_err}"; then
+    pass "the report counts four paths in the tree and one under .git"
+else
+    fail "the report does not count 4 and 1: $(_san "${me_err}")"
+fi
+
+# The operators group's entry, which the layout grants on the clone area: the walk passes over it on a path
+# under that area alone (ai_tools_project_permissions__get_exempt_group_id). The same masked entry is left in a project
+# outside the area, walked in a project inside it, and a third account's masked entry inside it is left there too. Each
+# fixture's entry is read back masked before the walk, so a fixture that did not take its entry cannot read as a walked
+# path.
+section "ai-tools-setfacl: the operators group's entry, outside and inside the clone area"
+ops_area=/var/opt/ai-tools/sandbox-projects
+if ! getent group ai-ops >/dev/null 2>&1; then
+    skip "the operators group's entry" "no ai-ops group on this host"
+elif [[ ! -d "${ops_area}" ]]; then
+    skip "the operators group's entry" "no clone area at ${ops_area}"
+else
+    ops_outside="${TESTDIR}/ops-outside" ops_inside=""
+    mkdir -p "${ops_outside}"
+    mk_fixture_dir ops_inside "${ops_area}" setfacl-area
+    # ops_fixture <root> <file> <entry>: a 0640 file holding <entry> under a mask of r--, in a 0750 project root.
+    ops_fixture() {
+        printf 'fixture\n' > "$1/$2"
+        setfacl -n -m "$3,mask::r--" -- "$1/$2"; chmod 0640 -- "$1/$2"
+    }
+    ops_fixture "${ops_outside}" ops-file "group:ai-ops:rw-"
+    ops_fixture "${ops_inside}" ops-file "group:ai-ops:rw-"
+    ops_fixture "${ops_inside}" third-file "user:65533:rw-"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${ops_outside}" "${ops_inside}"
+    chmod 0750 "${ops_outside}" "${ops_inside}"
+    ops_gid="$(getent group ai-ops | cut -d: -f3)"
+    # ops_masked <path> <entry>: <entry>, numeric, holds rw- with r-- in effect.
+    ops_masked() { command grep -qE "^$2:rw-[[:space:]]+#effective:r--" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"; }
+    if ops_masked "${ops_outside}/ops-file" "group:${ops_gid}" && ops_masked "${ops_inside}/ops-file" "group:${ops_gid}" \
+            && ops_masked "${ops_inside}/third-file" user:65533; then
+        pass "fixture: each file holds its entry at rw- with r-- in effect"
+        mk_allowlist "@ ${ops_outside}" "@ ${ops_inside}"
+        setsid "${HELPER}" "${ops_outside}" < /dev/null > /dev/null 2>&1 || true
+        setsid "${HELPER}" "${ops_inside}" < /dev/null > /dev/null 2>&1 || true
+        if ! g "${ops_outside}/ops-file" && ops_masked "${ops_outside}/ops-file" "group:${ops_gid}"; then
+            pass "outside the clone area, the operators group's masked entry leaves the file as it is"
+        else
+            fail "outside the clone area the file was written: $(getfacl -p -- "${ops_outside}/ops-file" 2>/dev/null | tr '\n' ' ')"
+        fi
+        if g "${ops_inside}/ops-file" && command grep -q "^group:ai-ops:rw-" <<<"$(getfacl -p -- "${ops_inside}/ops-file" 2>/dev/null)"; then
+            pass "inside the clone area, the file whose masked entry is the operators group's takes the project ACL"
+        else
+            fail "inside the clone area the operators group's file was left: $(getfacl -p -- "${ops_inside}/ops-file" 2>/dev/null | tr '\n' ' ')"
+        fi
+        if ! g "${ops_inside}/third-file" && ops_masked "${ops_inside}/third-file" user:65533; then
+            pass "inside the clone area, a third account's masked entry still leaves the file"
+        else
+            fail "inside the clone area the third account's file was written: $(getfacl -p -- "${ops_inside}/third-file" 2>/dev/null | tr '\n' ' ')"
+        fi
+    else
+        fail "fixture: a file does not hold its masked entry -- the cases are not evidence"
+    fi
+fi
+
+# A project root the reading names takes the tree with it, and the `--with-git` pass with it: no path under the root is
+# written, `.git`'s included. The same tree with the root's entry removed is the control that the walk writes it.
+mr="${TESTDIR}/masked-root"
+mkdir -p "${mr}/sub" "${mr}/.git"; : > "${mr}/sub/file"; : > "${mr}/.git/file"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mr}"
+chmod 0750 "${mr}" "${mr}/sub" "${mr}/.git"; chmod 0640 "${mr}/sub/file" "${mr}/.git/file"
+setfacl -n -m "user:65533:rwx,mask::r-x" "${mr}"
+mk_allowlist "@ ${mr}"
+mr_rc=0
+mr_err="$(setsid "${HELPER}" --with-git "${mr}" < /dev/null 2>&1 >/dev/null)" || mr_rc=$?
+if ! g "${mr}" && ! g "${mr}/sub" && ! g "${mr}/sub/file" && ! g "${mr}/.git/file" \
+        && [[ "$(stat -c '%G' "${mr}/.git/file")" == "${PROJECTS_GROUP}" ]]; then
+    pass "a project root the reading names: no path under it is written, .git's included"
+else
+    fail "a project root the reading names: a path under it carries the group entry: $(getfacl -p -R "${mr}" 2>/dev/null | command grep -c "^group:${SANDBOX_GROUP}:")"
+fi
+assert_msg MSG-W9K4 "${mr_err}" "the project root left for another account's entry is reported"
+if (( mr_rc == 4 )); then
+    pass "a project root left for another account's entry exits 4"
+else
+    fail "a project root left for another account's entry exited ${mr_rc}, want 4"
+fi
+setfacl -x "user:65533" "${mr}"
+mr_rc=0; setsid "${HELPER}" --with-git "${mr}" < /dev/null > /dev/null 2>&1 || mr_rc=$?
+if g "${mr}/sub/file" && g "${mr}/.git/file" && (( mr_rc == 0 )); then
+    pass "control: the same tree with the root's entry removed takes the project ACL, .git's included, and exits 0"
+else
+    fail "control: the tree without the root's entry was not written, or exited ${mr_rc} -- the case above is not evidence"
+fi
+
+# An ACL that does not read: the path is left with its bits for other accounts removed, under a status of its own.
+# The installed helper's fixed PATH keeps a stub from it, so _safe_setfacl is read out of it as text and run
+# with getfacl a function that fails; the same function with the real getfacl over a plain file is the control.
+# The count the walk keeps under that status is printed by the walk's report, read out the same way.
+section "ai-tools-setfacl: a path whose ACL does not read"
+mu="${TESTDIR}/masked-unread"
+mkdir -p "${mu}"; : > "${mu}/file"; : > "${mu}/plain"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mu}"; chmod 0750 "${mu}"; chmod 0644 "${mu}/file" "${mu}/plain"
+# drive_unread_acl <path> <getfacl-fails:true|false> : _safe_setfacl in a subshell holding the globals it reads.
+drive_unread_acl() {
+    # shellcheck disable=SC2034  # the extracted function reads the globals set here
+    (
+        set -euo pipefail
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/safe-paths.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/project-permissions.lib.sh
+        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false REMOVE_OTHER_BITS=false
+        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
+        ACL_SPEC=""
+        ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
+        if [[ "$2" == true ]]; then getfacl() { return 1; }; fi
+        eval "$(extract_function "${HELPER}" _safe_setfacl)"
+        _safe_setfacl "$1"
+    )
+}
+rc=0; drive_unread_acl "${mu}/plain" false || rc=$?
+if (( rc == 0 )) && g "${mu}/plain"; then
+    pass "control: the extracted function grants a plain file with the real getfacl"
+else
+    fail "control: rc=${rc}, the plain file carries no group entry -- the case below is not evidence"
+fi
+rc=0; drive_unread_acl "${mu}/file" true || rc=$?
+if (( rc == 7 )) && ! g "${mu}/file" && [[ "$(stat -c '%a %G' "${mu}/file")" == "640 ${PROJECTS_GROUP}" ]]; then
+    pass "an ACL that does not read: the file is left in its group without an entry, 644 to 640, status 7"
+else
+    fail "an ACL that does not read: rc=${rc}, $(stat -c '%a %G' "${mu}/file") $(getfacl -p "${mu}/file" 2>/dev/null | tr '\n' ' ')"
+fi
+mu_report="$(
+    # shellcheck disable=SC2034  # the extracted report reads it
+    canonical="${mu}"
+    # shellcheck source=/dev/null
+    source /usr/local/lib/ai-tools/log.lib.sh 2>/dev/null || ai_tools_log__coded() { :; }
+    eval "$(extract_function "${HELPER}" warn)"
+    eval "$(extract_function "${HELPER}" _ai_tools_setfacl__report_left_paths)"
+    _ai_tools_setfacl__report_left_paths "" 0 2 0 1 2>&1
+)"
+assert_msg MSG-E5K8 "${mu_report}" "the paths whose ACL did not read are reported under their own code"
+if command grep -q "skipped ACL grants on 2 paths -- their ACLs could not be verified.*from 1 of these paths" <<< "${mu_report}" \
+        && ! command grep -qx MSG-W9K4 <<< "${mu_report}"; then
+    pass "the report counts them apart from the paths left for an entry, with the one whose bits stayed"
+else
+    fail "the unread report: $(_san "${mu_report}")"
+fi
+
+# The removal mode: the walk reads every path and takes the permissions for others off the paths it leaves, and writes
+# nothing else. The tree holds a left file and a left directory with permissions for others, a file under the left
+# directory, a plain file, and an owner-only directory carrying the sandbox residue; the grant walk over the same tree
+# is the control that the plain file and the residue are ones a write would change. A chmod that fails is driven
+# through the extracted pinned-descriptor function, since root's chmod does not fail on a fixture.
+section "ai-tools-setfacl: --remove-other-bits takes the permissions for others off the paths it leaves, and writes nothing else"
+rb_make() {  # rb_make <dir>: the removal mode's fixture tree
+    mkdir -p "$1/left-dir" "$1/oo"
+    printf 'x\n' > "$1/left-file"; printf 'y\n' > "$1/plain"; printf 'z\n' > "$1/left-dir/inner"
+    chmod 0644 "$1/left-file" "$1/plain" "$1/left-dir/inner"; chmod 0755 "$1/left-dir"; chmod 0750 "$1"
+    setfacl -n -m "u:65533:rw-,m::r--" "$1/left-file"
+    setfacl -n -m "u:65533:rwx,m::r-x" "$1/left-dir"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1"
+    chgrp "${SANDBOX_GROUP}" "$1/oo"; setfacl -m "d:g:${SANDBOX_GROUP}:rwx" "$1/oo"; chmod 2700 "$1/oo"
+}
+rb="${TESTDIR}/removal" rb_control="${TESTDIR}/removal-control"
+rb_make "${rb}"; rb_make "${rb_control}"
+declare -A rb_before=()
+for rb_case in left-file left-dir; do rb_before["${rb_case}"]="$(kept_state "${rb}/${rb_case}")"; done
+if [[ "$(stat -c '%a' "${rb}/oo")" == 2700 ]] && dg "${rb}/oo" && [[ "$(stat -c '%a' "${rb}/left-file")" == 644 ]]; then
+    pass "fixture: the owner-only directory carries the setgid bit and a default entry, the left file is 644"
+else
+    fail "fixture: $(stat -c '%a' "${rb}/oo") $(stat -c '%a' "${rb}/left-file") -- the cases below are not evidence"
+fi
+mk_allowlist "@ ${rb}" "@ ${rb_control}"
+rb_rc=0
+rb_out="$(setsid "${HELPER}" --remove-other-bits "${rb}" < /dev/null 2>"${TESTDIR}/removal.err")" || rb_rc=$?
+if (( rb_rc == 0 )) && [[ "${rb_out}" == "removed 2" ]]; then
+    pass "the removal exits 0 and prints the count of paths it changed"
+else
+    fail "the removal: rc=${rb_rc}, stdout '$(_san "${rb_out}")', stderr $(_san "$(cat "${TESTDIR}/removal.err")")"
+fi
+if [[ "$(stat -c '%a' "${rb}/left-file")" == 640 && "$(stat -c '%a' "${rb}/left-dir")" == 750 ]] \
+        && [[ "$(kept_state "${rb}/left-file")" == "${rb_before[left-file]}" ]] \
+        && [[ "$(kept_state "${rb}/left-dir")" == "${rb_before[left-dir]}" ]]; then
+    pass "the left paths lose their permissions for others and keep their owner, group, named entries and mask"
+else
+    fail "the left paths: $(stat -c '%a' "${rb}/left-file") $(kept_state "${rb}/left-file"), $(stat -c '%a' "${rb}/left-dir") $(kept_state "${rb}/left-dir")"
+fi
+if [[ "$(stat -c '%a' "${rb}/plain")" == 644 && "$(stat -c '%a' "${rb}/left-dir/inner")" == 644 ]] \
+        && ! g "${rb}/plain" && ! g "${rb}/left-dir/inner"; then
+    pass "a plain file and a file under the left directory are not written"
+else
+    fail "a path the removal does not leave was written: plain $(stat -c '%a' "${rb}/plain"), inner $(stat -c '%a' "${rb}/left-dir/inner")"
+fi
+if [[ "$(stat -c '%a' "${rb}/oo")" == 2700 ]] && dg "${rb}/oo"; then
+    pass "an owner-only directory keeps its residue in this mode"
+else
+    fail "the owner-only directory's residue was stripped: $(stat -c '%a' "${rb}/oo") $(getfacl -p "${rb}/oo" 2>/dev/null | tr '\n' ' ')"
+fi
+setsid "${HELPER}" "${rb_control}" < /dev/null > /dev/null 2>&1 || true
+if g "${rb_control}/plain" && ! dg "${rb_control}/oo" && [[ "$(stat -c '%a' "${rb_control}/oo")" == 700 ]]; then
+    pass "control: the grant walk over the same tree grants the plain file and strips the residue"
+else
+    fail "control: the grant walk left plain $(getfacl -p "${rb_control}/plain" 2>/dev/null | tr '\n' ' ') and oo $(stat -c '%a' "${rb_control}/oo")"
+fi
+rb_rc=0
+rb_err="$(setsid "${HELPER}" --remove-other-bits --with-git "${rb_control}" < /dev/null 2>&1 >/dev/null)" || rb_rc=$?
+assert_msg MSG-U8F9 "${rb_err}" "the removal mode beside --with-git is refused"
+if (( rb_rc == 2 )) && [[ "$(stat -c '%a' "${rb_control}/left-file")" == 640 ]]; then
+    pass "that refusal exits 2"
+else
+    fail "the refused combination: rc=${rb_rc}"
+fi
+# drive_removal_fd <path> : _safe_setfacl under the removal mode, with chmod failing on o-rwx; prints its status
+# and whether it kept the permissions for others.
+drive_removal_fd() {
+    # shellcheck disable=SC2034  # the extracted function reads the globals set here
+    (
+        set -euo pipefail
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/safe-paths.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/owner-only.lib.sh
+        # shellcheck source=/dev/null
+        source /usr/local/lib/ai-tools/project-permissions.lib.sh
+        SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"; SKIP_DRIFTED=false REMOVE_OTHER_BITS=true
+        _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
+        ACL_SPEC=""
+        ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
+        chmod() { [[ "${2:-}" != o-rwx ]] || return 1; command chmod "$@"; }
+        eval "$(extract_function "${HELPER}" _safe_setfacl)"
+        rc=0; _safe_setfacl "$1" || rc=$?
+        printf 'rc=%s kept=%s removed=%s\n' "${rc}" "${_AI_TOOLS_SETFACL__OTHER_BITS_KEPT}" \
+            "${_AI_TOOLS_SETFACL__OTHER_BITS_REMOVED}"
+    )
+}
+rb_make "${TESTDIR}/removal-fd"
+rb_out="$(drive_removal_fd "${TESTDIR}/removal-fd/left-file")"
+if [[ "${rb_out}" == "rc=6 kept=true removed=false" && "$(stat -c '%a' "${TESTDIR}/removal-fd/left-file")" == 644 ]]; then
+    pass "a chmod that fails keeps the permissions for others and says so, the walk's cause to exit 1"
+else
+    fail "a chmod that fails under the removal mode: '$(_san "${rb_out}")', $(stat -c '%a' "${TESTDIR}/removal-fd/left-file")"
+fi
+rb_out="$(drive_removal_fd "${TESTDIR}/removal-fd/plain")"
+if [[ "${rb_out}" == "rc=8 kept=false removed=false" ]] && ! g "${TESTDIR}/removal-fd/plain"; then
+    pass "a path the reading does not leave returns 8 with nothing written"
+else
+    fail "a plain path under the removal mode: '$(_san "${rb_out}")'"
+fi
+
+# ── A walk that could not write a path ───────────────────────────────────────────────────────────────────────────
+# A copy of the installed helper with stub functions inserted after its PATH line, which the fixed PATH does not reach:
+# chgrp, setfacl, chmod and getfacl log the call and fail on a path whose name carries a marker, stat removes a path
+# named `vanish` ahead of the pin, find exits 1 after its listing where asked, and `command -v setfacl` does not find
+# setfacl where asked. `bash -p` runs the copy as the helper runs, so each case drives the real walk over a fixture
+# tree.
+section "ai-tools-setfacl: a walk that could not write a path finishes, counts it once and exits 1"
+cat > "${TESTDIR}/walk-stubs.sh" <<'STUBS'
+# The target's last component, read through /proc/self/fd, so a marker names one path and not the paths under it.
+_walk_stub_target() {
+    local last target; for last; do :; done
+    target="$(readlink -- "${last}" 2>/dev/null)" || target="${last}"
+    printf '%s' "${target##*/}"
+}
+chgrp() {
+    local t; t="$(_walk_stub_target "$@")"; printf 'chgrp %s\n' "${t}" >> "${WALK_STUB_LOG}"
+    [[ "${t}" != *fail-chgrp* ]] || return 1
+    command chgrp "$@"
+}
+setfacl() {
+    local t; t="$(_walk_stub_target "$@")"; printf 'setfacl %s %s %s\n' "$1" "$2" "${t}" >> "${WALK_STUB_LOG}"
+    [[ "${t}" != *fail-chgrp* && "${t}" != *fail-acl* ]] || return 1
+    [[ "$1" != -d || "${t}" != *fail-default* ]] || return 1
+    [[ "$2" != -x || "${t}" != *fail-strip* ]] || return 1
+    command setfacl "$@"
+}
+chmod() {
+    local t; t="$(_walk_stub_target "$@")"; printf 'chmod %s %s\n' "$2" "${t}" >> "${WALK_STUB_LOG}"
+    [[ "${t}" != *fail-chgrp* && ( "$2" != o-rwx || "${t}" != *fail-chmod* ) ]] || return 1
+    command chmod "$@"
+}
+getfacl() { local t; t="$(_walk_stub_target "$@")"; [[ "${t}" != *unread-root* ]] || return 1; command getfacl "$@"; }
+# Under WALK_STUB_TRANSLATE=1 stat prints the type names as a translated locale does, unless it runs under LC_ALL=C.
+stat() {
+    local a; for a; do [[ "${a}" != */vanish ]] || rm -f -- "${a}"; done
+    if [[ "${WALK_STUB_TRANSLATE:-0}" == 1 && "${LC_ALL:-}" != C ]]; then
+        command stat "$@" | sed -e 's/regular empty file$/prázdný obyčejný soubor/' -e 's/regular file$/obyčejný soubor/' \
+            -e 's/directory$/adresář/'
+        return "${PIPESTATUS[0]}"
+    fi
+    command stat "$@"
+}
+find() {
+    command find "$@"; local s=$?
+    [[ "${WALK_STUB_FIND_FAILS:-0}" != 1 ]] || { printf "find: '/stub/unreadable': Permission denied\n" >&2; return 1; }
+    return "${s}"
+}
+command() {
+    if [[ "${WALK_STUB_NO_SETFACL:-0}" == 1 && "${1:-}" == -v && "${2:-}" == setfacl ]]; then return 1; fi
+    builtin command "$@"
+}
+# A journald record the helper writes goes to WALK_STUB_JOURNAL, one entry's fields and then `--`.
+logger() {
+    if [[ -n "${WALK_STUB_JOURNAL:-}" && "${1:-}" == --journald ]]; then { cat; printf -- '--\n'; } >> "${WALK_STUB_JOURNAL}"; return 0; fi
+    builtin command logger "$@"
+}
+STUBS
+awk -v stubs="$(cat "${TESTDIR}/walk-stubs.sh")" '{ print } /^export PATH$/ && !done { print stubs; done = 1 }' \
+    "${HELPER}" > "${TESTDIR}/setfacl-stubbed"
+walk_log="${TESTDIR}/walk-stub.log"
+# run_stubbed <log-name> <helper-args...>: the stubbed copy, its stderr in WALK_ERR, its status in WALK_RC.
+run_stubbed() {
+    local name="$1"; shift
+    : > "${walk_log}"; WALK_RC=0
+    : > "${TESTDIR}/${name}.journal"
+    WALK_OUT="$(WALK_STUB_LOG="${walk_log}" WALK_STUB_JOURNAL="${TESTDIR}/${name}.journal" \
+        setsid bash -p "${WALK_COPY:-${TESTDIR}/setfacl-stubbed}" "$@" < /dev/null \
+        2> "${TESTDIR}/${name}.err")" || WALK_RC=$?
+    WALK_ERR="$(cat "${TESTDIR}/${name}.err")"
+}
+# journal_result <name> <message-prefix>: the AI_TOOLS_RESULT of the record run_stubbed <name> wrote whose MESSAGE opens
+# with <message-prefix>, or `none`.
+journal_result() {
+    awk -v prefix="MESSAGE=$2" '
+        /^--$/ { if (hit) { print (result == "" ? "none" : result); found = 1; exit } hit = 0; result = ""; next }
+        index($0, prefix) == 1 { hit = 1 }
+        /^AI_TOOLS_RESULT=/ { result = substr($0, 17) }
+        END { if (!found) print "none" }
+    ' "${TESTDIR}/$1.journal"
+}
+if ! command grep -q '^_walk_stub_target' "${TESTDIR}/setfacl-stubbed"; then
+    fail "the stubbed copy of ${HELPER} does not carry the stubs -- the cases below are not evidence"
+fi
+# The tree: two paths whose chgrp fails, a directory among them holding a file, a directory whose default ACL write
+# fails after its access ACL took, an owner-only directory whose strip fails holding a file, a path removed at the pin,
+# and a plain file.
+wf="${TESTDIR}/walk-failures"
+mkdir -p "${wf}/fail-chgrp-dir" "${wf}/fail-default" "${wf}/fail-strip-sealed"
+for wf_file in fail-chgrp-file fail-chgrp-dir/inner fail-strip-sealed/inside plain vanish; do printf 'x\n' > "${wf}/${wf_file}"; done
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wf}"
+chgrp "${SANDBOX_GROUP}" "${wf}" "${wf}/fail-default" "${wf}/fail-chgrp-dir/inner" "${wf}/plain" "${wf}/vanish" \
+    "${wf}/fail-strip-sealed"
+chmod 2750 "${wf}" "${wf}/fail-default"; chmod 0750 "${wf}/fail-chgrp-dir"
+chmod 0640 "${wf}/fail-chgrp-file" "${wf}/fail-chgrp-dir/inner" "${wf}/fail-strip-sealed/inside" "${wf}/plain" "${wf}/vanish"
+setfacl -m "d:g:${SANDBOX_GROUP}:rwx" "${wf}/fail-strip-sealed"; chmod 2700 "${wf}/fail-strip-sealed"
+mk_allowlist "@ ${wf}"
+run_stubbed walk-failures "${wf}"
+assert_msg MSG-V7C5 "${WALK_ERR}" "the paths the walk could not write are counted under their own code"
+if (( WALK_RC == 1 )) && command grep -q "ACL changes failed on 4 paths" <<< "${WALK_ERR}"; then
+    pass "a walk with failed writes finishes and exits 1, each failed path counted once: 4 paths"
+else
+    fail "the walk with failed writes: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+if ! command grep -qE "^setfacl .* fail-chgrp-(file|dir)$|^chmod g\+s fail-chgrp-dir$" "${walk_log}" \
+        && command grep -qx "chgrp fail-chgrp-dir" "${walk_log}"; then
+    pass "after a failed chgrp the path takes no setgid bit, no mask, no entry and no default ACL"
+else
+    fail "a write followed the failed chgrp: $(_san "$(command grep fail-chgrp "${walk_log}")")"
+fi
+if g "${wf}/fail-chgrp-dir/inner" && g "${wf}/plain" && g "${wf}/fail-default"; then
+    pass "the walk goes on: the file under the failed directory, the plain file and the access ACL that took are written"
+else
+    fail "the walk did not go on past the failed paths: $(getfacl -p "${wf}/fail-chgrp-dir/inner" "${wf}/plain" 2>/dev/null | tr '\n' ' ')"
+fi
+if ! g "${wf}/fail-strip-sealed/inside" && dg "${wf}/fail-strip-sealed"; then
+    pass "an owner-only directory whose strip failed keeps the default entry, is counted, and keeps its subtree out of the walk"
+else
+    fail "the sealed directory whose strip failed: $(getfacl -p "${wf}/fail-strip-sealed" 2>/dev/null | tr '\n' ' '), inside $(getfacl -p "${wf}/fail-strip-sealed/inside" 2>/dev/null | tr '\n' ' ')"
+fi
+if [[ ! -e "${wf}/vanish" ]] && ! command grep -q vanish <<< "${WALK_ERR}"; then
+    pass "a path removed between the listing and the pin is not counted among the failed paths"
+else
+    fail "the path removed at the pin: $(_san "${WALK_ERR}")"
+fi
+# A tree whose one path is removed at the pin: the walk completes, exit 0 and no count.
+wv="${TESTDIR}/walk-vanish"
+mkdir -p "${wv}"; printf 'x\n' > "${wv}/vanish"; printf 'y\n' > "${wv}/plain"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${wv}"; chmod 2750 "${wv}"; chmod 0640 "${wv}/vanish" "${wv}/plain"
+mk_allowlist "@ ${wv}"
+run_stubbed walk-vanish "${wv}"
+if (( WALK_RC == 0 )) && ! command grep -qx MSG-V7C5 <<< "${WALK_ERR}" && g "${wv}/plain"; then
+    pass "a walk whose only missing path vanished at the pin exits 0 without a count"
+else
+    fail "a walk over a path removed at the pin: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+# A listing that exits 1 after it printed the paths: the walk writes what it read and exits 1 under its code.
+wl="${TESTDIR}/walk-listing"
+mkdir -p "${wl}"; printf 'x\n' > "${wl}/plain"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${wl}"; chmod 2750 "${wl}"; chmod 0640 "${wl}/plain"
+mk_allowlist "@ ${wl}"
+WALK_STUB_FIND_FAILS=1 run_stubbed walk-listing "${wl}"
+assert_msg MSG-A7R8 "${WALK_ERR}" "a listing that did not complete is reported under its own code"
+if (( WALK_RC == 1 )) && g "${wl}/plain" && command grep -qF "find: '/stub/unreadable': Permission denied" <<< "${WALK_ERR}"; then
+    pass "a listing that exits 1 after its paths: the paths it printed are written, find's error is shown, and the walk exits 1"
+else
+    fail "a listing that failed: rc=${WALK_RC}, plain $(getfacl -p "${wl}/plain" 2>/dev/null | tr '\n' ' ')"
+fi
+run_stubbed walk-listing-control "${wl}"
+if (( WALK_RC == 0 )) && ! command grep -qx MSG-A7R8 <<< "${WALK_ERR}"; then
+    pass "control: the same tree with the listing that completes exits 0"
+else
+    fail "control: the stubbed copy over a listing that completes: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+# No setfacl on the host: the grant walk and the removal mode each exit 1 under MSG-V3W8 with the tree as it was.
+wn="${TESTDIR}/walk-no-setfacl"
+mkdir -p "${wn}"; printf 'x\n' > "${wn}/plain"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wn}"; chmod 0750 "${wn}"; chmod 0644 "${wn}/plain"
+mk_allowlist "@ ${wn}"
+for wn_mode in grant removal; do
+    wn_args=("${wn}"); [[ "${wn_mode}" == grant ]] || wn_args=(--remove-other-bits "${wn}")
+    WALK_STUB_NO_SETFACL=1 run_stubbed "walk-no-setfacl-${wn_mode}" "${wn_args[@]}"
+    if (( WALK_RC == 1 )) && command grep -qx MSG-V3W8 <<< "${WALK_ERR}" && ! g "${wn}/plain" \
+            && [[ "$(stat -c '%a %G' "${wn}/plain")" == "644 ${PROJECTS_GROUP}" ]]; then
+        pass "without setfacl the ${wn_mode} mode exits 1 under MSG-V3W8 and leaves the tree as it was"
+    else
+        fail "without setfacl, ${wn_mode}: rc=${WALK_RC}, $(stat -c '%a %G' "${wn}/plain"), $(_san "${WALK_ERR}")"
+    fi
+done
+# The removal mode over a root it leaves: 4 for another account's entry and 5 for an ACL that does not read, the root's
+# own permissions for others removed, and 1 where the removal on a path it leaves fails.
+rr="${TESTDIR}/removal-root" ru="${TESTDIR}/unread-root" rc_dir="${TESTDIR}/removal-chmod"
+for rr_dir in "${rr}" "${ru}" "${rc_dir}"; do mkdir -p "${rr_dir}"; printf 'x\n' > "${rr_dir}/plain"; done
+printf 'x\n' > "${rc_dir}/fail-chmod-left"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${rr}" "${ru}" "${rc_dir}"
+chmod 0755 "${rr}" "${ru}"; chmod 0750 "${rc_dir}"; chmod 0644 "${rr}/plain" "${ru}/plain" "${rc_dir}/fail-chmod-left"
+setfacl -n -m "u:65533:rwx,m::r-x" "${rr}"
+setfacl -n -m "u:65533:rw-,m::r--" "${rc_dir}/fail-chmod-left"
+mk_allowlist "@ ${rr}" "@ ${ru}" "@ ${rc_dir}"
+run_stubbed removal-root --remove-other-bits "${rr}"
+if (( WALK_RC == 4 )) && command grep -qx MSG-W9K4 <<< "${WALK_ERR}" && (( (8#$(stat -c '%a' "${rr}") & 07) == 0 )) \
+        && [[ "$(journal_result removal-root "removed the permissions for others")" == failed ]]; then
+    pass "the removal mode over a root left for an entry exits 4, the root's permissions for others removed, its record failed"
+else
+    fail "the removal over a left root: rc=${WALK_RC}, $(stat -c '%a' "${rr}"), record $(journal_result removal-root "removed the permissions for others"), $(_san "${WALK_ERR}")"
+fi
+run_stubbed grant-root "${rr}"
+if (( WALK_RC == 4 )) && [[ "$(journal_result grant-root "ACL-normalized")" == failed ]]; then
+    pass "the grant walk over the same root exits 4 and records the walk as failed"
+else
+    fail "the grant walk over a left root: rc=${WALK_RC}, record $(journal_result grant-root "ACL-normalized")"
+fi
+run_stubbed unread-root --remove-other-bits "${ru}"
+if (( WALK_RC == 5 )) && command grep -qx MSG-E5K8 <<< "${WALK_ERR}" && (( (8#$(stat -c '%a' "${ru}") & 07) == 0 )) \
+        && [[ "$(journal_result unread-root "removed the permissions for others")" == failed ]]; then
+    pass "the removal mode over a root whose ACL does not read exits 5, the root's permissions for others removed, its record failed"
+else
+    fail "the removal over an unread root: rc=${WALK_RC}, $(stat -c '%a' "${ru}"), record $(journal_result unread-root "removed the permissions for others"), $(_san "${WALK_ERR}")"
+fi
+rk="${TESTDIR}/record-control"
+mkdir -p "${rk}"; printf 'x\n' > "${rk}/plain"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${rk}"; chmod 2750 "${rk}"; chmod 0640 "${rk}/plain"
+mk_allowlist "@ ${rk}" "@ ${rr}" "@ ${ru}" "@ ${rc_dir}"
+run_stubbed record-control "${rk}"
+if (( WALK_RC == 0 )) && [[ "$(journal_result record-control "ACL-normalized")" == ok ]]; then
+    pass "control: a walk that completes records ok"
+else
+    fail "control: a completed walk: rc=${WALK_RC}, record $(journal_result record-control "ACL-normalized") -- the failed records above are not evidence"
+fi
+run_stubbed removal-chmod --remove-other-bits "${rc_dir}"
+if (( WALK_RC == 1 )) && [[ "$(stat -c '%a' "${rc_dir}/fail-chmod-left")" == 644 ]] \
+        && command grep -qx MSG-V7C5 <<< "${WALK_ERR}"; then
+    pass "a removal whose chmod fails exits 1 from the helper, the path counted"
+else
+    fail "a removal whose chmod fails: rc=${WALK_RC}, $(stat -c '%a' "${rc_dir}/fail-chmod-left"), $(_san "${WALK_ERR}")"
+fi
+
+# A caller whose locale translates stat's type names: sudo passes LANG and LC_* through, and the helper reads the type
+# in the C locale. A plain tree is granted and exits 0, and a root holding a default entry the default mask would widen
+# is left at 4 in the removal mode. The same copy with the type read in the caller's locale is the control: it reads
+# each directory as a pin that does not hold a directory or a file, and exits 1 in both modes.
+sed 's/LC_ALL=C stat -L -c/stat -L -c/' "${TESTDIR}/setfacl-stubbed" > "${TESTDIR}/setfacl-stubbed-unpinned"
+wt="${TESTDIR}/walk-translated" wd="${TESTDIR}/walk-translated-default"
+mkdir -p "${wt}/sub" "${wd}"; printf 'x\n' > "${wt}/sub/plain"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${wt}" "${wd}"; chmod 2750 "${wt}" "${wt}/sub" "${wd}"
+chmod 0640 "${wt}/sub/plain"
+setfacl -n -m "d:u::rwx,d:g::r-x,d:o::---,d:u:65533:rwx,d:m::r-x" "${wd}"
+mk_allowlist "@ ${wt}" "@ ${wd}"
+if ! command grep -q 'LC_ALL=C stat -L -c' "${TESTDIR}/setfacl-stubbed" \
+        || command grep -q 'LC_ALL=C stat -L -c' "${TESTDIR}/setfacl-stubbed-unpinned"; then
+    fail "the copies for the translated locale do not differ in the type read -- the cases below are not evidence"
+fi
+WALK_STUB_TRANSLATE=1 run_stubbed walk-translated "${wt}"
+if (( WALK_RC == 0 )) && g "${wt}/sub" && g "${wt}/sub/plain" && dg "${wt}/sub"; then
+    pass "under a translated locale the walk grants a plain tree, a directory's default ACL included, and exits 0"
+else
+    fail "under a translated locale: rc=${WALK_RC}, $(getfacl -p "${wt}/sub" 2>/dev/null | tr '\n' ' '), $(_san "${WALK_ERR}")"
+fi
+WALK_STUB_TRANSLATE=1 run_stubbed walk-translated-default --remove-other-bits "${wd}"
+if (( WALK_RC == 4 )) && command grep -qx MSG-W9K4 <<< "${WALK_ERR}"; then
+    pass "under a translated locale the removal mode leaves a root whose default entry would gain, exit 4"
+else
+    fail "the removal over a default-only conflict under a translated locale: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+setfacl -b "${wt}" "${wt}/sub" "${wt}/sub/plain"
+WALK_COPY="${TESTDIR}/setfacl-stubbed-unpinned" WALK_STUB_TRANSLATE=1 run_stubbed walk-translated-control "${wt}"
+wt_control="${WALK_RC}"
+WALK_COPY="${TESTDIR}/setfacl-stubbed-unpinned" WALK_STUB_TRANSLATE=1 \
+    run_stubbed walk-translated-default-control --remove-other-bits "${wd}"
+if (( wt_control == 1 && WALK_RC == 1 )); then
+    pass "control: with the type read in the caller's locale both walks read the directories as failed pins, exit 1"
+else
+    fail "control: the unpinned copy gave ${wt_control} and ${WALK_RC} -- the translated cases above are not evidence"
+fi
 
 section "ai-tools-setfacl: a root overlapping an operator's ai-tools configuration is refused"
 # The projects user's real ~/.config, which holds ~/.config/ai-tools, read as root. The fixture registry does not list

@@ -99,7 +99,7 @@ grant_of() {
     local outcome="" detail=""
     mkdir -p "${TESTDIR}/verify"
     ai_tools_project_permissions__check_group "$1" "${TESTDIR}/verify" "${PROJECTS_UID}" "${sandbox_uid}" \
-        "${sandbox_gid}" outcome detail
+        "${sandbox_gid}" "" outcome detail
     printf '%s%s' "${outcome}" "${detail:+ (${detail})}"
 }
 
@@ -370,6 +370,9 @@ grep -qF "user:${sandbox_uid}:--x" "${TESTDIR}/refused.out" || fail "the refusal
 build_tree
 setfacl -n -m "u:65533:rw-,m::---" "${proj}/config/dev.pem"
 refused "an owner-only file carrying another account's masked entry" MSG-G5P7 1 unlock "${proj}/config/dev.pem"
+grep -qF "the proposed access mask of rw- would give ACL entry user:65533:rw- additional permissions" "${TESTDIR}/refused.out" \
+    && pass "the refusal names the access mask the unlock proposes and the entry" \
+    || fail "the access entry's refusal: $(_san "$(cat "${TESTDIR}/refused.out")")"
 setfacl -n -m "u:65533:---,m::---" "${proj}/config/dev.pem"
 run_helper "${TESTDIR}/unlock.out" unlock "${proj}/config/dev.pem"
 if grep -qx MSG-S2E8 "${TESTDIR}/unlock.out" && ! grep -qx MSG-G5P7 "${TESTDIR}/unlock.out"; then
@@ -377,8 +380,76 @@ if grep -qx MSG-S2E8 "${TESTDIR}/unlock.out" && ! grep -qx MSG-G5P7 "${TESTDIR}/
 else
     fail "control, an empty entry: $(_san "$(cat "${TESTDIR}/unlock.out")")"
 fi
+# A default entry: the unlock writes a default mask of rwx, so an entry already in effect under its default mask does
+# not gain a bit and passes the check, while one the default mask holds back is refused naming the default mask.
+# The first case is the assertion an earlier release held the other way, refusing every default entry that granted
+# a bit.
 setfacl -m "d:u:65533:r-x" "${proj}/opendir"
-refused "an owner-only directory carrying another account's default entry" MSG-G5P7 1 unlock "${proj}/opendir"
+if command grep -qE '^default:mask::r-x' <<<"$(getfacl -p -n "${proj}/opendir" 2>/dev/null)"; then
+    run_helper "${TESTDIR}/unlock.out" unlock "${proj}/opendir"
+    if grep -qx MSG-S2E8 "${TESTDIR}/unlock.out" && ! grep -qx MSG-G5P7 "${TESTDIR}/unlock.out"; then
+        pass "a default entry already in effect under its default mask passes the check and reaches the question"
+    else
+        fail "a default entry in effect: $(_san "$(cat "${TESTDIR}/unlock.out")")"
+    fi
+    # Accepted on a terminal, the unlock opens the directory, exits 0, and leaves the named entry as the operator set
+    # it, still in effect under the default mask the unlock writes.
+    run_helper_answering y "${TESTDIR}/unlock.out" unlock "${proj}/opendir"
+    unlocked_acl="$(getfacl -p -n "${proj}/opendir" 2>/dev/null)"
+    if (( HELPER_RC == 0 )) && command grep -qE '^default:user:65533:r-x([[:space:]]|$)' <<<"${unlocked_acl}" \
+            && ! command grep -qE '^default:user:65533:r-x[[:space:]]+#effective:(-|r-)-' <<<"${unlocked_acl}" \
+            && [[ "$(stat -c '%a' "${proj}/opendir")" == 2770 ]]; then
+        pass "an accepted unlock exits 0, opens the directory to 2770, and the default entry stays in effect"
+    else
+        fail "the accepted unlock: rc=${HELPER_RC}, $(stat -c '%a' "${proj}/opendir"), $(tr '\n' ' ' <<<"${unlocked_acl}"): $(_san "$(cat "${TESTDIR}/unlock.out")")"
+    fi
+else
+    fail "fixture: the default mask was not recalculated to r-x -- the case is not evidence"
+fi
+# The accepted unlock opened the directory, so the held-back case starts from a fresh, owner-only tree.
+build_tree
+setfacl -n -m "d:u::rwx,d:g::---,d:o::---,d:u:65533:rwx,d:m::r-x" "${proj}/opendir"
+refused "an owner-only directory carrying another account's default entry the default mask holds back" MSG-G5P7 1 \
+    unlock "${proj}/opendir"
+grep -qF "the proposed default mask of rwx would give ACL entry default:user:65533:rwx additional permissions on newly created files or directories" \
+    "${TESTDIR}/refused.out" \
+    && pass "the refusal names the default mask the unlock proposes and what the entry reaches" \
+    || fail "the default entry's refusal: $(_san "$(cat "${TESTDIR}/refused.out")")"
+# Text that does not parse: the installed helper reads the ACL with the real getfacl, which writes the kernel's form,
+# so the unlock's decision is read out of the helper as text and run with getfacl a function printing a line the claim's
+# parser refuses. It records MSG-D2F6 and ends the run; the conflict function alone, over the real ACL of the same path,
+# answers 1 as the control.
+build_tree
+unparsed_out="$( (
+    # shellcheck source=/dev/null
+    source /usr/local/lib/ai-tools/log.lib.sh
+    # shellcheck source=/dev/null
+    source /usr/local/lib/ai-tools/owner-only.lib.sh
+    # shellcheck source=/dev/null
+    source "${PERMISSIONS_LIB}"
+    for function_name in _ai_tools_secrets__die _ai_tools_secrets__record_refusal _ai_tools_secrets__end_on_refusals \
+            _ai_tools_secrets__format_path _ai_tools_secrets__find_unlock_conflict _ai_tools_secrets__decide_unlock; do
+        eval "$(extract_function "${HELPER}" "${function_name}")"
+        declare -F "${function_name}" >/dev/null || { echo "not extracted: ${function_name}"; exit 99; }
+    done
+    _AI_TOOLS_SECRETS__REFUSAL_COUNT=0 _AI_TOOLS_SECRETS__OPERATORS_GROUP_ID=""
+    _AI_TOOLS_SECRETS__OPERATOR_UID="${PROJECTS_UID}" _AI_TOOLS_SECRETS__SANDBOX_UID="${sandbox_uid}"
+    _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID="${sandbox_gid}"
+    control_status=0
+    _ai_tools_secrets__find_unlock_conflict "${proj}/config/dev.pem" 600 "" || control_status=$?
+    printf 'control=%s\n' "${control_status}"
+    getfacl() { printf 'user::rw-\nuser:65533:rw\ngroup::---\nother::---\n'; }
+    _AI_TOOLS_SECRETS__CHECK_PATHS=("${proj}/config/dev.pem") _AI_TOOLS_SECRETS__CHECK_MODES=(600)
+    _AI_TOOLS_SECRETS__CHECK_TYPES=(file) _AI_TOOLS_SECRETS__APPLY_INDEXES=()
+    _ai_tools_secrets__decide_unlock
+    echo "reached the list"
+) 2>&1 )" || true
+if grep -qx 'control=1' <<<"${unparsed_out}" && grep -qx MSG-D2F6 <<<"${unparsed_out}" \
+        && ! grep -qx 'reached the list' <<<"${unparsed_out}"; then
+    pass "an ACL text the claim's parser refuses is refused under MSG-D2F6 before the list, beside a real ACL that reads"
+else
+    fail "an ACL text that does not parse: $(_san "${unparsed_out}")"
+fi
 # A directory enclosing the path that is not owner-only but names the sandbox account without search keeps the agent
 # out.
 build_tree
@@ -425,7 +496,7 @@ drive_apply() {
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/secret-patterns.lib.sh
         for function_name in _ai_tools_secrets__log _ai_tools_secrets__warn _ai_tools_secrets__die \
-                _ai_tools_secrets__format_path _ai_tools_secrets__find_acl_conflict \
+                _ai_tools_secrets__format_path _ai_tools_secrets__find_unlock_conflict \
                 _ai_tools_secrets__can_agent_search _ai_tools_secrets__find_blocking_ancestor \
                 _ai_tools_secrets__order_paths_for_apply \
                 _ai_tools_secrets__find_unopened_ancestor _ai_tools_secrets__unlock_fd \
@@ -451,7 +522,7 @@ drive_apply() {
                     | sed '1s/^ai_tools_project_permissions__check_group_fd/real_check_group_fd/')"
                 ai_tools_project_permissions__check_group_fd() {
                     if [[ -s "${TESTDIR}/injected" ]]; then real_check_group_fd "$@"; return; fi
-                    local -n _stub_outcome="$6" _stub_detail="$7"
+                    local -n _stub_outcome="$7" _stub_detail="$8"
                     record_fault; _stub_outcome=unknown _stub_detail="injected"
                 } ;;
         esac
@@ -461,6 +532,7 @@ drive_apply() {
         _AI_TOOLS_SECRETS__OPERATOR="${PROJECTS_USER}" _AI_TOOLS_SECRETS__OPERATOR_GROUP="${PROJECTS_GROUP}"
         _AI_TOOLS_SECRETS__OPERATOR_UID="${PROJECTS_UID}" _AI_TOOLS_SECRETS__SANDBOX_UID="${sandbox_uid}"
         _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID="${sandbox_gid}" _AI_TOOLS_SECRETS__WORK_DIR="${TESTDIR}/verify"
+        _AI_TOOLS_SECRETS__OPERATORS_GROUP_ID=""
         IFS=' ' read -r -a _AI_TOOLS_SECRETS__SANDBOX_GROUP_IDS <<< "$(id -G "${SANDBOX_USER}")"
         _AI_TOOLS_SECRETS__ACL_SPECIFICATION=""
         ai_tools_project_permissions__build_acl_specification _AI_TOOLS_SECRETS__ACL_SPECIFICATION \

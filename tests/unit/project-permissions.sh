@@ -16,7 +16,12 @@
 #   * the owner's permissions a claim copies into the mask, as a table, with the modes it refuses;
 #   * the ACL reader and group_check: the mask limits the named entries and group:: alone (acl(5)), a named entry with
 #     no mask, a duplicate and an incomplete set are unknown, and each postcondition -- owner, seal, group, setgid, each
-#     entry in effect, the default set -- fails on its own; a real setfacl of the specification is the live control.
+#     entry in effect, the default set -- fails on its own; a real setfacl of the specification is the live control;
+#   * the entry a mask a writer proposes gives a permission, as a table of ACL texts and over every case of one named
+#     entry with the expected result computed apart from the library, with the walk's own write applied by setfacl
+#     as the live control that the calculation names an entry where the write adds a bit to what it grants;
+#   * the two tree readers over real ACLs: the entries an earlier claim wrote narrower than rwx, and the ACLs
+#     the claim's scan reads, each refusing a path it could not reach and keeping the records read before it.
 #
 # It loads the CHECKOUT's library by path and prints it first, so a change in the checkout is what runs; the installed
 # copy is covered by tests/integration/perms.sh and by tests/unit/setfacl.sh. Runs unprivileged; as root the EACCES
@@ -350,6 +355,21 @@ rc=0
 ai_tools_project_permissions__read_lstat_outcomes "${work}/no-such-list" "${work}" lstat_failed || rc=$?
 (( rc == 1 && ${#lstat_failed[@]} == 0 )) && pass "lstat_outcomes: an unreadable list returns 1, no outcome" \
     || fail "lstat_outcomes with no list: rc=${rc}, ${#lstat_failed[@]} outcome(s)"
+# A list cut inside its last path names a path that was not listed, `${tree}/fil` for `${tree}/file`, which would read
+# as gone; the cut list makes every entry unknown. The control is the same path ending in its NUL.
+printf '%s\0%s' "${tree}/dir" "${tree}/fil" > "${work}/lstat-cut.list"
+lstat_failed=()
+ai_tools_project_permissions__read_lstat_outcomes "${work}/lstat-cut.list" "${work}" lstat_failed
+lstat_joined="$(printf '%s ' "${lstat_failed[@]}")"
+[[ "${lstat_joined}" == "unknown unknown " ]] \
+    && pass "lstat_outcomes: a list whose last path does not end in a NUL makes every path unknown" \
+    || fail "lstat_outcomes over an unterminated list: ${lstat_joined}"
+printf '%s\0%s\0' "${tree}/dir" "${tree}/fil" > "${work}/lstat-cut.list"
+ai_tools_project_permissions__read_lstat_outcomes "${work}/lstat-cut.list" "${work}" lstat_failed
+lstat_joined="$(printf '%s ' "${lstat_failed[@]}")"
+[[ "${lstat_joined}" == "exists gone " ]] \
+    && pass "lstat_outcomes: control: the same list ending in its NUL reads exists and gone" \
+    || fail "lstat_outcomes: control over a terminated list: ${lstat_joined}"
 
 # ── Group and ACL ─────────────────────────────────────────────────────────────────────────────────────────────────
 section "project-permissions: the ACL reader and the mask scope (acl(5)) (unit)"
@@ -396,6 +416,272 @@ acl_is "getfacl failing" 1
 getfacl() { printf 'user::rw-\ngroup::r--\nother::---\n'; printf 'getfacl: a warning\n' >&2; }
 acl_is "getfacl writing to stderr" 1
 
+section "project-permissions: the entry a proposed mask gives a permission (unit)"
+# find_entry_gaining_permissions over a table of ACL texts: the operator is uid 1000, the sandbox account uid 978
+# and its group gid 977. Each row passes the access and default masks a writer proposes and names the entry
+# the calculation returns, or the status where it names none (1) or cannot read (2).
+gaining_is() {  # gaining_is <what> <access-mask> <default-mask> <want-status> <want-entry> <acl-line...>
+    local what="$1" access_mask="$2" default_mask="$3" want_status="$4" want_entry="$5" got="unset" status=0
+    shift 5
+    ai_tools_project_permissions__find_entry_gaining_permissions got "$(printf '%s\n' "$@")" "${access_mask}" \
+        "${default_mask}" 1000 978 977 "" || status=$?
+    if (( status == want_status )) && [[ "${got}" == "${want_entry}" ]]; then
+        pass "gaining entry: ${what} -> ${status}${got:+ (${got})}"
+    else
+        fail "gaining entry: ${what} -> ${status} '${got}', want ${want_status} '${want_entry}'"
+    fi
+}
+gaining_is "a 640 file with another account's rw- entry under r--, the claim's rw-" rw- "" 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "a 640 file with another group's rw- entry under r--" rw- "" 0 "group:65534:rw-" \
+    user::rw- group::r-- group:65534:rw- mask::r-- other::---
+gaining_is "a 604 file with another account's rw- entry under ---" rw- "" 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::--- mask::--- other::r--
+gaining_is "a 750 directory with another account's rwx entry under r-x" rwx rwx 0 "user:65534:rwx" \
+    user::rwx user:65534:rwx group::r-x mask::r-x other::---
+gaining_is "a directory whose default entry alone gains a bit" rwx rwx 0 "default:user:65534:rwx" \
+    user::rwx group::r-x other::--- \
+    default:user::rwx default:user:65534:rwx default:group::r-x default:mask::r-x default:other::---
+gaining_is "a default group entry gaining a bit" rwx rwx 0 "default:group:65534:rw-" \
+    user::rwx group::r-x other::--- \
+    default:user::rwx default:group::r-x default:group:65534:rw- default:mask::r-x default:other::---
+gaining_is "an owner-only file with another account's entry under ---" rw- "" 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::--- mask::--- other::---
+gaining_is "the first of two entries that gain a bit" rw- "" 0 "user:65533:-w-" \
+    user::rw- user:65533:-w- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "control: a 660 file whose entry is in effect already" rw- "" 1 "" \
+    user::rw- user:65534:rw- group::rw- mask::rw- other::---
+gaining_is "control: a 640 file with a read-only entry" rw- "" 1 "" \
+    user::rw- user:65534:r-- group::r-- mask::r-- other::---
+gaining_is "an entry holding a bit the proposed mask withholds" r-- "" 1 "" \
+    user::r-- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "a default entry in effect already under its default mask" rwx rwx 1 "" \
+    user::rwx group::--- other::--- \
+    default:user::rwx default:user:65534:r-x default:group::--- default:mask::r-x default:other::---
+gaining_is "the operator's own narrow entry" rw- "" 1 "" \
+    user::rw- user:1000:rw- group::r-- mask::r-- other::---
+gaining_is "the sandbox account's entry" rw- "" 1 "" \
+    user::rw- user:978:rw- group::r-- mask::r-- other::---
+gaining_is "the sandbox group's entry, access and default" rwx rwx 1 "" \
+    user::rwx group::r-x group:977:rwx mask::r-x other::--- \
+    default:user::rwx default:group::r-x default:group:977:rwx default:mask::r-x default:other::---
+gaining_is "a path without a mask" rw- "" 1 "" user::rw- group::r-- other::r--
+gaining_is "an entry beside a blank separator line" rw- "" 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::r-- mask::r-- other::--- ""
+# A writer's own target decides: on a 0550 directory a named rwx entry under r-x keeps its bits under the claim's mask,
+# the owner's r-x, and gains write under the handback's rwx.
+gaining_is "a 0550 directory's rwx entry under r-x, the claim's r-x" r-x rwx 1 "" \
+    user::r-x user:65534:rwx group::r-x mask::r-x other::---
+gaining_is "the same directory, the handback's rwx" rwx "" 0 "user:65534:rwx" \
+    user::r-x user:65534:rwx group::r-x mask::r-x other::---
+gaining_is "a default entry, for a caller that writes no default" rwx "" 1 "" \
+    user::rwx group::r-x other::--- \
+    default:user::rwx default:user:65534:rwx default:group::r-x default:mask::r-x default:other::---
+gaining_is "control: the same default entry under a default mask of ---" rwx --- 1 "" \
+    user::rwx group::r-x other::--- \
+    default:user::rwx default:user:65534:rwx default:group::r-x default:mask::r-x default:other::---
+gaining_is "an entry in effect that the proposed mask narrows" rw- "" 1 "" \
+    user::rw- user:65534:rwx group::r-- mask::rwx other::---
+gaining_is "an entry losing read and gaining write" -w- "" 0 "user:65534:rw-" \
+    user::rw- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "a named entry with no mask" rw- "" 2 "" user::rw- user:65534:rw- group::r-- other::---
+gaining_is "a line that does not parse" rw- "" 2 "" user::rw- "user:nobody:rw-" group::r-- mask::r-- other::---
+gaining_is "an #effective: comment" rw- "" 2 "" user::rw- "user:65534:rw-	#effective:r--" group::r-- mask::r-- other::---
+gaining_is "the empty text" rw- "" 2 ""
+gaining_is "an access mask that is not a triple" rwz "" 2 "" user::rw- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "an empty access mask" "" "" 2 "" user::rw- user:65534:rw- group::r-- mask::r-- other::---
+gaining_is "a default mask that is not a triple" rw- rw 2 "" user::rw- user:65534:rw- group::r-- mask::r-- other::---
+
+# Each identity that does not read, beside a valid ACL whose calculation answers 1 with every identity valid, so the 2
+# comes from the identity alone. The exempt group's id given is left out as the sandbox group's is.
+gaining_valid_acl="$(printf '%s\n' user::rw- group::r-- group:990:r-- mask::r-- other::---)"
+gaining_by_ids() {  # gaining_by_ids <what> <want-status> <operator> <sandbox-uid> <sandbox-gid> <exempt-gid>
+    local what="$1" want="$2" got="" status=0
+    ai_tools_project_permissions__find_entry_gaining_permissions got "${gaining_valid_acl}" rw- "" "$3" "$4" "$5" "$6" \
+        || status=$?
+    (( status == want )) && pass "gaining entry: ${what} -> ${status}" \
+        || fail "gaining entry: ${what} -> ${status} '${got}', want ${want}"
+}
+gaining_by_ids "control: every identity valid" 1 1000 978 977 ""
+gaining_by_ids "an operator id that is not a number" 2 op 978 977 ""
+gaining_by_ids "a sandbox account id that is not a number" 2 1000 sb 977 ""
+gaining_by_ids "a sandbox group id that is not a number" 2 1000 978 sbg ""
+gaining_by_ids "an empty sandbox group id" 2 1000 978 "" ""
+gaining_by_ids "an exempt group id that is not a number" 2 1000 978 977 ops
+gaining_status=0 gaining_got=""
+ai_tools_project_permissions__find_entry_gaining_permissions gaining_got \
+    "$(printf '%s\n' user::rw- group::r-- group:990:rw- mask::r-- other::---)" rw- "" 1000 978 977 990 \
+    || gaining_status=$?
+(( gaining_status == 1 )) && pass "gaining entry: the exempt group's entry, its id given -> 1" \
+    || fail "gaining entry: the exempt group's entry, its id given -> ${gaining_status} '${gaining_got}'"
+gaining_is "control: the same entry without an exempt group" rw- "" 0 "group:990:rw-" \
+    user::rw- group::r-- group:990:rw- mask::r-- other::---
+gaining_status=0
+ai_tools_project_permissions__find_entry_gaining_permissions 'not a name' "${gaining_valid_acl}" rw- "" 1000 978 977 "" \
+    || gaining_status=$?
+(( gaining_status == 2 )) && pass "gaining entry: an output that is not a variable name -> 2" \
+    || fail "gaining entry: an output that is not a variable name -> ${gaining_status}"
+
+# The calculation over every case of one named entry: owner permissions, current mask and entry each over the eight
+# triples, for a named user and a named group, in the access ACL and in the default one. The access case proposes
+# the owner's permissions as the claim does; the default case proposes `rwx` and varies the owner, which must not change
+# its answer. The expected result is computed here, apart from the library: the bits the entry holds that the proposed
+# mask adds to the current one. Every case is asserted, a mismatch printing its inputs and both results, and each row
+# then holds the number of gains to its count.
+gaining_letters=(--- --x -w- -wx r-- r-x rw- rwx)
+gaining_table_row() {  # gaining_table_row <access|default> <user|group> <want-gains>
+    local acl_type="$1" tag="$2" want_gains="$3" text line want_status got status prefix="" proposed_default=""
+    local -i owner mask entry gained gains=0 cases=0 mismatches=0
+    [[ "${acl_type}" == default ]] && prefix=default: proposed_default=rwx
+    for (( owner = 0; owner < 8; owner++ )); do
+        for (( mask = 0; mask < 8; mask++ )); do
+            for (( entry = 0; entry < 8; entry++ )); do
+                line="${prefix}${tag}:5001:${gaining_letters[entry]}"
+                if [[ "${acl_type}" == access ]]; then
+                    text="user::${gaining_letters[owner]}"$'\n'"${line}"$'\n'"group::---"$'\n'"mask::${gaining_letters[mask]}"$'\n'"other::---"
+                    gained=$(( entry & owner & ~mask & 7 ))
+                else
+                    text="user::rwx"$'\n'"group::---"$'\n'"other::---"$'\n'"default:user::rwx"$'\n'"${line}"
+                    text+=$'\n'"default:group::---"$'\n'"default:mask::${gaining_letters[mask]}"$'\n'"default:other::---"
+                    gained=$(( entry & 7 & ~mask ))
+                fi
+                want_status=1; (( gained == 0 )) || { want_status=0; gains+=1; }
+                got="" status=0
+                ai_tools_project_permissions__find_entry_gaining_permissions got "${text}" "${gaining_letters[owner]}" \
+                    "${proposed_default}" 1000 978 977 "" || status=$?
+                cases+=1
+                if (( status != want_status )) || { (( want_status == 0 )) && [[ "${got}" != "${line}" ]]; } \
+                        || { (( want_status == 1 )) && [[ -n "${got}" ]]; }; then
+                    mismatches+=1
+                    fail "gaining entry, case: ${acl_type} ${tag} owner ${gaining_letters[owner]} mask ${gaining_letters[mask]} entry ${gaining_letters[entry]} proposed ${gaining_letters[owner]}/${proposed_default:-none}: got ${status} '${got}', want ${want_status}"
+                fi
+            done
+        done
+    done
+    if (( mismatches == 0 && cases == 512 && gains == want_gains )); then
+        pass "gaining entry, table: ${acl_type} ${tag}: ${cases} cases, ${gains} gain a bit"
+    else
+        fail "gaining entry, table: ${acl_type} ${tag}: ${cases} cases, ${gains} gains (want 512, ${want_gains}), ${mismatches} mismatched"
+    fi
+}
+gaining_table_row access user 169
+gaining_table_row access group 169
+gaining_table_row default user 296
+gaining_table_row default group 296
+
+# The live control: the write ai-tools-setfacl makes, applied by setfacl to a fixture of each named shape and of each
+# control, and the entry's effective permissions read before and after. The calculation names an entry exactly
+# where the write adds a bit to what that entry grants; a write that only narrows an entry is not a gain. This run's
+# account and group stand in for the operator and the sandbox group, and uid 65533 for the other account.
+if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; then
+    live_gaining="${TESTDIR}/gaining-live" live_uid="$(id -u)" live_gid="$(id -g)"
+    mkdir -p "${live_gaining}"
+    effective_of() {  # effective_of <path> <entry-prefix>: the effective permissions getfacl prints for the entry
+        local acl line=""
+        acl="$(command getfacl -p -n -- "$1" 2>/dev/null)" || { printf '?'; return; }
+        while IFS= read -r line; do [[ "${line}" == "$2:"* ]] && break; line=""; done <<< "${acl}"
+        [[ -n "${line}" ]] || { printf '?'; return; }
+        if [[ "${line}" == *"#effective:"* ]]; then printf '%s' "${line##*#effective:}"; else printf '%s' "${line##*:}"; fi
+    }
+    added_bits() {  # added_bits <before> <after>: the letters <after> holds that <before> does not, `-` elsewhere
+        local index result=""
+        for index in 0 1 2; do
+            if [[ "${2:index:1}" != - && "${1:index:1}" == - ]]; then result+="${2:index:1}"; else result+=-; fi
+        done
+        printf '%s' "${result}"
+    }
+    live_gaining_case() {  # live_gaining_case <what> <type> <mode> <acl-modification> <entry-prefix> [expect-loss]
+        local what="$1" type="$2" mode="$3" modification="$4" prefix="$5" expect_loss="${6:-}" path before after added
+        local acl_text got="" status=0 owner_mask="" default_mask="" removed
+        path="${live_gaining}/${what// /-}"
+        if [[ "${type}" == d ]]; then mkdir "${path}"; default_mask=rwx; else : > "${path}"; fi
+        chmod "${mode}" "${path}"
+        if ! setfacl -n -m "${modification}" "${path}" 2>/dev/null; then
+            fail "gaining entry, live: ${what}: setfacl refused the fixture's entry"; return
+        fi
+        before="$(effective_of "${path}" "${prefix}")"
+        acl_text="$(command getfacl --absolute-names --omit-header --numeric --no-effective -- "${path}" 2>/dev/null)"
+        ai_tools_project_permissions__get_owner_permissions owner_mask "$(stat -c '%a' -- "${path}")"
+        ai_tools_project_permissions__find_entry_gaining_permissions got "${acl_text}" "${owner_mask}" "${default_mask}" \
+            1 2 "${live_gid}" "" || status=$?
+        setfacl -n -m "user:${live_uid}:rwx,group:${live_gid}:rwx,other::---,mask::${owner_mask}" "${path}"
+        [[ "${type}" == d ]] && setfacl -d -m "user:${live_uid}:rwx,group:${live_gid}:rwx,other::---" "${path}"
+        after="$(effective_of "${path}" "${prefix}")"
+        added="$(added_bits "${before}" "${after}")"
+        if [[ "${before}" == '?' || "${after}" == '?' ]]; then
+            fail "gaining entry, live: ${what}: the entry's effective permissions did not read (${before} -> ${after})"
+        elif [[ "${added}" != --- && "${status}" == 0 ]] || [[ "${added}" == --- && "${status}" == 1 ]]; then
+            pass "gaining entry, live: ${what}: ${prefix} ${before} -> ${after}, added ${added}, calculation ${status}${got:+ (${got})}"
+        else
+            fail "gaining entry, live: ${what}: ${prefix} ${before} -> ${after}, added ${added}, but the calculation is ${status}${got:+ (${got})}"
+        fi
+        if [[ -n "${expect_loss}" ]]; then
+            removed="$(added_bits "${after}" "${before}")"
+            if [[ "${removed}" != --- ]]; then
+                pass "gaining entry, live: ${what}: the write takes ${removed} away from the entry in effect"
+            else
+                fail "gaining entry, live: ${what}: the narrowing control lost no bit (${before} -> ${after}) -- it is not evidence"
+            fi
+        fi
+    }
+    if setfacl -m "u:65533:r--" "${live_gaining}" 2>/dev/null; then
+        setfacl -b "${live_gaining}"
+        live_gaining_case "640 file rw- entry" f 640 "u:65533:rw-,m::r--" "user:65533"
+        live_gaining_case "604 file rw- entry" f 604 "u:65533:rw-,m::---" "user:65533"
+        live_gaining_case "750 directory rwx entry" d 750 "u:65533:rwx,m::r-x" "user:65533"
+        live_gaining_case "directory default rwx entry" d 750 "d:u:65533:rwx,d:m::r-x" "default:user:65533"
+        live_gaining_case "control 660 file rw- entry" f 660 "u:65533:rw-,m::rw-" "user:65533"
+        live_gaining_case "control 640 file r-- entry" f 640 "u:65533:r--,m::r--" "user:65533"
+        live_gaining_case "control default entry in effect" d 750 "d:u:65533:r-x,d:m::r-x" "default:user:65533"
+        # The narrowing control: a file chmod'ed 640 whose mask the fixture then sets to rwx, so it reads 670, holds
+        # an rwx entry in effect; the walk's rw- takes execute away and does not add a bit, so the calculation answers 1
+        # where a test of changed permissions would not, and the loss is asserted beside it.
+        live_gaining_case "control 670 file (640 under an rwx mask) rwx entry narrowed" f 640 "u:65533:rwx,m::rwx" \
+            "user:65533" expect-loss
+    else
+        skip "gaining entry, live" "setfacl refused an ACL on ${TESTDIR}"
+    fi
+else
+    skip "gaining entry, live" "setfacl or getfacl not installed"
+fi
+
+section "project-permissions: the exempt group, one decision per path (unit)"
+# get_exempt_group_id over a table of paths, compared by component against the clone area's one definition: the area's
+# descendants take the operators group's id, the area itself, a sibling sharing its name as a prefix and a path
+# elsewhere take none, and so does an id that is not one.
+exempt_is() {  # exempt_is <what> <path> <operators-gid> <want>
+    local got="unset"
+    ai_tools_project_permissions__get_exempt_group_id got "$2" "$3"
+    [[ "${got}" == "$4" ]] && pass "exempt group: $1 -> '${got}'" || fail "exempt group: $1 -> '${got}', want '$4'"
+}
+exempt_area="${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}"
+[[ "${exempt_area}" == /var/opt/ai-tools/sandbox-projects ]] \
+    && pass "exempt group: the clone area is /var/opt/ai-tools/sandbox-projects" \
+    || fail "exempt group: the clone area reads '${exempt_area}'"
+exempt_is "a clone under the area" "${exempt_area}/clone" 990 990
+exempt_is "a file deep under the area" "${exempt_area}/clone/sub/file" 990 990
+exempt_is "the area itself" "${exempt_area}" 990 ""
+exempt_is "the area with a trailing slash" "${exempt_area}/" 990 ""
+exempt_is "a sibling sharing the area's name as a prefix" "${exempt_area}-other/clone" 990 ""
+exempt_is "the area's parent" "${exempt_area%/*}/clone" 990 ""
+exempt_is "a path elsewhere" /home/op/project 990 ""
+exempt_is "an operators group that did not resolve" "${exempt_area}/clone" "" ""
+exempt_is "an operators group id that is not a number" "${exempt_area}/clone" ops ""
+# The reader over a stubbed group database: a resolved group gives its id, and a group the database does not hold,
+# or one whose id field is not a number, gives none with status 1.
+exempt_read() {  # exempt_read <what> <getent-output|absent> <want-status> <want-id>
+    local got="unset" status=0
+    if [[ "$2" == absent ]]; then getent() { return 2; }; else getent() { printf '%s\n' "${exempt_entry}"; }; fi
+    exempt_entry="$2"
+    ai_tools_project_permissions__read_operators_group_id got || status=$?
+    unset -f getent
+    (( status == $3 )) && [[ "${got}" == "$4" ]] && pass "operators group id: $1 -> ${status} '${got}'" \
+        || fail "operators group id: $1 -> ${status} '${got}', want $3 '$4'"
+}
+exempt_read "a resolved group" "ai-ops:x:990:op" 0 990
+exempt_read "a group the database does not hold" absent 1 ""
+exempt_read "an id field that is not a number" "ai-ops:x:ops:op" 1 ""
+
 section "project-permissions: group_check, the repair's postconditions (unit)"
 # The owner, group and mode come from the real fixture; its ACL from a canned getfacl. The fixture belongs to this run's
 # account and group, which stand in for the sandbox account and the sandbox group; the operator is uid 4242.
@@ -417,7 +703,7 @@ gc_is() {  # gc_is <what> <path> <want-outcome> <sandbox-uid> <sandbox-gid> <fix
     local what="$1" path="$2" want="$3" sandbox_uid="$4" sandbox_gid="$5" outcome detail
     shift 5
     printf '%s\n' "$@" > "${acl_fixture}"
-    ai_tools_project_permissions__check_group "${path}" "${work}" "${op_uid}" "${sandbox_uid}" "${sandbox_gid}" \
+    ai_tools_project_permissions__check_group "${path}" "${work}" "${op_uid}" "${sandbox_uid}" "${sandbox_gid}" "" \
         outcome detail
     if [[ "${outcome}" == "${want}" ]]; then
         pass "group_check: ${what} -> ${want}${detail:+ (${detail})}"
@@ -475,6 +761,53 @@ gc_is "control: a 0770 file whose named entries grant rwx" "${gc_file}" match "$
 chmod 0660 "${gc_file}"
 gc_is "owned by a third account" "${gc_file}" drift 4343 "${my_gid}" "${good_access[@]}"
 gc_is "in another group" "${gc_file}" drift "${my_uid}" 4343 "${good_access[@]}"
+# A path holding another account's masked entry reads as drift naming the entry as observed, ahead of its group;
+# the same entry in effect under the mask the walk writes is not one, and the path matches.
+chmod 0640 "${gc_file}"
+printf '%s\n' user::rw- user:65533:rw- group::r-- mask::r-- other::--- > "${acl_fixture}"
+ai_tools_project_permissions__check_group "${gc_file}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" gc_outcome \
+    gc_detail
+if [[ "${gc_outcome}" == drift && "${gc_detail}" == *"has a conflicting ACL entry user:65533:rw-"* ]]; then
+    pass "group_check: a file holding another account's masked entry -> drift (${gc_detail})"
+else
+    fail "group_check: a file holding another account's masked entry -> ${gc_outcome} (${gc_detail})"
+fi
+# The exempt group: the verification and the calculation the scan makes, given the same ACL and the group
+# get_exempt_group_id gives for a path, answer alike, for a path inside the clone area and one outside it. The fixture's
+# masked entry is gid 990's, standing in for the operators group.
+printf '%s\n' user::rw- group::r-- group:990:rw- mask::r-- other::--- > "${acl_fixture}"
+for exempt_case in inside outside unresolved; do
+    exempt_gid="" exempt_operators=990 exempt_scan_status=0 exempt_scan_entry=""
+    case "${exempt_case}" in
+        inside) exempt_label="a path inside the clone area" ;;
+        outside) exempt_label="a path outside the clone area" ;;
+        *) exempt_label="a path inside the clone area, the operators group unresolved" ;;
+    esac
+    exempt_path="${AI_TOOLS_PROJECT_PERMISSIONS__SANDBOX_ROOT}/clone/file"
+    [[ "${exempt_case}" == outside ]] && exempt_path=/srv/project/file
+    [[ "${exempt_case}" == unresolved ]] && exempt_operators=""
+    ai_tools_project_permissions__get_exempt_group_id exempt_gid "${exempt_path}" "${exempt_operators}"
+    ai_tools_project_permissions__find_entry_gaining_permissions exempt_scan_entry "$(cat -- "${acl_fixture}")" rw- "" \
+        "${op_uid}" "${my_uid}" "${my_gid}" "${exempt_gid}" || exempt_scan_status=$?
+    ai_tools_project_permissions__check_group "${gc_file}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "${exempt_gid}" \
+        gc_outcome gc_detail
+    exempt_verify_names=false
+    [[ "${gc_detail}" == *"has a conflicting ACL entry group:990:rw-"* ]] && exempt_verify_names=true
+    exempt_want=true; [[ "${exempt_case}" == inside ]] && exempt_want=false
+    # Inside the area the verification passes over the entry and reaches its next check, the operator's entry
+    # the fixture lacks, so the alternate verdict is that drift, named, and not any detail without the conflict.
+    exempt_alternate="access: user:${op_uid}: is written as no entry, not rwx"
+    if { (( exempt_scan_status == 0 )) && [[ "${exempt_want}" == true ]] && ${exempt_verify_names}; } \
+            || { (( exempt_scan_status == 1 )) && [[ "${exempt_want}" == false ]] && [[ "${gc_outcome}" == drift \
+                 && "${gc_detail}" == "${exempt_alternate}" ]]; }; then
+        pass "exempt group, ${exempt_label}: the scan's calculation (${exempt_scan_status}) and the verification (${gc_outcome}) agree"
+    else
+        fail "exempt group, ${exempt_label}: scan ${exempt_scan_status} '${exempt_scan_entry}', verification ${gc_outcome} (${gc_detail})"
+    fi
+done
+chmod 0660 "${gc_file}"
+gc_is "control: another account's entry in effect under the walk's mask" "${gc_file}" match "${my_uid}" "${my_gid}" \
+    user::rw- "user:${op_uid}:rwx" user:65533:rw- group::rw- "group:${my_gid}:rwx" mask::rw- other::---
 chmod g-s "${gc_dir}"  # a numeric chmod keeps a directory's setgid bit
 gc_is "a directory without setgid" "${gc_dir}" drift "${my_uid}" "${my_gid}" \
     "${good_dir_access[@]}" "${good_default[@]}"
@@ -519,7 +852,7 @@ export -n acl_fixture
 # is the control, and must read as a match.
 assert_live_group_check_outcome() {  # assert_live_group_check_outcome <what> <path> <want-outcome>
     local live_outcome='' live_detail=''
-    ai_tools_project_permissions__check_group "$2" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+    ai_tools_project_permissions__check_group "$2" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" \
         live_outcome live_detail
     [[ "${live_outcome}" == "$3" ]] \
         && pass "group_check, live: $1 -> $3${live_detail:+ (${live_detail})}" \
@@ -562,7 +895,7 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
         assert_fd_group_check_outcome() {  # assert_fd_group_check_outcome <what> <path> <want-outcome>
             local fd_outcome='' fd_detail='' fd
             exec {fd}< "$2"
-            ai_tools_project_permissions__check_group_fd "${fd}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+            ai_tools_project_permissions__check_group_fd "${fd}" "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" \
                 fd_outcome fd_detail
             exec {fd}<&-
             [[ "${fd_outcome}" == "$3" ]] \
@@ -599,7 +932,7 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
                 fd_outcome='' fd_detail=''
                 exec {named_fd}< "${named_path}"
                 ai_tools_project_permissions__check_group_fd "${named_fd}" "${work}" "${my_uid}" "${sandbox_stand_in}" \
-                    "${my_gid}" fd_outcome fd_detail
+                    "${my_gid}" "" fd_outcome fd_detail
                 exec {named_fd}<&-
                 want=drift; [[ "${named_entry}" != none ]] || want=match
                 [[ "${fd_outcome}" == "${want}" ]] \
@@ -622,7 +955,7 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
             fd_outcome='' fd_detail=''
             exec {named_fd}< "${sandbox_owned}"
             ai_tools_project_permissions__check_group_fd "${named_fd}" "${work}" "${operator_stand_in}" "${my_uid}" \
-                "${my_gid}" fd_outcome fd_detail
+                "${my_gid}" "" fd_outcome fd_detail
             exec {named_fd}<&-
             want=match; [[ "${named_entry}" != d:* ]] || want=drift
             [[ "${fd_outcome}" == "${want}" ]] \
@@ -631,7 +964,7 @@ if [[ -n "${acl_real}" ]] && command -v setfacl >/dev/null 2>&1; then
             [[ "${named_entry}" == none ]] || setfacl -n -x "${named_entry%:*}" "${sandbox_owned}"
         done
         fd_outcome='' fd_detail=''
-        ai_tools_project_permissions__check_group_fd 999 "${work}" "${op_uid}" "${my_uid}" "${my_gid}" \
+        ai_tools_project_permissions__check_group_fd 999 "${work}" "${op_uid}" "${my_uid}" "${my_gid}" "" \
             fd_outcome fd_detail
         [[ "${fd_outcome}" == unknown ]] \
             && pass "group_check_fd: a descriptor that is not open -> unknown (${fd_detail})" \
@@ -729,11 +1062,291 @@ feed"
         else
             skip "narrow entries: an unreadable path" "root reads through a closed directory"
         fi
+        # A list cut inside its last path names a path that was not listed, so the reader does not read it, beside
+        # the same path with its NUL as the control.
+        printf '%s' "${ne}/user-narrow" > "${work}/narrow.list"
+        narrow_status=0 narrow_detail=""; narrow_hits=()
+        ai_tools_project_permissions__find_paths_with_narrow_acl_entries "${work}/narrow.list" "${work}" "${ne}" \
+            "${my_uid}" "${my_gid}" narrow_hits narrow_detail || narrow_status=$?
+        if (( narrow_status == 1 && ${#narrow_hits[@]} == 0 )) && [[ "${narrow_detail}" == *"ends inside a path"* ]]; then
+            pass "narrow entries: a list whose last path does not end in a NUL -> status 1 (${narrow_detail})"
+        else
+            fail "narrow entries: an unterminated list -> status ${narrow_status} [${narrow_hits[*]:-}] (${narrow_detail})"
+        fi
+        assert_narrow_acl_entry_paths "control: the same path ending in its NUL" 0 "$(printf '%q ' "${ne}/user-narrow")" \
+            "${my_uid}" "${ne}/user-narrow"
     else
         skip "narrow entries" "setfacl refused an ACL on ${TESTDIR}"
     fi
 else
     skip "narrow entries" "setfacl or /usr/bin/python3 not installed"
+fi
+
+section "project-permissions: the ACLs the claim's scan reads (unit, live)"
+# Real ACLs set with setfacl and read back through the kernel's xattr. The reader returns a record for each path
+# the walk writes whose access or default ACL names another account or group, and for the root whatever it holds; each
+# record's ACL text is the form find_entry_gaining_permissions reads, so the scan's verdict is the calculation's
+# over the masks ai-tools-setfacl writes. A record whose text the calculation does not read shows as `unparsed`, apart
+# from `none`, so a text that does not parse is not read as a path with no entry. This run's account stands
+# in for the operator, uid 2 for the sandbox account, and this run's group for the sandbox group.
+assert_acl_records() {  # assert_acl_records <what> <want-status> <want-records> <path...>
+    local what="$1" want_status="$2" want_records="$3" read_status=0 read_detail="" index got="" entry=""
+    local owner_mask default_mask entry_status
+    local -a acl_records=()
+    shift 3
+    printf '%s\0' "$@" > "${work}/masked.list"
+    ai_tools_project_permissions__read_project_acl_records "${work}/masked.list" "${work}" "${ma}" \
+        "${scan_uid}" 2 "${scan_gid}" acl_records read_detail || read_status=$?
+    for (( index = 0; index < ${#acl_records[@]}; index += 6 )); do
+        entry=""
+        if [[ "${acl_records[index]}" == acl ]]; then
+            owner_mask="" default_mask="" entry_status=0
+            [[ "${acl_records[index+2]}" == d ]] && default_mask=rwx
+            ai_tools_project_permissions__get_owner_permissions owner_mask "${acl_records[index+3]}" || owner_mask=bad
+            ai_tools_project_permissions__find_entry_gaining_permissions entry "${acl_records[index+5]}" "${owner_mask}" \
+                "${default_mask}" "${scan_uid}" 2 "${scan_gid}" "" || entry_status=$?
+            case "${entry_status}" in
+                0) ;;
+                1) entry="none" ;;
+                *) entry="unparsed" ;;
+            esac
+        elif [[ "${acl_records[index]}" == skip ]]; then
+            entry="${acl_records[index+5]}"
+        fi
+        got+="${acl_records[index]}:${acl_records[index+1]#"${ma}"}:${acl_records[index+2]}:${entry} "
+    done
+    if (( read_status == want_status )) && [[ "${got}" == "${want_records}" ]]; then
+        pass "scan reader: ${what} -> status ${read_status} [${got}]${read_detail:+ (${read_detail})}"
+    else
+        fail "scan reader: ${what} -> status ${read_status} [${got}] (${read_detail}), want ${want_status} [${want_records}]"
+    fi
+}
+if command -v setfacl >/dev/null 2>&1 && [[ -x /usr/bin/python3 ]]; then
+    ma="${TESTDIR}/masked-scan" scan_uid="$(id -u)" scan_gid="$(id -g)"
+    mkdir -p "${ma}/defaults" "${ma}/sub"
+    chmod 0750 "${ma}" "${ma}/defaults" "${ma}/sub"
+    for ma_name in other-group plain operator-only sealed "line
+feed"; do : > "${ma}/${ma_name}"; chmod 0640 "${ma}/${ma_name}"; done
+    : > "${ma}/sub/inner"; chmod 0640 "${ma}/sub/inner"
+    if setfacl -n -m "d:u:65533:rwx,d:m::r-x" "${ma}/defaults" 2>/dev/null; then
+        setfacl -n -m "g:65533:rw-,m::r--" "${ma}/other-group"
+        setfacl -n -m "u:${scan_uid}:rwx,m::r--" "${ma}/operator-only"
+        setfacl -n -m "u:65533:rw-,m::---" "${ma}/sealed"; chmod 0600 "${ma}/sealed"
+        setfacl -n -m "u:65533:rw-,m::r--" "${ma}/line
+feed" "${ma}/sub/inner"
+        assert_acl_records "a tree of each shape, the root first" 0 \
+            "acl::d:none acl:/defaults:d:default:user:65533:rwx acl:/other-group:f:group:65533:rw- acl:/line
+feed:f:user:65533:rw- " \
+            "${ma}" "${ma}/defaults" "${ma}/other-group" "${ma}/plain" "${ma}/operator-only" "${ma}/sealed" \
+            "${ma}/gone" "${ma}/line
+feed"
+        # Read with another sandbox group id, the file sits in a group other than the sandbox group, which the walk
+        # writes all the same.
+        scan_gid_saved="${scan_gid}" scan_gid=4243
+        assert_acl_records "a file in a group other than the sandbox group" 0 "acl:/other-group:f:group:65533:rw- " \
+            "${ma}/other-group"
+        scan_gid="${scan_gid_saved}"
+        # The file belongs to this run's account; read with another operator id, it is a path the walk does not write.
+        scan_uid_saved="${scan_uid}" scan_uid=4242
+        assert_acl_records "a path held by an account other than the operator and the sandbox account" 0 "" \
+            "${ma}/other-group"
+        # The root takes a record whatever it holds: one the walk does not write says why, so a reading without a record
+        # of it is told from one that read it.
+        assert_acl_records "a root held by another account takes a skip record" 0 "skip::d:owner " "${ma}"
+        scan_uid="${scan_uid_saved}"
+        chmod 0700 "${ma}"
+        assert_acl_records "an owner-only root takes a skip record" 0 "skip::d:owner-only " "${ma}"
+        chmod 0750 "${ma}"
+        assert_acl_records "control: the open root takes its ACL record" 0 "acl::d:none " "${ma}"
+        assert_acl_records "a child gone since the walk listed it is not a record" 0 "" "${ma}/gone"
+        assert_acl_records "control: the same list with a child that is there" 0 "acl:/other-group:f:group:65533:rw- " \
+            "${ma}/gone" "${ma}/other-group"
+        scan_uid_saved="${scan_uid}" scan_uid=4242
+        scan_uid=op
+        assert_acl_records "an operator id that is not a number" 1 "" "${ma}"
+        scan_uid="${scan_uid_saved}"
+        mv "${ma}/sub" "${ma}/sub.aside"; ln -s sub.aside "${ma}/sub"
+        assert_acl_records "a directory on the way swapped for a symlink, after a record" 1 \
+            "acl:/other-group:f:group:65533:rw- unread:/sub/inner:: " "${ma}/other-group" "${ma}/sub/inner"
+        rm -f "${ma}/sub"; mv "${ma}/sub.aside" "${ma}/sub"
+        assert_acl_records "control: the same path through the real directory" 0 \
+            "acl:/sub/inner:f:user:65533:rw- " "${ma}/sub/inner"
+        assert_acl_records "a path outside the root" 1 "unread:${TESTDIR}/outside:: " "${TESTDIR}/outside"
+        # A list cut inside its last path: the reader stops before its first record, and the stream does not hold an end
+        # record. The control is the same path ending in its NUL, the list every assert_acl_records row writes.
+        printf '%s' "${ma}/other-group" > "${work}/masked.list"
+        cut_status=0 cut_detail=""; cut_records=()
+        ai_tools_project_permissions__read_project_acl_records "${work}/masked.list" "${work}" "${ma}" "${scan_uid}" 2 \
+            "${scan_gid}" cut_records cut_detail || cut_status=$?
+        if (( cut_status == 1 && ${#cut_records[@]} == 0 )) && [[ "${cut_detail}" == *"ends inside a path"* ]]; then
+            pass "scan reader: a list whose last path does not end in a NUL -> status 1 (${cut_detail})"
+        else
+            fail "scan reader: an unterminated list -> status ${cut_status} [${cut_records[*]:-}] (${cut_detail})"
+        fi
+        if (( EUID != 0 )); then
+            mkdir -p "${ma}/closed"; : > "${ma}/closed/inside"; chmod 0000 "${ma}/closed"
+            assert_acl_records "a path that does not open, after a record" 1 \
+                "acl:/other-group:f:group:65533:rw- unread:/closed/inside:: " "${ma}/other-group" "${ma}/closed/inside"
+            chmod 0700 "${ma}/closed"
+        else
+            skip "scan reader: a path that does not open" "root reads through a closed directory"
+        fi
+        # The `every` selection, the one clone opening reads: every listed directory and regular file takes a record,
+        # an owner-only file, one held by another account and one without another account's entry among them, beside
+        # the claim's selection over the same list as the control that leaves those out.
+        printf '%s\0' "${ma}" "${ma}/plain" "${ma}/sealed" "${ma}/gone" > "${work}/every.list"
+        every_status=0 every_detail=""; every_records=()
+        ai_tools_project_permissions__read_tree_acl_records "${work}/every.list" "${work}" "${ma}" every_records \
+            every_detail || every_status=$?
+        every_got=""
+        for (( index = 0; index < ${#every_records[@]}; index += 6 )); do
+            every_got+="${every_records[index]}:${every_records[index+1]#"${ma}"}:${every_records[index+3]}:${every_records[index+4]} "
+        done
+        if (( every_status == 0 )) && [[ "${every_got}" == "acl::750:${scan_gid} acl:/plain:640:${scan_gid} acl:/sealed:600:${scan_gid} " ]]; then
+            pass "tree reader: every listed path takes a record, the owner-only one included -> [${every_got}]"
+        else
+            fail "tree reader: status ${every_status} [${every_got}] (${every_detail})"
+        fi
+        assert_acl_records "control: the claim's selection over the same list leaves the plain and the sealed file out" 0 \
+            "acl::d:none " "${ma}" "${ma}/plain" "${ma}/sealed" "${ma}/gone"
+        # A read of the descriptor held that fails is not a path that is gone: the records program is run
+        # with os.getxattr replaced for one path by a call failing ENOENT, and the path reads as unread, the stream
+        # still ends in its end record, and the program exits 4. The same program with the real call is the control.
+        records_run() {  # records_run <prelude> <path...>: the records program, the prelude run ahead of its body
+            local prelude="$1" status=0 detail=""
+            shift
+            printf '%s\0' "$@" > "${work}/records.list"
+            /usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}${prelude}${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS}" \
+                "${ma}" "${scan_uid}" 2 "${scan_gid}" claim < "${work}/records.list" > "${work}/records.out" \
+                2>/dev/null || status=$?
+            run_records=()
+            _ai_tools_project_permissions__read_record_capture "${work}/records.out" "$#" run_records detail \
+                || status="${status}+capture"
+            run_status="${status}"
+        }
+        failing_lookup='
+_real_getxattr = os.getxattr
+def _failing_getxattr(path, *arguments, **keywords):
+    if os.readlink(path).endswith("/other-group"):
+        raise OSError(errno.ENOENT, "a lookup that failed")
+    return _real_getxattr(path, *arguments, **keywords)
+os.getxattr = _failing_getxattr
+'
+        records_run "${failing_lookup}" "${ma}/other-group"
+        if [[ "${run_status}" == 4 && "${run_records[0]:-}" == unread && "${run_records[5]:-}" == ENOENT ]]; then
+            pass "scan reader: a read of the descriptor held that fails ENOENT reads as unread, exit 4, the stream whole"
+        else
+            fail "scan reader: a failed descriptor read: status ${run_status}, [${run_records[*]:-}]"
+        fi
+        records_run "" "${ma}/other-group"
+        if [[ "${run_status}" == 0 && "${run_records[0]:-}" == acl ]]; then
+            pass "scan reader: control: the same path with the real call reads as its ACL record"
+        else
+            fail "scan reader: control: status ${run_status}, [${run_records[*]:-}] -- the case above is not evidence"
+        fi
+    else
+        skip "scan reader" "setfacl refused a default ACL on ${TESTDIR}"
+    fi
+else
+    skip "scan reader" "setfacl or /usr/bin/python3 not installed"
+fi
+
+section "project-permissions: the records stream's end, and a decoded ACL's validation (unit)"
+# _ai_tools_project_permissions__read_record_capture over crafted streams: a whole stream ends in an `end` record
+# counting the records before it and the paths listed; a stream short of it, one whose counts differ, one cut inside
+# a record, and a capture that does not read are each incomplete, with the whole records before the cut kept.
+capture_is() {  # capture_is <what> <file> <listed-count> <want-status> <want-records>
+    local status=0 detail="" got=""
+    local -a records=()
+    _ai_tools_project_permissions__read_record_capture "$2" "$3" records detail || status=$?
+    got="${records[*]:-}"
+    if (( status == $4 )) && [[ "${got}" == "$5" ]]; then
+        pass "records stream: $1 -> ${status} [${got}]${detail:+ (${detail})}"
+    else
+        fail "records stream: $1 -> ${status} [${got}] (${detail}), want $4 [$5]"
+    fi
+}
+record_stream() { printf '%s\0' "$@" > "${work}/stream"; }
+record_stream acl /p/a f 640 10 "user::rw-" end 1 2 "" "" ""
+capture_is "a whole stream" "${work}/stream" 2 0 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-"
+capture_is "a stream short of its end record" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" end 1 3 "" "" ""
+capture_is "an end record counting another number of paths" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" end 2 2 "" "" ""
+capture_is "an end record counting another number of records" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" end 1 2 "" ""
+capture_is "a stream whose end record is a field short" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" unread /p/b f
+capture_is "a stream cut inside a record" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+# The last field cut short leaves five fields, the last without its NUL: the record goes with it.
+record_stream acl /p/a f 640 10 "user::rw-" acl /p/b f 640 10; printf 'user::r' >> "${work}/stream"
+capture_is "a stream cut inside its last field" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+capture_is "a capture that does not read" "${work}/no-such-stream" 2 1 ""
+
+# _ai_tools_project_permissions__read_narrow_capture over crafted streams: the narrow reader's hits end in an `end`
+# record counting them and the paths listed, and a stream short of it, cut inside it or inside a hit, or counting
+# otherwise is incomplete, with the whole hits before the cut kept.
+narrow_capture_is() {  # narrow_capture_is <what> <file> <listed-count> <want-status> <want-paths>
+    local status=0 detail="" got=""
+    local -a paths=()
+    _ai_tools_project_permissions__read_narrow_capture "$2" "$3" paths detail || status=$?
+    got="${paths[*]:-}"
+    if (( status == $4 )) && [[ "${got}" == "$5" ]]; then
+        pass "narrow stream: $1 -> ${status} [${got}]${detail:+ (${detail})}"
+    else
+        fail "narrow stream: $1 -> ${status} [${got}] (${detail}), want $4 [$5]"
+    fi
+}
+record_stream /p/a end 1 2
+narrow_capture_is "a whole stream" "${work}/stream" 2 0 "/p/a"
+record_stream end 0 2
+narrow_capture_is "a whole stream without a hit" "${work}/stream" 2 0 ""
+record_stream /p/a
+narrow_capture_is "a stream short of its end record" "${work}/stream" 2 1 "/p/a"
+record_stream /p/a end 1
+narrow_capture_is "a stream cut inside its end record" "${work}/stream" 2 1 "/p/a"
+record_stream /p/a end 2 2
+narrow_capture_is "an end record counting another number of hits" "${work}/stream" 2 1 "/p/a"
+record_stream /p/a end 1 3
+narrow_capture_is "an end record counting another number of paths" "${work}/stream" 2 1 "/p/a"
+record_stream /p/a; printf '/p/b' >> "${work}/stream"
+narrow_capture_is "a stream cut inside a hit" "${work}/stream" 2 1 "/p/a"
+: > "${work}/stream"
+narrow_capture_is "an empty stream" "${work}/stream" 2 1 ""
+narrow_capture_is "a capture that does not read" "${work}/no-such-stream" 2 1 ""
+
+# decode_acl over crafted values: each value outside the form the kernel writes raises, ahead of any reader's filter,
+# beside a valid control holding a named entry under a mask.
+if [[ -x /usr/bin/python3 ]]; then
+    decode_is() {  # decode_is <what> <want: ok|error> <python list of (tag, perm, id)>
+        local got
+        got="$(/usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}"'
+entries = '"$3"'
+data = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *entry) for entry in entries)
+try:
+    decode_acl(data)
+    print("ok")
+except ValueError as error:
+    print("error: %s" % error)
+' 2>&1)"
+        if [[ "${got}" == "$2"* ]]; then pass "decode: $1 -> ${got}"; else fail "decode: $1 -> ${got}, want $2"; fi
+    }
+    undefined=0xFFFFFFFF
+    base="(0x01, 6, ${undefined}), (0x04, 4, ${undefined}), (0x20, 0, ${undefined})"
+    decode_is "control: a valid ACL with a named entry under a mask" ok "[${base}, (0x02, 6, 5001), (0x10, 4, ${undefined})]"
+    decode_is "control: the base entries alone" ok "[${base}]"
+    decode_is "a header alone" error "[]"
+    decode_is "an entry set short of other::" error "[(0x01, 6, ${undefined}), (0x04, 4, ${undefined})]"
+    decode_is "an unknown tag" error "[${base}, (0x40, 4, ${undefined})]"
+    decode_is "a permission field outside rwx" error "[${base}, (0x02, 8, 5001), (0x10, 4, ${undefined})]"
+    decode_is "a qualifier on a base entry" error "[(0x01, 6, 0), (0x04, 4, ${undefined}), (0x20, 0, ${undefined})]"
+    decode_is "a named entry without a qualifier" error "[${base}, (0x02, 6, ${undefined}), (0x10, 4, ${undefined})]"
+    decode_is "one identity twice" error "[${base}, (0x02, 6, 5001), (0x02, 4, 5001), (0x10, 4, ${undefined})]"
+    decode_is "a base entry twice" error "[${base}, (0x20, 0, ${undefined})]"
+    decode_is "a named entry without a mask" error "[${base}, (0x08, 6, 5001)]"
+else
+    skip "decode" "/usr/bin/python3 not installed"
 fi
 
 finish

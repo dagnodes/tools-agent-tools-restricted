@@ -136,7 +136,7 @@ claim    | enabled-blocked  | B/x       | -y | MSG-R8C7 | 1 | same    | -
 claim    | excluded         | W/k       | -y | MSG-W4S7 | 1 | same    | -
 claim    | inside           | L/sub     | -y | -        | 0 | changed | ai-tools-safedir
 claim    | inside-blocked   | W/k/deep  | -y | MSG-R8C7 | 1 | same    | -
-claim    | ancestor         | A         | -y | -        | 0 | changed | ai-tools-safedir
+claim    | ancestor         | A         | -y | -        | 1 | same    | -
 claim    | unregistered     | U         | -y | -        | 0 | changed | ai-tools-safedir
 create   | disabled         | pnew      | -  | -        | 1 | same    | -
 create   | disabled-blocked | B/pbnew   | -  | MSG-R8C7 | 1 | same    | -
@@ -145,7 +145,7 @@ create   | enabled-blocked  | B/lbnew   | -  | MSG-R8C7 | 1 | same    | -
 create   | excluded         | W/knew    | -  | MSG-W4S7 | 1 | same    | -
 create   | inside           | L/inew    | -  | -        | 0 | changed | ai-tools-safedir
 create   | inside-blocked   | W/k/ibnew | -  | MSG-R8C7 | 1 | same    | -
-create   | ancestor         | anew      | -  | -        | 0 | changed | ai-tools-safedir
+create   | ancestor         | anew      | -  | MSG-S3U5 | 1 | same    | -
 create   | unregistered     | unew      | -  | -        | 0 | changed | ai-tools-safedir
 remove   | disabled         | P         | -y | -        | 0 | changed | ?
 remove   | disabled-blocked | B/pb      | -y | -        | 0 | changed | ?

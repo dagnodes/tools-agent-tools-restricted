@@ -110,6 +110,8 @@ make_fixtures() {
     # token.
     N_SRC="$(ai_test_name src)"; N_C2="$(ai_test_name c2)"; N_C3="$(ai_test_name c3)"
     N_C4="$(ai_test_name c4)"; N_C5="$(ai_test_name c5)"
+    N_OPEN_ROOT="$(ai_test_name opening-root)"; N_OPEN_ENTRY="$(ai_test_name opening-entry)"
+    N_OPEN_AREA="$(ai_test_name opening-area)"; N_OPEN_GROUP="$(ai_test_name opening-group)"
     declare -gA N_CL=([077]="$(ai_test_name clone-077)" [027]="$(ai_test_name clone-027)" [002]="$(ai_test_name clone-002)")
     SRC="${R}/${N_SRC}"
     mk_operator_conf "${CONF}" "${PROJECTS_USER}" "${FOR_USER}"
@@ -230,7 +232,9 @@ norm() {
         -e "s#\\b${PROJECTS_GROUP}\\b#\$OPGRP#g" -e "s#\\b${FOR_GROUP}\\b#\$FORGRP#g" \
         -e "s#\\b${SANDBOX_GROUP}\\b#\$SBGRP#g" \
         -e "s#${N_SRC}#\$SRC#g" -e "s#${N_C2}#\$C2#g" -e "s#${N_C3}#\$C3#g" -e "s#${N_C4}#\$C4#g" \
-        -e "s#${N_C5}#\$C5#g" -e "s#${N_CL[077]}#\$CL077#g" -e "s#${N_CL[027]}#\$CL027#g" -e "s#${N_CL[002]}#\$CL002#g"
+        -e "s#${N_C5}#\$C5#g" -e "s#${N_CL[077]}#\$CL077#g" -e "s#${N_CL[027]}#\$CL027#g" -e "s#${N_CL[002]}#\$CL002#g" \
+        -e "s#${N_OPEN_ROOT}#\$OPENROOT#g" -e "s#${N_OPEN_ENTRY}#\$OPENENTRY#g" -e "s#${N_OPEN_AREA}#\$OPENAREA#g" \
+        -e "s#${N_OPEN_GROUP}#\$OPENGROUP#g"
 }
 # state_digest: the registries and the fixture tree (type, mode, path), less the shim, the log and git's internals,
 # hashed. Commit ids and times are left out, since they differ per run.
@@ -825,6 +829,425 @@ drive_rows() {
         cli_stub_reset
     fi
 
+    # ── B3b. Claim: the traverse grant inside a registered project ─────────────────────
+    # An ancestor the sandbox account does not traverse, inside the registered project ${R}/tgp: one holding uid 65533's
+    # entry under a mask of ---, one whose group entry holds search under that mask, in the projects user's group
+    # and in the sandbox group. The grant's mask would bring search into effect for the first two, so the claim does not
+    # offer it there and names the directory, the project and the entry; in the sandbox group, and for the same entry
+    # outside every project, the grant is offered as before, and a run without a terminal declines it and prints
+    # the setfacl. The claims take `--yes` and no answer typed, so the rows run on a host with SELinux enabled as well.
+    # A create at a location under the first ancestor is refused before anything exists.
+    section "ai-tools.projects.claim: the traverse grant inside a registered project"
+    local tg_dir
+    for tg_dir in tgp/n tgp/g tgp/s tgo/n; do
+        mkdir -p "${R}/${tg_dir}/inner"; printf '# inner\n' > "${R}/${tg_dir}/inner/README.md"
+    done
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${R}/tgp" "${R}/tgo"
+    chmod 0755 "${R}/tgp" "${R}/tgo"
+    chmod 0700 "${R}/tgp/n" "${R}/tgp/g" "${R}/tgp/s" "${R}/tgo/n"
+    chmod 0750 "${R}/tgp/n/inner" "${R}/tgp/g/inner" "${R}/tgp/s/inner" "${R}/tgo/n/inner"
+    chgrp "${SANDBOX_GROUP}" "${R}/tgp/s"
+    setfacl -n -m "u:65533:r-x,m::---" "${R}/tgp/n" "${R}/tgo/n"
+    setfacl -n -m "g::r-x,m::---" "${R}/tgp/g" "${R}/tgp/s"
+    tg_unchanged() {  # tg_unchanged <dir>: the directory holds no entry for the sandbox account, and its mask is ---
+        local acl; acl="$(getfacl -p -c -n -- "$1" 2>/dev/null)" || return 1
+        ! grep -q "^user:$(id -u "${SANDBOX_USER}"):" <<<"${acl}" && grep -qx "mask::---" <<<"${acl}"
+    }
+    tg_unchanged_entry() {  # tg_unchanged_entry <dir>: the directory holds no entry for the sandbox account
+        local acl; acl="$(getfacl -p -c -n -- "$1" 2>/dev/null)" || return 1
+        ! grep -q "^user:$(id -u "${SANDBOX_USER}"):" <<<"${acl}"
+    }
+    expect "control: the sandbox account cannot enter the named entry's directory" \
+        bash -c '! runuser -u "$1" -- test -x "$2"' _ "${SANDBOX_USER}" "${R}/tgp/n"
+    seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgp/n/inner"
+    expect "a claim under a directory whose named entry the grant would widen goes on" rc_is 0
+    expect "the block names the blocking directory"                   out_line_has_text "Blocking directory:" "${R}/tgp/n"
+    expect "the block names the registered project"                   out_line_has_text "Registered project:" "${R}/tgp"
+    expect "the block names the entry"                                out_line_has_text "Affected ACL entry:" "user:65533:r-x"
+    expect "the block names both masks"                               out_line_has_text "Access mask:" "--- -> --x"
+    expect "the block names the clone"                                out_has_text "atr projects clone"
+    expect "the grant is not offered there"                           out_lacks_text "parent directories block the agent"
+    expect "the directory's ACL is as it was"                         tg_unchanged "${R}/tgp/n"
+    seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgp/g/inner"
+    expect "an owning group of another group: the block names its entry" \
+        out_line_has_text "Affected ACL entry:" "group::r-x (owning group ${PROJECTS_GROUP})"
+    expect "and the grant is not offered there"                       out_lacks_text "parent directories block the agent"
+    expect "and the directory's ACL is as it was"                     tg_unchanged "${R}/tgp/g"
+    seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgp/s/inner"
+    expect "an owning group that is the sandbox group: the grant is offered" out_has_text "parent directories block the agent"
+    expect "and its setfacl is printed without a terminal"            out_line_has_text "setfacl" "${R}/tgp/s"
+    expect "and no block names an entry"                              out_lacks_text "Affected ACL entry:"
+    seed; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/tgo/n/inner"
+    expect "outside every project the same entry leaves the grant offered" out_has_text "parent directories block the agent"
+    expect "and its setfacl is printed without a terminal"            out_line_has_text "setfacl" "${R}/tgo/n"
+    seed "@ ${R}/tgp"; cli_stub_reset; drive cli ai-tools.projects.create "${R}/tgp/n/new"
+    expect "a create under that directory is refused"                 rc_not0
+    expect "that refusal says nothing was created"                    out_has_text "Nothing has been created."
+    expect "and names the entry"                                      out_line_has_text "Affected ACL entry:" "user:65533:r-x"
+    expect "and the location does not exist"                          test ! -e "${R}/tgp/n/new"
+    # The review offers the grant on an ancestor inside the registered project ${R}/tgq, and the apply reads it again:
+    # a getfacl ahead of the real one on the run's PATH answers for that ancestor with uid 65533's entry under a mask
+    # of --- once the call log holds the gate's call, which comes between the question and the apply. The apply does
+    # not write, names the directory and the entry, does not print a setfacl command, and the claim, every step tried,
+    # closes completed with permission errors and without pointing at a command. The grant is accepted on a terminal,
+    # and a getenforce reporting SELinux disabled keeps the label step out, as B3's rows do.
+    local tgq_bin="${R}/getfacl-after-gate-bin" tgq_why=""
+    if ! runuser -u "${SANDBOX_USER}" -- test -x "${R}" 2>/dev/null; then
+        tgq_why="the sandbox account cannot enter ${R}, so the grant would fall on a directory outside the fixtures"
+    elif ! command -v script >/dev/null 2>&1; then
+        tgq_why="script(1) not available for a pseudo-terminal"
+    fi
+    if [[ -n "${tgq_why}" ]]; then
+        skip "the traverse grant read again at the apply" "${tgq_why}"
+    else
+        mkdir -p "${R}/tgq/a/inner" "${tgq_bin}"; printf '# inner\n' > "${R}/tgq/a/inner/README.md"
+        chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${R}/tgq"
+        chmod 0755 "${R}/tgq"; chmod 0700 "${R}/tgq/a"; chmod 0750 "${R}/tgq/a/inner"
+        printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\nif [ "$last" = "%s" ] && grep -q "^ai-tools-lockdown" "%s"; then\n    printf "user::rwx\\nuser:65533:r-x\\ngroup::---\\nmask::---\\nother::---\\n"; exit 0\nfi\nexec %s "$@"\n' \
+            "${R}/tgq/a" "${CLI_STUB_LOG}" "$(type -P getfacl)" > "${tgq_bin}/getfacl"
+        printf '#!/bin/sh\necho Disabled\n' > "${tgq_bin}/getenforce"
+        chmod 0755 "${tgq_bin}" "${tgq_bin}/getfacl" "${tgq_bin}/getenforce"
+        RUN_EXTRA_ENV=(PATH="${tgq_bin}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+        seed "@ ${R}/tgq"; cli_stub_reset
+        drive cli_tty 'y\n' ai-tools.projects.claim "$(f yes)" "${R}/tgq/a/inner"
+        expect "control: the review offers the grant on the ancestor"    out_has_text "parent directories block the agent"
+        expect "control: the gate runs ahead of the apply"               cli_called ai-tools-lockdown "^--gate${T}"
+        expect "the apply's own reading stops the grant"                 out_has_text "Traverse access was not granted."
+        expect "and names the entry"                                     out_line_has_text "Affected ACL entry:" "user:65533:r-x"
+        expect "and the mask it proposed"                                out_line_has_text "Proposed access mask:" "--- -> --x"
+        expect "the ancestor takes no entry for the sandbox account"      tg_unchanged_entry "${R}/tgq/a"
+        expect "no setfacl command is printed for it"                    out_lacks_text "setfacl -n -m u:${SANDBOX_USER}:--x"
+        expect "the claim ends at 1"                                     rc_is 1
+        expect "and closes completed with permission errors"             out_has_text "Claim completed with permission errors."
+        expect "without pointing at a command"                           out_has_text "Correct the reported errors before continuing work in this project."
+        RUN_EXTRA_ENV=()
+    fi
+    cli_stub_reset
+
+    # ── B4. Claim: another account's masked entry ───────────────────────────────────────
+    # A tree holding an entry for uid 65533 that the claim's mask would bring into effect, on a file and on a directory.
+    # The owner-side read lists both under the review's notice, with the entry, and leaves out the file under the left
+    # directory and the plain file beside them; the helpers are stubs, so the walk itself is unit/setfacl.sh's.
+    section "ai-tools.projects.claim: a path whose ACL holds another account's masked entry"
+    mkdir -p "${R}/pm/dir"; : > "${R}/pm/file"; : > "${R}/pm/dir/inner"; : > "${R}/pm/plain"
+    chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pm"
+    chmod 0750 "${R}/pm" "${R}/pm/dir"; chmod 0640 "${R}/pm/file" "${R}/pm/dir/inner" "${R}/pm/plain"
+    setfacl -n -m "u:65533:rw-,m::r--" "${R}/pm/file"; setfacl -n -m "u:65533:rwx,m::r-x" "${R}/pm/dir"
+    # The file under the left directory holds a masked entry of its own, so its absence from the notice is the left
+    # directory's doing, which a re-claim after the directory's entry is removed shows.
+    setfacl -n -m "u:65533:rw-,m::r--" "${R}/pm/dir/inner"
+    # The operators group's entry is passed over under the clone area alone, so outside it the notice lists the file.
+    : > "${R}/pm/ops"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pm/ops"; chmod 0640 "${R}/pm/ops"
+    setfacl -n -m "g:ai-ops:rw-,m::r--" "${R}/pm/ops"
+    seed
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pm"
+    expect "a first claim over masked entries exits 0"                rc_is 0
+    # notice_lists <entry> <path>: the notice names <entry> on a line and <path> on the line after it.
+    notice_lists() {
+        local entry_lines
+        entry_lines="$(grep -A1 -F -- "$1" <<<"${out}")" || entry_lines=""
+        grep -qxF -- "        $2" <<<"${entry_lines}"
+    }
+    expect "the review prints the notice"                             out_has_text "NOTICE: some paths may be skipped during the claim"
+    expect "the notice counts the three conflicting entries"          out_line_has_text "Conflicting ACL entries:" "3 paths"
+    expect "the notice lists the file under its entry"                notice_lists "user:65533:rw-" "${R}/pm/file"
+    expect "the notice lists the directory under its entry"           notice_lists "user:65533:rwx" "${R}/pm/dir"
+    expect "the notice leaves out the file under the left directory"  out_lacks_text "${R}/pm/dir/inner"
+    expect "the notice leaves out the plain file"                     out_lacks_text "${R}/pm/plain"
+    expect "outside the clone area the notice lists the operators group's masked entry" \
+        notice_lists "group:$(getent group ai-ops | cut -d: -f3):rw-" "${R}/pm/ops"
+    expect "the claim still walks the tree"                           cli_called ai-tools-setfacl "${R}/pm$"
+    setfacl -x "u:65533" "${R}/pm/dir"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pm"
+    expect "with the directory's entry gone, the notice lists the file under it with its own entry" \
+        notice_lists "user:65533:rw-" "${R}/pm/dir/inner"
+    expect "and no longer the directory" bash -c '! grep -qxF -- "        $1" <<<"$2"' _ "${R}/pm/dir" "${out}"
+
+    # A project root holding such an entry is refused before the first write: a first claim under one code, a listed
+    # root and a disabled one under the other, each with the registry byte-identical and no helper reached. The same
+    # root without the entry is the control that the claim goes on.
+    mkdir -p "${R}/pr"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pr"; chmod 0750 "${R}/pr"
+    setfacl -n -m "u:65533:rwx,m::r-x" "${R}/pr"
+    local masked_line masked_code masked_before
+    for masked_line in "" "@ ${R}/pr" "% ${R}/pr"; do
+        if [[ -n "${masked_line}" ]]; then seed "${masked_line}"; masked_code=MSG-W8K8; else seed; masked_code=MSG-F3Q3; fi
+        masked_before="$(sha "${AL}")"
+        cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pr"
+        assert_msg "${masked_code}" "${out}" "a root holding a masked entry, registry '${masked_line:-none}', is refused"
+        expect "that refusal exits 1"                                 rc_is 1
+        expect "that refusal names the entry"                         out_has_text "user:65533:rwx"
+        expect "that refusal leaves the registry byte-identical"      test "$(sha "${AL}")" = "${masked_before}"
+        expect "that refusal reaches no helper"                       cli_log_empty
+    done
+    setfacl -x "u:65533" "${R}/pr"
+    seed; cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pr"
+    expect "control: the root without the entry is claimed"           rc_is 0
+
+    # On a re-claim, a file moved in with the projects user's group that holds a masked entry is left out of the group
+    # drift list, and a file in the sandbox group carrying an earlier claim's narrow entries and a masked entry is left
+    # out of the narrow-entry list, so neither is offered for a repair the walk does not make. The moved-in file beside
+    # them is the control that the drift scan ran. With that file gone and no other step pending, a second claim closes
+    # at 0 and prints the notice again.
+    claimed_fixture "${R}/pq"
+    : > "${R}/pq/left-drift"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pq/left-drift"; chmod 0640 "${R}/pq/left-drift"
+    setfacl -n -m "u:65533:rw-,m::r--" "${R}/pq/left-drift"
+    : > "${R}/pq/left-narrow"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${R}/pq/left-narrow"; chmod 0660 "${R}/pq/left-narrow"
+    setfacl -n -m "u:${PROJECTS_USER}:rw-,g:${SANDBOX_GROUP}:rw-,u:65533:rw-,m::r--" "${R}/pq/left-narrow"
+    seed "@ ${R}/pq"; seed_gc "${R}/pq"
+    cli_stub_reset; drive cli_stdout ai-tools.projects.claim "$(f format)" tsv "$(f yes)" "${R}/pq"
+    expect "control: the moved-in file is group drift"                out_line_has_text group-not-fixed "${R}/pq/moved-in.txt"
+    expect "the masked drifted file takes no row"                     out_lacks_text "${R}/pq/left-drift"
+    expect "the masked narrow file takes no row"                      out_lacks_text "${R}/pq/left-narrow"
+    expect "the notice lists both"                                    test -n "$(grep -F "${R}/pq/left-drift" "${R}/.stderr")" -a -n "$(grep -F "${R}/pq/left-narrow" "${R}/.stderr")"
+    expect "the page offers no entries repair"                        test -z "$(grep -F "ACL entries from an earlier claim" "${R}/.stderr")"
+    rm -f "${R}/pq/moved-in.txt"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pq"
+    expect "a second claim with only left paths closes at 0"          rc_is 0
+    expect "the second claim prints the notice again"                 out_has_text "NOTICE: some paths may be skipped during the claim"
+
+    # ── B4b. Claim: the permissions for others on a path the claim leaves ──────────────
+    # A claimed tree whose one other pending step would be the label, which a getenforce reporting SELinux disabled
+    # takes away, holding a file the claim leaves for uid 65533's masked entry, with read for others. The re-claim names
+    # the removal, runs `ai-tools-setfacl --remove-other-bits` and not the grant walk, and says so; with the permissions
+    # gone, as the helper leaves them (unit/setfacl.sh drives the helper), a second re-claim ends as a fully claimed
+    # project. The same tree with a `.git` to share, a question a run without a terminal answers yes, runs the grant
+    # walk and not the removal; a removal the stubbed helper fails, or whose output is not one `removed <count>` line,
+    # ends the claim as a step that did not complete, the last one pending, so without the question. A tree whose one
+    # path needing the removal comes past the review list's cap, in the order the scan reads the tree, still takes it.
+    section "ai-tools.projects.claim: the permissions for others on a path the claim leaves"
+    local removal_off="${R}/selinux-off-removal-bin" removal_tree
+    mkdir -p "${removal_off}"; printf '#!/bin/sh\necho Disabled\n' > "${removal_off}/getenforce"
+    chmod 0755 "${removal_off}" "${removal_off}/getenforce"
+    RUN_EXTRA_ENV=(PATH="${removal_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    for removal_tree in prm prg prf; do
+        claimed_fixture "${R}/${removal_tree}"; rm -f "${R}/${removal_tree}/moved-in.txt"
+        : > "${R}/${removal_tree}/left-o"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${R}/${removal_tree}/left-o"
+        chmod 0664 "${R}/${removal_tree}/left-o"; setfacl -n -m "u:65533:rw-,m::r--" "${R}/${removal_tree}/left-o"
+    done
+    # The repository git makes inside the claimed fixture inherits its setgid group and default ACL, which reads
+    # as a .git already shared; the projects user's own group makes it one the claim offers to share.
+    runuser -u "${PROJECTS_USER}" -- git -C "${R}/prg" init -q 2>/dev/null
+    chgrp "${PROJECTS_GROUP}" "${R}/prg/.git"
+    expect "control: the left file holds read for others under its masked entry" test "$(perm "${R}/prm/left-o")" = 644
+    seed "@ ${R}/prm"; seed_gc "${R}/prm"
+    cli_stub_reset; cli_stub_output ai-tools-setfacl "removed 1"; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
+    expect "a re-claim with such a path exits 0"                      rc_is 0
+    expect "the review names the removal"                             out_has_text "remove permissions for others (o=) from 1 path where"
+    expect "the claim runs the removal"                               cli_called ai-tools-setfacl "^--remove-other-bits${T}${R}/prm$"
+    expect "and no other ai-tools-setfacl walk"                       test "$(cli_call_count ai-tools-setfacl)" = 1
+    expect "the result line names the removal"                        out_has_text "Permissions for others (o=) removed from 1 path."
+    local removal_output
+    for removal_output in "" "removed 08" "removed 1 2"; do
+        cli_stub_reset; [[ -z "${removal_output}" ]] || cli_stub_output ai-tools-setfacl "${removal_output}"
+        drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
+        expect "a removal exiting 0 with output '${removal_output}' is a step that did not apply, exit 1" rc_is 1
+        expect "it says the permissions may remain (output '${removal_output}')" \
+            out_has_text "WARNING: permissions for others may remain"
+        expect "and does not name a count (output '${removal_output}')" out_lacks_text "No permissions for others needed removal"
+    done
+    chmod o-rwx "${R}/prm/left-o"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
+    expect "with the permissions gone, a second re-claim has nothing to do" out_has_text "already fully claimed -- nothing to do"
+    expect "and calls no helper that writes"                          not_called ai-tools-setfacl
+    seed "@ ${R}/prg"; seed_gc "${R}/prg"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prg"
+    expect "control: the .git share, a question a run without a terminal answers yes, exits 0" rc_is 0
+    expect "and runs the grant walk, leaving the declined group repair's paths" \
+        cli_called ai-tools-setfacl "^--with-git${T}--skip-drifted${T}${R}/prg$"
+    expect "as the one ai-tools-setfacl call"                       test "$(cli_call_count ai-tools-setfacl)" = 1
+    expect "and the removal does not run beside it" \
+        bash -c '! grep -q -- "^--remove-other-bits" <<<"$1"' _ "$(cli_calls ai-tools-setfacl)"
+    seed "@ ${R}/prf"; seed_gc "${R}/prf"
+    cli_stub_reset; cli_stub_fail ai-tools-setfacl; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prf"
+    expect "a removal that fails ends the claim at 1"                 rc_is 1
+    expect "it says the permissions may remain"                       out_has_text "WARNING: permissions for others may remain"
+    expect "it prints the command that retries it"                    out_line_has_text "--remove-other-bits" "${R}/prf"
+    expect "the last pending step failing is not followed by the question" \
+        out_lacks_text "Some changes may already have been applied."
+    expect "and the claim closes completed with permission errors"    out_has_text "Claim completed with permission errors."
+    # 202 left files, each without permissions for others but the last the scan reads, which takes read for others: the
+    # review list stops at the cap, which that file is past, and the totals still name it.
+    local cap_tree="${R}/prc" cap_index cap_last=""
+    claimed_fixture "${cap_tree}"; rm -f "${cap_tree}/moved-in.txt"
+    for (( cap_index = 0; cap_index < 202; cap_index++ )); do : > "${cap_tree}/left-${cap_index}"; done
+    chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${cap_tree}"/left-*; chmod 0640 "${cap_tree}"/left-*
+    setfacl -n -m "u:65533:rw-,m::r--" "${cap_tree}"/left-*
+    while IFS= read -r -d '' cap_index; do cap_last="${cap_index}"; done \
+        < <(find "${cap_tree}" -xdev -type f -name 'left-*' -print0)
+    chmod o+r "${cap_last}"
+    seed "@ ${cap_tree}"; seed_gc "${cap_tree}"
+    cli_stub_reset; cli_stub_output ai-tools-setfacl "removed 1"; drive cli ai-tools.projects.claim "$(f yes)" "${cap_tree}"
+    expect "control: the one path holding permissions for others is past the review list's cap" out_lacks_text "${cap_last}"
+    expect "a claim whose one path needing the removal is past the cap still runs it" \
+        cli_called ai-tools-setfacl "^--remove-other-bits${T}${cap_tree}$"
+    expect "and exits 0"                                              rc_is 0
+    RUN_EXTRA_ENV=()
+    cli_stub_reset
+
+    # ── B4c. Claim: a project root a walking helper left ──────────────────────────────
+    # The stubbed setgid helper exits 4, the status for a project root it left for another account's entry, and then
+    # the stubbed ACL helper exits 5, the status for a root whose ACL did not read. The claim says the step was not
+    # applied, skips the steps after it, keeps the registry line, names the step and the reason, and exits 1, by its own
+    # path and not the one a failed root step takes, which asks whether to go on and closes with its own block. A failed
+    # root step of another status is the control that takes that path. The removal of the permissions for others takes
+    # the same stop for 4 and 5 from its helper, over a tree whose label step, pending under a getenforce reporting
+    # SELinux enforcing, does not run after it.
+    section "ai-tools.projects.claim: a project root a walking helper left"
+    local left_root="${R}/plr" left_selinux_on="${R}/selinux-on-left-bin"
+    mkdir -p "${left_selinux_on}"; printf '#!/bin/sh\necho Enforcing\n' > "${left_selinux_on}/getenforce"
+    chmod 0755 "${left_selinux_on}" "${left_selinux_on}/getenforce"
+    mkdir -p "${left_root}"; printf '# left\n' > "${left_root}/README.md"
+    chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${left_root}"; chmod 0750 "${left_root}"; chmod 0640 "${left_root}/README.md"
+    seed; cli_stub_reset; cli_stub_fail_status ai-tools-setgid 4
+    drive cli ai-tools.projects.claim "$(f yes)" "${left_root}"
+    expect "a root the setgid helper left ends the claim at 1"        rc_is 1
+    expect "the step line says it was not applied"                    out_has_text "Group and setgid: not applied -- project directory ACL check failed"
+    expect "the block names the step"                                 out_line_has_text "Stopped at:" "Group and setgid"
+    expect "the block names the reason"                               out_has_text "Granting access would widen another account's"
+    expect "the steps after it are skipped"                           not_called ai-tools-setfacl
+    expect "not by the close of a failed root step"                   out_lacks_text "WARNING: the claim did not complete"
+    expect "the registry line stays"                                  st_is "${left_root}" enabled
+    seed; cli_stub_reset; cli_stub_fail_status ai-tools-setfacl 5
+    drive cli ai-tools.projects.claim "$(f yes)" "${left_root}"
+    expect "a root whose ACL the ACL helper did not read ends the claim at 1" rc_is 1
+    expect "the block names that step"                                out_line_has_text "Stopped at:" "Group-permission ACL"
+    expect "and that reason"                                          out_has_text "The project directory's ACL could not be verified."
+    RUN_EXTRA_ENV=(PATH="${left_selinux_on}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    seed; cli_stub_reset; cli_stub_fail_status ai-tools-setfacl 1
+    drive cli ai-tools.projects.claim "$(f yes)" "${left_root}"
+    expect "control: a failed ACL step of another status, the label step after it, asks whether to go on" \
+        out_has_text "Some changes may already have been applied."
+    expect "and closes as a claim that did not complete"              out_has_text "WARNING: the claim did not complete"
+    expect "and does not name a stop at the step"                     out_lacks_text "Stopped at:"
+    local removal_left_status removal_left_tree="${R}/prl"
+    claimed_fixture "${removal_left_tree}"; rm -f "${removal_left_tree}/moved-in.txt"
+    : > "${removal_left_tree}/left-o"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${removal_left_tree}/left-o"
+    chmod 0664 "${removal_left_tree}/left-o"; setfacl -n -m "u:65533:rw-,m::r--" "${removal_left_tree}/left-o"
+    for removal_left_status in 4 5; do
+        seed "@ ${removal_left_tree}"; seed_gc "${removal_left_tree}"
+        cli_stub_reset; cli_stub_output ai-tools-setfacl "removed 0"
+        cli_stub_fail_status ai-tools-setfacl "${removal_left_status}"
+        drive cli ai-tools.projects.claim "$(f yes)" "${removal_left_tree}"
+        expect "control: the removal runs over the left root (${removal_left_status})" \
+            cli_called ai-tools-setfacl "^--remove-other-bits${T}${removal_left_tree}$"
+        expect "a removal exiting ${removal_left_status} ends the claim at 1" rc_is 1
+        expect "its line says the removal is incomplete (${removal_left_status})" \
+            out_has_text "Permissions for others (o=): incomplete -- project directory ACL check failed"
+        expect "the block names the removal step (${removal_left_status})" \
+            out_line_has_text "Stopped at:" "Permissions for others (o=)"
+        expect "the claim does not ask whether to go on (${removal_left_status})" \
+            out_lacks_text "Some changes may already have been applied."
+        expect "the pending label step does not run (${removal_left_status})" not_called ai-tools-relabel
+        expect "the registry line stays (${removal_left_status})"     st_is "${removal_left_tree}" enabled
+    done
+    RUN_EXTRA_ENV=()
+    cli_stub_reset
+
+    # ── B4d. Claim: a walk that exits 1 ──────────────────────────────────────────────────
+    # The stubbed setgid helper exits 1, a walk that could not write a path, ahead of the ACL step and the label step
+    # a getenforce reporting SELinux enforcing keeps pending. Without a terminal the question takes its default of No:
+    # no later step runs and the claim closes as one that did not complete. A Yes on a terminal tries the later steps,
+    # and the claim closes completed with permission errors. A failure of the last pending step, the ACL step with
+    # the label taken away by a getenforce reporting SELinux disabled, is not followed by the question and closes
+    # with that block too. Each ends at 1 with the registry line in place.
+    section "ai-tools.projects.claim: a walk that exits 1"
+    local walk_root="${R}/pwf"
+    mkdir -p "${walk_root}"; printf '# walk\n' > "${walk_root}/README.md"
+    chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${walk_root}"; chmod 0750 "${walk_root}"; chmod 0640 "${walk_root}/README.md"
+    RUN_EXTRA_ENV=(PATH="${left_selinux_on}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    seed; cli_stub_reset; cli_stub_fail ai-tools-setgid
+    drive cli ai-tools.projects.claim "$(f yes)" "${walk_root}"
+    expect "a walk exiting 1 ends the claim at 1"                     rc_is 1
+    expect "its step line says the changes did not complete"          out_has_text "Group and setgid changes did not complete."
+    expect "and prints the command that retries it"                   out_line_has_text "ai-tools-setgid" "${walk_root}"
+    expect "the claim asks whether to go on"                          out_has_text "Some changes may already have been applied."
+    expect "declined, the ACL step does not run"                      not_called ai-tools-setfacl
+    expect "declined, the label step does not run"                    not_called ai-tools-relabel
+    expect "declined, the claim closes as one that did not complete"  out_has_text "WARNING: the claim did not complete"
+    expect "naming the steps not attempted"                           out_has_text "1 step failed. The remaining steps were not attempted."
+    expect "the registry line stays"                                  st_is "${walk_root}" enabled
+    seed; cli_stub_reset; cli_stub_fail ai-tools-setgid
+    drive cli_tty 'y\n' ai-tools.projects.claim "$(f yes)" "${walk_root}"
+    expect "accepted, the claim ends at 1"                            rc_is 1
+    expect "accepted, the ACL step runs"                              cli_called ai-tools-setfacl "${walk_root}$"
+    expect "accepted, the label step runs"                            cli_called ai-tools-relabel "${walk_root}$"
+    expect "accepted, the claim closes completed with permission errors" \
+        out_has_text "Claim completed with permission errors."
+    expect "and not as one that did not complete"                     out_lacks_text "WARNING: the claim did not complete"
+    RUN_EXTRA_ENV=(PATH="${removal_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    seed; cli_stub_reset; cli_stub_fail ai-tools-setfacl
+    drive cli ai-tools.projects.claim "$(f yes)" "${walk_root}"
+    expect "the last pending step failing ends the claim at 1"        rc_is 1
+    expect "its step line says the changes did not complete"          out_has_text "Group-permission ACL changes did not complete."
+    expect "it is not followed by the question"                       out_lacks_text "Some changes may already have been applied."
+    expect "and the claim closes completed with permission errors"    out_has_text "Claim completed with permission errors."
+    # A project path holding a space: each retry command the step lines print carries the path as one word.
+    local walk_spaced="${R}/pwf spaced"
+    mkdir -p "${walk_spaced}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${walk_spaced}"; chmod 0750 "${walk_spaced}"
+    seed; cli_stub_reset; cli_stub_fail ai-tools-setgid ai-tools-setfacl
+    drive cli_tty 'y\n' ai-tools.projects.claim "$(f yes)" "${walk_spaced}"
+    expect "the group step's retry names a spaced path as one word"   out_has_text "ai-tools-setgid $(printf '%q' "${walk_spaced}")"
+    expect "and the ACL step's retry too"                             out_has_text "ai-tools-setfacl $(printf '%q' "${walk_spaced}")"
+    rm -rf "${walk_spaced}"
+    RUN_EXTRA_ENV=()
+    cli_stub_reset
+
+    # ── B5. Claim: a directory holding registered projects ─────────────────────────────
+    # A target with registered projects under it and no line of its own: the review warns and asks, with a default of No
+    # that neither `--yes` nor AI_TOOLS_ASSUME_YES answers. Without a terminal, with `--yes`, with the variable,
+    # and with Enter on a terminal, the claim ends at 1 with the registry byte-identical and no helper reached; a Yes
+    # goes on to the review, here declined at the proceed question. A target without an entry under it, and a registered
+    # target holding one, are not asked; a target whose one entry under it is disabled is.
+    section "ai-tools.projects.claim: a directory holding registered projects"
+    mkdir -p "${R}/pp/app" "${R}/pp/tools" "${R}/pp/notes"
+    chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pp"; chmod 0750 "${R}/pp" "${R}/pp/app" "${R}/pp/tools" "${R}/pp/notes"
+    local nested_before nested_way
+    seed "@ ${R}/pp/app" "% ${R}/pp/tools"; nested_before="$(sha "${AL}")"
+    for nested_way in plain yes assume; do
+        cli_stub_reset
+        case "${nested_way}" in
+            plain)  drive cli ai-tools.projects.claim "${R}/pp" ;;
+            yes)    drive cli ai-tools.projects.claim "$(f yes)" "${R}/pp" ;;
+            assume) RUN_EXTRA_ENV=(AI_TOOLS_ASSUME_YES=1); drive cli ai-tools.projects.claim "$(f yes)" "${R}/pp"; RUN_EXTRA_ENV=() ;;
+        esac
+        expect "the warning is printed (${nested_way})"               out_has_text "WARNING: this directory holds registered projects"
+        expect "the warning lists the disabled entry (${nested_way})" out_has_text "${R}/pp/tools"
+        expect "the claim declines at 1 (${nested_way})"              rc_is 1
+        expect "the registry is byte-identical (${nested_way})"       test "$(sha "${AL}")" = "${nested_before}"
+        expect "no helper is reached (${nested_way})"                 cli_log_empty
+    done
+    if command -v script >/dev/null 2>&1; then
+        cli_stub_reset; drive cli_tty '\n' ai-tools.projects.claim "${R}/pp"
+        expect "Enter takes the default and declines"                 rc_is 1
+        expect "Enter leaves the registry byte-identical"             test "$(sha "${AL}")" = "${nested_before}"
+        cli_stub_reset; drive cli_tty 'y\nn\n' ai-tools.projects.claim "${R}/pp"
+        expect "a Yes goes on to the review"                          out_has_text "pending:"
+        expect "a Yes reaches the proceed question"                   out_has_text "Apply these pending steps"
+        expect "the declined proceed leaves the registry as it was"   test "$(sha "${AL}")" = "${nested_before}"
+    else
+        skip "the nested-projects question on a terminal" "script(1) not available for a pseudo-terminal"
+    fi
+    seed "@ ${R}/pp/app"
+    cli_stub_reset; drive cli ai-tools.projects.claim "${R}/pp/notes"
+    expect "a target without an entry under it is not asked"          out_lacks_text "WARNING: this directory holds registered projects"
+    seed "@ ${R}/pp" "@ ${R}/pp/app"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pp"
+    expect "a registered target holding one is not asked"             out_lacks_text "WARNING: this directory holds registered projects"
+    expect "and names it on the plain line"                           out_has_text "registered project(s) under it"
+    seed "% ${R}/pp/tools"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pp"
+    expect "a target whose one entry under it is disabled is asked"   out_has_text "WARNING: this directory holds registered projects"
+    # A `--for` claim reads the target operator's registry, through its snapshot, and not the invoker's.
+    mkdir -p "${R}/fornest/inner"; chown -R "${FOR_USER}:${FOR_GROUP}" "${R}/fornest"; chmod 0755 "${R}/fornest" "${R}/fornest/inner"
+    seed; seed_for "@ ${R}/fornest/inner"
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f for)" "${FOR_USER}" "$(f yes)" "${R}/fornest"
+    expect "a --for claim asks from the target's registry"            out_has_text "WARNING: this directory holds registered projects"
+    expect "and declines at 1 without a terminal"                     rc_is 1
+    seed "@ ${R}/fornest/inner"; seed_for
+    cli_stub_reset; drive cli ai-tools.projects.claim "$(f for)" "${FOR_USER}" "$(f yes)" "${R}/fornest"
+    expect "control: the invoker's entry under it is not read on a --for claim" \
+        out_lacks_text "WARNING: this directory holds registered projects"
+
     # ── C. Create ─────────────────────────────────────────────────────────────────────
     section "ai-tools.projects.create"
     seed "@ ${R}/pa"
@@ -877,13 +1300,12 @@ drive_rows() {
         expect "and the mode bits under .git hold no group write or other bits" git_modes_withheld "${R}/new-nogit-${um}"
     done
     expect "and .git stays readable to its group, for a later share" test -z "$(find "${R}/new-nogit-077/.git" ! -perm -g=r -print -quit)"
-    # The parent's default ACL also names a third account and a second group, the shape of the clone area's
-    # `group:ai-ops` entry: the create strips every extended entry and the default ACL under .git, so the mode bits
-    # alone decide who reads it.
-    local sg_parent="${R}/sg-parent" third_group
-    third_group="$(id -gn nobody)"
+    # The parent's default ACL also names the creating operator: the create strips every extended entry and the default
+    # ACL under .git, so the mode bits alone decide who reads it. An entry for a third account stops the create
+    # before git init, which the rows reading the new root hold.
+    local sg_parent="${R}/sg-parent"
     mkdir -p "${sg_parent}"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${sg_parent}"; chmod 2770 "${sg_parent}"
-    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:u:nobody:rwx,d:g:${third_group}:rwx" "${sg_parent}"
+    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:u:${PROJECTS_USER}:r-x" "${sg_parent}"
     git_acl_stripped() {  # git_acl_stripped <dir>: no named entry and no default entry under .git
         ! grep -qE '^(default:|(user|group):[^:])' <<<"$(getfacl -R -p -- "$1/.git" 2>/dev/null)"
     }
@@ -891,7 +1313,8 @@ drive_rows() {
     expect "under a setgid parent in the sandbox group the declined create exits 0" rc_is 0
     expect "control: the new tree takes the parent's group"          test "$(stat -c %G -- "${sg_parent}/new")" = "${SANDBOX_GROUP}"
     expect "control: the new tree inherits the parent's named entries" \
-        bash -c 'grep -q "^user:nobody:" <<<"$(getfacl -p -- "$1" 2>/dev/null)"' _ "${sg_parent}/new"
+        bash -c 'grep -q "^user:$2:" <<<"$(getfacl -p -- "$1" 2>/dev/null)"' _ "${sg_parent}/new" "${PROJECTS_USER}"
+    expect "control: the new tree holds its repository"              test -f "${sg_parent}/new/.git/HEAD"
     expect "and its .git is withheld from the agent"                 git_withheld "${sg_parent}/new"
     expect "and .git carries no named or default ACL entry"         git_acl_stripped "${sg_parent}/new"
     expect "and the mode bits under .git hold no group write or other bits" git_modes_withheld "${sg_parent}/new"
@@ -901,7 +1324,100 @@ drive_rows() {
     sandbox_refused() { ! sandbox_reads "$1"; }
     expect "control: the sandbox account reads the new tree's README" sandbox_reads "${sg_parent}/new/README.md"
     expect "the sandbox account is refused the declined .git"        sandbox_refused "${sg_parent}/new/.git/HEAD"
-    rm -rf "${sg_parent}" "${R}"/new-nogit-{022,002,000,077}
+
+    # The operators group's entry, which the layout grants on the clone area, is passed over on a path under that area
+    # alone (ai_tools_project_permissions__get_exempt_group_id). Under a parent outside the area whose default ACL holds
+    # it, the create reads the new root while it is 0700 and stops before git init, removing the directory; under
+    # a parent inside the real clone area, the same entry is passed over and the create goes on, its root read back
+    # holding the entry masked, so a root that did not inherit it cannot read as one the reading passed over.
+    ops_gid="$(getent group ai-ops 2>/dev/null | cut -d: -f3)"
+    ops_root_masked() {  # ops_root_masked <dir>: the operators group's entry, rwx with r-x in effect
+        grep -qE "^group:${ops_gid}:rwx[[:space:]]+#effective:r-x" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"
+    }
+    local ops_parent="${R}/ops-parent" ops_before
+    mkdir -p "${ops_parent}"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ops_parent}"; chmod 2770 "${ops_parent}"
+    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:g:ai-ops:rwx" "${ops_parent}"
+    ops_before="$(sha "${AL}")"
+    cli_stub_reset; drive cli ai-tools.projects.create "${ops_parent}/new"
+    assert_msg MSG-V8K9 "${out}" "outside the clone area, the operators group's inherited entry stops the create"
+    expect "that stop exits 1"                                       rc_is 1
+    expect "that stop removes the directory it made"                 test ! -e "${ops_parent}/new"
+    expect "that stop leaves the registry byte-identical"            test "$(sha "${AL}")" = "${ops_before}"
+    ops_no_grant() { ! cli_called ai-tools-setgid && ! cli_called ai-tools-setfacl; }
+    expect "that stop reaches neither grant helper"                  ops_no_grant
+    local ops_area=/var/opt/ai-tools/sandbox-projects ops_area_parent=""
+    if [[ ! -d "${ops_area}" ]]; then
+        skip "the create under the clone area" "no clone area at ${ops_area}"
+    elif ! runuser -u "${PROJECTS_USER}" -- test -w "${ops_area}"; then
+        skip "the create under the clone area" "${PROJECTS_USER} does not write ${ops_area}: not in ai-ops on this host"
+    else
+        mk_fixture_dir ops_area_parent "${ops_area}" cli-create-area
+        chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${ops_area_parent}"; chmod 2770 "${ops_area_parent}"
+        cli_stub_reset; drive cli_tty 'n\n' ai-tools.projects.create "${ops_area_parent}/new"
+        expect "inside the clone area: the new root holds the operators group's entry masked" \
+            ops_root_masked "${ops_area_parent}/new"
+        expect "inside the clone area, the create over the same masked entry exits 0" rc_is 0
+        expect "and the claim's walk is asked for the new root"       cli_called ai-tools-setfacl "${ops_area_parent}/new$"
+        expect "and the registry holds the new root"                  st_is "${ops_area_parent}/new" enabled
+    fi
+    # The create reads the new root's ACL while it is 0700, ahead of git init: under a parent whose default ACL names
+    # another account, the entry the 0750 would bring into effect in part (rwx, of which r-x) and the one it would bring
+    # into effect whole (r-x) each stop the create, as does an ACL a stubbed getfacl does not read, and a `--for`
+    # create, read with the target as the owner, stops on an entry naming the invoker. Each stop exits 1
+    # with the directory gone, no README, no .git, no registry line and no helper call that grants. The parent without
+    # the entry is the control.
+    local cr_parent="${R}/create-reading" cr_case cr_before cr_unread_bin="${R}/getfacl-unread-bin"
+    mkdir -p "${cr_parent}" "${cr_unread_bin}"
+    chown "${PROJECTS_USER}:${PROJECTS_USER}" "${cr_parent}"; chmod 0755 "${cr_parent}"
+    printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in *new-unread) exit 1 ;; esac\nexec %s "$@"\n' \
+        "$(type -P getfacl)" > "${cr_unread_bin}/getfacl"
+    chmod 0755 "${cr_unread_bin}" "${cr_unread_bin}/getfacl"
+    cr_stopped() {  # cr_stopped <dir>: the stop's state -- no directory, and no grant helper reached
+        [[ ! -e "$1" ]] && ! cli_called ai-tools-setgid && ! cli_called ai-tools-setfacl && ! cli_called ai-tools-safedir
+    }
+    for cr_case in "rwx:read, write and execute" "r-x:read and execute"; do
+        setfacl -b "${cr_parent}"; setfacl -m "d:u:65533:${cr_case%%:*}" "${cr_parent}"
+        seed; cr_before="$(sha "${AL}")"
+        cli_stub_reset; drive cli ai-tools.projects.create "${cr_parent}/new-${cr_case%%:*}"
+        assert_msg MSG-V8K9 "${out}" "an inherited entry ${cr_case%%:*} stops the create"
+        expect "that stop exits 1 (${cr_case%%:*})"                   rc_is 1
+        expect "the directory is gone, and no grant helper ran (${cr_case%%:*})" cr_stopped "${cr_parent}/new-${cr_case%%:*}"
+        expect "the registry is byte-identical (${cr_case%%:*})"      test "$(sha "${AL}")" = "${cr_before}"
+        expect "the stop names the parent (${cr_case%%:*})"           out_line_has_text "Parent directory:" "${cr_parent}"
+        expect "and the permissions the entry would gain (${cr_case%%:*})" \
+            out_has_text "would give this account ${cr_case#*:} permission"
+        expect "it does not name a command that changes the ACL (${cr_case%%:*})" out_lacks_text "setfacl"
+    done
+    setfacl -b "${cr_parent}"
+    RUN_EXTRA_ENV=(PATH="${cr_unread_bin}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    seed; cli_stub_reset; drive cli ai-tools.projects.create "${cr_parent}/new-unread"
+    assert_msg MSG-H8K4 "${out}" "a new root whose ACL does not read stops the create"
+    expect "that stop exits 1"                                       rc_is 1
+    expect "the directory is gone, and no grant helper ran"          cr_stopped "${cr_parent}/new-unread"
+    RUN_EXTRA_ENV=()
+    setfacl -m "d:u:$(id -u "${PROJECTS_USER}"):rwx" "${cr_parent}"
+    seed_for; cli_stub_reset; drive cli ai-tools.projects.create "$(f for)" "${FOR_USER}" "${cr_parent}/new-for"
+    assert_msg MSG-V8K9 "${out}" "create --for, read with the target as the owner, stops on the invoker's inherited entry"
+    expect "that stop exits 1"                                       rc_is 1
+    expect "the directory is gone, and no grant helper ran"          cr_stopped "${cr_parent}/new-for"
+    expect "the target's registry holds no line for it"              test "$(st_for "${cr_parent}/new-for")" = absent
+    # The read of the new root and the removal of a stopped one run as the target on a `--for` run, so a caller sudo
+    # does not let run getfacl, rmdir or stat as the target is refused before the snapshot and the mkdir.
+    local cr_command
+    for cr_command in getfacl rmdir stat; do
+        seed_for; cli_stub_reset; cli_stub_no_grant "${cr_command}"
+        drive cli ai-tools.projects.create "$(f for)" "${FOR_USER}" "${cr_parent}/new-runas-${cr_command}"
+        assert_msg MSG-Z6Q6 "${out}" "create --for without a grant to run ${cr_command} as the target is refused"
+        expect "that refusal exits 1 (${cr_command})"                rc_is 1
+        expect "before the mkdir (${cr_command})"                    test ! -e "${cr_parent}/new-runas-${cr_command}"
+        expect "and before the snapshot, with no helper called (${cr_command})" cli_log_empty
+    done
+    setfacl -b "${cr_parent}"
+    seed; cli_stub_reset; drive cli_tty 'n\n' ai-tools.projects.create "${cr_parent}/new-plain"
+    expect "control: the same parent without the entry creates and claims as before" rc_is 0
+    expect "control: and the claim's walk runs"                      cli_called ai-tools-setfacl "${cr_parent}/new-plain$"
+    rm -rf "${cr_parent}"
+    rm -rf "${sg_parent}" "${ops_parent}" "${R}"/new-nogit-{022,002,000,077}
     # A claim that stops after the create's mkdir: a failed safe.directory step, which no terminal declines to go
     # past, ends the run 1 with the directory in place, and the run names it and the claim that finishes it.
     cli_stub_reset; cli_stub_fail ai-tools-safedir
@@ -1666,14 +2182,27 @@ EOF
     # there leaves the clone root another type and the clone stops before it opens. The clone rows therefore run
     # with a getenforce that reports SELinux disabled, the state in which the clone does not take a label; the label
     # step is tests/unit/sandbox.sh's.
-    local selinux_off="${R}/selinux-off-bin"
+    # The fixture area is the operator's, in the operator's group, and the root steps are recorders, so the setgid bits
+    # normalize_clone sets hold only for a member of the clone's group. The opening stops on a path outside the sandbox
+    # group, so a getent beside the getenforce answers the sandbox group with the gid the file `clone-sandbox-gid`
+    # names: the operator's group for every row but the group stop's. Every other lookup is the real getent. The stop
+    # on a group as the host holds it, root-owned and setgid, is tests/unit/sandbox.sh's.
+    local selinux_off="${R}/selinux-off-bin" clone_gid_file="${R}/selinux-off-bin/clone-sandbox-gid" operator_gid
+    operator_gid="$(id -g "${PROJECTS_USER}")"
     mkdir -p "${selinux_off}"
     printf '#!/bin/sh\necho Disabled\n' > "${selinux_off}/getenforce"
-    chmod 0755 "${selinux_off}" "${selinux_off}/getenforce"
+    printf '#!/bin/sh\nif [ "$#" -eq 2 ] && [ "$1" = group ] && [ "$2" = %q ]; then\n    printf "%%s:x:%%s:\\n" "$2" "$(cat %q)"\n    exit 0\nfi\nexec %q "$@"\n' \
+        "${SANDBOX_GROUP}" "${clone_gid_file}" "$(type -P getent)" > "${selinux_off}/getent"
+    printf '%s\n' "${operator_gid}" > "${clone_gid_file}"
+    chmod 0755 "${selinux_off}" "${selinux_off}/getenforce" "${selinux_off}/getent"; chmod 0644 "${clone_gid_file}"
     RUN_EXTRA_ENV=(PATH="${selinux_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    expect "control: the getent beside the clone rows answers the sandbox group with the operator's group" \
+        test "$(runuser -u "${PROJECTS_USER}" -- "${selinux_off}/getent" group "${SANDBOX_GROUP}" | cut -d: -f3)" = "${operator_gid}"
     seed
     cli_stub_reset; drive cli ai-tools.projects.clone "${SRC}"
     expect "clone exits 0"                                            rc_is 0
+    expect "a clone without another account's entry opens without the opening's stop" out_lacks_text MSG-B3Q8
+    expect "a clone in the group the opening expects opens without the group's stop" out_lacks_text MSG-W5B2
     expect "clone lands under the sandbox area, named after the source" test -d "${SBROOT}/${N_SRC}/.git"
     expect "clone pushes the default branch, sandbox/<base>"          test -n "$(remote_tip sandbox/main)"
     expect "clone registers the clone"                                st_is "${SBROOT}/${N_SRC}" enabled
@@ -1723,6 +2252,103 @@ EOF
     mkdir -m 700 "${sealed}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${sealed}"
     cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${N_C4}"
     expect "a resume on an opened clone keeps a directory sealed inside it at 700" test "$(perm "${sealed}")" = 700
+
+    # The clone opening stops ahead of its first write where the area's default ACL names another account, where a path
+    # of the private clone holds another account's entry that the opening's masks would widen or sits in a group other
+    # than the sandbox group, or where the reading cannot be made. A stopped clone stays private, unregistered
+    # and untouched by a root step; a fresh stop does not write the guard, and a resumed one keeps the guard a failed
+    # gate wrote. A resume stops again while the cause stands and opens once it is gone. The section's first clone,
+    # without such a path, opens without the stop.
+    clone_private_unopened() {  # clone_private_unopened <clone>: owner-only root, unregistered, no root step reached
+        [[ "$(perm "$1")" == 700 && "$(st "$1")" == absent ]] && ! cli_called ai-tools-setgid && ! cli_called ai-tools-setfacl
+    }
+    # An area whose default ACL names a third account: the merge would write that entry on every path, so the opening
+    # stops naming the area. The root inherits the entry masked by its 0700 create mode.
+    local open_root="${N_OPEN_ROOT}" open_entry="${N_OPEN_ENTRY}" open_area="${N_OPEN_AREA}" open_group="${N_OPEN_GROUP}"
+    setfacl -m "d:u:65533:r-x" "${SBROOT}"
+    cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_root}" "${SRC}"
+    expect "a clone under an area default naming another account: the root holds the entry masked" \
+        bash -c 'grep -qE "^user:65533:r-x[[:space:]]+#effective:---" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"' _ "${SBROOT}/${open_root}"
+    assert_msg MSG-F9B2 "${out}" "an area default naming another account stops the opening ahead of its first write"
+    expect "that stop exits 1"                                        rc_is 1
+    expect "that stop names the area"                                 out_line_has_text "${SBROOT}" "Clone area:"
+    expect "that stop names the area's entry"                         out_line_has_text "default:user:65533:r-x" "ACL entry:"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_root}"
+    expect "a fresh stop does not write the guard"                    test ! -e "${SBROOT}/${open_root}/CLAUDE.md"
+    # Without the area's default, the root still holds the entry it inherited, which the opening's mask would bring
+    # into effect.
+    setfacl -k "${SBROOT}"
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_root}"
+    assert_msg MSG-B3Q8 "${out}" "a resume over a root holding a masked entry stops ahead of its first write"
+    expect "that stop exits 1"                                        rc_is 1
+    expect "that stop names the root"                                 out_line_has_text "${SBROOT}/${open_root}" "Path:"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_root}"
+    # The entry goes without a mask recalculation, which would raise the mask to the group entry's r-x and leave
+    # the root opened rather than private.
+    setfacl -n -x "u:65533" "${SBROOT}/${open_root}"
+    expect "control: without the entry the root is still owner-only"  test "$(perm "${SBROOT}/${open_root}")" = 700
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_root}"
+    expect "once the entry is gone, the resume opens the clone"       rc_is 0
+    expect "and registers it"                                         st_is "${SBROOT}/${open_root}" enabled
+    # An entry a path inside the clone holds: a clone the failed gate left private, then a file given another account's
+    # masked entry, then a resume.
+    cli_stub_reset; cli_stub_fail ai-tools-lockdown
+    drive cli ai-tools.projects.clone "$(f dir)" "${open_entry}" "${SRC}"
+    expect "control: the failed gate leaves the clone private with its guard" \
+        bash -c '[[ "$(stat -c %a "$1")" == 700 ]] && grep -q ai-tools-lockdown-guard "$1/CLAUDE.md"' _ "${SBROOT}/${open_entry}"
+    setfacl -n -m "u:65533:rw-,m::---" "${SBROOT}/${open_entry}/README.md"
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_entry}"
+    assert_msg MSG-B3Q8 "${out}" "a resume over a file holding a masked entry stops"
+    expect "that stop names the file"                                 out_line_has_text "${SBROOT}/${open_entry}/README.md" "Path:"
+    expect "that stop names the entry"                                out_line_has_text "user:65533:rw-" "ACL entry:"
+    expect "that stop names the bits the access mask would grant"     out_has_text "would grant read and write"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_entry}"
+    expect "the guard stays in the clone"                             grep -q ai-tools-lockdown-guard "${SBROOT}/${open_entry}/CLAUDE.md"
+    expect "the file keeps its mode"                                  test "$(perm "${SBROOT}/${open_entry}/README.md")" = 600
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_entry}"
+    assert_msg MSG-B3Q8 "${out}" "a second resume stops again while the entry stands"
+    setfacl -n -x "u:65533" "${SBROOT}/${open_entry}/README.md"
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_entry}"
+    expect "once the entry is gone, the resume opens the clone"       rc_is 0
+    expect "and clears the guard"                                     test ! -e "${SBROOT}/${open_entry}/CLAUDE.md"
+    # An area whose default ACL does not read: a getfacl that fails on the default ACL alone stands ahead of the real
+    # one for this row.
+    local getfacl_fails="${R}/getfacl-fails-bin"
+    mkdir -p "${getfacl_fails}"
+    printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -d ] && exit 1; done\nexec /usr/bin/getfacl "$@"\n' > "${getfacl_fails}/getfacl"
+    chmod 0755 "${getfacl_fails}" "${getfacl_fails}/getfacl"
+    RUN_EXTRA_ENV=(PATH="${getfacl_fails}:${selinux_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_area}" "${SRC}"
+    assert_msg MSG-S6N9 "${out}" "an area whose default ACL does not read stops the opening"
+    expect "that stop names the area"                                 out_line_has_text "${SBROOT}" "Clone area:"
+    expect "that stop names the area's default ACL"                   out_has_text "default ACL could not be verified"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_area}"
+    RUN_EXTRA_ENV=(PATH="${selinux_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_area}"
+    expect "control: with the default ACL read, the resume opens the clone" rc_is 0
+    # A clone whose paths sit in a group other than the sandbox group: the getent answers the sandbox group with a gid
+    # no path holds, so the opening stops at the clone root whatever its bits. Fresh, then resumed over the guard
+    # a failed gate wrote, then with the operator's group as the control.
+    printf '65533\n' > "${clone_gid_file}"
+    cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_group}" "${SRC}"
+    assert_msg MSG-W5B2 "${out}" "a fresh clone in another group stops the opening ahead of its first write"
+    expect "that stop exits 1"                                        rc_is 1
+    expect "that stop names the clone root"                           out_line_has_text "${SBROOT}/${open_group}" "Path:"
+    expect "and the group the opening expects"                        out_line_has_text "${SANDBOX_GROUP}" "Expected group:"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_group}"
+    expect "a fresh stop does not write the guard"                    test ! -e "${SBROOT}/${open_group}/CLAUDE.md"
+    cli_stub_reset; cli_stub_fail ai-tools-lockdown
+    drive cli ai-tools.projects.clone "${SBROOT}/${open_group}"
+    expect "control: the failed gate leaves the clone private with its guard" \
+        bash -c '[[ "$(stat -c %a "$1")" == 700 ]] && grep -q ai-tools-lockdown-guard "$1/CLAUDE.md"' _ "${SBROOT}/${open_group}"
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_group}"
+    assert_msg MSG-W5B2 "${out}" "a resume over a clone in another group stops"
+    expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_group}"
+    expect "a resumed stop keeps the guard it found"                  grep -q ai-tools-lockdown-guard "${SBROOT}/${open_group}/CLAUDE.md"
+    printf '%s\n' "${operator_gid}" > "${clone_gid_file}"
+    cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_group}"
+    expect "control: in the group the opening expects, the resume opens the clone" rc_is 0
+    expect "and clears the guard"                                     test ! -e "${SBROOT}/${open_group}/CLAUDE.md"
 
     cli_stub_reset; drive cli ai-tools.projects.clone "${SRC}" "$(f from)"
     expect "clone --from without a value is refused"                  rc_not0
@@ -1885,6 +2511,26 @@ EOF
     expect "that refusal reaches no helper"                           cli_log_empty
     cli_stub_reset; drive cli ai-tools.projects.handback --bogus "${R}/pa"
     expect "reclaim refuses an unknown option with exit 2, no helper"  quiet_rc 2
+    # A helper that ends non-zero, a child whose handback failed among the causes, closes the run at 1 on a line
+    # and a journald record that say the handback did not complete. A logger ahead of the real one on the run's PATH
+    # keeps the record it is handed, which log.lib.sh writes through `logger --journald`.
+    local hb_bin="${R}/logger-bin" hb_records="${R}/logger.records"
+    mkdir -p "${hb_bin}"; : > "${hb_records}"; chown "${PROJECTS_USER}" "${hb_records}"
+    printf '#!/bin/sh\nif [ "$1" = --journald ]; then cat >> "%s"; else printf "%%s\\n" "$*" >> "%s"; fi\n' \
+        "${hb_records}" "${hb_records}" > "${hb_bin}/logger"
+    chmod 0755 "${hb_bin}" "${hb_bin}/logger"
+    RUN_EXTRA_ENV=(PATH="${hb_bin}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    cli_stub_reset; cli_stub_fail ai-tools-reclaim; drive cli ai-tools.projects.handback "${R}/pa"
+    expect "a handback whose helper ends at 1 exits 1"                rc_is 1
+    expect "it says the handback did not complete"                    out_has_text "Handback did not complete."
+    hb_failed_record() { grep -q "^MESSAGE=handback of ${R}/pa did not complete" "${hb_records}" \
+        && grep -qx "AI_TOOLS_RESULT=failed" "${hb_records}"; }
+    expect "and its journald record says failed"                      hb_failed_record
+    : > "${hb_records}"
+    cli_stub_reset; drive cli ai-tools.projects.handback "${R}/pa"
+    hb_ok_record() { grep -qx "AI_TOOLS_RESULT=ok" "${hb_records}" && ! grep -qx "AI_TOOLS_RESULT=failed" "${hb_records}"; }
+    expect "control: a handback whose helper exits 0 records ok"      hb_ok_record
+    RUN_EXTRA_ENV=()
 
     # ── J2. Lock and unlock named paths ───────────────────────────────────────────────
     # The CLI checks each path as the invoker and hands ai-tools-secrets the real paths of one project after `--`, its

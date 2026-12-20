@@ -606,7 +606,7 @@ if command -v runuser >/dev/null 2>&1; then
     # on a success mark.
     out="$(create_cli "${newproj}")" && rc=0 || rc=$?
     if [[ -d "${newproj}" ]] && { [[ ${rc} -eq 0 ]] \
-            || { [[ ${rc} -eq 1 ]] && grep -qi 'the claim did not complete' <<<"${out}"; }; }; then
+            || { [[ ${rc} -eq 1 ]] && grep -qiE 'the claim did not complete|claim completed with permission errors' <<<"${out}"; }; }; then
         pass "ai-tools.projects.create creates the project and reports the claim outcome honestly"
     else
         fail "ai-tools.projects.create neither completed nor reported why (rc=${rc}): $(brief "${out}")"

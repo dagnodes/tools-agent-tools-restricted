@@ -5,7 +5,8 @@
 # by the ai-tools-handback daemon (ai_tools_handback_t) when a session's hooks, or ai-tools-run's session-end sweep
 # for an agent that declares none, send a CHOWN request over the handback socket. Accepts a single regular-file
 # or directory target; for directories it strips world bits while preserving group rwx so the agent can keep working
-# in a dir it created. An interactive invocation confirms per path; `--yes` skips that for a batch caller
+# in a dir it created, and keeps a directory's mask where raising it would give another account's ACL entry a permission
+# (ownership-and-hooks.rule.md). An interactive invocation confirms per path; `--yes` skips that for a batch caller
 # (ai-tools-reclaim) that already confirmed its whole set.
 #
 # Reads the operator's project registry for its `@`, `!` and `%` lines (its path is derived from the operator
@@ -18,9 +19,10 @@
 #   Not a sudo target -- ai-tools has no sudo rights (the session runs under NNP,
 #   which drops sudo's SUID bit).
 #
-# Exit status: 0 for a path handed back, and for one left as it was -- gone, owned by no operator, excluded, hardlinked,
-# neither a regular file nor a directory, not sandbox-owned, declined at the prompt, or changed between the checks
-# and the apply; 1 for a path under no allowed project, and for a refusal that names its cause; 2 for a usage error; 3
+# Exit status: 0 for a path handed back, a directory whose mask it kept among them, and for one left as it was -- gone,
+# owned by no operator, excluded, hardlinked, neither a regular file nor a directory, not sandbox-owned, declined
+# at the prompt, or changed between the checks and the apply; 1 for a path under no allowed project, for a write
+# whose owner, group or mode did not take, and for a refusal that names its cause; 2 for a usage error; 3
 # for a protected path, or a required library that loads without the function this helper calls; 4 for a path the kernel
 # refused to open for the pin, which stays sandbox-owned.
 #
@@ -111,6 +113,20 @@ if ! declare -F ai_tools_owner_only__strip_sandbox_residue >/dev/null 2>&1; then
     exit 3
 fi
 
+# The calculation of a permission a mask would give another account's ACL entry (project-permissions.lib.sh), the one
+# the claim's walks decide from, read here for a directory's mask. Required and fail-closed: without it the helper
+# cannot tell a directory whose mask it must keep from one it may raise.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/project-permissions.lib.sh
+source /usr/local/lib/ai-tools/project-permissions.lib.sh 2>/dev/null || true
+if ! declare -F ai_tools_project_permissions__find_entry_gaining_permissions >/dev/null 2>&1 \
+        || ! declare -F ai_tools_project_permissions__get_exempt_group_id >/dev/null 2>&1 \
+        || ! declare -F ai_tools_project_permissions__read_operators_group_id >/dev/null 2>&1; then
+    # The same library defect ai-tools-setfacl reports under this code: DEFINED there and cited here from a format
+    # string (messaging.rule.md's twin rule).
+    printf 'MSG-D3E3\nai-tools-chown: FATAL: project-permissions.lib.sh did not load -- no ACL reading to decide from\n' >&2
+    exit 3
+fi
+
 # Protected-paths backstop (safe-paths.lib.sh): refuse to act on a system directory even when the allowlist includes it.
 # See safe-paths.rule.md.
 readonly SAFE_PATHS_LIB="/usr/local/lib/ai-tools/safe-paths.lib.sh"
@@ -162,6 +178,14 @@ ai_tools_operator__resolve_owner "${canonical}" || exit 0
 readonly ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}"
 readonly OWNER="${PROJECTS_USER}:@SANDBOX_GROUP@"
 readonly SECRET_OWNER="${PROJECTS_USER}:${PROJECTS_GROUP}"
+# The identities the calculation passes over on a directory's ACL: the operator, the sandbox account and its group,
+# and the operators group under the clone area. An id that does not resolve is the empty string, which the calculation
+# refuses, so the directory keeps its mask.
+SANDBOX_UID="$(id -u "@SANDBOX_USER@" 2>/dev/null)" || SANDBOX_UID=""
+SANDBOX_GID="$(getent group "@SANDBOX_GROUP@" 2>/dev/null | cut -d: -f3)" || SANDBOX_GID=""
+OPERATORS_GROUP_ID=""
+ai_tools_project_permissions__read_operators_group_id OPERATORS_GROUP_ID || true
+readonly SANDBOX_UID SANDBOX_GID OPERATORS_GROUP_ID
 
 # This run acts for one operator, so that operator rides as per-run log context (logging.rule.md). The project joins it
 # once a path matches an allowlist entry.
@@ -240,6 +264,7 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
                 target_owner="${OWNER}"
                 chmod_arg="g+rwx,o="
                 new_mode="$(printf '%o' "$(( (8#${current_mode} | 070) & ~7 ))")"
+                kept_mode="$(printf '%o' "$(( 8#${current_mode} & ~7 ))")"
             elif ${is_secret}; then
                 target_owner="${SECRET_OWNER}"
                 chmod_arg="600"
@@ -257,6 +282,10 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
                 perm_info="  perms:  ${current_mode} -> ${new_mode}"
             else
                 perm_info="  perms:  ${current_mode} (unchanged)"
+            fi
+            # The mask decision reads the pinned inode, after this preview, so a directory's line says what it rests on.
+            if ${is_dir} && [[ "${new_mode}" != "${kept_mode}" ]]; then
+                perm_info+=", or ${kept_mode} if another account's ACL entry would gain a permission or the ACL cannot be verified"
             fi
             if ${is_secret}; then
                 perm_info+="  [ai-tools access removed]"
@@ -315,10 +344,59 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
             # The pinned inode must also be the one at the canonical path (ai_tools_safe_paths__is_pinned_fd_at_path,
             # safe-paths.lib.sh).
             ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${canonical}" || { exec {fd}<&-; exit 0; }
+            # A directory's `g+rwx` raises its mask to rwx, which gives a named entry the bits rwx adds. The pinned
+            # inode's ACL is read against a proposed access mask of rwx and no default
+            # (ai_tools_project_permissions__find_entry_gaining_permissions); where an entry would gain a bit,
+            # or the ACL did not read, the directory is handed back with its mask as it is, its bits for other accounts
+            # removed. The owner and the group change as on every directory, which puts it in the sandbox group ahead
+            # of the mode write, so the owning group's entry is the sandbox group's.
+            mask_kept=false kept_entry="" entry_search_status=0 exempt_operators_group_id="" acl_text=""
+            if ${is_dir}; then
+                ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${canonical}" \
+                    "${OPERATORS_GROUP_ID}"
+                if ! acl_text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "/proc/self/fd/${fd}" \
+                        2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+                    entry_search_status=2
+                else
+                    ai_tools_project_permissions__find_entry_gaining_permissions kept_entry "${acl_text}" rwx "" \
+                        "${PROJECTS_UID}" "${SANDBOX_UID}" "${SANDBOX_GID}" "${exempt_operators_group_id}" \
+                        || entry_search_status=$?
+                fi
+                if (( entry_search_status != 1 )); then
+                    mask_kept=true chmod_arg="o=" new_mode="${kept_mode}"
+                fi
+            fi
             # chown/chmod follow the /proc magic symlink to the pinned inode, so both act on the descriptor those checks
-            # validated rather than on the name.
-            /usr/bin/chown -- "${target_owner}" "/proc/self/fd/${fd}"
-            /usr/bin/chmod -- "${chmod_arg}"    "/proc/self/fd/${fd}"
+            # validated rather than on the name. The result is read back from the same descriptor, so a write that did
+            # not take is reported as one, apart from a kept mask. The permission bits are compared: root's chown clears
+            # a setuid or setgid bit on an executable file, which the plan's mode does not model.
+            write_failure="" ended="" ended_owner="" ended_mode=""
+            /usr/bin/chown -- "${target_owner}" "/proc/self/fd/${fd}" 2>/dev/null || write_failure="the owner change"
+            if [[ -z "${write_failure}" ]]; then
+                /usr/bin/chmod -- "${chmod_arg}" "/proc/self/fd/${fd}" 2>/dev/null || write_failure="the mode change"
+            fi
+            ended="$(stat -L -c '%U:%G %a' "/proc/self/fd/${fd}" 2>/dev/null)" || ended=""
+            ended_owner="${ended% *}" ended_mode="${ended##* }"
+            ended_differs=false
+            if [[ "${ended_owner}" != "${target_owner}" || ! "${ended_mode}" =~ ^[0-7]+$ ]] \
+                    || (( (8#${ended_mode} & 0777) != (8#${new_mode} & 0777) )); then
+                ended_differs=true
+            fi
+            if [[ -n "${write_failure}" ]] || ${ended_differs}; then
+                exec {fd}<&-
+                shown="$(ai_tools_log__sanitize "${canonical}")"
+                if [[ -z "${ended}" ]]; then
+                    failure_detail="${write_failure:-the change ran}${write_failure:+ failed}, and its owner and mode could not be read after it"
+                elif [[ -n "${write_failure}" ]]; then
+                    failure_detail="${write_failure} failed; current owner and mode: ${ended}"
+                else
+                    failure_detail="expected ${target_owner} ${new_mode}, found ${ended}"
+                fi
+                warn MSG-R6F8 "could not complete handback of ${shown} -- ${failure_detail}"
+                ai_tools_log__coded error "${_warn_code}" "${_warn_text}" \
+                    "AI_TOOLS_PATH=${canonical}" "AI_TOOLS_RESULT=failed"
+                exit 1
+            fi
             # A quarantined secret is owner-only now, so strip the residue the mode only masks: a file born in a claimed
             # tree carries the project's inherited group ACL entry, and the chmod leaves it in place, masked
             # (owner-only.lib.sh). Ordinary files keep theirs -- the agent is meant to go on co-writing those. Every
@@ -337,10 +415,28 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
             if ${is_secret}; then
                 _notify_secret "${canonical}" "${current_owner}" "${target_owner}" \
                     "${current_mode}" "${new_mode}"
+            elif ${mask_kept}; then
+                # A kept mask is a handback that completed: the path is the operator's. Each line reports
+                # what the helper read, what it changed and why, and does not state what access the agent has
+                # afterwards: the mask is a ceiling, and widening it is the operator's decision over every entry it
+                # covers. Where the ACL did not read, the group bits are what the helper knows, since whether
+                # the directory has a mask is not known.
+                shown="$(ai_tools_log__sanitize "${canonical}")" kept_bits="" mode_change="${current_mode} -> ${ended_mode}"
+                [[ "${current_mode}" != "${ended_mode}" ]] || mode_change="${ended_mode}"
+                for mask_bit in 4:r 2:w 1:x; do
+                    if (( (8#${ended_mode} >> 3) & ${mask_bit%%:*} )); then kept_bits+="${mask_bit#*:}"; else kept_bits+=-; fi
+                done
+                if (( entry_search_status == 0 )); then
+                    warn MSG-H4R4 "handed back ${shown} with its ACL mask kept at ${kept_bits}, mode ${mode_change} -- raising the mask to rwx would give ${kept_entry} additional permissions; review all ACL entries before widening the mask"
+                else
+                    warn MSG-Z4H5 "handed back ${shown} with its group bits kept at ${kept_bits}, mode ${mode_change} -- could not verify its ACL"
+                fi
+                ai_tools_log__coded warning "${_warn_code}" "${_warn_text}" \
+                    "AI_TOOLS_PATH=${canonical}" "AI_TOOLS_RESULT=ok"
             else
                 ${is_dir} && _kind="directory" || _kind="file"
                 ai_tools_log__structured info \
-                    "handed back ${_kind} ${canonical} (owner ${current_owner} -> ${target_owner}, mode ${current_mode} -> ${new_mode})" \
+                    "handed back ${_kind} ${canonical} (owner ${current_owner} -> ${target_owner}, mode ${current_mode} -> ${ended_mode})" \
                     "AI_TOOLS_PATH=${canonical}" "AI_TOOLS_RESULT=ok"
             fi
             exec {fd}<&-

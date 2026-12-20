@@ -358,9 +358,22 @@ It refuses a directory whose own mode has no group or other bit, such as 700,
 600 or 500, before it writes anything and before the re-enable offer:
 the claim leaves an owner-only mode as it is and does not add a grant under it,
 and no session starts in an owner-only directory.
-On a listed or disabled project the refusal keeps its registry line.
-A directory with projects under it is claimed as one, and the review names
-the projects it holds.
+It refuses a directory whose own ACL holds an entry for another account or group
+that the claim's mask would bring into effect, or whose ACL does not read, the same
+way. On a listed or disabled project either refusal keeps its registry line.
+.IP
+A path whose ACL holds such an entry is left as it is but for its bits for other
+accounts, and a directory with everything under it: the claim does not give
+the agent access to it. The review lists such paths under a notice, the drift
+questions leave them out, and the claim counts them after it applies.
+.IP
+A directory with projects registered under it and no registry line of its own is
+asked about first, under a warning, with a default of no that neither
+.B \-y
+nor
+.B AI_TOOLS_ASSUME_YES
+answers, so a run without a terminal declines with the tree and the registry as
+they were. A registered directory with projects inside it names them without asking.
 .RS
 .TP
 .B \-\-format tsv
@@ -576,7 +589,10 @@ and opened to the agent. The registry entry the lockdown acts on is written
 ahead of the gate and removed again when the gate or the label fails. A declined or failed lockdown, and a clone
 the SELinux policy could not label, stop fail-closed \(em the clone stays
 private and unregistered; re-run this command on the clone path to resume
-securing it. Where SELinux runs without the ai-tools policy the clone is
+securing it. The opening stops the same way, before its first write, on a path
+holding another account's ACL entry it would widen, a path in a group other than
+the sandbox group, a sandbox area whose default ACL grants another account a permission, and
+an ACL it could not read. Where SELinux runs without the ai-tools policy the clone is
 created unlabelled and the command says so. Opening the clone sets its group
 and permissions through
 .BR sudo ,
@@ -658,8 +674,9 @@ Take back ownership of the files the agent wrote under the project \(em includin
 the
 .B .git
 tree the per-session sweeps skip \(em without unclaiming it: the project stays
-registered and the agent keeps its access. This is the on-demand form of the
-ownership handback. Runs via
+registered. A directory whose ACL mask the handback keeps, where raising it would
+widen another account's entry, can leave the agent unable to go on writing in it.
+This is the on-demand form of the ownership handback. Runs via
 .BR sudo .
 Without
 .I DIRECTORY
@@ -1134,8 +1151,17 @@ the
 .B "rm \-rf"
 that removes them. For
 .B "projects claim"
-it covers a SELinux label step that failed: the other steps applied, and
-a re-run applies the label. For
+it covers a step that did not complete, a walk that could not write a path
+among them: the steps that completed stay applied, and the command each failed
+step printed runs it again, since a re-run schedules its steps from the project
+directory's state and does not repeat a write that failed inside the tree;
+a SELinux label step that failed is one a re-run applies. For
+.B "projects create"
+it also covers a new directory whose ACL, inherited from its parent, would give
+another account a permission once opened, or does not read: the directory is
+removed. For
+.B "projects handback"
+it covers a path whose handback did not complete. For
 .B "projects unclaim"
 it covers a label reversal that failed, or that left hardlinked files at their
 type: the registries and the hand-back applied, and the printed command

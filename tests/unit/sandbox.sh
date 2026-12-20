@@ -8,8 +8,9 @@
 # with (allowlist_exclusions), the re-claim's SELinux drift scan (label_drift_scan), and the checks the claim runs
 # after its Apply block (claim_verify_label, claim_verify_group), and both ends of the owner-side read the claim makes
 # them through (cmd_project_inspect's record stream, and the claim's parser of it). The clone's open steps
-# (clone_privately, normalize_clone, the order sandbox_finalize runs them and the root helpers in, and its read-back,
-# clone_access_ready) are driven too, the group a clone holds as an operator outside SANDBOX_GROUP among them.
+# (clone_privately, the reading that stops the opening ahead of its first write, normalize_clone, the order
+# sandbox_finalize runs them and the root helpers in, and its read-back, clone_access_ready) are driven too, the group
+# a clone holds as an operator outside SANDBOX_GROUP among them.
 #
 # The ai-tools.projects.clone pair:
 #   * sandbox_default_branch -- composes the DEFAULT sandbox branch (sandbox/<leaf-of-from>) with no
@@ -715,6 +716,29 @@ else
         fail "projects inspect over a closed root printed '$(tr '\n' '~' <<<"${in_out}")'"
     fi
 
+    # The count of the paths the claim leaves holding permissions for others is read over every path the walk leaves,
+    # ahead of the cap the masked-entry records take: one such file beside a left file without them and a plain file,
+    # then 202 such files, more than the cap writes records for.
+    in_left="${in_work}/left"; in_many="${in_work}/left-many"
+    mkdir -p "${in_left}" "${in_many}"
+    printf 'x\n' > "${in_left}/left-o"; printf 'x\n' > "${in_left}/left-no-o"; printf 'x\n' > "${in_left}/plain"
+    for (( in_i = 0; in_i < 202; in_i++ )); do printf 'x\n' > "${in_many}/f${in_i}"; done
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${in_left}" "${in_many}"; chmod 0750 "${in_left}" "${in_many}"
+    chmod 0644 "${in_left}/left-o" "${in_left}/plain" "${in_many}"/f*; chmod 0640 "${in_left}/left-no-o"
+    setfacl -n -m "u:65533:rw-,m::r--" "${in_left}/left-o" "${in_left}/left-no-o" "${in_many}"/f*
+    in_out="$(inspect_run "${in_left}" "${in_work}/empty.in")" || true
+    if inspect_has "${in_out}" "left-paths|2|0|1|" && [[ "$(inspect_count "${in_out}" "masked-entry|")" == 2 ]]; then
+        pass "of two left files, the one holding permissions for others is counted, and both are listed"
+    else
+        fail "projects inspect over a left file with permissions for others printed '$(tr '\n' '~' <<<"${in_out}")'"
+    fi
+    in_out="$(inspect_run "${in_many}" "${in_work}/empty.in")" || true
+    if inspect_has "${in_out}" "left-paths|202|0|202|" && [[ "$(inspect_count "${in_out}" "masked-entry|")" == 201 ]]; then
+        pass "202 such files are counted whole, past the 201 records the cap writes"
+    else
+        fail "projects inspect over 202 left files printed totals '$(grep '^left-paths' <<<"${in_out}")' and $(inspect_count "${in_out}" "masked-entry|") records"
+    fi
+
     # From a working directory the reader cannot enter, the one `sudo -u <owner>` hands the read when the invoker
     # stands in its own home: GNU find exits 1 when it cannot return to that directory, so a read that walked from it
     # would report a complete scan as incomplete.
@@ -924,8 +948,23 @@ in_parse() {  # in_parse <stream-file> <child-status> [verify]
          skipped_capped=false label_drift=() label_subject_types=(); declare -A label_drift_types=()
          label_scan_detail="" label_capped=false sealed_setgid=() ancestor_configs=() sealed_setgid_scan_result=complete
          ancestor_config_scan_result=complete paths_with_narrow_acl_entries=() narrow_acl_entry_before=() narrow_acl_entry_scan_detail="" narrow_acl_entry_capped=false
+         masked_paths=() masked_scan_detail="" masked_capped=false root_acl_verdict="" root_acl_detail=""
+         left_other_bits_count=0 left_entry_total=0 left_unread_total=0
+         declare -A masked_kinds=() masked_details=()
          listed=true; [[ "${mode}" == unlisted ]] && listed=false
          rc=0; claim_read_owner_inspection "${listed}" || rc=$?
+         if [[ "${mode}" == removal ]]; then
+             printf "rc=%s count=%s entries=%s unverified=%s kept=%s capped=%s failure=%s\n" "${rc}" \
+                 "${left_other_bits_count}" "${left_entry_total}" "${left_unread_total}" "${#masked_paths[@]}" \
+                 "${masked_capped}" "${INSPECT_FAILURE}"
+             exit 0
+         fi
+         if [[ "${mode}" == masked ]]; then
+             printf "rc=%s root=%s/%s masked=%s/%s/%s detail=%s\n" "${rc}" "${root_acl_verdict}" "${root_acl_detail}" \
+                 "${masked_paths[0]:-}" "${masked_kinds[${masked_paths[0]:-x}]:-}" "${masked_details[${masked_paths[0]:-x}]:-}" \
+                 "${masked_scan_detail}"
+             exit 0
+         fi
          if [[ "${mode}" == detail ]]; then
              # The listing the Review block prints: the owner-side readings, each path once.
              path_detail_lines "${drift[@]}" "${sealed_setgid[@]}"
@@ -946,7 +985,8 @@ printf '%s\n' 'state	filemode	false' 'state	git	true' 'state	owngap	false' 'stat
     'state	labelled	na' 'state	pristine	false' 'state	root-mode	750' \
     'group-drift	/proj/a\tb	op:dev 664	file	reachable	secret' 'scan	group	complete	' \
     'narrow-acl-entry-path	/proj/e1	op:ai-tools 660' 'scan	narrow-acl-entries	complete	' \
-    'scan	sealed-setgid	complete	' > "${in_stream}.base"
+    'scan	sealed-setgid	complete	' 'root-acl	none	' 'scan	masked-entries	complete	' 'left-paths	0	0	0' \
+    > "${in_stream}.base"
 { cat "${in_stream}.base"; printf 'scan\tancestor-config\tcomplete\t\n'; } > "${in_stream}"
 grep -v root-mode "${in_stream}" > "${in_stream}.missing"
 { cat "${in_stream}"; printf 'scan\tlabel\tcomplete\t\\q\n'; } > "${in_stream}.undecoded"
@@ -956,6 +996,28 @@ cp "${in_stream}.base" "${in_stream}.no-ancestor-config"
 grep -v $'^scan\tgroup\t' "${in_stream}" > "${in_stream}.no-group"
 grep -v $'^scan\tnarrow-acl-entries\t' "${in_stream}" > "${in_stream}.no-narrow-acl-entries"
 sed $'s/^state\tlabelled\tna$/state\tlabelled\ttrue/' "${in_stream}" > "${in_stream}.no-label"
+grep -v $'^scan\tmasked-entries\t' "${in_stream}" > "${in_stream}.no-masked-entries"
+grep -v $'^root-acl\t' "${in_stream}" > "${in_stream}.no-root-acl"
+{ cat "${in_stream}"; printf 'root-acl\tnone\t\n'; } > "${in_stream}.root-acl-twice"
+sed $'s/^root-acl\tnone\t$/root-acl\tmasked\tuser:65534:rwx/' "${in_stream}" > "${in_stream}.root-acl-verdict"
+# A path the scan names, with its entry and its owner's reading, and a root it names, read back by the parser.
+sed $'s/^root-acl\tnone\t$/root-acl\tentry\tuser:65534:rwx/' "${in_stream}" > "${in_stream}.longer-list"
+printf 'masked-entry\t/proj/m1\tentry\tuser:65534:rw-\top:op 640\n' >> "${in_stream}.longer-list"
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t1\t0\t0/' "${in_stream}.longer-list" > "${in_stream}.masked"
+# The count of the paths the claim leaves holding permissions for others: missing, twice, and not a number, each a tree
+# not read; and a count of 1 beside more masked-entry records than the list keeps, none of which the count is read from.
+grep -v $'^left-paths\t' "${in_stream}" > "${in_stream}.no-left-paths"
+{ cat "${in_stream}"; printf 'left-paths\t0\t0\t0\n'; } > "${in_stream}.left-paths-twice"
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t0\tx\t0/' "${in_stream}" > "${in_stream}.left-paths-word"
+# Counts outside what the producer writes: more paths holding permissions for others than paths counted, a leading zero
+# bash arithmetic reads as octal, and a count past the 18 digits its arithmetic holds whole.
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t0\t0\t1/' "${in_stream}" > "${in_stream}.left-paths-more-other-bits"
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t0\t0\t08/' "${in_stream}" > "${in_stream}.left-paths-leading-zero"
+sed $'s/^left-paths\t0\t0\t0$/left-paths\t1000000000000000000\t0\t0/' "${in_stream}" \
+    > "${in_stream}.left-paths-past-the-bound"
+{ sed $'s/^left-paths\t0\t0\t0$/left-paths\t201\t0\t1/' "${in_stream}"
+  for (( in_i = 0; in_i <= 200; in_i++ )); do printf 'masked-entry\t/proj/m%s\tentry\tuser:65534:rw-\top:op 640\n' "${in_i}"; done
+} > "${in_stream}.beyond-cap"
 # A second record for one scan kind, and for one state token.
 { cat "${in_stream}"; printf 'scan\tsealed-setgid\tcomplete\t\n'; } > "${in_stream}.scan-twice"
 { cat "${in_stream}"; printf 'state\tgit\tfalse\n'; } > "${in_stream}.state-twice"
@@ -984,12 +1046,45 @@ else
     if [[ "${in_out}" == "rc=1 failure=a record of projects inspect did not decode"* ]]; then
         pass "a record that does not decode is a tree not read"
     else fail "the parser over an undecodable record printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
-    for in_scan in sealed-setgid ancestor-config group narrow-acl-entries label; do
+    for in_scan in sealed-setgid ancestor-config group narrow-acl-entries label masked-entries; do
         in_out="$(in_parse "${in_stream}.no-${in_scan}" 0)" || true
         if [[ "${in_out}" == "rc=1 failure=projects inspect did not report its ${in_scan} scan"* ]]; then
             pass "a stream missing the ${in_scan} scan the claim asked for is a tree not read"
         else fail "the parser over a stream missing the ${in_scan} scan printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
     done
+    in_out="$(in_parse "${in_stream}.no-root-acl" 0)" || true
+    if [[ "${in_out}" == "rc=1 failure=projects inspect did not report the project directory's ACL"* ]]; then
+        pass "a stream without the project directory's ACL reading is a tree not read"
+    else fail "the parser over a stream without root-acl printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    for in_bad in root-acl-twice root-acl-verdict; do
+        in_out="$(in_parse "${in_stream}.${in_bad}" 0)" || true
+        if [[ "${in_out}" == "rc=1 failure=projects inspect printed a record the claim does not read"* ]]; then
+            pass "a stream with ${in_bad//-/ } is a tree not read"
+        else fail "the parser over ${in_bad} printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    done
+    in_out="$(in_parse "${in_stream}.masked" 0 masked)" || true
+    if [[ "${in_out}" == "rc=0 root=entry/user:65534:rwx masked=/proj/m1/entry/user:65534:rw- detail=" ]]; then
+        pass "the root's reading and a named path are read back with their entries"
+    else fail "the parser over a masked stream printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    in_out="$(in_parse "${in_stream}.no-left-paths" 0)" || true
+    if [[ "${in_out}" == "rc=1 failure=projects inspect did not report the totals of the paths the claim leaves"* ]]; then
+        pass "a stream without the totals of the paths the claim leaves is a tree not read"
+    else fail "the parser over a stream without left-paths printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    for in_bad in left-paths-twice left-paths-word left-paths-more-other-bits left-paths-leading-zero \
+            left-paths-past-the-bound; do
+        in_out="$(in_parse "${in_stream}.${in_bad}" 0)" || true
+        if [[ "${in_out}" == "rc=1 failure=projects inspect printed a record the claim does not read"* ]]; then
+            pass "a stream with ${in_bad//-/ } is a tree not read"
+        else fail "the parser over ${in_bad} printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    done
+    in_out="$(in_parse "${in_stream}.longer-list" 0)" || true
+    if [[ "${in_out}" == "rc=1 failure=projects inspect listed more paths the claim leaves than its totals count"* ]]; then
+        pass "a stream listing more paths the claim leaves than its totals count is a tree not read"
+    else fail "the parser over a list longer than its totals printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
+    in_out="$(in_parse "${in_stream}.beyond-cap" 0 removal)" || true
+    if [[ "${in_out}" == "rc=0 count=1 entries=201 unverified=0 kept=200 capped=true failure=" ]]; then
+        pass "the removal and the totals are read from their own record, beside a list the cap stopped"
+    else fail "the parser over a stream past the cap printed '$(tr '\n' '~' <<<"${in_out}")'"; fi
     in_out="$(in_parse "${in_stream}.no-group" 0 unlisted)" || true
     if [[ "${in_out}" == "rc=0 failure="* ]]; then
         pass "control: an unlisted claim does not ask for the group scan, and a stream without it reads whole"
@@ -1074,8 +1169,8 @@ else
     # gr_plan <name>: print the widened entries the plan names for a fixture, one per line.
     gr_plan() {
         # shellcheck disable=SC2016  # the expansions are the inner shell's
-        call_script 'declare -a argv=() widened=(); traverse_grant_plan "${args[0]}" argv widened || exit 3
-            printf "%s\n" "${widened[@]}"' "${ct_work}/$1" 2>/dev/null
+        call_script '_ai_tools_ai_tools__read_traverse_grant "${args[0]}" || exit 3
+            printf "%s\n" "${TRAVERSE_GRANT_WIDENED[@]}"' "${ct_work}/$1" 2>/dev/null
     }
     # gr_apply <name>: run the grant over a fixture as the projects user; the function reads its list from the global.
     gr_apply() {
@@ -1084,15 +1179,15 @@ else
     }
     gr_out="$(gr_plan maskw)" || true
     if [[ "${gr_out}" == "group:${PROJECTS_GROUP} rwx" ]]; then
-        pass "traverse_grant_plan names the masked entry that gains traverse"
+        pass "the traverse reading names the masked entry that gains traverse"
     else
-        fail "traverse_grant_plan over a masked rwx group: $(tr '\n' '|' <<< "${gr_out}")"
+        fail "the traverse reading over a masked rwx group: $(tr '\n' '|' <<< "${gr_out}")"
     fi
     gr_out="$(gr_plan bare)" || true
     if [[ -z "${gr_out}" ]]; then
-        pass "traverse_grant_plan names no entry on a directory with no mask"
+        pass "the traverse reading names no entry on a directory with no mask"
     else
-        fail "traverse_grant_plan over a bare 700 directory: $(tr '\n' '|' <<< "${gr_out}")"
+        fail "the traverse reading over a bare 700 directory: $(tr '\n' '|' <<< "${gr_out}")"
     fi
     if gr_apply maskw && gr_apply bare; then
         gr_acl="$(getfacl -p -c -E -- "${ct_work}/maskw" 2>/dev/null | tr '\n' ' ')"
@@ -1192,26 +1287,33 @@ finalize_order='
     drop_lockdown_guard()  { printf "drop_lockdown_guard " >&3; }
     clear_lockdown_guard() { printf "clear_lockdown_guard " >&3; }
     clone_is_private()     { [[ "${stub_private}" == yes ]]; }
+    _ai_tools_ai_tools__find_clone_opening_conflict() {
+        printf "opening_check " >&3
+        [[ "${stub_opening}" == ok ]] && return 0
+        CLONE_OPENING_KIND=entry CLONE_OPENING_PATH="$1/f" CLONE_OPENING_DETAIL=user:65533:rw-
+        CLONE_OPENING_MASK_SET=access CLONE_OPENING_CURRENT_MASK=--- CLONE_OPENING_PROPOSED_MASK=rw-
+        return 1
+    }
     relabel_clone()        { printf "relabel_clone " >&3; [[ "${stub_label}" == ok ]]; }
     normalize_clone()      { printf "normalize_clone " >&3; }
     reg_ownership()        { printf "reg_ownership:%s " "$2" >&3; }
     claim_setfacl()        { printf "claim_setfacl:%s " "$2" >&3; }
     clone_access_ready()   { printf "clone_access_ready " >&3; [[ "${stub_ready}" == yes ]]; }
     reg_safedir()          { printf "reg_safedir " >&3; return 0; }
-    stub_private="${args[1]}"; stub_label="${args[2]}"; stub_ready="${args[3]:-yes}"
+    stub_private="${args[1]}"; stub_label="${args[2]}"; stub_ready="${args[3]:-yes}"; stub_opening="${args[4]:-ok}"
     rc=0; sandbox_finalize "${args[0]}" >/dev/null 2>&1 || rc=$?
     printf "returned=%s" "${rc}" >&3
 '
-opening_steps="reg_allow relabel_clone clear_lockdown_guard normalize_clone reg_ownership:force claim_setfacl:true"
+opening_steps="reg_allow opening_check relabel_clone clear_lockdown_guard normalize_clone reg_ownership:force claim_setfacl:true"
 order="$(call_script "${finalize_order}" "${TESTDIR}/clone" yes ok 2>/dev/null || true)"
 if [[ "${order}" == "${opening_steps} clone_access_ready reg_safedir returned=0" ]]; then
-    pass "a private clone is relabelled before its guard comes off, opened, then regrouped and setgid by root"
+    pass "a private clone is read for the opening, relabelled before its guard comes off, opened, then regrouped and setgid by root"
 else
     fail "the finalize order on a private clone was: ${order:-<none>}"
 fi
 order="$(call_script "${finalize_order}" "${TESTDIR}/clone" no ok 2>/dev/null || true)"
 if [[ "${order}" == "reg_allow clear_lockdown_guard clone_access_ready reg_safedir returned=0" ]]; then
-    pass "a resume over a clone already opened runs neither the relabel, the normalize nor the root steps, and reads it back"
+    pass "a resume over a clone already opened runs neither the opening's reading, the relabel, the normalize nor the root steps, and reads it back"
 else
     fail "the finalize order on an opened clone was: ${order:-<none>}"
 fi
@@ -1223,10 +1325,188 @@ else
 fi
 order_status=0
 order="$(call_script "${finalize_order}" "${TESTDIR}/clone" yes failed 2>/dev/null)" || order_status=$?
-if [[ "${order}" == "reg_allow relabel_clone unreg_allow " ]] && (( order_status != 0 )); then
+if [[ "${order}" == "reg_allow opening_check relabel_clone unreg_allow " ]] && (( order_status != 0 )); then
     pass "a failed clone label stops the create with the guard in place, the entry rolled back and nothing opened"
 else
     fail "the finalize after a failed clone label ran: ${order:-<none>} (exit ${order_status})"
+fi
+order_status=0
+order="$(call_script "${finalize_order}" "${TESTDIR}/clone" yes ok yes conflict 2>/dev/null)" || order_status=$?
+if [[ "${order}" == "reg_allow opening_check unreg_allow " ]] && (( order_status != 0 )); then
+    pass "an opening that would widen another account's entry stops ahead of the label, the entry rolled back and the guard in place"
+else
+    fail "the finalize after an opening conflict ran: ${order:-<none>} (exit ${order_status})"
+fi
+
+# ── The clone opening's reading ─────────────────────────────────────────────────────────────────
+# The opening reads each path normalize_clone writes, ahead of its first write, and stops on a path where one of its
+# writes would give another account's entry a permission, and on each reading it could not make. The fixture is
+# a private clone in an area without a default ACL: the clone as git leaves it under umask 077 reads clean, the control;
+# a file given another account's entry under a mask of --- reads as that entry, with the mask it holds and the one
+# the opening's chmod would set; the same file among the locked paths, which normalize_clone prunes, reads clean;
+# and, once the area carries a default ACL, a directory's default entry the area's default mask would widen reads
+# under the default set. A walk that failed, a record that did not read, and an area whose default ACL did not read each
+# stop it with their own kind.
+section "_ai_tools_ai_tools__find_clone_opening_conflict: the opening is read ahead of its first write (unit)"
+# The fixture clone is in the sandbox group, as a fresh clone is in the clone area, under a fixture area; the area is
+# read once for the template the merge writes. The rows: an entry the chmod would bring into effect, a locked path
+# left out, a directory's default entry under a narrower template mask, a path in another group whatever its bits,
+# a template naming another account, a template whose mask does not validate, an area, a walk and a record that did
+# not read, and the merge normalize_clone writes from the template alone.
+op_area="${TESTDIR}/opening-area"; op_clone="${op_area}/clone"
+mkdir -p "${op_clone}/sub"
+printf 'x\n' > "${op_clone}/f"; printf 'y\n' > "${op_clone}/sub/g"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${op_clone}"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${op_area}"
+chmod 0755 "${op_area}"; chmod 0700 "${op_clone}" "${op_clone}/sub"; chmod 0600 "${op_clone}/f" "${op_clone}/sub/g"
+# shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
+opening_case='
+    declare -F _ai_tools_ai_tools__find_clone_opening_conflict >/dev/null || exit 98
+    case "${args[1]}" in
+        area-unread) getfacl() { local a; for a in "$@"; do [[ "${a}" != -d ]] || return 1; done; command getfacl "$@"; } ;;
+        area-invalid) getfacl() {
+                local a; for a in "$@"; do
+                    [[ "${a}" != -d ]] || { printf "user::rwx\ngroup::r-x\ngroup:%s:rwx\nmask::rw\nother::---\n" \
+                        "$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)"; return 0; }
+                done; command getfacl "$@"; } ;;
+        walk-failed) find() { printf "find: a directory did not read\n" >&2; return 1; } ;;
+        record-unread)
+            claim_load_libraries >/dev/null 2>&1 || exit 97
+            ai_tools_project_permissions__read_tree_acl_records() {
+                local -n _stub_records="$4" _stub_detail="$5"
+                _stub_records=(unread "${args[0]}/f" f "" "" "Permission denied")
+                _stub_detail="1 path did not read"
+                return 1
+            } ;;
+    esac
+    rc=0; _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" "${args[@]:2}" >/dev/null 2>&1 || rc=$?
+    printf "rc=%s kind=%s path=%s detail=%s set=%s current=%s proposed=%s template=%s\n" "${rc}" "${CLONE_OPENING_KIND}" \
+        "${CLONE_OPENING_PATH}" "${CLONE_OPENING_DETAIL}" "${CLONE_OPENING_MASK_SET}" "${CLONE_OPENING_CURRENT_MASK}" \
+        "${CLONE_OPENING_PROPOSED_MASK}" "${CLONE_OPENING_TEMPLATE}"
+'
+op_rc=0
+op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null)" || op_rc=$?
+if [[ "${op_rc}" -eq 98 ]]; then
+    skip "the clone opening's reading" "the installed CLI predates the opening's reading; deploy the checkout first"
+else
+    if [[ "${op_out}" == "rc=0 kind= path= "*" template=" ]]; then
+        pass "a private clone in the sandbox group under an area without a default ACL reads clean, its template empty (control)"
+    else
+        fail "control: the private clone did not read clean: ${op_out:-<none>} (exit ${op_rc})"
+    fi
+    setfacl -n -m "u:65533:rw-,m::---" "${op_clone}/f"
+    if [[ "$(getfacl -p -c -n -- "${op_clone}/f" 2>/dev/null)" == *$'user:65533:rw-\t#effective:---'* ]]; then
+        pass "control: the fixture file holds another account's entry under a mask of ---"
+    else
+        fail "control: the fixture file's ACL is not the one the case reads: $(getfacl -p -c -n -- "${op_clone}/f" 2>&1 | tr '\n' '|')"
+    fi
+    op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=1 kind=entry path=${op_clone}/f detail=user:65533:rw- set=access current=--- proposed=rw- "* ]]; then
+        pass "a file whose entry the opening's chmod would bring into effect stops it, naming the entry and both masks"
+    else
+        fail "a file holding a masked entry read as: ${op_out:-<none>}"
+    fi
+    op_out="$(call_script "${opening_case}" "${op_clone}" none "${op_clone}/f" 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=0 kind= path= "* ]]; then
+        pass "the same file among the locked paths, which the opening leaves, reads clean"
+    else
+        fail "a locked file holding a masked entry read as: ${op_out:-<none>}"
+    fi
+    setfacl -x "u:65533" "${op_clone}/f"
+    # A template of the sandbox group's entry under a default mask of rwx: the clone's directory holding a default entry
+    # under r-x would gain under it.
+    setfacl -n -m "d:u::rwx,d:g::---,d:o::---,d:u:65533:rwx,d:m::r-x" "${op_clone}/sub"
+    setfacl -m "d:g:${SANDBOX_GROUP}:r-x,d:m::rwx" "${op_area}"
+    op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=1 kind=entry path=${op_clone}/sub detail=default:user:65533:rwx set=default current=r-x proposed=rwx "* ]]; then
+        pass "a directory's default entry the template's default mask would widen stops the opening under the default set"
+    else
+        fail "a directory holding a default entry under a narrower default mask read as: ${op_out:-<none>}"
+    fi
+    setfacl -k "${op_clone}/sub"
+    op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=0 kind= path= "*" template=user::rwx,group::r-x,group:"*":r-x,mask::rwx,other::r-x" ]]; then
+        pass "control: the area's default ACL of the sandbox group is the template, and the clone reads clean under it"
+    else
+        fail "control: the template over the sandbox group's entry: ${op_out:-<none>}"
+    fi
+    # A template naming another account: the merge would write it on every path.
+    setfacl -m "d:u:65534:r-x" "${op_area}"
+    op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=1 kind=template path=${op_area} detail=default:user:65534:r-x "* ]]; then
+        pass "an area default naming another account stops the opening, naming the area and the entry"
+    else
+        fail "an area default naming another account read as: ${op_out:-<none>}"
+    fi
+    setfacl -k "${op_area}"
+    # An entry of --- for another account does not grant a permission, so the merge writing it on every path
+    # narrows that account.
+    setfacl -m "d:u:65534:---" "${op_area}"
+    op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=0 kind= path= "*"template="*"user:65534:---"* ]]; then
+        pass "an area default entry granting another account nothing passes, and the template carries it"
+    else
+        fail "an area default entry of ---: ${op_out:-<none>}"
+    fi
+    setfacl -k "${op_area}"
+    # A path in another group stops the opening whatever its bits: owner-only without an ACL, with an ACL that does not
+    # hold another account's entry, and with a mask already at rwx.
+    for op_group_case in "no-acl" "acl:g:${SANDBOX_GROUP}:rwx,m::---" "acl-full:g:${SANDBOX_GROUP}:rwx,m::rwx"; do
+        chgrp "${PROJECTS_GROUP}" "${op_clone}/sub/g"
+        [[ "${op_group_case}" == no-acl ]] || setfacl -n -m "${op_group_case#*:}" "${op_clone}/sub/g"
+        op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+        if [[ "${op_out}" == "rc=1 kind=group path=${op_clone}/sub/g detail=$(getent group "${PROJECTS_GROUP}" | cut -d: -f3) "* ]]; then
+            pass "a path in another group stops the opening (${op_group_case%%:*})"
+        else
+            fail "a path in another group (${op_group_case%%:*}) read as: ${op_out:-<none>}"
+        fi
+        setfacl -b "${op_clone}/sub/g"; chmod 0600 "${op_clone}/sub/g"; chgrp "${SANDBOX_GROUP}" "${op_clone}/sub/g"
+    done
+    for op_row in "area-unread area ${op_area}" "area-invalid area ${op_area}" "walk-failed list ${op_clone}" \
+            "record-unread unread ${op_clone}/f"; do
+        read -r op_reading op_kind op_path <<<"${op_row}"
+        op_out="$(call_script "${opening_case}" "${op_clone}" "${op_reading}" 2>/dev/null || true)"
+        if [[ "${op_out}" == "rc=1 kind=${op_kind} path=${op_path} detail="?* ]]; then
+            pass "${op_reading}: the opening stops as ${op_kind}, naming ${op_path##*/}"
+        else
+            fail "${op_reading}: expected kind ${op_kind} for ${op_path}: ${op_out:-<none>}"
+        fi
+    done
+    # The merge writes the template the check read, and a second read of the area is not made: after the check,
+    # getfacl answers the area with another account's entry, or fails, and normalize_clone writes the first template.
+    # An empty template writes no ACL at all.
+    setfacl -m "d:g:${SANDBOX_GROUP}:r-x" "${op_area}"
+    # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
+    merge_case='
+        _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" >/dev/null 2>&1 || { echo "check=stopped"; exit 0; }
+        case "${args[1]}" in
+            differ) getfacl() { local a; for a in "$@"; do [[ "${a}" != -d ]] || { printf "user::rwx\ngroup::r-x\nuser:65534:rwx\nmask::rwx\nother::---\n"; return 0; }; done; command getfacl "$@"; } ;;
+            fail)   getfacl() { local a; for a in "$@"; do [[ "${a}" != -d ]] || return 1; done; command getfacl "$@"; } ;;
+            empty)  CLONE_OPENING_TEMPLATE="" ;;
+        esac
+        normalize_clone "${args[0]}" "${CLONE_OPENING_TEMPLATE}" >/dev/null 2>&1
+        printf "f=%s\n" "$(getfacl -p -c -n -- "${args[0]}/f" | grep . | tr "\n" " ")"
+    '
+    sandbox_gid_now="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)"
+    for merge_reading in differ fail empty; do
+        chmod 0600 "${op_clone}/f"; setfacl -b "${op_clone}/f"; chmod 0700 "${op_clone}" "${op_clone}/sub"
+        setfacl -b "${op_clone}" "${op_clone}/sub"
+        merge_out="$(call_script "${merge_case}" "${op_clone}" "${merge_reading}" 2>/dev/null || true)"
+        case "${merge_reading}" in
+            empty)
+                if [[ "${merge_out}" == "f=user::rw- group::rw- other::--- " ]]; then
+                    pass "an empty template opens the group bits and writes no ACL"
+                else
+                    fail "an empty template: ${merge_out:-<none>}"
+                fi ;;
+            *)
+                if [[ "${merge_out}" == *"group:${sandbox_gid_now}:r-x"* && "${merge_out}" != *65534* ]]; then
+                    pass "the merge writes the template the check read, with a second read of the area that would ${merge_reading} not consulted"
+                else
+                    fail "the merge after a second read that would ${merge_reading}: ${merge_out:-<none>}"
+                fi ;;
+        esac
+    done
+    setfacl -k "${op_area}"
 fi
 
 # ── relabel_clone: a host with no ai_tools policy ─────────────────────────────────────────────
@@ -1279,7 +1559,7 @@ ln -s "${nc_out}" "${nc_work}/link"
 chown -R -h "${PROJECTS_USER}:${PROJECTS_GROUP}" "${nc_work}" "${nc_out}"
 chmod 0700 "${nc_work}" "${nc_work}/config[prod]" "${nc_work}/sub"
 chmod 0600 "${nc_work}/config[prod]/.env" "${nc_work}/plain.txt" "${nc_out}" "${nc_newline}"
-if call normalize_clone "${nc_work}" "${nc_work}/config[prod]/.env" "${nc_newline}" >/dev/null 2>&1; then
+if call normalize_clone "${nc_work}" "" "${nc_work}/config[prod]/.env" "${nc_newline}" >/dev/null 2>&1; then
     nc_ok=true
     [[ "$(perm "${nc_work}/plain.txt")" == 660 ]]  || { fail "normalize_clone: plain.txt is $(perm "${nc_work}/plain.txt"), want 660"; nc_ok=false; }
     [[ "$(stat -c '%a' "${nc_work}/sub")" == 2770 ]] || { fail "normalize_clone: sub is $(stat -c '%a' "${nc_work}/sub"), want 2770"; nc_ok=false; }
@@ -1339,8 +1619,12 @@ else
         printf "created_root_mask=%s\n" "$(getfacl -p -c -- "${area}/created" | sed -n "s/^mask:://p")"
         printf "created_file_entries=%s\n" \
             "$(getfacl -p -c -- "${area}/created/plain.txt" | grep -cE "^(user|group):[^:]+:|^default:")"
-        normalize_clone "${area}/control" >/dev/null 2>&1
-        normalize_clone "${area}/created" >/dev/null 2>&1
+        # The template the opening reads from the area: its default ACL, numeric, the entries joined by commas. This
+        # area belongs to the operator, outside the clone area, so the reading would stop on its ai-ops entry; the merge
+        # is what this case holds.
+        template="$(LC_ALL=C getfacl -p -c -E -d -n -- "${area}" | paste -sd, -)"
+        normalize_clone "${area}/control" "${template}" >/dev/null 2>&1
+        normalize_clone "${area}/created" "${template}" >/dev/null 2>&1
         printf "created_plain_mask=%s\n" "$(getfacl -p -c -- "${area}/created/plain.txt" | sed -n "s/^mask:://p")"
         printf "created_run_mask=%s\n" "$(getfacl -p -c -- "${area}/created/run.sh" | sed -n "s/^mask:://p")"
         acl_tree() { ( cd "$1" && find . -print0 | sort -z | xargs -0 getfacl -p -- ); }
@@ -1474,16 +1758,19 @@ else
         chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${cg_clone}/.env"; chmod 0600 "${cg_clone}/.env"
         # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
         cg_out="$(call_script "${cg_rows}"'
-            normalize_clone "${args[0]}" "${args[0]}/.env" >/dev/null 2>&1
+            _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" "${args[0]}/.env" >/dev/null 2>&1 \
+                || printf "opening=%s %s\n" "${CLONE_OPENING_KIND}" "${CLONE_OPENING_PATH}"
+            normalize_clone "${args[0]}" "${CLONE_OPENING_TEMPLATE}" "${args[0]}/.env" >/dev/null 2>&1
             cg_rows
             rc=0; clone_access_ready "${args[0]}" >/dev/null 2>&1 || rc=$?
             printf "ready=%s\n" "${rc}"
         ' "${cg_clone}" 2>&1)" || true
         cg_table "after normalize_clone" "${cg_out}"
-        if [[ "${cg_row[after normalize_clone:plain.txt]}" == "660 ${cg_want}" && "$(cg_value "${cg_out}" ready)" == 1 ]]; then
-            pass "normalize_clone opens files in ${SANDBOX_GROUP}, and clone_access_ready reports the setgid bits its chmods clear"
+        if [[ -z "$(cg_value "${cg_out}" opening)" && "${cg_row[after normalize_clone:plain.txt]}" == "660 ${cg_want}" \
+                && "$(cg_value "${cg_out}" ready)" == 1 ]]; then
+            pass "the opening reads the clone clean, normalize_clone opens files in ${SANDBOX_GROUP}, and clone_access_ready reports the setgid bits its chmods clear"
         else
-            fail "after normalize_clone: plain.txt '${cg_row[after normalize_clone:plain.txt]}', read-back status '$(cg_value "${cg_out}" ready)' (want 660 ${cg_want}, 1)"
+            fail "after normalize_clone: opening '$(cg_value "${cg_out}" opening)', plain.txt '${cg_row[after normalize_clone:plain.txt]}', read-back status '$(cg_value "${cg_out}" ready)' (want no stop, 660 ${cg_want}, 1)"
         fi
         # Stage 3: the root steps sandbox_finalize runs, against the clone's registry entry.
         if [[ ! -x "${cg_setgid}" || ! -x "${cg_setfacl}" ]]; then
@@ -1533,6 +1820,87 @@ else
             else
                 fail "what the agent reads after a push: ${cg_reads}"
             fi
+        fi
+    fi
+fi
+
+# ── A fresh clone in the real clone area ──────────────────────────────────────────────────────
+# Clone opening stops on a path in a group other than SANDBOX_GROUP, so a fresh clone has to hold that group throughout
+# from the private clone on: the area's setgid bit gives the root the group and clone_privately keeps the bit, and git
+# creates every path under it. This reads it where the layout installs the area, with the ACL the layout gives it,
+# directly after clone_privately and ahead of the gate, as the operator outside SANDBOX_GROUP runs it. git runs
+# with neither the operator's nor the system's configuration, since a `core.sharedRepository` there makes git change
+# modes under .git and can leave later paths in the operator's group; the row holds for git's default configuration.
+# The control is the same read over the clone with one file moved to the operator's own group, which it must name.
+section "a fresh clone in the clone area holds ${SANDBOX_GROUP} on every path ahead of the gate (unit)"
+fc_area=/var/opt/ai-tools/sandbox-projects
+if (( EUID != 0 )) || ! getent group "${SANDBOX_GROUP}" >/dev/null 2>&1; then
+    skip "a fresh clone in the clone area" "needs root and the ${SANDBOX_GROUP} group"
+elif [[ ! -d "${fc_area}" ]]; then
+    skip "a fresh clone in the clone area" "no clone area at ${fc_area}"
+elif ! runuser -u "${PROJECTS_USER}" -- test -w "${fc_area}"; then
+    skip "a fresh clone in the clone area" "${PROJECTS_USER} does not write ${fc_area}: not in ai-ops on this host"
+elif [[ " $(id -nG "${PROJECTS_USER}" 2>/dev/null) " == *" ${SANDBOX_GROUP} "* ]]; then
+    skip "a fresh clone in the clone area" \
+        "${PROJECTS_USER} is in ${SANDBOX_GROUP}, so a path in that group does not show the clone keeps it"
+else
+    fc_work="${TESTDIR}/fresh-clone"; mkdir -p "${fc_work}"
+    chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${fc_work}"; chmod 0755 "${fc_work}"
+    fc_clone="${fc_area}/$(ai_test_name fresh-clone)"
+    _cleanup+=("${fc_clone}")
+    # The paths outside SANDBOX_GROUP, one per line, then the count of every path read, from one walk as root.
+    fc_read() {
+        local stray count
+        stray="$(find "${fc_clone}" -xdev ! -group "${SANDBOX_GROUP}" -print 2>/dev/null)" || return 1
+        count="$(find "${fc_clone}" -xdev -print 2>/dev/null | wc -l)" || return 1
+        printf '%s\ncount=%s\n' "${stray}" "${count}"
+    }
+    # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
+    fc_out="$(call_script '
+        export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+        work="${args[1]}"
+        git init -q --bare "${work}/origin.git"
+        git init -q -b main "${work}/seed"
+        mkdir -p "${work}/seed/sub/deeper"
+        printf "plain\n" > "${work}/seed/plain.txt"; printf "nested\n" > "${work}/seed/sub/deeper/nested.txt"
+        printf "#!/bin/sh\n" > "${work}/seed/run.sh"; chmod 0755 "${work}/seed/run.sh"
+        git -C "${work}/seed" add -A
+        git -C "${work}/seed" -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false \
+            commit -qm fixture
+        git -C "${work}/seed" push -q "${work}/origin.git" main
+        clone_privately "file://${work}/origin.git" main "${args[0]}" >/dev/null 2>&1 || { echo "clone=failed"; exit 0; }
+        echo "clone=done"
+    ' "${fc_clone}" "${fc_work}" 2>&1)" || true
+    if [[ "${fc_out}" != *clone=done* || ! -f "${fc_clone}/.git/HEAD" || ! -f "${fc_clone}/sub/deeper/nested.txt" ]]; then
+        fail "clone_privately could not clone the fixture into ${fc_area}: $(_san "${fc_out//$'\n'/ | }")"
+    elif ! fc_state="$(fc_read)"; then
+        fail "the clone in ${fc_area} could not be read for its groups"
+    else
+        fc_count="${fc_state##*count=}"; fc_stray="${fc_state%count=*}"; fc_stray="${fc_stray%$'\n'}"
+        note "fresh clone" "$(stat -c '%a %U:%G' -- "${fc_clone}"), ${fc_count} paths read"
+        if [[ -z "${fc_stray}" ]] && (( fc_count >= 12 )); then
+            pass "every path of a fresh clone in ${fc_area}, .git included, is in ${SANDBOX_GROUP} ahead of the gate (${fc_count} paths)"
+        else
+            fail "a fresh clone in ${fc_area}: ${fc_count} paths read, outside ${SANDBOX_GROUP}: $(_san "${fc_stray//$'\n'/ | }")"
+        fi
+        # The opening's own reading over the same clone, with the clone area's default ACL as the layout installs it:
+        # clean while every path is in the sandbox group, and stopped at the one path moved to the operator's group.
+        # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
+        fc_opening='rc=0; _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" >/dev/null 2>&1 || rc=$?
+            printf "rc=%s kind=%s path=%s\n" "${rc}" "${CLONE_OPENING_KIND}" "${CLONE_OPENING_PATH}"'
+        fc_before="$(call_script "${fc_opening}" "${fc_clone}" 2>/dev/null || true)"
+        runuser -u "${PROJECTS_USER}" -- chgrp -- "${PROJECTS_GROUP}" "${fc_clone}/plain.txt"
+        fc_state="$(fc_read)" || fc_state=""
+        if [[ "${fc_state%count=*}" == "${fc_clone}/plain.txt"$'\n' ]]; then
+            pass "control: the read names a path the operator moved to ${PROJECTS_GROUP}, and that path alone"
+        else
+            fail "control: the read over a path moved to ${PROJECTS_GROUP} gave $(_san "${fc_state//$'\n'/ | }")"
+        fi
+        fc_after="$(call_script "${fc_opening}" "${fc_clone}" 2>/dev/null || true)"
+        if [[ "${fc_before}" == "rc=0 kind= path=" && "${fc_after}" == "rc=1 kind=group path=${fc_clone}/plain.txt" ]]; then
+            pass "the opening reads the fresh clone clean under the area's ACL, and stops at the path moved to ${PROJECTS_GROUP}"
+        else
+            fail "the opening over the fresh clone: before '${fc_before:-<none>}', after '${fc_after:-<none>}'"
         fi
     fi
 fi

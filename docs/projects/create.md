@@ -95,11 +95,28 @@ A path whose last part is a symbolic link is refused by the name you gave,
 whether or not the link points at anything. Remove the link and create
 the project there, or name the directory the link points at.
 
+```text
+Project creation stopped to prevent unintended access.
+The new directory was removed.
+    Parent directory:  /home/you/shared
+    ACL entry:         user:alex:rwx
+```
+
+A parent directory whose default ACL holds an entry for another account
+or group hands that entry to the new directory. The create reads the new
+directory before it opens it, and where opening the project would give such
+an entry a permission, or the directory's ACL cannot be read, it stops before
+`git init` and removes the empty directory. Review the parent's default ACL
+and remove or narrow the entry, or create the project in another location.
+Under the clone area the operators group's entry, which that area's own ACL
+holds, does not stop it.
+
 A location the sandbox account could not reach through any grant —
 under a directory owned by someone else, or under a system directory — is
 refused before anything exists, and names the clone as the way in.
 
-Every refusal fires before the directory is made. A step that fails after it —
+Every refusal fires before the directory is made, apart from that ACL stop,
+which removes the directory it made. A step that fails after it —
 a root step whose password round did not complete — leaves the directory
 in place, and the run names the directory and the `atr projects claim` that
 finishes the claim, with `--for` where the create carried it.
@@ -115,9 +132,9 @@ missing.
 
 ## Exit status
 
-0 when the project is created and claimed; 1 for a refusal before the directory
-is made, and when a step failed after it was made; 2 for a rejected command
-line (a missing `DIRECTORY`, an unknown option); 3 when the path is a protected
-system directory or a home root; 5 when the new tree could not be read
-as its owner, and the claim then names what is left to finish. `man ai-tools`
-has the full list.
+0 when the project is created and claimed; 1 for a refusal, the ACL stop
+among them, and when a step failed after the directory was made; 2
+for a rejected command line (a missing `DIRECTORY`, an unknown option); 3
+when the path is a protected system directory or a home root; 5 when the new
+tree could not be read as its owner, and the claim then names what is left
+to finish. `man ai-tools` has the full list.

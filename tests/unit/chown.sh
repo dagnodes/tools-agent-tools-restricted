@@ -5,9 +5,10 @@
 # ordinary ones back to <projects-user>:SANDBOX_GROUP with world bits stripped, quarantines secret-named ones
 # to <projects-user>:<projects-user> 600, honors '!' exclusions, refuses paths outside the allowlist, and is TOCTOU-safe
 # (pinned fd, refuses symlink redirection, takes the owner and mode from the pinned inode, also under a live
-# `renameat2(RENAME_EXCHANGE)` race). Installed helper against a /tmp testdir with a dummy allowlist. This test stays
-# out of /var/log to keep its hermetic boundary; the audit-log FILE's ownership and mode are pinned in perms.sh (the
-# written log line itself is not asserted).
+# `renameat2(RENAME_EXCHANGE)` race), and keeps a directory's mask where raising it would give another account's ACL
+# entry a permission. Installed helper against a /tmp testdir with a dummy allowlist. This test stays out of /var/log
+# to keep its hermetic boundary; the audit-log FILE's ownership and mode are pinned in perms.sh (the written log line
+# itself is not asserted).
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -470,6 +471,167 @@ if [[ "${open_line}" == *'|| exit 4' && "${open_line}" != *'|| exit 0'* ]]; then
     pass "a refused open of the pin exits 4, not the silent-skip 0"
 else
     fail "the pin's open line does not exit 4: '${open_line}'"
+fi
+
+# ── A directory whose ACL holds another account's entry the handback's mask would bring into effect ────────────────
+# The handback reads a sandbox-owned directory's ACL against a proposed mask of rwx and keeps the mask where an entry
+# would gain a bit: the owner and the group change as on every directory, the bits for other accounts go, the mask reads
+# as before, and the path is reported under MSG-H4R4 with the mode it ended at. Each fixture's entry is read back masked
+# before the run, so a fixture that did not take its entry cannot read as a kept mask. The same directory with the entry
+# in effect is the control, handed back as today.
+section "ai-tools-chown: a directory whose mask the handback keeps"
+mask_of() { command grep -E '^mask::' <<<"$(getfacl -p -n -- "$1" 2>/dev/null)" | cut -d: -f3; }
+entry_masked() { command grep -qE "^$2[[:space:]]+#effective:$3" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"; }
+# kept_dir <name> <mode> [<acl>] : a sandbox-owned directory under the project at <mode>, holding <acl> where given.
+kept_dir() {
+    local d="${proj}/$1"
+    mkdir "${d}"; chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${d}"; chmod "$2" "${d}"
+    [[ -z "${3:-}" ]] || setfacl -n -m "$3" "${d}"
+}
+# The 755 directory starts in the projects user's group, a group other than the one the handback gives it, so its row
+# reads the regroup and the whole mode change, 755 -> 750, from the report; each run's exit status is read.
+for kept_case in "kept-750 0750 750 750" "kept-550 0550 550 550" "kept-755 0755 750 755 -> 750"; do
+    read -r kept_name kept_mode kept_want kept_report <<<"${kept_case}"
+    kept_dir "${kept_name}" "${kept_mode}" "u:65533:rwx,m::r-x"
+    [[ "${kept_name}" != kept-755 ]] || chgrp "${PROJECTS_GROUP}" "${proj}/${kept_name}"
+    if ! entry_masked "${proj}/${kept_name}" user:65533:rwx r-x; then
+        fail "fixture: ${kept_name} does not hold uid 65533's rwx entry at r-x -- the case is not evidence"; continue
+    fi
+    kept_start_group="$(stat -c '%G' "${proj}/${kept_name}")"
+    kept_err="${TESTDIR}/${kept_name}.err" kept_rc=0
+    setsid "${HELPER}" "${proj}/${kept_name}" < /dev/null > /dev/null 2>"${kept_err}" || kept_rc=$?
+    kept_out="$(cat "${kept_err}")"
+    if (( kept_rc == 0 )) && [[ "$(stat -c '%U:%G' "${proj}/${kept_name}")" == "${PROJECTS_USER}:${SANDBOX_GROUP}" \
+            && "$(perm "${proj}/${kept_name}")" == "${kept_want}" && "$(mask_of "${proj}/${kept_name}")" == r-x ]] \
+            && entry_masked "${proj}/${kept_name}" user:65533:rwx r-x; then
+        pass "a ${kept_mode} directory in ${kept_start_group} with uid 65533's rwx entry under r-x: exit 0, handed back to ${SANDBOX_GROUP}, ${kept_want}, the mask still r-x"
+    else
+        fail "the ${kept_mode} directory: exit ${kept_rc}, ended $(stat -c '%U:%G' "${proj}/${kept_name}") $(perm "${proj}/${kept_name}") mask $(mask_of "${proj}/${kept_name}")"
+    fi
+    assert_msg MSG-H4R4 "${kept_out}" "the ${kept_mode} directory whose mask the handback kept is reported"
+    if command grep -qF "mode ${kept_report} --" <<<"${kept_out}" && command grep -qF "user:65533:rwx" <<<"${kept_out}" \
+            && command grep -qF "with its ACL mask kept at r-x" <<<"${kept_out}"; then
+        pass "its report names the entry, the mask it kept and the mode, ${kept_report}"
+    else
+        fail "its report: $(_san "${kept_out}")"
+    fi
+done
+# A mask that allows write and search and withholds read from an entry holding it: the handback's rwx would add read,
+# so the mask stays `-wx`, and the sandbox group, under that mask, still writes there.
+kept_dir kept-wx 0730 "u:65533:rwx,m::-wx"
+run "${proj}/kept-wx"
+if [[ "$(mask_of "${proj}/kept-wx")" == -wx ]] && runuser -u "${SANDBOX_USER}" -- touch "${proj}/kept-wx/agent-file" 2>/dev/null; then
+    pass "a mask of -wx withholding read from an entry is kept, and the sandbox group still writes in the directory"
+else
+    fail "the -wx directory: mask $(mask_of "${proj}/kept-wx"), and the sandbox account's write $( [[ -e "${proj}/kept-wx/agent-file" ]] && echo took || echo was refused)"
+fi
+# A secret-named directory takes the same decision: a directory is handed back shared, not quarantined.
+kept_dir .env 0755 "u:65533:rwx,m::r-x"
+kept_err="${TESTDIR}/secret-dir.err"; run "${proj}/.env" "${kept_err}"
+if [[ "$(stat -c '%U:%G' "${proj}/.env")" == "${PROJECTS_USER}:${SANDBOX_GROUP}" && "$(mask_of "${proj}/.env")" == r-x ]]; then
+    pass "a secret-named directory with the same entry is handed back shared, its mask kept"
+else
+    fail "the secret-named directory ended $(stat -c '%U:%G' "${proj}/.env") $(perm "${proj}/.env") mask $(mask_of "${proj}/.env")"
+fi
+assert_msg MSG-H4R4 "$(cat "${kept_err}")" "the secret-named directory's kept mask is reported"
+# The control: the same entry in effect under a mask of rwx is handed back as today, without a report.
+kept_dir in-effect 0770 "u:65533:rwx,m::rwx"
+kept_err="${TESTDIR}/in-effect.err"; run "${proj}/in-effect" "${kept_err}"
+if [[ "$(stat -c '%U:%G' "${proj}/in-effect")" == "${PROJECTS_USER}:${SANDBOX_GROUP}" && "$(perm "${proj}/in-effect")" == 770 ]] \
+        && ! command grep -qx MSG-H4R4 "${kept_err}"; then
+    pass "control: the same entry in effect is handed back as today, 770, with no report"
+else
+    fail "control: the directory with the entry in effect ended $(perm "${proj}/in-effect"): $(_san "$(cat "${kept_err}")")"
+fi
+
+# An ACL that does not read, and a write that does not take: neither is reachable on a host where root reads every ACL
+# and writes every mode, so a copy of the installed helper with one call replaced by `false` runs as root over the same
+# fixture, beside the installed helper's own run as the control. The ACL that does not read keeps the mask
+# under MSG-Z4H5 at exit 0; the mode change that fails is reported under MSG-R6F8 at exit 1, apart from a kept mask.
+helper_copy() {  # helper_copy <name> <perl-substitution> : a copy of the installed helper with one call replaced
+    sed -e '1s|.*|#!/usr/bin/bash -p|' "${HELPER}" > "${TESTDIR}/$1"
+    perl -pi -e "$2" "${TESTDIR}/$1"
+}
+helper_copy chown-unread 's{acl_text="\$\(getfacl }{acl_text="\$(false }'
+helper_copy chown-chmod-fails 's{/usr/bin/chmod -- "\$\{chmod_arg\}"}{false -- "\$\{chmod_arg\}"}'
+if command grep -q 'acl_text="$(false ' "${TESTDIR}/chown-unread" \
+        && command grep -q 'false -- "${chmod_arg}"' "${TESTDIR}/chown-chmod-fails"; then
+    pass "fixture: each copy carries its one replaced call"
+    kept_dir unread 0755 "u:65533:rwx,m::r-x"
+    rc=0; setsid bash -p "${TESTDIR}/chown-unread" "${proj}/unread" < /dev/null > /dev/null 2>"${TESTDIR}/unread.err" || rc=$?
+    if (( rc == 0 )) && [[ "$(stat -c '%U:%G' "${proj}/unread")" == "${PROJECTS_USER}:${SANDBOX_GROUP}" \
+            && "$(perm "${proj}/unread")" == 750 ]]; then
+        pass "an ACL that does not read: handed back at exit 0, the group bits kept at r-x, 755 -> 750"
+    else
+        fail "an ACL that does not read: rc=${rc}, $(stat -c '%U:%G' "${proj}/unread") $(perm "${proj}/unread")"
+    fi
+    assert_msg MSG-Z4H5 "$(cat "${TESTDIR}/unread.err")" "the directory whose ACL did not read is reported"
+    kept_dir write-fails 0755 "u:65533:rwx,m::r-x"
+    rc=0; setsid bash -p "${TESTDIR}/chown-chmod-fails" "${proj}/write-fails" < /dev/null > /dev/null \
+        2>"${TESTDIR}/write-fails.err" || rc=$?
+    write_fails_out="$(cat "${TESTDIR}/write-fails.err")"
+    if (( rc == 1 )); then
+        pass "a mode change that fails exits 1"
+    else
+        fail "a mode change that fails exited ${rc}"
+    fi
+    assert_msg MSG-R6F8 "${write_fails_out}" "a mode change that fails is reported as a failure"
+    if ! command grep -qx MSG-H4R4 <<<"${write_fails_out}" && command grep -qF "the mode change failed" <<<"${write_fails_out}"; then
+        pass "the failure is reported apart from a kept mask, naming the change that failed"
+    else
+        fail "the failure's report: $(_san "${write_fails_out}")"
+    fi
+    kept_dir control-copy 0755
+    rc=0; setsid "${HELPER}" "${proj}/control-copy" < /dev/null > /dev/null 2>&1 || rc=$?
+    if (( rc == 0 )) && [[ "$(perm "${proj}/control-copy")" == 770 ]]; then
+        pass "control: the installed helper hands a plain directory back at 770"
+    else
+        fail "control: the plain directory ended $(perm "${proj}/control-copy") at rc=${rc} -- the copies are not evidence"
+    fi
+else
+    fail "fixture: a copy does not carry its replaced call -- the installed helper's text has moved"
+fi
+
+# The interactive preview, read on a pty: a directory's line names the mode it ends at with a raised mask and the one it
+# ends at with its mask kept, since the decision reads the pinned inode after the line is printed.
+if command -v python3 >/dev/null 2>&1; then
+    kept_dir preview 0755 "u:65533:rwx,m::r-x"
+    preview_seen="$(python3 -I - "${HELPER}" "${proj}/preview" <<'PY'
+import os, pty, select, sys, time
+helper, path = sys.argv[1], sys.argv[2]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(helper, [helper, path])
+seen, deadline = b"", time.monotonic() + 15
+while b"Apply?" not in seen and time.monotonic() < deadline:
+    if select.select([fd], [], [], 0.5)[0]:
+        try:
+            seen += os.read(fd, 4096)
+        except OSError:
+            break
+os.write(fd, b"y\n")
+deadline = time.monotonic() + 15
+while time.monotonic() < deadline:
+    if os.waitpid(pid, os.WNOHANG)[0]:
+        break
+    try:
+        if select.select([fd], [], [], 0.5)[0]:
+            seen += os.read(fd, 4096)
+    except OSError:
+        pass
+else:
+    os.kill(pid, 9)
+sys.stdout.write(seen.decode("utf-8", "replace"))
+PY
+)"
+    if command grep -qF "perms:  755 -> 770, or 750 if another account's ACL entry would gain a permission or the ACL cannot be verified" \
+            <<<"${preview_seen}" && [[ "$(perm "${proj}/preview")" == 750 && "$(mask_of "${proj}/preview")" == r-x ]]; then
+        pass "the preview names both modes, and the answered run keeps the mask at 750"
+    else
+        fail "the preview or its run: $(_san "${preview_seen}") -> $(perm "${proj}/preview") mask $(mask_of "${proj}/preview")"
+    fi
+else
+    skip "the interactive preview" "python3 not installed"
 fi
 
 # ── A registry the grammar refuses: the target is left as it was ─────────────────────────
