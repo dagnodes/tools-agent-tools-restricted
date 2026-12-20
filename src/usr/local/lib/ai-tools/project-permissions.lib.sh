@@ -717,14 +717,14 @@ def decode_acl(data):
 # every fact the answer rests on is read from the final object, which is a hit only while it is a regular file held
 # by <operator-uid> in <sandbox-gid> with a group or other bit: an owner-only file is the operator's seal,
 # which the walk leaves alone, so listing one would put it on every re-claim. A path without an access ACL,
-# on a filesystem without ACLs, or no longer present when it is opened is not a hit. The reader closes its output with
-# an `end` record counting the hits before it and the paths it read, as the ACL records reader does. Returns 0 when every
-# path was read and the output is whole. Returns 1 with <detail-var> naming why -- a path outside <root>, a directory
-# on its way that is no longer one (a symlink swapped in among them), a path that could not be opened or read, a read
-# of the descriptor held that failed, an ACL that does not decode, a list whose last path does not end in a NUL, python3
-# failing, its output that could not be read, an output cut short or whose end record is absent or counts otherwise,
-# an identity that is not a number -- and <paths-array> holding the hits read whole before it: an unread path is not one
-# without the entries. `-I` as for the lstat reader.
+# on a filesystem without ACLs, or no longer present when it is opened is not a hit. The reader closes its output
+# with an `end` record counting the hits before it and the paths it read, as the ACL records reader does. Returns 0
+# when every path was read and the output is whole. Returns 1 with <detail-var> naming why -- a path outside <root>,
+# a directory on its way that is no longer one (a symlink swapped in among them), a path that could not be opened
+# or read, a read of the descriptor held that failed, an ACL that does not decode, a list whose last path does not end
+# in a NUL, python3 failing, its output that could not be read, an output cut short or whose end record is absent
+# or counts otherwise, an identity that is not a number -- and <paths-array> holding the hits read whole before it:
+# an unread path is not one without the entries. `-I` as for the lstat reader.
 ai_tools_project_permissions__find_paths_with_narrow_acl_entries() {
     local _list="$1" _work="$2" _root="$3" _operator_uid="$4" _sandbox_gid="$5" _status=0 _first="" _capture_detail=""
     local -i _listed_count

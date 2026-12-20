@@ -8,8 +8,8 @@
 # so real control-plane files are never at risk, and the permission-change attempts target fixtures in the testdir,
 # except the clone area's section. That section attempts changes to the live ACL of /var/opt/ai-tools/sandbox-projects
 # as the agent, which take effect only where the boundary fails: it dumps the ACL first, reads it after each attempt
-# and stops at the first change, and restores the dump and reads it back, on its own path and from the EXIT trap a signal
-# or an abort takes. Run as root via sudo; drops to the agent per check.
+# and stops at the first change, and restores the dump and reads it back, on its own path and from the EXIT trap
+# a signal or an abort takes. Run as root via sudo; drops to the agent per check.
 #
 # run.sh: serial
 #

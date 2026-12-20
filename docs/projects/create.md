@@ -133,8 +133,8 @@ missing.
 ## Exit status
 
 0 when the project is created and claimed; 1 for a refusal, the ACL stop
-among them, and when a step failed after the directory was made; 2 for a rejected command
-line (a missing `DIRECTORY`, an unknown option); 3 when the path is a protected
-system directory or a home root; 5 when the new tree could not be read
-as its owner, and the claim then names what is left to finish. `man ai-tools`
-has the full list.
+among them, and when a step failed after the directory was made; 2
+for a rejected command line (a missing `DIRECTORY`, an unknown option); 3
+when the path is a protected system directory or a home root; 5 when the new
+tree could not be read as its owner, and the claim then names what is left
+to finish. `man ai-tools` has the full list.
