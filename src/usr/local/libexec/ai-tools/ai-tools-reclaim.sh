@@ -12,10 +12,11 @@
 # for a fully operator-owned tree (a complete, ACL-independent backup).
 #
 # The walk is two-phase: collect, then apply. An empty hand-back set is reported as exactly that before any change;
-# otherwise ONE confirmation covers the whole set (count + a sample with owner/group/mode), and each path is applied
+# otherwise ONE confirmation covers the whole set (count + a sample with owner/group/mode, and, where the set holds
+# a directory, the condition under which ai-tools-chown keeps a directory's mask), and each path is applied
 # via `ai-tools-chown --yes` so the per-path prompt never fires inside the batch. What the children print on stderr is
 # folded and printed once with a ` (N paths)` count (_fold_child_messages), and a run a signal stops reports what it
-# handed back before the stop (_stop_on_signal).
+# handed back before the stop (_stop_on_signal). A child that exits non-zero makes the run exit 1 after its tally.
 #
 # Runs as root via sudo under `atr projects handback` (no-NOPASSWD, like ai-tools-setfacl); root is required to chown
 # files the projects user does not own.
@@ -148,6 +149,18 @@ for path in "${paths[@]:0:3}"; do
     printf '  %-18s %-4s %s\n' "${og}" "${m}" "$(ai_tools_log__sanitize "${path}")" >&2
 done
 (( ${#paths[@]} > 3 )) && printf '  ... and %d more\n' "$(( ${#paths[@]} - 3 ))" >&2
+# The condition ai-tools-chown's own preview states for a directory, which the batch's `--yes` children do not print,
+# and what it costs the agent, stated where the set holds a directory.
+for path in "${paths[@]}"; do
+    if [[ -d "${path}" && ! -L "${path}" ]]; then
+        printf '\n%s\n%s\n%s\n%s\n\n' \
+            "Directories are normally handed back with group permissions set to rwx." \
+            "The existing ACL mask is preserved if raising it would grant additional" \
+            "permissions to another account or group, or if the ACL cannot be verified." \
+            "In those cases, the agent may lose write access to the directory." >&2
+        break
+    fi
+done
 
 # Default yes: handing agent-written files back to their operator is the reclaim's whole point, so Enter (and a no-tty
 # batch run) proceeds; n leaves ownership as it stands.
@@ -242,15 +255,17 @@ done
 trap - INT TERM
 (( stop_status )) && _stop_on_signal "${stop_status}"
 _print_folded_child_messages
+# A child that exited non-zero is a handback that did not complete, so the run exits 1 after the tally; a path a child
+# left as it was, a directory whose mask it kept among them, is its exit 0.
 if (( failed > 0 )); then
     warn MSG-J4W5 "handed back ${confirmed} path(s), ${failed} skipped/failed under ${canonical}"
     ai_tools_log__coded warning "${_warn_code}" \
         "reclaim: handed back ${confirmed} path(s), ${failed} skipped/failed under ${canonical}" \
         "AI_TOOLS_RESULT=failed"
-else
-    warn "handed back ${confirmed} path(s) under ${canonical}"
-    ai_tools_log__structured info \
-        "reclaim: handed back ${confirmed} agent-owned path(s) under ${canonical}" \
-        "AI_TOOLS_RESULT=ok"
+    exit 1
 fi
+warn "handed back ${confirmed} path(s) under ${canonical}"
+ai_tools_log__structured info \
+    "reclaim: handed back ${confirmed} agent-owned path(s) under ${canonical}" \
+    "AI_TOOLS_RESULT=ok"
 exit 0

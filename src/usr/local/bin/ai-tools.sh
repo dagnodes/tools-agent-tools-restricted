@@ -7111,8 +7111,19 @@ cmd_project_handback() {
     say "  ${d}${C_DIM}$(${full} && printf ' (--full: incl. node_modules, .venv, ...)')${C_RST}"
     say "  ${C_DIM}-> ${OWNER_USER}:${SANDBOX_GROUP} (secret-named files stay ${OWNER_USER}:${OWNER_GROUP} 600)${C_RST}"
     # The helper reports the outcome itself -- the pre-scan count, the one whole-set confirm, then the `handed back N` /
-    # `nothing to reclaim` / `declined` line -- so no blanket success line here: the CLI states only what happened.
-    run_reclaim "${d}" "${passthru[@]}" || die "reclaim failed for ${d}"
+    # `nothing to reclaim` / `declined` line -- so no blanket success line here: the CLI states only what happened,
+    # and a run the helper ended non-zero, a child that failed among them, closes on a line and a record that say
+    # the handback did not complete.
+    local reclaim_status=0
+    run_reclaim "${d}" "${passthru[@]}" || reclaim_status=$?
+    if (( reclaim_status )); then
+        warn "Handback did not complete." "Some paths could not be handed back." \
+            "Review the errors above, correct the cause and run handback again."
+        ai_tools_log__structured warning \
+            "handback of ${d}$(${full} && printf ' (full)') did not complete -- ai-tools-reclaim exited ${reclaim_status}" \
+            "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"
+        exit 1
+    fi
     ai_tools_log__structured info "reclaim run for ${d}$(${full} && printf ' (full)')" \
         "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
 }

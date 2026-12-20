@@ -85,9 +85,16 @@ chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${km}"; chmod 0750 "${km}"
 chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${km}/masked" "${km}/plain"; chmod 0755 "${km}/masked" "${km}/plain"
 setfacl -n -m "u:65533:rwx,m::r-x" "${km}/masked"
 mk_allowlist "@ ${km}"
-km_out="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" setsid "${HELPER}" "${km}" < /dev/null 2>&1 > /dev/null \
-    || true)"
+km_rc=0
+km_out="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" setsid "${HELPER}" "${km}" < /dev/null 2>&1 > /dev/null)" \
+    || km_rc=$?
 assert_msg MSG-H4R4 "${km_out}" "the kept mask of a directory reaches the reclaim's output"
+if (( km_rc == 0 )) && grep -qxF "Directories are normally handed back with group permissions set to rwx." <<<"${km_out}" \
+        && grep -qxF "In those cases, the agent may lose write access to the directory." <<<"${km_out}"; then
+    pass "a run whose kept mask is a handback exits 0, and its review states the directory's condition"
+else
+    fail "the reclaim over a kept mask: rc=${km_rc}, $(_san "${km_out}")"
+fi
 if grep -qE 'handed back 2 path\(s\) under' <<<"${km_out}" && ! grep -qx MSG-J4W5 <<<"${km_out}"; then
     pass "the tally counts the directory whose mask was kept as handed back, with no path left"
 else
@@ -97,6 +104,39 @@ if [[ "$(own "${km}/masked")" == "${PROJECTS_USER}" && "$(stat -c '%a' "${km}/pl
     pass "control: both directories are the operator's, the plain one at 770"
 else
     fail "control: masked=$(own "${km}/masked") plain=$(stat -c '%a' "${km}/plain")"
+fi
+# (C3) A child that ends non-zero: a copy of the helper whose ai-tools-chown is a function failing on one path, under
+# its own code, and calling the installed helper for the others. The run hands back the others, prints the failure
+# and the tally, and exits 1; the same copy over a tree without the failing path is the control at 0.
+fc="${TESTDIR}/failed-child"; mkdir -p "${fc}"; : > "${fc}/fail-child"; : > "${fc}/plain"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${fc}"; chmod 0750 "${fc}"
+chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${fc}/fail-child" "${fc}/plain"; chmod 0640 "${fc}/fail-child" "${fc}/plain"
+mk_allowlist "@ ${fc}"
+# shellcheck disable=SC2016  # the function is the copy's own text
+fc_stub='chown_stub() {
+    if [[ "${!#}" == */fail-child ]]; then printf "MSG-R6F8\nai-tools-chown: the write did not take on %s\n" "${!#}" >&2; return 1; fi
+    /usr/local/libexec/ai-tools/ai-tools-chown "$@"
+}
+readonly CHOWN_BIN=chown_stub'
+awk -v stub="${fc_stub}" '/^readonly CHOWN_BIN=/ { print stub; next } { print }' "${HELPER}" > "${TESTDIR}/reclaim-failing-child"
+fc_rc=0
+fc_out="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" setsid bash -p "${TESTDIR}/reclaim-failing-child" \
+    "${fc}" < /dev/null 2>&1 > /dev/null)" || fc_rc=$?
+assert_msg MSG-J4W5 "${fc_out}" "a child that ends non-zero is counted under the tally's code"
+if (( fc_rc == 1 )) && grep -qE 'handed back 1 path\(s\), 1 skipped/failed under' <<<"${fc_out}" \
+        && [[ "$(own "${fc}/plain")" == "${PROJECTS_USER}" ]]; then
+    pass "a run whose child failed hands back the other path, prints the tally, and exits 1"
+else
+    fail "a run whose child failed: rc=${fc_rc}, plain=$(own "${fc}/plain"), $(_san "${fc_out}")"
+fi
+rm -f "${fc}/fail-child"; : > "${fc}/plain2"; chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${fc}/plain2"
+fc_rc=0
+fc_out="$(AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" setsid bash -p "${TESTDIR}/reclaim-failing-child" \
+    "${fc}" < /dev/null 2>&1 > /dev/null)" || fc_rc=$?
+if (( fc_rc == 0 )) && ! grep -qx MSG-J4W5 <<<"${fc_out}"; then
+    pass "control: the same copy over a tree without the failing path exits 0"
+else
+    fail "control: the copy without the failing path: rc=${fc_rc}, $(_san "${fc_out}")"
 fi
 mk_allowlist "@ ${proj}"
 

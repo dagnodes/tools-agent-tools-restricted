@@ -2442,6 +2442,26 @@ EOF
     expect "that refusal reaches no helper"                           cli_log_empty
     cli_stub_reset; drive cli ai-tools.projects.handback --bogus "${R}/pa"
     expect "reclaim refuses an unknown option with exit 2, no helper"  quiet_rc 2
+    # A helper that ends non-zero, a child whose handback failed among the causes, closes the run at 1 on a line
+    # and a journald record that say the handback did not complete. A logger ahead of the real one on the run's PATH
+    # keeps the record it is handed, which log.lib.sh writes through `logger --journald`.
+    local hb_bin="${R}/logger-bin" hb_records="${R}/logger.records"
+    mkdir -p "${hb_bin}"; : > "${hb_records}"; chown "${PROJECTS_USER}" "${hb_records}"
+    printf '#!/bin/sh\nif [ "$1" = --journald ]; then cat >> "%s"; else printf "%%s\\n" "$*" >> "%s"; fi\n' \
+        "${hb_records}" "${hb_records}" > "${hb_bin}/logger"
+    chmod 0755 "${hb_bin}" "${hb_bin}/logger"
+    RUN_EXTRA_ENV=(PATH="${hb_bin}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    cli_stub_reset; cli_stub_fail ai-tools-reclaim; drive cli ai-tools.projects.handback "${R}/pa"
+    expect "a handback whose helper ends at 1 exits 1"                rc_is 1
+    expect "it says the handback did not complete"                    out_has_text "Handback did not complete."
+    hb_failed_record() { grep -q "^MESSAGE=handback of ${R}/pa did not complete" "${hb_records}" \
+        && grep -qx "AI_TOOLS_RESULT=failed" "${hb_records}"; }
+    expect "and its journald record says failed"                      hb_failed_record
+    : > "${hb_records}"
+    cli_stub_reset; drive cli ai-tools.projects.handback "${R}/pa"
+    hb_ok_record() { grep -qx "AI_TOOLS_RESULT=ok" "${hb_records}" && ! grep -qx "AI_TOOLS_RESULT=failed" "${hb_records}"; }
+    expect "control: a handback whose helper exits 0 records ok"      hb_ok_record
+    RUN_EXTRA_ENV=()
 
     # ── J2. Lock and unlock named paths ───────────────────────────────────────────────
     # The CLI checks each path as the invoker and hands ai-tools-secrets the real paths of one project after `--`, its
