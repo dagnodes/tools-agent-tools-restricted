@@ -23,8 +23,8 @@
 # holds: sharing it is `ai-tools-setfacl --with-git`'s, behind the claim's own question. A project root the walk leaves
 # exits 4 for an entry and 5 for an ACL that did not read, apart from a completed walk's 0, so the claim reports
 # the step as not applied and why. A directory whose pin failed for a reason other than its absence, or whose chgrp,
-# chmod g+s or strip of its sandbox residue did not take, takes no later write, is counted once and takes a log line
-# naming the step; the walk finishes, and the count and a listing find did not complete each close it under a coded
+# chmod g+s or strip of its sandbox residue did not take, does not take a later write, is counted once and takes a log
+# line naming the step; the walk finishes, and the count and a listing find did not complete each close it under a coded
 # warning and exit 1.
 #
 # Idempotent: applies only the dirs that need it, safe to run every session start.

@@ -864,8 +864,9 @@ fi
 # ── A walk that could not write a path ───────────────────────────────────────────────────────────────────────────
 # A copy of the installed helper with stub functions inserted after its PATH line, which the fixed PATH does not reach:
 # chgrp, setfacl, chmod and getfacl log the call and fail on a path whose name carries a marker, stat removes a path
-# named `vanish` ahead of the pin, find exits 1 after its listing where asked, and `command -v setfacl` finds nothing
-# where asked. `bash -p` runs the copy as the helper runs, so each case drives the real walk over a fixture tree.
+# named `vanish` ahead of the pin, find exits 1 after its listing where asked, and `command -v setfacl` does not find
+# setfacl where asked. `bash -p` runs the copy as the helper runs, so each case drives the real walk over a fixture
+# tree.
 section "ai-tools-setfacl: a walk that could not write a path finishes, counts it once and exits 1"
 cat > "${TESTDIR}/walk-stubs.sh" <<'STUBS'
 # The target's last component, read through /proc/self/fd, so a marker names one path and not the paths under it.

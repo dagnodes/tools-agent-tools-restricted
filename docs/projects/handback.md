@@ -22,7 +22,8 @@ with the same checks the handback that runs by itself applies
 ([Permissions](permissions.md)): a file you wrote is not touched,
 and a secret-named file comes back yours alone. The project stays claimed,
 and the files' owner moves to you; what a directory whose ACL mask is kept
-leaves the agent is below. It runs through `sudo`.
+leaves the agent is [A directory whose ACL mask is
+kept](#a-directory-whose-acl-mask-is-kept). It runs through `sudo`.
 
 ## When to run it
 

@@ -888,9 +888,9 @@ drive_rows() {
     # The review offers the grant on an ancestor inside the registered project ${R}/tgq, and the apply reads it again:
     # a getfacl ahead of the real one on the run's PATH answers for that ancestor with uid 65533's entry under a mask
     # of --- once the call log holds the gate's call, which comes between the question and the apply. The apply does
-    # not write, names the directory and the entry, prints no setfacl command, and the claim, every step tried, closes
-    # completed with permission errors and without pointing at a command. The grant is accepted on a terminal, and
-    # a getenforce reporting SELinux disabled keeps the label step out, as B3's rows do.
+    # not write, names the directory and the entry, does not print a setfacl command, and the claim, every step tried,
+    # closes completed with permission errors and without pointing at a command. The grant is accepted on a terminal,
+    # and a getenforce reporting SELinux disabled keeps the label step out, as B3's rows do.
     local tgq_bin="${R}/getfacl-after-gate-bin" tgq_why=""
     if ! runuser -u "${SANDBOX_USER}" -- test -x "${R}" 2>/dev/null; then
         tgq_why="the sandbox account cannot enter ${R}, so the grant would fall on a directory outside the fixtures"
@@ -1353,9 +1353,10 @@ drive_rows() {
     fi
     # The create reads the new root's ACL while it is 0700, ahead of git init: under a parent whose default ACL names
     # another account, the entry the 0750 would bring into effect in part (rwx, of which r-x) and the one it would bring
-    # into effect whole (r-x) each stop the create, as does an ACL a stubbed getfacl does not read, and a `--for` create,
-    # read with the target as the owner, stops on an entry naming the invoker. Each stop exits 1 with the directory gone,
-    # no README, no .git, no registry line and no helper call that grants. The parent without the entry is the control.
+    # into effect whole (r-x) each stop the create, as does an ACL a stubbed getfacl does not read, and a `--for`
+    # create, read with the target as the owner, stops on an entry naming the invoker. Each stop exits 1
+    # with the directory gone, no README, no .git, no registry line and no helper call that grants. The parent without
+    # the entry is the control.
     local cr_parent="${R}/create-reading" cr_case cr_before cr_unread_bin="${R}/getfacl-unread-bin"
     mkdir -p "${cr_parent}" "${cr_unread_bin}"
     chown "${PROJECTS_USER}:${PROJECTS_USER}" "${cr_parent}"; chmod 0755 "${cr_parent}"

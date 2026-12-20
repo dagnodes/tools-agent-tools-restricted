@@ -735,9 +735,9 @@ sudo_grant_missing() {
 # a mistyped password and an absent grant are indistinguishable at this point and call for opposite actions.
 #
 # The answer decides only which steps are ATTEMPTED; what a partial result means is the caller's to report, and differs
-# per verb (cli.rule.md). A caller that knows no step remains passes `false`, and the failure is counted without
-# the question, whose only answer is then which closing block follows. ROOT_STEP_FAILURES_WITHOUT_COMMAND counts the steps
-# that did not complete without printing a command that runs them again, so a closing block points at commands
+# per verb (cli.rule.md). A caller whose step is the last one pending passes `false`, and the failure is counted without
+# the question, whose only answer is then which closing block follows. ROOT_STEP_FAILURES_WITHOUT_COMMAND counts
+# the steps that did not complete without printing a command that runs them again, so a closing block points at commands
 # only where each failed step printed one.
 ROOT_STEP_FAILURES=0 ROOT_STEP_FAILURES_WITHOUT_COMMAND=0
 CLAIM_ROOT_LEFT_STEP="" CLAIM_ROOT_LEFT_STATUS=0
@@ -899,12 +899,12 @@ _ai_tools_ai_tools__plan_traverse_restore() {
 # and, where grantable_ancestor permits a grant on the directory -- the predicate the claim's own traverse grant passes,
 # so a protected system directory and any home root but the target's own are never offered -- the traverse grant, this
 # command again, the restore of the directory's ACL, and the getfacl that shows it. The grant is
-# _ai_tools_ai_tools__read_traverse_grant's plan for the invoker, `-n` with the mask raised to carry execute, since a recalculated mask would widen every masked entry;
-# the restore puts back the invoker's entry and the mask as read before the grant. The invoker reads that ACL, since
-# <ancestor>'s parent is one it enters, and the refusal names each entry the raised mask gives traverse while the grant
-# stands. The grant serves the run alone: the path is resolved at the CLI, and the tree is read and written
-# as the target. The walk names the first directory the invoker cannot enter, so a re-run names the next, and each grant
-# stays until the command completes.
+# _ai_tools_ai_tools__read_traverse_grant's plan for the invoker, `-n` with the mask raised to carry execute, since
+# a recalculated mask would widen every masked entry; the restore puts back the invoker's entry and the mask as read
+# before the grant. The invoker reads that ACL, since <ancestor>'s parent is one it enters, and the refusal names each
+# entry the raised mask gives traverse while the grant stands. The grant serves the run alone: the path is resolved
+# at the CLI, and the tree is read and written as the target. The walk names the first directory the invoker cannot
+# enter, so a re-run names the next, and each grant stays until the command completes.
 refuse_unreachable_path() {
     local path blocked_ancestor quoted_ancestor
     path="$(ai_tools_log__sanitize "$1")"
@@ -2481,13 +2481,13 @@ _ai_tools_ai_tools__warn_traverse_grant_not_applied() {
 # the bit, and regroup a path git created in the operator's group.
 #
 # <template> is the clone area's default ACL as _ai_tools_ai_tools__find_clone_opening_conflict read and validated it,
-# its entries separated by `,`, or empty where the area has no default ACL; this function does not read the area, so
-# the merge writes the template the check held each path to. The clone is created without the area's default ACL
+# its entries separated by `,`, or empty where the area has no default ACL; this function does not read the area,
+# so the merge writes the template the check held each path to. The clone is created without the area's default ACL
 # (clone_privately), so the walk then gives every opened path the access ACL that default ACL would have given it
 # at creation, and every directory that default ACL itself: the named and `group::` entries as the default holds them,
 # and the mask the kernel derives from the create mode -- `rwx` on a directory and on a file with an owner execute bit,
-# `rw-` on any other file, the rule ai-tools-setfacl applies to a claimed file. A umask-077 create does not leave a group
-# or other execute bit, so this is also what `chmod g+rwX` leaves after the inherited mask. A plain `setfacl -m`
+# `rw-` on any other file, the rule ai-tools-setfacl applies to a claimed file. A umask-077 create does not leave
+# a group or other execute bit, so this is also what `chmod g+rwX` leaves after the inherited mask. A plain `setfacl -m`
 # recalculates the mask from the entries and would open every file to execute, so each class takes its mask explicitly
 # under `-n`. `user::` and `other::` keep the bits the create's umask 077 left. An empty template writes no ACL.
 normalize_clone() {
@@ -2531,19 +2531,19 @@ normalize_clone() {
 # stops the opening (`template`), naming the area and the entry.
 #
 # The paths are the ones normalize_clone writes: every directory and regular file of the clone, the root and owner-only
-# paths among them, without each <locked-path> and what is under it, read as this account through
-# ai_tools_project_permissions__read_tree_acl_records, whose record carries each path's owning group. A path whose group
-# is neither the sandbox group nor the group the walks pass over on it stops the opening whatever its bits (`group`):
-# `chmod g+rwX` raises its group bits, and where its mask is already full the merge still writes the area's `group::`
-# entry over the path's. Each other path is held to each write in its order, through
-# ai_tools_project_permissions__find_entry_gaining_permissions with the group the walks pass over on it: `chmod g+rwX`,
-# which raises the access mask by rw- and, on a directory or a path with an execute bit, x; then, where the template is
-# not empty, the merge, which writes a mask of rwx on a directory and on a file its owner executes, rw- on any other
-# file, and on a directory the template's default entries under its default mask. A path stops the opening where either
-# write adds a bit to one of its entries (`entry`). A path whose ACL did not read or parse (`unread`) and a list that did
-# not complete (`list`) stop it too, since the gain is not ruled out. For an entry, CLONE_OPENING_MASK_SET (`access`
-# or `default`), CLONE_OPENING_CURRENT_MASK and CLONE_OPENING_PROPOSED_MASK name the mask the entry is under now and
-# the one the write would put in its place.
+# paths among them, without each <locked-path> and what is under it, read as this account
+# through ai_tools_project_permissions__read_tree_acl_records, whose record carries each path's owning group. A path
+# whose group is neither the sandbox group nor the group the walks pass over on it stops the opening whatever its bits
+# (`group`): `chmod g+rwX` raises its group bits, and where its mask is already full the merge still writes the area's
+# `group::` entry over the path's. Each other path is held to each write in its order,
+# through ai_tools_project_permissions__find_entry_gaining_permissions with the group the walks pass over on it:
+# `chmod g+rwX`, which raises the access mask by rw- and, on a directory or a path with an execute bit, x; then,
+# where the template is not empty, the merge, which writes a mask of rwx on a directory and on a file its owner
+# executes, rw- on any other file, and on a directory the template's default entries under its default mask. A path
+# stops the opening where either write adds a bit to one of its entries (`entry`). A path whose ACL did not read
+# or parse (`unread`) and a list that did not complete (`list`) stop it too, since the gain is not ruled out.
+# For an entry, CLONE_OPENING_MASK_SET (`access` or `default`), CLONE_OPENING_CURRENT_MASK
+# and CLONE_OPENING_PROPOSED_MASK name the mask the entry is under now and the one the write would put in its place.
 #
 # The check and normalize_clone are two walks of the operator's private tree: the clone root is 0700 between them, so
 # the operator and root are the accounts that change a path in it, and a descriptor-held opening is not built.
@@ -4213,8 +4213,8 @@ claim_apply_inspect_record() {
             case "${fields[1]}" in none|entry|unread) ;; *) return 1 ;; esac
             root_acl_verdict="${fields[1]}" root_acl_detail="${fields[2]}" root_acl_seen=1 ;;
         left-paths:4)
-            # Canonical decimals of at most 18 digits, which bash arithmetic holds whole and reads as decimal, and the paths
-            # holding permissions for others at most the paths counted.
+            # Canonical decimals of at most 18 digits, which bash arithmetic holds whole and reads as decimal,
+            # and the paths holding permissions for others at most the paths counted.
             [[ -z "${left_paths_seen}" && "${fields[1]}" =~ ${INSPECT_COUNT_PATTERN} \
                 && "${fields[2]}" =~ ${INSPECT_COUNT_PATTERN} && "${fields[3]}" =~ ${INSPECT_COUNT_PATTERN} ]] || return 1
             (( fields[3] <= fields[1] + fields[2] )) || return 1
@@ -5048,10 +5048,10 @@ cmd_project_claim() {
         exit 1
     fi
     # A claim whose steps did not all complete exits 1 in place of the ✓, under one of two blocks: where every pending
-    # step was tried, the claim completed with permission errors; where a stop left a pending step untried, the claim did
-    # not complete. Each points at the commands the step lines printed. Neither says a second claim repeats a write that
-    # failed, since a claim schedules a walk from the root's state, which a walk that failed on an interior path does
-    # not change. The registry entries stand.
+    # step was tried, the claim completed with permission errors; where a stop left a pending step untried, the claim
+    # did not complete. Each points at the commands the step lines printed. Neither says a second claim repeats a write
+    # that failed, since a claim schedules a walk from the root's state, which a walk that failed on an interior path
+    # does not change. The registry entries stand.
     if (( ROOT_STEP_FAILURES )); then
         _ai_tools_ai_tools__close_claim_with_failed_steps "${d}" "${steps_skipped}"
         exit 1
@@ -5077,10 +5077,10 @@ cmd_project_claim() {
 }
 
 # _ai_tools_ai_tools__close_claim_with_failed_steps <dir> <steps-skipped>  -- the block a claim ends with where
-# ROOT_STEP_FAILURES steps did not complete. <steps-skipped> is `true` where a stop left a pending step untried: the claim
-# did not complete, and the claim again applies the steps it did not try; `false` where every pending step was tried:
-# the claim completed with permission errors. The block points at the commands the failed steps printed where each
-# printed one (ROOT_STEP_FAILURES_WITHOUT_COMMAND), and logs the outcome.
+# ROOT_STEP_FAILURES steps did not complete. <steps-skipped> is `true` where a stop left a pending step untried:
+# the claim did not complete, and the claim again applies the steps it did not try; `false` where every pending step was
+# tried: the claim completed with permission errors. The block points at the commands the failed steps printed
+# where each printed one (ROOT_STEP_FAILURES_WITHOUT_COMMAND), and logs the outcome.
 _ai_tools_ai_tools__close_claim_with_failed_steps() {
     local dir="$1" steps_skipped="$2" steps="${ROOT_STEP_FAILURES} steps" retry
     (( ROOT_STEP_FAILURES != 1 )) || steps="1 step"

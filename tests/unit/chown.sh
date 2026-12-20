@@ -516,6 +516,8 @@ for kept_case in "kept-750 0750 750 750" "kept-550 0550 550 550" "kept-755 0755 
         fail "its report: $(_san "${kept_out}")"
     fi
 done
+# A mask that allows write and search and withholds read from an entry holding it: the handback's rwx would add read,
+# so the mask stays `-wx`, and the sandbox group, under that mask, still writes there.
 kept_dir kept-wx 0730 "u:65533:rwx,m::-wx"
 run "${proj}/kept-wx"
 if [[ "$(mask_of "${proj}/kept-wx")" == -wx ]] && runuser -u "${SANDBOX_USER}" -- touch "${proj}/kept-wx/agent-file" 2>/dev/null; then

@@ -377,11 +377,12 @@ complete. The walk goes on past such a path and reports how many it could not
 write; the log names each one and the operation that failed. The step's line
 prints the command that runs the step again. Where steps remain, the claim then
 asks whether to go on with them (default No). A claim that tried every step
-closes as above. One that stopped before a step closes with `WARNING: the claim
-did not complete` and the `atr projects claim` that applies the steps it did
-not try. A second claim does not repeat a write that failed inside the tree,
-since it schedules its steps from the project directory's state: the command
-the step printed does.
+closes with the `WARNING` block this section opens with. One that stopped
+before a step closes with `WARNING: the claim did not complete`
+and the `atr projects claim` that applies the steps it did not try. A second
+claim does not repeat a write that failed inside the tree, since it schedules
+its steps from the project directory's state: the command the step printed
+does.
 
 ## Exit status
 

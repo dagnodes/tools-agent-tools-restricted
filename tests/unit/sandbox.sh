@@ -1438,8 +1438,8 @@ else
         fail "an area default naming another account read as: ${op_out:-<none>}"
     fi
     setfacl -k "${op_area}"
-    # A path in another group stops the opening whatever its bits: owner-only without an ACL, with an ACL holding no
-    # other account's entry, and with a mask already at rwx.
+    # A path in another group stops the opening whatever its bits: owner-only without an ACL, with an ACL that does not
+    # hold another account's entry, and with a mask already at rwx.
     for op_group_case in "no-acl" "acl:g:${SANDBOX_GROUP}:rwx,m::---" "acl-full:g:${SANDBOX_GROUP}:rwx,m::rwx"; do
         chgrp "${PROJECTS_GROUP}" "${op_clone}/sub/g"
         [[ "${op_group_case}" == no-acl ]] || setfacl -n -m "${op_group_case#*:}" "${op_clone}/sub/g"

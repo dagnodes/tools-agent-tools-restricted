@@ -32,12 +32,12 @@
 # does not rest on ai-tools-setgid having run.
 #
 # A walk that could not write a path finishes and exits 1, in each mode and in the `--with-git` pass: a path whose pin
-# failed for a reason other than its absence, or whose regroup, ACL write, removal of its permissions for others or strip
-# of its sandbox residue did not take, takes no later write, is counted once and takes a log line naming the step,
-# and the count closes the run under a coded warning of its own. A path gone since the listing is not counted. A listing
-# find did not complete is the same exit under its own code. On a filesystem without ACL support every grant fails,
-# so each path the walk would grant is counted; setfacl can change mode bits there ahead of its failure, which the walk
-# does not undo.
+# failed for a reason other than its absence, or whose regroup, ACL write, removal of its permissions for others
+# or strip of its sandbox residue did not take, does not take a later write, is counted once and takes a log line naming
+# the step, and the count closes the run under a coded warning of its own. A path gone since the listing is not counted.
+# A listing find did not complete is the same exit under its own code. On a filesystem without ACL support every grant
+# fails, so each path the walk would grant is counted; setfacl can change mode bits there ahead of its failure,
+# which the walk does not undo.
 #
 # Alongside the ACL, the walk normalizes the primary group of a DRIFTED path -- group-accessible yet not group
 # @SANDBOX_GROUP@ (it arrived by rename, inheriting neither the setgid group nor the default ACL) -- so a re-claim's
@@ -59,12 +59,12 @@ export PATH
 # of the message, the shape tests/lib/harness.sh's assert_msg reads. Matched inline, since this helper reports
 # before msg.lib.sh is loaded. Each refusal exits at its own site: this helper's statuses are 2 (usage), 3 (an unusable
 # library, a protected root, or a root overlapping an operator's configuration), 4 and 5 (a project root the walk left
-# for an entry, and for an ACL that did not read, in either mode and ahead of 1), 1 (a walk that could not write
-# a path, a listing that did not complete, a match the libraries could not make, and no setfacl on the host) and 0
-# (a completed walk, and a target it declines silently), so there is no one status for a die() to carry. The printed text is left in _warn_text, and the code it printed in _warn_code,
-# for a site that also records the situation through log.lib.sh: the log call passes the variable, so the code literal
-# stays at the emit call the reference index reads as its definition
-# (messaging.rule.md).
+# for an entry, and for an ACL that did not read, in either mode and ahead of 1), 1 (a walk that could not write a path,
+# a listing that did not complete, a match the libraries could not make, and no setfacl on the host) and 0 (a completed
+# walk, and a target it declines silently), so there is no one status for a die() to carry. The printed text is left
+# in _warn_text, and the code it printed in _warn_code, for a site that also records the situation through log.lib.sh:
+# the log call passes the variable, so the code literal stays at the emit call the reference index reads as its
+# definition (messaging.rule.md).
 _warn_text="" _warn_code=""
 warn() {
     local IFS=' ' code=""
@@ -289,14 +289,14 @@ _is_allowed  "${canonical}" || exit 0
 # safe-paths.lib.sh). Directories get the access AND default ACL; regular files the access ACL only. Mirrors
 # ai-tools-setgid's pinned-fd apply. Returns 0 on apply; 9 for a path gone at the pin, a confirmed absence
 # (ai_tools_safe_paths__is_path_absent); and 1 for a pin that failed for any other reason and for a write that did not
-# take, with the operation in _AI_TOOLS_SETFACL__FAILED_OPERATION. A write that did not take ends the call, so after
-# a failed regroup the path takes no mask, no entry and no default ACL. Under `gitfile` (the project's
+# take, with the operation in _AI_TOOLS_SETFACL__FAILED_OPERATION. A write that did not take ends the call,
+# so after a failed regroup the path does not take a mask, an entry or a default ACL. Under `gitfile` (the project's
 # `.git` entry, which the main walk hands over by name) the pinned object takes the ACL only as a regular file,
 # the pointer a worktree or a submodule carries, and returns 5 as anything else: a `.git` directory is the `--with-git`
 # pass's. The type is read from the pinned inode, so a `.git` swapped between a file and a directory cannot have
 # the directory treated as the pointer. Returns 2 for an owner-only path, with _AI_TOOLS_SETFACL__STRIP_FAILED true
-# where a removal of its sandbox residue did not take. Returns 6 for a path left for another account's entry, with
-# the entry in _AI_TOOLS_SETFACL__LEFT_ENTRY, and 7 for one whose ACL did not read; either way
+# where a removal of its sandbox residue did not take. Returns 6 for a path left for another account's entry,
+# with the entry in _AI_TOOLS_SETFACL__LEFT_ENTRY, and 7 for one whose ACL did not read; either way
 # _AI_TOOLS_SETFACL__OTHER_BITS_KEPT says whether the bits for other accounts stayed on it after a removal that did not
 # take, and _AI_TOOLS_SETFACL__OTHER_BITS_REMOVED whether this call took them off. Under `--remove-other-bits`
 # an owner-only path keeps its residue, and a path the reading does not leave returns 8 without a write.
@@ -405,8 +405,8 @@ _safe_setfacl() {
         fi
         fix_group=true
     fi
-    # A regroup that did not take leaves the path in a group whose `group::` entry the mask below would bring
-    # into effect, a reading the calculation makes for the sandbox group alone, so the call ends there.
+    # A regroup that did not take leaves the path in a group whose `group::` entry the mask this call writes next would
+    # bring into effect, a reading the calculation makes for the sandbox group alone, so the call ends there.
     if ${fix_group}; then
         _AI_TOOLS_SETFACL__FAILED_OPERATION="chgrp"
         chgrp -- "${GROUP}" "/proc/self/fd/${fd}" 2>/dev/null || { exec {fd}<&-; return 1; }

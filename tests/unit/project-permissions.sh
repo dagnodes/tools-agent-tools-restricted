@@ -1172,8 +1172,8 @@ feed"
         assert_acl_records "control: the same path through the real directory" 0 \
             "acl:/sub/inner:f:user:65533:rw- " "${ma}/sub/inner"
         assert_acl_records "a path outside the root" 1 "unread:${TESTDIR}/outside:: " "${TESTDIR}/outside"
-        # A list cut inside its last path: the reader stops before its first record, and the stream holds no end
-        # record. The control is the same path with its NUL, in assert_acl_records above.
+        # A list cut inside its last path: the reader stops before its first record, and the stream does not hold an end
+        # record. The control is the same path ending in its NUL, the list every assert_acl_records row writes.
         printf '%s' "${ma}/other-group" > "${work}/masked.list"
         cut_status=0 cut_detail=""; cut_records=()
         ai_tools_project_permissions__read_project_acl_records "${work}/masked.list" "${work}" "${ma}" "${scan_uid}" 2 \

@@ -270,12 +270,12 @@ section "ai-tools projects claim: the traverse grant is not offered where it wid
 # without search, a mask that already holds it, a directory without a mask, and the owning group being the sandbox group
 # each leave the grant offered. An ACL that does not read, a text holding a named entry without a mask, and a registry
 # the readers refuse are status 2, and a valid base ACL is an offer. The sandbox group's id is answered by a getent
-# stub, so the owning-group rows do not depend on the groups of the account running the file. find_blocking_ancestors
-# is then run with the traverse and safe-paths readings stubbed: the conflict ends the walk at the directory with
-# no grant listed, and the same walk outside a project lists it. grant_ancestor_traversal over a reading that changed
-# after the review -- an offer at the review, then a blocking entry or a text that does not validate -- does not
-# write, names the directory and the reason, prints no setfacl command, and returns non-zero with
-# TRAVERSAL_GRANT_WITHOUT_COMMAND set, the step the claim counts.
+# stub, so the owning-group rows do not depend on the groups of the account running the file. find_blocking_ancestors is
+# then run with the traverse and safe-paths readings stubbed: the conflict ends the walk at the directory with no grant
+# listed, and the same walk outside a project lists it. grant_ancestor_traversal over a reading that changed
+# after the review -- an offer at the review, then a blocking entry or a text that does not validate -- does not write,
+# names the directory and the reason, does not print a setfacl command, and returns non-zero
+# with TRAVERSAL_GRANT_WITHOUT_COMMAND set, the step the claim counts.
 traverse_text=""
 for fn in _ai_tools_ai_tools__read_traverse_grant find_blocking_ancestors grant_ancestor_traversal \
           _ai_tools_ai_tools__warn_traverse_grant_not_applied; do
