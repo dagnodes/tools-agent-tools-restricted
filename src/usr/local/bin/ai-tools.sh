@@ -735,17 +735,23 @@ sudo_grant_missing() {
 # a mistyped password and an absent grant are indistinguishable at this point and call for opposite actions.
 #
 # The answer decides only which steps are ATTEMPTED; what a partial result means is the caller's to report, and differs
-# per verb (cli.rule.md).
-ROOT_STEP_FAILURES=0
+# per verb (cli.rule.md). A caller that knows no step remains passes `false`, and the failure is counted without
+# the question, whose only answer is then which closing block follows. ROOT_STEP_FAILURES_WITHOUT_COMMAND counts the steps
+# that did not complete without printing a command that runs them again, so a closing block points at commands
+# only where each failed step printed one.
+ROOT_STEP_FAILURES=0 ROOT_STEP_FAILURES_WITHOUT_COMMAND=0
 CLAIM_ROOT_LEFT_STEP="" CLAIM_ROOT_LEFT_STATUS=0
 _root_step_asked=false
 _root_step_carry_on=1
 note_root_failure() {
+    local steps_remain="${1:-true}"
     ROOT_STEP_FAILURES=$(( ROOT_STEP_FAILURES + 1 ))
+    ${steps_remain} || return 1
     if ! ${_root_step_asked}; then
         _root_step_asked=true
         say ""
-        if confirm "That step needed root and did not apply. Try the remaining steps? (each one asks for your password again)" n; then
+        say "  Some changes may already have been applied."
+        if confirm "Continue with the remaining steps? You may be asked for your password again." n; then
             _root_step_carry_on=0
         else
             _root_step_carry_on=1
@@ -754,19 +760,20 @@ note_root_failure() {
     return "${_root_step_carry_on}"
 }
 
-# note_root_step <status> <step>  -- read a claim's root step's <status>: 0 goes on; a status a walking helper gives
-# for a project root it left records <step> and the status in CLAIM_ROOT_LEFT_STEP and CLAIM_ROOT_LEFT_STATUS, counts
-# the step and stops the claim without note_root_failure's question, since another password does not change
-# what the helper read on the root; any other status is note_root_failure's. Returns 1 where the claim stops.
+# note_root_step <status> <step> [<steps-remain>]  -- read a claim's root step's <status>: 0 goes on; a status a walking
+# helper gives for a project root it left records <step> and the status in CLAIM_ROOT_LEFT_STEP
+# and CLAIM_ROOT_LEFT_STATUS, counts the step and stops the claim without note_root_failure's question, since another
+# password does not change what the helper read on the root; any other status is note_root_failure's, with
+# <steps-remain>. Returns 1 where the claim stops.
 note_root_step() {
-    local status="$1" step="$2"
+    local status="$1" step="$2" steps_remain="${3:-true}"
     (( status != 0 )) || return 0
     if (( status == HELPER_ROOT_LEFT_ENTRY_STATUS || status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
         CLAIM_ROOT_LEFT_STEP="${step}" CLAIM_ROOT_LEFT_STATUS="${status}"
         ROOT_STEP_FAILURES=$(( ROOT_STEP_FAILURES + 1 ))
         return 1
     fi
-    note_root_failure
+    note_root_failure "${steps_remain}"
 }
 
 # confirm <prompt> <y|n>  -- the shared yes/no prompt (ai_tools_msg__confirm; see msg.lib.sh): the explicit default
@@ -2066,7 +2073,7 @@ reg_ownership() {
         say "    Group and setgid: not applied -- project directory ACL check failed"
         return "${setgid_status}"
     else
-        warn "Group and setgid: could not set them on ${dir} -- run it by hand:"
+        warn "Group and setgid changes did not complete." "To retry this step manually, run"
         say  "      ${C_BOLD}sudo ${SETGID_BIN} ${dir}${C_RST}"
         return 1
     fi
@@ -3022,7 +3029,7 @@ claim_setfacl() {
         say "    Group-permission ACL: not applied -- project directory ACL check failed"
         return "${setfacl_status}"
     else
-        warn "could not apply the project ACL -- run it by hand:"
+        warn "Group-permission ACL changes did not complete." "To retry this step manually, run"
         say  "      ${C_BOLD}sudo ${SETFACL_BIN}${flag} ${d}${C_RST}"
         return 1
     fi
@@ -3030,21 +3037,30 @@ claim_setfacl() {
 
 # claim_remove_other_bits <dir>  -- take the permissions for others (o=) off each path the claim leaves for another
 # account's entry or for an ACL that did not read, through `ai-tools-setfacl --remove-other-bits`, on a claim whose ACL
-# walk does not run, and say how many paths the helper changed, from the `removed <count>` line it prints. Returns
-# non-zero where sudo is missing, or the helper failed or kept the permissions on a path, which the caller counts
-# as a root step that did not apply.
+# walk does not run, and say how many paths the helper changed, from the `removed <count>` line it prints. The step
+# applied where the helper exits 0 and its output is that one line, the count a canonical decimal; any other output
+# is a step that did not apply. Returns the helper's status for a project root it left
+# (HELPER_ROOT_LEFT_ENTRY_STATUS, HELPER_ROOT_LEFT_UNREAD_STATUS), which the caller reads through note_root_step, and 1
+# where sudo is missing, the helper failed, or its output is not the count, which the caller counts as a root step that
+# did not apply.
 claim_remove_other_bits() {
-    local d="$1" helper_output="" removed=""
-    if command -v sudo >/dev/null 2>&1 && helper_output="$(sudo "${SETFACL_BIN}" --remove-other-bits "${d}")"; then
-        [[ "${helper_output}" =~ ^removed\ ([0-9]+)$ ]] && removed="${BASH_REMATCH[1]}"
-        case "${removed}" in
-            "") say "    Permissions for others (o=) removed." ;;
-            0)  say "    No permissions for others needed removal." ;;
-            1)  say "    Permissions for others (o=) removed from 1 path." ;;
-            *)  say "    Permissions for others (o=) removed from ${removed} paths." ;;
-        esac
-        [[ "${removed}" == 0 ]] || say "    Existing ACL entries and masks preserved."
-        return 0
+    local d="$1" helper_output="" removed="" status=0
+    if command -v sudo >/dev/null 2>&1; then
+        helper_output="$(sudo "${SETFACL_BIN}" --remove-other-bits "${d}")" || status=$?
+        if (( status == HELPER_ROOT_LEFT_ENTRY_STATUS || status == HELPER_ROOT_LEFT_UNREAD_STATUS )); then
+            say "    Permissions for others (o=): incomplete -- project directory ACL check failed"
+            return "${status}"
+        fi
+        if (( status == 0 )) && [[ "${helper_output}" =~ ^removed\ (0|[1-9][0-9]{0,17})$ ]]; then
+            removed="${BASH_REMATCH[1]}"
+            case "${removed}" in
+                0)  say "    No permissions for others needed removal." ;;
+                1)  say "    Permissions for others (o=) removed from 1 path." ;;
+                *)  say "    Permissions for others (o=) removed from ${removed} paths." ;;
+            esac
+            [[ "${removed}" == 0 ]] || say "    Existing ACL entries and masks preserved."
+            return 0
+        fi
     fi
     headline_warn "WARNING: permissions for others may remain" "The claim could not complete this step."
     say ""
@@ -4799,35 +4815,61 @@ cmd_project_claim() {
         ROOT_STEP_FAILURES=$(( ROOT_STEP_FAILURES + 1 ))
     fi
 
-    # A failed step asks once before the next is attempted (note_root_failure); stopping is the safe direction here.
-    local stopped=false
+    # A failed step asks once before the next is attempted (note_root_failure), and only where a pending step remains;
+    # stopping is the safe direction here. A pending step not tried after a stop sets steps_skipped, which decides
+    # the closing block: a No after the last pending step skips none.
+    local stopped=false steps_skipped=false group_step=false acl_step=false label_step=false
+    if [[ "${owngap}" == true ]] || ${do_drift}; then group_step=true; fi
+    if ${need_acl} || ${do_git} || ${do_drift} || ${needs_acl_entry_repair}; then acl_step=true; fi
+    if ${need_label} || ${do_label_drift}; then label_step=true; fi
+    local after_safedir=false after_group=false after_acl=false
+    if ${group_step} || ${acl_step} || ${run_removal} || ${label_step}; then after_safedir=true; fi
+    if ${acl_step} || ${run_removal} || ${label_step}; then after_group=true; fi
+    if ${run_removal} || ${label_step}; then after_acl=true; fi
     if [[ "${safedir}" != true ]]; then
-        reg_safedir "${d}" || note_root_failure || stopped=true
+        reg_safedir "${d}" || note_root_failure "${after_safedir}" || stopped=true
     fi
     ${need_filemode} && reg_filemode "${d}"
     local step_status
-    if ! ${stopped}; then
-        step_status=0
-        if [[ "${owngap}" == true ]]; then
-            reg_ownership "${d}" || step_status=$?
-        elif ${do_drift}; then
-            reg_ownership "${d}" force || step_status=$?
+    if ${group_step}; then
+        if ${stopped}; then
+            steps_skipped=true
+        else
+            step_status=0
+            if [[ "${owngap}" == true ]]; then
+                reg_ownership "${d}" || step_status=$?
+            else
+                reg_ownership "${d}" force || step_status=$?
+            fi
+            note_root_step "${step_status}" "Group and setgid" "${after_group}" || stopped=true
         fi
-        note_root_step "${step_status}" "Group and setgid" || stopped=true
     fi
     # The walk regroups every path with a foreign group unless told otherwise, and it also runs for the ACL and `.git`
     # steps; where the group scan ran and its repair was not accepted, it leaves those paths as the scan found them.
     local skip_drifted=false
     if ${scan_wanted} && [[ "${owngap}" == false ]] && ! ${do_drift}; then skip_drifted=true; fi
-    if ! ${stopped} && { ${need_acl} || ${do_git} || ${do_drift} || ${needs_acl_entry_repair}; }; then
-        step_status=0; claim_setfacl "${d}" "${do_git}" "${skip_drifted}" || step_status=$?
-        note_root_step "${step_status}" "Group-permission ACL" || stopped=true
+    if ${acl_step}; then
+        if ${stopped}; then
+            steps_skipped=true
+        else
+            step_status=0; claim_setfacl "${d}" "${do_git}" "${skip_drifted}" || step_status=$?
+            note_root_step "${step_status}" "Group-permission ACL" "${after_acl}" || stopped=true
+        fi
     fi
-    if ! ${stopped} && ${run_removal}; then
-        claim_remove_other_bits "${d}" || note_root_failure || stopped=true
+    if ${run_removal}; then
+        if ${stopped}; then
+            steps_skipped=true
+        else
+            step_status=0; claim_remove_other_bits "${d}" || step_status=$?
+            note_root_step "${step_status}" "Permissions for others (o=)" "${label_step}" || stopped=true
+        fi
     fi
-    if ! ${stopped} && { ${need_label} || ${do_label_drift}; }; then
-        claim_relabel "${d}" || note_root_failure || stopped=true
+    if ${label_step}; then
+        if ${stopped}; then
+            steps_skipped=true
+        else
+            claim_relabel "${d}" || note_root_failure false || stopped=true
+        fi
     fi
     say ""
     claim_drift_records
@@ -4842,15 +4884,13 @@ cmd_project_claim() {
             "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"
         exit 1
     fi
-    # A claim whose access-granting steps did not apply exits 1 in place of the ✓: no success mark over a project
-    # the agent has no group or ACL entry into. The registry entries stand, so a re-run applies what is missing.
+    # A claim whose steps did not all complete exits 1 in place of the ✓, under one of two blocks: where every pending
+    # step was tried, the claim completed with permission errors; where a stop left a pending step untried, the claim did
+    # not complete. Each points at the commands the step lines printed. Neither says a second claim repeats a write that
+    # failed, since a claim schedules a walk from the root's state, which a walk that failed on an interior path does
+    # not change. The registry entries stand.
     if (( ROOT_STEP_FAILURES )); then
-        headline_warn "WARNING: the claim did not complete" \
-            "${d} is registered, but ${ROOT_STEP_FAILURES} step(s) that grant the agent access did not apply, so it cannot work there yet. Each is named above with the command that applies it. Re-running the claim is the simpler route -- it is idempotent and does only what is still missing:"
-        say "      ${C_BOLD}$(format_projects_command claim "${d}")${C_RST}"
-        ai_tools_log__structured warning \
-            "claim of ${d} incomplete -- ${ROOT_STEP_FAILURES} root step(s) did not apply" \
-            "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"
+        _ai_tools_ai_tools__close_claim_with_failed_steps "${d}" "${steps_skipped}"
         exit 1
     fi
     # `no change applied` is said only where no step that writes could have run: no registry entry, no secret scan, no
@@ -4871,6 +4911,48 @@ cmd_project_claim() {
     ai_tools_log__structured info "claimed project ${d}" \
         "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
     claim_end
+}
+
+# _ai_tools_ai_tools__close_claim_with_failed_steps <dir> <steps-skipped>  -- the block a claim ends with where
+# ROOT_STEP_FAILURES steps did not complete. <steps-skipped> is `true` where a stop left a pending step untried: the claim
+# did not complete, and the claim again applies the steps it did not try; `false` where every pending step was tried:
+# the claim completed with permission errors. The block points at the commands the failed steps printed where each
+# printed one (ROOT_STEP_FAILURES_WITHOUT_COMMAND), and logs the outcome.
+_ai_tools_ai_tools__close_claim_with_failed_steps() {
+    local dir="$1" steps_skipped="$2" steps="${ROOT_STEP_FAILURES} steps" retry
+    (( ROOT_STEP_FAILURES != 1 )) || steps="1 step"
+    if ${steps_skipped}; then
+        if (( ROOT_STEP_FAILURES_WITHOUT_COMMAND )); then
+            retry="Follow the instructions for the failed steps above."
+            (( ROOT_STEP_FAILURES != 1 )) || retry="Follow the instructions for the failed step above."
+        else
+            retry="Correct the reported errors and retry the failed steps using the commands shown above."
+            (( ROOT_STEP_FAILURES != 1 )) \
+                || retry="Correct the reported errors and retry the failed step using the command shown above."
+        fi
+        headline_warn "WARNING: the claim did not complete" \
+            "The project is registered. Changes already made remain in place." "" \
+            "${steps^} failed. The remaining steps were not attempted." "" \
+            "${retry} Then run the claim again to apply the remaining steps."
+        say "      ${C_BOLD}$(format_projects_command claim "${dir}")${C_RST}"
+        ai_tools_log__structured warning \
+            "claim of ${dir} incomplete -- ${steps} failed, the remaining steps not attempted" \
+            "AI_TOOLS_PROJECT=${dir}" "AI_TOOLS_RESULT=failed"
+        return 0
+    fi
+    if (( ROOT_STEP_FAILURES_WITHOUT_COMMAND )); then
+        retry="Correct the reported errors before continuing work in this project."
+    else
+        retry="Correct the reported errors, then retry the affected steps using the commands shown above."
+        (( ROOT_STEP_FAILURES != 1 )) \
+            || retry="Correct the reported errors, then retry the affected step using the command shown above."
+    fi
+    headline_warn "WARNING" \
+        "Claim completed with permission errors. Some paths may remain inaccessible to the agent." "" \
+        "${steps^} did not complete." "${retry}"
+    ai_tools_log__structured warning \
+        "claim of ${dir} completed with permission errors -- ${steps} did not complete" \
+        "AI_TOOLS_PROJECT=${dir}" "AI_TOOLS_RESULT=failed"
 }
 
 # _ai_tools_ai_tools__stop_claim_root_left <dir> <step> <status>  -- the block a claim ends with where a walking helper

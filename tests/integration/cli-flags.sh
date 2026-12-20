@@ -969,7 +969,9 @@ drive_rows() {
     # the removal, runs `ai-tools-setfacl --remove-other-bits` and not the grant walk, and says so; with the permissions
     # gone, as the helper leaves them (unit/setfacl.sh drives the helper), a second re-claim ends as a fully claimed
     # project. The same tree with a `.git` to share, a question a run without a terminal answers yes, runs the grant
-    # walk and not the removal; a removal the stubbed helper fails ends the claim as a root step that did not apply.
+    # walk and not the removal; a removal the stubbed helper fails, or whose output is not one `removed <count>` line,
+    # ends the claim as a step that did not complete, the last one pending, so without the question. A tree whose one
+    # path needing the removal comes past the review list's cap, in the order the scan reads the tree, still takes it.
     section "ai-tools.projects.claim: the permissions for others on a path the claim leaves"
     local removal_off="${R}/selinux-off-removal-bin" removal_tree
     mkdir -p "${removal_off}"; printf '#!/bin/sh\necho Disabled\n' > "${removal_off}/getenforce"
@@ -986,12 +988,21 @@ drive_rows() {
     chgrp "${PROJECTS_GROUP}" "${R}/prg/.git"
     expect "control: the left file holds read for others under its masked entry" test "$(perm "${R}/prm/left-o")" = 644
     seed "@ ${R}/prm"; seed_gc "${R}/prm"
-    cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
+    cli_stub_reset; cli_stub_output ai-tools-setfacl "removed 1"; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
     expect "a re-claim with such a path exits 0"                      rc_is 0
     expect "the review names the removal"                             out_has_text "remove permissions for others (o=) from 1 path where"
     expect "the claim runs the removal"                               cli_called ai-tools-setfacl "^--remove-other-bits${T}${R}/prm$"
     expect "and no other ai-tools-setfacl walk"                       test "$(cli_call_count ai-tools-setfacl)" = 1
-    expect "the result line names the removal"                        out_has_text "Permissions for others (o=) removed"
+    expect "the result line names the removal"                        out_has_text "Permissions for others (o=) removed from 1 path."
+    local removal_output
+    for removal_output in "" "removed 08" "removed 1 2"; do
+        cli_stub_reset; [[ -z "${removal_output}" ]] || cli_stub_output ai-tools-setfacl "${removal_output}"
+        drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
+        expect "a removal exiting 0 with output '${removal_output}' is a step that did not apply, exit 1" rc_is 1
+        expect "it says the permissions may remain (output '${removal_output}')" \
+            out_has_text "WARNING: permissions for others may remain"
+        expect "and does not name a count (output '${removal_output}')" out_lacks_text "No permissions for others needed removal"
+    done
     chmod o-rwx "${R}/prm/left-o"
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/prm"
     expect "with the permissions gone, a second re-claim has nothing to do" out_has_text "already fully claimed -- nothing to do"
@@ -1009,7 +1020,25 @@ drive_rows() {
     expect "a removal that fails ends the claim at 1"                 rc_is 1
     expect "it says the permissions may remain"                       out_has_text "WARNING: permissions for others may remain"
     expect "it prints the command that retries it"                    out_line_has_text "--remove-other-bits" "${R}/prf"
-    expect "and the claim says it did not complete"                   out_has_text "WARNING: the claim did not complete"
+    expect "the last pending step failing is not followed by the question" \
+        out_lacks_text "Some changes may already have been applied."
+    expect "and the claim closes completed with permission errors"    out_has_text "Claim completed with permission errors."
+    # 202 left files, each without permissions for others but the last the scan reads, which takes read for others: the
+    # review list stops at the cap, which that file is past, and the totals still name it.
+    local cap_tree="${R}/prc" cap_index cap_last=""
+    claimed_fixture "${cap_tree}"; rm -f "${cap_tree}/moved-in.txt"
+    for (( cap_index = 0; cap_index < 202; cap_index++ )); do : > "${cap_tree}/left-${cap_index}"; done
+    chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${cap_tree}"/left-*; chmod 0640 "${cap_tree}"/left-*
+    setfacl -n -m "u:65533:rw-,m::r--" "${cap_tree}"/left-*
+    while IFS= read -r -d '' cap_index; do cap_last="${cap_index}"; done \
+        < <(find "${cap_tree}" -xdev -type f -name 'left-*' -print0)
+    chmod o+r "${cap_last}"
+    seed "@ ${cap_tree}"; seed_gc "${cap_tree}"
+    cli_stub_reset; cli_stub_output ai-tools-setfacl "removed 1"; drive cli ai-tools.projects.claim "$(f yes)" "${cap_tree}"
+    expect "control: the one path holding permissions for others is past the review list's cap" out_lacks_text "${cap_last}"
+    expect "a claim whose one path needing the removal is past the cap still runs it" \
+        cli_called ai-tools-setfacl "^--remove-other-bits${T}${cap_tree}$"
+    expect "and exits 0"                                              rc_is 0
     RUN_EXTRA_ENV=()
     cli_stub_reset
 
@@ -1018,9 +1047,13 @@ drive_rows() {
     # the stubbed ACL helper exits 5, the status for a root whose ACL did not read. The claim says the step was not
     # applied, skips the steps after it, keeps the registry line, names the step and the reason, and exits 1, by its own
     # path and not the one a failed root step takes, which asks whether to go on and closes with its own block. A failed
-    # root step of another status is the control that takes that path.
+    # root step of another status is the control that takes that path. The removal of the permissions for others takes
+    # the same stop for 4 and 5 from its helper, over a tree whose label step, pending under a getenforce reporting
+    # SELinux enforcing, does not run after it.
     section "ai-tools.projects.claim: a project root a walking helper left"
-    local left_root="${R}/plr"
+    local left_root="${R}/plr" left_selinux_on="${R}/selinux-on-left-bin"
+    mkdir -p "${left_selinux_on}"; printf '#!/bin/sh\necho Enforcing\n' > "${left_selinux_on}/getenforce"
+    chmod 0755 "${left_selinux_on}" "${left_selinux_on}/getenforce"
     mkdir -p "${left_root}"; printf '# left\n' > "${left_root}/README.md"
     chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${left_root}"; chmod 0750 "${left_root}"; chmod 0640 "${left_root}/README.md"
     seed; cli_stub_reset; cli_stub_fail_status ai-tools-setgid 4
@@ -1037,11 +1070,76 @@ drive_rows() {
     expect "a root whose ACL the ACL helper did not read ends the claim at 1" rc_is 1
     expect "the block names that step"                                out_line_has_text "Stopped at:" "Group-permission ACL"
     expect "and that reason"                                          out_has_text "The project directory's ACL could not be verified."
+    RUN_EXTRA_ENV=(PATH="${left_selinux_on}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
     seed; cli_stub_reset; cli_stub_fail_status ai-tools-setfacl 1
     drive cli ai-tools.projects.claim "$(f yes)" "${left_root}"
-    expect "control: a failed ACL step of another status closes as a failed root step" \
-        out_has_text "WARNING: the claim did not complete"
+    expect "control: a failed ACL step of another status, the label step after it, asks whether to go on" \
+        out_has_text "Some changes may already have been applied."
+    expect "and closes as a claim that did not complete"              out_has_text "WARNING: the claim did not complete"
     expect "and does not name a stop at the step"                     out_lacks_text "Stopped at:"
+    local removal_left_status removal_left_tree="${R}/prl"
+    claimed_fixture "${removal_left_tree}"; rm -f "${removal_left_tree}/moved-in.txt"
+    : > "${removal_left_tree}/left-o"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${removal_left_tree}/left-o"
+    chmod 0664 "${removal_left_tree}/left-o"; setfacl -n -m "u:65533:rw-,m::r--" "${removal_left_tree}/left-o"
+    for removal_left_status in 4 5; do
+        seed "@ ${removal_left_tree}"; seed_gc "${removal_left_tree}"
+        cli_stub_reset; cli_stub_output ai-tools-setfacl "removed 0"
+        cli_stub_fail_status ai-tools-setfacl "${removal_left_status}"
+        drive cli ai-tools.projects.claim "$(f yes)" "${removal_left_tree}"
+        expect "control: the removal runs over the left root (${removal_left_status})" \
+            cli_called ai-tools-setfacl "^--remove-other-bits${T}${removal_left_tree}$"
+        expect "a removal exiting ${removal_left_status} ends the claim at 1" rc_is 1
+        expect "its line says the removal is incomplete (${removal_left_status})" \
+            out_has_text "Permissions for others (o=): incomplete -- project directory ACL check failed"
+        expect "the block names the removal step (${removal_left_status})" \
+            out_line_has_text "Stopped at:" "Permissions for others (o=)"
+        expect "the claim does not ask whether to go on (${removal_left_status})" \
+            out_lacks_text "Some changes may already have been applied."
+        expect "the pending label step does not run (${removal_left_status})" not_called ai-tools-relabel
+        expect "the registry line stays (${removal_left_status})"     st_is "${removal_left_tree}" enabled
+    done
+    RUN_EXTRA_ENV=()
+    cli_stub_reset
+
+    # ── B4d. Claim: a walk that exits 1 ──────────────────────────────────────────────────
+    # The stubbed setgid helper exits 1, a walk that could not write a path, ahead of the ACL step and the label step
+    # a getenforce reporting SELinux enforcing keeps pending. Without a terminal the question takes its default of No:
+    # no later step runs and the claim closes as one that did not complete. A Yes on a terminal tries the later steps,
+    # and the claim closes completed with permission errors. A failure of the last pending step, the ACL step with
+    # the label taken away by a getenforce reporting SELinux disabled, is not followed by the question and closes
+    # with that block too. Each ends at 1 with the registry line in place.
+    section "ai-tools.projects.claim: a walk that exits 1"
+    local walk_root="${R}/pwf"
+    mkdir -p "${walk_root}"; printf '# walk\n' > "${walk_root}/README.md"
+    chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${walk_root}"; chmod 0750 "${walk_root}"; chmod 0640 "${walk_root}/README.md"
+    RUN_EXTRA_ENV=(PATH="${left_selinux_on}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    seed; cli_stub_reset; cli_stub_fail ai-tools-setgid
+    drive cli ai-tools.projects.claim "$(f yes)" "${walk_root}"
+    expect "a walk exiting 1 ends the claim at 1"                     rc_is 1
+    expect "its step line says the changes did not complete"          out_has_text "Group and setgid changes did not complete."
+    expect "and prints the command that retries it"                   out_line_has_text "ai-tools-setgid" "${walk_root}"
+    expect "the claim asks whether to go on"                          out_has_text "Some changes may already have been applied."
+    expect "declined, the ACL step does not run"                      not_called ai-tools-setfacl
+    expect "declined, the label step does not run"                    not_called ai-tools-relabel
+    expect "declined, the claim closes as one that did not complete"  out_has_text "WARNING: the claim did not complete"
+    expect "naming the steps not attempted"                           out_has_text "1 step failed. The remaining steps were not attempted."
+    expect "the registry line stays"                                  st_is "${walk_root}" enabled
+    seed; cli_stub_reset; cli_stub_fail ai-tools-setgid
+    drive cli_tty 'y\n' ai-tools.projects.claim "$(f yes)" "${walk_root}"
+    expect "accepted, the claim ends at 1"                            rc_is 1
+    expect "accepted, the ACL step runs"                              cli_called ai-tools-setfacl "${walk_root}$"
+    expect "accepted, the label step runs"                            cli_called ai-tools-relabel "${walk_root}$"
+    expect "accepted, the claim closes completed with permission errors" \
+        out_has_text "Claim completed with permission errors."
+    expect "and not as one that did not complete"                     out_lacks_text "WARNING: the claim did not complete"
+    RUN_EXTRA_ENV=(PATH="${removal_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    seed; cli_stub_reset; cli_stub_fail ai-tools-setfacl
+    drive cli ai-tools.projects.claim "$(f yes)" "${walk_root}"
+    expect "the last pending step failing ends the claim at 1"        rc_is 1
+    expect "its step line says the changes did not complete"          out_has_text "Group-permission ACL changes did not complete."
+    expect "it is not followed by the question"                       out_lacks_text "Some changes may already have been applied."
+    expect "and the claim closes completed with permission errors"    out_has_text "Claim completed with permission errors."
+    RUN_EXTRA_ENV=()
     cli_stub_reset
 
     # ── B5. Claim: a directory holding registered projects ─────────────────────────────
