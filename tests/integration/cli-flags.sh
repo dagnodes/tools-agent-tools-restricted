@@ -1292,12 +1292,12 @@ drive_rows() {
         expect "and the mode bits under .git hold no group write or other bits" git_modes_withheld "${R}/new-nogit-${um}"
     done
     expect "and .git stays readable to its group, for a later share" test -z "$(find "${R}/new-nogit-077/.git" ! -perm -g=r -print -quit)"
-    # The parent's default ACL also names a third account: the create strips every extended entry and the default ACL
-    # under .git, so the mode bits alone decide who reads it. The third account's entry is one the new root's mode
-    # leaves in effect, so the root is claimed (unit/setfacl.sh holds a third account's masked entry).
+    # The parent's default ACL also names the creating operator: the create strips every extended entry and the default
+    # ACL under .git, so the mode bits alone decide who reads it. An entry for a third account stops the create
+    # before git init, which the rows reading the new root hold.
     local sg_parent="${R}/sg-parent"
     mkdir -p "${sg_parent}"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${sg_parent}"; chmod 2770 "${sg_parent}"
-    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:u:nobody:r-x" "${sg_parent}"
+    setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:u:${PROJECTS_USER}:r-x" "${sg_parent}"
     git_acl_stripped() {  # git_acl_stripped <dir>: no named entry and no default entry under .git
         ! grep -qE '^(default:|(user|group):[^:])' <<<"$(getfacl -R -p -- "$1/.git" 2>/dev/null)"
     }
@@ -1305,7 +1305,8 @@ drive_rows() {
     expect "under a setgid parent in the sandbox group the declined create exits 0" rc_is 0
     expect "control: the new tree takes the parent's group"          test "$(stat -c %G -- "${sg_parent}/new")" = "${SANDBOX_GROUP}"
     expect "control: the new tree inherits the parent's named entries" \
-        bash -c 'grep -q "^user:nobody:" <<<"$(getfacl -p -- "$1" 2>/dev/null)"' _ "${sg_parent}/new"
+        bash -c 'grep -q "^user:$2:" <<<"$(getfacl -p -- "$1" 2>/dev/null)"' _ "${sg_parent}/new" "${PROJECTS_USER}"
+    expect "control: the new tree holds its repository"              test -f "${sg_parent}/new/.git/HEAD"
     expect "and its .git is withheld from the agent"                 git_withheld "${sg_parent}/new"
     expect "and .git carries no named or default ACL entry"         git_acl_stripped "${sg_parent}/new"
     expect "and the mode bits under .git hold no group write or other bits" git_modes_withheld "${sg_parent}/new"
