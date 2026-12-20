@@ -2664,15 +2664,19 @@ _ai_tools_ai_tools__stop_clone_opening() {
     fi
     warn "Sandbox setup stopped -- ACL verification failed" \
          "The clone remains on disk, unregistered, with an owner-only root."
+    local resume_line="    Resolve the error, then resume setup:"
     case "${CLONE_OPENING_KIND}" in
-        area) say "    Could not read the default ACL on ${shown_path}."
-              say "    Setup needs this ACL to configure the clone's permissions." ;;
+        area) say "    Clone area:  ${shown_path}"
+              say ""
+              say "    The clone area's default ACL could not be verified."
+              say "    Setup cannot safely determine which permissions would be granted."
+              resume_line="    Ask your administrator to resolve the ACL verification error,"$'\n'"    then resume setup:" ;;
         list) say "    Could not inspect every path under ${shown_path}."
               say "    $(ai_tools_log__sanitize "${CLONE_OPENING_DETAIL}")." ;;
         *)    say "    Could not verify the ACL on ${shown_path} ($(ai_tools_log__sanitize "${CLONE_OPENING_DETAIL}"))." ;;
     esac
     say ""
-    say "    Resolve the error, then resume setup:"
+    say "${resume_line}"
     say ""
     say "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
     say ""

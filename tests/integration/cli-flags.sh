@@ -2275,7 +2275,8 @@ EOF
     RUN_EXTRA_ENV=(PATH="${getfacl_fails}:${selinux_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
     cli_stub_reset; drive cli ai-tools.projects.clone "$(f dir)" "${open_area}" "${SRC}"
     assert_msg MSG-S6N9 "${out}" "an area whose default ACL does not read stops the opening"
-    expect "that stop names the area's default ACL"                   out_has_text "Could not read the default ACL on ${SBROOT}"
+    expect "that stop names the area"                                 out_line_has_text "${SBROOT}" "Clone area:"
+    expect "that stop names the area's default ACL"                   out_has_text "default ACL could not be verified"
     expect "the clone stays private, unregistered, no root step reached" clone_private_unopened "${SBROOT}/${open_area}"
     RUN_EXTRA_ENV=(PATH="${selinux_off}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
     cli_stub_reset; drive cli ai-tools.projects.clone "${SBROOT}/${open_area}"
