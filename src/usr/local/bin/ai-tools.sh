@@ -1839,9 +1839,9 @@ _ai_tools_ai_tools__read_claim_acl_review() {
     (( reader_status == 0 )) || [[ -n "${_masked_scan_detail}" ]] \
         || _masked_scan_detail="$(ai_tools_log__sanitize "${reader_detail}")"
     _ai_tools_ai_tools__build_scan_covering_lines covering
-    for (( index = 0; index < ${#records[@]}; index += 5 )); do
+    for (( index = 0; index < ${#records[@]}; index += 6 )); do
         state="${records[index]}" path="${records[index+1]}" type="${records[index+2]}" mode="${records[index+3]}"
-        text="${records[index+4]}"
+        text="${records[index+5]}"
         if [[ "${path}" != "${dir}" ]]; then
             ancestor="${path%/*}"
             while [[ "${ancestor}" == "${dir}"/* && -z "${left_directories[${ancestor}]+set}" ]]; do
@@ -2465,10 +2465,10 @@ _ai_tools_ai_tools__warn_traverse_grant_not_applied() {
     say "    Resolve the ACL verification error before trying again."
 }
 
-# normalize_clone <dir> [locked-path...]  -- open a freshly created clone's modes and ACL: group rwX on every path
-# and `g+s` on every directory (the owner stays the projects user), with every <locked-path> -- the secret gate's finds,
-# locked owner-only by ai-tools-lockdown -- PRUNED from both walks, since re-opening one would undo the lockdown this
-# step follows. It prunes what THIS run's gate reported alone, which is why sandbox_finalize runs it once, while
+# normalize_clone <dir> <template> [locked-path...]  -- open a freshly created clone's modes and ACL: group rwX on every
+# path and `g+s` on every directory (the owner stays the projects user), with every <locked-path> -- the secret gate's
+# finds, locked owner-only by ai-tools-lockdown -- PRUNED from both walks, since re-opening one would undo the lockdown
+# this step follows. It prunes what THIS run's gate reported alone, which is why sandbox_finalize runs it once, while
 # the root is still owner-only (clone_is_private). The gate's walk covers every tree this opens (ai-tools-lockdown's
 # header). Both walks act on regular files and directories alone and stay on the clone's filesystem (`-xdev`): chmod
 # follows a symlink named on its command line, so a tracked symlink handed to it would change a target outside
@@ -2480,16 +2480,18 @@ _ai_tools_ai_tools__warn_traverse_grant_not_applied() {
 # in SANDBOX_GROUP the setgid bit does not hold after this walk, and sandbox_finalize's root steps that follow it set
 # the bit, and regroup a path git created in the operator's group.
 #
-# The clone is created without the area's default ACL (clone_privately), so the walk then gives every opened path
-# the access ACL the clone area's default ACL would have given it at creation, and every directory that default ACL
-# itself: the named and `group::` entries as the default holds them, and the mask the kernel derives from the create
-# mode -- `rwx` on a directory and on a file with an owner execute bit, `rw-` on any other file, the rule
-# ai-tools-setfacl applies to a claimed file. A umask-077 create does not leave a group or other execute bit, so this is
-# also what `chmod g+rwX` leaves after the inherited mask. A plain `setfacl -m` recalculates the mask from the entries
-# and would open every file to execute, so each class takes its mask explicitly under `-n`. `user::` and `other::` keep
-# the bits the create's umask 077 left.
+# <template> is the clone area's default ACL as _ai_tools_ai_tools__find_clone_opening_conflict read and validated it,
+# its entries separated by `,`, or empty where the area has no default ACL; this function does not read the area, so
+# the merge writes the template the check held each path to. The clone is created without the area's default ACL
+# (clone_privately), so the walk then gives every opened path the access ACL that default ACL would have given it
+# at creation, and every directory that default ACL itself: the named and `group::` entries as the default holds them,
+# and the mask the kernel derives from the create mode -- `rwx` on a directory and on a file with an owner execute bit,
+# `rw-` on any other file, the rule ai-tools-setfacl applies to a claimed file. A umask-077 create does not leave a group
+# or other execute bit, so this is also what `chmod g+rwX` leaves after the inherited mask. A plain `setfacl -m`
+# recalculates the mask from the entries and would open every file to execute, so each class takes its mask explicitly
+# under `-n`. `user::` and `other::` keep the bits the create's umask 077 left. An empty template writes no ACL.
 normalize_clone() {
-    local d="$1"; shift
+    local d="$1" template="$2"; shift 2
     local -a prune=() p pattern
     for p in "$@"; do
         find_pattern_literal pattern "${p}"
@@ -2498,19 +2500,18 @@ normalize_clone() {
     find "${d}" -xdev "${prune[@]}" '(' -type f -o -type d ')' -exec chmod g+rwX {} +
     find "${d}" -xdev "${prune[@]}" -type d -exec chmod g+s {} +
 
-    local area_acl entry access="" defaults=""
-    if ! area_acl="$(getfacl -p -c -E -d -- "${d%/*}" 2>/dev/null)"; then
-        warn "could not read the default ACL of ${d%/*}; the clone is open to group ${SANDBOX_GROUP} alone"
-        return 0
-    fi
-    while IFS= read -r entry; do
+    local entry access="" defaults=""
+    local -a template_entries=()
+    [[ -n "${template}" ]] || return 0
+    IFS=, read -r -a template_entries <<< "${template}"
+    for entry in "${template_entries[@]}"; do
         [[ -n "${entry}" ]] || continue
         defaults+="${defaults:+,}d:${entry}"
         case "${entry}" in
             user::*|mask::*|other::*) ;;
             *) access+="${access:+,}${entry}" ;;
         esac
-    done <<< "${area_acl}"
+    done
     [[ -n "${defaults}" ]] || return 0
     find "${d}" -xdev "${prune[@]}" -type d -exec setfacl -n -m "${access}${access:+,}m::rwx,${defaults}" {} +
     find "${d}" -xdev "${prune[@]}" -type f -perm -u+x -exec setfacl -n -m "${access}${access:+,}m::rwx" {} +
@@ -2518,38 +2519,89 @@ normalize_clone() {
 }
 
 # _ai_tools_ai_tools__find_clone_opening_conflict <dir> [locked-path...]  -- read, ahead of normalize_clone's first
-# write, whether opening the private clone <dir> would give another account's ACL entry a permission, and return 1
+# write, whether opening the private clone <dir> would give another account a permission, and return 1
 # with CLONE_OPENING_KIND, CLONE_OPENING_PATH and CLONE_OPENING_DETAIL naming the first reason to stop, or 0
-# when the opening may write. The paths are the ones normalize_clone writes: every directory and regular file
-# of the clone, the root and owner-only paths among them, without each <locked-path> and what is under it, read as this
-# account through ai_tools_project_permissions__read_tree_acl_records. Each path is held to each write in its order,
-# through ai_tools_project_permissions__find_entry_gaining_permissions with the group the walks pass over on it:
-# `chmod g+rwX`, which raises the access mask by rw- and, on a directory or a path with an execute bit, x; then
-# the merge, which writes a mask of rwx on a directory and on a file its owner executes, rw- on any other file,
-# and on a directory the area's default entries under the area's default mask. A path stops the opening where either
-# write adds a bit to one of its entries (`entry`). A path whose ACL did not read or parse (`unread`), a list that did
-# not complete (`list`) and an area whose default ACL did not read (`area`) stop it too, since the gain is not ruled
-# out. For an entry, CLONE_OPENING_MASK_SET (`access` or `default`), CLONE_OPENING_CURRENT_MASK
-# and CLONE_OPENING_PROPOSED_MASK name the mask the entry is under now and the one the write would put in its place.
+# with CLONE_OPENING_TEMPLATE holding the merge normalize_clone writes, when the opening may write.
+#
+# The clone area's default ACL is read once, numeric, and validated whole through the claim's calculation, and leaves
+# a template, its entries joined by `,`, an absent default, which is an empty template and no merge, or a reading that
+# did not complete or did not validate (`area`), a mask outside the `rwx` shape among them. The template is checked for
+# what it grants: the merge writes its named entries on every path, so one for an identity the reading does not pass
+# over -- the operator, the sandbox account, the sandbox group and the operators group a path under the area takes --
+# stops the opening (`template`), naming the area and the entry.
+#
+# The paths are the ones normalize_clone writes: every directory and regular file of the clone, the root and owner-only
+# paths among them, without each <locked-path> and what is under it, read as this account through
+# ai_tools_project_permissions__read_tree_acl_records, whose record carries each path's owning group. A path whose group
+# is neither the sandbox group nor the group the walks pass over on it stops the opening whatever its bits (`group`):
+# `chmod g+rwX` raises its group bits, and where its mask is already full the merge still writes the area's `group::`
+# entry over the path's. Each other path is held to each write in its order, through
+# ai_tools_project_permissions__find_entry_gaining_permissions with the group the walks pass over on it: `chmod g+rwX`,
+# which raises the access mask by rw- and, on a directory or a path with an execute bit, x; then, where the template is
+# not empty, the merge, which writes a mask of rwx on a directory and on a file its owner executes, rw- on any other
+# file, and on a directory the template's default entries under its default mask. A path stops the opening where either
+# write adds a bit to one of its entries (`entry`). A path whose ACL did not read or parse (`unread`) and a list that did
+# not complete (`list`) stop it too, since the gain is not ruled out. For an entry, CLONE_OPENING_MASK_SET (`access`
+# or `default`), CLONE_OPENING_CURRENT_MASK and CLONE_OPENING_PROPOSED_MASK name the mask the entry is under now and
+# the one the write would put in its place.
+#
+# The check and normalize_clone are two walks of the operator's private tree: the clone root is 0700 between them, so
+# the operator and root are the accounts that change a path in it, and a descriptor-held opening is not built.
+CLONE_OPENING_TEMPLATE=""
 _ai_tools_ai_tools__find_clone_opening_conflict() {
     local d="$1"; shift
-    local p pattern area_acl entry area_default_mask="" status=0 reader_detail="" index state path type mode text
+    local p pattern area_acl line area_default_mask="" status=0 reader_detail="" index state path type mode group text
     local operator_uid sandbox_uid sandbox_gid operators_gid="" exempt_operators_group_id gaining_entry entry_search_status
+    local template_entry="" template_status=0 area_exempt_gid="" template_text="" masked_template_text=""
     local -i mode_bits current_group raised
-    local raised_mask merged_mask merged_default_mask
-    local -a prune=() records=()
-    CLONE_OPENING_KIND="" CLONE_OPENING_PATH="" CLONE_OPENING_DETAIL=""
+    local raised_mask merged_mask merged_default_mask entry
+    local -a prune=() records=() template_lines=()
+    CLONE_OPENING_KIND="" CLONE_OPENING_PATH="" CLONE_OPENING_DETAIL="" CLONE_OPENING_TEMPLATE=""
     CLONE_OPENING_MASK_SET="" CLONE_OPENING_CURRENT_MASK="" CLONE_OPENING_PROPOSED_MASK=""
     claim_load_libraries
     ensure_claim_work_directory
-    if ! area_acl="$(getfacl -p -c -E -d -- "${d%/*}" 2>/dev/null)"; then
+    operator_uid="$(id -u 2>/dev/null)" || operator_uid=""
+    sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
+    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
+    # The area's default ACL, once: the template every later decision and the merge read.
+    if ! area_acl="$(LC_ALL=C getfacl -p -c -E -d -n -- "${d%/*}" 2>/dev/null)"; then
         CLONE_OPENING_KIND=area CLONE_OPENING_PATH="${d%/*}" CLONE_OPENING_DETAIL="its default ACL did not read"
         return 1
     fi
-    # The area's default mask is what the merge writes on each directory's default set; a default set without one is
-    # held to rwx, the widest the merge could leave.
-    while IFS= read -r entry; do [[ "${entry}" != mask::* ]] || area_default_mask="${entry##*:}"; done <<< "${area_acl}"
-    [[ "${area_default_mask}" =~ ^[r-][w-][x-]$ ]] || area_default_mask=rwx
+    while IFS= read -r line; do
+        [[ -n "${line}" ]] || continue
+        template_lines+=("${line}")
+        [[ "${line}" != mask::* ]] || area_default_mask="${line##*:}"
+    done <<< "${area_acl}"
+    if (( ${#template_lines[@]} )); then
+        template_text="$(printf '%s\n' "${template_lines[@]}")"
+        ai_tools_project_permissions__get_exempt_group_id area_exempt_gid "${d}" "${operators_gid}"
+        # The template validates as an ACL, read as written.
+        entry_search_status=0
+        ai_tools_project_permissions__find_entry_gaining_permissions entry "${template_text}" rwx "" "${operator_uid}" \
+            "${sandbox_uid}" "${sandbox_gid}" "${area_exempt_gid}" || entry_search_status=$?
+        if (( entry_search_status == 2 )); then
+            CLONE_OPENING_KIND=area CLONE_OPENING_PATH="${d%/*}" CLONE_OPENING_DETAIL="its default ACL did not validate"
+            return 1
+        fi
+        # What the merge grants: the same entries under a mask of ---, so every bit a named entry holds counts, for
+        # an identity the reading does not pass over on a path under the area.
+        for line in "${template_lines[@]}"; do
+            [[ "${line}" != mask::* ]] || line="mask::---"
+            masked_template_text+="${masked_template_text:+$'\n'}${line}"
+        done
+        ai_tools_project_permissions__find_entry_gaining_permissions template_entry "${masked_template_text}" rwx "" \
+            "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${area_exempt_gid}" || template_status=$?
+        if (( template_status == 0 )); then
+            CLONE_OPENING_KIND=template CLONE_OPENING_PATH="${d%/*}" CLONE_OPENING_DETAIL="default:${template_entry}"
+            return 1
+        elif (( template_status != 1 )); then
+            CLONE_OPENING_KIND=area CLONE_OPENING_PATH="${d%/*}" CLONE_OPENING_DETAIL="its default ACL did not validate"
+            return 1
+        fi
+        CLONE_OPENING_TEMPLATE="$(IFS=,; printf '%s' "${template_lines[*]}")"
+    fi
     for p in "$@"; do
         find_pattern_literal pattern "${p}"
         prune+=( -path "${pattern}" -prune -o )
@@ -2566,22 +2618,23 @@ _ai_tools_ai_tools__find_clone_opening_conflict() {
             reader_detail; then
         CLONE_OPENING_KIND=list CLONE_OPENING_PATH="${d}" CLONE_OPENING_DETAIL="${reader_detail}"
         # An unread record names its path; a reading that stopped short of one names the clone.
-        for (( index = 0; index < ${#records[@]}; index += 5 )); do
+        for (( index = 0; index < ${#records[@]}; index += 6 )); do
             [[ "${records[index]}" == unread ]] || continue
-            CLONE_OPENING_KIND=unread CLONE_OPENING_PATH="${records[index+1]}" CLONE_OPENING_DETAIL="${records[index+4]}"
+            CLONE_OPENING_KIND=unread CLONE_OPENING_PATH="${records[index+1]}" CLONE_OPENING_DETAIL="${records[index+5]}"
             break
         done
         return 1
     fi
-    operator_uid="$(id -u 2>/dev/null)" || operator_uid=""
-    sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
-    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
-    ai_tools_project_permissions__read_operators_group_id operators_gid || true
-    for (( index = 0; index < ${#records[@]}; index += 5 )); do
+    for (( index = 0; index < ${#records[@]}; index += 6 )); do
         state="${records[index]}" path="${records[index+1]}" type="${records[index+2]}" mode="${records[index+3]}"
-        text="${records[index+4]}"
-        if [[ "${state}" != acl || ! "${mode}" =~ ^[0-7]+$ ]]; then
+        group="${records[index+4]}" text="${records[index+5]}"
+        if [[ "${state}" != acl || ! "${mode}" =~ ^[0-7]+$ || ! "${group}" =~ ^[0-9]+$ ]]; then
             CLONE_OPENING_KIND=unread CLONE_OPENING_PATH="${path}" CLONE_OPENING_DETAIL="${text:-its ACL did not read}"
+            return 1
+        fi
+        ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${path}" "${operators_gid}"
+        if [[ "${group}" != "${sandbox_gid}" && "${group}" != "${exempt_operators_group_id}" ]]; then
+            CLONE_OPENING_KIND=group CLONE_OPENING_PATH="${path}" CLONE_OPENING_DETAIL="${group}"
             return 1
         fi
         # chmod g+rwX: the group bits, which are the access mask on a path carrying an ACL, gain rw- and, on a directory
@@ -2592,11 +2645,14 @@ _ai_tools_ai_tools__find_clone_opening_conflict() {
         for entry in 4:r 2:w 1:x; do
             if (( raised & ${entry%%:*} )); then raised_mask+="${entry#*:}"; else raised_mask+=-; fi
         done
-        if [[ "${type}" == d ]] || (( mode_bits & 0100 )); then merged_mask=rwx; else merged_mask=rw-; fi
-        merged_default_mask=""
-        [[ "${type}" == d ]] && merged_default_mask="${area_default_mask}"
-        ai_tools_project_permissions__get_exempt_group_id exempt_operators_group_id "${path}" "${operators_gid}"
-        for entry in "${raised_mask}:" "${merged_mask}:${merged_default_mask}"; do
+        local -a writes=("${raised_mask}:")
+        if [[ -n "${CLONE_OPENING_TEMPLATE}" ]]; then
+            if [[ "${type}" == d ]] || (( mode_bits & 0100 )); then merged_mask=rwx; else merged_mask=rw-; fi
+            merged_default_mask=""
+            [[ "${type}" != d ]] || merged_default_mask="${area_default_mask}"
+            writes+=("${merged_mask}:${merged_default_mask}")
+        fi
+        for entry in "${writes[@]}"; do
             entry_search_status=0 gaining_entry=""
             ai_tools_project_permissions__find_entry_gaining_permissions gaining_entry "${text}" "${entry%%:*}" \
                 "${entry#*:}" "${operator_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_operators_group_id}" \
@@ -2661,6 +2717,46 @@ _ai_tools_ai_tools__stop_clone_opening() {
         say "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
         say ""
         die MSG-B3Q8 "sandbox setup stopped -- ACL conflict"
+    fi
+    if [[ "${CLONE_OPENING_KIND}" == group ]]; then
+        local group_name
+        group_name="$(getent group "${CLONE_OPENING_DETAIL}" 2>/dev/null | cut -d: -f1)" || group_name=""
+        warn "Sandbox setup stopped because a path belongs to an unexpected group." \
+             "The clone remains private and unregistered."
+        say "    Path:            ${shown_path}"
+        say "    Current group:   $(ai_tools_log__sanitize "${group_name:-${CLONE_OPENING_DETAIL}}")"
+        say "    Expected group:  ${SANDBOX_GROUP}"
+        say ""
+        say "    Opening the clone could grant unintended access to members of"
+        say "    the current group."
+        if [[ "${CLONE_OPENING_PATH}" == "${dst}/.git" || "${CLONE_OPENING_PATH}" == "${dst}/.git/"* ]]; then
+            say ""
+            say "    Git settings such as core.sharedRepository can cause files and"
+            say "    directories under .git to inherit a different group."
+        fi
+        say ""
+        say "    Correct the group ownership, asking your administrator for help"
+        say "    if necessary. Keep the clone root owner-only, then resume setup:"
+        say ""
+        say "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
+        die MSG-W5B2 "sandbox setup stopped -- unexpected group ownership"
+    fi
+    if [[ "${CLONE_OPENING_KIND}" == template ]]; then
+        warn "Sandbox setup stopped because the clone area's default ACL could grant unintended access." \
+             "The clone remains private and unregistered."
+        say "    Clone area:  ${shown_path}"
+        say "    ACL entry:   $(ai_tools_log__sanitize "${CLONE_OPENING_DETAIL}")"
+        say ""
+        say "    Opening the clone would apply this entry to files and directories"
+        say "    throughout the clone, potentially granting another account access."
+        say ""
+        say "    Ask your administrator to review the clone area's default ACL."
+        say "    This setting affects other clones created in the same area."
+        say ""
+        say "    Once the conflict is resolved, resume setup:"
+        say ""
+        say "      ${C_BOLD}atr projects clone $(_quote_path "${dst}")${C_RST}"
+        die MSG-F9B2 "sandbox setup stopped -- the clone area's default ACL could grant unintended access"
     fi
     warn "Sandbox setup stopped -- ACL verification failed" \
          "The clone remains on disk, unregistered, with an owner-only root."
@@ -6452,7 +6548,7 @@ sandbox_finalize() {
     # under `set -e` would abort the create; each failure is reported at the close rather than left under the ✓.
     local access_ok=true
     if ${opening}; then
-        normalize_clone "${dst}" "${SECRET_MATCH_PATHS[@]}"
+        normalize_clone "${dst}" "${CLONE_OPENING_TEMPLATE}" "${SECRET_MATCH_PATHS[@]}"
         say "    access: opened to group ${SANDBOX_GROUP} (locked secrets stay private)"
         # The operator cannot give a path SANDBOX_GROUP or keep a setgid bit in it (normalize_clone's header), so root
         # does both through the two helpers a claim runs, in the claim's order: ai-tools-setgid on the work tree's

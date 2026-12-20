@@ -170,11 +170,11 @@ else
                 local -n _records_out="$7"
                 _records_out=()
                 case "${review_root_record}" in
-                    acl)      _records_out+=(acl "$3" d 750 "$(printf "user::rwx\ngroup::r-x\nother::---")") ;;
-                    skip)     _records_out+=(skip "$3" d 700 owner-only) ;;
-                    unparsed) _records_out+=(acl "$3" d 750 "user::rwx") ;;
+                    acl)      _records_out+=(acl "$3" d 750 0 "$(printf "user::rwx\ngroup::r-x\nother::---")") ;;
+                    skip)     _records_out+=(skip "$3" d 700 0 owner-only) ;;
+                    unparsed) _records_out+=(acl "$3" d 750 0 "user::rwx") ;;
                 esac
-                _records_out+=(acl "$3/other" f 640 "$(printf "user::rw-\ngroup::r--\nother::---")")
+                _records_out+=(acl "$3/other" f 640 0 "$(printf "user::rw-\ngroup::r--\nother::---")")
                 return 0
             }
             eval "$2"

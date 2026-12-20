@@ -1097,13 +1097,13 @@ assert_acl_records() {  # assert_acl_records <what> <want-status> <want-records>
     printf '%s\0' "$@" > "${work}/masked.list"
     ai_tools_project_permissions__read_project_acl_records "${work}/masked.list" "${work}" "${ma}" \
         "${scan_uid}" 2 "${scan_gid}" acl_records read_detail || read_status=$?
-    for (( index = 0; index < ${#acl_records[@]}; index += 5 )); do
+    for (( index = 0; index < ${#acl_records[@]}; index += 6 )); do
         entry=""
         if [[ "${acl_records[index]}" == acl ]]; then
             owner_mask="" default_mask="" entry_status=0
             [[ "${acl_records[index+2]}" == d ]] && default_mask=rwx
             ai_tools_project_permissions__get_owner_permissions owner_mask "${acl_records[index+3]}" || owner_mask=bad
-            ai_tools_project_permissions__find_entry_gaining_permissions entry "${acl_records[index+4]}" "${owner_mask}" \
+            ai_tools_project_permissions__find_entry_gaining_permissions entry "${acl_records[index+5]}" "${owner_mask}" \
                 "${default_mask}" "${scan_uid}" 2 "${scan_gid}" "" || entry_status=$?
             case "${entry_status}" in
                 0) ;;
@@ -1111,7 +1111,7 @@ assert_acl_records() {  # assert_acl_records <what> <want-status> <want-records>
                 *) entry="unparsed" ;;
             esac
         elif [[ "${acl_records[index]}" == skip ]]; then
-            entry="${acl_records[index+4]}"
+            entry="${acl_records[index+5]}"
         fi
         got+="${acl_records[index]}:${acl_records[index+1]#"${ma}"}:${acl_records[index+2]}:${entry} "
     done
@@ -1199,10 +1199,10 @@ feed"
         ai_tools_project_permissions__read_tree_acl_records "${work}/every.list" "${work}" "${ma}" every_records \
             every_detail || every_status=$?
         every_got=""
-        for (( index = 0; index < ${#every_records[@]}; index += 5 )); do
-            every_got+="${every_records[index]}:${every_records[index+1]#"${ma}"}:${every_records[index+3]} "
+        for (( index = 0; index < ${#every_records[@]}; index += 6 )); do
+            every_got+="${every_records[index]}:${every_records[index+1]#"${ma}"}:${every_records[index+3]}:${every_records[index+4]} "
         done
-        if (( every_status == 0 )) && [[ "${every_got}" == "acl::750 acl:/plain:640 acl:/sealed:600 " ]]; then
+        if (( every_status == 0 )) && [[ "${every_got}" == "acl::750:${scan_gid} acl:/plain:640:${scan_gid} acl:/sealed:600:${scan_gid} " ]]; then
             pass "tree reader: every listed path takes a record, the owner-only one included -> [${every_got}]"
         else
             fail "tree reader: status ${every_status} [${every_got}] (${every_detail})"
@@ -1233,7 +1233,7 @@ def _failing_getxattr(path, *arguments, **keywords):
 os.getxattr = _failing_getxattr
 '
         records_run "${failing_lookup}" "${ma}/other-group"
-        if [[ "${run_status}" == 4 && "${run_records[0]:-}" == unread && "${run_records[4]:-}" == ENOENT ]]; then
+        if [[ "${run_status}" == 4 && "${run_records[0]:-}" == unread && "${run_records[5]:-}" == ENOENT ]]; then
             pass "scan reader: a read of the descriptor held that fails ENOENT reads as unread, exit 4, the stream whole"
         else
             fail "scan reader: a failed descriptor read: status ${run_status}, [${run_records[*]:-}]"
@@ -1267,19 +1267,21 @@ capture_is() {  # capture_is <what> <file> <listed-count> <want-status> <want-re
     fi
 }
 record_stream() { printf '%s\0' "$@" > "${work}/stream"; }
-record_stream acl /p/a f 640 "user::rw-" end 1 2 "" ""
-capture_is "a whole stream" "${work}/stream" 2 0 "acl /p/a f 640 user::rw-"
-record_stream acl /p/a f 640 "user::rw-"
-capture_is "a stream short of its end record" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
-record_stream acl /p/a f 640 "user::rw-" end 1 3 "" ""
-capture_is "an end record counting another number of paths" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
-record_stream acl /p/a f 640 "user::rw-" end 2 2 "" ""
-capture_is "an end record counting another number of records" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
-record_stream acl /p/a f 640 "user::rw-" unread /p/b f
-capture_is "a stream cut inside a record" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" end 1 2 "" "" ""
+capture_is "a whole stream" "${work}/stream" 2 0 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-"
+capture_is "a stream short of its end record" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" end 1 3 "" "" ""
+capture_is "an end record counting another number of paths" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" end 2 2 "" "" ""
+capture_is "an end record counting another number of records" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" end 1 2 "" ""
+capture_is "a stream whose end record is a field short" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" unread /p/b f
+capture_is "a stream cut inside a record" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
 # The last field cut short leaves five fields, the last without its NUL: the record goes with it.
-record_stream acl /p/a f 640 "user::rw-" acl /p/b f 640; printf 'user::r' >> "${work}/stream"
-capture_is "a stream cut inside its last field" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
+record_stream acl /p/a f 640 10 "user::rw-" acl /p/b f 640 10; printf 'user::r' >> "${work}/stream"
+capture_is "a stream cut inside its last field" "${work}/stream" 2 1 "acl /p/a f 640 10 user::rw-"
 capture_is "a capture that does not read" "${work}/no-such-stream" 2 1 ""
 
 # _ai_tools_project_permissions__read_narrow_capture over crafted streams: the narrow reader's hits end in an `end`
