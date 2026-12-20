@@ -1276,9 +1276,9 @@ drive_rows() {
 
     # The operators group's entry, which the layout grants on the clone area, is passed over on a path under that area
     # alone (ai_tools_project_permissions__get_exempt_group_id). Under a parent outside the area whose default ACL holds
-    # it, the new root's 0750 masks its write and the claim refuses the root before any grant; under a parent inside
-    # the real clone area, the same masked entry is passed over and the create goes on. Each root's entry is read back
-    # masked, so a root that did not inherit it cannot read as one the claim passed over.
+    # it, the create reads the new root while it is 0700 and stops before git init, removing the directory; under
+    # a parent inside the real clone area, the same entry is passed over and the create goes on, its root read back
+    # holding the entry masked, so a root that did not inherit it cannot read as one the reading passed over.
     ops_gid="$(getent group ai-ops 2>/dev/null | cut -d: -f3)"
     ops_root_masked() {  # ops_root_masked <dir>: the operators group's entry, rwx with r-x in effect
         grep -qE "^group:${ops_gid}:rwx[[:space:]]+#effective:r-x" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"
@@ -1288,12 +1288,12 @@ drive_rows() {
     setfacl -m "d:g:${SANDBOX_GROUP}:rwx,d:g:ai-ops:rwx" "${ops_parent}"
     ops_before="$(sha "${AL}")"
     cli_stub_reset; drive cli ai-tools.projects.create "${ops_parent}/new"
-    expect "outside the clone area: the new root holds the operators group's entry masked" ops_root_masked "${ops_parent}/new"
-    assert_msg MSG-F3Q3 "${out}" "outside the clone area, the operators group's masked entry refuses the new root"
-    expect "that refusal exits 1"                                    rc_is 1
-    expect "that refusal leaves the registry byte-identical"         test "$(sha "${AL}")" = "${ops_before}"
+    assert_msg MSG-V8K9 "${out}" "outside the clone area, the operators group's inherited entry stops the create"
+    expect "that stop exits 1"                                       rc_is 1
+    expect "that stop removes the directory it made"                 test ! -e "${ops_parent}/new"
+    expect "that stop leaves the registry byte-identical"            test "$(sha "${AL}")" = "${ops_before}"
     ops_no_grant() { ! cli_called ai-tools-setgid && ! cli_called ai-tools-setfacl; }
-    expect "that refusal reaches neither grant helper"               ops_no_grant
+    expect "that stop reaches neither grant helper"                  ops_no_grant
     local ops_area=/var/opt/ai-tools/sandbox-projects ops_area_parent=""
     if [[ ! -d "${ops_area}" ]]; then
         skip "the create under the clone area" "no clone area at ${ops_area}"
@@ -1309,6 +1309,51 @@ drive_rows() {
         expect "and the claim's walk is asked for the new root"       cli_called ai-tools-setfacl "${ops_area_parent}/new$"
         expect "and the registry holds the new root"                  st_is "${ops_area_parent}/new" enabled
     fi
+    # The create reads the new root's ACL while it is 0700, ahead of git init: under a parent whose default ACL names
+    # another account, the entry the 0750 would bring into effect in part (rwx, of which r-x) and the one it would bring
+    # into effect whole (r-x) each stop the create, as does an ACL a stubbed getfacl does not read, and a `--for` create,
+    # read with the target as the owner, stops on an entry naming the invoker. Each stop exits 1 with the directory gone,
+    # no README, no .git, no registry line and no helper call that grants. The parent without the entry is the control.
+    local cr_parent="${R}/create-reading" cr_case cr_before cr_unread_bin="${R}/getfacl-unread-bin"
+    mkdir -p "${cr_parent}" "${cr_unread_bin}"
+    chown "${PROJECTS_USER}:${PROJECTS_USER}" "${cr_parent}"; chmod 0755 "${cr_parent}"
+    printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in *new-unread) exit 1 ;; esac\nexec %s "$@"\n' \
+        "$(type -P getfacl)" > "${cr_unread_bin}/getfacl"
+    chmod 0755 "${cr_unread_bin}" "${cr_unread_bin}/getfacl"
+    cr_stopped() {  # cr_stopped <dir>: the stop's state -- no directory, and no grant helper reached
+        [[ ! -e "$1" ]] && ! cli_called ai-tools-setgid && ! cli_called ai-tools-setfacl && ! cli_called ai-tools-safedir
+    }
+    for cr_case in "rwx:read, write and execute" "r-x:read and execute"; do
+        setfacl -b "${cr_parent}"; setfacl -m "d:u:65533:${cr_case%%:*}" "${cr_parent}"
+        seed; cr_before="$(sha "${AL}")"
+        cli_stub_reset; drive cli ai-tools.projects.create "${cr_parent}/new-${cr_case%%:*}"
+        assert_msg MSG-V8K9 "${out}" "an inherited entry ${cr_case%%:*} stops the create"
+        expect "that stop exits 1 (${cr_case%%:*})"                   rc_is 1
+        expect "the directory is gone, and no grant helper ran (${cr_case%%:*})" cr_stopped "${cr_parent}/new-${cr_case%%:*}"
+        expect "the registry is byte-identical (${cr_case%%:*})"      test "$(sha "${AL}")" = "${cr_before}"
+        expect "the stop names the parent (${cr_case%%:*})"           out_line_has_text "Parent directory:" "${cr_parent}"
+        expect "and the permissions the entry would gain (${cr_case%%:*})" \
+            out_has_text "would give this account ${cr_case#*:} permission"
+        expect "it does not name a command that changes the ACL (${cr_case%%:*})" out_lacks_text "setfacl"
+    done
+    setfacl -b "${cr_parent}"
+    RUN_EXTRA_ENV=(PATH="${cr_unread_bin}:${CLI_STUB_PATH}:/usr/local/bin:/usr/bin:/bin")
+    seed; cli_stub_reset; drive cli ai-tools.projects.create "${cr_parent}/new-unread"
+    assert_msg MSG-H8K4 "${out}" "a new root whose ACL does not read stops the create"
+    expect "that stop exits 1"                                       rc_is 1
+    expect "the directory is gone, and no grant helper ran"          cr_stopped "${cr_parent}/new-unread"
+    RUN_EXTRA_ENV=()
+    setfacl -m "d:u:$(id -u "${PROJECTS_USER}"):rwx" "${cr_parent}"
+    seed_for; cli_stub_reset; drive cli ai-tools.projects.create "$(f for)" "${FOR_USER}" "${cr_parent}/new-for"
+    assert_msg MSG-V8K9 "${out}" "create --for, read with the target as the owner, stops on the invoker's inherited entry"
+    expect "that stop exits 1"                                       rc_is 1
+    expect "the directory is gone, and no grant helper ran"          cr_stopped "${cr_parent}/new-for"
+    expect "the target's registry holds no line for it"              test "$(st_for "${cr_parent}/new-for")" = absent
+    setfacl -b "${cr_parent}"
+    seed; cli_stub_reset; drive cli_tty 'n\n' ai-tools.projects.create "${cr_parent}/new-plain"
+    expect "control: the same parent without the entry creates and claims as before" rc_is 0
+    expect "control: and the claim's walk runs"                      cli_called ai-tools-setfacl "${cr_parent}/new-plain$"
+    rm -rf "${cr_parent}"
     rm -rf "${sg_parent}" "${ops_parent}" "${R}"/new-nogit-{022,002,000,077}
     # A claim that stops after the create's mkdir: a failed safe.directory step, which no terminal declines to go
     # past, ends the run 1 with the directory in place, and the run names it and the claim that finishes it.

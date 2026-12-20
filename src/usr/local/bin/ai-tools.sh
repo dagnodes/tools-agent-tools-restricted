@@ -5017,6 +5017,110 @@ refuse_unresolved_parent() {
         "       mkdir -p $(_quote_path "${parent}")"
 }
 
+# _ai_tools_ai_tools__find_create_root_conflict <dir>  -- read the ACL of <dir>, the directory projects create has just
+# made 0700, as its owner (run_as_owner), and decide with the claim's calculation whether a mask the create
+# or the claim writes on it would bring another account's entry into effect: the masks the calculation is given are
+# `rwx` on the access set and on the default set, the widest the create's 0750 and the claim's walk write, with
+# the owner, the sandbox account, the sandbox group and the group the walks pass over on <dir> left out. The entries
+# are the ones the parent's default ACL handed the directory. The claim's own reading does not serve here: its reader
+# reports a root at an owner-only mode as one the walk does not write, ahead of its ACL. Returns 0 where no entry gains
+# a bit; 1 with CREATE_ROOT_ENTRY naming the first that does and CREATE_ROOT_CURRENT_MASK the mask of its set; and 2
+# with CREATE_ROOT_DETAIL `unread` where the ACL did not read and `invalid` where its text did not validate, an identity
+# that did not resolve among them.
+CREATE_ROOT_ENTRY="" CREATE_ROOT_CURRENT_MASK="" CREATE_ROOT_DETAIL=""
+_ai_tools_ai_tools__find_create_root_conflict() {
+    local dir="$1" acl_text="" owner_uid sandbox_uid sandbox_gid operators_gid="" exempt_gid="" status=0 line
+    CREATE_ROOT_ENTRY="" CREATE_ROOT_CURRENT_MASK="" CREATE_ROOT_DETAIL=""
+    claim_load_libraries
+    if ! acl_text="$(LC_ALL=C run_as_owner getfacl --absolute-names --omit-header --numeric --no-effective -- "${dir}" \
+            2>/dev/null)" || [[ -z "${acl_text}" ]]; then
+        CREATE_ROOT_DETAIL=unread
+        return 2
+    fi
+    owner_uid="$(id -u "${OWNER_USER}" 2>/dev/null)" || owner_uid=""
+    sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
+    sandbox_gid="$(getent group "${SANDBOX_GROUP}" 2>/dev/null | cut -d: -f3)" || sandbox_gid=""
+    ai_tools_project_permissions__read_operators_group_id operators_gid || true
+    ai_tools_project_permissions__get_exempt_group_id exempt_gid "${dir}" "${operators_gid}"
+    ai_tools_project_permissions__find_entry_gaining_permissions CREATE_ROOT_ENTRY "${acl_text}" rwx rwx \
+        "${owner_uid}" "${sandbox_uid}" "${sandbox_gid}" "${exempt_gid}" || status=$?
+    case "${status}" in
+        0)  while IFS= read -r line; do
+                if [[ "${CREATE_ROOT_ENTRY}" == default:* && "${line}" == default:mask::* ]] \
+                        || [[ "${CREATE_ROOT_ENTRY}" != default:* && "${line}" == mask::* ]]; then
+                    CREATE_ROOT_CURRENT_MASK="${line##*:}"
+                fi
+            done <<< "${acl_text}"
+            return 1 ;;
+        1)  return 0 ;;
+    esac
+    CREATE_ROOT_DETAIL=invalid
+    return 2
+}
+
+# _ai_tools_ai_tools__stop_create_at_root <dir> <status>  -- end projects create where
+# _ai_tools_ai_tools__find_create_root_conflict returned <status>, 1 for an entry that would gain and 2 for an ACL that
+# did not read: remove the empty directory the create made, as its owner, say which happened, name the parent directory
+# and the entry with the permissions it would gain, or the reason, and exit 1. CREATE_LEFT_TREE is cleared either way,
+# so the run's exit line does not offer a claim over a directory this check stopped; a directory that stays is named
+# here, owner-only where a read of its mode as the owner says so. It does not name a command that changes the ACL:
+# the entry is on the parent, and is the operator's to remove or narrow.
+_ai_tools_ai_tools__stop_create_at_root() {
+    local dir="$1" status="$2" parent="${1%/*}" outcome="" mode gained="" entry_bits index name holder=account
+    [[ -n "${parent}" ]] || parent=/
+    CREATE_LEFT_TREE=""
+    if run_as_owner rmdir -- "${dir}" 2>/dev/null; then
+        outcome="The new directory was removed."
+    elif mode="$(run_as_owner stat -c '%a' -- "${dir}" 2>/dev/null)" && [[ "${mode}" =~ ^[0-7]+$ ]] \
+            && (( (8#${mode} & 077) == 0 )); then
+        outcome="The directory could not be removed and remains owner-only."
+    else
+        outcome="The directory could not be removed."
+    fi
+    if (( status == 1 )); then
+        [[ "${CREATE_ROOT_ENTRY#default:}" != group:* ]] || holder=group
+        # The bits the masks the create and the claim write add to what the entry holds: entry & rwx & ~current.
+        entry_bits="${CREATE_ROOT_ENTRY##*:}"
+        if [[ "${entry_bits}" =~ ^[r-][w-][x-]$ && "${CREATE_ROOT_CURRENT_MASK}" =~ ^[r-][w-][x-]$ ]]; then
+            for index in 0 1 2; do
+                [[ "${entry_bits:index:1}" != - && "${CREATE_ROOT_CURRENT_MASK:index:1}" == - ]] || continue
+                case "${index}" in 0) name="read" ;; 1) name="write" ;; *) name="execute" ;; esac
+                gained+="${gained:+, }${name}"
+            done
+        fi
+        [[ "${gained}" != *", "* ]] || gained="${gained%, *} and ${gained##*, }"
+        warn "Project creation stopped to prevent unintended access." "${outcome}"
+        say "    Parent directory:  $(ai_tools_log__sanitize "${parent}")"
+        [[ "${outcome}" == "The new directory was removed." ]] \
+            || say "    Directory:         $(ai_tools_log__sanitize "${dir}")"
+        say "    ACL entry:         $(ai_tools_log__sanitize "${CREATE_ROOT_ENTRY}")"
+        say ""
+        say "    The new directory inherited this entry from its parent's default ACL."
+        if [[ -n "${gained}" ]]; then
+            say "    Opening the project would give this ${holder} ${gained} permission."
+        else
+            say "    Opening the project would give this ${holder} additional permissions."
+        fi
+        say ""
+        say "    Review the parent's default ACL and remove or narrow the entry,"
+        say "    or create the project in another location."
+        die MSG-V8K9 "project creation stopped -- inherited ACL conflict"
+    fi
+    warn "Project creation stopped because the new directory's permissions could not be verified." "${outcome}"
+    say "    Parent directory:  $(ai_tools_log__sanitize "${parent}")"
+    [[ "${outcome}" == "The new directory was removed." ]] \
+        || say "    Directory:         $(ai_tools_log__sanitize "${dir}")"
+    say ""
+    if [[ "${CREATE_ROOT_DETAIL}" == invalid ]]; then
+        say "    The new directory's ACL could not be verified."
+    else
+        say "    The new directory's ACL could not be read."
+    fi
+    say "    Resolve the ACL read error before trying again, or create the"
+    say "    project in another location."
+    die MSG-H8K4 "project creation stopped -- ACL verification failed"
+}
+
 # cmd_project_create <path>  -- create a NEW project directory and claim it: ONE mkdir, an empty git repository,
 # a README.md, then cmd_project_claim unchanged on the result. <path> is required with no cwd default. Every filesystem
 # step goes through run_as_owner, so a create under `--for` produces a TARGET-owned tree, the one
@@ -5034,6 +5138,16 @@ refuse_unresolved_parent() {
 # `-b` turns the mask it strips into the group bits, and a `002` umask, the default a user-private-group login takes,
 # has git build `.git` group-writable. The setgid and ACL walks skip `.git`, so only `ai-tools-setfacl --with-git` opens
 # it; a step that fails warns, and the claim's headline for the question says a decline leaves `.git` as git made it.
+#
+# The new root is read before it opens (_ai_tools_ai_tools__find_create_root_conflict): a directory made 0700 under
+# a parent's default ACL holds the parent's named entries under a mask of `---`, which the 0640 and 0750 that follow
+# and the claim's walk would raise. Where an entry would gain a bit, or the ACL does not read, the create stops before
+# `git init` and removes the empty directory. The README's mode does not take a reading of its own: the README takes
+# its named entries from the root's default ACL, which holds the entries the root's access ACL holds, both from
+# the parent, so where the root passes the reading at `rwx` every named entry holding a bit names an identity
+# the reading passes over. The README's mask at its creation, which acl(5) sets from the create mode, is not `---`,
+# and the argument rests on the entries and not on that mask. The owning group's entry is not read: the 0750 gives
+# the directory's group `r-x` until the claim regroups it, on a directory with an ACL as on one without.
 cmd_project_create() {
     local a path=""
     for a in "$@"; do
@@ -5195,6 +5309,12 @@ cmd_project_create() {
     run_as_owner mkdir -m 0700 -- "${d}" || die "could not create ${d}"
     CREATE_LEFT_TREE="${d}"
     trap remove_run_files EXIT
+    # The root's reading, made while it is 0700 and before any path in it exists: an entry the parent's default ACL
+    # handed it that a mask the create or the claim writes would bring into effect stops the create, and so does an ACL
+    # that does not read.
+    local create_root_status=0
+    _ai_tools_ai_tools__find_create_root_conflict "${d}" || create_root_status=$?
+    (( create_root_status == 0 )) || _ai_tools_ai_tools__stop_create_at_root "${d}" "${create_root_status}"
     say "    created ${d}"
     if (( (8#${umask_would_be} & 077) == 0 )); then
         say "    ${C_DIM}modes set to 0750/0640 -- your umask ($(umask)) would have made them${C_RST}"
