@@ -288,6 +288,17 @@ the secret gate seals a secret-named path under a left directory as anywhere els
 ([secret-handling](secret-handling.rule.md)), and the claim's `core.filemode` write is git's, which writes `.git/config`
 anew without an entry the old file held.
 
+**A walk that could not write a path exits 1.** `ai-tools-setfacl` and `ai-tools-setgid` stop writing a path at its
+first write that did not take, a pin that failed for a reason other than the path's absence among them, count it once,
+write a log line naming the path and the step, and go on with the other paths, so a failure leaves a tree partly written
+rather than half-walked; a directory whose seal could not be stripped takes its subtree out of the walk, as a sealed one
+does. The run closes with the count under a coded warning, `.git`'s apart, and exits 1. A path gone between the listing
+and the pin is not counted, and a listing `find` did not complete exits 1 under a code of its own, naming `find`'s
+status and its first line. A project root the reading leaves keeps its 4 or 5. `--remove-other-bits` takes the same rule
+and logs, for each path it leaves, whether the permissions for others were removed, kept after a removal that failed,
+or absent. A host without `setfacl` fails the ACL helper in both modes. Each helper's header states its steps,
+and [cli](cli.rule.md) how the claim reads each status.
+
 The group grant and the mask leave a path's mode at the owner's digit repeated in the group's and `0` for other,
 and an unclaim normalizes them, since the pre-claim mode is not recorded, which is why the claim's page says to back
 up first. A walk is a claim that runs `ai-tools-setfacl`. The table reads left to right: the mode a path holds while

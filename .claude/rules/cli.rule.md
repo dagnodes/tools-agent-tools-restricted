@@ -252,10 +252,13 @@ being the authoritative one.
   reports "nothing to reclaim" for a direct `sudo` call past the CLI. Each `ai-tools-chown` child resolves its path's
   owner again, loading every enrolled operator's registry, so a refused registry is reported by every child; the helper
   collects the children's stderr and prints each distinct message once, with the number of paths it was printed
-  for, ahead of its tally, and a run a signal stops prints them with the count handed back so far. Reclaims the `.git`
-  tree the per-session sweeps skip; the ownership companion to the `user:<operator>` ACL, run on demand
-  before an ACL-unaware backup so ownership (not the ACL) carries the operator's access into the copy. `--full` includes
-  the skipped heavy trees (`node_modules`, `.venv`, …). See [ownership-and-hooks](ownership-and-hooks.rule.md).
+  for, ahead of its tally, and a run a signal stops prints them with the count handed back so far. A child that failed
+  makes the helper exit 1 after its tally, and the command then warns that the handback did not complete and exits 1.
+  Its batch review names a directory whose ACL mask the handback keeps, since raising it would widen another account's
+  entry or the ACL did not read, as one the agent may lose write access to. Reclaims the `.git` tree the per-session
+  sweeps skip; the ownership companion to the `user:<operator>` ACL, run on demand before an ACL-unaware backup
+  so ownership (not the ACL) carries the operator's access into the copy. `--full` includes the skipped heavy trees
+  (`node_modules`, `.venv`, …). See [ownership-and-hooks](ownership-and-hooks.rule.md).
 - `providers` — read-only report of the installed agents and integrations, which of them a session gets, and why. It
   resolves through `providers.lib.sh` (see [providers](providers.rule.md)) rather than re-reading `operator.conf`,
   so the report and the launch agree by construction: the per-kind gating line comes
@@ -762,12 +765,13 @@ home therefore needs the invoker to hold traverse on that home, so the refusal (
 accounts reach first, for a create or a claim, the clone area as the example, and then the traverse-only grant
 that opens the directory, where the predicate the claim's own traverse grant passes permits one
 ([safe-paths](safe-paths.rule.md)); with that grant the claim completes. The invoker needs the grant for the run alone,
-since every later read of the tree is the target's, so the refusal prints it as a round trip: `traverse_grant_plan`'s
-grant for the invoker, the command again (`_ai_tools_ai_tools__format_current_command`), the restore of the invoker's
-entry and the mask as read before the grant, a mask the directory did not have removed
-(`_ai_tools_ai_tools__plan_traverse_restore`), and the `getfacl` that shows the result. The refusal lists each entry
-the raised mask lets pass while the grant stands, as the claim's prompt does. A re-run that names a further directory
-prints its own pair, and each grant stays until the command completes.
+since every later read of the tree is the target's, so the refusal prints it as a round trip where its reading
+of the directory completes: the grant `_ai_tools_ai_tools__read_traverse_grant` plans for the invoker, the command again
+(`_ai_tools_ai_tools__format_current_command`), the restore of the invoker's entry and the mask as read
+before the grant, a mask the directory did not have removed (`_ai_tools_ai_tools__plan_traverse_restore`),
+and the `getfacl` that shows the result. The refusal lists each entry the raised mask lets pass while the grant stands,
+as the claim's prompt does. A re-run that names a further directory prints its own pair, and each grant stays until
+the command completes.
 
 **It uses a grant the caller already holds.** `sudo -u <target>` rides the caller's **general** sudo grant, the axis
 [ref-section-e7n8](../../CLAUDE.md#ref-section-e7n8) names, so an operator who reaches it could already act
@@ -1062,9 +1066,19 @@ ahead of the re-enable offer: a root no registry line names under `MSG-F3Q3`, a 
 under `MSG-W8K8`, its line kept. A root whose ACL did not read is refused the same way, since the reading is not ruled
 out. Neither refusal names a command that changes the ACL: the entry is the operator's to remove or narrow.
 
-**A claim that could not apply its root steps does not report success.**\1what is missing. A step whose walking helper
-skipped the project root itself, which `ai-tools-setgid` and `ai-tools-setfacl` report with a status of their own
-for a conflicting entry and for an ACL that did not read (`HELPER_ROOT_LEFT_ENTRY_STATUS`,
+**A claim that could not apply its root steps does not report success.** `reg_safedir`, `reg_ownership`,
+`claim_setfacl`, `claim_remove_other_bits`, `claim_relabel` and `grant_ancestor_traversal` each return non-zero
+when their step did not take, a walking helper that could not write a path inside the tree among them
+([ownership-and-hooks](ownership-and-hooks.rule.md)). The Apply block counts each, and a non-zero count closes the flow
+with **exit 1** in place of the `claimed` ✓, under one of two blocks
+(`_ai_tools_ai_tools__close_claim_with_failed_steps`): where every pending step was tried, the claim completed
+with permission errors, and some paths may stay out of the agent's reach; where a stop left a pending step untried,
+the claim did not complete, and the block names the claim again for the steps it did not try. Each block sends
+the operator to the commands the failed steps printed, and to the reported errors alone where a failed step printed
+none. Neither says a second claim repeats a write that failed: a claim schedules its walks from the root's state,
+which a write that failed on a path inside the tree does not change. The registries stand either way. A step
+whose walking helper skipped the project root itself, which `ai-tools-setgid` and `ai-tools-setfacl` report
+with a status of their own for a conflicting entry and for an ACL that did not read (`HELPER_ROOT_LEFT_ENTRY_STATUS`,
 `HELPER_ROOT_LEFT_UNREAD_STATUS`), stops the claim there without `note_root_failure`'s question, since another password
 does not change what the helper read: the steps after it do not run, the registry line and the steps applied stay,
 and the claim ends at 1 under a block naming the step, the reason, the claim again and the unclaim.
@@ -1099,6 +1113,7 @@ the claim cannot decide; the notice names the `git -C /` read that shows git's o
 pre-authenticated (a sudoers `timestamp_timeout=0` prompts on every invocation), so a mistyped password would cost
 a round of attempts per step. `note_root_failure` asks once per run, default no, which is also the no-terminal answer;
 the question is unanswerable from here, since a mistyped password and an absent grant look identical at that point.
+A failure of the last pending step is counted without the question, since no step remains for an answer to decide.
 That decision covers which steps are attempted; what a partial result means differs by verb, because the safe direction
 does:
 
@@ -1141,8 +1156,10 @@ and neither changes the claim's exit status.
 where the `left-paths` record counts a path holding them and neither the ACL step nor the entries repair is pending,
 the Review block names the removal and the proceed confirm covers it, and the Apply block runs
 `ai-tools-setfacl --remove-other-bits` unless an accepted `.git` share or group repair runs the grant walk,
-which removes them itself. The helper's own count of the paths it changed is the result line, and a removal that did not
-take is a root step that did not apply. A tree without such a path ends as before, on the fully-claimed line.
+which removes them itself. The step applied where the helper exits 0 with one `removed <count>` line, the count
+a canonical decimal, and that count is the result line; any other output is a step that did not apply, and so is an exit
+1, a path whose permissions the helper could not remove among them. An exit 4 or 5 is the helper leaving the project
+root, which stops the claim as the grant walks' statuses do. A tree without such a path ends on the fully-claimed line.
 
 ### A directory holding registered projects
 
@@ -1288,16 +1305,24 @@ and a claimed project with a grant pending — it can lose reachability to a lat
 the full flow rather than the no-op path.
 
 `setfacl -m` would recalculate the mask to the union of every group-class entry, giving a masked `group:devs:rwx` full
-access, so the grant is applied with `-n` and the mask set to what it was plus execute (`traverse_grant_plan`,
-whose header states the call). A masked entry that holds execute still gains traverse with the account, and the prompt
-lists each one under its path. An ancestor the account can already traverse is not listed, which is what makes the grant
-idempotent. On a `--for` run the ancestors belong to the target, so the grant runs through `run_as_owner`.
+access, so the grant is applied with `-n` and the mask set to what it was plus execute
+(`_ai_tools_ai_tools__read_traverse_grant`, whose header states the call). The review, the question and the apply each
+read the ancestor's ACL once through that function and act on their own reading, since the directory's owner can change
+its ACL between them, and the function validates the text through the claim's calculation, so a named entry without
+a mask is a reading that did not complete. The question leaves out an ancestor its reading no longer offers the grant
+on, naming why, and asks about the eligible ones that remain; the apply writes the call its own reading plans.
+An ancestor the apply's reading does not offer the grant on is not written: its block names the directory
+and the reason, the step counts as one that did not apply, and no command is printed, since the command the question
+printed is the one the changed ACL refuses. A masked entry that holds execute still gains traverse with the account,
+and the prompt lists each one under its path. An ancestor the account can already traverse is not listed, which is
+what makes the grant idempotent. On a `--for` run the ancestors belong to the target, so the grant runs
+through `run_as_owner`.
 
 **The grant is not offered on an ancestor inside a registered project where its search bit would reach another
-account.** An ancestor that is a project of the run's registry, enabled or disabled, or lies inside one, is read
-with `_ai_tools_ai_tools__find_traverse_grant_conflict`: a named entry the claim's calculation names for the current
-mask with search added, or the owning group's entry holding search where the directory's group is neither the sandbox
-group nor the operators group the walks pass over there. Such an ancestor ends the walk as a blocker no grant covers,
+account.** An ancestor that is a project of the run's registry, enabled or disabled, or lies inside one, is not offered
+the grant where the same reading finds a named entry the claim's calculation names for the current mask with search
+added, or the owning group's entry holding search where the directory's group is neither the sandbox group
+nor the operators group the walks pass over there. Such an ancestor ends the walk as a blocker no grant covers,
 and a reading that did not complete blocks it as an ACL that did not read does. The claim goes on, and its block names
 the directory, the project, the entry and both masks, with the clone as the other way in; a create there stops
 before anything exists. Outside every project the question is as before, and its list keeps each entry the grant widens.
@@ -1323,6 +1348,17 @@ names, and the directory the unreachable-location refusal names is one the looku
 (`find_invoker_traversal_blocker`), never one a lexical `..` collapses to. A reachability pre-flight refuses a location
 the sandbox account could never enter before anything exists, and names an alternative only after checking it on this
 host, the invoker's own reach included.
+
+**A new directory that would widen another account's entry stops the create and is removed.** The directory is made
+`0700`, so the named entries a parent's default ACL hands it sit under a mask of `---`, which the create's `0750`
+and the claim's walk raise. `_ai_tools_ai_tools__find_create_root_conflict` reads its ACL as the owner
+before `git init`, with the claim's calculation at `rwx` on the access and the default sets, and an entry that would
+gain a bit, or an ACL that does not read, ends the create under `MSG-V8K9` or `MSG-H8K4`: the empty directory is removed
+as its owner, the parent and the entry with the permissions it would gain are named, or the reason, and the command
+exits 1 without naming a command that changes the ACL, since the entry is on the parent. The run's leftover-directory
+line is cleared, so a directory that stays is not offered to a claim; the stop names it, owner-only where a read of its
+mode says so. Under the clone area the calculation passes over the operators group, whose entry the area's default ACL
+hands every directory made there.
 
 The tree is empty by construction, so the claim infers two answers without asking, gated on `is_project_tree_pristine`,
 which the owner-side read makes as the tree's owner (no file outside `.git` but `README.md`, and an empty object store,
@@ -1498,14 +1534,22 @@ removes the default ACL alone (`setfacl -k`), which changes neither, and the bit
 
 1. Writes the registry entry, since the lockdown acts only on a registered path. A failed gate rolls it back.
 2. Runs the same secret gate as a claim.
-3. Reads every path `normalize_clone` would write, as the operator, with the masks of each of its writes
-   (`_ai_tools_ai_tools__find_clone_opening_conflict`): the group bits `chmod g+rwX` raises, then the merge's access
-   mask and, on a directory, the area's default mask. A path whose named entry one of them adds a bit to stops the setup
-   under `MSG-B3Q8`, and a walk that did not complete, a path whose ACL did not read and an area whose default ACL did
-   not read stop it under `MSG-S6N9`, ahead of the first write.
+3. Reads the clone area's default ACL once, validated whole, as the template the merge writes, and then every path
+   `normalize_clone` would write, as the operator, with the masks of each of its writes
+   (`_ai_tools_ai_tools__find_clone_opening_conflict`): the group bits `chmod g+rwX` raises, then, where the area has
+   a default ACL, the merge's access mask and, on a directory, the area's default mask. Ahead of the first write
+   the setup stops under `MSG-F9B2` where the template names an identity other than the operator, the sandbox account,
+   the sandbox group and the operators group, since the merge writes that entry on every path; under `MSG-W5B2`
+   at a path in a group other than the sandbox group or the operators group, whatever its bits, since `chmod g+rwX`
+   raises its group bits and the merge writes the template's `group::` entry over its own; under `MSG-B3Q8` at a path
+   whose named entry one of the masks adds a bit to; and under `MSG-S6N9` where the walk did not complete, a path's ACL
+   did not read, or the area's default ACL did not read or validate. A stop leaves the clone's files and the guard
+   as they were.
 4. Labels the clone while its root is still owner-only (`relabel_clone`).
-5. Opens the tree with `normalize_clone`: group `rwX` and the ACL the area would have given each path, with every path
-   the gate locked pruned. Its chmods run as the operator, so they clear the setgid bit on each directory they change.
+5. Opens the tree with `normalize_clone`: group `rwX` and, from the template step 3 read, the ACL the area would have
+   given each path, with every path the gate locked pruned. It does not read the area again, so the merge writes
+   the template the check held each path to. Its chmods run as the operator, so they clear the setgid bit on each
+   directory they change.
 6. Sets the setgid bits again as root, through the two helpers a claim runs: `ai-tools-setgid` on the work tree's
    directories, then `ai-tools-setfacl --with-git`, which also normalizes `.git` and regroups an opened path left
    in another group. They follow step 5 because its chmods would clear the bits again. Both leave an owner-only
