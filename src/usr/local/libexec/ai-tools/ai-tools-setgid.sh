@@ -24,7 +24,8 @@
 # exits 4 for an entry and 5 for an ACL that did not read, apart from a completed walk's 0, so the claim reports
 # the step as not applied and why. A directory whose pin failed for a reason other than its absence, or whose chgrp,
 # chmod g+s or strip of its sandbox residue did not take, does not take a later write, is counted once and takes a log
-# line naming the step; the walk finishes, and the count and a listing find did not complete each close it under a coded
+# line naming the step; the strip's own removals each narrow, so each is tried whatever another did, and the strip
+# counts as one write. The walk finishes, and the count and a listing find did not complete each close it under a coded
 # warning and exit 1.
 #
 # Idempotent: applies only the dirs that need it, safe to run every session start.
@@ -315,9 +316,10 @@ _safe_setgid() {
     [[ "${owner_uid}" == "${PROJECTS_UID}" || "${owner_uid}" == "${SANDBOX_UID}" ]] || return 3
 
     { exec {fd}< "${dir}"; } 2>/dev/null || { ai_tools_safe_paths__is_path_absent "${dir}" && return 9; return 1; }
-    # %u/%G/%a BEFORE %F so the multi-word %F ("directory") stays the last field.
+    # %u/%G/%a BEFORE %F so the multi-word %F ("directory") stays the last field, in the C locale, since sudo passes
+    # the caller's LANG and LC_* through and stat translates the type name.
     read -r got_ident got_uid got_grp got_mode got_ftype \
-        < <(stat -L -c '%d:%i %u %G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
+        < <(LC_ALL=C stat -L -c '%d:%i %u %G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
         || { exec {fd}<&-; return 1; }
     if [[ "${got_ftype}" != "directory" || "${got_ident}" != "${expect_ident}" ]]; then
         exec {fd}<&-

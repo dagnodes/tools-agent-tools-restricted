@@ -34,7 +34,8 @@
 # A walk that could not write a path finishes and exits 1, in each mode and in the `--with-git` pass: a path whose pin
 # failed for a reason other than its absence, or whose regroup, ACL write, removal of its permissions for others
 # or strip of its sandbox residue did not take, does not take a later write, is counted once and takes a log line naming
-# the step, and the count closes the run under a coded warning of its own. A path gone since the listing is not counted.
+# the step, and the count closes the run under a coded warning of its own. The strip's own removals each narrow, so each
+# is tried whatever another did, and the strip counts as one write. A path gone since the listing is not counted.
 # A listing find did not complete is the same exit under its own code. On a filesystem without ACL support every grant
 # fails, so each path the walk would grant is counted; setfacl can change mode bits there ahead of its failure,
 # which the walk does not undo.
@@ -308,9 +309,11 @@ _safe_setfacl() {
     expect_ident="$(stat -c '%d:%i' "${path}" 2>/dev/null)" \
         || { ai_tools_safe_paths__is_path_absent "${path}" && return 9; return 1; }
     { exec {fd}< "${path}"; } 2>/dev/null || { ai_tools_safe_paths__is_path_absent "${path}" && return 9; return 1; }
-    # %u/%G/%a BEFORE %F: %F ("regular empty file") is multi-word and must be the last field.
+    # %u/%G/%a BEFORE %F: %F ("regular empty file") is multi-word and must be the last field. The C locale keeps %F
+    # in the words this function compares, since sudo passes the caller's LANG and LC_* through and stat translates
+    # the type name.
     read -r got_ident got_uid got_grp got_mode got_ftype \
-        < <(stat -L -c '%d:%i %u %G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
+        < <(LC_ALL=C stat -L -c '%d:%i %u %G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
         || { exec {fd}<&-; return 1; }
     if [[ "${got_ident}" != "${expect_ident}" ]]; then
         exec {fd}<&-
@@ -322,6 +325,14 @@ _safe_setfacl() {
         exec {fd}<&-
         return 5
     fi
+    # The listing took directories and regular files alone, so any other type is a pin that does not hold the path it
+    # listed, refused ahead of the first write.
+    case "${got_ftype}" in
+        directory|"regular file"|"regular empty file") ;;
+        *) _AI_TOOLS_SETFACL__FAILED_OPERATION="the pin (neither a directory nor a regular file)"
+           exec {fd}<&-
+           return 1 ;;
+    esac
     # Owner guard (checked on the pinned inode, TOCTOU-safe): only the projects user's or the sandbox account's own
     # files are eligible; anything else is left untouched. Returns 3, not 1, so the walk can tell a third-party owner
     # from a stat failure and report it. Without that split, a claim whose every path was foreign-owned closes
@@ -602,9 +613,10 @@ declare -i applied=0 walk_status=0
                     fi ;;
             esac
         done
-        # The counts are local to this subshell (pipe); log them here.
+        # The counts are local to this subshell (pipe); log them here. A project root the walk left is a walk that did
+        # not apply, logged as failed like a write that did not take.
         walk_result=ok
-        (( failed == 0 )) && [[ "${listing_end}" == 0 ]] || walk_result=failed
+        (( failed == 0 && root_left_status == 0 )) && [[ "${listing_end}" == 0 ]] || walk_result=failed
         if ${REMOVE_OTHER_BITS}; then
             printf 'removed %d\n' "${other_bits_removed}"
             ai_tools_log__structured info \

@@ -893,7 +893,16 @@ chmod() {
     command chmod "$@"
 }
 getfacl() { local t; t="$(_walk_stub_target "$@")"; [[ "${t}" != *unread-root* ]] || return 1; command getfacl "$@"; }
-stat() { local a; for a; do [[ "${a}" != */vanish ]] || rm -f -- "${a}"; done; command stat "$@"; }
+# Under WALK_STUB_TRANSLATE=1 stat prints the type names as a translated locale does, unless it runs under LC_ALL=C.
+stat() {
+    local a; for a; do [[ "${a}" != */vanish ]] || rm -f -- "${a}"; done
+    if [[ "${WALK_STUB_TRANSLATE:-0}" == 1 && "${LC_ALL:-}" != C ]]; then
+        command stat "$@" | sed -e 's/regular empty file$/prázdný obyčejný soubor/' -e 's/regular file$/obyčejný soubor/' \
+            -e 's/directory$/adresář/'
+        return "${PIPESTATUS[0]}"
+    fi
+    command stat "$@"
+}
 find() {
     command find "$@"; local s=$?
     [[ "${WALK_STUB_FIND_FAILS:-0}" != 1 ]] || { printf "find: '/stub/unreadable': Permission denied\n" >&2; return 1; }
@@ -903,6 +912,11 @@ command() {
     if [[ "${WALK_STUB_NO_SETFACL:-0}" == 1 && "${1:-}" == -v && "${2:-}" == setfacl ]]; then return 1; fi
     builtin command "$@"
 }
+# A journald record the helper writes goes to WALK_STUB_JOURNAL, one entry's fields and then `--`.
+logger() {
+    if [[ -n "${WALK_STUB_JOURNAL:-}" && "${1:-}" == --journald ]]; then { cat; printf -- '--\n'; } >> "${WALK_STUB_JOURNAL}"; return 0; fi
+    builtin command logger "$@"
+}
 STUBS
 awk -v stubs="$(cat "${TESTDIR}/walk-stubs.sh")" '{ print } /^export PATH$/ && !done { print stubs; done = 1 }' \
     "${HELPER}" > "${TESTDIR}/setfacl-stubbed"
@@ -911,9 +925,21 @@ walk_log="${TESTDIR}/walk-stub.log"
 run_stubbed() {
     local name="$1"; shift
     : > "${walk_log}"; WALK_RC=0
-    WALK_OUT="$(WALK_STUB_LOG="${walk_log}" setsid bash -p "${TESTDIR}/setfacl-stubbed" "$@" < /dev/null \
+    : > "${TESTDIR}/${name}.journal"
+    WALK_OUT="$(WALK_STUB_LOG="${walk_log}" WALK_STUB_JOURNAL="${TESTDIR}/${name}.journal" \
+        setsid bash -p "${WALK_COPY:-${TESTDIR}/setfacl-stubbed}" "$@" < /dev/null \
         2> "${TESTDIR}/${name}.err")" || WALK_RC=$?
     WALK_ERR="$(cat "${TESTDIR}/${name}.err")"
+}
+# journal_result <name> <message-prefix>: the AI_TOOLS_RESULT of the record run_stubbed <name> wrote whose MESSAGE opens
+# with <message-prefix>, or `none`.
+journal_result() {
+    awk -v prefix="MESSAGE=$2" '
+        /^--$/ { if (hit) { print (result == "" ? "none" : result); found = 1; exit } hit = 0; result = ""; next }
+        index($0, prefix) == 1 { hit = 1 }
+        /^AI_TOOLS_RESULT=/ { result = substr($0, 17) }
+        END { if (!found) print "none" }
+    ' "${TESTDIR}/$1.journal"
 }
 if ! command grep -q '^_walk_stub_target' "${TESTDIR}/setfacl-stubbed"; then
     fail "the stubbed copy of ${HELPER} does not carry the stubs -- the cases below are not evidence"
@@ -1014,16 +1040,34 @@ setfacl -n -m "u:65533:rwx,m::r-x" "${rr}"
 setfacl -n -m "u:65533:rw-,m::r--" "${rc_dir}/fail-chmod-left"
 mk_allowlist "@ ${rr}" "@ ${ru}" "@ ${rc_dir}"
 run_stubbed removal-root --remove-other-bits "${rr}"
-if (( WALK_RC == 4 )) && command grep -qx MSG-W9K4 <<< "${WALK_ERR}" && (( (8#$(stat -c '%a' "${rr}") & 07) == 0 )); then
-    pass "the removal mode over a root left for an entry exits 4, the root's permissions for others removed"
+if (( WALK_RC == 4 )) && command grep -qx MSG-W9K4 <<< "${WALK_ERR}" && (( (8#$(stat -c '%a' "${rr}") & 07) == 0 )) \
+        && [[ "$(journal_result removal-root "removed the permissions for others")" == failed ]]; then
+    pass "the removal mode over a root left for an entry exits 4, the root's permissions for others removed, its record failed"
 else
-    fail "the removal over a left root: rc=${WALK_RC}, $(stat -c '%a' "${rr}"), $(_san "${WALK_ERR}")"
+    fail "the removal over a left root: rc=${WALK_RC}, $(stat -c '%a' "${rr}"), record $(journal_result removal-root "removed the permissions for others"), $(_san "${WALK_ERR}")"
+fi
+run_stubbed grant-root "${rr}"
+if (( WALK_RC == 4 )) && [[ "$(journal_result grant-root "ACL-normalized")" == failed ]]; then
+    pass "the grant walk over the same root exits 4 and records the walk as failed"
+else
+    fail "the grant walk over a left root: rc=${WALK_RC}, record $(journal_result grant-root "ACL-normalized")"
 fi
 run_stubbed unread-root --remove-other-bits "${ru}"
-if (( WALK_RC == 5 )) && command grep -qx MSG-E5K8 <<< "${WALK_ERR}" && (( (8#$(stat -c '%a' "${ru}") & 07) == 0 )); then
-    pass "the removal mode over a root whose ACL does not read exits 5, the root's permissions for others removed"
+if (( WALK_RC == 5 )) && command grep -qx MSG-E5K8 <<< "${WALK_ERR}" && (( (8#$(stat -c '%a' "${ru}") & 07) == 0 )) \
+        && [[ "$(journal_result unread-root "removed the permissions for others")" == failed ]]; then
+    pass "the removal mode over a root whose ACL does not read exits 5, the root's permissions for others removed, its record failed"
 else
-    fail "the removal over an unread root: rc=${WALK_RC}, $(stat -c '%a' "${ru}"), $(_san "${WALK_ERR}")"
+    fail "the removal over an unread root: rc=${WALK_RC}, $(stat -c '%a' "${ru}"), record $(journal_result unread-root "removed the permissions for others"), $(_san "${WALK_ERR}")"
+fi
+rk="${TESTDIR}/record-control"
+mkdir -p "${rk}"; printf 'x\n' > "${rk}/plain"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${rk}"; chmod 2750 "${rk}"; chmod 0640 "${rk}/plain"
+mk_allowlist "@ ${rk}" "@ ${rr}" "@ ${ru}" "@ ${rc_dir}"
+run_stubbed record-control "${rk}"
+if (( WALK_RC == 0 )) && [[ "$(journal_result record-control "ACL-normalized")" == ok ]]; then
+    pass "control: a walk that completes records ok"
+else
+    fail "control: a completed walk: rc=${WALK_RC}, record $(journal_result record-control "ACL-normalized") -- the failed records above are not evidence"
 fi
 run_stubbed removal-chmod --remove-other-bits "${rc_dir}"
 if (( WALK_RC == 1 )) && [[ "$(stat -c '%a' "${rc_dir}/fail-chmod-left")" == 644 ]] \
@@ -1031,6 +1075,44 @@ if (( WALK_RC == 1 )) && [[ "$(stat -c '%a' "${rc_dir}/fail-chmod-left")" == 644
     pass "a removal whose chmod fails exits 1 from the helper, the path counted"
 else
     fail "a removal whose chmod fails: rc=${WALK_RC}, $(stat -c '%a' "${rc_dir}/fail-chmod-left"), $(_san "${WALK_ERR}")"
+fi
+
+# A caller whose locale translates stat's type names: sudo passes LANG and LC_* through, and the helper reads the type
+# in the C locale. A plain tree is granted and exits 0, and a root holding a default entry the default mask would widen
+# is left at 4 in the removal mode. The same copy with the type read in the caller's locale is the control: it reads
+# each directory as a pin that does not hold a directory or a file, and exits 1 in both modes.
+sed 's/LC_ALL=C stat -L -c/stat -L -c/' "${TESTDIR}/setfacl-stubbed" > "${TESTDIR}/setfacl-stubbed-unpinned"
+wt="${TESTDIR}/walk-translated" wd="${TESTDIR}/walk-translated-default"
+mkdir -p "${wt}/sub" "${wd}"; printf 'x\n' > "${wt}/sub/plain"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${wt}" "${wd}"; chmod 2750 "${wt}" "${wt}/sub" "${wd}"
+chmod 0640 "${wt}/sub/plain"
+setfacl -n -m "d:u::rwx,d:g::r-x,d:o::---,d:u:65533:rwx,d:m::r-x" "${wd}"
+mk_allowlist "@ ${wt}" "@ ${wd}"
+if ! command grep -q 'LC_ALL=C stat -L -c' "${TESTDIR}/setfacl-stubbed" \
+        || command grep -q 'LC_ALL=C stat -L -c' "${TESTDIR}/setfacl-stubbed-unpinned"; then
+    fail "the copies for the translated locale do not differ in the type read -- the cases below are not evidence"
+fi
+WALK_STUB_TRANSLATE=1 run_stubbed walk-translated "${wt}"
+if (( WALK_RC == 0 )) && g "${wt}/sub" && g "${wt}/sub/plain" && dg "${wt}/sub"; then
+    pass "under a translated locale the walk grants a plain tree, a directory's default ACL included, and exits 0"
+else
+    fail "under a translated locale: rc=${WALK_RC}, $(getfacl -p "${wt}/sub" 2>/dev/null | tr '\n' ' '), $(_san "${WALK_ERR}")"
+fi
+WALK_STUB_TRANSLATE=1 run_stubbed walk-translated-default --remove-other-bits "${wd}"
+if (( WALK_RC == 4 )) && command grep -qx MSG-W9K4 <<< "${WALK_ERR}"; then
+    pass "under a translated locale the removal mode leaves a root whose default entry would gain, exit 4"
+else
+    fail "the removal over a default-only conflict under a translated locale: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+setfacl -b "${wt}" "${wt}/sub" "${wt}/sub/plain"
+WALK_COPY="${TESTDIR}/setfacl-stubbed-unpinned" WALK_STUB_TRANSLATE=1 run_stubbed walk-translated-control "${wt}"
+wt_control="${WALK_RC}"
+WALK_COPY="${TESTDIR}/setfacl-stubbed-unpinned" WALK_STUB_TRANSLATE=1 \
+    run_stubbed walk-translated-default-control --remove-other-bits "${wd}"
+if (( wt_control == 1 && WALK_RC == 1 )); then
+    pass "control: with the type read in the caller's locale both walks read the directories as failed pins, exit 1"
+else
+    fail "control: the unpinned copy gave ${wt_control} and ${WALK_RC} -- the translated cases above are not evidence"
 fi
 
 section "ai-tools-setfacl: a root overlapping an operator's ai-tools configuration is refused"

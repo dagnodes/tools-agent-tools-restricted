@@ -521,7 +521,15 @@ setfacl() {
     [[ "$2" != -x || "${t}" != fail-strip* ]] || return 1
     command setfacl "$@"
 }
-stat() { local a; for a; do [[ "${a}" != */vanish ]] || rm -rf -- "${a}"; done; command stat "$@"; }
+# Under WALK_STUB_TRANSLATE=1 stat prints the type names as a translated locale does, unless it runs under LC_ALL=C.
+stat() {
+    local a; for a; do [[ "${a}" != */vanish ]] || rm -rf -- "${a}"; done
+    if [[ "${WALK_STUB_TRANSLATE:-0}" == 1 && "${LC_ALL:-}" != C ]]; then
+        command stat "$@" | sed -e 's/directory$/adresář/'
+        return "${PIPESTATUS[0]}"
+    fi
+    command stat "$@"
+}
 find() {
     command find "$@"; local s=$?
     [[ "${WALK_STUB_FIND_FAILS:-0}" != 1 ]] || { printf "find: '/stub/unreadable': Permission denied\n" >&2; return 1; }
@@ -535,7 +543,7 @@ walk_log="${TESTDIR}/walk-stub.log"
 run_stubbed() {
     local name="$1"; shift
     : > "${walk_log}"; WALK_RC=0
-    WALK_STUB_LOG="${walk_log}" setsid bash -p "${TESTDIR}/setgid-stubbed" "$@" < /dev/null > /dev/null \
+    WALK_STUB_LOG="${walk_log}" setsid bash -p "${WALK_COPY:-${TESTDIR}/setgid-stubbed}" "$@" < /dev/null > /dev/null \
         2> "${TESTDIR}/${name}.err" || WALK_RC=$?
     WALK_ERR="$(cat "${TESTDIR}/${name}.err")"
 }
@@ -617,6 +625,31 @@ if (( WALK_RC == 0 )) && ! command grep -qx MSG-J5G5 <<< "${WALK_ERR}"; then
     pass "control: the same tree with the listing that completes exits 0"
 else
     fail "control: the stubbed copy over a listing that completes: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+
+# A caller whose locale translates stat's type names: the helper reads the type in the C locale, so a plain directory is
+# normalized and the walk exits 0. The same copy with the type read in the caller's locale is the control.
+sed 's/LC_ALL=C stat -L -c/stat -L -c/' "${TESTDIR}/setgid-stubbed" > "${TESTDIR}/setgid-stubbed-unpinned"
+wt="${TESTDIR}/walk-translated"
+mkdir -p "${wt}/plain"; chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wt}"; chmod 0770 "${wt}" "${wt}/plain"
+chmod g-s "${wt}" "${wt}/plain"
+mk_allowlist "@ ${wt}"
+if ! command grep -q 'LC_ALL=C stat -L -c' "${TESTDIR}/setgid-stubbed" \
+        || command grep -q 'LC_ALL=C stat -L -c' "${TESTDIR}/setgid-stubbed-unpinned"; then
+    fail "the copies for the translated locale do not differ in the type read -- the cases below are not evidence"
+fi
+WALK_STUB_TRANSLATE=1 run_stubbed walk-translated "${wt}"
+if (( WALK_RC == 0 )) && has_setgid_in_group "${wt}/plain"; then
+    pass "under a translated locale the walk normalizes a plain directory and exits 0"
+else
+    fail "under a translated locale: rc=${WALK_RC}, plain $(stat -c '%G %a' "${wt}/plain"), $(_san "${WALK_ERR}")"
+fi
+chgrp "${PROJECTS_GROUP}" "${wt}" "${wt}/plain"; chmod g-s "${wt}" "${wt}/plain"
+WALK_COPY="${TESTDIR}/setgid-stubbed-unpinned" WALK_STUB_TRANSLATE=1 run_stubbed walk-translated-control "${wt}"
+if (( WALK_RC == 1 )) && ! has_setgid_in_group "${wt}/plain"; then
+    pass "control: with the type read in the caller's locale the same directory reads as a failed pin, exit 1"
+else
+    fail "control: the unpinned copy gave rc=${WALK_RC}, plain $(stat -c '%G %a' "${wt}/plain") -- the case above is not evidence"
 fi
 
 section "ai-tools-setgid: a root overlapping an operator's ai-tools configuration is refused"
