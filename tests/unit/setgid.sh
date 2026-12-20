@@ -492,6 +492,133 @@ else
 fi
 
 
+# ── A walk that could not write a directory ──────────────────────────────────────────────────────────────────────
+# A copy of the installed helper with stub functions inserted after its PATH line, which the fixed PATH does not reach:
+# chgrp, chmod and setfacl log the call and fail on a directory whose name carries a marker -- the chmod also
+# on a directory whose chgrp fails, so a write after the failed one would show -- stat removes a directory named
+# `vanish` ahead of the pin, and find exits 1 after its listing where asked. `bash -p` runs the copy as the helper runs.
+section "ai-tools-setgid: a walk that could not write a directory finishes, counts it once and exits 1"
+cat > "${TESTDIR}/walk-stubs.sh" <<'STUBS'
+# The target's last component, read through /proc/self/fd, so a marker names one directory and not those under it.
+_walk_stub_target() {
+    local last target; for last; do :; done
+    target="$(readlink -- "${last}" 2>/dev/null)" || target="${last}"
+    printf '%s' "${target##*/}"
+}
+chgrp() {
+    local t; t="$(_walk_stub_target "$@")"; printf 'chgrp %s\n' "${t}" >> "${WALK_STUB_LOG}"
+    [[ "${t}" != fail-chgrp* ]] || return 1
+    command chgrp "$@"
+}
+chmod() {
+    local t mode; t="$(_walk_stub_target "$@")"; mode="$1"; [[ "${mode}" != -- ]] || mode="$2"
+    printf 'chmod %s %s\n' "${mode}" "${t}" >> "${WALK_STUB_LOG}"
+    [[ "${t}" != fail-chgrp* && ( "${mode}" != g+s || "${t}" != fail-setgid* ) ]] || return 1
+    command chmod "$@"
+}
+setfacl() {
+    local t; t="$(_walk_stub_target "$@")"; printf 'setfacl %s %s %s\n' "$1" "$2" "${t}" >> "${WALK_STUB_LOG}"
+    [[ "$2" != -x || "${t}" != fail-strip* ]] || return 1
+    command setfacl "$@"
+}
+stat() { local a; for a; do [[ "${a}" != */vanish ]] || rm -rf -- "${a}"; done; command stat "$@"; }
+find() {
+    command find "$@"; local s=$?
+    [[ "${WALK_STUB_FIND_FAILS:-0}" != 1 ]] || { printf "find: '/stub/unreadable': Permission denied\n" >&2; return 1; }
+    return "${s}"
+}
+STUBS
+awk -v stubs="$(cat "${TESTDIR}/walk-stubs.sh")" '{ print } /^export PATH$/ && !done { print stubs; done = 1 }' \
+    "${HELPER}" > "${TESTDIR}/setgid-stubbed"
+walk_log="${TESTDIR}/walk-stub.log"
+# run_stubbed <name> <helper-args...>: the stubbed copy, its stderr in WALK_ERR, its status in WALK_RC.
+run_stubbed() {
+    local name="$1"; shift
+    : > "${walk_log}"; WALK_RC=0
+    WALK_STUB_LOG="${walk_log}" setsid bash -p "${TESTDIR}/setgid-stubbed" "$@" < /dev/null > /dev/null \
+        2> "${TESTDIR}/${name}.err" || WALK_RC=$?
+    WALK_ERR="$(cat "${TESTDIR}/${name}.err")"
+}
+if ! command grep -q '^_walk_stub_target' "${TESTDIR}/setgid-stubbed"; then
+    fail "the stubbed copy of ${HELPER} does not carry the stubs -- the cases below are not evidence"
+fi
+has_setgid_in_group() { [[ "$(stat -c '%G' "$1")" == "${SANDBOX_GROUP}" ]] && (( (8#$(stat -c '%a' "$1") & 02000) != 0 )); }
+# The tree: two directories whose chgrp fails, one holding a directory, a directory whose chmod g+s fails after its
+# chgrp took, an owner-only directory whose strip fails holding a directory, a directory removed at the pin, and a plain
+# directory in the projects user's group.
+wf="${TESTDIR}/walk-failures"
+mkdir -p "${wf}/fail-chgrp-dir/inner" "${wf}/fail-chgrp-two" "${wf}/fail-setgid" "${wf}/fail-strip-sealed/inside" \
+    "${wf}/vanish" "${wf}/plain"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wf}"
+chgrp "${SANDBOX_GROUP}" "${wf}" "${wf}/fail-chgrp-dir/inner" "${wf}/fail-strip-sealed" "${wf}/fail-strip-sealed/inside"
+chmod 0770 "${wf}" "${wf}/fail-chgrp-dir" "${wf}/fail-chgrp-dir/inner" "${wf}/fail-chgrp-two" "${wf}/fail-setgid" \
+    "${wf}/fail-strip-sealed/inside" "${wf}/vanish" "${wf}/plain"
+# A numeric chmod keeps a directory's setgid bit, so the bit is cleared by name: a directory inheriting it would read
+# as normalized already.
+find "${wf}" -mindepth 1 -type d -exec chmod g-s {} +
+chmod 2770 "${wf}"
+setfacl -m "d:g:${SANDBOX_GROUP}:rwx" "${wf}/fail-strip-sealed"; chmod 2700 "${wf}/fail-strip-sealed"
+mk_allowlist "@ ${wf}"
+run_stubbed walk-failures "${wf}"
+assert_msg MSG-N4Y8 "${WALK_ERR}" "the directories the walk could not write are counted under their own code"
+if (( WALK_RC == 1 )) && command grep -q "group or setgid changes failed on 4 directories" <<< "${WALK_ERR}"; then
+    pass "a walk with failed writes finishes and exits 1, each failed directory counted once: 4 directories"
+else
+    fail "the walk with failed writes: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+if ! command grep -qE "^chmod g\+s fail-chgrp-(dir|two)$" "${walk_log}" \
+        && command grep -qx "chgrp fail-chgrp-dir" "${walk_log}" && command grep -qx "chgrp fail-chgrp-two" "${walk_log}"; then
+    pass "after a failed chgrp the directory takes no setgid bit"
+else
+    fail "a write followed the failed chgrp: $(_san "$(command grep fail-chgrp "${walk_log}")")"
+fi
+if command grep -qx "chmod g+s fail-setgid" "${walk_log}" \
+        && [[ "$(stat -c '%G' "${wf}/fail-setgid")" == "${SANDBOX_GROUP}" ]] && ! has_setgid_in_group "${wf}/fail-setgid"; then
+    pass "a chmod g+s that fails after its chgrp took leaves the directory regrouped without the bit, counted"
+else
+    fail "the directory whose chmod g+s failed: $(stat -c '%G %a' "${wf}/fail-setgid")"
+fi
+if has_setgid_in_group "${wf}/fail-chgrp-dir/inner" && has_setgid_in_group "${wf}/plain"; then
+    pass "the walk goes on: the directory under the failed one and the plain directory are normalized"
+else
+    fail "the walk did not go on: inner $(stat -c '%G %a' "${wf}/fail-chgrp-dir/inner"), plain $(stat -c '%G %a' "${wf}/plain")"
+fi
+if ! command grep -qE " inside$" "${walk_log}" \
+        && grep -qE "^default:group:${SANDBOX_GROUP}:" <<<"$(getfacl -p "${wf}/fail-strip-sealed" 2>/dev/null)"; then
+    pass "an owner-only directory whose strip failed keeps the default entry, is counted, and keeps its subtree out"
+else
+    fail "the sealed directory whose strip failed: $(getfacl -p "${wf}/fail-strip-sealed" 2>/dev/null | tr '\n' ' '), calls on inside: $(_san "$(command grep inside "${walk_log}")")"
+fi
+wv="${TESTDIR}/walk-vanish"
+mkdir -p "${wv}/vanish" "${wv}/plain"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wv}"; chmod 0770 "${wv}" "${wv}/vanish" "${wv}/plain"
+chmod g-s "${wv}/vanish" "${wv}/plain"
+mk_allowlist "@ ${wv}"
+run_stubbed walk-vanish "${wv}"
+if (( WALK_RC == 0 )) && ! command grep -qx MSG-N4Y8 <<< "${WALK_ERR}" && has_setgid_in_group "${wv}/plain"; then
+    pass "a walk whose only missing directory vanished at the pin exits 0 without a count"
+else
+    fail "a walk over a directory removed at the pin: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+wl="${TESTDIR}/walk-listing"
+mkdir -p "${wl}/plain"; chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wl}"; chmod 0770 "${wl}" "${wl}/plain"
+chmod g-s "${wl}/plain"
+mk_allowlist "@ ${wl}"
+WALK_STUB_FIND_FAILS=1 run_stubbed walk-listing "${wl}"
+assert_msg MSG-J5G5 "${WALK_ERR}" "a listing that did not complete is reported under its own code"
+if (( WALK_RC == 1 )) && has_setgid_in_group "${wl}/plain" \
+        && command grep -qF "find: '/stub/unreadable': Permission denied" <<< "${WALK_ERR}"; then
+    pass "a listing that exits 1 after its directories: the directories it printed are normalized, find's error is shown, and the walk exits 1"
+else
+    fail "a listing that failed: rc=${WALK_RC}, plain $(stat -c '%G %a' "${wl}/plain")"
+fi
+run_stubbed walk-listing-control "${wl}"
+if (( WALK_RC == 0 )) && ! command grep -qx MSG-J5G5 <<< "${WALK_ERR}"; then
+    pass "control: the same tree with the listing that completes exits 0"
+else
+    fail "control: the stubbed copy over a listing that completes: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+
 section "ai-tools-setgid: a root overlapping an operator's ai-tools configuration is refused"
 # The projects user's real ~/.config, which holds ~/.config/ai-tools, read as root. The fixture registry does not list
 # it, so a helper that did not refuse would exit 0 without acting; the first section's walk over a listed root is

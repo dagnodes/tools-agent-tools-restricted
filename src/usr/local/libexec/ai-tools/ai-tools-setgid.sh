@@ -22,7 +22,10 @@
 # is (ownership-and-hooks.rule.md, ref-section-y9z4). The project's `.git` is left out too, whatever the skip list
 # holds: sharing it is `ai-tools-setfacl --with-git`'s, behind the claim's own question. A project root the walk leaves
 # exits 4 for an entry and 5 for an ACL that did not read, apart from a completed walk's 0, so the claim reports
-# the step as not applied and why.
+# the step as not applied and why. A directory whose pin failed for a reason other than its absence, or whose chgrp,
+# chmod g+s or strip of its sandbox residue did not take, takes no later write, is counted once and takes a log line
+# naming the step; the walk finishes, and the count and a listing find did not complete each close it under a coded
+# warning and exit 1.
 #
 # Idempotent: applies only the dirs that need it, safe to run every session start.
 #
@@ -293,20 +296,25 @@ fi
 # that acts on it; chmod/chgrp would then follow the symlink and act on an arbitrary directory as root. Pin the inode
 # with an open fd and operate through /proc/self/fd, re-checking it is still the same directory, at <dir>
 # (ai_tools_safe_paths__is_pinned_fd_at_path, safe-paths.lib.sh). Mirrors ai-tools-chown's pinned-fd apply. Returns 0
-# for a directory normalized or already in order, 2 for an owner-only one, 3 for one a third party holds, 4 for one left
-# for another account's entry, with the entry in _AI_TOOLS_SETGID__LEFT_ENTRY, 5 for one whose ACL did not read, and 1
-# on a read that failed.
-_AI_TOOLS_SETGID__LEFT_ENTRY=""
+# for a directory normalized or already in order, 2 for an owner-only one, with _AI_TOOLS_SETGID__STRIP_FAILED true
+# where a removal of its sandbox residue did not take, 3 for one a third party holds, 4 for one left for another
+# account's entry, with the entry in _AI_TOOLS_SETGID__LEFT_ENTRY, 5 for one whose ACL did not read, 9 for one gone
+# at the pin, a confirmed absence (ai_tools_safe_paths__is_path_absent), and 1 for a pin that failed for any other
+# reason and for a chgrp or a chmod g+s that did not take, with the operation in _AI_TOOLS_SETGID__FAILED_OPERATION.
+# A chgrp that did not take ends the call ahead of the chmod.
+_AI_TOOLS_SETGID__LEFT_ENTRY="" _AI_TOOLS_SETGID__FAILED_OPERATION="" _AI_TOOLS_SETGID__STRIP_FAILED=false
 _safe_setgid() {
     local dir="$1" expect_ident owner_uid fd got_ident got_ftype got_uid got_grp got_mode
-    read -r expect_ident owner_uid < <(stat -c '%d:%i %u' "${dir}" 2>/dev/null) || return 1
+    _AI_TOOLS_SETGID__FAILED_OPERATION="the pin" _AI_TOOLS_SETGID__STRIP_FAILED=false
+    read -r expect_ident owner_uid < <(stat -c '%d:%i %u' "${dir}" 2>/dev/null) \
+        || { ai_tools_safe_paths__is_path_absent "${dir}" && return 9; return 1; }
     # Owner guard: only the projects user's or the sandbox account's own dirs are eligible (re-verified TOCTOU-safe
     # on the pinned inode); skip anything else. Return 3, not 1, so the walk can tell a third-party owner from a stat
     # failure and report it. Without that split, a walk whose every directory was foreign-owned reports the same as one
     # that had no directory to touch.
     [[ "${owner_uid}" == "${PROJECTS_UID}" || "${owner_uid}" == "${SANDBOX_UID}" ]] || return 3
 
-    { exec {fd}< "${dir}"; } 2>/dev/null || return 1
+    { exec {fd}< "${dir}"; } 2>/dev/null || { ai_tools_safe_paths__is_path_absent "${dir}" && return 9; return 1; }
     # %u/%G/%a BEFORE %F so the multi-word %F ("directory") stays the last field.
     read -r got_ident got_uid got_grp got_mode got_ftype \
         < <(stat -L -c '%d:%i %u %G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
@@ -315,7 +323,8 @@ _safe_setgid() {
         exec {fd}<&-
         return 1
     fi
-    ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${dir}" || { exec {fd}<&-; return 1; }
+    ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${dir}" \
+        || { exec {fd}<&-; ai_tools_safe_paths__is_path_absent "${dir}" && return 9; return 1; }
     # Owner guard (checked on the pinned inode, TOCTOU-safe): only the projects user's or the sandbox account's own dirs
     # are eligible; anything else is left untouched and reported (3, as for a refused path).
     if [[ "${got_uid}" != "${PROJECTS_UID}" && "${got_uid}" != "${SANDBOX_UID}" ]]; then
@@ -324,13 +333,18 @@ _safe_setgid() {
     fi
     # Group and mode come from the pinned inode, so the seal decision and the strip act on the same directory
     # the mutation would. A sealed dir is left out of the agent's group and its residue stripped (owner-only.lib.sh);
-    # returning 2 tells the walk to skip its subtree too.
+    # returning 2 tells the walk to skip its subtree too, and a removal of the residue that did not take is a write
+    # that failed.
     if ai_tools_owner_only__is_owner_only "${got_mode}"; then
         if ai_tools_owner_only__strip_sandbox_residue "${fd}" directory "${got_grp}" "${got_mode}" \
                 "${PROJECTS_GROUP:-}"; then
             ai_tools_log__structured info \
                 "sealed ${dir} (owner-only; stripped ${AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS[*]})" \
                 "AI_TOOLS_PATH=${dir}"
+        fi
+        if (( ${#AI_TOOLS_OWNER_ONLY__RESIDUE_FAILED[@]} )); then
+            _AI_TOOLS_SETGID__STRIP_FAILED=true
+            _AI_TOOLS_SETGID__FAILED_OPERATION="the strip of its sandbox residue (${AI_TOOLS_OWNER_ONLY__RESIDUE_FAILED[*]})"
         fi
         exec {fd}<&-
         return 2
@@ -364,10 +378,16 @@ _safe_setgid() {
         return 0
     fi
     local regrouped=0
-    [[ "${got_grp}" != "${GROUP}" ]] && { chgrp -- "${GROUP}" "/proc/self/fd/${fd}"; regrouped=1; }
-    chmod -- g+s "/proc/self/fd/${fd}"
+    if [[ "${got_grp}" != "${GROUP}" ]]; then
+        _AI_TOOLS_SETGID__FAILED_OPERATION="chgrp"
+        chgrp -- "${GROUP}" "/proc/self/fd/${fd}" 2>/dev/null || { exec {fd}<&-; return 1; }
+        regrouped=1
+    fi
+    _AI_TOOLS_SETGID__FAILED_OPERATION="chmod g+s"
+    chmod -- g+s "/proc/self/fd/${fd}" 2>/dev/null || { exec {fd}<&-; return 1; }
     exec {fd}<&-
-    # Record the change (the return for a directory in order stays silent).
+    _AI_TOOLS_SETGID__FAILED_OPERATION=""
+    # Record the change once both writes took (the return for a directory in order stays silent).
     if (( regrouped )); then
         ai_tools_log__structured info "normalized ${dir} (group ${got_grp} -> ${GROUP}, +setgid)" \
             "AI_TOOLS_PATH=${dir}"
@@ -377,22 +397,40 @@ _safe_setgid() {
     return 0
 }
 
+# _ai_tools_setgid__record_failed_directory <dir> -- log that a write on <dir> did not take, naming the operation
+# _safe_setgid left in _AI_TOOLS_SETGID__FAILED_OPERATION. The walk counts the directory once.
+_ai_tools_setgid__record_failed_directory() {
+    ai_tools_log__structured warning "${_AI_TOOLS_SETGID__FAILED_OPERATION} did not take on $1" \
+        "AI_TOOLS_PATH=$1" "AI_TOOLS_RESULT=failed"
+}
+
 # Walk the project's directories (skipping heavy trees, one filesystem) and normalize each. find emits a dir before its
 # contents (pre-order), so when a dir is '!'-excluded or secret-named we record it as a skip-prefix and skip its whole
-# subtree -- never flipping the group anywhere under a private/secret dir.
+# subtree -- never flipping the group anywhere under a private/secret dir. The listing closes its stream with an end
+# record carrying find's status and the first line it wrote to stderr, as ai-tools-setfacl's does:
+# `-ignore_readdir_race` keeps a directory removed between the directory read and its stat from failing the listing,
+# and any other non-zero status is a listing that did not complete. Every path is absolute, so the first field that is
+# not one is the record.
 ai_tools_skip_dirs__build_find_expression setgid '' "${canonical}"
-declare -a expr=( "${canonical}" -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" -type d -print0 )
+declare -a expr=( "${canonical}" -ignore_readdir_race -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" -type d -print0 )
 declare -i walk_status=0
 
-# find's own status is not the walk's: a directory it could not read gives 1, which would read as the walk's stop
-# on a match the libraries could not make.
-{ find "${expr[@]}" 2>/dev/null || true; } \
+{ listing_status=0 listing_error=""
+  listing_error="$(find "${expr[@]}" 2>&1 >&3)" || listing_status=$?
+  printf 'end\0%d\0%s\0' "${listing_status}" "${listing_error%%$'\n'*}"; } 3>&1 \
     | { declare -a skip=()
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
-        declare -i sealed=0 foreign=0 thirdparty=0 rc=0 left_entry=0 left_unread=0
-        declare root_thirdparty=false root_left_status=0
+        declare -i sealed=0 foreign=0 thirdparty=0 rc=0 left_entry=0 left_unread=0 failed=0
+        declare root_thirdparty=false root_left_status=0 listing_end="" listing_error=""
         while IFS= read -r -d '' d; do
+            if [[ "${d}" != /* ]]; then
+                if [[ "${d}" == end ]]; then
+                    IFS= read -r -d '' listing_end || listing_end=""
+                    IFS= read -r -d '' listing_error || listing_error=""
+                fi
+                break
+            fi
             _under_skip "${d}" && continue
             # The project's `.git` is ai-tools-setfacl `--with-git`'s alone, the share the claim asks about: pruned here
             # whatever the skip list holds, since an operator may clear SKIP_VCS_DIRS and a skip list that did not load
@@ -402,9 +440,15 @@ declare -i walk_status=0
                 skip+=("${d}"); continue
             fi
             rc=0; _safe_setgid "${d}" || rc=$?
-            if (( rc == 2 )); then
-                sealed=$(( sealed + 1 ))
+            if (( rc == 1 )); then
+                failed=$(( failed + 1 )); _ai_tools_setgid__record_failed_directory "${d}"
+            elif (( rc == 2 )); then
                 skip+=("${d}")          # a sealed dir takes its subtree with it
+                if ${_AI_TOOLS_SETGID__STRIP_FAILED}; then
+                    failed=$(( failed + 1 )); _ai_tools_setgid__record_failed_directory "${d}"
+                else
+                    sealed=$(( sealed + 1 ))
+                fi
                 if (( ${AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE:-0} )); then foreign=$(( foreign + 1 )); fi
             elif (( rc == 3 )); then
                 thirdparty=$(( thirdparty + 1 ))
@@ -462,13 +506,36 @@ declare -i walk_status=0
             ai_tools_log__coded warning "${_warn_code}" \
                 "left a third-party setgid bit on ${foreign} owner-only path(s) under ${canonical}"
         fi
+        if (( failed )); then
+            failed_directories="${failed} directories"; (( failed != 1 )) || failed_directories="1 directory"
+            warn MSG-N4Y8 "group or setgid changes failed on ${failed_directories}. Other directories may have been updated."
+            printf 'See /var/log/ai-tools/%s for the affected directories and failed operations.\n' "${AI_TOOLS_LOG_FILE}" >&2
+            ai_tools_log__coded warning "${_warn_code}" \
+                "group or setgid changes failed on ${failed_directories} under ${canonical}" "AI_TOOLS_RESULT=failed"
+        fi
+        # find's first stderr line is printed through log.lib.sh's sanitizer alone, since it carries a path's name.
+        if [[ "${listing_end}" != 0 ]]; then
+            warn MSG-J5G5 "could not finish scanning project directories (find exited ${listing_end:-without a status})."
+            ai_tools_log__coded warning "${_warn_code}" \
+                "could not finish scanning ${canonical} (find exited ${listing_end:-without a status})${listing_error:+: ${listing_error}}" \
+                "AI_TOOLS_RESULT=failed"
+            if [[ -n "${listing_error}" ]] && declare -F ai_tools_log__sanitize >/dev/null 2>&1; then
+                printf '  %s\n' "$(ai_tools_log__sanitize "${listing_error}")" >&2
+                printf 'Some directories may have been skipped. Check the error.\n' >&2
+            else
+                printf 'Some directories may have been skipped.\n' >&2
+            fi
+        fi
         # The counts are this subshell's, so a project root the walk left reaches the run as the status: 10
-        # for an entry, 12 for an ACL that did not read.
+        # for an entry, 12 for an ACL that did not read, ahead of 13 for a directory the walk could not write
+        # or a listing that did not complete.
         if (( root_left_status == 4 )); then exit 10; fi
         if (( root_left_status == 5 )); then exit 12; fi
+        if (( failed )) || [[ "${listing_end}" != 0 ]]; then exit 13; fi
       } || walk_status=$?
 
-# The walk's status: 1 where a match the libraries could not make stopped it, 10 and 12 where it left the project root.
+# The walk's status: 10 and 12 where it left the project root, 13 where it could not write a directory or its listing
+# did not complete, and any other where a match the libraries could not make stopped it.
 if (( walk_status == 10 )); then exit 4; fi
 if (( walk_status == 12 )); then exit 5; fi
 if (( walk_status != 0 )); then exit 1; fi

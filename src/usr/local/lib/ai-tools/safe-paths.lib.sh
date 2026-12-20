@@ -98,6 +98,20 @@ ai_tools_safe_paths__assert_safe_target() {
     return 1
 }
 
+# ai_tools_safe_paths__is_path_absent <path> Return 0 when an lstat(2) of <path> fails with ENOENT or ENOTDIR, no
+# entry at <path>, and 1 when it reads an entry or fails for any other reason (EACCES, an I/O error, no stat(1)).
+# A walk that could not pin a path it listed reads it here: a path gone since the listing is a confirmed absence, which
+# the walk does not count as a write that failed, and every other reading is one. LC_ALL=C pins the two error texts
+# it matches, the ones ai_tools_records_base__read_subject_type matches.
+ai_tools_safe_paths__is_path_absent() {
+    local described
+    described="$(LC_ALL=C stat -c %i -- "${1:-}" 2>&1)" && return 1
+    case "${described}" in
+        *': No such file or directory'|*': Not a directory') return 0 ;;
+    esac
+    return 1
+}
+
 # ai_tools_safe_paths__is_pinned_fd_at_path <fd> <path> Return 0 when the kernel names the inode <fd> holds open
 # at exactly <path>, read with readlink over /proc/self/fd; return 1 otherwise, and for a closed descriptor or an empty
 # argument.

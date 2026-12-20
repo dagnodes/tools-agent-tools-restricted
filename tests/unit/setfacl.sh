@@ -861,6 +861,177 @@ else
     fail "a plain path under the removal mode: '$(_san "${rb_out}")'"
 fi
 
+# ── A walk that could not write a path ───────────────────────────────────────────────────────────────────────────
+# A copy of the installed helper with stub functions inserted after its PATH line, which the fixed PATH does not reach:
+# chgrp, setfacl, chmod and getfacl log the call and fail on a path whose name carries a marker, stat removes a path
+# named `vanish` ahead of the pin, find exits 1 after its listing where asked, and `command -v setfacl` finds nothing
+# where asked. `bash -p` runs the copy as the helper runs, so each case drives the real walk over a fixture tree.
+section "ai-tools-setfacl: a walk that could not write a path finishes, counts it once and exits 1"
+cat > "${TESTDIR}/walk-stubs.sh" <<'STUBS'
+# The target's last component, read through /proc/self/fd, so a marker names one path and not the paths under it.
+_walk_stub_target() {
+    local last target; for last; do :; done
+    target="$(readlink -- "${last}" 2>/dev/null)" || target="${last}"
+    printf '%s' "${target##*/}"
+}
+chgrp() {
+    local t; t="$(_walk_stub_target "$@")"; printf 'chgrp %s\n' "${t}" >> "${WALK_STUB_LOG}"
+    [[ "${t}" != *fail-chgrp* ]] || return 1
+    command chgrp "$@"
+}
+setfacl() {
+    local t; t="$(_walk_stub_target "$@")"; printf 'setfacl %s %s %s\n' "$1" "$2" "${t}" >> "${WALK_STUB_LOG}"
+    [[ "${t}" != *fail-chgrp* && "${t}" != *fail-acl* ]] || return 1
+    [[ "$1" != -d || "${t}" != *fail-default* ]] || return 1
+    [[ "$2" != -x || "${t}" != *fail-strip* ]] || return 1
+    command setfacl "$@"
+}
+chmod() {
+    local t; t="$(_walk_stub_target "$@")"; printf 'chmod %s %s\n' "$2" "${t}" >> "${WALK_STUB_LOG}"
+    [[ "${t}" != *fail-chgrp* && ( "$2" != o-rwx || "${t}" != *fail-chmod* ) ]] || return 1
+    command chmod "$@"
+}
+getfacl() { local t; t="$(_walk_stub_target "$@")"; [[ "${t}" != *unread-root* ]] || return 1; command getfacl "$@"; }
+stat() { local a; for a; do [[ "${a}" != */vanish ]] || rm -f -- "${a}"; done; command stat "$@"; }
+find() {
+    command find "$@"; local s=$?
+    [[ "${WALK_STUB_FIND_FAILS:-0}" != 1 ]] || { printf "find: '/stub/unreadable': Permission denied\n" >&2; return 1; }
+    return "${s}"
+}
+command() {
+    if [[ "${WALK_STUB_NO_SETFACL:-0}" == 1 && "${1:-}" == -v && "${2:-}" == setfacl ]]; then return 1; fi
+    builtin command "$@"
+}
+STUBS
+awk -v stubs="$(cat "${TESTDIR}/walk-stubs.sh")" '{ print } /^export PATH$/ && !done { print stubs; done = 1 }' \
+    "${HELPER}" > "${TESTDIR}/setfacl-stubbed"
+walk_log="${TESTDIR}/walk-stub.log"
+# run_stubbed <log-name> <helper-args...>: the stubbed copy, its stderr in WALK_ERR, its status in WALK_RC.
+run_stubbed() {
+    local name="$1"; shift
+    : > "${walk_log}"; WALK_RC=0
+    WALK_OUT="$(WALK_STUB_LOG="${walk_log}" setsid bash -p "${TESTDIR}/setfacl-stubbed" "$@" < /dev/null \
+        2> "${TESTDIR}/${name}.err")" || WALK_RC=$?
+    WALK_ERR="$(cat "${TESTDIR}/${name}.err")"
+}
+if ! command grep -q '^_walk_stub_target' "${TESTDIR}/setfacl-stubbed"; then
+    fail "the stubbed copy of ${HELPER} does not carry the stubs -- the cases below are not evidence"
+fi
+# The tree: two paths whose chgrp fails, a directory among them holding a file, a directory whose default ACL write
+# fails after its access ACL took, an owner-only directory whose strip fails holding a file, a path removed at the pin,
+# and a plain file.
+wf="${TESTDIR}/walk-failures"
+mkdir -p "${wf}/fail-chgrp-dir" "${wf}/fail-default" "${wf}/fail-strip-sealed"
+for wf_file in fail-chgrp-file fail-chgrp-dir/inner fail-strip-sealed/inside plain vanish; do printf 'x\n' > "${wf}/${wf_file}"; done
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wf}"
+chgrp "${SANDBOX_GROUP}" "${wf}" "${wf}/fail-default" "${wf}/fail-chgrp-dir/inner" "${wf}/plain" "${wf}/vanish" \
+    "${wf}/fail-strip-sealed"
+chmod 2750 "${wf}" "${wf}/fail-default"; chmod 0750 "${wf}/fail-chgrp-dir"
+chmod 0640 "${wf}/fail-chgrp-file" "${wf}/fail-chgrp-dir/inner" "${wf}/fail-strip-sealed/inside" "${wf}/plain" "${wf}/vanish"
+setfacl -m "d:g:${SANDBOX_GROUP}:rwx" "${wf}/fail-strip-sealed"; chmod 2700 "${wf}/fail-strip-sealed"
+mk_allowlist "@ ${wf}"
+run_stubbed walk-failures "${wf}"
+assert_msg MSG-V7C5 "${WALK_ERR}" "the paths the walk could not write are counted under their own code"
+if (( WALK_RC == 1 )) && command grep -q "ACL changes failed on 4 paths" <<< "${WALK_ERR}"; then
+    pass "a walk with failed writes finishes and exits 1, each failed path counted once: 4 paths"
+else
+    fail "the walk with failed writes: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+if ! command grep -qE "^setfacl .* fail-chgrp-(file|dir)$|^chmod g\+s fail-chgrp-dir$" "${walk_log}" \
+        && command grep -qx "chgrp fail-chgrp-dir" "${walk_log}"; then
+    pass "after a failed chgrp the path takes no setgid bit, no mask, no entry and no default ACL"
+else
+    fail "a write followed the failed chgrp: $(_san "$(command grep fail-chgrp "${walk_log}")")"
+fi
+if g "${wf}/fail-chgrp-dir/inner" && g "${wf}/plain" && g "${wf}/fail-default"; then
+    pass "the walk goes on: the file under the failed directory, the plain file and the access ACL that took are written"
+else
+    fail "the walk did not go on past the failed paths: $(getfacl -p "${wf}/fail-chgrp-dir/inner" "${wf}/plain" 2>/dev/null | tr '\n' ' ')"
+fi
+if ! g "${wf}/fail-strip-sealed/inside" && dg "${wf}/fail-strip-sealed"; then
+    pass "an owner-only directory whose strip failed keeps the default entry, is counted, and keeps its subtree out of the walk"
+else
+    fail "the sealed directory whose strip failed: $(getfacl -p "${wf}/fail-strip-sealed" 2>/dev/null | tr '\n' ' '), inside $(getfacl -p "${wf}/fail-strip-sealed/inside" 2>/dev/null | tr '\n' ' ')"
+fi
+if [[ ! -e "${wf}/vanish" ]] && ! command grep -q vanish <<< "${WALK_ERR}"; then
+    pass "a path removed between the listing and the pin is not counted among the failed paths"
+else
+    fail "the path removed at the pin: $(_san "${WALK_ERR}")"
+fi
+# A tree whose one path is removed at the pin: the walk completes, exit 0 and no count.
+wv="${TESTDIR}/walk-vanish"
+mkdir -p "${wv}"; printf 'x\n' > "${wv}/vanish"; printf 'y\n' > "${wv}/plain"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${wv}"; chmod 2750 "${wv}"; chmod 0640 "${wv}/vanish" "${wv}/plain"
+mk_allowlist "@ ${wv}"
+run_stubbed walk-vanish "${wv}"
+if (( WALK_RC == 0 )) && ! command grep -qx MSG-V7C5 <<< "${WALK_ERR}" && g "${wv}/plain"; then
+    pass "a walk whose only missing path vanished at the pin exits 0 without a count"
+else
+    fail "a walk over a path removed at the pin: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+# A listing that exits 1 after it printed the paths: the walk writes what it read and exits 1 under its code.
+wl="${TESTDIR}/walk-listing"
+mkdir -p "${wl}"; printf 'x\n' > "${wl}/plain"
+chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${wl}"; chmod 2750 "${wl}"; chmod 0640 "${wl}/plain"
+mk_allowlist "@ ${wl}"
+WALK_STUB_FIND_FAILS=1 run_stubbed walk-listing "${wl}"
+assert_msg MSG-A7R8 "${WALK_ERR}" "a listing that did not complete is reported under its own code"
+if (( WALK_RC == 1 )) && g "${wl}/plain" && command grep -qF "find: '/stub/unreadable': Permission denied" <<< "${WALK_ERR}"; then
+    pass "a listing that exits 1 after its paths: the paths it printed are written, find's error is shown, and the walk exits 1"
+else
+    fail "a listing that failed: rc=${WALK_RC}, plain $(getfacl -p "${wl}/plain" 2>/dev/null | tr '\n' ' ')"
+fi
+run_stubbed walk-listing-control "${wl}"
+if (( WALK_RC == 0 )) && ! command grep -qx MSG-A7R8 <<< "${WALK_ERR}"; then
+    pass "control: the same tree with the listing that completes exits 0"
+else
+    fail "control: the stubbed copy over a listing that completes: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
+fi
+# No setfacl on the host: the grant walk and the removal mode each exit 1 under MSG-V3W8 with the tree as it was.
+wn="${TESTDIR}/walk-no-setfacl"
+mkdir -p "${wn}"; printf 'x\n' > "${wn}/plain"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wn}"; chmod 0750 "${wn}"; chmod 0644 "${wn}/plain"
+mk_allowlist "@ ${wn}"
+for wn_mode in grant removal; do
+    wn_args=("${wn}"); [[ "${wn_mode}" == grant ]] || wn_args=(--remove-other-bits "${wn}")
+    WALK_STUB_NO_SETFACL=1 run_stubbed "walk-no-setfacl-${wn_mode}" "${wn_args[@]}"
+    if (( WALK_RC == 1 )) && command grep -qx MSG-V3W8 <<< "${WALK_ERR}" && ! g "${wn}/plain" \
+            && [[ "$(stat -c '%a %G' "${wn}/plain")" == "644 ${PROJECTS_GROUP}" ]]; then
+        pass "without setfacl the ${wn_mode} mode exits 1 under MSG-V3W8 and leaves the tree as it was"
+    else
+        fail "without setfacl, ${wn_mode}: rc=${WALK_RC}, $(stat -c '%a %G' "${wn}/plain"), $(_san "${WALK_ERR}")"
+    fi
+done
+# The removal mode over a root it leaves: 4 for another account's entry and 5 for an ACL that does not read, the root's
+# own permissions for others removed, and 1 where the removal on a path it leaves fails.
+rr="${TESTDIR}/removal-root" ru="${TESTDIR}/unread-root" rc_dir="${TESTDIR}/removal-chmod"
+for rr_dir in "${rr}" "${ru}" "${rc_dir}"; do mkdir -p "${rr_dir}"; printf 'x\n' > "${rr_dir}/plain"; done
+printf 'x\n' > "${rc_dir}/fail-chmod-left"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${rr}" "${ru}" "${rc_dir}"
+chmod 0755 "${rr}" "${ru}"; chmod 0750 "${rc_dir}"; chmod 0644 "${rr}/plain" "${ru}/plain" "${rc_dir}/fail-chmod-left"
+setfacl -n -m "u:65533:rwx,m::r-x" "${rr}"
+setfacl -n -m "u:65533:rw-,m::r--" "${rc_dir}/fail-chmod-left"
+mk_allowlist "@ ${rr}" "@ ${ru}" "@ ${rc_dir}"
+run_stubbed removal-root --remove-other-bits "${rr}"
+if (( WALK_RC == 4 )) && command grep -qx MSG-W9K4 <<< "${WALK_ERR}" && (( (8#$(stat -c '%a' "${rr}") & 07) == 0 )); then
+    pass "the removal mode over a root left for an entry exits 4, the root's permissions for others removed"
+else
+    fail "the removal over a left root: rc=${WALK_RC}, $(stat -c '%a' "${rr}"), $(_san "${WALK_ERR}")"
+fi
+run_stubbed unread-root --remove-other-bits "${ru}"
+if (( WALK_RC == 5 )) && command grep -qx MSG-E5K8 <<< "${WALK_ERR}" && (( (8#$(stat -c '%a' "${ru}") & 07) == 0 )); then
+    pass "the removal mode over a root whose ACL does not read exits 5, the root's permissions for others removed"
+else
+    fail "the removal over an unread root: rc=${WALK_RC}, $(stat -c '%a' "${ru}"), $(_san "${WALK_ERR}")"
+fi
+run_stubbed removal-chmod --remove-other-bits "${rc_dir}"
+if (( WALK_RC == 1 )) && [[ "$(stat -c '%a' "${rc_dir}/fail-chmod-left")" == 644 ]] \
+        && command grep -qx MSG-V7C5 <<< "${WALK_ERR}"; then
+    pass "a removal whose chmod fails exits 1 from the helper, the path counted"
+else
+    fail "a removal whose chmod fails: rc=${WALK_RC}, $(stat -c '%a' "${rc_dir}/fail-chmod-left"), $(_san "${WALK_ERR}")"
+fi
+
 section "ai-tools-setfacl: a root overlapping an operator's ai-tools configuration is refused"
 # The projects user's real ~/.config, which holds ~/.config/ai-tools, read as root. The fixture registry does not list
 # it, so a helper that did not refuse would exit 0 without acting; the first section's walk over a listed root is
