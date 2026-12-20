@@ -852,22 +852,23 @@ the launch proceeds through creates the clone unlabelled, and every other keeps 
 the clone's opening (`_ai_tools_ai_tools__find_clone_opening_conflict`) is driven over a private fixture clone
 in the sandbox group: a file whose masked entry the opening's chmod would widen stops it with both masks, the same file
 among the locked paths does not, a default entry the template's default mask would widen stops it under the default set,
-an area default naming another account stops it naming the area, a path in another group stops it without an ACL,
-with one and with a mask already `rwx`, and a walk that failed, a record that did not read, and an area default ACL
-that did not read or did not validate each stop it with their own kind, beside the clone under an area without a default
-ACL, and under one of the sandbox group's entry, as the controls. The merge is held to the template the check read,
-with a second read of the area stubbed to differ or to fail, and an empty template writes no ACL. The fresh-clone row
-runs `clone_privately` in the real clone area as the operator outside `SANDBOX_GROUP`, with neither the operator's
-nor the system's git configuration, and reads every path in the sandbox group ahead of the gate, beside the same clone
-with one file in the operator's group as the control. The owner-side read's `left-paths` record is held to the whole
-scan, past the masked-entry records the cap writes, its counts to canonical decimals within the bound and to a list no
-longer than its totals, and the claim's parser to reading it as its own record. The clone's group is driven
-as the projects user outside `SANDBOX_GROUP`, over a clone area of the real one's owner, group and mode:
-through `clone_privately`, `normalize_clone`, the two root helpers `sandbox_finalize` runs, and a ref and a file written
-afterwards, with each stage's mode and owner per path printed as `note` lines, so a run before a change and one after it
-compare as a table. Its control is the operator's `setfacl -b` on a fresh root, which must clear the setgid bit
-for the fixture to show the defect, and the last check reads the files, the ref and the locked secret as the sandbox
-account.
+an area default granting another account a permission stops it naming the area while one of `---` passes, a path
+in another group stops it without an ACL, with one and with a mask already `rwx`, and a walk that failed, a record
+that did not read, and an area default ACL that did not read or did not validate each stop it with their own kind,
+beside the clone under an area without a default ACL, and under one of the sandbox group's entry, as the controls.
+The merge is held to the template the check read, with a second read of the area stubbed to differ or to fail,
+and an empty template writes no ACL. The fresh-clone row runs `clone_privately` in the real clone area as the operator
+outside `SANDBOX_GROUP`, with neither the operator's nor the system's git configuration, and reads every path
+in the sandbox group ahead of the gate, beside the same clone with one file in the operator's group as the control;
+the opening's own reading, under the area's ACL as the layout installs it, reads the clone clean and stops at that file.
+The owner-side read's `left-paths` record is held to the whole scan, past the masked-entry records the cap writes, its
+counts to canonical decimals within the bound and to a list no longer than its totals, and the claim's parser to reading
+it as its own record. The clone's group is driven as the projects user outside `SANDBOX_GROUP`, over a clone area
+of the real one's owner, group and mode: through `clone_privately`, `normalize_clone`, the two root helpers
+`sandbox_finalize` runs, and a ref and a file written afterwards, with each stage's mode and owner per path printed
+as `note` lines, so a run before a change and one after it compare as a table. Its control is the operator's
+`setfacl -b` on a fresh root, which must clear the setgid bit for the fixture to show the defect, and the last check
+reads the files, the ref and the locked secret as the sandbox account.
 
 `project-permissions.sh` pins the checks that scan and the claim's verification rest on, unprivileged
 and against the checkout: every way `restorecon`'s output can be incomplete is asserted to read unknown, not `match`,

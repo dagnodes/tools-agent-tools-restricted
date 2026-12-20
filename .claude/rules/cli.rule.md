@@ -1538,13 +1538,13 @@ removes the default ACL alone (`setfacl -k`), which changes neither, and the bit
    `normalize_clone` would write, as the operator, with the masks of each of its writes
    (`_ai_tools_ai_tools__find_clone_opening_conflict`): the group bits `chmod g+rwX` raises, then, where the area has
    a default ACL, the merge's access mask and, on a directory, the area's default mask. Ahead of the first write
-   the setup stops under `MSG-F9B2` where the template names an identity other than the operator, the sandbox account,
-   the sandbox group and the operators group, since the merge writes that entry on every path; under `MSG-W5B2`
-   at a path in a group other than the sandbox group or the operators group, whatever its bits, since `chmod g+rwX`
-   raises its group bits and the merge writes the template's `group::` entry over its own; under `MSG-B3Q8` at a path
-   whose named entry one of the masks adds a bit to; and under `MSG-S6N9` where the walk did not complete, a path's ACL
-   did not read, or the area's default ACL did not read or validate. A stop leaves the clone's files and the guard
-   as they were.
+   the setup stops under `MSG-F9B2` where the template grants a permission to an identity other than the operator,
+   the sandbox account, the sandbox group and the operators group, since the merge writes that entry on every path,
+   and an entry of `---`, which does not grant a permission, passes; under `MSG-W5B2` at a path in a group other than
+   the sandbox group or the operators group, whatever its bits, since `chmod g+rwX` raises its group bits and the merge
+   writes the template's `group::` entry over its own; under `MSG-B3Q8` at a path whose named entry one of the masks
+   adds a bit to; and under `MSG-S6N9` where the walk did not complete, a path's ACL did not read, or the area's default
+   ACL did not read or validate. A stop leaves the clone's files and the guard as they were.
 4. Labels the clone while its root is still owner-only (`relabel_clone`).
 5. Opens the tree with `normalize_clone`: group `rwX` and, from the template step 3 read, the ACL the area would have
    given each path, with every path the gate locked pruned. It does not read the area again, so the merge writes

@@ -1438,6 +1438,16 @@ else
         fail "an area default naming another account read as: ${op_out:-<none>}"
     fi
     setfacl -k "${op_area}"
+    # An entry of --- for another account does not grant a permission, so the merge writing it on every path
+    # narrows that account.
+    setfacl -m "d:u:65534:---" "${op_area}"
+    op_out="$(call_script "${opening_case}" "${op_clone}" none 2>/dev/null || true)"
+    if [[ "${op_out}" == "rc=0 kind= path= "*"template="*"user:65534:---"* ]]; then
+        pass "an area default entry granting another account nothing passes, and the template carries it"
+    else
+        fail "an area default entry of ---: ${op_out:-<none>}"
+    fi
+    setfacl -k "${op_area}"
     # A path in another group stops the opening whatever its bits: owner-only without an ACL, with an ACL that does not
     # hold another account's entry, and with a mask already at rwx.
     for op_group_case in "no-acl" "acl:g:${SANDBOX_GROUP}:rwx,m::---" "acl-full:g:${SANDBOX_GROUP}:rwx,m::rwx"; do
@@ -1873,12 +1883,24 @@ else
         else
             fail "a fresh clone in ${fc_area}: ${fc_count} paths read, outside ${SANDBOX_GROUP}: $(_san "${fc_stray//$'\n'/ | }")"
         fi
+        # The opening's own reading over the same clone, with the clone area's default ACL as the layout installs it:
+        # clean while every path is in the sandbox group, and stopped at the one path moved to the operator's group.
+        # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
+        fc_opening='rc=0; _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" >/dev/null 2>&1 || rc=$?
+            printf "rc=%s kind=%s path=%s\n" "${rc}" "${CLONE_OPENING_KIND}" "${CLONE_OPENING_PATH}"'
+        fc_before="$(call_script "${fc_opening}" "${fc_clone}" 2>/dev/null || true)"
         runuser -u "${PROJECTS_USER}" -- chgrp -- "${PROJECTS_GROUP}" "${fc_clone}/plain.txt"
         fc_state="$(fc_read)" || fc_state=""
         if [[ "${fc_state%count=*}" == "${fc_clone}/plain.txt"$'\n' ]]; then
             pass "control: the read names a path the operator moved to ${PROJECTS_GROUP}, and that path alone"
         else
             fail "control: the read over a path moved to ${PROJECTS_GROUP} gave $(_san "${fc_state//$'\n'/ | }")"
+        fi
+        fc_after="$(call_script "${fc_opening}" "${fc_clone}" 2>/dev/null || true)"
+        if [[ "${fc_before}" == "rc=0 kind= path=" && "${fc_after}" == "rc=1 kind=group path=${fc_clone}/plain.txt" ]]; then
+            pass "the opening reads the fresh clone clean under the area's ACL, and stops at the path moved to ${PROJECTS_GROUP}"
+        else
+            fail "the opening over the fresh clone: before '${fc_before:-<none>}', after '${fc_after:-<none>}'"
         fi
     fi
 fi

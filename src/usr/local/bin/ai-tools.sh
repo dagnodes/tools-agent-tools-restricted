@@ -2524,11 +2524,12 @@ normalize_clone() {
 # with CLONE_OPENING_TEMPLATE holding the merge normalize_clone writes, when the opening may write.
 #
 # The clone area's default ACL is read once, numeric, and validated whole through the claim's calculation, and leaves
-# a template, its entries joined by `,`, an absent default, which is an empty template and no merge, or a reading that
-# did not complete or did not validate (`area`), a mask outside the `rwx` shape among them. The template is checked for
-# what it grants: the merge writes its named entries on every path, so one for an identity the reading does not pass
-# over -- the operator, the sandbox account, the sandbox group and the operators group a path under the area takes --
-# stops the opening (`template`), naming the area and the entry.
+# a template, its entries joined by `,`, an absent default, which is an empty template and no merge, or a reading
+# that did not complete or did not validate (`area`), a mask outside the `rwx` shape among them. The template is checked
+# for what it grants: the merge writes its named entries on every path, so one granting a permission to an identity
+# the reading does not pass over -- the operator, the sandbox account, the sandbox group and the operators group a path
+# under the area takes -- stops the opening (`template`), naming the area and the entry. An entry of `---` does not
+# grant a permission, and the merge writing it narrows that identity.
 #
 # The paths are the ones normalize_clone writes: every directory and regular file of the clone, the root and owner-only
 # paths among them, without each <locked-path> and what is under it, read as this account
