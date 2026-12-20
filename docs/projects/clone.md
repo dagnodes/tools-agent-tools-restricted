@@ -62,14 +62,18 @@ the command with the clone on disk, private and unregistered, and a guard
 `CLAUDE.md` inside it that tells a session to wait until the lockdown runs.
 A clone SELinux could not label stops the command too, before anything in it is
 opened, with the clone private and unregistered. So does a clone
-in which opening would widen another account's ACL entry, and one whose ACLs
-the command could not read: the stop names the path and the entry,
+in which opening would widen another account's ACL entry, a clone holding
+a path in a group other than the sandbox group, a sandbox area whose default
+ACL names another account, and a clone whose ACLs the command could not read.
+The stop names the path with the entry or the group, the area with its entry,
 or the reading that failed, and the clone stays private and unregistered until
-you remove or narrow the entry, keeping the clone's own directory owner-only,
-and resume. On a host where SELinux runs without the `ai-tools-selinux` policy,
-the command says the clone is not labelled and goes on; installing the policy
-labels it. Your real `CLAUDE.md`, where there is one, is kept beside it
-as `CLAUDE.md.bak`. The gate and the order it imposes are
+the cause is corrected, with the clone's own directory kept owner-only, and you
+resume. A git configuration that changes modes under `.git`, such
+as `core.sharedRepository`, can leave paths there in your own group. On a host
+where SELinux runs without the `ai-tools-selinux` policy, the command says
+the clone is not labelled and goes on; installing the policy labels it. Your
+real `CLAUDE.md`, where there is one, is kept beside it as `CLAUDE.md.bak`.
+The gate and the order it imposes are
 [ref-section-u9a9](../../.claude/rules/cli.rule.md#ref-section-u9a9).
 
 ## Resume a clone that stopped
