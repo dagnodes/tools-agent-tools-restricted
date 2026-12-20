@@ -299,8 +299,9 @@ ai_tools_project_permissions__check_label_batch() {
 # NUL-separated path in <list-file> with an errno-preserving lstat and fill the caller's indexed <outcome-array>,
 # in list order, with `exists`, `gone` (ENOENT or ENOTDIR: no entry at that path), or `unknown` (any other error: EACCES
 # from an ancestor without search permission for the caller, ELOOP, EIO). A dangling symlink exists. The paths stay
-# bytes from the file to os.lstat, so a name that is not UTF-8 is looked up as it is. python3 failing, a token outside
-# those three, or a count differing from the list's makes every entry `unknown`; a list the redirect fails to open
+# bytes from the file to os.lstat, so a name that is not UTF-8 is looked up as it is. python3 failing, a list whose last
+# path does not end in a NUL, a token outside those three, or a count differing from the list's makes every entry
+# `unknown`, since a list cut inside a path names a path that was not listed; a list the redirect fails to open
 # returns 1 with the array empty. `-I` keeps the interpreter from importing a module out of the caller's working
 # directory.
 ai_tools_project_permissions__read_lstat_outcomes() {
@@ -312,9 +313,11 @@ ai_tools_project_permissions__read_lstat_outcomes() {
     mapfile -d '' -t _paths 2>/dev/null < "${_list}" || return 1
     { /usr/bin/python3 -I -c '
 import errno, os, sys
-paths = sys.stdin.buffer.read().split(b"\0")
-if paths and paths[-1] == b"":
-    paths.pop()
+data = sys.stdin.buffer.read()
+if data and not data.endswith(b"\0"):
+    sys.stderr.write("the path list ends inside a path\n")
+    sys.exit(3)
+paths = data.split(b"\0")[:-1]
 for path in paths:
     try:
         os.lstat(path)
@@ -651,7 +654,9 @@ _ai_tools_project_permissions__evaluate_group() {
 # for a value that is not a whole valid ACL, ahead of any reader's filter: a tag outside acl(5)'s six, a permission
 # field outside `rwx`, a qualifier on an entry that takes none or none on one that does, an identity twice, a base entry
 # missing, a named entry without a mask, and the header alone. The kernel writes every value it returns in that form,
-# so a value outside it is not read as an ACL with or without another account's entry.
+# so a value outside it is not read as an ACL with or without another account's entry. `read_path_list` reads
+# the NUL-separated list on stdin and exits 3 for one whose last path does not end in a NUL, since a list cut inside
+# a path names a path that was not listed.
 readonly _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER='
 import errno, os, stat, struct, sys
 
@@ -671,6 +676,13 @@ def open_under_root(project_root_fd, root, path, opened):
     fd = os.open(path_components[-1], os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
     opened.append(fd)
     return fd
+
+def read_path_list():
+    data = sys.stdin.buffer.read()
+    if data and not data.endswith(b"\0"):
+        sys.stderr.write("the path list ends inside a path\n")
+        sys.exit(3)
+    return data.split(b"\0")[:-1]
 
 def decode_acl(data):
     if len(data) < 4 or (len(data) - 4) % 8 or struct.unpack_from("<I", data, 0)[0] != 2:
@@ -705,27 +717,35 @@ def decode_acl(data):
 # every fact the answer rests on is read from the final object, which is a hit only while it is a regular file held
 # by <operator-uid> in <sandbox-gid> with a group or other bit: an owner-only file is the operator's seal,
 # which the walk leaves alone, so listing one would put it on every re-claim. A path without an access ACL,
-# on a filesystem without ACLs, or no longer present when it is opened is not a hit. Returns 0 when every path was read.
-# Returns 1 with <detail-var> naming why -- a path outside <root>, a directory on its way that is no longer one (a
-# symlink swapped in among them), a path that could not be opened or read, a read of the descriptor held that failed,
-# an ACL that does not decode, python3 failing, its output that could not be read, an identity that is not a number --
-# and <paths-array> holding the hits read before it: an unread path is not one without the entries. `-I`
-# as for the lstat reader.
+# on a filesystem without ACLs, or no longer present when it is opened is not a hit. The reader closes its output with
+# an `end` record counting the hits before it and the paths it read, as the ACL records reader does. Returns 0 when every
+# path was read and the output is whole. Returns 1 with <detail-var> naming why -- a path outside <root>, a directory
+# on its way that is no longer one (a symlink swapped in among them), a path that could not be opened or read, a read
+# of the descriptor held that failed, an ACL that does not decode, a list whose last path does not end in a NUL, python3
+# failing, its output that could not be read, an output cut short or whose end record is absent or counts otherwise,
+# an identity that is not a number -- and <paths-array> holding the hits read whole before it: an unread path is not one
+# without the entries. `-I` as for the lstat reader.
 ai_tools_project_permissions__find_paths_with_narrow_acl_entries() {
-    local _list="$1" _work="$2" _root="$3" _operator_uid="$4" _sandbox_gid="$5" _status=0 _first=""
+    local _list="$1" _work="$2" _root="$3" _operator_uid="$4" _sandbox_gid="$5" _status=0 _first="" _capture_detail=""
+    local -i _listed_count
     local -n _narrow_paths="$6" _narrow_detail="$7"
+    local -a _listed=()
     _narrow_paths=() _narrow_detail=""
     if [[ ! "${_operator_uid}" =~ ^[0-9]+$ || ! "${_sandbox_gid}" =~ ^[0-9]+$ ]]; then
         _narrow_detail="the operator or the sandbox group did not resolve to an id"
         return 1
     fi
+    if ! mapfile -d '' -t _listed 2>/dev/null < "${_list}"; then
+        _narrow_detail="the path list could not be read"
+        return 1
+    fi
+    _listed_count="${#_listed[@]}"
     { /usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}"'
 root, uid, gid = os.fsencode(sys.argv[1]).rstrip(b"/"), int(sys.argv[2]), int(sys.argv[3])
-paths = sys.stdin.buffer.read().split(b"\0")
-if paths and paths[-1] == b"":
-    paths.pop()
+paths = read_path_list()
 no_value = {errno.ENODATA, errno.EOPNOTSUPP}
 unread = None
+hits = 0
 project_root_fd = os.open(root, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
 for path in paths:
     opened_component_fds = []
@@ -764,25 +784,57 @@ for path in paths:
     for tag, perm, ident in entries:
         if ((tag == 0x02 and ident == uid) or (tag == 0x08 and ident == gid)) and perm & 7 != 7:
             sys.stdout.buffer.write(path + b"\0")
+            hits += 1
             break
+sys.stdout.buffer.write(b"end\0%d\0%d\0" % (hits, len(paths)))
 if unread:
     sys.stderr.write(unread + "\n")
     sys.exit(4)
 ' "${_root}" "${_operator_uid}" "${_sandbox_gid}" < "${_list}" > "${_work}/narrow.out" 2> "${_work}/narrow.err"; } 2>/dev/null \
         || _status=$?
-    if ! mapfile -d '' -t _narrow_paths 2>/dev/null < "${_work}/narrow.out"; then
-        _narrow_paths=()
-        _narrow_detail="the ACL reader's output could not be read"
-        return 1
+    if ! _ai_tools_project_permissions__read_narrow_capture "${_work}/narrow.out" "${_listed_count}" _narrow_paths \
+            _capture_detail; then
+        (( _status != 0 )) || _status=1
     fi
     (( _status == 0 )) && [[ -f "${_work}/narrow.err" && ! -s "${_work}/narrow.err" ]] && return 0
     IFS= read -r _first 2>/dev/null < "${_work}/narrow.err" || true
     if (( _status == 4 )); then
         _narrow_detail="an ACL could not be read: ${_first}"
+    elif [[ -n "${_capture_detail}" && -z "${_first}" ]]; then
+        _narrow_detail="${_capture_detail}"
     else
         _narrow_detail="the ACL reader exited ${_status}${_first:+: ${_first}}"
     fi
     return 1
+}
+
+# _ai_tools_project_permissions__read_narrow_capture <capture-file> <listed-count> <paths-array> <detail-var>  -- fill
+# <paths-array> with the hits ai_tools_project_permissions__find_paths_with_narrow_acl_entries's reader wrote
+# to <capture-file>, without its `end` record, and return 0 when the output is whole: every field complete, and the last
+# three the `end` record counting the hits before it and <listed-count> paths. A hit is an absolute path, so the first
+# `end` field opens the end record. Returns 1 with <detail-var> naming what is missing -- a capture that does not read,
+# a field cut short, an `end` record absent or cut, or one whose counts differ -- and <paths-array> holding the whole
+# hits ahead of it.
+_ai_tools_project_permissions__read_narrow_capture() {
+    local _file="$1" _listed_count="$2"
+    local -i _end_index
+    local -n _narrow_capture_paths="$3" _narrow_capture_detail="$4"
+    _narrow_capture_paths=() _narrow_capture_detail=""
+    _ai_tools_project_permissions__read_terminated_fields "${_file}" _narrow_capture_paths _narrow_capture_detail \
+        || true
+    for (( _end_index = 0; _end_index < ${#_narrow_capture_paths[@]}; _end_index++ )); do
+        [[ "${_narrow_capture_paths[_end_index]}" != end ]] || break
+    done
+    if (( _end_index + 3 == ${#_narrow_capture_paths[@]} )); then
+        if [[ -z "${_narrow_capture_detail}" && ( "${_narrow_capture_paths[_end_index+1]}" != "${_end_index}" \
+                || "${_narrow_capture_paths[_end_index+2]}" != "${_listed_count}" ) ]]; then
+            _narrow_capture_detail="the ACL reader's end record counts ${_narrow_capture_paths[_end_index+1]} hit(s) of ${_narrow_capture_paths[_end_index+2]} path(s), not ${_end_index} of ${_listed_count}"
+        fi
+    elif [[ -z "${_narrow_capture_detail}" ]]; then
+        _narrow_capture_detail="the ACL reader's output ends without its end record"
+    fi
+    _narrow_capture_paths=("${_narrow_capture_paths[@]:0:_end_index}")
+    [[ -z "${_narrow_capture_detail}" ]]
 }
 
 # _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_ACL_RECORDS  -- the body ai_tools_project_permissions__read_project_acl_records
@@ -798,9 +850,7 @@ uid, sandbox_uid, gid = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 if sys.argv[5] not in ("claim", "every"):
     raise SystemExit("the selection is not one the reader takes")
 select_every = sys.argv[5] == "every"
-paths = sys.stdin.buffer.read().split(b"\0")
-if paths and paths[-1] == b"":
-    paths.pop()
+paths = read_path_list()
 no_value = {errno.ENODATA, errno.EOPNOTSUPP}
 unread = None
 records = 0
@@ -908,7 +958,7 @@ if unread:
 # and neither is a path under <root> the walk does not write. Returns 0 when every path was read and the stream is
 # whole (_ai_tools_project_permissions__read_record_capture), and 1 with <detail-var> naming the first path
 # that was not, or why the reader did not finish (python3 failing, <root> not opening, an id that is not a number,
-# a stream cut short), with the whole records read before it kept.
+# a list whose last path does not end in a NUL, a stream cut short), with the whole records read before it kept.
 ai_tools_project_permissions__read_project_acl_records() {
     _ai_tools_project_permissions__read_acl_records claim "$@"
 }
@@ -960,20 +1010,39 @@ _ai_tools_project_permissions__read_acl_records() {
     return 1
 }
 
+# _ai_tools_project_permissions__read_terminated_fields <capture-file> <fields-array> <detail-var>  -- fill
+# <fields-array> with the NUL-terminated fields an ACL reader wrote to <capture-file>, and return 0 when the capture
+# reads and its last field ends in a NUL. Returns 1 with <detail-var> naming why -- a capture that does not read,
+# with <fields-array> empty, or one that ends inside a field, whose cut field is left out of <fields-array>.
+_ai_tools_project_permissions__read_terminated_fields() {
+    local _file="$1" _last_byte=""
+    local -n _terminated_fields="$2" _terminated_detail="$3"
+    _terminated_fields=() _terminated_detail=""
+    if ! mapfile -d '' -t _terminated_fields 2>/dev/null < "${_file}" \
+            || ! _last_byte="$(tail -c 1 -- "${_file}" 2>/dev/null | od -An -tx1 2>/dev/null)"; then
+        _terminated_fields=()
+        _terminated_detail="the ACL reader's output could not be read"
+        return 1
+    fi
+    [[ -n "${_last_byte}" && "${_last_byte//[[:space:]]/}" != 00 ]] || return 0
+    _terminated_fields=("${_terminated_fields[@]:0:${#_terminated_fields[@]}-1}")
+    _terminated_detail="the ACL reader's output ends inside a field"
+    return 1
+}
+
 # _ai_tools_project_permissions__read_record_capture <capture-file> <listed-count> <records-array> <detail-var>  -- fill
 # <records-array> with the five-field records the ACL records reader wrote to <capture-file>, without its `end` record,
 # and return 0 when the stream is whole: every record complete, and the last one the `end` record counting the records
 # before it and <listed-count> paths. Returns 1 with <detail-var> naming what is missing -- a capture that does not
-# read, a record cut short, an `end` record absent, or one whose counts differ -- and <records-array> holding
-# the complete records ahead of the cut.
+# read, a record cut short, a field cut short among them, an `end` record absent, or one whose counts differ -- and
+# <records-array> holding the complete records ahead of the cut.
 _ai_tools_project_permissions__read_record_capture() {
     local _file="$1" _listed_count="$2" _count _last _counted_records _counted_paths
     local -n _capture_records="$3" _capture_detail_out="$4"
     _capture_records=() _capture_detail_out=""
-    if ! mapfile -d '' -t _capture_records 2>/dev/null < "${_file}"; then
-        _capture_records=()
-        _capture_detail_out="the ACL reader's output could not be read"
-        return 1
+    if ! _ai_tools_project_permissions__read_terminated_fields "${_file}" _capture_records _capture_detail_out; then
+        (( ${#_capture_records[@]} )) || return 1
+        _capture_detail_out="the ACL reader's output ends inside a record"
     fi
     _count="${#_capture_records[@]}"
     if (( _count % 5 )); then

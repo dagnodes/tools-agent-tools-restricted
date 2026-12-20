@@ -355,6 +355,21 @@ rc=0
 ai_tools_project_permissions__read_lstat_outcomes "${work}/no-such-list" "${work}" lstat_failed || rc=$?
 (( rc == 1 && ${#lstat_failed[@]} == 0 )) && pass "lstat_outcomes: an unreadable list returns 1, no outcome" \
     || fail "lstat_outcomes with no list: rc=${rc}, ${#lstat_failed[@]} outcome(s)"
+# A list cut inside its last path names a path that was not listed, `${tree}/fil` for `${tree}/file`, which would read
+# as gone; the cut list makes every entry unknown. The control is the same path ending in its NUL.
+printf '%s\0%s' "${tree}/dir" "${tree}/fil" > "${work}/lstat-cut.list"
+lstat_failed=()
+ai_tools_project_permissions__read_lstat_outcomes "${work}/lstat-cut.list" "${work}" lstat_failed
+lstat_joined="$(printf '%s ' "${lstat_failed[@]}")"
+[[ "${lstat_joined}" == "unknown unknown " ]] \
+    && pass "lstat_outcomes: a list whose last path does not end in a NUL makes every path unknown" \
+    || fail "lstat_outcomes over an unterminated list: ${lstat_joined}"
+printf '%s\0%s\0' "${tree}/dir" "${tree}/fil" > "${work}/lstat-cut.list"
+ai_tools_project_permissions__read_lstat_outcomes "${work}/lstat-cut.list" "${work}" lstat_failed
+lstat_joined="$(printf '%s ' "${lstat_failed[@]}")"
+[[ "${lstat_joined}" == "exists gone " ]] \
+    && pass "lstat_outcomes: control: the same list ending in its NUL reads exists and gone" \
+    || fail "lstat_outcomes: control over a terminated list: ${lstat_joined}"
 
 # ── Group and ACL ─────────────────────────────────────────────────────────────────────────────────────────────────
 section "project-permissions: the ACL reader and the mask scope (acl(5)) (unit)"
@@ -1034,6 +1049,19 @@ feed"
         else
             skip "narrow entries: an unreadable path" "root reads through a closed directory"
         fi
+        # A list cut inside its last path names a path that was not listed, so the reader does not read it, beside
+        # the same path with its NUL as the control.
+        printf '%s' "${ne}/user-narrow" > "${work}/narrow.list"
+        narrow_status=0 narrow_detail=""; narrow_hits=()
+        ai_tools_project_permissions__find_paths_with_narrow_acl_entries "${work}/narrow.list" "${work}" "${ne}" \
+            "${my_uid}" "${my_gid}" narrow_hits narrow_detail || narrow_status=$?
+        if (( narrow_status == 1 && ${#narrow_hits[@]} == 0 )) && [[ "${narrow_detail}" == *"ends inside a path"* ]]; then
+            pass "narrow entries: a list whose last path does not end in a NUL -> status 1 (${narrow_detail})"
+        else
+            fail "narrow entries: an unterminated list -> status ${narrow_status} [${narrow_hits[*]:-}] (${narrow_detail})"
+        fi
+        assert_narrow_acl_entry_paths "control: the same path ending in its NUL" 0 "$(printf '%q ' "${ne}/user-narrow")" \
+            "${my_uid}" "${ne}/user-narrow"
     else
         skip "narrow entries" "setfacl refused an ACL on ${TESTDIR}"
     fi
@@ -1131,6 +1159,17 @@ feed"
         assert_acl_records "control: the same path through the real directory" 0 \
             "acl:/sub/inner:f:user:65533:rw- " "${ma}/sub/inner"
         assert_acl_records "a path outside the root" 1 "unread:${TESTDIR}/outside:: " "${TESTDIR}/outside"
+        # A list cut inside its last path: the reader stops before its first record, and the stream holds no end
+        # record. The control is the same path with its NUL, in assert_acl_records above.
+        printf '%s' "${ma}/other-group" > "${work}/masked.list"
+        cut_status=0 cut_detail=""; cut_records=()
+        ai_tools_project_permissions__read_project_acl_records "${work}/masked.list" "${work}" "${ma}" "${scan_uid}" 2 \
+            "${scan_gid}" cut_records cut_detail || cut_status=$?
+        if (( cut_status == 1 && ${#cut_records[@]} == 0 )) && [[ "${cut_detail}" == *"ends inside a path"* ]]; then
+            pass "scan reader: a list whose last path does not end in a NUL -> status 1 (${cut_detail})"
+        else
+            fail "scan reader: an unterminated list -> status ${cut_status} [${cut_records[*]:-}] (${cut_detail})"
+        fi
         if (( EUID != 0 )); then
             mkdir -p "${ma}/closed"; : > "${ma}/closed/inside"; chmod 0000 "${ma}/closed"
             assert_acl_records "a path that does not open, after a record" 1 \
@@ -1225,7 +1264,42 @@ record_stream acl /p/a f 640 "user::rw-" end 2 2 "" ""
 capture_is "an end record counting another number of records" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
 record_stream acl /p/a f 640 "user::rw-" unread /p/b f
 capture_is "a stream cut inside a record" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
+# The last field cut short leaves five fields, the last without its NUL: the record goes with it.
+record_stream acl /p/a f 640 "user::rw-" acl /p/b f 640; printf 'user::r' >> "${work}/stream"
+capture_is "a stream cut inside its last field" "${work}/stream" 2 1 "acl /p/a f 640 user::rw-"
 capture_is "a capture that does not read" "${work}/no-such-stream" 2 1 ""
+
+# _ai_tools_project_permissions__read_narrow_capture over crafted streams: the narrow reader's hits end in an `end`
+# record counting them and the paths listed, and a stream short of it, cut inside it or inside a hit, or counting
+# otherwise is incomplete, with the whole hits before the cut kept.
+narrow_capture_is() {  # narrow_capture_is <what> <file> <listed-count> <want-status> <want-paths>
+    local status=0 detail="" got=""
+    local -a paths=()
+    _ai_tools_project_permissions__read_narrow_capture "$2" "$3" paths detail || status=$?
+    got="${paths[*]:-}"
+    if (( status == $4 )) && [[ "${got}" == "$5" ]]; then
+        pass "narrow stream: $1 -> ${status} [${got}]${detail:+ (${detail})}"
+    else
+        fail "narrow stream: $1 -> ${status} [${got}] (${detail}), want $4 [$5]"
+    fi
+}
+record_stream /p/a end 1 2
+narrow_capture_is "a whole stream" "${work}/stream" 2 0 "/p/a"
+record_stream end 0 2
+narrow_capture_is "a whole stream without a hit" "${work}/stream" 2 0 ""
+record_stream /p/a
+narrow_capture_is "a stream short of its end record" "${work}/stream" 2 1 "/p/a"
+record_stream /p/a end 1
+narrow_capture_is "a stream cut inside its end record" "${work}/stream" 2 1 "/p/a"
+record_stream /p/a end 2 2
+narrow_capture_is "an end record counting another number of hits" "${work}/stream" 2 1 "/p/a"
+record_stream /p/a end 1 3
+narrow_capture_is "an end record counting another number of paths" "${work}/stream" 2 1 "/p/a"
+record_stream /p/a; printf '/p/b' >> "${work}/stream"
+narrow_capture_is "a stream cut inside a hit" "${work}/stream" 2 1 "/p/a"
+: > "${work}/stream"
+narrow_capture_is "an empty stream" "${work}/stream" 2 1 ""
+narrow_capture_is "a capture that does not read" "${work}/no-such-stream" 2 1 ""
 
 # decode_acl over crafted values: each value outside the form the kernel writes raises, ahead of any reader's filter,
 # beside a valid control holding a named entry under a mask.
