@@ -473,6 +473,12 @@ an rpm upgrade parks, and the
 a from-source install leaves beside a kept file that differs from its copy.
 Where a file has a copy of each kind, the newer one by modification time is
 the reference, and each file's block names which route left it.
+A copy is read only where it is root's regular file with one link, writable
+by no group or other account, under directories root holds; the file beside
+it takes the same test.
+Any other entry under a copy's name is reported with its owner and type and is
+not read, and a file that fails the test is reported and not read, merged or
+migrated, its copies kept.
 A file or copy dated after the system clock means the clock is behind, so the
 command names the clock as the first thing to set and does not compare
 a file until it is.
@@ -507,12 +513,18 @@ so the comparison shows what the new version changed rather than each value
 you chose.
 It is removed once no merge is pending for it; a merge copy another account
 owns is left as it is.
-A copy that differs only in your values is offered for removal without
-a merge.
 The merge confirms and writes a dated backup before changing anything.
-Each file closes by naming its reference copy
-as yours to delete, and prints the command that deletes it only when your
-file mentions every option the copy documents and carries the same comments.
+A copy is spent where it does not add an option, a comment or a setting to your
+file: one identical to the file,
+one that differs only in your values, and a
+.I settings.json
+copy the file matches once its hooks are merged.
+One question per run lists each spent copy with the older copies it
+supersedes, default yes, and removes them, the newest last; answered no, it
+prints their removals.
+Each other copy is kept, and its block closes with its removal, the older copies
+first, for when your merge is done; a copy whose comments or layout alone differ
+is kept the same way.
 A copy dated before the installation is named as an earlier version's
 template, and the dated
 .I .bak
@@ -595,10 +607,14 @@ so the merge tool runs as you rather than as root; where no
 .I .rpmnew
 is waiting, the first command recreates it from the shipped copy.
 It does not edit the file.
+Every path in a printed command is quoted for a shell, and a command is
+printed only where no other account can swap or create the name it acts on;
+any other entry is named for review.
 Idempotent, and leaves every file as it is when no baseline copy
 is waiting.
-Exits 0 when no file is left to act on, 4 while one is, and 1 when a merge it
-was asked to make failed; a copy identical to its file counts as clean.
+Exits 1 when a merge, a migration or a removal it made failed, 5 when a reading
+did not complete, 4 while something is left to merge, remove or fix, and 0
+otherwise, the last line naming which.
 .RS
 .TP
 .B \-\-check
@@ -650,6 +666,12 @@ entry the file lacks),
 (the sudoers grant changed),
 .B rpmnew\-orphan
 (a package copy whose file is gone),
+.B copy\-untrusted
+(an entry under a copy's name that is not root's regular file under
+directories root holds, with its owner and type, and not read),
+.B hook\-differs
+(a hook the copy declares under another matcher or with another attribute
+value, which the merge does not change, naming each),
 .B asset\-missing
 (a shipped skill, subagent, or orientation text not seeded),
 .B asset\-unlinked
@@ -680,8 +702,8 @@ reason as
 .IR DETAIL ).
 An
 .B error
-row (a check that could not run, or a collector that failed, with the check
-named as
+row (a check that could not run, a walk or a collector that failed, or a file
+the copy test refuses, with the check named as
 .I ITEM
 and the reason as
 .IR DETAIL )
@@ -1221,7 +1243,9 @@ A report could not read one of its sources, so its findings are incomplete
 the
 .B assets
 commands,
-.BR "system post\-upgrade \-\-check" ,
+.B "system post\-upgrade"
+with or without
+.BR \-\-check ,
 and the
 .B "system layout"
 commands).

@@ -74,9 +74,8 @@ counts, and which it leaves at 0, are in [cli](cli.rule.md).
   an `error` row. A collector that reads paths reads them NUL-separated (`find -print0`, `read -d ''`), so a name
   holding a line feed reaches the encoder whole. `projects inspect`, the claim's owner-side read, is a collector of this
   kind run as another account: the claim runs the CLI's own file through `sudo -u <owner>` and decodes its stream
-  ([cli](cli.rule.md)). The post-upgrade collectors are the exception: they keep the line
-  and `|` framing the interactive report reads them with, and their header states what a planted name costs — extra
-  rows, which add findings to a run and do not make one read as clean.
+  ([cli](cli.rule.md)). `system post-upgrade` walks its directories NUL-separated in its own shell and keeps each path
+  in an array, so a name holding a line feed or a `|` is one row and one command.
 - **A line an upstream tool prints that the parser does not recognize is an `error` row, not a guess.** Line output
   (`restorecon -v`) is ambiguous for a path holding a line feed, which is why a claim verifies each path it reports
   on its own rather than trusting the scan's text.
