@@ -619,7 +619,7 @@ report_settings_gaps() {
         fi
         return 0
     fi
-    warn MSG-J8F2 "the kept ${deployed} differs from this version's beyond its hooks:"
+    warn MSG-J8F2 "the kept ${deployed} differs from this version's:"
     if (( ${#missing_rules[@]} > 0 )); then
         warn "  rules this version ships that the file does not carry -- add them unless you removed them on purpose:"
         for rule in "${missing_rules[@]}"; do warn "    ${rule}"; done
