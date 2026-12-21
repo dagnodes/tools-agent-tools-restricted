@@ -17,6 +17,9 @@
 #   4. THE REFUSAL TEXT: a refusal reports the owner uid and mode the predicate read, and names a
 #      user namespace that translates uids when that is why the owner check failed -- the state
 #      in which every input is correct on disk and reads as 65534.
+#   5. THE BASELINE COPY: a .rpmnew or dated .shipped is read only while it is root's regular file with one link under
+#      directories root holds, every reader takes one order of those copies, and ensure_reference leaves the baseline
+#      it offered as the newest of them, or no copy at all.
 #
 # Hermetic: /tmp fixtures with known content, no network, no daemon, no host config read.
 
@@ -800,6 +803,160 @@ else
 fi
 rm -f "${lc}" "${lc}".*
 
+# --- What a reader takes as a baseline copy -----------------------------------------------------
+# A copy is read only where root wrote it and no other account can replace it since: the agent's configuration
+# directory is sticky and sandbox-group-writable, so that account can create an entry under a copy's name there. The
+# directory test is the one the exclusion resolver holds a link's directories to, with the owner as its argument.
+held_is() {
+    local expected="$1" what="$2" status=0
+    shift 2
+    ai_tools_conf__is_directory_held "$@" || status=$?
+    if [[ "${status}" == "${expected}" ]]; then pass "${what}"; else fail "${what}: status ${status}, expected ${expected}"; fi
+}
+hd="${TESTDIR}/held"
+mkdir -p "${hd}/root755" "${hd}/sticky" "${hd}/open775" "${hd}/foreign"; chmod 755 "${hd}"
+chown root:root "${hd}"/*; chmod 755 "${hd}/root755"; chmod 1777 "${hd}/sticky"; chmod 775 "${hd}/open775"
+chown 65534 "${hd}/foreign"; chmod 755 "${hd}/foreign"
+held_is 0 "a root-held directory without a group or other write bit is held" "${hd}/root755" 0
+held_is 0 "a root-held sticky directory is held for an existing name" "${hd}/sticky" 0
+held_is 3 "the strict test refuses a sticky directory others write" "${hd}/sticky" 0 strict
+held_is 3 "a group-writable directory without the sticky bit is refused" "${hd}/open775" 0
+held_is 2 "a directory another account holds is refused" "${hd}/foreign" 0
+held_is 0 "the same directory passes for the account that holds it" "${hd}/foreign" 65534
+held_is 1 "a directory that does not exist reads as not held" "${hd}/absent" 0
+
+# accepted_is <0|1> <what> <path>: ai_tools_conf__is_root_held_file's verdict on <path>.
+accepted_is() {
+    local expected="$1" what="$2" status=0
+    ai_tools_conf__is_root_held_file "$3" || status=$?
+    if [[ "${status}" == "${expected}" ]]; then pass "${what}"
+    else fail "${what}: status ${status}, expected ${expected} (${AI_TOOLS_CONF__ROOT_HELD_REFUSAL})"; fi
+}
+cp_dir="${TESTDIR}/copies"; mkdir -p "${cp_dir}"; chown root:root "${cp_dir}"; chmod 755 "${cp_dir}"
+cf="${cp_dir}/settings.json"
+printf 'ROOT\n' > "${cf}.rpmnew"; chmod 640 "${cf}.rpmnew"
+accepted_is 0 "a root-held copy in a root-held directory is accepted" "${cf}.rpmnew"
+printf 'S\n' > "${hd}/sticky/settings.json.20250101-1.shipped"; chmod 640 "${hd}/sticky/settings.json.20250101-1.shipped"
+accepted_is 0 "a root-held copy in a root-held sticky directory is accepted" "${hd}/sticky/settings.json.20250101-1.shipped"
+printf 'X\n' > "${cf}.20250101-1.shipped"; chown 65534 "${cf}.20250101-1.shipped"
+accepted_is 1 "a copy at another owner is refused" "${cf}.20250101-1.shipped"
+printf 'X\n' > "${cf}.20250101-2.shipped"; chmod 664 "${cf}.20250101-2.shipped"
+accepted_is 1 "a group-writable copy is refused" "${cf}.20250101-2.shipped"
+ln -s "${cf}.rpmnew" "${cf}.20250101-3.shipped"
+accepted_is 1 "a symbolic link under a copy's name is refused" "${cf}.20250101-3.shipped"
+printf 'X\n' > "${cf}.20250101-4.shipped"; ln "${cf}.20250101-4.shipped" "${cp_dir}/second-name"
+accepted_is 1 "a hardlinked copy is refused" "${cf}.20250101-4.shipped"
+mkfifo "${cf}.20250101-5.shipped"
+accepted_is 1 "a FIFO under a copy's name is refused" "${cf}.20250101-5.shipped"
+printf 'X\n' > "${hd}/open775/settings.json.rpmnew"
+accepted_is 1 "a root-held copy under a group-writable directory without the sticky bit is refused" \
+    "${hd}/open775/settings.json.rpmnew"
+# The order takes the accepted copy alone, so every refused entry this section planted is left out of it.
+declare -a order=()
+if ai_tools_conf__read_baseline_copies order "${cf}" && [[ "${#order[@]}" == 1 && "${order[0]}" == "${cf}.rpmnew" ]]; then
+    pass "the order holds the accepted copy alone, every refused entry beside it left out"
+else
+    fail "the order over refused entries: ${order[*]-<empty>}"
+fi
+rm -rf -- "${cp_dir}" "${hd}"
+
+# The order: by modification time, then a .shipped ahead of the .rpmnew, then the date and the number of a .shipped,
+# each compared as a number, so `-10` follows `-2` and a .rpmnew of the same second is the newest.
+od="${TESTDIR}/order"; mkdir -p "${od}"; chmod 755 "${od}"
+of="${od}/operator.conf"; printf 'LIVE\n' > "${of}"
+for name in 20250102-10 20250102-2 20250101-30; do printf '%s\n' "${name}" > "${of}.${name}.shipped"; done
+touch -d '2026-01-01 00:00:00' "${of}".*.shipped
+order=()
+ai_tools_conf__read_baseline_copies order "${of}" || true
+if [[ "${order[*]-}" == "${of}.20250101-30.shipped ${of}.20250102-2.shipped ${of}.20250102-10.shipped" ]]; then
+    pass "copies of one modification time sort by date and then by number, -10 after -2"
+else
+    fail "the order of copies at one time: ${order[*]-<empty>}"
+fi
+printf 'RPM\n' > "${of}.rpmnew"; touch -d '2026-01-01 00:00:00' "${of}.rpmnew"
+got="$(ai_tools_conf__find_latest_copy "${of}")" || got="<none>"
+if [[ "${got}" == "${of}.rpmnew" ]]; then pass "a .rpmnew at that time is the newest"; else fail "the newest of a tie: ${got}"; fi
+rm -f -- "${of}".*
+
+# ensure_reference reuses the newest copy alone, so the baseline an install offered last is the one a reader selects.
+baseline="${TESTDIR}/order-baseline"; printf 'A\n' > "${baseline}"
+printf 'A\n' > "${of}.20250101-1.shipped"; touch -d '2025-01-01' "${of}.20250101-1.shipped"
+ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || ref="<none>"
+if [[ "${ref}" == "${of}.20250101-1.shipped" ]]; then
+    pass "beside a byte-identical .shipped that is the newest, the copy is reused"
+else
+    fail "the reuse of the newest copy: ${ref}"
+fi
+printf 'B\n' > "${of}.rpmnew"; touch -d '2025-06-01' "${of}.rpmnew"
+ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || ref="<none>"
+got="$(ai_tools_conf__find_latest_copy "${of}")" || got="<none>"
+if [[ "${ref}" == "${of}.$(date +%Y%m%d)-1.shipped" && "${got}" == "${ref}" && "$(cat "${ref}")" == A ]]; then
+    pass "beside a .shipped a later, different copy follows, a fresh copy is written and is the newest"
+else
+    fail "a fresh copy after a later one: ${ref}, newest ${got}"
+fi
+rm -f -- "${of}".*
+printf 'A\n' > "${of}.20250101-1.shipped"; chown 65534 "${of}.20250101-1.shipped"
+ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || ref="<none>"
+if [[ "${ref}" == "${of}.$(date +%Y%m%d)-1.shipped" && "$(ai_tools_conf__find_latest_copy "${of}")" == "${ref}" ]]; then
+    pass "beside a byte-identical .shipped another account holds, a fresh copy is written"
+else
+    fail "a fresh copy beside another account's: ${ref}"
+fi
+rm -f -- "${of}".*
+
+# A fresh copy written in the second a .rpmnew carries ties it, and the package copy wins a tie, so the call stamps
+# its copy again until it is the newest. tied_reference <restamp> runs the call in a subshell whose
+# ai_tools_conf__match_permissions, the step between the copy's write and its link, gives the copy the .rpmnew's time,
+# so the tie holds whichever second the copy is written in; `held` also keeps the re-stamp at that time.
+tied_reference() (
+    local restamp="$1"
+    printf 'B\n' > "${of}.rpmnew"; touch -d "@$(date +%s)" "${of}.rpmnew"
+    # shellcheck disable=SC2329  # replaces the library's function in this subshell
+    ai_tools_conf__match_permissions() { touch -d "@$(stat -c %Y "${of}.rpmnew")" -- "$1"; }
+    if [[ "${restamp}" == held ]]; then
+        # shellcheck disable=SC2329  # replaces the library's re-stamp in this subshell
+        _ai_tools_conf__restamp_copy() { touch -d "@$(stat -c %Y "${of}.rpmnew")" -- "$1"; }
+    fi
+    ai_tools_conf__ensure_reference "${of}" "${baseline}"
+)
+status=0; ref="$(tied_reference real)" || status=$?
+if (( status == 0 )) && [[ "${ref}" == *.shipped && "$(ai_tools_conf__find_latest_copy "${of}")" == "${ref}" ]] \
+        && (( $(stat -c %Y "${ref}") > $(stat -c %Y "${of}.rpmnew") )); then
+    pass "a fresh copy at a .rpmnew's modification time ends strictly newer and is the one printed"
+else
+    fail "a fresh copy tying a .rpmnew: status ${status}, ${ref}"
+fi
+rm -f -- "${of}".*
+status=0; ref="$(tied_reference held)" || status=$?
+shopt -s nullglob; leftover=("${of}".*.shipped); shopt -u nullglob
+if (( status == 1 )) && [[ -z "${ref}" ]] && (( ${#leftover[@]} == 0 )); then
+    pass "a fresh copy that stays tied with a .rpmnew is removed, and the call fails without a path"
+else
+    fail "the held tie: status ${status}, path '${ref}', left ${leftover[*]-none}"
+fi
+rm -f -- "${of}".*
+
+# The clock check inside ensure_reference reads the accepted copies, so an entry another account plants with a future
+# date does not hold back a baseline, and an accepted one does, without a write.
+printf 'X\n' > "${of}.20990101-1.shipped"; chown 65534 "${of}.20990101-1.shipped"; touch -d '+2 days' "${of}.20990101-1.shipped"
+status=0; ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || status=$?
+if (( status == 0 )) && [[ "${ref}" == "${of}.$(date +%Y%m%d)-1.shipped" ]]; then
+    pass "a future-dated entry another account holds does not hold back the baseline"
+else
+    fail "the clock check over a planted future copy: status ${status}, ${ref}"
+fi
+rm -f -- "${of}".*
+printf 'B\n' > "${of}.rpmnew"; touch -d '+2 days' "${of}.rpmnew"
+status=0; ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || status=$?
+shopt -s nullglob; leftover=("${of}".*.shipped); shopt -u nullglob
+if (( status == 2 )) && [[ -z "${ref}" ]] && (( ${#leftover[@]} == 0 )); then
+    pass "an accepted copy dated after the clock refuses the baseline with status 2 and no write"
+else
+    fail "the clock check over an accepted future copy: status ${status}, '${ref}', ${leftover[*]-none}"
+fi
+rm -rf -- "${od}" "${baseline}"
+
 # Absent inputs produce no copy and no path -- a caller must never act on a name that was not made.
 if ! ai_tools_conf__write_backup "${TESTDIR}/absent" >/dev/null 2>&1; then
     pass "no backup is invented for a file that is not there"
@@ -836,10 +993,21 @@ else
 fi
 
 declare -a same=()
-if ! ai_tools_conf__find_new_keys same "${shipped_conf}" "${shipped_conf}"; then
-    pass "a current file reports nothing"
+status=0; ai_tools_conf__find_new_keys same "${shipped_conf}" "${shipped_conf}" || status=$?
+if (( status == 1 )); then
+    pass "a current file reports nothing, at status 1"
 else
-    fail "a current file reported '${same[*]}'"
+    fail "a current file: status ${status}, reported '${same[*]}'"
+fi
+# A missing file is a comparison that did not complete, at a status of its own, not the "no new key" a caller reads
+# as a current file.
+declare -a unread=()
+status=0; ai_tools_conf__find_new_keys unread "${TESTDIR}/absent.conf" "${shipped_conf}" || status=$?
+status_shipped=0; ai_tools_conf__find_new_keys unread "${kept_conf}" "${TESTDIR}/absent.conf" || status_shipped=$?
+if (( status == 2 && status_shipped == 2 )) && (( ${#unread[@]} == 0 )); then
+    pass "a deployed or shipped file that cannot be read returns 2 with no key"
+else
+    fail "find_new_keys over an unreadable file: status ${status} and ${status_shipped}, keys '${unread[*]-}'"
 fi
 
 # Both "seen" forms: a live setting and a commented-out default.

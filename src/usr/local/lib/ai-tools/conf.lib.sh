@@ -525,9 +525,9 @@ ai_tools_conf__find_unmigrated_items() {
 #
 # The two kinds accumulate differently, because they record different things. A .bak records that a run replaced
 # the file, so each one is distinct evidence and every rewrite writes one. A .shipped records the baseline that was
-# on offer, so ai_tools_conf__ensure_reference reuses an existing copy whose content already matches and dates a new one
-# only for a baseline the directory does not hold. A host re-running the installer against an unchanged source tree
-# therefore keeps one copy per DIFFERENT baseline it was offered, rather than one per run.
+# on offer, so ai_tools_conf__ensure_reference reuses the newest copy where its content already matches and dates a new
+# one otherwise. A host re-running the installer against an unchanged source tree therefore keeps one copy per baseline
+# it was offered in turn, rather than one per run.
 #
 # A host meets both baselines when its install routes alternate -- an rpm upgrade over a from-source install leaves
 # a .rpmnew beside an older .shipped, and the reverse leaves a newer .shipped beside an older .rpmnew -- so a reader
@@ -535,6 +535,12 @@ ai_tools_conf__find_unmigrated_items() {
 # and compares the live file with the baseline that reached the host last. That order is a reading of the clock,
 # so a reader asks ai_tools_conf__find_paths_ahead_of_clock first: a file dated after now means the clock is behind,
 # and the reader names the clock as the first thing to correct instead of ordering the copies under it.
+#
+# A baseline copy is read only where root wrote it and no other account can replace it since: a regular file with one
+# link, root's and writable by no group or other account, under directories root holds
+# (ai_tools_conf__is_root_held_file). The agent's configuration directory is sticky and sandbox-group-writable, so the
+# sandbox account can create an entry under a copy's name there; that entry is not a copy, and every reader leaves it
+# out of the order.
 
 # ai_tools_conf__find_sidecar_path <path> <kind> : print an UNUSED sidecar path for <path>. Returns 1 without printing
 #   when the day's namespace is exhausted, so a caller never silently reuses a name. A name holding an entry of any type
@@ -581,42 +587,250 @@ ai_tools_conf__write_backup() {
     printf '%s' "${target}"
 }
 
-# ai_tools_conf__ensure_reference <deployed> <shipped> : print the .shipped sidecar beside <deployed> that holds
-#   the <shipped> baseline, copying it to a fresh dated path when no existing sidecar matches it byte for byte. The copy
-#   takes the DEPLOYED file's owner and mode, not the source tree's. Returns 1 without printing a path when the baseline
-#   is absent or the copy fails.
-ai_tools_conf__ensure_reference() {
-    local deployed="$1" shipped="$2" target existing
-    [[ -f "${shipped}" ]] || return 1
-    for existing in "${deployed}".*.shipped; do
-        [[ -f "${existing}" ]] || continue
-        if cmp -s "${existing}" "${shipped}"; then
-            printf '%s' "${existing}"
-            return 0
-        fi
-    done
-    target="$(ai_tools_conf__find_sidecar_path "${deployed}" shipped)" || return 1
-    cp "${shipped}" "${target}" 2>/dev/null || return 1
-    ai_tools_conf__match_permissions "${target}" "${deployed}"
-    printf '%s' "${target}"
+# ai_tools_conf__is_directory_held <directory> <uid> [strict] : succeed when <directory> is held by <uid> or by root
+#   with no group or other write bit, or with one and the sticky bit set: the state in which no other account can rename
+#   or remove an entry <uid> or root holds there. `strict` drops the sticky clause, since the sticky bit keeps
+#   an existing name its holder's and does not stop another account creating an absent one. Returns 1 where the owner
+#   and the mode cannot be read, 2 for an owner other than <uid> and root, and 3 for a write bit the rule refuses,
+#   with AI_TOOLS_CONF__DIRECTORY_OWNER_UID and AI_TOOLS_CONF__DIRECTORY_MODE set to what stat read. Reads the entry
+#   itself, so a caller resolves a symbolic link at <directory> first. IFS is pinned for the read: the launch wrapper
+#   sources this library under IFS=$'\n\t', where the two space-separated fields would land in the owner together.
+ai_tools_conf__is_directory_held() {
+    local directory="${1-}" uid="${2-}" strictness="${3-}" owner_uid mode
+    AI_TOOLS_CONF__DIRECTORY_OWNER_UID=""; AI_TOOLS_CONF__DIRECTORY_MODE=""
+    [[ -n "${directory}" && -n "${uid}" ]] || return 1
+    IFS=' ' read -r owner_uid mode < <(stat -c '%u %a' -- "${directory}" 2>/dev/null) || return 1
+    [[ "${owner_uid}" =~ ^[0-9]+$ && "${mode}" =~ ^[0-7]+$ ]] || return 1
+    AI_TOOLS_CONF__DIRECTORY_OWNER_UID="${owner_uid}"; AI_TOOLS_CONF__DIRECTORY_MODE="${mode}"
+    [[ "${owner_uid}" == "${uid}" || "${owner_uid}" == 0 ]] || return 2
+    (( 8#${mode} & 8#022 )) || return 0
+    [[ "${strictness}" != strict ]] && (( 8#${mode} & 8#1000 )) && return 0
+    return 3
 }
 
-# ai_tools_conf__find_latest_copy <deployed> : print the newest baseline beside <deployed> -- the package copy
-#   <deployed>.rpmnew or an installer copy <deployed>.<YYYYMMDD>[-N].shipped, whichever was modified last --
-#   and succeed; fail without output where neither exists. The package copy wins a tie. Modification time is the one
-#   reading both kinds carry: rpm gives a parked copy its package's build time and the installer gives its copy the time
-#   it was written, so the copy that reached the host last is the newest, whichever route brought it.
-ai_tools_conf__find_latest_copy() {
-    local deployed="$1" candidate mtime best="" best_time=-1
-    for candidate in "${deployed}.rpmnew" \
-            "${deployed}".[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].shipped \
-            "${deployed}".[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-*.shipped; do
-        [[ -f "${candidate}" ]] || continue
-        mtime="$(stat -c %Y "${candidate}" 2>/dev/null)" || continue
-        if (( mtime > best_time )); then best="${candidate}"; best_time="${mtime}"; fi
+# ai_tools_conf__find_unheld_directory <path> <uid> [strict] : print the first directory on the way to <path>
+#   that ai_tools_conf__is_directory_held refuses for <uid>, and return 0; return 1, printing nothing, where every one
+#   passes. The directories are read twice: each prefix of <path>'s parent as written, by lstat, so a symbolic link
+#   there is held by <uid> or root, and each directory of the path that parent resolves to, which holds what the link
+#   names. `strict` applies to the parent alone, where a new name is created; the parent's ancestors keep the sticky
+#   clause, which keeps the names they hold their holders'. Returns 2, printing nothing, for a <path> that is not
+#   absolute or holds an empty, `.` or `..` component, or whose parent does not resolve. AI_TOOLS_CONF__UNHELD_REASON
+#   names why the printed directory was refused.
+ai_tools_conf__find_unheld_directory() {
+    local path="${1-}" uid="${2-}" strictness="${3-}" parent canonical
+    AI_TOOLS_CONF__UNHELD_REASON=""
+    [[ "${path}" == /* && -n "${uid}" ]] || return 2
+    [[ "${path}/" != *//* && "${path}/" != */./* && "${path}/" != */../* ]] || return 2
+    parent="${path%/*}"; parent="${parent:-/}"
+    canonical="$(realpath -e -- "${parent}" 2>/dev/null)" || return 2
+    if [[ "${canonical}" == "${parent}" ]]; then
+        _ai_tools_conf__find_unheld_prefix "${parent}" "${uid}" "${strictness}" written parent && return 0
+        return 1
+    fi
+    # The parent as written reaches its directory through a link, so the directory the new name lands in is the resolved
+    # one: the strictness applies there.
+    _ai_tools_conf__find_unheld_prefix "${parent}" "${uid}" "" written "" && return 0
+    _ai_tools_conf__find_unheld_prefix "${canonical}" "${uid}" "${strictness}" resolved parent && return 0
+    return 1
+}
+
+# _ai_tools_conf__find_unheld_prefix <directory> <uid> <strictness> <written|resolved> <parent-or-empty> : the walk
+#   ai_tools_conf__find_unheld_directory makes over each prefix of <directory>, from `/` down, printing the first one
+#   refused and returning 0, or returning 1. A `written` walk reads each prefix with lstat and takes a symbolic link
+#   held by <uid> or root as passing, since the resolved walk reads what it names; <strictness> applies to <directory>
+#   itself where the fifth argument is `parent`.
+_ai_tools_conf__find_unheld_prefix() {
+    local directory="$1" uid="$2" strictness="$3" walk="$4" last="$5" prefix="" rest type owner_uid held_status
+    rest="${directory#/}"
+    while :; do
+        [[ -n "${prefix}" ]] || prefix="/"
+        if [[ "${walk}" == written ]]; then
+            if ! IFS='|' read -r type owner_uid < <(LC_ALL=C stat -c '%F|%u' -- "${prefix}" 2>/dev/null); then
+                AI_TOOLS_CONF__UNHELD_REASON="${prefix} could not be read"; printf '%s' "${prefix}"; return 0
+            fi
+            case "${type}" in
+                'symbolic link')
+                    if [[ "${owner_uid}" != "${uid}" && "${owner_uid}" != 0 ]]; then
+                        AI_TOOLS_CONF__UNHELD_REASON="${prefix} is a symbolic link held by uid ${owner_uid}"
+                        printf '%s' "${prefix}"; return 0
+                    fi ;;
+                directory) ;;
+                *)  AI_TOOLS_CONF__UNHELD_REASON="${prefix} is not a directory"; printf '%s' "${prefix}"; return 0 ;;
+            esac
+        fi
+        if [[ "${walk}" == resolved || "${type}" == directory ]]; then
+            held_status=0
+            if [[ "${prefix}" == "${directory}" && "${last}" == parent ]]; then
+                ai_tools_conf__is_directory_held "${prefix}" "${uid}" "${strictness}" || held_status=$?
+            else
+                ai_tools_conf__is_directory_held "${prefix}" "${uid}" || held_status=$?
+            fi
+            case "${held_status}" in
+                0) ;;
+                2) AI_TOOLS_CONF__UNHELD_REASON="${prefix} is held by uid ${AI_TOOLS_CONF__DIRECTORY_OWNER_UID}"
+                   printf '%s' "${prefix}"; return 0 ;;
+                3) AI_TOOLS_CONF__UNHELD_REASON="${prefix} is writable by its group or others (mode ${AI_TOOLS_CONF__DIRECTORY_MODE})"
+                   printf '%s' "${prefix}"; return 0 ;;
+                *) AI_TOOLS_CONF__UNHELD_REASON="${prefix} could not be read"; printf '%s' "${prefix}"; return 0 ;;
+            esac
+        fi
+        [[ -n "${rest}" ]] || return 1
+        if [[ "${prefix}" == / ]]; then prefix="/${rest%%/*}"; else prefix+="/${rest%%/*}"; fi
+        if [[ "${rest}" == */* ]]; then rest="${rest#*/}"; else rest=""; fi
     done
-    [[ -n "${best}" ]] || return 1
-    printf '%s' "${best}"
+}
+
+# ai_tools_conf__is_root_held_file <path> : succeed when lstat reads <path> as a regular file with one link,
+#   ai_tools_conf__is_trusted holds for it, and every directory on the way to it is held by root
+#   (ai_tools_conf__find_unheld_directory): the state in which no account but root can change the file's bytes
+#   or replace its name, so a later read by path, and a command printed for it, reach the file this test read. It is
+#   the test a baseline copy, and the live file beside it, pass before a reader reads either. Fails
+#   with AI_TOOLS_CONF__ROOT_HELD_REFUSAL naming the first property that did not hold.
+# shellcheck disable=SC2034  # AI_TOOLS_CONF__ROOT_HELD_REFUSAL is read by ai-tools-admin's post-upgrade
+ai_tools_conf__is_root_held_file() {
+    local path="${1-}" type links unheld_status=0
+    AI_TOOLS_CONF__ROOT_HELD_REFUSAL=""
+    if ! IFS='|' read -r type links < <(LC_ALL=C stat -c '%F|%h' -- "${path}" 2>/dev/null); then
+        AI_TOOLS_CONF__ROOT_HELD_REFUSAL="its type could not be read"; return 1
+    fi
+    case "${type}" in
+        'regular file'|'regular empty file') ;;
+        *) AI_TOOLS_CONF__ROOT_HELD_REFUSAL="not a regular file"; return 1 ;;
+    esac
+    if [[ "${links}" != 1 ]]; then AI_TOOLS_CONF__ROOT_HELD_REFUSAL="${links} hard links"; return 1; fi
+    if ! ai_tools_conf__is_trusted "${path}"; then
+        AI_TOOLS_CONF__ROOT_HELD_REFUSAL="$(ai_tools_conf__read_untrusted_reason "${path}")"; return 1
+    fi
+    ai_tools_conf__find_unheld_directory "${path}" 0 >/dev/null || unheld_status=$?
+    case "${unheld_status}" in
+        1) return 0 ;;
+        0) AI_TOOLS_CONF__ROOT_HELD_REFUSAL="${AI_TOOLS_CONF__UNHELD_REASON}" ;;
+        *) AI_TOOLS_CONF__ROOT_HELD_REFUSAL="the directory holding it could not be resolved" ;;
+    esac
+    return 1
+}
+
+# ai_tools_conf__parse_baseline_copy_name <path> : succeed when <path> is named as a baseline copy -- <file>.rpmnew,
+#   <file>.<YYYYMMDD>.shipped or <file>.<YYYYMMDD>-<N>.shipped, <N> decimal digits, the names rpm and
+#   ai_tools_conf__find_sidecar_path give one -- and set AI_TOOLS_CONF__COPY_FILE to <file>, AI_TOOLS_CONF__COPY_KIND
+#   to `rpmnew` or `shipped`, and AI_TOOLS_CONF__COPY_DAY and AI_TOOLS_CONF__COPY_NUMBER to a .shipped copy's date and
+#   number (0 for the unnumbered form, and both 0 for a .rpmnew). Fails, with each empty, for every other name. Pure.
+ai_tools_conf__parse_baseline_copy_name() {
+    local path="${1-}"
+    AI_TOOLS_CONF__COPY_FILE=""; AI_TOOLS_CONF__COPY_KIND=""; AI_TOOLS_CONF__COPY_DAY=""; AI_TOOLS_CONF__COPY_NUMBER=""
+    if [[ "${path}" =~ ^(.+)\.rpmnew$ && "${BASH_REMATCH[1]}" != */ ]]; then
+        AI_TOOLS_CONF__COPY_FILE="${BASH_REMATCH[1]}"; AI_TOOLS_CONF__COPY_KIND=rpmnew
+        AI_TOOLS_CONF__COPY_DAY=0; AI_TOOLS_CONF__COPY_NUMBER=0
+        return 0
+    fi
+    if [[ "${path}" =~ ^(.+)\.([0-9]{8})(-([0-9]+))?\.shipped$ && "${BASH_REMATCH[1]}" != */ ]]; then
+        AI_TOOLS_CONF__COPY_FILE="${BASH_REMATCH[1]}"; AI_TOOLS_CONF__COPY_KIND=shipped
+        AI_TOOLS_CONF__COPY_DAY="${BASH_REMATCH[2]}"; AI_TOOLS_CONF__COPY_NUMBER="${BASH_REMATCH[4]:-0}"
+        return 0
+    fi
+    return 1
+}
+
+# ai_tools_conf__read_baseline_copies <array-name> <file> : set the named array to the baseline copies beside <file>
+#   that ai_tools_conf__is_root_held_file accepts, oldest first, and return 0; return 1, with the array empty, where
+#   an accepted copy's modification time could not be read. The order is the one every reader takes, so no reader orders
+#   the copies itself: by modification time, the one reading both kinds carry, since rpm gives a parked copy its
+#   package's build time and the installer gives its copy the time it was written; at one time a .shipped precedes
+#   the .rpmnew, so the package copy is the newest of a tie, and two .shipped copies follow their date and then their
+#   number, each compared as a number, so `-10` follows `-2`. An entry under a copy's name that the test refuses is
+#   not in the array; the reader that walks the directory reports it.
+ai_tools_conf__read_baseline_copies() {
+    local -n _ai_tools_conf__copies_out="$1"
+    local _ai_tools_conf__copies_file="$2" _ai_tools_conf__copies_candidate _ai_tools_conf__copies_mtime
+    local _ai_tools_conf__copies_rank _ai_tools_conf__copies_index _ai_tools_conf__copies_key
+    local -a _ai_tools_conf__copies_found=() _ai_tools_conf__copies_keys=()
+    _ai_tools_conf__copies_out=()
+    for _ai_tools_conf__copies_candidate in "${_ai_tools_conf__copies_file}.rpmnew" \
+            "${_ai_tools_conf__copies_file}".[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.shipped; do
+        [[ -e "${_ai_tools_conf__copies_candidate}" || -L "${_ai_tools_conf__copies_candidate}" ]] || continue
+        ai_tools_conf__parse_baseline_copy_name "${_ai_tools_conf__copies_candidate}" || continue
+        [[ "${AI_TOOLS_CONF__COPY_FILE}" == "${_ai_tools_conf__copies_file}" ]] || continue
+        ai_tools_conf__is_root_held_file "${_ai_tools_conf__copies_candidate}" || continue
+        _ai_tools_conf__copies_mtime="$(stat -c %Y -- "${_ai_tools_conf__copies_candidate}" 2>/dev/null)" || return 1
+        [[ "${_ai_tools_conf__copies_mtime}" =~ ^[0-9]+$ ]] || return 1
+        _ai_tools_conf__copies_rank=0; [[ "${AI_TOOLS_CONF__COPY_KIND}" == rpmnew ]] && _ai_tools_conf__copies_rank=1
+        printf -v _ai_tools_conf__copies_key '%s\t%s\t%s\t%s\t%s' "${_ai_tools_conf__copies_mtime}" \
+            "${_ai_tools_conf__copies_rank}" "${AI_TOOLS_CONF__COPY_DAY}" "${AI_TOOLS_CONF__COPY_NUMBER}" \
+            "${#_ai_tools_conf__copies_found[@]}"
+        _ai_tools_conf__copies_keys+=("${_ai_tools_conf__copies_key}")
+        _ai_tools_conf__copies_found+=("${_ai_tools_conf__copies_candidate}")
+    done
+    (( ${#_ai_tools_conf__copies_found[@]} > 0 )) || return 0
+    # The keys hold digits alone, so a line-based sort orders them whatever the paths hold; the last field maps a line
+    # back to its path. A sort that did not print every line is an order not read.
+    while IFS=$'\t' read -r _ _ _ _ _ai_tools_conf__copies_index; do
+        _ai_tools_conf__copies_out+=("${_ai_tools_conf__copies_found[_ai_tools_conf__copies_index]}")
+    done < <(printf '%s\n' "${_ai_tools_conf__copies_keys[@]}" \
+        | LC_ALL=C sort -t $'\t' -k1,1n -k2,2n -k3,3n -k4,4n -k5,5n)
+    if (( ${#_ai_tools_conf__copies_out[@]} != ${#_ai_tools_conf__copies_found[@]} )); then
+        _ai_tools_conf__copies_out=()
+        return 1
+    fi
+    return 0
+}
+
+# ai_tools_conf__find_latest_copy <deployed> : print the newest baseline copy beside <deployed>, the last of
+#   ai_tools_conf__read_baseline_copies, and succeed; return 1 without output where no accepted copy exists, and 2 where
+#   the order could not be read.
+ai_tools_conf__find_latest_copy() {
+    local -a _ai_tools_conf__latest_copies=()
+    ai_tools_conf__read_baseline_copies _ai_tools_conf__latest_copies "$1" || return 2
+    (( ${#_ai_tools_conf__latest_copies[@]} > 0 )) || return 1
+    printf '%s' "${_ai_tools_conf__latest_copies[-1]}"
+}
+
+# ai_tools_conf__ensure_reference <deployed> <shipped> : print the .shipped sidecar beside <deployed> that holds
+#   the <shipped> baseline and is the newest of the copies ai_tools_conf__read_baseline_copies orders, so the copy
+#   a reader selects is the baseline this call offered. The newest copy is reused where it is a .shipped byte-identical
+#   to <shipped>; otherwise <shipped> is copied into a temporary file beside <deployed>, given the DEPLOYED file's owner
+#   and mode, and linked at a fresh dated name (ai_tools_conf__find_sidecar_path) with `ln -T`, which refuses a name
+#   an entry already holds rather than writing through it. A .rpmnew at the fresh copy's modification time outranks it,
+#   so the copy's time is set again, a second apart, up to three times; a copy that is still not the newest is removed,
+#   so a later run does not find a placement to supersede. Returns 0 with the path printed; 1 without a path
+#   where the baseline is absent, the order could not be read, or the copy was not placed as the newest; and 2 without
+#   a path or a write where <deployed>, <shipped> or an accepted copy is dated after the system clock
+#   (ai_tools_conf__find_paths_ahead_of_clock), since a copy stamped under a clock that is behind sorts
+#   before the copies it supersedes. The caller names the clock on 2.
+ai_tools_conf__ensure_reference() {
+    local deployed="$1" shipped="$2" target scratch attempt
+    local -a copies=()
+    [[ -f "${shipped}" ]] || return 1
+    ai_tools_conf__read_baseline_copies copies "${deployed}" || return 1
+    ai_tools_conf__find_paths_ahead_of_clock "${deployed}" "${shipped}" "${copies[@]+"${copies[@]}"}" >/dev/null \
+        || return 2
+    if (( ${#copies[@]} > 0 )) && [[ "${copies[-1]}" == *.shipped ]] && cmp -s -- "${copies[-1]}" "${shipped}"; then
+        printf '%s' "${copies[-1]}"
+        return 0
+    fi
+    target="$(ai_tools_conf__find_sidecar_path "${deployed}" shipped)" || return 1
+    scratch="$(mktemp -- "${deployed%/*}/.${deployed##*/}.shipped.XXXXXX" 2>/dev/null)" || return 1
+    if ! cp -- "${shipped}" "${scratch}" 2>/dev/null; then rm -f -- "${scratch}"; return 1; fi
+    ai_tools_conf__match_permissions "${scratch}" "${deployed}"
+    if ! ln -T -- "${scratch}" "${target}" 2>/dev/null; then rm -f -- "${scratch}"; return 1; fi
+    rm -f -- "${scratch}"
+    for (( attempt = 0; attempt <= 3; attempt++ )); do
+        ai_tools_conf__read_baseline_copies copies "${deployed}" || break
+        if (( ${#copies[@]} > 0 )) && [[ "${copies[-1]}" == "${target}" ]]; then
+            printf '%s' "${target}"
+            return 0
+        fi
+        (( attempt < 3 )) && { _ai_tools_conf__restamp_copy "${target}" || break; }
+    done
+    rm -f -- "${target}"
+    return 1
+}
+
+# _ai_tools_conf__restamp_copy <copy> : set <copy>'s modification time to the clock a second from now, the step
+#   ai_tools_conf__ensure_reference takes where a .rpmnew of the same second outranks its fresh copy. A function of its
+#   own so a test can hold the tie.
+_ai_tools_conf__restamp_copy() {
+    sleep 1
+    touch -c -- "$1" 2>/dev/null
 }
 
 # ai_tools_conf__find_paths_ahead_of_clock <path>... : print "<YYYY-MM-DD HH:MM:SS>\t<path>" for every existing path
@@ -682,16 +896,17 @@ ai_tools_conf__read_keys() {
 }
 
 # ai_tools_conf__find_new_keys <array-name> <deployed> <shipped> : set the named array to every key the shipped file
-#   documents that the deployed one does not mention at all. Returns 1 when there are none, so a caller can stay silent
-#   in the common case.
+#   documents that the deployed one does not mention at all. Returns 0 with at least one key, 1 when there are none,
+#   so a caller can stay silent in the common case, and 2, with the array empty, when either file could not be read,
+#   which a caller reports as a comparison that did not complete.
 ai_tools_conf__find_new_keys() {
     local -n _ai_tools_conf__new_out="$1"
     local _ai_tools_conf__new_deployed="$2" _ai_tools_conf__new_shipped="$3"
     local -a _ai_tools_conf__new_deployed_keys=() _ai_tools_conf__new_shipped_keys=()
     local _ai_tools_conf__new_key _ai_tools_conf__new_seen _ai_tools_conf__new_seen_key
     _ai_tools_conf__new_out=()
-    ai_tools_conf__read_keys _ai_tools_conf__new_shipped_keys "${_ai_tools_conf__new_shipped}" || return 1
-    ai_tools_conf__read_keys _ai_tools_conf__new_deployed_keys "${_ai_tools_conf__new_deployed}" || return 1
+    ai_tools_conf__read_keys _ai_tools_conf__new_shipped_keys "${_ai_tools_conf__new_shipped}" || return 2
+    ai_tools_conf__read_keys _ai_tools_conf__new_deployed_keys "${_ai_tools_conf__new_deployed}" || return 2
     for _ai_tools_conf__new_key in "${_ai_tools_conf__new_shipped_keys[@]}"; do
         _ai_tools_conf__new_seen=""
         for _ai_tools_conf__new_seen_key in "${_ai_tools_conf__new_deployed_keys[@]}"; do
@@ -1210,7 +1425,7 @@ ai_tools_conf__has_glob_characters() { [[ "${1-}" == *[*?[]* ]]; }
 #   resolves a glob-free `!` exemption through it with the patterns file's owner, the one other caller.
 ai_tools_conf__resolve_exclusion_path() {
     local remaining_path="${1-}" config_owner_uid="${2-}" resolved_path="" component link symlink_target
-    local symlink_owner_uid symlink_count=0 ancestor_directory ancestor_owner_uid ancestor_mode
+    local symlink_owner_uid symlink_count=0 ancestor_directory held_status
     # Keyed by the whole path, so a directory whose name holds a space is not read as having checked another one.
     local -A checked_directory_paths=()
     ai_tools_conf__value=""; ai_tools_conf__resolve_refusal=""
@@ -1245,22 +1460,18 @@ ai_tools_conf__resolve_exclusion_path() {
             # on any of them lets the sandbox account rename the link's own directory aside, after which the written
             # path no longer exists while the real directory stays where it was. A sticky directory (/tmp) is accepted
             # with its write bits, since there the kernel lets only an entry's owner rename or unlink it, and every
-            # entry on the way is held by the file's owner or root. IFS is pinned for the read: the launch wrapper
-            # sources this library under IFS=$'\n\t', where the two space-separated fields would land in the uid
-            # variable together and the owner comparison refuse every link.
+            # entry on the way is held by the file's owner or root (ai_tools_conf__is_directory_held).
             ancestor_directory="${resolved_path:-/}"
             while :; do
                 if [[ -z "${checked_directory_paths[${ancestor_directory}]+set}" ]]; then
-                    if ! IFS=' ' read -r ancestor_owner_uid ancestor_mode \
-                            < <(stat -c '%u %a' -- "${ancestor_directory}" 2>/dev/null); then
-                        ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, whose owner and mode cannot be read"; return 1
-                    fi
-                    if [[ "${ancestor_owner_uid}" != "${config_owner_uid}" && "${ancestor_owner_uid}" != 0 ]]; then
-                        ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory held by uid ${ancestor_owner_uid}, not by the file's owner (uid ${config_owner_uid}) or root"; return 1
-                    fi
-                    if (( 8#${ancestor_mode} & 8#022 )) && ! (( 8#${ancestor_mode} & 8#1000 )); then
-                        ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory with a group or other write bit and no sticky bit (mode ${ancestor_mode}), so an account other than its owner can move the link or a directory above it"; return 1
-                    fi
+                    held_status=0
+                    ai_tools_conf__is_directory_held "${ancestor_directory}" "${config_owner_uid}" || held_status=$?
+                    case "${held_status}" in
+                        0) ;;
+                        2) ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory held by uid ${AI_TOOLS_CONF__DIRECTORY_OWNER_UID}, not by the file's owner (uid ${config_owner_uid}) or root"; return 1 ;;
+                        3) ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory with a group or other write bit and no sticky bit (mode ${AI_TOOLS_CONF__DIRECTORY_MODE}), so an account other than its owner can move the link or a directory above it"; return 1 ;;
+                        *) ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, whose owner and mode cannot be read"; return 1 ;;
+                    esac
                     checked_directory_paths["${ancestor_directory}"]=1
                 fi
                 [[ "${ancestor_directory}" == / ]] && break

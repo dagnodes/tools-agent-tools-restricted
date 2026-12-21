@@ -131,7 +131,9 @@ readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_MERGE_FILTER="${_AI_TOOLS_SETTINGS_MERG
 #                            ai_tools_settings_merge__backup the copy of what the operator had
 #     returns 1  no change   the file declares everything shipped, each once; no write happens
 #     returns 2  refused     the file is byte-identical and ai_tools_settings_merge__reference holds
-#                            the baseline dropped for a hand merge (empty if even that failed);
+#                            the baseline dropped for a hand merge (empty if even that failed), with
+#                            ai_tools_settings_merge__reference_status the status
+#                            ai_tools_conf__ensure_reference returned (2: the clock is behind, no write);
 #                            ai_tools_settings_merge__reason says which check refused
 #   The deployed file is never opened for writing: the merge is built in a temporary file and
 #   validated as JSON before an atomic rename, so a failure at any point leaves the original.
@@ -141,12 +143,14 @@ ai_tools_settings_merge__merge_hook_declarations() {
     ai_tools_settings_merge__removed=()
     ai_tools_settings_merge__backup=""
     ai_tools_settings_merge__reference=""
+    ai_tools_settings_merge__reference_status=0
     ai_tools_settings_merge__reason=""
 
     _refuse() {
         ai_tools_settings_merge__reason="$1"
         # shellcheck disable=SC2034  # read by install.sh
-        ai_tools_settings_merge__reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" || true
+        ai_tools_settings_merge__reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" \
+            || ai_tools_settings_merge__reference_status=$?
         return 2
     }
 
@@ -187,6 +191,47 @@ ai_tools_settings_merge__merge_hook_declarations() {
         [[ -n "${line}" ]] && ai_tools_settings_merge__removed+=("${line}")
     done <<< "${duplicates}"
     return 0
+}
+
+# A shipped hook declaration the deployed file holds otherwise, as "<event>\t<command>\t<detail>" per event and command:
+# the file declares the command under the event, and no declaration of it there carries the shipped matcher and every
+# attribute the shipped hook carries at the shipped value. The detail names each shipped declaration that does not
+# match, by its matcher, with the attributes that differ -- `matcher` among them where the file holds the command
+# under no declaration of that matcher, compared then with the file's first declaration of it. A hook is compared
+# across every group of the event, so how the file groups equivalent declarations is not a difference; an absent matcher
+# equals an empty one, as dedupe_event reads it; an attribute the file's hook carries that the shipped one does not is
+# the host's; and a command the file does not declare under the event is the missing filter's.
+# shellcheck disable=SC2016  # jq variables, bound by `--slurpfile` and jq's own `as`
+readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_DIFFERENCE_FILTER='
+    def declarations: [ .[] | ((.matcher // "") | tostring) as $matcher | (.hooks // [])[]
+                        | {matcher: $matcher, hook: .} ];
+    def differing($file_hook): [ .hook | to_entries[] | select(.value != $file_hook[.key]) | .key ];
+    if type != "object" or ($shipped[0] | type) != "object" then error else . end
+    | . as $cur
+    | ($shipped[0].hooks // {}) | to_entries[] as $event
+    | ((($cur.hooks // {})[$event.key] // []) | declarations) as $have
+    | ($event.value | declarations) as $ship
+    | ([ $ship[].hook.command | select(. != null) ] | unique)[] as $command
+    | [ $have[] | select(.hook.command == $command) ] as $held
+    | select(($held | length) > 0)
+    | [ $ship[] | select(.hook.command == $command)
+        | . as $declaration
+        | [ $held[] | select(.matcher == $declaration.matcher) ] as $same
+        | select([ $same[] | .hook as $file_hook | ($declaration | differing($file_hook)) | length == 0 ] | any | not)
+        | (if ($same | length) > 0 then ($declaration | differing($same[0].hook))
+           else ["matcher"] + ($declaration | differing($held[0].hook)) end) as $attributes
+        | "shipped matcher \"\($declaration.matcher)\" -- differing attributes: \($attributes | join(", "))" ]
+    | select(length > 0)
+    | "\($event.key)\t\($command)\t\(join("; "))"'
+
+# ai_tools_settings_merge__find_hook_differences <deployed> <shipped> : print one line per shipped hook command
+#   <deployed> declares under the same event otherwise, "<event>\t<command>\t<detail>",
+#   as _AI_TOOLS_SETTINGS_MERGE__HOOKS_DIFFERENCE_FILTER's comment states. Read-only: the merge adds a missing command
+#   and removes a repeat, and does not write a matcher or an attribute into a declaration the file holds. Returns 1,
+#   printing nothing, when jq is missing or either file is not a JSON object whose hook declarations read.
+ai_tools_settings_merge__find_hook_differences() {
+    ai_tools_settings_merge__require_jq || return 1
+    jq -r --slurpfile shipped "$2" "${_AI_TOOLS_SETTINGS_MERGE__HOOKS_DIFFERENCE_FILTER}" "$1" 2>/dev/null || return 1
 }
 
 # ── JSON ask entries ─────────────────────────────────────────────────────────────────────────
