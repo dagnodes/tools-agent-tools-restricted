@@ -120,6 +120,7 @@ readonly RECORDS_TSV_LIB="/usr/local/lib/ai-tools/records-tsv.lib.sh"
 readonly ASSETS_LIB="/usr/local/lib/ai-tools/assets.lib.sh"
 readonly LAYOUT_LIB="/usr/local/lib/ai-tools/layout.lib.sh"
 readonly HELP_LIB="/usr/local/lib/ai-tools/help.lib.sh"
+readonly LOG_LIB="/usr/local/lib/ai-tools/log.lib.sh"
 # Where a provider package drops the command fragment carrying its own domain. The environment override is a root-only
 # test hook (tests.rule.md, ref-section-b4y9), so tests/unit/admin-commands.sh drives the dispatch against a fixture
 # tree. `--help` lists the domains through it ahead of the root check, so a non-root caller can point the LISTING
@@ -1206,9 +1207,15 @@ entrypoints_relabel() {
 # an operator-modified %config(noreplace) file and parks the package's copy beside it as <file>.rpmnew. Choosing
 # between the two is a judgement call about the operator's own configuration, so no scriptlet makes it: this is
 # the explicit, interactive command that does, and it is what the install output points at. Every treatment confirms
-# first, backs the file up before writing, and names each path it touched. A .rpmnew survives the run, whichever
-# treatment it got: each one leaves part of the reconciliation to the operator, and the copy is the baseline that edit
-# is made from, so each block closes by naming the file to remove once the merge is done.
+# first, backs the file up before writing, and names each path it touched. A copy stays while it holds something its
+# file lacks, since it is the baseline the operator's edit is made from, and its block closes by naming its removal
+# for when the merge is done. A copy that holds nothing its file lacks is spent, and one question per run offers it
+# for removal with the older copies it supersedes (_pu_ask_removals).
+#
+# A copy is read only where ai_tools_conf__is_root_held_file accepts it, and the file beside it only where the same test
+# holds (_pu_check_live): `.claude` is sticky and sandbox-group-writable, so the sandbox account can create an entry
+# under a copy's name there, or put an entry of its own where the file is. Each such entry is reported, and the file is
+# compared with the newest copy the test accepts, or with none.
 #
 # The treatment follows the file's CONTENT, rather than one generic merge covering all three:
 #   json    hook DECLARATIONS merge additively -- they are control plane, and a declaration the
@@ -1252,21 +1259,18 @@ _pu_diff() {
 # _pu_say <level> <text>: one report line about the file being reconciled, prefixed by that file's name (_PU_NAME)
 # so a line names what it is about. The level says whether the operator has anything to do: `ok` is a green check,
 # `info` plain, `act` yellow -- something to carry over or decide -- and `err` red. Colour only on a terminal, like
-# the CLI's own report, so a captured run stays plain text.
+# the CLI's own report, so a captured run stays plain text. An `act` or `err` line marks the block's file as one
+# with something left to carry over (_PU_BLOCK_PENDING), which decides how the block closes (_pu_close_block).
 if [[ -t 1 ]]; then
     readonly _PU_GRN=$'\033[32m' _PU_YEL=$'\033[33m' _PU_RED=$'\033[31m' _PU_DIM=$'\033[2m' _PU_RST=$'\033[0m'
 else
     readonly _PU_GRN='' _PU_YEL='' _PU_RED='' _PU_DIM='' _PU_RST=''
 fi
 _PU_NAME=""
-# The lines that ask the operator to act, counted so the closing line can say whether anything needs review,
-# and the errors among them, which colour that line red rather than yellow.
-_PU_ATTENTION=0
-_PU_ERRORS=0
+_PU_BLOCK_PENDING=0
 _pu_say() {
     local level="$1" text="$2"
-    [[ "${level}" == act || "${level}" == err ]] && _PU_ATTENTION=$(( _PU_ATTENTION + 1 ))
-    [[ "${level}" == err ]] && _PU_ERRORS=$(( _PU_ERRORS + 1 ))
+    [[ "${level}" == act || "${level}" == err ]] && _PU_BLOCK_PENDING=1
     case "${level}" in
         ok)  printf '  %s: %s✓%s %s\n' "${_PU_NAME}" "${_PU_GRN}" "${_PU_RST}" "${text}" ;;
         act) printf '  %s:   %s%s%s\n' "${_PU_NAME}" "${_PU_YEL}" "${text}" "${_PU_RST}" ;;
@@ -1275,24 +1279,63 @@ _pu_say() {
     esac
 }
 
-# _pu_leave <rpmnew> [merged]: close a file's block by naming what is left to do with the copy. This function prints,
-# and is the only thing any treatment does about the .rpmnew, so the copy survives every run. Each treatment leaves part
-# of the reconciliation to the operator -- the permission rules here, the whole edit for a KEY=value file, the adoption
-# of a sudo grant -- and the copy is the only record of what the package shipped, so deleting it would take away
-# the baseline that edit is made from. It is the operator's file to remove, once the merge they wanted is in place.
-# `merged` says nothing is left to carry over, so the removal is all that remains and its command is printed.
-_pu_leave() {
-    local rpmnew="$1"
-    if [[ "${2:-}" == merged ]]; then
-        _pu_say ok "nothing is left to carry over -- remove the copy when you are ready:"
-        _pu_say info "  sudo rm ${rpmnew}"
-    else
-        if [[ -f "${rpmnew}-merge" ]]; then
-            _pu_say act "carry over what you want by hand, then remove ${rpmnew} and ${rpmnew}-merge"
-        else
-            _pu_say act "carry over what you want by hand, then remove ${rpmnew}"
-        fi
+# The run's outcome, folded as ai-tools-records(5) states for a command that changes the host (_pu_get_exit_status):
+# a merge, a migration or a removal the run made that failed (_PU_FAILED, exit 1); a reading that did not complete
+# (_PU_INCOMPLETE, exit 5); and what is left for the operator (exit 4) -- files to merge by hand, copies whose removal
+# is printed for the operator to run, and every other finding, which the closing line names apart.
+_PU_FAILED=0
+_PU_INCOMPLETE=0
+_PU_LEFT_MERGES=0
+_PU_LEFT_REMOVALS=0
+_PU_LEFT_WARNINGS=0
+_pu_failed()     { _PU_FAILED=$(( _PU_FAILED + 1 )); }
+_pu_incomplete() { _PU_INCOMPLETE=$(( _PU_INCOMPLETE + 1 )); }
+_pu_left() {
+    case "$1" in
+        merge)   _PU_LEFT_MERGES=$(( _PU_LEFT_MERGES + 1 )) ;;
+        removal) _PU_LEFT_REMOVALS=$(( _PU_LEFT_REMOVALS + ${2:-1} )) ;;
+        *)       _PU_LEFT_WARNINGS=$(( _PU_LEFT_WARNINGS + 1 )) ;;
+    esac
+}
+_pu_get_exit_status() {
+    if (( _PU_FAILED > 0 )); then return 1; fi
+    if (( _PU_INCOMPLETE > 0 )); then return "${AI_TOOLS_RECORDS_BASE__EXIT_UNREADABLE}"; fi
+    if (( _PU_LEFT_MERGES + _PU_LEFT_REMOVALS + _PU_LEFT_WARNINGS > 0 )); then
+        return "${AI_TOOLS_RECORDS_BASE__EXIT_FINDINGS}"
     fi
+    return 0
+}
+
+# _pu_san <text>: <text> through the shared allowlist sanitizer, for a path or a name in a prose line or a listing:
+# a name under an agent's configuration directory is the sandbox account's to choose. A command prints its paths
+# through printf %q instead, which quotes every byte for the shell.
+_pu_san() { ai_tools_log__sanitize "$1"; }
+
+# _pu_close_block <file> <kind> <copy>: close a file's block once its treatment ran. The copy is read again
+# (_pu_evaluate_copy): a spent copy is recorded for the removal question (_pu_record_spent); a copy whose comparison did
+# not complete is kept and named; and a copy that is kept names its removal, the copies it supersedes first, behind
+# "carry over what you want by hand" where the block left something to carry over (_PU_BLOCK_PENDING)
+# and as the operator's to run where it differs in its layout alone.
+_pu_close_block() {
+    local file="$1" kind="$2" copy="$3" status=0
+    local -a copies=()
+    _pu_evaluate_copy "${file}" "${kind}" "${copy}" || status=$?
+    case "${status}" in
+        0)  _pu_record_spent "${file}" "${kind}" "${copy}"
+            _pu_say ok "nothing is left to carry over -- the copy is listed for removal below"
+            return 0 ;;
+        2)  _pu_comparison_incomplete "${file}" "${copy}" "${_PU_EVAL_REASON}"
+            return 0 ;;
+    esac
+    _pu_read_file_copies copies "${file}" "${copy}"
+    if (( _PU_BLOCK_PENDING )); then
+        _pu_say act "carry over what you want by hand, then remove:"
+        _pu_left merge
+    else
+        _pu_say ok "nothing is left to carry over -- remove the copy when you are ready:"
+        _pu_left removal "${#copies[@]}"
+    fi
+    _pu_print_removal_list "${copies[@]}"
 }
 
 # _pu_installed_day: the day this command's own file was installed, as YYYYMMDD. A copy dated before it is
@@ -1312,23 +1355,29 @@ _pu_provenance() {
     installed="$(_pu_installed_day)" || installed=""
     if [[ -n "${installed}" && "${day}" =~ ^[0-9]{8}$ && "${day}" < "${installed}" ]]; then
         printf '%s: %s, dated %s -- older than this installation, so an earlier version'"'"'s template' \
-            "${route}" "${copy}" "${dated}"
+            "${route}" "$(_pu_san "${copy}")" "${dated}"
     else
-        printf '%s: %s, dated %s' "${route}" "${copy}" "${dated}"
+        printf '%s: %s, dated %s' "${route}" "$(_pu_san "${copy}")" "${dated}"
     fi
 }
 
 # _pu_json <deployed> <rpmnew>: merge the hook declarations the deployed file does not carry. The addition list comes
 # from running the merge on a THROWAWAY COPY first, so what the operator confirms is the exact set the real merge adds
-# rather than a promise of one, and a merge that would fail says so before the real file is touched.
+# rather than a promise of one, and a merge that would fail says so before the real file is touched. A throwaway copy
+# that could not be made is a comparison that did not complete, told from the probe's "already current".
 _pu_json() {
     local deployed="$1" rpmnew="$2" scratch status=0
-    ai_tools_settings_merge__require_jq \
-        || { warn MSG-A5Z7 "jq is missing, so this file's JSON cannot be read -- merge it by hand"
-             _PU_ATTENTION=$(( _PU_ATTENTION + 1 )); return 0; }
+    if ! ai_tools_settings_merge__require_jq; then
+        warn MSG-A5Z7 "jq is missing, so this file's JSON cannot be read -- merge it by hand"
+        _pu_incomplete
+        return 0
+    fi
 
-    scratch="$(mktemp -d)" || return 0
-    cp -p "${deployed}" "${scratch}/probe" 2>/dev/null || { rm -rf "${scratch}"; return 0; }
+    if ! scratch="$(mktemp -d)" || ! cp -p "${deployed}" "${scratch}/probe" 2>/dev/null; then
+        [[ -z "${scratch}" ]] || rm -rf "${scratch}"
+        _pu_comparison_incomplete "${deployed}" "${rpmnew}" "the merge probe's scratch copy could not be made"
+        return 0
+    fi
     ai_tools_settings_merge__merge_hook_declarations "${scratch}/probe" "${rpmnew}" || status=$?
     rm -rf "${scratch}"
 
@@ -1337,7 +1386,8 @@ _pu_json() {
         _pu_settings_rest "${deployed}" "${rpmnew}"
         return 0 ;;
     2)  warn MSG-Q4F6 "cannot merge the hook declarations: ${ai_tools_settings_merge__reason}"
-        _pu_say err "unchanged -- copy the \"hooks\" block from ${rpmnew} by hand"
+        _pu_say err "unchanged -- copy the \"hooks\" block from $(_pu_san "${rpmnew}") by hand"
+        _pu_incomplete
         return 0 ;;
     esac
 
@@ -1351,41 +1401,51 @@ _pu_json() {
         for line in "${ai_tools_settings_merge__removed[@]}"; do _pu_say act "  - ${line}"; done
     fi
     _pu_say info "the permission rules stay as written"
-    ai_tools_msg__confirm "  Merge these into ${deployed}?" y || { _pu_say act "skipped -- ${deployed} unchanged"; return 0; }
+    if ! ai_tools_msg__confirm "  Merge these into $(_pu_san "${deployed}")?" y; then
+        _pu_say act "skipped -- $(_pu_san "${deployed}") unchanged"
+        _pu_left merge
+        return 0
+    fi
 
     status=0
     ai_tools_settings_merge__merge_hook_declarations "${deployed}" "${rpmnew}" || status=$?
     if (( status >= 2 )); then
-        warn MSG-X9F8 "the merge failed: ${ai_tools_settings_merge__reason} -- ${deployed} is unchanged"
-        _PU_ATTENTION=$(( _PU_ATTENTION + 1 ))
-        _PU_ERRORS=$(( _PU_ERRORS + 1 ))
+        warn MSG-X9F8 "the merge failed: ${ai_tools_settings_merge__reason} -- $(_pu_san "${deployed}") is unchanged"
+        _pu_failed
         return 0
     fi
-    _pu_say ok "merged -- the previous file is saved as ${ai_tools_settings_merge__backup}"
+    # The confirmed merge's own lines are not left to carry over: the block's state is what the comparison after it
+    # reads.
+    _PU_BLOCK_PENDING=0
+    _pu_say ok "merged -- the previous file is saved as $(_pu_san "${ai_tools_settings_merge__backup}")"
 
-    # Close against what is left. Once the permission rules match too, the .rpmnew has no difference left to report,
-    # so the operator is told the removal is all that remains.
-    if command -v diff >/dev/null 2>&1 && diff -q "${deployed}" "${rpmnew}" >/dev/null 2>&1; then
+    if cmp -s "${deployed}" "${rpmnew}"; then
         _pu_say ok "now matches the shipped file exactly"
-        _pu_leave "${rpmnew}" merged
+        _pu_close_block "${deployed}" json "${rpmnew}"
     else
         _pu_settings_rest "${deployed}" "${rpmnew}"
     fi
 }
 
 # _pu_settings_rest <deployed> <rpmnew>: report what a settings file differs in once its hook declarations are current.
-# The permission rule lists are compared as sets (ai_tools_settings_merge__find_permission_gaps) and every other setting
-# with its keys sorted (ai_tools_settings_merge__read_settings_rest), so a list's order, a key's place in the object,
-# and how hooks are grouped are not reported. A rule the copy carries and the file does not is named for the operator
-# to add; a rule only the file carries is the host's and is listed without being counted; with neither left, the copy
-# does not carry anything the file lacks.
+# The permission rule lists are compared as sets (ai_tools_settings_merge__find_permission_gaps), a shipped hook
+# declaration the file holds otherwise is named (ai_tools_settings_merge__find_hook_differences), and every other
+# setting is compared with its keys sorted (ai_tools_settings_merge__read_settings_rest), so a list's order, a key's
+# place in the object, and how hooks are grouped are not reported. A rule the copy carries and the file does not is
+# named for the operator to add; a rule only the file carries is the host's and is listed without being counted;
+# a comparison that did not complete keeps the copy and is named. With none left, the copy does not carry anything
+# the file lacks.
 _pu_settings_rest() {
-    local deployed="$1" rpmnew="$2" gaps kind list rule scratch pending=0
-    local -a missing=() extra=()
+    local deployed="$1" rpmnew="$2" gaps hooks kind list rule event command detail scratch pending=0
+    local -a missing=() extra=() differing=()
     if ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${deployed}" "${rpmnew}")"; then
-        _pu_say act "the permission rules were not compared (jq is missing or a file is not valid JSON):"
-        _pu_diff "${deployed}" "${rpmnew}"
-        _pu_leave "${rpmnew}"
+        _pu_comparison_incomplete "${deployed}" "${rpmnew}" \
+            "the permission rules were not compared (jq is missing or a file is not valid JSON)"
+        return 0
+    fi
+    if ! hooks="$(ai_tools_settings_merge__find_hook_differences "${deployed}" "${rpmnew}")"; then
+        _pu_comparison_incomplete "${deployed}" "${rpmnew}" \
+            "the hook declarations were not compared (jq is missing or a file is not valid JSON)"
         return 0
     fi
     while IFS=$'\t' read -r kind list rule; do
@@ -1394,32 +1454,54 @@ _pu_settings_rest() {
             extra)   extra+=("${list}: ${rule}") ;;
         esac
     done <<< "${gaps}"
+    while IFS=$'\t' read -r event command detail; do
+        [[ -n "${event}" ]] && differing+=("${event}: ${command} -- ${detail}")
+    done <<< "${hooks}"
     if (( ${#missing[@]} > 0 )); then
         _pu_say act "rules this version ships that the file does not carry -- add them unless you removed them on purpose:"
         for rule in "${missing[@]}"; do _pu_say act "  ${rule}"; done
+        pending=1
+    fi
+    if (( ${#differing[@]} > 0 )); then
+        _pu_say act "Shipped hook declarations that differ from this file. The merge leaves existing declarations unchanged."
+        for detail in "${differing[@]}"; do _pu_say act "  ${detail}"; done
         pending=1
     fi
     if (( ${#extra[@]} > 0 )); then
         _pu_say info "rules the file carries that the package copy does not, kept as yours:"
         for rule in "${extra[@]}"; do _pu_say info "  ${rule}"; done
     fi
-    scratch="$(mktemp -d)" || scratch=""
-    if [[ -n "${scratch}" ]] && ai_tools_settings_merge__read_settings_rest "${deployed}" > "${scratch}/file" \
-            && ai_tools_settings_merge__read_settings_rest "${rpmnew}" > "${scratch}/copy" \
-            && ! cmp -s "${scratch}/file" "${scratch}/copy"; then
+    if ! scratch="$(mktemp -d)"; then
+        _pu_comparison_incomplete "${deployed}" "${rpmnew}" "no temporary directory for the other settings"
+        return 0
+    fi
+    if ! ai_tools_settings_merge__read_settings_rest "${deployed}" > "${scratch}/file" \
+            || ! ai_tools_settings_merge__read_settings_rest "${rpmnew}" > "${scratch}/copy"; then
+        rm -rf "${scratch}"
+        _pu_comparison_incomplete "${deployed}" "${rpmnew}" \
+            "the other settings were not compared (jq is missing or a file is not valid JSON)"
+        return 0
+    fi
+    if ! cmp -s "${scratch}/file" "${scratch}/copy"; then
         _pu_say act "other settings differ (key order ignored):"
-        _pu_diff "${scratch}/file" "${scratch}/copy" "${deployed}" "${rpmnew}"
+        _pu_diff "${scratch}/file" "${scratch}/copy" "$(_pu_san "${deployed}")" "$(_pu_san "${rpmnew}")"
         pending=1
     fi
-    [[ -n "${scratch}" ]] && rm -rf "${scratch}"
+    rm -rf "${scratch}"
     if (( pending )); then
         _pu_say info "merge into the left (live file); new changes are on the right:"
         printf '      %s\n' "$(_pu_merge_command "${deployed}" "${rpmnew}")"
-        _pu_leave "${rpmnew}"
     else
         _pu_say ok "the rest matches the package copy, apart from order and layout"
-        _pu_leave "${rpmnew}" merged
     fi
+    _pu_close_block "${deployed}" json "${rpmnew}"
+}
+
+# _pu_comparison_incomplete <file> <copy> <reason>: a comparison of <file> with <copy> that did not complete -- the copy
+# is kept, the reading is incomplete, and the block says which comparison it was.
+_pu_comparison_incomplete() {
+    warn MSG-H8Q9 "the file $(_pu_san "$1") was not compared with $(_pu_san "$2"): $3 -- the copy is kept"
+    _pu_incomplete
 }
 
 # _pu_prose <file>: the file's comment prose as one word stream -- comment lines with their `#` removed, the commented
@@ -1462,25 +1544,16 @@ _pu_own_keys() {
     done
 }
 
-# _pu_merge_copy <out-var> <deployed> <rpmnew>: write <rpmnew>-merge, the package copy with this host's settings carried
-# in, and set <out-var> to its path. Each key the live file sets replaces the copy's first line for that key, set
-# or commented, with the live file's own line, and a later assignment of the key in the copy is dropped. The merge then
-# shows the options and prose the version changed, and not each value the host chose, which differs from the template
-# by design and would otherwise be a difference to review and leave. A key the copy does not mention is not carried:
-# the live line then stands alone on the left, which is a difference worth seeing. The copy sits beside the package copy
-# it is made from -- an .rpmnew, or the .shipped a from-source install leaves -- and exists only while a merge is
-# pending: each run removes the ones it did not rewrite (_pu_prune_merge_copies). It is 0600 root whatever the live
-# file's mode, since it carries the live values and a kept KEY=value file may hold a credential, and its name does not
-# end in .rpmnew or .shipped, so no scan here reads it as a package copy. The comparison with the live file ignores
-# trailing newlines, so a file without a final one is not offered a merge for it. Returns 0 with the copy written
-# and recorded in _PU_MERGE_WRITTEN, 2 with no copy when it would equal the live file -- the package copy then differs
-# only in the host's values -- and 1 with <out-var> empty when it could not be written.
-_pu_merge_copy() {
-    local -n _pu_merge_out="$1"
-    local deployed="$2" rpmnew="$3" line key trimmed scratch
+# _pu_render_merge_copy <deployed> <rpmnew> <out>: write to <out> the package copy with this host's settings carried in.
+# Each key the live file sets replaces the copy's first line for that key, set or commented, with the live file's own
+# line, and a later assignment of the key in the copy is dropped. The merge then shows the options and prose the version
+# changed, and not each value the host chose, which differs from the template by design and would otherwise be
+# a difference to review and leave. A key the copy does not mention is not carried: the live line then stands alone
+# on the left, which is a difference worth seeing. Returns 1 when <out> could not be written.
+_pu_render_merge_copy() {
+    local deployed="$1" rpmnew="$2" merge_path="$3" line key trimmed
     local -a set_keys=()
     local -A live_line=() carried_keys=()
-    _pu_merge_out=""
     _pu_set_keys set_keys "${deployed}"
     while IFS= read -r line || [[ -n "${line}" ]]; do
         trimmed="${line#"${line%%[![:space:]]*}"}"
@@ -1488,8 +1561,6 @@ _pu_merge_copy() {
         key="${trimmed%%=*}"; key="${key%"${key##*[![:space:]]}"}"
         [[ " ${set_keys[*]} " == *" ${key} "* ]] && live_line["${key}"]="${line}"
     done < "${deployed}"
-    # mktemp creates the file 0600 and owned by this root process, before a line of the live file is written to it.
-    scratch="$(mktemp "${rpmnew%/*}/.${rpmnew##*/}-merge.XXXXXX" 2>/dev/null)" || return 1
     while IFS= read -r line || [[ -n "${line}" ]]; do
         if [[ "${line}" =~ ^[[:space:]]*#[[:space:]]?([A-Za-z_][A-Za-z0-9_]*)= ]]; then
             key="${BASH_REMATCH[1]}"
@@ -1504,7 +1575,25 @@ _pu_merge_copy() {
             fi
         fi
         printf '%s\n' "${line}"
-    done < "${rpmnew}" > "${scratch}" || { rm -f "${scratch}"; return 1; }
+    done < "${rpmnew}" > "${merge_path}"
+}
+
+# _pu_merge_copy <out-var> <deployed> <rpmnew>: write <rpmnew>-merge, the package copy with this host's settings carried
+# in (_pu_render_merge_copy), and set <out-var> to its path. The copy sits beside the package copy it is made from --
+# an .rpmnew, or the .shipped a from-source install leaves -- and exists only while a merge is pending: each run removes
+# the ones it did not rewrite (_pu_prune_merge_copies). It is 0600 root whatever the live file's mode, since it carries
+# the live values and a kept KEY=value file may hold a credential, and its name does not end in .rpmnew or .shipped,
+# so no scan here reads it as a package copy. The comparison with the live file ignores trailing newlines, so a file
+# without a final one is not offered a merge for it. Returns 0 with the copy written and recorded in _PU_MERGE_WRITTEN,
+# 2 with no copy when it would equal the live file -- the package copy then differs only in the host's values -- and 1
+# with <out-var> empty when it could not be written.
+_pu_merge_copy() {
+    local -n _pu_merge_out="$1"
+    local deployed="$2" rpmnew="$3" scratch
+    _pu_merge_out=""
+    # mktemp creates the file 0600 and owned by this root process, before a line of the live file is written to it.
+    scratch="$(mktemp "${rpmnew%/*}/.${rpmnew##*/}-merge.XXXXXX" 2>/dev/null)" || return 1
+    _pu_render_merge_copy "${deployed}" "${rpmnew}" "${scratch}" || { rm -f "${scratch}"; return 1; }
     if [[ "$(< "${deployed}")" == "$(< "${scratch}")" ]]; then
         rm -f "${scratch}"
         return 2
@@ -1521,20 +1610,28 @@ _PU_MERGE_WRITTEN=()
 # write, naming it. A merge copy carries the live file's values, so it exists only while the report asks for a merge:
 # once the operator has merged, removed the package copy, or a .shipped copy stays behind as recovery material, the next
 # run removes it. A same-named file of another owner -- one the sandbox account placed in its own config directory -- is
-# not this command's to remove and is left as it is. Removal unlinks the name and does not follow it.
+# not this command's to remove and is left as it is. Removal unlinks the name and does not follow it. A walk that did
+# not complete is named, and the run does not remove a merge copy, since a run that could not list every copy does not
+# remove one.
 _pu_prune_merge_copies() {
-    local root="$1" dir copy written
+    local root="$1" dir copy written list status
     local -a copies=()
     for dir in "${POSTUPGRADE_DIRS[@]}"; do
         [[ -d "${root}${dir}" ]] || continue
-        mapfile -t -O "${#copies[@]}" copies < <(find "${root}${dir}" -maxdepth 3 -type f -uid 0 \
-            \( -name '*.rpmnew-merge' -o -name '*.shipped-merge' \) 2>/dev/null | sort -u)
+        list="${_PU_SCRATCH}/merge-copies"; status=0
+        { find "${root}${dir}" -maxdepth 3 -type f -uid 0 \( -name '*.rpmnew-merge' -o -name '*.shipped-merge' \) \
+            -print0 2>/dev/null > "${list}"; } || status=$?
+        if (( status != 0 )); then
+            _pu_report_walk_failure "${root}${dir}" "${status}"
+            return 0
+        fi
+        mapfile -d '' -t -O "${#copies[@]}" copies < "${list}"
     done
     for copy in "${copies[@]+"${copies[@]}"}"; do
         for written in "${_PU_MERGE_WRITTEN[@]+"${_PU_MERGE_WRITTEN[@]}"}"; do
             [[ "${copy}" == "${written}" ]] && continue 2
         done
-        rm -f "${copy}" && printf '%s• removed %s -- no merge is pending for it%s\n' "${_PU_DIM}" "${copy}" "${_PU_RST}"
+        rm -f -- "${copy}" && printf '%s• removed %s -- no merge is pending for it%s\n' "${_PU_DIM}" "$(_pu_san "${copy}")" "${_PU_RST}"
     done
 }
 
@@ -1542,26 +1639,26 @@ _pu_prune_merge_copies() {
 # whose layout is the operator's -- and merging prose would need a convention an operator has to learn before they can
 # predict it. Name the options the new version documents that this file does not mention, the operator's own settings,
 # and whether the comments changed, and leave the edit to them. The difference is named as a command and not printed:
-# a kept KEY=value file may hold a credential. The removal is offered only when every option is mentioned and the prose
-# is the same, since otherwise the copy still holds something the live file lacks.
+# a kept KEY=value file may hold a credential. The copy is spent only where every option is mentioned, the prose is
+# the same and the merge copy equals the file (_pu_evaluate_keyval_copy); one that differs in its layout alone is kept
+# with its removal named, since automatic removal wants stronger evidence than a re-wrapped comment gives.
 _pu_keyval() {
-    local deployed="$1" rpmnew="$2" key page
+    local deployed="$1" rpmnew="$2" key page status=0
     local -a new_keys=() own_keys=()
-    local carried=0
-    if ai_tools_conf__find_new_keys new_keys "${deployed}" "${rpmnew}"; then
-        carried=1
-        _pu_say act "options this version documents that the file does not mention:"
-        for key in "${new_keys[@]}"; do _pu_say act "  ${key}"; done
-        _pu_say info "each is optional, and an unmentioned key keeps its default -- copy the blocks you want"
-    else
-        _pu_say ok "every option this version documents is mentioned"
-    fi
+    ai_tools_conf__find_new_keys new_keys "${deployed}" "${rpmnew}" || status=$?
+    case "${status}" in
+        0)  _pu_say act "options this version documents that the file does not mention:"
+            for key in "${new_keys[@]}"; do _pu_say act "  ${key}"; done
+            _pu_say info "each is optional, and an unmentioned key keeps its default -- copy the blocks you want" ;;
+        1)  _pu_say ok "every option this version documents is mentioned" ;;
+        *)  _pu_comparison_incomplete "${deployed}" "${rpmnew}" "the options were not compared: a file could not be read"
+            return 0 ;;
+    esac
     _pu_own_keys own_keys "${deployed}" "${rpmnew}"
     (( ${#own_keys[@]} == 0 )) || _pu_say ok "set on this host, and kept as set: ${own_keys[*]}"
 
     page="ai-tools-${deployed##*/}"
     if [[ "$(_pu_prose "${deployed}")" != "$(_pu_prose "${rpmnew}")" ]]; then
-        carried=1
         if [[ -r "/usr/local/share/man/man5/${page}.5" ]]; then
             _pu_say act "the comments differ from this version's -- the current wording is in ${page}(5)"
         else
@@ -1574,21 +1671,28 @@ _pu_keyval() {
         0)  _pu_say info "merge into the left (live file); the right is this version's copy with the values set here carried in, so each difference is one the version made:"
             printf '      %s\n' "$(_pu_merge_command "${deployed}" "${merge_copy}")" ;;
         2)  _pu_say ok "the copy differs from the file only in the values set here" ;;
-        *)  _pu_say info "merge into the left (live file); the right is this version's copy as shipped, so keep the left side of each key set here:"
+        # A merge copy that could not be written leaves the comparison with the copy as shipped, so the block names
+        # a merge rather than closing on nothing left to carry over.
+        *)  _pu_say act "merge into the left (live file); the right is this version's copy as shipped, so keep the left side of each key set here:"
             printf '      %s\n' "$(_pu_merge_command "${deployed}" "${rpmnew}")" ;;
     esac
-    if (( carried )); then _pu_leave "${rpmnew}"; else _pu_leave "${rpmnew}" merged; fi
+    _pu_close_block "${deployed}" keyval "${rpmnew}"
 }
 
-# _pu_review <deployed> <rpmnew>: show and stop. This file is the sudo grant itself.
+# _pu_review <deployed> <rpmnew>: show and stop. This file is the sudo grant itself. The adoption command is printed
+# where the file passes the live test, which its block already read (_pu_format_write).
 _pu_review() {
     local deployed="$1" rpmnew="$2"
-    _PU_ATTENTION=$(( _PU_ATTENTION + 1 ))
     ai_tools_msg__warn MSG-H8A2 \
         "This file defines the sudo grant that lets an operator launch the sandbox. It is shown, never merged: check any change yourself with visudo -c before adopting it."
     _pu_diff "${deployed}" "${rpmnew}"
-    _pu_say info "adopt the packaged version with:  sudo visudo -c -f ${rpmnew} && sudo cp ${rpmnew} ${deployed}"
-    _pu_leave "${rpmnew}"
+    if _pu_format_write "${deployed}"; then
+        _pu_say info "adopt the packaged version with:  $(printf 'sudo visudo -c -f %q && sudo cp %q %q' "${rpmnew}" "${rpmnew}" "${deployed}")"
+    else
+        _pu_say info "${_PU_WRITE_REVIEW}"
+    fi
+    _PU_BLOCK_PENDING=1
+    _pu_close_block "${deployed}" review "${rpmnew}"
 }
 
 # _pu_show <deployed> <rpmnew>: a file this command has no treatment for. Named, never printed or merged.
@@ -1596,95 +1700,496 @@ _pu_show() {
     local deployed="$1" rpmnew="$2"
     _pu_say act "this command does not merge this file -- merge into the left (live file); new changes are on the right:"
     printf '      %s\n' "$(_pu_merge_command "${deployed}" "${rpmnew}")"
-    _pu_leave "${rpmnew}"
+    _pu_close_block "${deployed}" show "${rpmnew}"
 }
 
-# _pu_clock_lines <array-name> <entry>...: fill the named array with "<when>  <path>" for every file or copy
-# among the entries dated after the system clock (ai_tools_conf__find_paths_ahead_of_clock), and fail when there is one.
-# The copy a file is compared with is the newest by date, so under a clock that is behind the comparison picks the wrong
-# copy and the report would send the operator to merge from it: both runs ask this first and, with a finding, name
-# the clock as the first thing to correct and make no comparison.
+# _pu_clock_lines <array-name> <path>...: fill the named array with "<when>  <path>" for every path dated after
+# the system clock (ai_tools_conf__find_paths_ahead_of_clock), and fail when there is one. The copy a file is compared
+# with is the newest by date, so under a clock that is behind the comparison picks the wrong copy and the report would
+# send the operator to merge from it: the interactive run and `--check` ask this first, over each file and its accepted
+# copies, and, with a finding, name the clock as the first thing to correct and make no comparison.
 _pu_clock_lines() {
     local -n _pu_clock_out="$1"
     shift
-    local entry file kind label copy when path
-    local -a paths=()
+    local when path
     _pu_clock_out=()
-    for entry in "$@"; do
-        IFS='|' read -r file kind label copy <<< "${entry}"
-        paths+=("${file}" "${copy}")
-    done
-    (( ${#paths[@]} > 0 )) || return 0
+    (( $# > 0 )) || return 0
     while IFS=$'\t' read -r when path; do
         [[ -n "${path}" ]] && _pu_clock_out+=("${when}  ${path}")
-    done < <(ai_tools_conf__find_paths_ahead_of_clock "${paths[@]}" || true)
+    done < <(ai_tools_conf__find_paths_ahead_of_clock "$@" || true)
     (( ${#_pu_clock_out[@]} == 0 ))
 }
 
-# _pu_list_baseline_copies <dir>: each package or installer copy under <dir>, one path per line in sort order; exits
-# with the walk's status.
-_pu_list_baseline_copies() {
-    find "$1" -maxdepth 3 -type f \( -name '*.rpmnew' -o -name '*.shipped' \) 2>/dev/null | sort
+# _pu_describe_entry <path>: label the entry at <path> for a line or a row, from lstat: _PU_ENTRY_TYPE is the records
+# subject-type (ai_tools_records_base__read_subject_type), _PU_ENTRY_TEXT what stat names the type, or the read
+# that failed, and _PU_ENTRY_OWNER `<user>:<group>`. Returns 0 for a file, a link or a directory, 2 for no entry, and 1
+# for another type or a read that did not complete, where the caller writes the type it expects and an `error` row.
+# A label, not a check: the decision about the entry is ai_tools_conf__is_root_held_file's.
+_pu_describe_entry() {
+    local path="$1" status=0 described
+    _PU_ENTRY_TYPE=""; _PU_ENTRY_TEXT=""; _PU_ENTRY_OWNER=""
+    _PU_ENTRY_TYPE="$(ai_tools_records_base__read_subject_type "${path}")" || status=$?
+    (( status != 2 )) || return 2
+    if described="$(LC_ALL=C stat --printf '%F\n%U:%G' -- "${path}" 2>&1)"; then
+        _PU_ENTRY_TEXT="${described%%$'\n'*}"
+        _PU_ENTRY_OWNER="${described#*$'\n'}"
+        [[ "${_PU_ENTRY_TEXT}" != 'regular empty file' ]] || _PU_ENTRY_TEXT='regular file'
+    else
+        _PU_ENTRY_TEXT="the entry could not be read (${described##*: })"
+        status=1
+    fi
+    return "${status}"
 }
 
-# _pu_list_rpmnew_copies <dir>: each package copy under <dir>, one path per line; exits with the walk's status.
-_pu_list_rpmnew_copies() {
-    find "$1" -maxdepth 3 -type f -name '*.rpmnew' 2>/dev/null
+# _pu_describe_refusal <path> <copy|live>: the line naming an entry ai_tools_conf__is_root_held_file refused -- its type
+# and owner, the reason, and what the run does not do with it -- or, where its metadata could not be read, that failure.
+# A copy reads "<type>, owner <user>:<group> -- baseline copy refused (<reason>) -- contents not read"; a live file
+# reads "<type>, owner <user>:<group> -- <reason> -- file not read, merged or migrated. Baseline copies kept."
+_pu_describe_refusal() {
+    local path="$1" form="$2" status=0 reason
+    _pu_describe_entry "${path}" || status=$?
+    if [[ -z "${_PU_ENTRY_OWNER}" ]]; then
+        if [[ "${form}" == copy ]]; then
+            printf 'baseline copy refused: %s -- contents not read' "${_PU_ENTRY_TEXT:-the entry could not be read}"
+        else
+            printf '%s -- file not read, merged or migrated. Baseline copies kept.' \
+                "${_PU_ENTRY_TEXT:-the entry could not be read}"
+        fi
+        return 0
+    fi
+    ai_tools_conf__is_root_held_file "${path}" || true
+    reason="$(_pu_san "${AI_TOOLS_CONF__ROOT_HELD_REFUSAL:-refused}")"
+    if [[ "${form}" == copy ]]; then
+        printf '%s, owner %s -- baseline copy refused (%s) -- contents not read' "${_PU_ENTRY_TEXT}" \
+            "$(_pu_san "${_PU_ENTRY_OWNER}")" "${reason}"
+    else
+        printf '%s, owner %s -- %s -- file not read, merged or migrated. Baseline copies kept.' "${_PU_ENTRY_TEXT}" \
+            "$(_pu_san "${_PU_ENTRY_OWNER}")" "${reason}"
+    fi
 }
 
-# _pu_entries <root>: one "<file>|<kind>|<label>|<copy>" line per file with a baseline copy waiting -- the registry
-# first, then each one found under POSTUPGRADE_DIRS that the registry does not name. The copy is the newest beside
-# the file of the package's .rpmnew and the installer's .shipped (ai_tools_conf__find_latest_copy), so a host
-# whose install routes alternated is compared with the baseline that reached it last, whichever route brought it.
-_pu_entries() {
-    local root="$1" entry file kind label dir copy status
-    local -a named=() copies=()
+# _pu_check_live <path>: the test every read of a live file takes first -- the file a copy stands beside, operator.conf,
+# settings.json for its ask entries, an agent's managed file and its shipped reference. Returns 0
+# where ai_tools_conf__is_root_held_file accepts it, 2 where lstat does not find an entry at its name, and 1 otherwise:
+# a link, a dangling one included, another owner, a writable or hardlinked file, a name under a directory another
+# account can rename, or a read that failed. A refused file is reported once a run, whichever reader meets it first:
+# an `error` row under `--check`, a block of its own interactively, and the run's exit is 5 either way. The verdicts are
+# kept for the run, so a reader in a pipeline's subshell reads the one the main shell made.
+declare -A _PU_LIVE_STATE=()
+_PU_MODE=report
+_pu_check_live() {
+    local path="$1" status=0 detail subject_type
+    if [[ -n "${_PU_LIVE_STATE[${path}]+set}" ]]; then return "${_PU_LIVE_STATE[${path}]}"; fi
+    _pu_describe_entry "${path}" || status=$?
+    if (( status == 2 )); then _PU_LIVE_STATE["${path}"]=2; return 2; fi
+    if (( status == 0 )) && ai_tools_conf__is_root_held_file "${path}"; then _PU_LIVE_STATE["${path}"]=0; return 0; fi
+    _PU_LIVE_STATE["${path}"]=1
+    detail="$(_pu_describe_refusal "${path}" live)"
+    if [[ "${_PU_MODE}" == check ]]; then
+        subject_type="${_PU_ENTRY_TYPE:-file}"
+        _pu_write_finding error "${subject_type}" "${path}" "${detail}" live-file
+    else
+        _PU_NAME="$(_pu_san "${path##*/}")"
+        ai_tools_msg__headline "${_PU_NAME} -- not compared" 1 "$(_pu_san "${path}")"
+        warn MSG-E8S4 "live file $(_pu_san "${path}"): ${detail}"
+        _pu_incomplete
+    fi
+    return 1
+}
+
+# Discovery (_pu_discover), which the interactive run and `--check` read: the files with an accepted copy waiting, each
+# with its treatment, its label and its newest copy; each entry under a copy's name the test refuses; each accepted
+# .rpmnew whose file has no entry; and each walk that did not complete, after which the run does not remove a copy.
+_PU_ENTRY_FILES=()
+_PU_ENTRY_KINDS=()
+_PU_ENTRY_LABELS=()
+_PU_ENTRY_COPIES=()
+_PU_UNTRUSTED=()
+_PU_ORPHANS=()
+_PU_WALK_FAILED_DIRS=()
+_PU_WALK_FAILED_STATUS=()
+_PU_ROOT=""
+_PU_SCRATCH=""
+
+# _pu_discover <root>: fill the discovery state, in the run's own shell. The names come from a walk of each directory
+# in POSTUPGRADE_DIRS and the copy names of each registry file, read NUL-separated so a name holding a line feed
+# or a `|` is one path; a name outside the copy grammar (ai_tools_conf__parse_baseline_copy_name) is left out. A file
+# beside a copy takes the live test (_pu_check_live), and its copies are the order ai_tools_conf__read_baseline_copies
+# reads. A registry file keeps its treatment and label; any other takes `keyval` for a `*.conf` and `show` otherwise.
+_pu_discover() {
+    local root="$1" entry file kind label dir list status candidate
+    local -a found=() candidates=() copies=()
+    local -A discovered=() has_copy=() registry_kind=() registry_label=() untrusted_seen=()
     for entry in "${POSTUPGRADE_FILES[@]}"; do
         IFS='|' read -r file kind label <<< "${entry}"
-        named+=("${root}${file}")
-        [[ -f "${root}${file}" ]] && copy="$(ai_tools_conf__find_latest_copy "${root}${file}")" \
-            && printf '%s|%s|%s|%s\n' "${root}${file}" "${kind}" "${label}" "${copy}"
+        candidates+=("${root}${file}"); discovered["${root}${file}"]=1
+        registry_kind["${root}${file}"]="${kind}"; registry_label["${root}${file}"]="${label}"
+        for candidate in "${root}${file}.rpmnew" "${root}${file}".[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.shipped; do
+            [[ -e "${candidate}" || -L "${candidate}" ]] && found+=("${candidate}")
+        done
     done
     for dir in "${POSTUPGRADE_DIRS[@]}"; do
         [[ -d "${root}${dir}" ]] || continue
-        ai_tools_records_base__read_collector copies status _pu_list_baseline_copies "${root}${dir}"
-        for copy in "${copies[@]}"; do
-            case "${copy}" in
-                *.rpmnew)  file="${copy%.rpmnew}" ;;
-                *.shipped) file="$(sed -E 's/\.[0-9]{8}(-[0-9]+)?\.shipped$//' <<< "${copy}")"
-                           [[ "${file}" != "${copy}" ]] || continue ;;
-            esac
-            [[ -f "${file}" && " ${named[*]} " != *" ${file} "* ]] || continue
-            named+=("${file}")
-            copy="$(ai_tools_conf__find_latest_copy "${file}")" || continue
-            if [[ "${file}" == *.conf ]]; then kind=keyval; else kind=show; fi
-            printf '%s|%s|%s|%s\n' "${file}" "${kind}" "${file##*/}" "${copy}"
-        done
-        # A directory the walk could not read is a copy this collector may have missed, so the collector fails rather
-        # than reporting the files it did find as the whole set.
-        (( status == 0 )) || return 1
+        list="${_PU_SCRATCH}/copy-names"; status=0
+        { find "${root}${dir}" -maxdepth 3 \( -name '*.rpmnew' -o -name '*.shipped' \) -print0 2>/dev/null \
+            | LC_ALL=C sort -z > "${list}"; } || status=$?
+        if (( status != 0 )); then
+            _PU_WALK_FAILED_DIRS+=("${root}${dir}"); _PU_WALK_FAILED_STATUS+=("${status}")
+        fi
+        mapfile -d '' -t -O "${#found[@]}" found < "${list}"
     done
-    return 0
+    for candidate in "${found[@]+"${found[@]}"}"; do
+        ai_tools_conf__parse_baseline_copy_name "${candidate}" || continue
+        file="${AI_TOOLS_CONF__COPY_FILE}"
+        has_copy["${file}"]=1
+        if [[ -z "${untrusted_seen[${candidate}]+set}" ]] && ! ai_tools_conf__is_root_held_file "${candidate}"; then
+            _PU_UNTRUSTED+=("${candidate}"); untrusted_seen["${candidate}"]=1
+        fi
+        [[ -n "${discovered[${file}]+set}" ]] || { candidates+=("${file}"); discovered["${file}"]=1; }
+    done
+    for file in "${candidates[@]}"; do
+        [[ -n "${has_copy[${file}]+set}" ]] || continue
+        status=0; _pu_check_live "${file}" || status=$?
+        case "${status}" in
+            2)  ai_tools_conf__is_root_held_file "${file}.rpmnew" && _PU_ORPHANS+=("${file}.rpmnew")
+                continue ;;
+            1)  continue ;;
+        esac
+        if ! ai_tools_conf__read_baseline_copies copies "${file}"; then
+            _PU_WALK_FAILED_DIRS+=("${file%/*}"); _PU_WALK_FAILED_STATUS+=(1)
+            continue
+        fi
+        (( ${#copies[@]} > 0 )) || continue
+        if [[ -n "${registry_kind[${file}]+set}" ]]; then
+            kind="${registry_kind[${file}]}"; label="${registry_label[${file}]}"
+        else
+            if [[ "${file}" == *.conf ]]; then kind=keyval; else kind=show; fi
+            label="${file##*/}"
+        fi
+        _PU_ENTRY_FILES+=("${file}"); _PU_ENTRY_KINDS+=("${kind}"); _PU_ENTRY_LABELS+=("${label}")
+        _PU_ENTRY_COPIES+=("${copies[-1]}")
+    done
+}
+
+# _pu_read_file_copies <array-name> <file> <newest>: the accepted copies of <file>, oldest first, ending at <newest>,
+# the list a removal of <newest> names; <newest> alone where the order no longer ends at it.
+_pu_read_file_copies() {
+    local -n _pu_file_copies_out="$1"
+    local file="$2" newest="$3"
+    ai_tools_conf__read_baseline_copies _pu_file_copies_out "${file}" || _pu_file_copies_out=()
+    if (( ${#_pu_file_copies_out[@]} == 0 )) || [[ "${_pu_file_copies_out[-1]}" != "${newest}" ]]; then
+        _pu_file_copies_out=("${newest}")
+    fi
+}
+
+# _pu_evaluate_copy <file> <kind> <copy>: decide whether <copy> holds anything <file> lacks, on positive evidence alone.
+# Returns 0 (spent) for a byte-identical copy of any kind, and for a settings.json or KEY=value copy whose every
+# comparison completed and found no difference past the values the host set; 1 (kept) for any difference; and 2,
+# with _PU_EVAL_REASON naming the comparison, where one did not complete. Silent, so the block and the re-reading
+# before a removal take one verdict.
+_pu_evaluate_copy() {
+    local file="$1" kind="$2" copy="$3"
+    _PU_EVAL_REASON=""
+    cmp -s -- "${file}" "${copy}" && return 0
+    case "${kind}" in
+        json)   _pu_evaluate_json_copy "${file}" "${copy}" ;;
+        keyval) _pu_evaluate_keyval_copy "${file}" "${copy}" ;;
+        *)      return 1 ;;
+    esac
+}
+
+# _pu_evaluate_json_copy <file> <copy>: a settings.json copy is spent where the hook probe returns 1, with no
+# declaration to add or remove, no shipped hook declaration is held otherwise, the permission comparison does not find
+# a rule the copy carries that the file lacks, and the other settings compare equal.
+_pu_evaluate_json_copy() {
+    local file="$1" copy="$2" scratch status=0 hooks gaps result=0
+    ai_tools_settings_merge__require_jq 2>/dev/null || { _PU_EVAL_REASON="jq is missing"; return 2; }
+    scratch="$(mktemp -d)" || { _PU_EVAL_REASON="no temporary directory for the comparison"; return 2; }
+    if ! cp -p -- "${file}" "${scratch}/probe" 2>/dev/null; then
+        rm -rf "${scratch}"; _PU_EVAL_REASON="the merge probe's scratch copy could not be made"; return 2
+    fi
+    ai_tools_settings_merge__merge_hook_declarations "${scratch}/probe" "${copy}" >/dev/null 2>&1 || status=$?
+    case "${status}" in
+        0) result=1 ;;
+        1) ;;
+        *) _PU_EVAL_REASON="the merge probe refused: ${ai_tools_settings_merge__reason}"; result=2 ;;
+    esac
+    if (( result == 0 )); then
+        if ! hooks="$(ai_tools_settings_merge__find_hook_differences "${file}" "${copy}")"; then
+            _PU_EVAL_REASON="the hook declarations were not compared"; result=2
+        elif [[ -n "${hooks}" ]]; then
+            result=1
+        elif ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${file}" "${copy}")"; then
+            _PU_EVAL_REASON="the permission rules were not compared"; result=2
+        elif grep -q '^missing' <<< "${gaps}"; then
+            result=1
+        elif ! ai_tools_settings_merge__read_settings_rest "${file}" > "${scratch}/file" \
+                || ! ai_tools_settings_merge__read_settings_rest "${copy}" > "${scratch}/copy"; then
+            _PU_EVAL_REASON="the other settings were not compared"; result=2
+        elif ! cmp -s "${scratch}/file" "${scratch}/copy"; then
+            result=1
+        fi
+    fi
+    rm -rf "${scratch}"
+    return "${result}"
+}
+
+# _pu_evaluate_keyval_copy <file> <copy>: a KEY=value copy is spent where every option it documents is mentioned,
+# the comment prose is the same, and the merge copy equals the file, so host-set values alone differ. A re-wrapped
+# comment, a reordered line or a changed commented default each keep it. The merge copy is rendered into a private
+# directory, since it carries the live values.
+_pu_evaluate_keyval_copy() {
+    local file="$1" copy="$2" status=0 scratch result=1
+    local -a new_keys=()
+    ai_tools_conf__find_new_keys new_keys "${file}" "${copy}" || status=$?
+    case "${status}" in
+        0) return 1 ;;
+        1) ;;
+        *) _PU_EVAL_REASON="the options were not compared: a file could not be read"; return 2 ;;
+    esac
+    [[ "$(_pu_prose "${file}")" == "$(_pu_prose "${copy}")" ]] || return 1
+    scratch="$(mktemp -d)" || { _PU_EVAL_REASON="no temporary directory for the merge copy"; return 2; }
+    if ! _pu_render_merge_copy "${file}" "${copy}" "${scratch}/merge"; then
+        _PU_EVAL_REASON="the merge copy could not be written"; result=2
+    elif [[ "$(< "${file}")" == "$(< "${scratch}/merge")" ]]; then
+        result=0
+    fi
+    rm -rf "${scratch}"
+    return "${result}"
+}
+
+# The spent copies a run's blocks found, for the one removal question (_pu_ask_removals).
+_PU_SPENT_FILES=()
+_PU_SPENT_KINDS=()
+_PU_SPENT_COPIES=()
+_pu_record_spent() { _PU_SPENT_FILES+=("$1"); _PU_SPENT_KINDS+=("$2"); _PU_SPENT_COPIES+=("$3"); }
+
+# _pu_read_copy_identity <path>: the device, inode, size and modification time of <path>, the reading a removal is made
+# against.
+_pu_read_copy_identity() { stat -c '%d:%i:%s:%Y' -- "$1" 2>/dev/null; }
+
+# _pu_ask_removals: one question per run over every spent copy and each older accepted copy it supersedes, default Yes,
+# which AI_TOOLS_ASSUME_YES and a run without a terminal take. Yes removes each file's copies, the superseded first
+# and the newest last (_pu_remove_file_copies); No keeps them and prints each file's removals. A run whose discovery did
+# not complete does not ask, since a copy it did not see may be newer than the one it would remove.
+_pu_ask_removals() {
+    local i j file listed_count
+    local -a copies=() listed_paths=() listed_identities=() listed_start=() listed_counts=()
+    (( ${#_PU_SPENT_FILES[@]} > 0 )) || return 0
+    (( ${#_PU_WALK_FAILED_DIRS[@]} == 0 )) || return 0
+    _PU_NAME="copies"
+    ai_tools_msg__headline "Spent and superseded baseline copies" 1
+    for i in "${!_PU_SPENT_FILES[@]}"; do
+        file="${_PU_SPENT_FILES[i]}"
+        _pu_read_file_copies copies "${file}" "${_PU_SPENT_COPIES[i]}"
+        listed_start+=("${#listed_paths[@]}"); listed_counts+=("${#copies[@]}")
+        printf '  %s:\n' "$(_pu_san "${file}")"
+        for (( j = 0; j < ${#copies[@]}; j++ )); do
+            listed_paths+=("${copies[j]}"); listed_identities+=("$(_pu_read_copy_identity "${copies[j]}")")
+            if (( j < ${#copies[@]} - 1 )); then
+                printf '    superseded  %s\n' "$(_pu_san "${copies[j]}")"
+            else
+                printf '    spent       %s\n' "$(_pu_san "${copies[j]}")"
+            fi
+        done
+    done
+    if ai_tools_msg__confirm "  Remove these copies?" y; then
+        for i in "${!_PU_SPENT_FILES[@]}"; do
+            _pu_remove_file_copies "${_PU_SPENT_FILES[i]}" "${_PU_SPENT_KINDS[i]}" \
+                "${listed_paths[@]:listed_start[i]:listed_counts[i]}" -- \
+                "${listed_identities[@]:listed_start[i]:listed_counts[i]}"
+        done
+        return 0
+    fi
+    printf '  kept -- remove them with:\n'
+    for i in "${!_PU_SPENT_FILES[@]}"; do
+        listed_count="${listed_counts[i]}"
+        _pu_print_removal_list "${listed_paths[@]:listed_start[i]:listed_count}"
+        _pu_left removal "${listed_count}"
+    done
+}
+
+# _pu_remove_file_copies <file> <kind> <copy>... -- <identity>...: remove one file's listed copies, oldest first,
+# after reading the file again: the live test, the order of its accepted copies, each copy at the identity read
+# for the question, and the evidence that made the newest spent. Any difference, a copy that arrived since among them,
+# keeps every copy of the file and fails the run, since a second run decides again. A removal that fails keeps that copy
+# and every newer one, and prints their removals. Each removal is one log line.
+_pu_remove_file_copies() {
+    local file="$1" kind="$2" i changed=0
+    shift 2
+    local -a listed=() identities=() now=()
+    while (( $# > 0 )) && [[ "$1" != -- ]]; do listed+=("$1"); shift; done
+    shift
+    identities=("$@")
+    ai_tools_conf__is_root_held_file "${file}" || changed=1
+    if (( ! changed )) && { ! ai_tools_conf__read_baseline_copies now "${file}" \
+            || [[ "${now[*]-}" != "${listed[*]}" || ${#now[@]} -ne ${#listed[@]} ]]; }; then
+        changed=1
+    fi
+    for (( i = 0; ! changed && i < ${#listed[@]}; i++ )); do
+        [[ "$(_pu_read_copy_identity "${listed[i]}")" == "${identities[i]}" ]] || changed=1
+    done
+    (( changed )) || _pu_evaluate_copy "${file}" "${kind}" "${listed[-1]}" || changed=1
+    if (( changed )); then
+        warn MSG-G4R6 "The file or its baseline copies changed since the question was asked. All copies of $(_pu_san "${file}") are kept. Run atr admin system post-upgrade again."
+        _pu_failed
+        return 0
+    fi
+    for (( i = 0; i < ${#listed[@]}; i++ )); do
+        if rm -f -- "${listed[i]}" 2>/dev/null && [[ ! -e "${listed[i]}" && ! -L "${listed[i]}" ]]; then
+            printf '%s• removed %s%s\n' "${_PU_DIM}" "$(_pu_san "${listed[i]}")" "${_PU_RST}"
+            ai_tools_log__info "system post-upgrade: removed ${listed[i]}"
+        else
+            warn MSG-X2A9 "could not remove $(_pu_san "${listed[i]}") -- it and the newer copies of $(_pu_san "${file}") are kept; remove them with:"
+            _pu_print_removal_list "${listed[@]:i}"
+            _pu_failed
+            return 0
+        fi
+    done
+}
+
+# _pu_format_removal <path>: set _PU_REMOVAL_COMMAND to the command that removes <path>, every path in it printf %q
+# quoted after `--`, and return 0, where no account but the one the command runs as can swap the name it removes:
+#   the sandbox account's regular file or symbolic link in a root-held sticky directory, every directory of its path
+#     held (ai_tools_conf__find_unheld_directory)       sudo -u <account> rm -f -- <path>
+#   root's regular file, every directory of its path held     sudo rm -f -- <path>
+#   a .retired asset directory under /opt/ai-tools/retired, its path held     sudo rm -rf -- <path>
+# Otherwise return 1 with _PU_REVIEW_TEXT naming a review and no command, apart for a name another account can replace.
+_pu_format_removal() {
+    local path="$1" owner_user parent parent_owner parent_mode unheld_status=0 replaceable=0
+    _PU_REMOVAL_COMMAND=""; _PU_REVIEW_TEXT=""
+    _pu_describe_entry "${path}" || true
+    owner_user="${_PU_ENTRY_OWNER%%:*}"
+    parent="${path%/*}"; parent="${parent:-/}"
+    IFS=' ' read -r parent_owner parent_mode < <(stat -c '%u %a' -- "${parent}" 2>/dev/null) || parent_owner=""
+    ai_tools_conf__find_unheld_directory "${path}" 0 >/dev/null || unheld_status=$?
+    if (( unheld_status == 1 )); then
+        case "${_PU_ENTRY_TYPE}:${owner_user}" in
+            file:root)
+                printf -v _PU_REMOVAL_COMMAND 'sudo rm -f -- %q' "${path}"; return 0 ;;
+            file:"${SANDBOX_USER}"|link:"${SANDBOX_USER}")
+                if [[ "${parent_owner}" == 0 && "${parent_mode}" =~ ^[0-7]+$ ]] && (( 8#${parent_mode} & 8#1000 )); then
+                    printf -v _PU_REMOVAL_COMMAND 'sudo -u %s rm -f -- %q' "${SANDBOX_USER}" "${path}"; return 0
+                fi ;;
+            directory:*)
+                if [[ "${parent}" == "${_PU_ROOT}/opt/ai-tools/retired" && "${path}" == *.retired ]]; then
+                    printf -v _PU_REMOVAL_COMMAND 'sudo rm -rf -- %q' "${path}"; return 0
+                fi ;;
+        esac
+    fi
+    (( unheld_status == 1 )) || replaceable=1
+    if [[ -n "${owner_user}" && "${owner_user}" != root && "${parent_mode}" =~ ^[0-7]+$ ]] \
+            && (( 8#${parent_mode} & 8#1000 )); then
+        replaceable=1
+    fi
+    if (( replaceable )); then
+        _PU_REVIEW_TEXT="Review this entry by hand. No removal command is offered, since another account can replace its name before you run one."
+    else
+        _PU_REVIEW_TEXT="Review this entry by hand. No removal command is offered for this owner, type or directory."
+    fi
+    return 1
+}
+
+# _pu_print_removal_list <path>...: print the removal of each path, one per line, the commands joined with `&&`
+# so a paste stops at the first that fails; the caller passes a file's copies oldest first, so the newest is removed
+# last. A path the removal matrix does not give a command is named with its review, and ends the list before it.
+_pu_print_removal_list() {
+    local i
+    local -a commands=()
+    for (( i = 1; i <= $#; i++ )); do
+        if _pu_format_removal "${!i}"; then commands+=("${_PU_REMOVAL_COMMAND}"); else commands+=(""); fi
+    done
+    for (( i = 1; i <= $#; i++ )); do
+        if [[ -z "${commands[i - 1]}" ]]; then
+            _pu_format_removal "${!i}" || true
+            printf '      %s -- %s\n' "$(_pu_san "${!i}")" "${_PU_REVIEW_TEXT}"
+        elif (( i < $# )) && [[ -n "${commands[i]}" ]]; then
+            printf '      %s &&\n' "${commands[i - 1]}"
+        else
+            printf '      %s\n' "${commands[i - 1]}"
+        fi
+    done
+}
+
+# _pu_format_write <destination>: return 0 where a command that writes <destination> is safe to print -- the entry there
+# passes ai_tools_conf__is_root_held_file, or no entry is there by lstat and every directory of its path is held, its
+# parent without the sticky clause (ai_tools_conf__find_unheld_directory strict), since the sticky bit does not stop
+# another account creating the name before the operator runs the command. Otherwise return 1 with _PU_WRITE_REVIEW
+# naming the review and the reinstall of the package that ships the file, which places it.
+_pu_format_write() {
+    local destination="$1" status=0 unheld_status=0 package="" base
+    _PU_WRITE_REVIEW=""
+    _pu_describe_entry "${destination}" || status=$?
+    if (( status == 0 )) && ai_tools_conf__is_root_held_file "${destination}"; then return 0; fi
+    if (( status == 2 )); then
+        ai_tools_conf__find_unheld_directory "${destination}" 0 strict >/dev/null || unheld_status=$?
+        (( unheld_status != 1 )) || return 0
+        base="restore it by hand -- no command is printed, since another account can create $(_pu_san "${destination}") before you run one"
+    else
+        base="restore it by hand -- no command is printed for this destination's owner, type or directory"
+    fi
+    if command -v rpm >/dev/null 2>&1; then
+        package="$(rpm -qf --qf '%{NAME}\n' -- "${destination#"${_PU_ROOT}"}" 2>/dev/null)" || package=""
+        package="${package%%$'\n'*}"
+        [[ "${package}" =~ ^[A-Za-z0-9._+-]+$ ]] || package=""
+    fi
+    if [[ -n "${package}" ]]; then
+        _PU_WRITE_REVIEW="${base}; reinstalling the package that ships it places the file: sudo dnf reinstall ${package}"
+    else
+        _PU_WRITE_REVIEW="${base}; reinstalling the package that ships it places the file"
+    fi
+    return 1
+}
+
+# _pu_untrusted_report: a block per entry under a copy's name the test refused, with its removal where the matrix gives
+# one and a review otherwise. The entry is not read, merged, compared or ordered.
+_pu_untrusted_report() {
+    local path
+    for path in "${_PU_UNTRUSTED[@]+"${_PU_UNTRUSTED[@]}"}"; do
+        _PU_NAME="$(_pu_san "${path##*/}")"
+        ai_tools_msg__headline "${_PU_NAME} -- untrusted baseline copy" 1 "$(_pu_san "${path}")"
+        _pu_say act "$(_pu_describe_refusal "${path}" copy)"
+        if _pu_format_removal "${path}"; then
+            _pu_say info "remove it:"
+            printf '      %s\n' "${_PU_REMOVAL_COMMAND}"
+        else
+            _pu_say act "${_PU_REVIEW_TEXT}"
+        fi
+        _pu_left warning
+    done
+}
+
+# _pu_walk_report: name each walk discovery could not complete; the run then does not remove a copy.
+_pu_walk_report() {
+    local i
+    for i in "${!_PU_WALK_FAILED_DIRS[@]}"; do _pu_report_walk_failure "${_PU_WALK_FAILED_DIRS[i]}" "${_PU_WALK_FAILED_STATUS[i]}"; done
+}
+
+# _pu_report_walk_failure <dir> <status>: one walk under <dir> that did not complete, named and counted as a reading
+# that did not complete.
+_pu_report_walk_failure() {
+    warn MSG-D5D2 "the copies under $(_pu_san "$1") could not all be listed (the walk exited $2) -- this run does not remove a copy"
+    _pu_incomplete
 }
 
 # _pu_ask_gaps <root>: name each ask entry the kept settings.json lacks for an installed command, with the line to add.
 # Checked whether or not a .rpmnew is waiting: rpm parks a copy only on the upgrade that changed the shipped file,
 # and the operator may have removed it since, while the entry stays missing. Reported and not written, since
-# the permission rules are the host's.
+# the permission rules are the host's. The file is read only past the live test.
 _pu_ask_gaps() {
     local settings="$1/opt/ai-tools/.claude/settings.json" gaps line
     local -a entries=() fix=()
-    [[ -f "${settings}" ]] || return 0
+    _pu_check_live "${settings}" || return 0
     if ! gaps="$(ai_tools_settings_merge__find_ask_gaps "${settings}" "$1")"; then
-        warn MSG-B2E6 "the ask entries in ${settings} were not checked -- jq is missing or the file is not valid JSON"
-        _PU_ATTENTION=$(( _PU_ATTENTION + 1 ))
+        warn MSG-B2E6 "the ask entries in $(_pu_san "${settings}") were not checked -- jq is missing or the file is not valid JSON"
+        _pu_incomplete
         return 0
     fi
     [[ -n "${gaps}" ]] || return 0
     mapfile -t entries <<< "${gaps}"
     mapfile -t fix < <(ai_tools_settings_merge__format_ask_fix "${settings}" "${entries[@]}")
     _PU_NAME="${settings##*/}"
-    ai_tools_msg__headline "${_PU_NAME} -- commands that run without asking" 1 "${settings}"
+    ai_tools_msg__headline "${_PU_NAME} -- commands that run without asking" 1 "$(_pu_san "${settings}")"
     _pu_say act "each of these sends data off the host, and the file does not ask before it runs:"
     for line in "${entries[@]}"; do _pu_say act "  ${line}"; done
     if (( ${#fix[@]} > 0 )); then
@@ -1694,6 +2199,7 @@ _pu_ask_gaps() {
         printf "      ${_PU_GRN}%s${_PU_RST}\n" "${fix[@]:1}"
     fi
     _pu_say info "this command does not edit the file, since the permission rules are yours -- re-run it to confirm"
+    _pu_left warning
 }
 
 # _pu_managed_pairs <root>: "<live>\t<reference>" per managed file an installed agent's manifest declares
@@ -1717,55 +2223,77 @@ _pu_managed_pairs() {
 # on the left. sudoedit reads each as root into a temporary copy the invoking user owns, runs the merge tool
 # as that user on both, and writes a copy back only when it changed, so the tool never runs as root; an edit made
 # to the right-hand pane lands in the package copy, which is disposable. meld where it is installed, vimdiff otherwise.
+# Both paths are printf %q quoted; _pu_get_merge_tool names the tool alone, for the closing line's template.
+_pu_get_merge_tool() { if command -v meld >/dev/null 2>&1; then printf 'meld'; else printf 'vimdiff'; fi; }
 _pu_merge_command() {
-    local tool=vimdiff
-    command -v meld >/dev/null 2>&1 && tool=meld
-    printf 'SUDO_EDITOR=%s sudoedit %s %s' "${tool}" "$1" "$2"
+    printf 'SUDO_EDITOR=%s sudoedit %q %q' "$(_pu_get_merge_tool)" "$1" "$2"
 }
 
 # _pu_key_gaps <root>: name each key an agent's managed file does not set that its shipped copy does, with the command
 # that merges the file with that copy. Checked whether or not a .rpmnew is waiting, for the reason _pu_ask_gaps states,
 # and not written: the file is the host's, and a key arrives with the comment that explains it, which a key-by-key edit
-# would not carry over.
+# would not carry over. The live file and its reference each take the live test first, and the .rpmnew the merge runs
+# against is recreated only where the write matrix prints the command (_pu_format_write).
 _pu_key_gaps() {
-    local root="$1" live reference keys key
+    local root="$1" live reference keys key rpmnew
     local -a missing=()
     while IFS=$'\t' read -r live reference; do
-        [[ -f "${live}" && -f "${reference}" ]] || continue
+        _pu_check_live "${live}" || continue
+        _pu_check_live "${reference}" || continue
         cmp -s "${live}" "${reference}" && continue
-        keys="$(ai_tools_providers__find_managed_file_missing_keys "${live}" "${reference}")" || continue
+        if ! keys="$(ai_tools_providers__find_managed_file_missing_keys "${live}" "${reference}")"; then
+            _pu_comparison_incomplete "${live}" "${reference}" "the keys were not compared: a file could not be read"
+            continue
+        fi
         [[ -n "${keys}" ]] || continue
         mapfile -t missing <<< "${keys}"
-        _PU_NAME="${live##*/}"
-        ai_tools_msg__headline "${_PU_NAME} -- keys this release ships that the file does not set" 1 "${live}"
+        _PU_NAME="$(_pu_san "${live##*/}")"
+        ai_tools_msg__headline "${_PU_NAME} -- keys this release ships that the file does not set" 1 "$(_pu_san "${live}")"
         for key in "${missing[@]}"; do _pu_say act "  ${key}"; done
+        _pu_left merge
         # sudoedit writes back an edited right-hand pane too, so the merge runs against a .rpmnew -- the one rpm left,
         # or one recreated here -- and the pristine copy the status reports compare with stays untouched.
+        rpmnew="${live}.rpmnew"
+        if ! ai_tools_conf__is_root_held_file "${rpmnew}" && ! _pu_format_write "${rpmnew}"; then
+            _pu_say act "${_PU_WRITE_REVIEW}"
+            continue
+        fi
         _pu_say info "merge into the left (live file); new changes are on the right:"
         # Printed bare, so each command copies out of the terminal whole.
-        [[ -f "${live}.rpmnew" ]] || printf '      sudo cp %s %s\n' "${reference}" "${live}.rpmnew"
-        printf '      %s\n' "$(_pu_merge_command "${live}" "${live}.rpmnew")"
-        _pu_say info "then remove ${live}.rpmnew -- this command does not edit the file, since its contents are yours"
+        [[ -e "${rpmnew}" || -L "${rpmnew}" ]] || printf '      sudo cp -- %q %q\n' "${reference}" "${rpmnew}"
+        printf '      %s\n' "$(_pu_merge_command "${live}" "${rpmnew}")"
+        _pu_say info "then remove $(_pu_san "${rpmnew}") -- this command does not edit the file, since its contents are yours"
     done < <(_pu_managed_pairs "${root}")
 }
 
-# _pu_orphan_report <root>: a block per package copy whose file is gone, naming the two ways to settle it.
+# _pu_orphan_report: a block per accepted package copy whose file has no entry, naming the two ways to settle it, each
+# through its matrix: the restore where no other account can create the name first, the removal where the name cannot be
+# swapped.
 _pu_orphan_report() {
     local path
-    while IFS= read -r path; do
-        _PU_NAME="${path##*/}"
-        ai_tools_msg__headline "${_PU_NAME} -- a package copy without its file" 1 "${path}"
+    for path in "${_PU_ORPHANS[@]+"${_PU_ORPHANS[@]}"}"; do
+        _PU_NAME="$(_pu_san "${path##*/}")"
+        ai_tools_msg__headline "${_PU_NAME} -- a package copy without its file" 1 "$(_pu_san "${path}")"
         _pu_say act "the file this copy belongs to is gone -- restore it from the copy, or remove the copy:"
-        printf '      sudo cp -p %s %s\n' "${path}" "${path%.rpmnew}"
-        printf '      sudo rm %s\n' "${path}"
-    done < <(_pu_orphans "$1")
+        if _pu_format_write "${path%.rpmnew}"; then
+            printf '      sudo cp -p -- %q %q\n' "${path}" "${path%.rpmnew}"
+        else
+            _pu_say act "${_PU_WRITE_REVIEW}"
+        fi
+        if _pu_format_removal "${path}"; then
+            printf '      %s\n' "${_PU_REMOVAL_COMMAND}"
+        else
+            _pu_say act "${_PU_REVIEW_TEXT}"
+        fi
+        _pu_left warning
+    done
 }
 
 # _pu_asset_report <root>: one block for the shared skills, subagents and orientation text whose live copy or agent link
 # is not the one provisioning places. A missing asset or link needs the operator; an outdated or overridden one is named
 # as their choice.
 _pu_asset_report() {
-    local state path detail
+    local state path detail needs=0
     local -a lines=()
     mapfile -t lines < <(_pu_assets "$1")
     (( ${#lines[@]} > 0 )) || return 0
@@ -1774,64 +2302,128 @@ _pu_asset_report() {
     for path in "${lines[@]}"; do
         IFS=$'\t' read -r state _ path detail <<< "${path}"
         case "${state}" in
-            asset-missing|asset-unlinked|error) _pu_say act "${path} -- ${detail}" ;;
-            *)                                  _pu_say info "${path} -- ${detail}" ;;
+            asset-missing|asset-unlinked|error) _pu_say act "$(_pu_san "${path}") -- ${detail}"; needs=1 ;;
+            *)                                  _pu_say info "$(_pu_san "${path}") -- ${detail}" ;;
         esac
     done
+    (( ! needs )) || _pu_left warning
     if grep -qE '^(asset-missing|asset-unlinked)' <<<"$(printf '%s\n' "${lines[@]}")"; then
         _pu_say info "atr admin system bootstrap seeds and links them again"
     fi
 }
 
-# _pu_sort_copies: read sidecar paths on stdin and print them grouped by file and in the order they were made --
-# by date, then by the day's number, an unnumbered copy (the name an earlier release gave a day's first) counting as 1.
-# A name that carries a date but not in that shape (a copy made by hand) is kept, after the day's numbered copies.
-_pu_sort_copies() {
-    awk 'BEGIN { OFS = "\t" }
-        match($0, /\.[0-9]{8}(-[0-9]+)?\.(bak|shipped|retired)$/) {
-            tail = substr($0, RSTART + 1); base = substr($0, 1, RSTART - 1)
-            day = substr(tail, 1, 8); n = 1
-            if (substr(tail, 9, 1) == "-") { n = substr(tail, 10); sub(/\..*/, "", n) }
-            print base, day, n, $0; next
-        }
-        match($0, /\.[0-9]{8}/) { print substr($0, 1, RSTART - 1), substr($0, RSTART + 1, 8), 9999, $0; next }
-        { print $0, "99999999", 9999, $0 }' \
-        | sort -t $'\t' -k1,1 -k2,2 -k3,3n | cut -f4
+# _pu_read_kept_copies <array-name> <root>: the dated copies this stack keeps as recovery material, in the order they
+# were made -- a .bak beside a config file a merge replaced or an install or the layout reconcile's remedy set aside,
+# a .shipped baseline an install left, a .retired managed file an agent package replaced, and a withdrawn skill
+# or subagent under /opt/ai-tools/retired -- grouped by the file they belong to, then by date, then by the day's number,
+# an unnumbered copy counting as 1 and a name that carries a date in another shape (a copy made by hand) after the day's
+# numbered copies. Read NUL-separated, and sorted on keys that hold no raw path byte, so a name holding a line feed is
+# one entry. An entry under a .shipped copy's name the test refuses is left out: it is an untrusted copy, reported
+# as that. A .bak set aside keeps its owner, which may be the sandbox account's, and no command reads one. Returns 1
+# when a directory walk failed, with the entries it did list.
+_pu_read_kept_copies() {
+    local -n _pu_kept_out="$1"
+    local root="$2" dir list status failed=0 path base day number quoted index
+    local -a found=() keys=()
+    _pu_kept_out=()
+    list="${_PU_SCRATCH}/kept-copies"
+    for dir in "${POSTUPGRADE_DIRS[@]}" /etc/sudoers.d; do
+        [[ -d "${root}${dir}" ]] || continue
+        status=0
+        { find "${root}${dir}" -maxdepth 3 -type f \
+            \( -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.bak' \
+               -o -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.shipped' \
+               -o -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.retired' \) -print0 2>/dev/null > "${list}"; } \
+            || status=$?
+        (( status == 0 )) || failed=1
+        mapfile -d '' -t -O "${#found[@]}" found < "${list}"
+    done
+    if [[ -d "${root}/opt/ai-tools/retired" ]]; then
+        status=0
+        { find "${root}/opt/ai-tools/retired" -mindepth 1 -maxdepth 1 -name '*.retired' -print0 2>/dev/null \
+            > "${list}"; } || status=$?
+        (( status == 0 )) || failed=1
+        mapfile -d '' -t -O "${#found[@]}" found < "${list}"
+    fi
+    for index in "${!found[@]}"; do
+        path="${found[index]}"
+        if [[ "${path}" == *.shipped ]] && ai_tools_conf__parse_baseline_copy_name "${path}" \
+                && ! ai_tools_conf__is_root_held_file "${path}"; then
+            continue
+        fi
+        if [[ "${path}" =~ ^(.+)\.([0-9]{8})(-([0-9]+))?\.(bak|shipped|retired)$ ]]; then
+            base="${BASH_REMATCH[1]}"; day="${BASH_REMATCH[2]}"; number="${BASH_REMATCH[4]:-1}"
+        elif [[ "${path}" =~ ^(.*)\.([0-9]{8}) ]]; then
+            base="${BASH_REMATCH[1]}"; day="${BASH_REMATCH[2]}"; number=99999999
+        else
+            base="${path}"; day=99999999; number=99999999
+        fi
+        printf -v quoted '%q' "${base}"
+        printf -v base '%s\t%s\t%s\t%s' "${quoted}" "${day}" "${number}" "${index}"
+        keys+=("${base}")
+    done
+    if (( ${#keys[@]} > 0 )); then
+        while IFS=$'\t' read -r _ _ _ index; do
+            _pu_kept_out+=("${found[index]}")
+        done < <(printf '%s\n' "${keys[@]}" | LC_ALL=C sort -t $'\t' -k1,1 -k2,2n -k3,3n -k4,4n)
+    fi
+    return "${failed}"
 }
 
-# _pu_sidecars <root> [<reference>...]: list the dated copies _pu_copies names, so an operator learns they exist,
-# leaving out each <reference> -- a .shipped _pu_report compared a file with, which has a block of its own. Listed,
-# never removed: a .bak is the only copy that restores host tuning a merge got wrong. One dated before this command's
-# own file is from an earlier installation, which is said beside it.
+# _pu_sidecars <root> [<reference>...]: list the dated copies _pu_read_kept_copies reads, so an operator learns they
+# exist, each with its removal where the matrix gives one (_pu_format_removal), leaving out each <reference> -- a copy
+# _pu_report compared a file with, which has a block of its own -- and every accepted copy of a file the removal
+# question lists. A .bak is the only copy that restores host tuning a merge got wrong. One dated before this command's
+# own file is from an earlier installation, which is said beside it. A run whose discovery did not complete does not
+# print a removal here either.
 _pu_sidecars() {
-    local root="$1" path stamp installed
+    local root="$1" path stamp installed i file
     shift
-    local -a copies=() references=("$@")
+    local -a copies=() spent_copies=() listed=()
+    local -A left_out=()
+    for path in "$@"; do left_out["${path}"]=1; done
+    for i in "${!_PU_SPENT_FILES[@]}"; do
+        _pu_read_file_copies spent_copies "${_PU_SPENT_FILES[i]}" "${_PU_SPENT_COPIES[i]}"
+        for file in "${spent_copies[@]}"; do left_out["${file}"]=1; done
+    done
     installed="$(_pu_installed_day)" || installed=""
-    mapfile -t copies < <(_pu_copies "${root}")
-    (( ${#copies[@]} > 0 )) || return 0
+    if ! _pu_read_kept_copies copies "${root}"; then
+        _PU_WALK_FAILED_DIRS+=("${root:-/}"); _PU_WALK_FAILED_STATUS+=(1)
+        _pu_report_walk_failure "${root:-/}" 1
+    fi
+    for path in "${copies[@]+"${copies[@]}"}"; do
+        [[ -n "${left_out[${path}]+set}" ]] || listed+=("${path}")
+    done
+    (( ${#listed[@]} > 0 )) || return 0
     ai_tools_msg__headline "earlier copies kept beside the config files" 1 \
         "a .bak is what a file held before a merge replaced it, or a file an install or the layout reconcile set aside," \
         "which keeps its owner, so review one another account owns before applying any of it;" \
         "a .shipped a baseline an earlier from-source install left, a .retired a managed file or a withdrawn skill set aside"
-    for path in "${copies[@]}"; do
-        [[ " ${references[*]+"${references[*]}"} " != *" ${path} "* ]] || continue
-        stamp="$(sed -nE 's/.*\.([0-9]{8})(-[0-9]+)?\.(bak|shipped|retired)$/\1/p' <<< "${path}")"
+    for path in "${listed[@]}"; do
+        stamp=""
+        [[ "${path}" =~ \.([0-9]{8})(-[0-9]+)?\.(bak|shipped|retired)$ ]] && stamp="${BASH_REMATCH[1]}"
         if [[ -n "${installed}" && -n "${stamp}" && "${stamp}" < "${installed}" ]]; then
-            printf '  %s  %s(before this installation)%s\n' "${path}" "${_PU_DIM}" "${_PU_RST}"
+            printf '  %s  %s(before this installation)%s\n' "$(_pu_san "${path}")" "${_PU_DIM}" "${_PU_RST}"
         else
-            printf '  %s\n' "${path}"
+            printf '  %s\n' "$(_pu_san "${path}")"
+        fi
+        (( ${#_PU_WALK_FAILED_DIRS[@]} == 0 )) || continue
+        if _pu_format_removal "${path}"; then
+            printf '      %s\n' "${_PU_REMOVAL_COMMAND}"
+        else
+            printf '      %s\n' "${_PU_REVIEW_TEXT}"
         fi
     done
     printf '  each is yours to keep or remove -- this command reads only the newest copy beside a file, above\n'
 }
 
 # postupgrade [--check [--all] [--format tsv]]: reconcile the copies, or with `--check` write what needs attention
-# as a record stream without asking or writing. Returns 0 when no file is left to act
-# on, AI_TOOLS_RECORDS_BASE__EXIT_FINDINGS while one is, and 1 when a merge the run was asked to make did not happen
-# (the two `err` lines _pu_json counts), so a caller reads the outcome from the exit status alone; under `--check`
-# the status is the report state's, which adds AI_TOOLS_RECORDS_BASE__EXIT_UNREADABLE for a source the check could not
-# read (ai-tools-records(5), EXIT STATUS).
+# as a record stream without asking or writing. The interactive run's status is the fold _pu_get_exit_status states: 1
+# where a merge, a migration or a removal it made failed, 5 where a reading did not complete, 4 while something is left,
+# and 0 otherwise; under `--check` the status is the report state's (ai-tools-records(5), EXIT STATUS). Either run
+# requires log.lib.sh, since every path it prints passes ai_tools_log__sanitize and each removal is a log line,
+# and works in a private scratch directory it removes on exit.
+_pu_remove_scratch() { [[ -z "${_PU_SCRATCH}" ]] || rm -rf -- "${_PU_SCRATCH}"; }
 postupgrade() {
     local check=0 all=0 format=tsv format_given=0 refusal=""
     while [[ $# -gt 0 && -z "${refusal}" ]]; do
@@ -1850,15 +2442,22 @@ postupgrade() {
         refusal="unknown --format '${format}' (tsv)"
     fi
     [[ -z "${refusal}" ]] || reject MSG-S9M6 "system post-upgrade: ${refusal}"
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/log.lib.sh
+    { source "${LOG_LIB}" 2>/dev/null && declare -F ai_tools_log__sanitize >/dev/null \
+        && declare -F ai_tools_log__info >/dev/null; } || die_unsourced "${LOG_LIB}"
+    _PU_ROOT="${AI_TOOLS_POSTUPGRADE_ROOT:-}"
+    _PU_SCRATCH="$(mktemp -d)" || die MSG-M7N2 "system post-upgrade: no private scratch directory could be created -- nothing was read or changed"
+    trap _pu_remove_scratch EXIT
     if (( check )); then
         _PU_ALL="${all}"
-        _pu_run_check "${AI_TOOLS_POSTUPGRADE_ROOT:-}"
+        _PU_MODE=check
+        _pu_run_check "${_PU_ROOT}"
         ai_tools_records_base__get_exit_status || return $?
         return 0
     fi
+    _PU_MODE=report
     _pu_report
-    (( _PU_ERRORS == 0 )) || return 1
-    (( _PU_ATTENTION == 0 )) || return "${AI_TOOLS_RECORDS_BASE__EXIT_FINDINGS}"
+    _pu_get_exit_status || return $?
     return 0
 }
 
@@ -1874,12 +2473,13 @@ postupgrade() {
 # of a permission rule, a key, and for an `error` one token naming the check -- so two findings on one file keep two
 # ids. No row carries an operator: every subject is under /etc or /opt/ai-tools, host-wide.
 #
-# The collectors feed the check through _pu_read_collector, which reads each through the records reader
+# The copies and the files beside them come from _pu_discover, read in the report's own shell, which walks each
+# directory NUL-separated and keeps every path in an array, so a name holding a line feed or a `|` is one row; a walk
+# that did not complete is an `error` row on its directory, so a failed walk is not a shorter set read as complete.
+# The other collectors feed the check through _pu_read_collector, which reads each through the records reader
 # (records.rule.md) and writes an `error` row on the root it walked where the collector exited non-zero, ahead
-# of the rows for the lines it printed, so a failed collector is not a shorter set read as complete. They keep the line
-# and `|` framing the interactive report reads them with, which holds for a path the packages install and does not
-# for a name the sandbox account plants under an agent's config directory with a line feed in it: such a name splits
-# into two rows and removes none, so it adds findings to a run and does not make one read as clean.
+# of the rows for the lines it printed. Each of their lines names a path the packages install or a key, which does not
+# hold a line feed.
 _PU_ALL=0
 _PU_CODE=""
 _PU_SEVERITY=""
@@ -1908,6 +2508,8 @@ _pu_write_finding() {
         rpmnew-differs)     _pu_attention MSG-P4Q4 "rpmnew-differs" ;;
         rpmnew-review)      _pu_attention MSG-Y3P3 "rpmnew-review" ;;
         rpmnew-orphan)      _pu_attention MSG-K8D2 "rpmnew-orphan" ;;
+        copy-untrusted)     _pu_attention MSG-T7W3 "copy-untrusted" ;;
+        hook-differs)       _pu_attention MSG-X4X3 "hook-differs" ;;
         asset-missing)      _pu_attention MSG-X6H5 "asset-missing" ;;
         asset-unlinked)     _pu_attention MSG-N9S4 "asset-unlinked" ;;
         list-unmigrated)    _pu_attention MSG-P5K4 "list-unmigrated" ;;
@@ -1959,49 +2561,45 @@ _pu_read_collector() {
 # _pu_run_check <root>: every finding, through _pu_write_finding, without asking or writing. Each reads the same
 # predicate the report does. The caller reads the outcome off the report state, ai_tools_records_base__get_exit_status.
 _pu_run_check() {
-    local root="$1" file kind label scratch status key line state stype path detail live reference collector_line
-    local -a new_keys=() entries=() files_with_baseline=() collector_lines=()
+    local root="$1" file kind copy index status key line state stype path detail live reference collector_line
+    local -a new_keys=() entries=() collector_lines=() clock_paths=() copies=() clock_lines=()
     ai_tools_records_base__begin_report
     _pu_kind_findings "${root}"
     _pu_registry_findings "${root}"
-    _pu_read_collector files_with_baseline directory "${root:-/}" entries _pu_entries "${root}"
+    _pu_discover "${root}"
+    for index in "${!_PU_WALK_FAILED_DIRS[@]}"; do
+        _pu_write_finding error directory "${_PU_WALK_FAILED_DIRS[index]}" \
+            "the walk under ${_PU_WALK_FAILED_DIRS[index]} exited ${_PU_WALK_FAILED_STATUS[index]}" copies
+    done
+    for path in "${_PU_UNTRUSTED[@]+"${_PU_UNTRUSTED[@]}"}"; do _pu_write_untrusted_finding "${path}"; done
     # A file or copy dated after the clock: the comparison would pick the wrong copy, so each is an `error` row --
-    # a check that could not run -- and the run does not compare a file.
-    local -a clock_lines=()
-    if ! _pu_clock_lines clock_lines "${files_with_baseline[@]+"${files_with_baseline[@]}"}"; then
+    # a check that could not run -- and the run does not compare a file. Each file's accepted copies decide the order,
+    # so each takes the check.
+    for index in "${!_PU_ENTRY_FILES[@]}"; do
+        clock_paths+=("${_PU_ENTRY_FILES[index]}")
+        ai_tools_conf__read_baseline_copies copies "${_PU_ENTRY_FILES[index]}" || copies=("${_PU_ENTRY_COPIES[index]}")
+        clock_paths+=("${copies[@]}")
+    done
+    local compare=1
+    if ! _pu_clock_lines clock_lines "${clock_paths[@]+"${clock_paths[@]}"}"; then
         for line in "${clock_lines[@]}"; do
             _pu_write_finding error file "${line#*  }" "dated ${line%%  *}, after the system clock -- set the clock before acting on this report" clock
         done
-        files_with_baseline=()
+        compare=0
     fi
-    local entry
-    for entry in "${files_with_baseline[@]+"${files_with_baseline[@]}"}"; do
-        IFS='|' read -r file kind label copy <<< "${entry}"
+    for index in "${!_PU_ENTRY_FILES[@]}"; do
+        (( compare )) || break
+        file="${_PU_ENTRY_FILES[index]}"; kind="${_PU_ENTRY_KINDS[index]}"; copy="${_PU_ENTRY_COPIES[index]}"
         if cmp -s "${file}" "${copy}"; then _pu_write_finding rpmnew-residual file "${copy}" ""; continue; fi
         case "${kind}" in
-        json)
-            if ! ai_tools_settings_merge__require_jq 2>/dev/null; then
-                _pu_write_finding error file "${file}" "jq is not installed" jq
-                continue
-            fi
-            scratch="$(mktemp -d)" || { _pu_write_finding error file "${file}" "no temporary directory" mktemp; continue; }
-            status=0
-            cp -p "${file}" "${scratch}/probe" && ai_tools_settings_merge__merge_hook_declarations "${scratch}/probe" \
-                "${copy}" >/dev/null 2>&1 || status=$?
-            rm -rf "${scratch}"
-            case "${status}" in
-            0)  for line in "${ai_tools_settings_merge__added[@]}"; do _pu_hook_finding hook-missing "${file}" "${line}"; done
-                for line in "${ai_tools_settings_merge__removed[@]}"; do
-                    _pu_hook_finding hook-repeated "${file}" "${line}"
-                done
-                _pu_settings_findings "${file}" "${copy}" ;;
-            1)  _pu_settings_findings "${file}" "${copy}" ;;
-            *)  _pu_write_finding error file "${file}" "${ai_tools_settings_merge__reason:-merge probe failed}" hook-merge ;;
-            esac ;;
+        json)    _pu_json_findings "${file}" "${copy}" ;;
         keyval)
-            if ai_tools_conf__find_new_keys new_keys "${file}" "${copy}"; then
-                for key in "${new_keys[@]}"; do _pu_write_finding option-unmentioned file "${file}" "${key}" "${key}"; done
-            fi
+            status=0; ai_tools_conf__find_new_keys new_keys "${file}" "${copy}" || status=$?
+            case "${status}" in
+                0) for key in "${new_keys[@]}"; do _pu_write_finding option-unmentioned file "${file}" "${key}" "${key}"; done ;;
+                1) ;;
+                *) _pu_write_finding error file "${file}" "options not compared: ${file} or ${copy} could not be read" options ;;
+            esac
             [[ "$(_pu_prose "${file}")" == "$(_pu_prose "${copy}")" ]] \
                 || _pu_write_finding rpmnew-differs file "${file}" "comments" ;;
         review)
@@ -2011,14 +2609,14 @@ _pu_run_check() {
         esac
     done
 
-    _pu_read_collector collector_lines directory "${root:-/}" orphans _pu_orphans "${root}"
-    for path in "${collector_lines[@]}"; do
+    for path in "${_PU_ORPHANS[@]+"${_PU_ORPHANS[@]}"}"; do
         _pu_write_finding rpmnew-orphan file "${path}" "the file it belongs to is gone"
     done
 
     file="${root}/opt/ai-tools/.claude/settings.json"
-    if [[ -f "${file}" ]]; then
+    if _pu_check_live "${file}"; then
         if line="$(ai_tools_settings_merge__find_ask_gaps "${file}" "${root}" 2>/dev/null)"; then
+            entries=()
             [[ -n "${line}" ]] && mapfile -t entries <<< "${line}"
             for line in "${entries[@]}"; do _pu_write_finding ask-missing file "${file}" "${line}" "${line}"; done
         else
@@ -2031,7 +2629,8 @@ _pu_run_check() {
         _pu_read_collector collector_lines directory "${root}/etc" managed-pairs _pu_managed_pairs "${root}"
         for collector_line in "${collector_lines[@]}"; do
             IFS=$'\t' read -r live reference <<< "${collector_line}"
-            [[ -f "${live}" && -f "${reference}" ]] || continue
+            _pu_check_live "${live}" || continue
+            _pu_check_live "${reference}" || continue
             cmp -s "${live}" "${reference}" && continue
             if line="$(ai_tools_providers__find_managed_file_missing_keys "${live}" "${reference}")"; then
                 entries=()
@@ -2057,12 +2656,72 @@ _pu_run_check() {
         fi
     done
 
-    _pu_read_collector collector_lines directory "${root:-/}" copies _pu_copies "${root}"
-    for path in "${collector_lines[@]}"; do _pu_write_finding copy-kept file "${path}" ""; done
+    copies=()
+    _pu_read_kept_copies copies "${root}" \
+        || _pu_write_finding error directory "${root:-/}" "the walk for the kept copies did not complete" kept-copies
+    for path in "${copies[@]+"${copies[@]}"}"; do _pu_write_finding copy-kept file "${path}" ""; done
+}
+
+# _pu_write_untrusted_finding <path>: the copy-untrusted row for an entry under a copy's name the test refused, its
+# subject-type the type read at the path (records.rule.md); an entry the reader refuses -- a FIFO, a socket, a device,
+# a read that did not complete -- takes `file` and an `error` row about the same subject.
+_pu_write_untrusted_finding() {
+    local path="$1" status=0 detail
+    _pu_describe_entry "${path}" || status=$?
+    (( status != 2 )) || return 0
+    detail="$(_pu_describe_refusal "${path}" copy)"
+    if (( status == 0 )); then
+        _pu_write_finding copy-untrusted "${_PU_ENTRY_TYPE}" "${path}" "${detail}"
+    else
+        _pu_write_finding copy-untrusted file "${path}" "${detail}"
+        _pu_write_finding error file "${path}" \
+            "the type of the entry here could not be read as a file, a link or a directory (${_PU_ENTRY_TEXT}), so the copy-untrusted row about it carries the type expected here, file" \
+            copy-type
+    fi
+}
+
+# _pu_json_findings <file> <copy>: the rows for a settings.json and its copy -- a hook declaration the merge probe would
+# add or remove, a shipped one the file holds otherwise, a rule the copy carries that the file does not, and any other
+# setting that differs -- each a comparison that did not complete written as an `error` row rather than as no finding.
+_pu_json_findings() {
+    local file="$1" copy="$2" scratch status=0 line hooks event command detail
+    if ! ai_tools_settings_merge__require_jq 2>/dev/null; then
+        _pu_write_finding error file "${file}" "jq is not installed" jq
+        return 0
+    fi
+    if ! scratch="$(mktemp -d)"; then
+        _pu_write_finding error file "${file}" "no temporary directory" mktemp
+        return 0
+    fi
+    if ! cp -p -- "${file}" "${scratch}/probe" 2>/dev/null; then
+        rm -rf "${scratch}"
+        _pu_write_finding error file "${file}" "the merge probe's scratch copy could not be made" hook-merge
+        return 0
+    fi
+    ai_tools_settings_merge__merge_hook_declarations "${scratch}/probe" "${copy}" >/dev/null 2>&1 || status=$?
+    rm -rf "${scratch}"
+    case "${status}" in
+        0)  for line in "${ai_tools_settings_merge__added[@]}"; do _pu_hook_finding hook-missing "${file}" "${line}"; done
+            for line in "${ai_tools_settings_merge__removed[@]}"; do _pu_hook_finding hook-repeated "${file}" "${line}"; done ;;
+        1)  ;;
+        *)  _pu_write_finding error file "${file}" "${ai_tools_settings_merge__reason:-merge probe failed}" hook-merge
+            return 0 ;;
+    esac
+    if hooks="$(ai_tools_settings_merge__find_hook_differences "${file}" "${copy}")"; then
+        while IFS=$'\t' read -r event command detail; do
+            [[ -n "${event}" ]] || continue
+            _pu_write_finding hook-differs file "${file}" "${event}: ${command} -- ${detail}" "${event}" "${command}"
+        done <<< "${hooks}"
+    else
+        _pu_write_finding error file "${file}" "hook declarations not compared: jq is missing or a file is not valid JSON" \
+            hook-declarations
+    fi
+    _pu_settings_findings "${file}" "${copy}"
 }
 
 # _pu_settings_findings <file> <copy>: the findings _pu_settings_rest reports for a settings file and its baseline copy
-# -- a rule the copy carries that the file does not, and any other setting that differs -- through the same two readers.
+# -- a rule the copy carries that the file does not, and any other setting that differs -- through the same readers.
+# A temporary directory or a read that failed is an `error` row, not a match.
 _pu_settings_findings() {
     local file="$1" copy="$2" gaps kind list rule scratch
     if ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${file}" "${copy}")"; then
@@ -2073,10 +2732,15 @@ _pu_settings_findings() {
     while IFS=$'\t' read -r kind list rule; do
         [[ "${kind}" == missing ]] && _pu_write_finding rule-missing file "${file}" "${list}: ${rule}" "${list}" "${rule}"
     done <<< "${gaps}"
-    scratch="$(mktemp -d)" || return 0
-    if ai_tools_settings_merge__read_settings_rest "${file}" > "${scratch}/file" \
-            && ai_tools_settings_merge__read_settings_rest "${copy}" > "${scratch}/copy" \
-            && ! cmp -s "${scratch}/file" "${scratch}/copy"; then
+    if ! scratch="$(mktemp -d)"; then
+        _pu_write_finding error file "${file}" "other settings not compared: no temporary directory" settings
+        return 0
+    fi
+    if ! ai_tools_settings_merge__read_settings_rest "${file}" > "${scratch}/file" \
+            || ! ai_tools_settings_merge__read_settings_rest "${copy}" > "${scratch}/copy"; then
+        _pu_write_finding error file "${file}" "other settings not compared: jq is missing or a file is not valid JSON" \
+            settings
+    elif ! cmp -s "${scratch}/file" "${scratch}/copy"; then
         _pu_write_finding rpmnew-differs file "${file}" "settings"
     fi
     rm -rf "${scratch}"
@@ -2086,11 +2750,12 @@ _pu_settings_findings() {
 # through the plan the rewrite follows (ai_tools_providers__plan_kind_migration, providers.lib.sh): list-unmigrated
 # for a key the run would rewrite, list-unmigratable for an item no run can map, one row per item; then list-invalid
 # for a provider list the grammar refuses (ai_tools_providers__is_list_invalid), one row per key. A detection with no
-# plan to read -- providers.lib.sh did not load -- is a check that could not run.
+# plan to read -- providers.lib.sh did not load -- is a check that could not run. The file is read only past the live
+# test, whose refusal is the file's one row.
 _pu_kind_findings() {
     local file="$1/etc/ai-tools/operator.conf" verdict key old new plan_line
     local -a plan_lines=()
-    [[ -f "${file}" ]] || return 0
+    _pu_check_live "${file}" || return 0
     if ! declare -F ai_tools_providers__plan_kind_migration >/dev/null 2>&1 \
             || ! declare -F ai_tools_providers__is_list_invalid >/dev/null 2>&1; then
         declare -F ai_tools_conf__find_unmigrated_items >/dev/null 2>&1 && [[ -n "$(ai_tools_conf__find_unmigrated_items "${file}")" ]] \
@@ -2119,11 +2784,17 @@ _pu_kind_findings() {
 # _pu_registry_list <root>: `<operator>\t<uid>\t<state>\t<path>` per enrolled operator with a home on this host,
 # the registry ai_tools_conf__resolve_registry picks in that operator's ~/.config/ai-tools under <root> -- OPERATORS
 # read from <root>'s operator.conf (the AI_TOOLS_OPERATOR_CONF hook's file with no root), and each home from the account
-# database, so the suite prefixes both.
+# database, so the suite prefixes both. Nothing is listed where that file does not pass the live test, so no registry is
+# reported or migrated from an OPERATORS list another account could have written; the callers take the test in the main
+# shell first (_pu_registry_conf), so this reader, run in a subshell, reads the verdict already made.
+_pu_registry_conf() {
+    if [[ -n "$1" ]]; then printf '%s' "$1/etc/ai-tools/operator.conf"; else printf '%s' "${AI_TOOLS_OPERATOR_CONF:-${OPERATOR_CONF}}"; fi
+}
 _pu_registry_list() {
-    local root="$1" user home uid state path conf="$1/etc/ai-tools/operator.conf"
+    local root="$1" user home uid state path conf
     local -a operators=()
-    [[ -n "${root}" ]] || conf="${AI_TOOLS_OPERATOR_CONF:-${OPERATOR_CONF}}"
+    conf="$(_pu_registry_conf "${root}")"
+    _pu_check_live "${conf}" || return 0
     ai_tools_conf__read_list operators "${conf}" OPERATORS 2>/dev/null || return 0
     for user in "${operators[@]}"; do
         home="$(getent passwd "${user}" 2>/dev/null | cut -d: -f6)" || home=""
@@ -2158,6 +2829,7 @@ _pu_read_registry_refusal() {
 _pu_registry_findings() {
     local root="$1" user uid state path kind owner mode reason refusal rc registry_line
     local -a registry_lines=()
+    _pu_check_live "$(_pu_registry_conf "${root}")" || return 0
     _pu_read_collector registry_lines file "${root}/etc/ai-tools/operator.conf" registries _pu_registry_list "${root}"
     for registry_line in "${registry_lines[@]}"; do
         IFS=$'\t' read -r user uid state path <<< "${registry_line}"
@@ -2189,51 +2861,6 @@ _pu_registry_findings() {
                 esac ;;
         esac
     done
-}
-
-# _pu_orphans <root>: each package copy whose file is gone, one path per line. rpm parks a copy only beside a file it
-# kept, so one of these is a file removed afterwards, and neither the report nor a merge otherwise reaches it. Exits
-# non-zero when a directory walk failed, since a copy it did not see is then not known to be absent.
-_pu_orphans() {
-    local root="$1" entry file kind label dir status
-    local -a copies=()
-    {
-        for entry in "${POSTUPGRADE_FILES[@]}"; do
-            IFS='|' read -r file kind label <<< "${entry}"
-            [[ -f "${root}${file}.rpmnew" && ! -e "${root}${file}" ]] && printf '%s\n' "${root}${file}.rpmnew"
-        done
-        for dir in "${POSTUPGRADE_DIRS[@]}"; do
-            [[ -d "${root}${dir}" ]] || continue
-            ai_tools_records_base__read_collector copies status _pu_list_rpmnew_copies "${root}${dir}"
-            for file in "${copies[@]}"; do
-                [[ -e "${file%.rpmnew}" ]] || printf '%s\n' "${file}"
-            done
-            (( status == 0 )) || exit 1
-        done
-        exit 0
-    } | sort -u
-}
-
-# _pu_copies <root>: the dated copies this stack keeps as recovery material, in the order they were made -- a .bak
-# beside a config file a merge replaced or an install or the layout reconcile's remedy set aside, a .shipped baseline
-# left when a merge could not run, a .retired managed file an agent package replaced, and a withdrawn skill or subagent
-# under /opt/ai-tools/retired. None is rpm's, and none is read by any command: a .bak set aside keeps its owner,
-# which may be the sandbox account's. Exits non-zero when a directory walk failed, for the reason _pu_orphans states.
-_pu_copies() {
-    local root="$1" dir
-    {
-        for dir in "${POSTUPGRADE_DIRS[@]}" /etc/sudoers.d; do
-            [[ -d "${root}${dir}" ]] || continue
-            find "${root}${dir}" -maxdepth 3 -type f \
-                \( -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.bak' \
-                   -o -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.shipped' \
-                   -o -name '*.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.retired' \) 2>/dev/null || exit 1
-        done
-        if [[ -d "${root}/opt/ai-tools/retired" ]]; then
-            find "${root}/opt/ai-tools/retired" -mindepth 1 -maxdepth 1 -name '*.retired' 2>/dev/null || exit 1
-        fi
-        exit 0
-    } | _pu_sort_copies
 }
 
 # _pu_asset_line <finding> <expected-type> <path> <detail>: one _pu_assets line about <path>, its subject-type read
@@ -2347,16 +2974,19 @@ _pu_kind_noun() {
 # which leaves an entrypoint hardlinked to its platform package on that package's type. The reconciliation
 # `system entrypoints relabel` runs (ai-tools-relabel-agent) therefore follows the rewrite, answering from an unchanged
 # pin as the other unattended callers do. It is skipped under AI_TOOLS_POSTUPGRADE_ROOT, since the suite does not change
-# the host's SELinux policy to test a helper.
+# the host's SELinux policy to test a helper. The relabel helper exits 0 for a reused pin and for a verification it
+# could not make alike, so the line on exit 0 says the reconciliation completed and names the report of each pin
+# and label. The file is read only past the live test, so a file another account could write is not rewritten.
 _pu_kind_migrate() {
     local file="$1/etc/ai-tools/operator.conf" line verdict key old new opened=0 agents_rewritten=0
-    [[ -f "${file}" ]] || return 0
+    _pu_check_live "${file}" || return 0
     if ! declare -F ai_tools_providers__migrate_kinds >/dev/null 2>&1; then
         declare -F ai_tools_conf__find_unmigrated_items >/dev/null 2>&1 && [[ -n "$(ai_tools_conf__find_unmigrated_items "${file}")" ]] \
             || return 0
         _PU_NAME="${file##*/}"
         ai_tools_msg__headline "${_PU_NAME} -- provider names" 1 "${file}"
         _pu_say err "provider names were not rewritten: ${PROVIDERS_LIB} did not load -- reinstall ai-tools-base"
+        _pu_failed
         return 0
     fi
     while IFS= read -r line; do
@@ -2371,17 +3001,20 @@ _pu_kind_migrate() {
             backup)    _pu_say info "the file as it was is saved as ${key}" ;;
             rewritten) _pu_say ok "${key}: [${old// /, }] -> [${new// /, }]"
                        [[ "${key}" == AI_TOOLS_AGENTS ]] && agents_rewritten=1 ;;
-            blocked)   _pu_say act "${key} holds ${old}, which names no installed $(_pu_kind_noun "${key}") -- the line is left as written and enables nothing; edit it by hand" ;;
-            failed)    _pu_say err "${key} was not rewritten: ${new} -- the line is left as written" ;;
+            blocked)   _pu_say act "${key} holds ${old}, which names no installed $(_pu_kind_noun "${key}") -- the line is left as written and enables nothing; edit it by hand"
+                       _pu_left warning ;;
+            failed)    _pu_say err "${key} was not rewritten: ${new} -- the line is left as written"
+                       _pu_failed ;;
         esac
     done < <(ai_tools_providers__migrate_kinds "${file}")
     (( agents_rewritten )) && [[ -z "${AI_TOOLS_POSTUPGRADE_ROOT:-}" ]] || return 0
     if [[ ! -x "${RELABEL_ENTRYPOINT_BIN}" ]]; then
         _pu_say info "the entrypoints were not reconciled: ${RELABEL_ENTRYPOINT_BIN} is not installed"
     elif AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 "${RELABEL_ENTRYPOINT_BIN}"; then
-        _pu_say ok "the enabled agents' entrypoints are reconciled (verified and labelled)"
+        _pu_say ok "the entrypoint reconciliation completed -- atr admin status reports each agent's pin and label"
     else
         _pu_say err "the entrypoint reconciliation reported a problem above -- re-run it: atr admin system entrypoints relabel"
+        _pu_failed
     fi
 }
 
@@ -2394,6 +3027,7 @@ _pu_kind_migrate() {
 # through the operator's own 0700 directory, the new file taking the source's owner and mode.
 _pu_registry_migrate() {
     local root="$1" user uid state path verdict number raw hint sidecar rc scratch notes registry
+    _pu_check_live "$(_pu_registry_conf "${root}")" || return 0
     while IFS=$'\t' read -r user uid state path; do
         case "${state}" in
             current)
@@ -2402,6 +3036,7 @@ _pu_registry_migrate() {
                 ai_tools_msg__headline "project registry -- ${user}" 1 "${path}"
                 { ai_tools_conf__check_registry "${path}" 2>&1 || true; } | sed 's/^/    /'
                 _pu_say err "no reader accepts this registry, so no session starts under it -- fix the line named above"
+                _pu_failed
                 continue ;;
             legacy) ;;
             *) continue ;;
@@ -2423,16 +3058,19 @@ _pu_registry_migrate() {
         # knows whether it was a disabled project, so the block closes by counting them once.
         if (( notes > 0 )); then
             _pu_say act "${notes} '!' line(s) above read as excluded paths in format 1.0, so no session starts there, as before -- to keep one as a disabled project that atr projects enable restores, change its '!' to '%'"
+            _pu_left warning
         fi
         # Called in this shell, not a capture, so the refusal it leaves in AI_TOOLS_CONF__MIGRATION_REFUSAL is read
         # here.
-        rc=0; scratch="$(mktemp)" || { _pu_say err "not migrated: a scratch file cannot be created"; continue; }
+        rc=0; scratch="$(mktemp)" || { _pu_say err "not migrated: a scratch file cannot be created"; _pu_failed; continue; }
         ai_tools_conf__migrate_registry "${path}" "${path%/*}/project-registry" "${uid}" > "${scratch}" 2>/dev/null || rc=$?
         sidecar="$(cat "${scratch}")"; rm -f "${scratch}"
         case "${rc}" in
             0) _pu_say ok "written ${path%/*}/project-registry; the file as it was is saved as ${sidecar}" ;;
-            2|3) _pu_say err "not migrated: ${AI_TOOLS_CONF__MIGRATION_REFUSAL} -- fix it, then re-run atr admin system post-upgrade" ;;
-            *) _pu_say err "not migrated: ${AI_TOOLS_CONF__MIGRATION_REFUSAL} -- ${path} stays the registry; re-run atr admin system post-upgrade" ;;
+            2|3) _pu_say err "not migrated: ${AI_TOOLS_CONF__MIGRATION_REFUSAL} -- fix it, then re-run atr admin system post-upgrade"
+                 _pu_failed ;;
+            *) _pu_say err "not migrated: ${AI_TOOLS_CONF__MIGRATION_REFUSAL} -- ${path} stays the registry; re-run atr admin system post-upgrade"
+               _pu_failed ;;
         esac
         # The new file keeps every entry, so an exclusion through a link the gate refuses refuses it as it did the old
         # one, and the same edit clears it in either.
@@ -2440,97 +3078,111 @@ _pu_registry_migrate() {
         if ! ai_tools_conf__check_registry "${registry}" 2>/dev/null; then
             { ai_tools_conf__check_registry "${registry}" 2>&1 || true; } | sed 's/^/    /'
             _pu_say err "no reader accepts ${registry}, so no session starts under it -- fix the line named above"
+            _pu_failed
         fi
     done < <(_pu_registry_list "${root}")
 }
 
-# _pu_report: the reconciliation itself, one block per file with a copy waiting, then the closing lines.
+# _pu_report: the reconciliation itself -- the two migrations, a block per file with an accepted copy waiting, a block
+# per entry the copy test refused, the readers that run whether or not a copy waits, the earlier copies, the one removal
+# question, and the closing line, which names what the run left.
 _pu_report() {
-    local file kind label title found=0 attention_before copy
-    local root="${AI_TOOLS_POSTUPGRADE_ROOT:-}"
+    local file kind label title copy index
+    local root="${_PU_ROOT}"
     # Files whose copy still differs after their treatment, which is when a side-by-side comparison has something
-    # to show, and copies byte-identical to their file, which have nothing to show and are only named for removal.
-    local -a to_compare=() identical=()
+    # to show.
+    local -a to_compare=() references=() clock_paths=() clock_lines=() copies=()
 
     _pu_kind_migrate "${root}"
     _pu_registry_migrate "${root}"
-    local -a references=() entries=() clock_lines=()
-    local entry line
-    mapfile -t entries < <(_pu_entries "${root}")
+    _pu_discover "${root}"
+    _pu_walk_report
+    for index in "${!_PU_ENTRY_FILES[@]}"; do
+        clock_paths+=("${_PU_ENTRY_FILES[index]}")
+        ai_tools_conf__read_baseline_copies copies "${_PU_ENTRY_FILES[index]}" || copies=("${_PU_ENTRY_COPIES[index]}")
+        clock_paths+=("${copies[@]}")
+    done
     # A file or copy dated after the clock says the clock is behind, and the copy this run would compare a file with is
     # the newest by date: the block names the clock as the first thing to correct, and this run does not compare a file.
-    if ! _pu_clock_lines clock_lines "${entries[@]+"${entries[@]}"}"; then
+    local compare=1
+    if ! _pu_clock_lines clock_lines "${clock_paths[@]+"${clock_paths[@]}"}"; then
         _PU_NAME="clock"
+        for index in "${!clock_lines[@]}"; do clock_lines[index]="$(_pu_san "${clock_lines[index]}")"; done
         ai_tools_msg__headline "the system clock is behind a file this command orders by date" 1 "${clock_lines[@]}"
         warn MSG-S5S2 "the system clock reads $(date '+%Y-%m-%d %H:%M:%S'), earlier than the file(s) above -- the copy a file is compared with is the newest by date, so set the clock first (timedatectl set-time, or chronyc makestep once a time source is reachable), then re-run this command; no file was compared"
-        _PU_ATTENTION=$(( _PU_ATTENTION + 1 ))
-        found=1
-        entries=()
+        _pu_incomplete
+        compare=0
     fi
-    for entry in "${entries[@]+"${entries[@]}"}"; do
-        IFS='|' read -r file kind label copy <<< "${entry}"
-        found=1
+    for index in "${!_PU_ENTRY_FILES[@]}"; do
+        (( compare )) || break
+        file="${_PU_ENTRY_FILES[index]}"; kind="${_PU_ENTRY_KINDS[index]}"
+        label="${_PU_ENTRY_LABELS[index]}"; copy="${_PU_ENTRY_COPIES[index]}"
         references+=("${copy}")
         # A copy byte-identical to the file does not add an option or a line of prose to it, whatever its format, so it
-        # does not get a block of its own: it is listed for removal under the closing line.
+        # does not get a block of its own: it is spent, and the removal question lists it.
         if cmp -s "${file}" "${copy}"; then
-            identical+=("${copy}")
+            _pu_record_spent "${file}" "${kind}" "${copy}"
             continue
         fi
-        _PU_NAME="${file##*/}"
-        if [[ "${label}" == "${_PU_NAME}" ]]; then title="${_PU_NAME}"; else title="${_PU_NAME} -- ${label}"; fi
-        ai_tools_msg__headline "${title}" 1 "${file}" "$(_pu_provenance "${copy}")"
-        attention_before="${_PU_ATTENTION}"
+        _PU_NAME="$(_pu_san "${file##*/}")"
+        if [[ "${label}" == "${file##*/}" ]]; then title="${_PU_NAME}"; else title="${_PU_NAME} -- ${label}"; fi
+        ai_tools_msg__headline "${title}" 1 "$(_pu_san "${file}")" "$(_pu_provenance "${copy}")"
+        _PU_BLOCK_PENDING=0
+        local merges_before="${_PU_LEFT_MERGES}"
         case "${kind}" in
             json)   _pu_json   "${file}" "${copy}" ;;
             keyval) _pu_keyval "${file}" "${copy}" ;;
             review) _pu_review "${file}" "${copy}" ;;
             show)   _pu_show   "${file}" "${copy}" ;;
         esac
-        (( _PU_ATTENTION > attention_before )) && ! cmp -s "${file}" "${copy}" && to_compare+=("${file}")
+        (( _PU_LEFT_MERGES > merges_before )) && ! cmp -s "${file}" "${copy}" && to_compare+=("${file}")
     done
 
-    _pu_orphan_report "${root}"
+    _pu_untrusted_report
+    _pu_orphan_report
     _pu_ask_gaps "${root}"
     _pu_key_gaps "${root}"
     _pu_asset_report "${root}"
     _pu_sidecars "${root}" "${references[@]+"${references[@]}"}"
-    _pu_prune_merge_copies "${root}"
+    _pu_ask_removals
+    (( ${#_PU_WALK_FAILED_DIRS[@]} > 0 )) || _pu_prune_merge_copies "${root}"
     printf '\n'
-    # The closing line takes the colour of the worst line above it: red for an error, yellow for anything else to act
-    # on. A copy identical to its file is not something to act on, so it does not colour the line; it is named
-    # as reconciled rather than as "nothing to do", since the copies are listed for removal under it.
-    if (( _PU_ERRORS > 0 )); then
-        printf '%sPost-upgrade done -- review the warnings and errors above%s\n' "${_PU_RED}" "${_PU_RST}"
-    elif (( _PU_ATTENTION > 0 )); then
-        printf '%sPost-upgrade done -- review the warnings above%s\n' "${_PU_YEL}" "${_PU_RST}"
-    elif (( found == 0 )); then
-        printf 'Post-upgrade done -- no package or installer copy is waiting, so every config file this stack owns is reconciled\n'
-    elif (( ${#identical[@]} > 0 )); then
-        printf 'Post-upgrade done -- every config file is reconciled, and its baseline copy is identical to it\n'
-    else
-        printf 'Post-upgrade done -- nothing needs your attention\n'
-    fi
+    _pu_print_closing
     # The comparison command is printed on a line of its own, indented, so it copies whole. It is offered only while
     # a file still differs from its copy in a way the report asked the operator to act on.
     if (( ${#to_compare[@]} > 0 )); then
         printf '\n%sCompare a file with its baseline copy side by side, and carry over what you want:%s\n\n' \
             "${_PU_DIM}" "${_PU_RST}"
-        printf '  %s%s%s\n\n' "${_PU_DIM}" "$(_pu_merge_command '<file>' '<copy>')" "${_PU_RST}"
+        printf '  %sSUDO_EDITOR=%s sudoedit <file> <copy>%s\n\n' "${_PU_DIM}" "$(_pu_get_merge_tool)" "${_PU_RST}"
         command -v meld >/dev/null 2>&1 \
             || printf '%s• meld is not installed; for a side-by-side view in a desktop session: sudo dnf install meld%s\n' \
                 "${_PU_DIM}" "${_PU_RST}"
     fi
-    if (( ${#identical[@]} > 0 )); then
-        printf '%s• baseline copies identical to their files, to remove when you are ready:%s\n' "${_PU_DIM}" "${_PU_RST}"
-        for copy in "${identical[@]}"; do printf '    %ssudo rm %s%s\n' "${_PU_DIM}" "${copy}" "${_PU_RST}"; done
-    fi
     printf '%s• system post-upgrade is idempotent -- re-run it at any time%s\n' "${_PU_DIM}" "${_PU_RST}"
-    if (( _PU_ATTENTION > 0 )); then
-        printf '%s• Happy merging!%s\n' "${_PU_DIM}" "${_PU_RST}"
-    else
-        printf "%s• All settings merged. You're good to go!%s\n" "${_PU_DIM}" "${_PU_RST}"
-    fi
+}
+
+# _pu_print_closing: the closing line, its verdict the run's exit status (_pu_get_exit_status) -- failed, an assessment
+# that did not complete, complete with what is left, or complete with no finding left -- followed by each count
+# of what is left that is not zero: files to merge by hand, copies to remove, and warnings.
+_pu_print_closing() {
+    local status=0 left="" verdict colour="${_PU_RST}"
+    _pu_get_exit_status || status=$?
+    (( _PU_LEFT_MERGES == 0 )) || left+="${left:+, }$(_pu_format_count "${_PU_LEFT_MERGES}" "file to merge by hand" "files to merge by hand")"
+    (( _PU_LEFT_REMOVALS == 0 )) || left+="${left:+, }$(_pu_format_count "${_PU_LEFT_REMOVALS}" "copy to remove" "copies to remove")"
+    (( _PU_LEFT_WARNINGS == 0 )) || left+="${left:+, }$(_pu_format_count "${_PU_LEFT_WARNINGS}" "warning" "warnings")"
+    case "${status}" in
+        1)  verdict="Post-upgrade failed -- see the errors above${left:+; ${left}}"; colour="${_PU_RED}" ;;
+        0)  verdict="Post-upgrade complete -- nothing left to do" ;;
+        "${AI_TOOLS_RECORDS_BASE__EXIT_UNREADABLE}")
+            verdict="Post-upgrade assessment incomplete -- see the errors above${left:+; ${left}}"; colour="${_PU_RED}" ;;
+        *)  verdict="Post-upgrade complete -- ${left}"; colour="${_PU_YEL}" ;;
+    esac
+    printf '%s%s%s\n' "${colour}" "${verdict}" "${_PU_RST}"
+}
+
+# _pu_format_count <count> <singular> <plural>: "<count> <noun>", the noun in the number the count takes.
+_pu_format_count() {
+    if (( $1 == 1 )); then printf '1 %s' "$2"; else printf '%s %s' "$1" "$3"; fi
 }
 
 # ── status ───────────────────────────────────────────────────────────────────────────────────

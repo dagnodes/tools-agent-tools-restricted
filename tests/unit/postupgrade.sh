@@ -10,10 +10,10 @@
 # a dated .bak lands first, and every addition is named), operator.conf is REPORTED and byte-identical afterwards,
 # and the sudoers grant is SHOWN and neither written nor dropped -- its fixture here is a grant of everything
 # to everyone, the one a silent adoption would be worst for. A kept file the registry does not name is found by its
-# directory and never printed, since one may hold a credential. The removal command is offered only where the file
-# mentions every option the copy documents and carries the same comment prose. The last property belongs to every case:
-# a .rpmnew survives the run, because the copy is the baseline an operator merges from, and each case asserts it is
-# still there and named as theirs to delete.
+# directory and never printed, since one may hold a credential. A copy that holds something its file lacks survives
+# the run, because it is the baseline an operator merges from, and is named with its removal for when the merge is done;
+# a spent copy -- byte-identical, or differing in the values the host set alone -- is listed under one question
+# with the copies it supersedes, which a run without a terminal answers Yes.
 #
 # Drives the DEPLOYED helper against fixtures in the testdir through AI_TOOLS_POSTUPGRADE_ROOT, the root-only path hook
 # (like AI_TOOLS_ALLOWLIST): the live control plane is never read, written or listed. Every run is under setsid, so each
@@ -23,6 +23,9 @@
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 require_root
+# The command reads a copy, and the file beside it, only while no group or other account can write it or its directory,
+# so the fixtures are made under a umask that leaves those bits clear whatever the invoker's.
+umask 022
 
 readonly HELPER="/usr/local/libexec/ai-tools/ai-tools-admin"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -54,6 +57,11 @@ reset_root() {
 run_pu() {
     setsid env AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" "${HELPER}" system post-upgrade < /dev/null 2>&1 || true
 }
+# run_pu_rc: the same run, its output in `out` and its exit status in `pu_rc`.
+run_pu_rc() {
+    pu_rc=0
+    out="$(setsid env AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" "${HELPER}" system post-upgrade < /dev/null 2>&1)" || pu_rc=$?
+}
 
 # ── `--check`: the findings as the record stream ai-tools-records(5) states ──────────────────
 # It is what cron runs, so a clean host must print no output at all and exit 0, a finding must be one row of the stream
@@ -83,6 +91,30 @@ has_finding() {
             && (ENVIRON["HF_CHECK_ITEM"] < 5 || $col["item"] == ENVIRON["HF_ITEM"]) { found = 1 }
         END { exit !found }' <<< "${out}"
 }
+# pu_sourced <stubs> [arg...]: run the sourced helper's post-upgrade with <stubs> defined after the load, its output
+# in `out` and its status in `check_rc`; a root helper sets its own PATH, so a stub is a shell function.
+pu_sourced() {
+    local stubs="$1"
+    shift
+    check_rc=0
+    # shellcheck disable=SC2016  # the body is the inner shell's, expanded there
+    out="$(setsid env AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" bash -c '
+        helper="$1"; stubs="$2"; shift 2; mode=("$@"); set --
+        source "${helper}"
+        eval "${stubs}"
+        system_dispatch post-upgrade "${mode[@]}"' _ "${HELPER}" "${stubs}" "$@" < /dev/null 2>&1)" || check_rc=$?
+}
+# row_detail <finding> <subject>: the detail of the first row carrying <finding> about <subject>.
+row_detail() {
+    RD_FINDING="$1" RD_SUBJECT="$2" awk -F '\t' 'NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+        $col["finding"] == ENVIRON["RD_FINDING"] && $col["subject"] == ENVIRON["RD_SUBJECT"] { print $col["detail"]; exit }' \
+        <<< "${out}"
+}
+# count_rows <finding>: how many rows carry <finding>.
+count_rows() { awk -F '\t' -v f="$1" 'NR > 1 && $6 == f { n++ } END { print n + 0 }' <<< "${out}"; }
+# record_ids_unique: no two rows of the stream share a record id.
+record_ids_unique() { [[ -z "$(tail -n +2 <<< "${out}" | cut -f4 | sort | uniq -d)" ]]; }
+
 # stream_is_well_formed: the first line is the header the column registry declares, and every other line is one row
 # in the shape a post-upgrade finding takes -- eleven fields, an empty occurred-at and operator, a 16-hex id, a severity
 # and subject-type this report writes, and an absolute subject.
@@ -108,6 +140,8 @@ declares() {
     jq -e --arg e "$2" --arg c "$3" \
         '[.hooks[$e][]?.hooks[]?.command] | index($c) != null' "$1" >/dev/null 2>&1
 }
+# declares_not <file> <event>: <file> is JSON that does not declare a hook under <event>.
+declares_not() { jq -e --arg e "$2" '(.hooks[$e] // []) | length == 0' "$1" >/dev/null 2>&1; }
 
 # ── (A) Nothing waiting ───────────────────────────────────────────────────────────────────────
 # Doubles as the probe for a deployed helper that predates the command: it dies on an unknown subcommand instead
@@ -117,12 +151,12 @@ cp "${SHIPPED_SETTINGS}" "${SETTINGS}"
 printf 'OPERATORS="root"\n' > "${CONF}"
 before="$(md5sum "${SETTINGS}" "${CONF}")"
 out="$(run_pu)"
-if [[ "${out}" != *"no package or installer copy"* ]]; then
+if [[ "${out}" != *"Post-upgrade complete -- nothing left to do"* ]]; then
     skip "system post-upgrade" "deployed ai-tools-admin predates the command -- re-run sudo ./install.sh install"
     finish; exit
 fi
 if [[ "$(md5sum "${SETTINGS}" "${CONF}")" == "${before}" ]]; then
-    pass "a host with no package or installer copy is reported reconciled and nothing is touched"
+    pass "a host with no package or installer copy closes with nothing left to do, and nothing is touched"
 else
     fail "a file with no copy beside it was modified"
 fi
@@ -167,16 +201,18 @@ else
     fail "the run did not name the backup it wrote"
 fi
 # Once the hook arrives, the host's own deny rule is all that differs from the copy. It is the host's, so it is listed
-# as such and not counted, and the copy is left with nothing to carry over -- kept on disk, and named for removal.
-if [[ -f "${SETTINGS}.rpmnew" && "${out}" == *"sudo rm ${SETTINGS}.rpmnew"* \
+# as such and not counted, and the copy holds nothing the file lacks: it is spent, and the run without a terminal
+# removes it.
+if [[ ! -e "${SETTINGS}.rpmnew" && "${out}" == *"• removed ${SETTINGS}.rpmnew"* \
       && "${out}" == *"kept as yours"* && "${out}" == *"deny: Bash(hosttuned:*)"* ]]; then
-    pass "the copy survives the merge and is named as the operator's to remove, the host's own rule listed as its"
+    pass "the copy is spent once the hook is merged and is removed, the host's own rule listed as its"
 else
-    fail "dropped a .rpmnew, or did not name it for removal and the host's rule as its own"
+    fail "kept a spent .rpmnew, or did not name the host's rule as its own: ${out}"
 fi
 
-# The command claims to be idempotent, and an operator re-runs it: a second pass does not merge a declaration and does
-# not write a second backup.
+# The command claims to be idempotent, and an operator re-runs it: a second pass over the same copy does not merge
+# a declaration and does not write a second backup.
+cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
 out="$(run_pu)"
 shopt -s nullglob
 baks_again=( "${SETTINGS}".*.bak )
@@ -194,10 +230,10 @@ cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
 before="$(md5sum < "${SETTINGS}")"
 out="$(run_pu)"
 if [[ "${out}" == *"already current"* && "$(md5sum < "${SETTINGS}")" == "${before}" \
-        && "$(sidecars "${SETTINGS}")" == 0 && -f "${SETTINGS}.rpmnew" ]]; then
-    pass "a file already declaring everything shipped is left byte-identical"
+        && "$(sidecars "${SETTINGS}")" == 0 && ! -e "${SETTINGS}.rpmnew" ]]; then
+    pass "a file already declaring everything shipped is left byte-identical without a backup, and its spent copy is removed"
 else
-    fail "a current file was rewritten, backed up, or lost its .rpmnew"
+    fail "a current file was rewritten or backed up, or its spent copy kept: ${out}"
 fi
 
 # ── (C2) settings.json: the rules and settings left once the hooks are current, compared as sets ─────────────
@@ -238,6 +274,7 @@ fi
 # A difference in order and layout alone is not one to carry over, and a changed setting outside the rule lists is shown
 # as one.
 jq '.permissions = ({ask: .permissions.ask} + .permissions)' "${SHIPPED_SETTINGS}" > "${SETTINGS}"
+cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
 out="$(run_pu)"
 if [[ "${out}" == *"apart from order and layout"* && "${out}" == *"nothing is left to carry over"* ]]; then
     pass "a file differing only in order is reported as having nothing to carry over"
@@ -245,6 +282,7 @@ else
     fail "an order-only difference was reported as one to act on: ${out}"
 fi
 jq '.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = 1' "${SHIPPED_SETTINGS}" > "${SETTINGS}"
+cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
 out="$(run_pu)"
 if [[ "${out}" == *"other settings differ"* && "${out}" == *"CLAUDE_CODE_MAX_OUTPUT_TOKENS"* \
       && "${out}" == *"--- ${SETTINGS}"* ]]; then
@@ -301,8 +339,13 @@ fi
 reset_root
 jq '.permissions.deny -= ["Bash(gpg)"]' "${SHIPPED_SETTINGS}" > "${SETTINGS}"
 cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"; touch -d '+2 days' "${SETTINGS}.rpmnew"
-out="$(run_pu)"
+run_pu_rc
 assert_msg MSG-S5S2 "${out}" "a copy dated after the system clock is reported as the clock being behind"
+if [[ "${pu_rc}" == 5 && "${out}" == *"Post-upgrade assessment incomplete"* ]]; then
+    pass "the interactive run under a clock that is behind exits 5, an assessment that did not complete"
+else
+    fail "the interactive run under a clock that is behind exited ${pu_rc}: ${out}"
+fi
 if [[ "${out}" == *"${SETTINGS}.rpmnew"* && "${out}" == *"set the clock first"* \
       && "${out}" != *"rules this version ships"* && "${out}" != *"package copy: ${SETTINGS}.rpmnew"* ]]; then
     pass "the report names the future-dated copy and the clock, and compares no file"
@@ -318,17 +361,17 @@ else
     fail "--check under a clock that is behind (exit ${check_rc}): ${out}"
 fi
 
-# ── (D) A merge that matches the shipped copy still leaves it to the operator ──────────────────
+# ── (D) A merge that matches the shipped copy spends it ──────────────────────────────────────
 reset_root
 jq . "${SHIPPED_SETTINGS}" > "${SETTINGS}.rpmnew"
 cp "${SETTINGS}.rpmnew" "${TESTDIR}/canonical.json"
 jq '.hooks.PostToolUse = [ .hooks.PostToolUse[0] ]' "${TESTDIR}/canonical.json" > "${SETTINGS}"
 out="$(run_pu)"
-if [[ -f "${SETTINGS}.rpmnew" ]] && cmp -s "${SETTINGS}" "${TESTDIR}/canonical.json" \
-        && [[ "${out}" == *"nothing is left to carry over"* && "${out}" == *"sudo rm ${SETTINGS}.rpmnew"* ]]; then
-    pass "a copy with nothing left to carry over is reported as the operator's to remove"
+if [[ ! -e "${SETTINGS}.rpmnew" ]] && cmp -s "${SETTINGS}" "${TESTDIR}/canonical.json" \
+        && [[ "${out}" == *"nothing is left to carry over"* && "${out}" == *"• removed ${SETTINGS}.rpmnew"* ]]; then
+    pass "a copy the merge leaves nothing to carry over from is removed, and the removal is named"
 else
-    fail "removed a .rpmnew, or did not say the merge left nothing to carry over"
+    fail "kept a spent .rpmnew, or did not say the merge left nothing to carry over: ${out}"
 fi
 
 # ── (E) operator.conf: reported, never written ───────────────────────────────────────────────
@@ -364,46 +407,58 @@ if cmp -s "${CONF}" "${TESTDIR}/pre.conf" && [[ "$(sidecars "${CONF}")" == 0 ]];
 else
     fail "a KEY=value config was rewritten or backed up"
 fi
-if [[ -f "${CONF}.rpmnew" && "${out}" == *"then remove ${CONF}.rpmnew"* ]]; then
+if [[ -f "${CONF}.rpmnew" && "${out}" == *"carry over what you want by hand, then remove:"* \
+      && "${out}" == *"sudo rm -f -- ${CONF}.rpmnew"* ]]; then
     pass "the copy to merge from is kept, with the hand-merge named"
 else
     fail "dropped the .rpmnew an operator still has to merge by hand"
 fi
 
 # ── (E2) operator.conf: the removal is offered only when the file covers every option and the prose ─────
-# Every option mentioned and the same comment prose, only re-wrapped, so the removal command is printed.
+# Every option mentioned and the same comment prose, only re-wrapped: the copy is kept, since a re-wrapped comment is
+# not the evidence an automatic removal takes, and its removal is printed for the operator; `--check` does not write
+# a row.
 reset_root
 printf '# The accounts enrolled as operators, managed by\n# the admin command.\nOPERATORS="root"\n' > "${CONF}"
 printf '# The accounts enrolled as operators,\n# managed by the admin command.\n#OPERATORS=""\n' > "${CONF}.rpmnew"
-out="$(run_pu)"
-if [[ "${out}" == *"sudo rm ${CONF}.rpmnew"* && "${out}" != *"comments differ"* ]]; then
-    pass "a copy whose options are all mentioned and whose comments are only re-wrapped is offered for removal"
+run_pu_rc
+if [[ -f "${CONF}.rpmnew" && "${out}" == *"sudo rm -f -- ${CONF}.rpmnew"* && "${out}" != *"comments differ"* \
+      && "${out}" != *"Spent and superseded"* ]]; then
+    pass "a copy whose comments are only re-wrapped is kept, with its removal printed and not asked"
 else
-    fail "a copy adding nothing was not offered for removal: ${out}"
+    fail "a re-wrapped copy was removed, or its removal not printed: ${out}"
 fi
+run_check
+if [[ "${check_rc}" == 0 && -z "${out}" ]]; then
+    pass "--check does not write a row for a formatting-only difference"
+else
+    fail "--check over a re-wrapped copy (exit ${check_rc}): ${out}"
+fi
+run_pu_rc
 if [[ "${out}" == *"kept as set: OPERATORS"* ]]; then
     pass "the host's own settings are named as kept"
 else
     fail "the host's own settings were not named"
 fi
-if [[ "${out}" == *"Post-upgrade done -- nothing needs your attention"* && "${out}" == *"good to go"* ]]; then
-    pass "a run with nothing to carry over closes by saying nothing needs attention"
+if [[ "${pu_rc}" == 4 && "${out}" == *"Post-upgrade complete -- 1 copy to remove"* ]]; then
+    pass "a run that left a copy to remove closes by naming it, and exits 4"
 else
-    fail "a run with nothing to act on closed with the wrong summary: ${out}"
+    fail "a run that left a copy to remove closed with exit ${pu_rc}: ${out}"
 fi
 # The same file with one comment reworded: the copy now holds prose the file lacks, so no removal is offered.
 printf '# The accounts that run agent sessions,\n# managed by the admin command.\n#OPERATORS=""\n' > "${CONF}.rpmnew"
-out="$(run_pu)"
-if [[ "${out}" == *"comments differ"* && "${out}" != *"sudo rm"* && "${out}" == *"then remove ${CONF}.rpmnew"* ]]; then
-    pass "a reworded comment withholds the removal and names the difference"
+run_pu_rc
+if [[ "${out}" == *"comments differ"* && "${out}" == *"carry over what you want by hand, then remove:"* \
+      && -f "${CONF}.rpmnew" ]]; then
+    pass "a reworded comment keeps the copy and names the difference to carry over"
 else
-    fail "a copy carrying new prose was offered for removal: ${out}"
+    fail "a copy carrying new prose was not kept for a merge: ${out}"
 fi
-if [[ "${out}" == *"Post-upgrade done -- review the warnings above"* && "${out}" == *"Happy merging!"* \
-      && "${out}" != *"good to go"* ]]; then
-    pass "a run with something to carry over closes by asking for a manual review"
+if [[ "${pu_rc}" == 4 && "${out}" == *"Post-upgrade complete -- 1 file to merge by hand"* \
+      && "${out}" != *"Happy merging"* && "${out}" != *"good to go"* ]]; then
+    pass "a run that left a file to merge closes by naming it, and exits 4"
 else
-    fail "a run with something to act on closed without asking for a review: ${out}"
+    fail "a run that left a file to merge closed with exit ${pu_rc}: ${out}"
 fi
 if grep -qxE '  SUDO_EDITOR=(meld|vimdiff) sudoedit <file> <copy>' <<< "${out}"; then
     pass "a run with a difference left to act on prints the sudoedit comparison, the file on the left, on a line of its own"
@@ -418,7 +473,7 @@ printf '# Walk skips.\n#SKIP_VCS_DIRS=".git"\n#SKIP_PACKAGE_DIRS="node_modules .
 printf '# Walk skips.\n#SKIP_VCS_DIRS=[.git]\n#SKIP_PACKAGE_DIRS=[node_modules, .venv, packages]\n#OPERATORS=[]\n' \
     > "${CONF}.rpmnew"
 out="$(run_pu)"
-if [[ "${out}" == *"sudo rm ${CONF}.rpmnew"* && "${out}" != *"comments differ"* ]]; then
+if [[ "${out}" == *"sudo rm -f -- ${CONF}.rpmnew"* && "${out}" != *"comments differ"* ]]; then
     pass "commented defaults moved to the bracketed form are not reported as changed prose"
 else
     fail "a template differing only in the list form of its commented defaults was reported: ${out}"
@@ -439,8 +494,8 @@ cp "${CONF}.rpmnew" "${TESTDIR}/pre.rpmnew"
 out="$(run_pu)"
 merge_copy="${CONF}.rpmnew-merge"
 if [[ "${out}" == *"sudoedit ${CONF} ${merge_copy}"* \
-      && "${out}" == *"then remove ${CONF}.rpmnew and ${merge_copy}"* ]]; then
-    pass "the merge opens the file beside the copy carrying the host's values, and names both copies to remove"
+      && "${out}" == *"sudo rm -f -- ${CONF}.rpmnew"* ]]; then
+    pass "the merge opens the file beside the copy carrying the host's values, and names the copy's removal"
 else
     fail "the merge does not open the merge copy, or does not name it for removal: ${out}"
 fi
@@ -462,13 +517,13 @@ if cmp -s "${CONF}" "${TESTDIR}/pre.conf" && cmp -s "${CONF}.rpmnew" "${TESTDIR}
 else
     fail "the file or its .rpmnew changed"
 fi
-# A copy that differs only in the values the host sets does not add an option or prose, so its removal is offered, no
-# merge is, and the merge copy the previous run wrote is removed rather than left with the host's values in it.
+# A copy that differs only in the values the host sets does not add an option or prose, so it is spent and removed, no
+# merge is offered, and the merge copy the previous run wrote is removed rather than left with the host's values in it.
 printf '# Host options.\nOPERATORS=[]\n#AI_TOOLS_AGENTS=[]\n' > "${CONF}.rpmnew"
 out="$(run_pu)"
 if [[ "${out}" == *"only in the values set here"* && "${out}" != *"sudoedit ${CONF} "* \
-      && "${out}" == *"sudo rm ${CONF}.rpmnew"* && ! -e "${merge_copy}" ]]; then
-    pass "a copy differing only in the host's values offers its removal, no merge, and leaves no merge copy"
+      && "${out}" == *"• removed ${CONF}.rpmnew"* && ! -e "${CONF}.rpmnew" && ! -e "${merge_copy}" ]]; then
+    pass "a copy differing only in the host's values is removed, with no merge offered and no merge copy left"
 else
     fail "a copy differing only in the host's values was offered as a merge, or a merge copy was left: ${out}"
 fi
@@ -507,10 +562,11 @@ else
 fi
 printf '# Host options.\nOPERATORS="alice"\n\n# The option this version introduces.\n#NEW_OPTION="b"\n' > "${CONF}"
 out="$(run_pu)"
-if [[ ! -e "${shipped_merge}" && "${out}" == *"removed ${shipped_merge}"* && -f "${CONF}.20200102.shipped" ]]; then
-    pass "once the merge is done the merge copy is removed and named, and the .shipped copy stays"
+if [[ ! -e "${shipped_merge}" && "${out}" == *"removed ${shipped_merge}"* && ! -e "${CONF}.20200102.shipped" \
+      && "${out}" == *"• removed ${CONF}.20200102.shipped"* ]]; then
+    pass "once the merge is done the merge copy is removed and named, and the .shipped, differing in host-set values alone, is spent and removed"
 else
-    fail "a merge copy outlived its pending merge, or the .shipped copy was removed: ${out}"
+    fail "a merge copy outlived its pending merge, or the spent .shipped copy was kept: ${out}"
 fi
 printf 'OPERATORS="planted"\n' > "${CONF}.rpmnew-merge"
 chown 65534 "${CONF}.rpmnew-merge"
@@ -560,37 +616,48 @@ else
     fail "a stale copy was not dated or not marked as older: ${out}"
 fi
 
-# ── (E5) Earlier copies are listed and never removed ──────────────────────────────────────────────
+# ── (E5) Earlier copies: a .bak is listed and kept, a .shipped goes with the spent copy that supersedes it ──────
 reset_root
 cp "${SHIPPED_SETTINGS}" "${SETTINGS}"
 printf '{}\n' > "${SETTINGS}.20200101.bak"
 printf 'OPERATORS="root"\n' > "${CONF}"
-printf 'OPERATORS=""\n' > "${CONF}.20200101-2.shipped"
-# A package copy identical to the file and no older than the .shipped is the reference (it wins a tie), so the .shipped
-# stays in the earlier-copies list this case is about.
+printf 'OPERATORS=""\n' > "${CONF}.20200101-2.shipped"; touch -d 2020-01-01 "${CONF}.20200101-2.shipped"
+# A package copy identical to the file is the newest, and spent, so the older .shipped it supersedes is removed with it.
 cp "${CONF}" "${CONF}.rpmnew"
 out="$(run_pu)"
-if [[ "${out}" == *"${SETTINGS}.20200101.bak  (before this installation)"* \
-      && "${out}" == *"${CONF}.20200101-2.shipped  (before this installation)"* \
-      && -f "${SETTINGS}.20200101.bak" && -f "${CONF}.20200101-2.shipped" ]]; then
-    pass "earlier .bak and .shipped copies are listed with their age and left in place"
+if [[ "${out}" == *"${SETTINGS}.20200101.bak  (before this installation)"* && -f "${SETTINGS}.20200101.bak" ]]; then
+    pass "an earlier .bak is listed with its age and left in place"
 else
-    fail "an earlier copy was not listed, or was removed: ${out}"
+    fail "an earlier .bak was not listed, or was removed: ${out}"
+fi
+if [[ "${out}" == *"superseded  ${CONF}.20200101-2.shipped"* && ! -e "${CONF}.20200101-2.shipped" \
+      && ! -e "${CONF}.rpmnew" ]]; then
+    pass "a .shipped older than a spent newest copy is listed as superseded and removed with it"
+else
+    fail "a superseded .shipped was not removed with its spent copy: ${out}"
+fi
+# Beside a newest copy that is not spent, the older .shipped stays, listed among the earlier copies.
+printf 'OPERATORS=""\n' > "${CONF}.20200101-2.shipped"; touch -d 2020-01-01 "${CONF}.20200101-2.shipped"
+printf '#OPERATORS=""\n# The option this version introduces.\n#NEW_OPTION="b"\n' > "${CONF}.rpmnew"
+out="$(run_pu)"
+if [[ "${out}" == *"  ${CONF}.20200101-2.shipped  (before this installation)"* && -f "${CONF}.20200101-2.shipped" ]]; then
+    pass "beside a newest copy that is not spent, an older .shipped stays listed"
+else
+    fail "an older .shipped beside a kept copy was not listed, or was removed: ${out}"
 fi
 
-# ── (E6) A copy identical to the file gets no block, only a removal line, and no comparison is offered ──────────
+# ── (E6) A copy identical to the file gets no block, is listed under the question, and no comparison is offered ──
 reset_root
 mkdir -p "${ROOT}/etc/ai-tools/prompts"
 PROMPT="${ROOT}/etc/ai-tools/prompts/prompt.md"
 : > "${PROMPT}"; : > "${PROMPT}.rpmnew"
-out="$(run_pu)"
-if ! grep -qxF "${PROMPT}" <<< "${out}" && grep -qxF "    sudo rm ${PROMPT}.rpmnew" <<< "${out}" \
-      && [[ "${out}" != *"identical to the package copy"* && "${out}" == *"to remove when you are ready:"* \
-      && "${out}" == *"every config file is reconciled"* && "${out}" != *"nothing needs your attention"* \
-      && -f "${PROMPT}.rpmnew" ]]; then
-    pass "an identical copy gets no block, is offered for removal on one line, and is kept"
+run_pu_rc
+if ! grep -qxF "${PROMPT}" <<< "${out}" && grep -qxF "    spent       ${PROMPT}.rpmnew" <<< "${out}" \
+      && [[ "${out}" != *"identical to the package copy"* && "${out}" == *"• removed ${PROMPT}.rpmnew"* \
+      && "${out}" == *"Post-upgrade complete -- nothing left to do"* && "${pu_rc}" == 0 && ! -e "${PROMPT}.rpmnew" ]]; then
+    pass "an identical copy gets no block, is listed under the question and removed, and the run has nothing left"
 else
-    fail "an identical copy was reported as a difference or not offered for removal: ${out}"
+    fail "an identical copy was reported as a difference or not removed (exit ${pu_rc}): ${out}"
 fi
 if [[ "${out}" != *"sudoedit <file>"* ]]; then
     pass "a run with nothing left to merge does not offer a comparison"
@@ -603,9 +670,10 @@ fi
 reset_root
 printf 'OPERATORS="root"\n' > "${CONF}"
 for suffix in 20200105-3 20200105 20200103 20200105-2; do : > "${CONF}.${suffix}.shipped"; done
-# The reference is a package copy identical to the file (it wins a tie), so every .shipped is an earlier copy.
-cp "${CONF}" "${CONF}.rpmnew"
-listed="$(run_pu | grep -oE 'operator\.conf\.[0-9-]+\.shipped' | tr '\n' ' ')"
+# The reference is a package copy newer than every .shipped that the file does not match, so it is kept and every
+# .shipped is an earlier copy, listed on a line of its own.
+printf '#OPERATORS=""\n#NEW_OPTION="b"\n' > "${CONF}.rpmnew"; touch -d '-1 minute' "${CONF}".*.shipped
+listed="$(run_pu | grep -E '^  /' | grep -oE 'operator\.conf\.[0-9-]+\.shipped' | tr '\n' ' ')"
 if [[ "${listed}" == "operator.conf.20200103.shipped operator.conf.20200105.shipped operator.conf.20200105-2.shipped operator.conf.20200105-3.shipped " ]]; then
     pass "a day's copies list in the order they were made, the unnumbered first"
 else
@@ -622,8 +690,8 @@ jq 'del(.permissions.ask)' "${SHIPPED_SETTINGS}" > "${SETTINGS}"
 cp "${SETTINGS}" "${TESTDIR}/pre.settings"
 out="$(run_pu)"
 if [[ "${out}" == *'"Bash(node /usr/local/lib/ai-tools/typesafe/decide.mjs *)"'* \
-      && "${out}" == *'right after its {:'* && "${out}" == *'"ask": ['* && "${out}" == *"review the warnings"* ]]; then
-    pass "a missing ask entry is named with the JSON to paste and where, and the run asks for a review"
+      && "${out}" == *'right after its {:'* && "${out}" == *'"ask": ['* && "${out}" == *"Post-upgrade complete -- 1 warning"* ]]; then
+    pass "a missing ask entry is named with the JSON to paste and where, and the run closes on one warning"
 else
     fail "a missing ask entry was not reported: ${out}"
 fi
@@ -634,7 +702,7 @@ else
 fi
 cp "${SHIPPED_SETTINGS}" "${SETTINGS}"
 out="$(run_pu)"
-if [[ "${out}" != *"without asking"* && "${out}" == *"no package or installer copy"* ]]; then
+if [[ "${out}" != *"without asking"* && "${out}" == *"nothing left to do"* ]]; then
     pass "a file carrying every ask entry is not reported"
 else
     fail "a current file was reported as missing an ask entry: ${out}"
@@ -656,9 +724,9 @@ cp "${ROOT}/etc/acme/req.toml" "${TESTDIR}/pre.req"
 out="$(run_pu)"
 if [[ "${out}" == *"req.toml -- keys this release ships that the file does not set"* \
       && "${out}" == *"features.auto_start"* \
-      && "${out}" == *"sudo cp ${ROOT}/usr/share/ai-tools/acme/req.toml ${ROOT}/etc/acme/req.toml.rpmnew"* \
+      && "${out}" == *"sudo cp -- ${ROOT}/usr/share/ai-tools/acme/req.toml ${ROOT}/etc/acme/req.toml.rpmnew"* \
       && "${out}" == *"sudoedit ${ROOT}/etc/acme/req.toml ${ROOT}/etc/acme/req.toml.rpmnew"* \
-      && "${out}" == *"review the warnings"* ]]; then
+      && "${out}" == *"1 file to merge by hand"* ]]; then
     pass "a key the kept file lacks is named, with the package copy recreated and merged, the file on the left"
 else
     fail "a missing managed-file key was not reported: ${out}"
@@ -679,7 +747,7 @@ fi
 cp "${ROOT}/usr/share/ai-tools/acme/req.toml" "${ROOT}/etc/acme/req.toml.rpmnew"
 out="$(run_pu)"
 if [[ "${out}" == *"sudoedit ${ROOT}/etc/acme/req.toml ${ROOT}/etc/acme/req.toml.rpmnew"* \
-      && "${out}" != *"sudo cp ${ROOT}/usr/share/ai-tools/acme/req.toml"* ]]; then
+      && "${out}" != *"sudo cp -- ${ROOT}/usr/share/ai-tools/acme/req.toml"* ]]; then
     pass "with a .rpmnew waiting, the merge uses it and does not recreate one"
 else
     fail "the merge did not use the waiting .rpmnew: ${out}"
@@ -924,28 +992,476 @@ else
     pass "control: the same list written whole is not named"
 fi
 
-# ── (I) `--check`: a collector that fails is an error row, and the run exits 5 ───────────────
-# The check reads each collector through the records reader (records.rule.md), so a collector's exit is what says
-# the reading was complete. `cut` is the last stage of the copies collector and the only step on the check's path
-# that runs it, so a `cut` that fails drives one collector failure. The helper is sourced and `cut` is a shell function
-# defined after the load, since a root helper sets its own PATH (cli.rule.md, ref-section-g7c8). The row's detail
-# carries the stub's exit status, which is what shows the function is the `cut` that ran.
+# ── (I) A walk that fails: an error row under `--check`, and an interactive run that does not remove a copy ──
+# Discovery walks each configuration directory with find, NUL-separated, so a walk's exit is what says the reading was
+# complete. find is a shell function defined after the helper is sourced, since a root helper sets its own PATH
+# (cli.rule.md, ref-section-g7c8), and the rows' detail carries the stub's exit status, which shows the function is
+# the find that ran. The registry's own copy names are read without find, so the identical settings.json.rpmnew is still
+# found: spent, and kept by a run whose discovery did not complete, as is a root-held merge copy the prune would
+# otherwise remove. pu_with_failed_find [--check]: run the sourced helper with find exiting 7 (pu_sourced).
+pu_with_failed_find() { pu_sourced 'find() { return 7; }' "$@"; }
+reset_root
+cp "${SHIPPED_SETTINGS}" "${SETTINGS}"; cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
+printf 'OPERATORS="root"\n' > "${CONF}"
+printf 'OPERATORS="root"\n' > "${CONF}.rpmnew-merge"; chmod 600 "${CONF}.rpmnew-merge"
+pu_with_failed_find --check
+if [[ "${check_rc}" == 5 ]] \
+        && has_finding MSG-Y3J5 "${ROOT}/opt/ai-tools/.claude" error "the walk under ${ROOT}/opt/ai-tools/.claude exited 7" copies \
+        && has_finding MSG-Y3J5 "${ROOT}/etc/ai-tools" error "the walk under ${ROOT}/etc/ai-tools exited 7" copies \
+        && grep -q $'\tunreadable\terror\tdirectory\t' <<< "${out}"; then
+    pass "a walk that exits non-zero is an unreadable error row naming the directory, and --check exits 5"
+else
+    fail "a failing walk was not reported as unreadable (exit ${check_rc}): ${out}"
+fi
+pu_with_failed_find
+if [[ "${check_rc}" == 5 && "${out}" == *"could not all be listed (the walk exited 7)"* \
+      && "${out}" != *"Spent and superseded"* && "${out}" != *"sudo rm"* && "${out}" != *"• removed"* \
+      && -f "${SETTINGS}.rpmnew" && -f "${CONF}.rpmnew-merge" ]]; then
+    assert_msg MSG-D5D2 "${out}" "the interactive run names the walk that did not complete"
+    pass "a run whose walk failed exits 5, asks no removal question, prints no removal and leaves the merge copy"
+else
+    fail "a run whose walk failed (exit ${check_rc}): ${out}"
+fi
+
+# ── (J) What a reader takes as a baseline copy, and what the run prints for the rest ───────────────────────
+# A copy is read only where root holds it, and the file beside it only where the same test holds. Every other entry
+# under a copy's name is a copy-untrusted finding; a live file that fails the test is an error, with every copy beside
+# it kept. A spent copy goes under one question with the copies it supersedes, and every command the run prints is held
+# to the removal or the write matrix.
+section "ai-tools-admin system post-upgrade: the baseline copies a reader takes (unit)"
+
+# A copy another account wrote beside a root-held one: the file is compared with the root-held copy alone,
+# and the planted copy is a finding of its own, not a merge source.
+reset_root
+jq 'del(.hooks.PreToolUse)' "${SHIPPED_SETTINGS}" > "${SETTINGS}"
+ROOT_COPY="${SETTINGS}.20250101-1.shipped"
+jq '.permissions.deny += ["Bash(rootcopy:*)"]' "${SETTINGS}" > "${ROOT_COPY}"; touch -d 2025-01-01 "${ROOT_COPY}"
+PLANTED="${SETTINGS}.$(date +%Y%m%d)-1.shipped"
+cp "${SHIPPED_SETTINGS}" "${PLANTED}"; chown 65534 "${PLANTED}"
+[[ "$(stat -c %u "${PLANTED}")" == 65534 ]] || fail "setup: the planted copy is not another account's"
+run_check --all
+if [[ "${check_rc}" == 4 && "$(row_detail copy-untrusted "${PLANTED}")" == *"-- baseline copy refused ("*") -- contents not read" ]] \
+        && has_finding MSG-Z8U4 "${SETTINGS}" rule-missing 'deny: Bash(rootcopy:*)' \
+        && [[ "$(count_rows hook-missing)" == 0 && -z "$(row_detail copy-kept "${PLANTED}")" ]]; then
+    pass "a copy another account holds is copy-untrusted, and no hook-missing, rule-missing or copy-kept row comes from it"
+else
+    fail "a planted copy beside a root-held one under --check (exit ${check_rc}): ${out}"
+fi
+out="$(run_pu)"
+if [[ "${out}" == *"installer copy: ${ROOT_COPY}"* && "${out}" == *"deny: Bash(rootcopy:*)"* \
+      && "${out}" != *"+ PreToolUse"* && "${out}" == *"$(basename "${PLANTED}") -- untrusted baseline copy"* \
+      && -f "${PLANTED}" ]] && declares_not "${SETTINGS}" PreToolUse; then
+    pass "the interactive run compares the file with the root-held copy and prints the planted one as a block of its own"
+else
+    fail "the interactive run over a planted copy: ${out}"
+fi
+
+# Each entry type under a copy's name is found by lstat: a dangling link beside its file and a directory with no file
+# are each one copy-untrusted row at exit 4, and a FIFO, which the subject-type reader refuses, a row typed file
+# and an error row about it at exit 5. A planted .rpmnew whose file is gone is not offered a restore.
 reset_root
 cp "${SHIPPED_SETTINGS}" "${SETTINGS}"
-check_rc=0
-# shellcheck disable=SC2016  # the body is the inner shell's, expanded there
-out="$(setsid env AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" bash -c '
-    helper="$1"; set --
-    source "${helper}"
-    cut() { return 7; }
-    system_dispatch post-upgrade --check' _ "${HELPER}" < /dev/null 2>&1)" || check_rc=$?
-if [[ "${check_rc}" == 5 && "$(grep -c . <<< "${out}")" == 2 ]] \
-        && has_finding MSG-Y3J5 "${ROOT}" error "the copies collector exited 7" copies \
-        && grep -q $'\tunreadable\terror\tdirectory\t' <<< "${out}"; then
-    pass "a collector that exits non-zero is one unreadable error row naming it, and the run exits 5"
+ln -s "${ROOT}/absent" "${SETTINGS}.20250101-1.shipped"
+mkdir "${ROOT}/etc/codex/nolive.toml.rpmnew"
+run_check
+if [[ "${check_rc}" == 4 && "$(count_rows copy-untrusted)" == 2 && "$(count_rows rpmnew-orphan)" == 0 ]] \
+        && grep -q $'\tcopy-untrusted\tlink\t' <<< "${out}" && grep -q $'\tcopy-untrusted\tdirectory\t' <<< "${out}"; then
+    pass "a dangling link with its file and a directory without one are each a copy-untrusted row of its type, at exit 4"
 else
-    fail "a failing collector was not reported as unreadable (exit ${check_rc}): ${out}"
+    fail "a dangling link and a directory under copy names (exit ${check_rc}): ${out}"
 fi
+mkfifo "${ROOT}/etc/codex/pipe.toml.rpmnew"
+run_check
+if [[ "${check_rc}" == 5 ]] && grep -q $'\tcopy-untrusted\tfile\t\t\t'"${ROOT}/etc/codex/pipe.toml.rpmnew" <<< "${out}" \
+        && has_finding MSG-Y3J5 "${ROOT}/etc/codex/pipe.toml.rpmnew" error \
+            "$(row_detail error "${ROOT}/etc/codex/pipe.toml.rpmnew")" copy-type; then
+    pass "a FIFO under a copy's name is a copy-untrusted row typed file and an error row about it, at exit 5"
+else
+    fail "a FIFO under a copy's name (exit ${check_rc}): ${out}"
+fi
+reset_root
+printf 'OPERATORS=[]\n' > "${ROOT}/etc/ai-tools/gone.conf.rpmnew"; chown 65534 "${ROOT}/etc/ai-tools/gone.conf.rpmnew"
+out="$(run_pu)"
+if [[ "${out}" != *"sudo cp -p"* && "${out}" == *"gone.conf.rpmnew -- untrusted baseline copy"* \
+      && "${out}" != *"a package copy without its file"* ]]; then
+    pass "a planted .rpmnew whose file is gone takes no restore command"
+else
+    fail "a planted .rpmnew was offered a restore: ${out}"
+fi
+
+# The live file takes the test before any read: a link, a dangling one, another owner's file and a hardlinked one are
+# each an error row at exit 5, with no finding from the file and no merge, and every copy beside it kept by a run
+# that confirms its cleanup. A name with no entry is the orphan finding.
+for variant in link dangling foreign hardlink; do
+    reset_root
+    mkdir -p "${ROOT}/usr/local/lib/ai-tools/typesafe"; : > "${ROOT}/usr/local/lib/ai-tools/typesafe/decide.mjs"
+    jq 'del(.hooks.PreToolUse) | del(.permissions.ask)' "${SHIPPED_SETTINGS}" > "${TESTDIR}/live.json"
+    case "${variant}" in
+        link)     ln -s "${TESTDIR}/live.json" "${SETTINGS}" ;;
+        dangling) ln -s "${ROOT}/absent" "${SETTINGS}" ;;
+        foreign)  cp "${TESTDIR}/live.json" "${SETTINGS}"; chown 65534 "${SETTINGS}" ;;
+        hardlink) cp "${TESTDIR}/live.json" "${SETTINGS}"; ln "${SETTINGS}" "${ROOT}/second-name" ;;
+    esac
+    cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
+    before="$(stat -c '%i %s %Y' "${SETTINGS}.rpmnew")"
+    run_check
+    if [[ "${check_rc}" == 5 && "$(row_detail error "${SETTINGS}")" == *"file not read, merged or migrated. Baseline copies kept." ]] \
+            && [[ "$(count_rows hook-missing)" == 0 && "$(count_rows rule-missing)" == 0 && "$(count_rows ask-missing)" == 0 \
+                  && "$(count_rows rpmnew-orphan)" == 0 && "$(count_rows key-missing)" == 0 ]]; then
+        pass "a live settings.json that is a ${variant} is an error row at exit 5, with no finding read from it"
+    else
+        fail "a live settings.json that is a ${variant} under --check (exit ${check_rc}): ${out}"
+    fi
+    run_pu_rc
+    if [[ "${pu_rc}" == 5 && -f "${SETTINGS}.rpmnew" && "$(stat -c '%i %s %Y' "${SETTINGS}.rpmnew")" == "${before}" \
+          && "${out}" != *"Merge these"* && "${out}" != *"Spent and superseded"* ]]; then
+        assert_msg MSG-E8S4 "${out}" "the interactive run names a live settings.json that is a ${variant}"
+        pass "the interactive run over a live ${variant} does not merge, keeps the copy, and exits 5"
+    else
+        fail "the interactive run over a live ${variant} (exit ${pu_rc}): ${out}"
+    fi
+done
+rm -f "${SETTINGS}" "${ROOT}/second-name"
+run_check
+if [[ "${check_rc}" == 4 ]] && has_finding MSG-K8D2 "${SETTINGS}.rpmnew" rpmnew-orphan "the file it belongs to is gone"; then
+    pass "a live name with no entry leaves its accepted .rpmnew an orphan, at exit 4"
+else
+    fail "a missing live file (exit ${check_rc}): ${out}"
+fi
+note "a live file lstat cannot read for another reason" \
+    "not exercised: root reads every name a fixture can hold, and a loop on the path also hides the copy beside it"
+
+# An operator.conf that fails the test stops what depends on it: the provider names are not rewritten, OPERATORS is not
+# read, and the enrolled operator's earlier registry is neither reported nor migrated.
+reset_root
+REG_DIR_J="${ROOT}${PROJECTS_HOME}/.config/ai-tools"
+printf 'OPERATORS="%s"\nAI_TOOLS_AGENTS=[acme]\n' "${PROJECTS_USER}" > "${CONF}"; chmod 664 "${CONF}"
+mkdir -p "${REG_DIR_J}"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${REG_DIR_J}"; chmod 700 "${REG_DIR_J}"
+printf '/srv/p\n' > "${REG_DIR_J}/allowed-projects"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${REG_DIR_J}/allowed-projects"; chmod 600 "${REG_DIR_J}/allowed-projects"
+conf_before="$(md5sum < "${CONF}")"; reg_before_j="$(md5sum < "${REG_DIR_J}/allowed-projects")"
+mkdir -p "${TESTDIR}/kinds-j/agents.d"; touch "${TESTDIR}/kinds-j/agents.d/acme.conf"
+check_rc=0
+out="$(setsid env AI_TOOLS_AGENTS_DIR="${TESTDIR}/kinds-j/agents.d" AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" "${HELPER}" \
+    system post-upgrade --check < /dev/null 2>&1)" || check_rc=$?
+if [[ "${check_rc}" == 5 && "$(tail -n +2 <<< "${out}" | grep -c .)" == 1 \
+      && "$(row_detail error "${CONF}")" == *"Baseline copies kept." ]]; then
+    pass "a group-writable operator.conf is one error row, with no provider-name or registry row, at exit 5"
+else
+    fail "a group-writable operator.conf under --check (exit ${check_rc}): ${out}"
+fi
+pu_rc=0
+out="$(setsid env AI_TOOLS_AGENTS_DIR="${TESTDIR}/kinds-j/agents.d" AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" "${HELPER}" \
+    system post-upgrade < /dev/null 2>&1)" || pu_rc=$?
+if [[ "${pu_rc}" == 5 && "$(grep -cxF MSG-E8S4 <<< "${out}")" == 1 && "$(md5sum < "${CONF}")" == "${conf_before}" \
+      && "$(md5sum < "${REG_DIR_J}/allowed-projects")" == "${reg_before_j}" && ! -e "${REG_DIR_J}/project-registry" ]]; then
+    pass "the interactive run names the file once, rewrites no name, migrates no registry, and exits 5"
+else
+    fail "a group-writable operator.conf, interactively (exit ${pu_rc}): ${out}"
+fi
+
+# The interactive fold: a failed change wins, then an incomplete reading, then a finding.
+reset_root
+printf 'OPERATORS=[]\n' > "${ROOT}/etc/ai-tools/gone.conf.rpmnew"
+run_pu_rc
+if [[ "${pu_rc}" == 4 && "${out}" == *"$(printf 'sudo cp -p -- %q %q' "${ROOT}/etc/ai-tools/gone.conf.rpmnew" "${ROOT}/etc/ai-tools/gone.conf")"* \
+      && "${out}" == *"$(printf 'sudo rm -f -- %q' "${ROOT}/etc/ai-tools/gone.conf.rpmnew")"* \
+      && "${out}" == *"Post-upgrade complete -- 1 warning"* ]]; then
+    pass "a finding alone exits 4, and an orphan in a root-only directory takes its restore and its removal"
+else
+    fail "an orphan alone (exit ${pu_rc}): ${out}"
+fi
+printf 'a=1\n' > "${TESTDIR}/x.toml"; ln -s "${TESTDIR}/x.toml" "${ROOT}/etc/codex/x.toml"
+printf 'a=2\n' > "${ROOT}/etc/codex/x.toml.rpmnew"
+run_pu_rc
+if [[ "${pu_rc}" == 5 && "${out}" == *"Post-upgrade assessment incomplete -- see the errors above; 1 warning"* ]]; then
+    pass "an incomplete reading beside a finding exits 5, the closing line naming what is left"
+else
+    fail "an incomplete reading beside a finding (exit ${pu_rc}): ${out}"
+fi
+printf 'OPERATORS=[]\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
+pu_sourced 'rm() { local a; for a in "$@"; do [[ "${a}" == *operator.conf.rpmnew ]] && return 1; done; command rm "$@"; }'
+if [[ "${check_rc}" == 1 && -f "${CONF}.rpmnew" && "${out}" == *"Post-upgrade failed -- see the errors above"* ]]; then
+    assert_msg MSG-X2A9 "${out}" "a removal that fails is named"
+    pass "a failed removal beside an incomplete reading exits 1, the copy kept"
+else
+    fail "a failed removal beside an incomplete reading (exit ${check_rc}): ${out}"
+fi
+reset_root
+printf '{\n' > "${SETTINGS}"; cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
+run_pu_rc
+if [[ "${pu_rc}" == 5 && -f "${SETTINGS}.rpmnew" ]]; then
+    assert_msg MSG-Q4F6 "${out}" "a hook probe the merge refuses is named"
+    pass "a hook probe the merge refuses exits 5"
+else
+    fail "a refused hook probe (exit ${pu_rc}): ${out}"
+fi
+reset_root
+jq 'del(.hooks.PreToolUse)' "${SHIPPED_SETTINGS}" > "${SETTINGS}"; cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
+pu_sourced "mv() { [[ \"\${*: -1}\" == $(printf '%q' "${SETTINGS}") ]] && return 1; command mv \"\$@\"; }"
+if [[ "${check_rc}" == 1 ]] && declares_not "${SETTINGS}" PreToolUse; then
+    assert_msg MSG-X9F8 "${out}" "a confirmed merge that fails is named"
+    pass "a confirmed merge that fails exits 1, the file unchanged"
+else
+    fail "a failed confirmed merge (exit ${check_rc}): ${out}"
+fi
+
+# The removal matrix: a command only where no account but the one it runs as can swap the name, every path %q-quoted
+# after `--`; a review otherwise, worded for a name another account can replace.
+reset_root
+chmod 1777 "${ROOT}/opt/ai-tools/.claude"
+SB_FILE="${ROOT}/opt/ai-tools/.claude/my settings.json.20250101-1.shipped"
+SB_LINK="${ROOT}/opt/ai-tools/.claude/linked.json.20250101-1.shipped"
+printf 'x\n' > "${SB_FILE}"; chown "${SANDBOX_USER}" "${SB_FILE}"
+ln -s /etc/passwd "${SB_LINK}"; chown -h "${SANDBOX_USER}" "${SB_LINK}"
+OTHER_STICKY="${ROOT}/opt/ai-tools/.claude/other.json.20250101-1.shipped"
+printf 'x\n' > "${OTHER_STICKY}"; chown 65534 "${OTHER_STICKY}"
+OTHER_ROOT_DIR="${ROOT}/etc/ai-tools/other.conf.20250101-1.shipped"
+printf 'x\n' > "${OTHER_ROOT_DIR}"; chown 65534 "${OTHER_ROOT_DIR}"
+mkdir -p "${ROOT}/opt/ai-tools/retired/ai-tools-old.20250101-1.retired"
+out="$(run_pu)"
+if [[ "${out}" == *"$(printf 'sudo -u %s rm -f -- %q' "${SANDBOX_USER}" "${SB_FILE}")"* \
+      && "${out}" == *"$(printf 'sudo -u %s rm -f -- %q' "${SANDBOX_USER}" "${SB_LINK}")"* ]]; then
+    pass "the sandbox account's file and link in a root-held sticky directory take its own removal, the path %q-quoted"
+else
+    fail "the sandbox account's entries in a sticky directory: ${out}"
+fi
+if [[ "${out}" == *"$(printf 'sudo rm -rf -- %q' "${ROOT}/opt/ai-tools/retired/ai-tools-old.20250101-1.retired")"* ]]; then
+    pass "a .retired asset directory under /opt/ai-tools/retired takes sudo rm -rf --"
+else
+    fail "a retired asset directory: ${out}"
+fi
+sticky_block="$(grep -A3 -F "other.json.20250101-1.shipped -- untrusted" <<< "${out}" || true)"
+root_dir_block="$(grep -A3 -F "other.conf.20250101-1.shipped -- untrusted" <<< "${out}" || true)"
+if [[ "${sticky_block}" == *"another account can replace its name"* \
+      && "${root_dir_block}" == *"No removal command is offered for this owner, type or directory"* ]]; then
+    pass "another account's entry is a review, worded for a sticky directory where its name can be replaced"
+else
+    fail "the review of another account's entries: ${out}"
+fi
+# The write matrix: a missing name in a sticky directory another account writes does not take a restore command,
+# and a .rpmnew the key-gaps merge would recreate over an entry that fails the test does not take a copy command.
+reset_root
+chmod 1777 "${ROOT}/etc/codex"
+printf 'a=1\n' > "${ROOT}/etc/codex/y.toml.rpmnew"
+out="$(run_pu)"
+if [[ "${out}" != *"sudo cp -p -- $(printf '%q' "${ROOT}/etc/codex/y.toml.rpmnew")"* \
+      && "${out}" == *"another account can create"* ]]; then
+    pass "a restore into a sticky directory another account writes is a review, not a command"
+else
+    fail "an orphan in a sticky directory: ${out}"
+fi
+
+# A name holding a line feed and one holding a `|` are one path in each row and command.
+reset_root
+NL_COPY="${ROOT}/etc/ai-tools/$(printf 'c\nd').conf.rpmnew"; BAR_COPY="${ROOT}/etc/ai-tools/a|b.conf.rpmnew"
+printf 'OPERATORS=[]\n' > "${NL_COPY}"; printf 'OPERATORS=[]\n' > "${BAR_COPY}"
+run_check
+if [[ "${check_rc}" == 4 && "$(count_rows rpmnew-orphan)" == 2 ]] \
+        && has_finding MSG-K8D2 "${BAR_COPY}" rpmnew-orphan "the file it belongs to is gone"; then
+    pass "a name holding a line feed and one holding a | are one row each"
+else
+    fail "names holding a line feed and a | under --check (exit ${check_rc}): ${out}"
+fi
+out="$(run_pu)"
+if [[ "${out}" == *"$(printf 'sudo rm -f -- %q' "${NL_COPY}")"* && "${out}" == *"$(printf 'sudo rm -f -- %q' "${BAR_COPY}")"* ]]; then
+    pass "each is one %q-quoted path in its command"
+else
+    fail "names holding a line feed and a | in the commands: $(printf '%q' "${out}")"
+fi
+
+# A hook declaration the file holds otherwise is hook-differs, one row per event and command, and the copy is kept.
+reset_root
+jq '.hooks.PostToolUse[0].hooks[0].timeout = 600' "${SHIPPED_SETTINGS}" > "${SETTINGS}.rpmnew"
+HANDBACK_CMD="$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "${SHIPPED_SETTINGS}")"
+for variant in timeout matcher; do
+    if [[ "${variant}" == timeout ]]; then cp "${SHIPPED_SETTINGS}" "${SETTINGS}"
+    else jq '.hooks.PostToolUse[0].matcher = "Write"' "${SETTINGS}.rpmnew" > "${SETTINGS}"; fi
+    run_check
+    if [[ "${check_rc}" == 4 && "$(count_rows hook-differs)" == 1 \
+          && "$(row_detail hook-differs "${SETTINGS}")" == *"differing attributes: ${variant}" ]]; then
+        pass "a hook differing in its ${variant} is one hook-differs row naming the attribute, at exit 4"
+    else
+        fail "a hook differing in its ${variant} (exit ${check_rc}): ${out}"
+    fi
+    out="$(run_pu)"
+    if [[ -f "${SETTINGS}.rpmnew" && "${out}" == *"Shipped hook declarations that differ from this file."* ]]; then
+        pass "a copy whose hook differs in its ${variant} is kept by a run that confirms its cleanup"
+    else
+        fail "the copy of a hook differing in its ${variant} was not kept: ${out}"
+    fi
+done
+jq --arg c "${HANDBACK_CMD}" '.hooks.PostToolUse += [{"matcher": "Write|Edit|Notebook", "hooks": [{"type": "command", "command": $c, "timeout": 5}]}]' \
+    "${SETTINGS}.rpmnew" > "${TESTDIR}/two.json" && mv "${TESTDIR}/two.json" "${SETTINGS}.rpmnew"
+jq '.hooks.PostToolUse[0].hooks[0].timeout = 31' "${SHIPPED_SETTINGS}" > "${SETTINGS}"
+run_check
+if [[ "$(count_rows hook-differs)" == 1 && "$(row_detail hook-differs "${SETTINGS}")" == *'"Write|Edit" -- differing attributes: timeout; shipped matcher "Write|Edit|Notebook"'* ]] \
+        && record_ids_unique; then
+    pass "a command the copy declares under two matchers, each differing, is one row, and no two rows share a record id"
+else
+    fail "two differing declarations of one command: ${out}"
+fi
+jq --arg c "${HANDBACK_CMD}" '.hooks.PostToolUse = [.hooks.PostToolUse[] | if .matcher == "Bash" then (.hooks[] as $h | .hooks = [$h]) else . end]
+    | .hooks.PostToolUse += [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/local/bin/host-own-hook"}]}]' \
+    "${SHIPPED_SETTINGS}" > "${SETTINGS}"
+cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
+run_check
+if [[ "$(count_rows hook-differs)" == 0 ]]; then
+    pass "the same declarations grouped another way, and a host hook the copy does not carry, do not write a row"
+else
+    fail "a regrouped file or a host hook was reported: ${out}"
+fi
+
+# A spent copy takes the copies it supersedes with it, the newest last; a second run then has no older baseline
+# to report, and a removal that fails keeps the newest as the reference.
+mixed_history() {
+    reset_root
+    printf 'OPERATORS="root"\n' > "${CONF}"
+    printf '#OPERATORS=[]\n#OLD_OPTION=1\n' > "${CONF}.20250101-1.shipped"; touch -d 2025-01-01 "${CONF}.20250101-1.shipped"
+    printf '#OPERATORS=[]\n#OLD_OPTION=2\n' > "${CONF}.rpmnew"; touch -d 2025-02-01 "${CONF}.rpmnew"
+    printf '#OPERATORS=[]\n' > "${CONF}.20250301-1.shipped"; touch -d 2025-03-01 "${CONF}.20250301-1.shipped"
+}
+mixed_history
+out="$(run_pu)"
+if [[ "${out}" == *"superseded  ${CONF}.20250101-1.shipped"* && "${out}" == *"superseded  ${CONF}.rpmnew"* \
+      && "${out}" == *"spent       ${CONF}.20250301-1.shipped"* && ! -e "${CONF}.rpmnew" \
+      && ! -e "${CONF}.20250101-1.shipped" && ! -e "${CONF}.20250301-1.shipped" ]]; then
+    pass "a mixed .rpmnew and .shipped history is removed by a confirmed cleanup, the spent newest last"
+else
+    fail "the mixed history's cleanup: ${out}"
+fi
+run_check --all
+if [[ "${check_rc}" == 0 && -z "${out}" ]]; then
+    pass "a second run does not report an older baseline"
+else
+    fail "a second run after the cleanup (exit ${check_rc}): ${out}"
+fi
+mixed_history
+pu_sourced 'rm() { local a; for a in "$@"; do [[ "${a}" == *operator.conf.20250101-1.shipped ]] && return 1; done; command rm "$@"; }'
+if [[ "${check_rc}" == 1 && -f "${CONF}.20250101-1.shipped" && -f "${CONF}.rpmnew" && -f "${CONF}.20250301-1.shipped" ]] \
+        && [[ "$(bash -c 'source "$1"; ai_tools_conf__find_latest_copy "$2"' _ /usr/local/lib/ai-tools/conf.lib.sh "${CONF}")" == "${CONF}.20250301-1.shipped" ]]; then
+    pass "an older copy whose removal fails keeps every newer one, the newest staying the reference"
+else
+    fail "a failed removal of an older copy (exit ${check_rc}): ${out}"
+fi
+# An install of baseline A, a package upgrade to B and a second install of A: the second A is the reference, and its
+# cleanup removes B and the first A.
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"
+printf '#OPERATORS=[]\n' > "${CONF}.20250101-1.shipped"; touch -d 2025-01-01 "${CONF}.20250101-1.shipped"
+printf '#OPERATORS=[]\n#NEW_OPTION=b\n' > "${CONF}.rpmnew"; touch -d 2025-02-01 "${CONF}.rpmnew"
+printf '#OPERATORS=[]\n' > "${CONF}.20250301-1.shipped"; touch -d 2025-03-01 "${CONF}.20250301-1.shipped"
+out="$(run_pu)"
+if [[ "${out}" == *"spent       ${CONF}.20250301-1.shipped"* && "${out}" == *"superseded  ${CONF}.rpmnew"* \
+      && ! -e "${CONF}.rpmnew" && ! -e "${CONF}.20250101-1.shipped" ]]; then
+    pass "the second install's copy is the reference, and its cleanup removes the package copy and the first install's"
+else
+    fail "install A, package B, install A: ${out}"
+fi
+# After a placement that did not become the newest, which ensure_reference removes, a run over the file that matches B
+# lists the package copy alone.
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"; printf '#OPERATORS=[]\n' > "${CONF}.rpmnew"
+printf '#OPERATORS=[]\n#OLD=1\n' > "${TESTDIR}/baseline-a.conf"
+# shellcheck disable=SC2016  # the body is the inner shell's
+bash -c 'source "$1"
+    ai_tools_conf__match_permissions() { touch -d "@$(stat -c %Y "$2.rpmnew")" -- "$1"; }
+    _ai_tools_conf__restamp_copy() { touch -d "@$(stat -c %Y "$2.rpmnew")" -- "$1"; }
+    ai_tools_conf__ensure_reference "$2" "$3"' _ /usr/local/lib/ai-tools/conf.lib.sh "${CONF}" "${TESTDIR}/baseline-a.conf" \
+    >/dev/null 2>&1 || true
+out="$(run_pu)"
+if [[ "${out}" == *"spent       ${CONF}.rpmnew"* && "${out}" != *".shipped"* ]]; then
+    pass "a placement that failed leaves no copy for a later run to list or remove"
+else
+    fail "a failed placement left a copy: ${out}"
+fi
+
+# The question through a terminal: No keeps each copy and prints one && list per file, the newest last; a copy
+# that arrives while the question waits, then Yes, keeps every copy of that file at exit 1.
+if ! command -v script >/dev/null 2>&1; then
+    skip "the removal question through a terminal" "not exercised: script(1) is not installed"
+else
+    mixed_history
+    q_out="$(printf 'n\n' | script -qec "env AI_TOOLS_POSTUPGRADE_ROOT=$(printf '%q' "${ROOT}") AI_TOOLS_MSG_PLAIN=1 ${HELPER} system post-upgrade" /dev/null 2>&1 | tr -d '\r')" || true
+    kept_list="$(grep -A3 -F "kept -- remove them with:" <<< "${q_out}" || true)"
+    if [[ -f "${CONF}.rpmnew" && -f "${CONF}.20250101-1.shipped" && -f "${CONF}.20250301-1.shipped" \
+          && "${kept_list//$'\n'/|}" == *"sudo rm -f -- ${CONF}.20250101-1.shipped &&|      sudo rm -f -- ${CONF}.rpmnew &&|      sudo rm -f -- ${CONF}.20250301-1.shipped"* ]]; then
+        pass "No keeps each copy and prints one && list, the newest last"
+    else
+        fail "the question answered No: ${q_out}"
+    fi
+    q_out="$( { sleep 3; printf 'OPERATORS="root"\n' > "${CONF}.20991231-1.shipped.tmp"; mv "${CONF}.20991231-1.shipped.tmp" "${CONF}.$(date +%Y%m%d)-9.shipped"; printf 'y\n'; } \
+        | script -qec "env AI_TOOLS_POSTUPGRADE_ROOT=$(printf '%q' "${ROOT}") AI_TOOLS_MSG_PLAIN=1 ${HELPER} system post-upgrade; echo exit=\$?" /dev/null 2>&1 | tr -d '\r')" || true
+    if [[ "${q_out}" == *"exit=1"* && -f "${CONF}.rpmnew" && -f "${CONF}.20250301-1.shipped" ]]; then
+        assert_msg MSG-G4R6 "${q_out}" "a copy that arrived while the question waited is named"
+        pass "a copy that arrives while the question waits, then Yes, keeps every copy of that file at exit 1"
+    else
+        fail "a copy arriving during the question: ${q_out}"
+    fi
+fi
+
+# A comparison that cannot complete keeps the copy and names the failure, at exit 5, and is not read as current.
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"; printf '#OPERATORS=[]\n#NEW=1\n' > "${CONF}.rpmnew"
+pu_sourced 'ai_tools_conf__find_new_keys() { return 2; }' --check
+if [[ "${check_rc}" == 5 && "$(row_detail error "${CONF}")" == "options not compared: "* ]]; then
+    pass "find_new_keys over a file it cannot read is an error row at exit 5"
+else
+    fail "find_new_keys over an unreadable file under --check (exit ${check_rc}): ${out}"
+fi
+pu_sourced 'ai_tools_conf__find_new_keys() { return 2; }'
+if [[ "${check_rc}" == 5 && -f "${CONF}.rpmnew" && "${out}" != *"every option this version documents is mentioned"* ]]; then
+    assert_msg MSG-H8Q9 "${out}" "the interactive run names the options comparison that did not complete"
+    pass "the interactive run keeps the copy and exits 5"
+else
+    fail "find_new_keys over an unreadable file, interactively (exit ${check_rc}): ${out}"
+fi
+reset_root
+jq '.permissions.deny -= ["Bash(gpg)"]' "${SHIPPED_SETTINGS}" > "${SETTINGS}"; cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
+for stubs in 'mktemp() { if [[ -n "${_PU_SCRATCH:-}" && "${1-}" == -d ]]; then return 1; fi; command mktemp "$@"; }' \
+             'cp() { [[ "${*: -1}" == */probe ]] && return 1; command cp "$@"; }'; do
+    pu_sourced "${stubs}" --check
+    status_check="${check_rc}"; out_check="${out}"
+    pu_sourced "${stubs}"
+    if [[ "${status_check}" == 5 && "$(out="${out_check}"; count_rows error)" -ge 1 && "${check_rc}" == 5 \
+          && "${out}" != *"already current"* && -f "${SETTINGS}.rpmnew" ]]; then
+        pass "a settings comparison whose ${stubs%%(*} step fails is an error at exit 5 under both runs, and the copy is kept"
+    else
+        fail "a settings comparison whose ${stubs%%(*} step fails (exit ${status_check} and ${check_rc}): ${out_check} ${out}"
+    fi
+done
+printf '{\n' > "${SETTINGS}.rpmnew"; cp "${SHIPPED_SETTINGS}" "${SETTINGS}"
+run_check
+if [[ "${check_rc}" == 5 && "$(row_detail error "${SETTINGS}")" != "" ]]; then
+    pass "a copy that is not JSON is an error row at exit 5"
+else
+    fail "a copy that is not JSON under --check (exit ${check_rc}): ${out}"
+fi
+
+# The entrypoint line after the provider-name rewrite: the relabel helper exits 0 for a reused pin and for a check it
+# could not make alike, so its exit 0 reads as a completed reconciliation that names atr admin status. The fixture root
+# returns ahead of the helper, so the function is read out of the installed helper as text and run with the helper path
+# at /bin/true and /bin/false and its readers stubbed.
+for relabel in /bin/true /bin/false; do
+    # shellcheck disable=SC2016  # the body is the inner shell's
+    el_out="$(env -u AI_TOOLS_POSTUPGRADE_ROOT bash -c '
+        eval "$(sed -n "/^_pu_kind_migrate() {/,/^}/p" "$1")"
+        RELABEL_ENTRYPOINT_BIN="$2"; PROVIDERS_LIB=x
+        _pu_check_live() { return 0; }; _pu_say() { printf "%s %s\n" "$1" "$2"; }
+        _pu_failed() { echo FAILED; }; _pu_left() { :; }; ai_tools_msg__headline() { :; }; _pu_kind_noun() { :; }
+        ai_tools_providers__migrate_kinds() { printf "rewritten\tAI_TOOLS_AGENTS\tacme\tagent-acme\n"; }
+        _pu_kind_migrate /' _ "${HELPER}" "${relabel}" 2>&1)" || true
+    if [[ "${relabel}" == /bin/true ]]; then
+        [[ "${el_out}" == *"ok the entrypoint reconciliation completed -- atr admin status reports each agent's pin and label"* \
+            && "${el_out}" != *verified* ]] \
+            && pass "the relabel helper at exit 0 reads as a completed reconciliation naming atr admin status" \
+            || fail "the entrypoint line at exit 0: ${el_out}"
+    else
+        [[ "${el_out}" == *"err the entrypoint reconciliation reported a problem"* && "${el_out}" == *FAILED* ]] \
+            && pass "the relabel helper at exit 1 is an error line, counted as a failed change" \
+            || fail "the entrypoint line at exit 1: ${el_out}"
+    fi
+done
 
 # ── (F2) The project registry migration ──────────────────────────────────────────────────────
 # Every enrolled operator's `~/.config/ai-tools/allowed-projects` becomes `~/.config/ai-tools/project-registry`,
