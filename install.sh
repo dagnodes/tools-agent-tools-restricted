@@ -557,12 +557,12 @@ reconcile_hook_declarations() {
     # an operator to skim past the ones that matter. It is still not routine -- an operator-owned control-plane file
     # changed -- so every addition is named.
     ok "${deployed}: reconciled the hook declarations with the ones this version ships"
-    local line
-    for line in "${ai_tools_settings_merge__added[@]}"; do
-        log "  + ${line}"
+    local index
+    for index in "${!ai_tools_settings_merge__added_events[@]}"; do
+        log "  + ${ai_tools_settings_merge__added_events[index]}: ${ai_tools_settings_merge__added_commands[index]}"
     done
-    for line in "${ai_tools_settings_merge__removed[@]}"; do
-        log "  - ${line} (a repeat of an earlier declaration)"
+    for index in "${!ai_tools_settings_merge__removed_events[@]}"; do
+        log "  - ${ai_tools_settings_merge__removed_events[index]}: ${ai_tools_settings_merge__removed_commands[index]} (a repeat of an earlier declaration)"
     done
     [[ -n "${ai_tools_settings_merge__backup}" ]] && log "  previous file saved as ${ai_tools_settings_merge__backup}"
     return 0
@@ -579,8 +579,8 @@ reconcile_hook_declarations() {
 # $1 deployed settings.json   $2 shipped settings.json
 report_settings_gaps() {
     local deployed="$1" shipped="$2" gaps kind list rule reference="" reference_status=0 scratch differs=0 failure=""
-    local hook_lines event command detail
-    local -a missing_rules=() hook_differences=()
+    local index
+    local -a missing_rules=() hook_differences=() hook_events=() hook_commands=() hook_details=()
     if ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${deployed}" "${shipped}")"; then
         failure="the permission rules were not compared: jq is missing or a file is not valid JSON"
     else
@@ -589,12 +589,13 @@ report_settings_gaps() {
         done <<< "${gaps}"
     fi
     if [[ -z "${failure}" ]]; then
-        if ! hook_lines="$(ai_tools_settings_merge__find_hook_differences "${deployed}" "${shipped}")"; then
+        if ! ai_tools_settings_merge__find_hook_differences hook_events hook_commands hook_details "${deployed}" \
+                "${shipped}"; then
             failure="the hook declarations were not compared: jq is missing or a file is not valid JSON"
         else
-            while IFS=$'\t' read -r event command detail; do
-                [[ -n "${event}" ]] && hook_differences+=("${event}: ${command} -- ${detail}")
-            done <<< "${hook_lines}"
+            for index in "${!hook_events[@]}"; do
+                hook_differences+=("${hook_events[index]}: ${hook_commands[index]} -- ${hook_details[index]}")
+            done
         fi
     fi
     if [[ -z "${failure}" ]]; then

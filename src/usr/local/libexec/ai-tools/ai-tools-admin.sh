@@ -1446,14 +1446,15 @@ _pu_json() {
 # a comparison that did not complete keeps the copy and is named. With none left, the copy does not carry anything
 # the file lacks.
 _pu_settings_rest() {
-    local deployed="$1" rpmnew="$2" gaps hooks kind list rule event command detail scratch pending=0
-    local -a missing=() extra=() differing=()
+    local deployed="$1" rpmnew="$2" gaps kind list rule detail scratch pending=0 index
+    local -a missing=() extra=() differing=() hook_events=() hook_commands=() hook_details=()
     if ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${deployed}" "${rpmnew}")"; then
         _pu_comparison_incomplete "${deployed}" "${rpmnew}" \
             "the permission rules were not compared (jq is missing or a file is not valid JSON)"
         return 0
     fi
-    if ! hooks="$(ai_tools_settings_merge__find_hook_differences "${deployed}" "${rpmnew}")"; then
+    if ! ai_tools_settings_merge__find_hook_differences hook_events hook_commands hook_details "${deployed}" "${rpmnew}"
+    then
         _pu_comparison_incomplete "${deployed}" "${rpmnew}" \
             "the hook declarations were not compared (jq is missing or a file is not valid JSON)"
         return 0
@@ -1464,9 +1465,9 @@ _pu_settings_rest() {
             extra)   extra+=("${list}: ${rule}") ;;
         esac
     done <<< "${gaps}"
-    while IFS=$'\t' read -r event command detail; do
-        [[ -n "${event}" ]] && differing+=("${event}: ${command} -- ${detail}")
-    done <<< "${hooks}"
+    for index in "${!hook_events[@]}"; do
+        differing+=("$(_pu_san "${hook_events[index]}: ${hook_commands[index]} -- ${hook_details[index]}")")
+    done
     if (( ${#missing[@]} > 0 )); then
         _pu_say act "rules this version ships that the file does not carry -- add them unless you removed them on purpose:"
         for rule in "${missing[@]}"; do _pu_say act "  ${rule}"; done
@@ -2007,7 +2008,8 @@ _pu_evaluate_copy() {
 # declaration to add or remove, no shipped hook declaration is held otherwise, the permission comparison does not find
 # a rule the copy carries that the file lacks, and the other settings compare equal.
 _pu_evaluate_json_copy() {
-    local file="$1" copy="$2" scratch status=0 hooks gaps result=0
+    local file="$1" copy="$2" scratch status=0 gaps result=0
+    local -a hook_events=() hook_commands=() hook_details=()
     ai_tools_settings_merge__require_jq 2>/dev/null || { _PU_EVAL_REASON="jq is missing"; return 2; }
     scratch="$(mktemp -d)" || { _PU_EVAL_REASON="no temporary directory for the comparison"; return 2; }
     if ! cp -p -- "${file}" "${scratch}/probe" 2>/dev/null; then
@@ -2020,9 +2022,10 @@ _pu_evaluate_json_copy() {
         *) _PU_EVAL_REASON="the merge probe refused: ${ai_tools_settings_merge__reason}"; result=2 ;;
     esac
     if (( result == 0 )); then
-        if ! hooks="$(ai_tools_settings_merge__find_hook_differences "${file}" "${copy}")"; then
+        if ! ai_tools_settings_merge__find_hook_differences hook_events hook_commands hook_details "${file}" "${copy}"
+        then
             _PU_EVAL_REASON="the hook declarations were not compared"; result=2
-        elif [[ -n "${hooks}" ]]; then
+        elif (( ${#hook_events[@]} > 0 )); then
             result=1
         elif ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${file}" "${copy}")"; then
             _PU_EVAL_REASON="the permission rules were not compared"; result=2
@@ -2750,14 +2753,36 @@ _pu_write_finding() {
         "${subject}" "${detail}"
 }
 
-# _pu_hook_finding <finding> <file> <line>: a hook declaration the merge names as "<event>: <command>", written
-# with the event and the command as its item components. A line without that shape is an `error` row, not a guess.
-_pu_hook_finding() {
-    if [[ "$3" != *": "* ]]; then
-        _pu_write_finding error file "$2" "a hook declaration the merge named could not be read: $3" hook-merge
-        return 0
-    fi
-    _pu_write_finding "$1" file "$2" "$3" "${3%%: *}" "${3#*: }"
+# _pu_write_hook_findings <finding> <file> <events-array> <commands-array>: one <finding> row per event and command
+# the two arrays pair up, whatever the number of entries naming them -- a command the copy declares under two matchers
+# is one hook-missing row, and a command declared three times under one matcher two repeats in one hook-repeated row,
+# whose detail counts them -- so no two rows share a record id. The event and the command are the row's item components,
+# each one value, so a command holding a tab or a line feed is one component.
+_pu_write_hook_findings() {
+    local _hook_finding="$1" _hook_file="$2" _hook_index _hook_key _hook_detail
+    local -n _hook_events="$3" _hook_commands="$4"
+    local -a _hook_keys=()
+    local -A _hook_counts=() _hook_event_of=() _hook_command_of=()
+    for _hook_index in "${!_hook_events[@]}"; do
+        printf -v _hook_key '%s:%s%s' "${#_hook_events[_hook_index]}" "${_hook_events[_hook_index]}" \
+            "${_hook_commands[_hook_index]}"
+        if [[ -z "${_hook_counts[${_hook_key}]+set}" ]]; then
+            _hook_keys+=("${_hook_key}"); _hook_counts["${_hook_key}"]=0
+            _hook_event_of["${_hook_key}"]="${_hook_events[_hook_index]}"
+            _hook_command_of["${_hook_key}"]="${_hook_commands[_hook_index]}"
+        fi
+        _hook_counts["${_hook_key}"]=$(( ${_hook_counts["${_hook_key}"]} + 1 ))
+    done
+    for _hook_key in "${_hook_keys[@]+"${_hook_keys[@]}"}"; do
+        _hook_detail="${_hook_event_of[${_hook_key}]}: ${_hook_command_of[${_hook_key}]}"
+        if [[ "${_hook_finding}" == hook-repeated && "${_hook_counts[${_hook_key}]}" == 1 ]]; then
+            _hook_detail+=" -- 1 repeat"
+        elif [[ "${_hook_finding}" == hook-repeated ]]; then
+            _hook_detail+=" -- ${_hook_counts[${_hook_key}]} repeats"
+        fi
+        _pu_write_finding "${_hook_finding}" file "${_hook_file}" "${_hook_detail}" "${_hook_event_of[${_hook_key}]}" \
+            "${_hook_command_of[${_hook_key}]}"
+    done
 }
 
 # _pu_read_collector <lines-var> <subject-type> <subject> <source> <collector> [<arg>...]: read a collector's lines
@@ -2923,7 +2948,8 @@ _pu_write_untrusted_finding() {
 # add or remove, a shipped one the file holds otherwise, a rule the copy carries that the file does not, and any other
 # setting that differs -- each a comparison that did not complete written as an `error` row rather than as no finding.
 _pu_json_findings() {
-    local file="$1" copy="$2" scratch status=0 line hooks event command detail
+    local file="$1" copy="$2" scratch status=0 index
+    local -a hook_events=() hook_commands=() hook_details=()
     if ! ai_tools_settings_merge__require_jq 2>/dev/null; then
         _pu_write_finding error file "${file}" "jq is not installed" jq
         return 0
@@ -2940,17 +2966,20 @@ _pu_json_findings() {
     ai_tools_settings_merge__merge_hook_declarations "${scratch}/probe" "${copy}" >/dev/null 2>&1 || status=$?
     rm -rf "${scratch}"
     case "${status}" in
-        0)  for line in "${ai_tools_settings_merge__added[@]}"; do _pu_hook_finding hook-missing "${file}" "${line}"; done
-            for line in "${ai_tools_settings_merge__removed[@]}"; do _pu_hook_finding hook-repeated "${file}" "${line}"; done ;;
+        0)  _pu_write_hook_findings hook-missing "${file}" ai_tools_settings_merge__added_events \
+                ai_tools_settings_merge__added_commands
+            _pu_write_hook_findings hook-repeated "${file}" ai_tools_settings_merge__removed_events \
+                ai_tools_settings_merge__removed_commands ;;
         1)  ;;
         *)  _pu_write_finding error file "${file}" "${ai_tools_settings_merge__reason:-merge probe failed}" hook-merge
             return 0 ;;
     esac
-    if hooks="$(ai_tools_settings_merge__find_hook_differences "${file}" "${copy}")"; then
-        while IFS=$'\t' read -r event command detail; do
-            [[ -n "${event}" ]] || continue
-            _pu_write_finding hook-differs file "${file}" "${event}: ${command} -- ${detail}" "${event}" "${command}"
-        done <<< "${hooks}"
+    if ai_tools_settings_merge__find_hook_differences hook_events hook_commands hook_details "${file}" "${copy}"; then
+        for index in "${!hook_events[@]}"; do
+            _pu_write_finding hook-differs file "${file}" \
+                "${hook_events[index]}: ${hook_commands[index]} -- ${hook_details[index]}" "${hook_events[index]}" \
+                "${hook_commands[index]}"
+        done
     else
         _pu_write_finding error file "${file}" "hook declarations not compared: jq is missing or a file is not valid JSON" \
             hook-declarations

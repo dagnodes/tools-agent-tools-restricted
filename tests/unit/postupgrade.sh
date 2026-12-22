@@ -1668,10 +1668,43 @@ jq --arg c "${HANDBACK_CMD}" '.hooks.PostToolUse = [.hooks.PostToolUse[] | if .m
     "${SHIPPED_SETTINGS}" > "${SETTINGS}"
 cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
 run_check
-if [[ "$(count_rows hook-differs)" == 0 ]]; then
-    pass "the same declarations grouped another way, and a host hook the copy does not carry, do not write a row"
+if [[ "${check_rc}" == 0 && -z "${out}" ]]; then
+    pass "the same declarations grouped another way, and a host hook the copy does not carry, write no row, at exit 0"
 else
-    fail "a regrouped file or a host hook was reported: ${out}"
+    fail "a regrouped file or a host hook was reported (exit ${check_rc}): ${out}"
+fi
+# A hook finding's event and command are two values, and each finding is one row per event and command. hook_file
+# <command>...: a settings object declaring each command under the PostToolUse matcher X.
+hook_file() {
+    jq -n '{hooks: {PostToolUse: [{matcher: "X", hooks: [$ARGS.positional[] | {type: "command", command: .}]}]}}' \
+        --args "$@"
+}
+reset_root
+hook_file $'example\tfirst' $'example\tsecond' > "${SETTINGS}"
+jq '.hooks.PostToolUse[0].hooks[] |= . + {timeout: 5}' "${SETTINGS}" > "${SETTINGS}.rpmnew"
+run_check
+if [[ "$(count_rows hook-differs)" == 2 ]] && record_ids_unique \
+        && has_row hook-differs "${SETTINGS}" && grep -qF 'example\tsecond' <<< "${out}"; then
+    pass "two commands that differ after a tab are two hook-differs rows with two record ids"
+else
+    fail "two commands differing after a tab: ${out}"
+fi
+printf '{}\n' > "${SETTINGS}"
+jq -n '{hooks: {PostToolUse: [{matcher: "X", hooks: [{type: "command", command: "example"}]},
+                              {matcher: "Y", hooks: [{type: "command", command: "example"}]}]}}' > "${SETTINGS}.rpmnew"
+run_check
+if [[ "$(count_rows hook-missing)" == 1 ]] && record_ids_unique; then
+    pass "a command the copy declares under two matchers, in a file without hooks, is one hook-missing row"
+else
+    fail "one command under two matchers in a file without hooks: ${out}"
+fi
+hook_file example example example > "${SETTINGS}"; hook_file example > "${SETTINGS}.rpmnew"
+run_check
+if [[ "$(count_rows hook-repeated)" == 1 && "$(row_detail hook-repeated "${SETTINGS}")" == "PostToolUse: example -- 2 repeats" ]] \
+        && record_ids_unique; then
+    pass "a command declared three times under one matcher is one hook-repeated row whose detail counts two repeats"
+else
+    fail "a command declared three times: ${out}"
 fi
 
 # A spent copy takes the copies it supersedes with it, the newest last; a second run then has no older baseline
