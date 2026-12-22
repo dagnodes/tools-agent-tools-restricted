@@ -1269,7 +1269,11 @@ OTHER_STICKY="${ROOT}/opt/ai-tools/.claude/other.json.20250101-1.shipped"
 printf 'x\n' > "${OTHER_STICKY}"; chown 65534 "${OTHER_STICKY}"
 OTHER_ROOT_DIR="${ROOT}/etc/ai-tools/other.conf.20250101-1.shipped"
 printf 'x\n' > "${OTHER_ROOT_DIR}"; chown 65534 "${OTHER_ROOT_DIR}"
-mkdir -p "${ROOT}/opt/ai-tools/retired/ai-tools-old.20250101-1.retired"
+# A root-held .retired directory takes the recursive removal under a sticky `retired` another account writes,
+# and another account's takes the review naming its type and owner, since the sticky bit leaves its name that account's.
+RETIRED="${ROOT}/opt/ai-tools/retired"; FOREIGN_RETIRED="${RETIRED}/ai-tools-foreign.20250101-1.retired"
+mkdir -p "${RETIRED}/ai-tools-old.20250101-1.retired" "${FOREIGN_RETIRED}"; chmod 1777 "${RETIRED}"
+chown 65534 "${FOREIGN_RETIRED}"
 out="$(run_pu)"
 if [[ "${out}" == *"$(printf 'sudo -u %s rm -f -- %q' "${SANDBOX_USER}" "${SB_FILE}")"* \
       && "${out}" == *"$(printf 'sudo -u %s rm -f -- %q' "${SANDBOX_USER}" "${SB_LINK}")"* ]]; then
@@ -1277,16 +1281,20 @@ if [[ "${out}" == *"$(printf 'sudo -u %s rm -f -- %q' "${SANDBOX_USER}" "${SB_FI
 else
     fail "the sandbox account's entries in a sticky directory: ${out}"
 fi
-if [[ "${out}" == *"$(printf 'sudo rm -rf -- %q' "${ROOT}/opt/ai-tools/retired/ai-tools-old.20250101-1.retired")"* ]]; then
-    pass "a .retired asset directory under /opt/ai-tools/retired takes sudo rm -rf --"
+foreign_retired_block="$(grep -A2 -F "${FOREIGN_RETIRED}" <<< "${out}" || true)"
+if [[ "${out}" == *"$(printf 'sudo rm -rf -- %q' "${RETIRED}/ai-tools-old.20250101-1.retired")"* \
+      && "${out}" != *"$(printf 'sudo rm -rf -- %q' "${FOREIGN_RETIRED}")"* \
+      && "${foreign_retired_block}" == *"directory, owner $(stat -c %U:%G "${FOREIGN_RETIRED}")"* \
+      && "${foreign_retired_block}" == *"Review this entry by hand. Another account can replace its name"* ]]; then
+    pass "root's .retired directory under a sticky retired takes sudo rm -rf --, and another account's takes the review with its type and owner"
 else
-    fail "a retired asset directory: ${out}"
+    fail "the retired asset directories: ${out}"
 fi
 sticky_block="$(grep -A3 -F "other.json.20250101-1.shipped -- untrusted" <<< "${out}" || true)"
 root_dir_block="$(grep -A3 -F "other.conf.20250101-1.shipped -- untrusted" <<< "${out}" || true)"
-if [[ "${sticky_block}" == *"another account can replace its name"* \
-      && "${root_dir_block}" == *"No removal command is offered for this owner, type or directory"* ]]; then
-    pass "another account's entry is a review, worded for a sticky directory where its name can be replaced"
+if [[ "${sticky_block}" == *"Review this entry by hand. Another account can replace its name"* \
+      && "${root_dir_block}" == *"Review this entry by hand. Its owner, $(stat -c %U "${OTHER_ROOT_DIR}"), prevents a safe removal command."* ]]; then
+    pass "another account's entry is a review naming the reason: a name it can replace, or its owner"
 else
     fail "the review of another account's entries: ${out}"
 fi

@@ -2085,16 +2085,18 @@ _pu_remove_file_copies() {
 #   the sandbox account's regular file or symbolic link in a root-held sticky directory, every directory of its path
 #     held (ai_tools_conf__find_first_unheld_directory)       sudo -u <account> rm -f -- <path>
 #   root's regular file, every directory of its path held     sudo rm -f -- <path>
-#   a .retired asset directory under /opt/ai-tools/retired, its path held     sudo rm -rf -- <path>
-# Otherwise return 1 with _PU_REVIEW_TEXT naming a review and no command, apart for a name another account can replace.
+#   root's .retired asset directory under /opt/ai-tools/retired, its path held     sudo rm -rf -- <path>
+# Otherwise return 1 with _PU_REVIEW_ENTRY naming the entry's type and owner as _pu_describe_entry read them,
+# and _PU_REVIEW_TEXT the review and the reason no command is offered, the most specific one the reading gives.
 _pu_format_removal() {
-    local path="$1" owner_user parent parent_owner parent_mode unheld_status=0 replaceable=0
-    _PU_REMOVAL_COMMAND=""; _PU_REVIEW_TEXT=""
+    local path="$1" owner_user parent parent_owner parent_mode unheld_status=0 unheld_reason reason
+    _PU_REMOVAL_COMMAND=""; _PU_REVIEW_TEXT=""; _PU_REVIEW_ENTRY=""
     _pu_describe_entry "${path}" || true
     owner_user="${_PU_ENTRY_OWNER%%:*}"
     parent="${path%/*}"; parent="${parent:-/}"
     IFS=' ' read -r parent_owner parent_mode < <(stat -c '%u %a' -- "${parent}" 2>/dev/null) || parent_owner=""
     ai_tools_conf__find_first_unheld_directory "${path}" 0 >/dev/null || unheld_status=$?
+    unheld_reason="${AI_TOOLS_CONF__UNHELD_REASON}"
     if (( unheld_status == 1 )); then
         case "${_PU_ENTRY_TYPE}:${owner_user}" in
             file:root)
@@ -2103,28 +2105,43 @@ _pu_format_removal() {
                 if [[ "${parent_owner}" == 0 && "${parent_mode}" =~ ^[0-7]+$ ]] && (( 8#${parent_mode} & 8#1000 )); then
                     printf -v _PU_REMOVAL_COMMAND 'sudo -u %s rm -f -- %q' "${SANDBOX_USER}" "${path}"; return 0
                 fi ;;
-            directory:*)
+            directory:root)
                 if [[ "${parent}" == "${_PU_ROOT}/opt/ai-tools/retired" && "${path}" == *.retired ]]; then
                     printf -v _PU_REMOVAL_COMMAND 'sudo rm -rf -- %q' "${path}"; return 0
                 fi ;;
         esac
     fi
-    (( unheld_status == 1 )) || replaceable=1
-    if [[ -n "${owner_user}" && "${owner_user}" != root && "${parent_mode}" =~ ^[0-7]+$ ]] \
-            && (( 8#${parent_mode} & 8#1000 )); then
-        replaceable=1
-    fi
-    if (( replaceable )); then
-        _PU_REVIEW_TEXT="Review this entry by hand. No removal command is offered, since another account can replace its name before you run one."
+    if [[ -n "${_PU_ENTRY_OWNER}" ]]; then
+        _PU_REVIEW_ENTRY="${_PU_ENTRY_TEXT}, owner $(_pu_san "${_PU_ENTRY_OWNER}")"
     else
-        _PU_REVIEW_TEXT="Review this entry by hand. No removal command is offered for this owner, type or directory."
+        _PU_REVIEW_ENTRY="${_PU_ENTRY_TEXT:-the entry could not be read}"
     fi
+    if (( unheld_status == 0 )); then
+        reason="$(_pu_san "${unheld_reason}"), which prevents a safe removal command."
+    elif (( unheld_status != 1 )); then
+        reason="Its directory does not resolve, which prevents a safe removal command."
+    elif [[ -n "${owner_user}" && "${owner_user}" != root && "${parent_mode}" =~ ^[0-7]+$ ]] \
+            && (( 8#${parent_mode} & 8#1000 )); then
+        reason="Another account can replace its name, which prevents a safe removal command."
+    elif [[ -z "${_PU_ENTRY_OWNER}" ]]; then
+        reason="Its type and owner could not be read, which prevents a safe removal command."
+    elif [[ "${_PU_ENTRY_TYPE}" == file || "${_PU_ENTRY_TYPE}" == link ]] && [[ "${owner_user}" != root ]]; then
+        reason="Its owner, $(_pu_san "${owner_user}"), prevents a safe removal command."
+    elif [[ "${_PU_ENTRY_TYPE}" == directory && "${owner_user}" != root ]]; then
+        reason="Its owner, $(_pu_san "${owner_user}"), prevents a safe removal command."
+    elif [[ "${_PU_ENTRY_TYPE}" != file && "${_PU_ENTRY_TYPE}" != link ]]; then
+        reason="Its type, ${_PU_ENTRY_TEXT}, prevents a safe removal command."
+    else
+        reason="Its owner, type or directory prevents a safe removal command."
+    fi
+    _PU_REVIEW_TEXT="Review this entry by hand. ${reason}"
     return 1
 }
 
 # _pu_print_removal_list <path>...: print the removal of each path, one per line, the commands joined with `&&`
 # so a paste stops at the first that fails; the caller passes a file's copies oldest first, so the newest is removed
-# last. A path the removal matrix does not give a command is named with its review, and ends the list before it.
+# last. A path the removal matrix does not give a command is named with its type, its owner and its review, and ends
+# the list: a removal of a newer copy pasted ahead of that review would make an older copy the reference.
 _pu_print_removal_list() {
     local i
     local -a commands=()
@@ -2134,7 +2151,9 @@ _pu_print_removal_list() {
     for (( i = 1; i <= $#; i++ )); do
         if [[ -z "${commands[i - 1]}" ]]; then
             _pu_format_removal "${!i}" || true
-            printf '      %s -- %s\n' "$(_pu_san "${!i}")" "${_PU_REVIEW_TEXT}"
+            printf '      %s -- %s\n      %s\n' "$(_pu_san "${!i}")" "${_PU_REVIEW_ENTRY}" "${_PU_REVIEW_TEXT}"
+            (( i == $# )) || printf '      Review this entry before removing any newer copies.\n'
+            return 0
         elif (( i < $# )) && [[ -n "${commands[i]}" ]]; then
             printf '      %s &&\n' "${commands[i - 1]}"
         else
@@ -2443,7 +2462,7 @@ _pu_sidecars() {
         if _pu_format_removal "${path}"; then
             printf '      %s\n' "${_PU_REMOVAL_COMMAND}"
         else
-            printf '      %s\n' "${_PU_REVIEW_TEXT}"
+            printf '      %s\n      %s\n' "${_PU_REVIEW_ENTRY}" "${_PU_REVIEW_TEXT}"
         fi
     done
     printf '  each is yours to keep or remove -- this command reads only the newest copy beside a file, above\n'

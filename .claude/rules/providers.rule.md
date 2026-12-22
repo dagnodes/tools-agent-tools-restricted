@@ -506,7 +506,8 @@ that asset. An entry under a copy's name that the copy test refuses is `copy-unt
 read. Every command either run prints for a path follows one of two matrices: a removal only where no account
 but the one the command runs as can swap the name (`_pu_format_removal`), and a write only where the destination passes
 the copy test, or is absent under a parent no other account can create a name in (`_pu_format_write`); every other entry
-is named for review, and every path is `printf %q`-quoted.
+is named for review with its type, its owner and the reason the matrix read, a removal list ending at it, and every path
+is `printf %q`-quoted.
 
 ### A config file's header is a pointer
 
