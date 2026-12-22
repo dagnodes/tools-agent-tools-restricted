@@ -505,9 +505,10 @@ places on an upgrade: a shipped skill, subagent or orientation text not seeded, 
 to one, needs attention, because a session is not offered that asset. An entry under a copy's name that the copy test
 refuses is `copy-untrusted`, at `attention`, and is not read. Every command either run prints for a path follows one
 of two matrices: a removal only where no account but the one the command runs as can swap the name
-(`_pu_format_removal`), and a write only where the destination passes the copy test, or is absent under a parent no
-other account can create a name in (`_pu_format_write`); every other entry is named for review with its type, its owner
-and the reason the matrix read, a removal list ending at it, and every path is `printf %q`-quoted.
+(`_ai_tools_admin__can_offer_removal_command`), and a write only where the destination passes the copy test, or is
+absent under a parent no other account can create a name in (`_ai_tools_admin__can_offer_write_command`); every other
+entry is named for review with its type, its owner and the reason the matrix read, a removal list ending at it,
+and every path is `printf %q`-quoted.
 
 ### A config file's header is a pointer
 

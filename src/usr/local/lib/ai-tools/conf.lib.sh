@@ -596,15 +596,15 @@ ai_tools_conf__write_backup() {
 #   itself, so a caller resolves a symbolic link at <directory> first. IFS is pinned for the read: the launch wrapper
 #   sources this library under IFS=$'\n\t', where the two space-separated fields would land in the owner together.
 ai_tools_conf__is_directory_held() {
-    local directory="${1-}" uid="${2-}" strictness="${3-}" owner_uid mode
+    local directory="${1-}" accepted_uid="${2-}" strict_parent="${3-}" owner_uid mode
     AI_TOOLS_CONF__DIRECTORY_OWNER_UID=""; AI_TOOLS_CONF__DIRECTORY_MODE=""
-    [[ -n "${directory}" && -n "${uid}" ]] || return 1
+    [[ -n "${directory}" && -n "${accepted_uid}" ]] || return 1
     IFS=' ' read -r owner_uid mode < <(stat -c '%u %a' -- "${directory}" 2>/dev/null) || return 1
     [[ "${owner_uid}" =~ ^[0-9]+$ && "${mode}" =~ ^[0-7]+$ ]] || return 1
     AI_TOOLS_CONF__DIRECTORY_OWNER_UID="${owner_uid}"; AI_TOOLS_CONF__DIRECTORY_MODE="${mode}"
-    [[ "${owner_uid}" == "${uid}" || "${owner_uid}" == 0 ]] || return 2
+    [[ "${owner_uid}" == "${accepted_uid}" || "${owner_uid}" == 0 ]] || return 2
     (( 8#${mode} & 8#022 )) || return 0
-    [[ "${strictness}" != strict ]] && (( 8#${mode} & 8#1000 )) && return 0
+    [[ "${strict_parent}" != strict ]] && (( 8#${mode} & 8#1000 )) && return 0
     return 3
 }
 

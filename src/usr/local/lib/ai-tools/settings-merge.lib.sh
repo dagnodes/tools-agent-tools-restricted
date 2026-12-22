@@ -177,7 +177,7 @@ _ai_tools_settings_merge__append_value() {
 #     returns 1  no change   the file declares everything shipped, each once; no write happens
 #     returns 2  refused     the file is byte-identical and ai_tools_settings_merge__reference holds
 #                            the baseline dropped for a hand merge (empty if even that failed), with
-#                            ai_tools_settings_merge__reference_status the status
+#                            AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS the status
 #                            ai_tools_conf__ensure_reference returned (2: the clock is behind, no write);
 #                            ai_tools_settings_merge__reason says which check refused
 #   The deployed file is never opened for writing: the merge is built in a temporary file and
@@ -193,14 +193,14 @@ ai_tools_settings_merge__merge_hook_declarations() {
     ai_tools_settings_merge__removed_commands=()
     ai_tools_settings_merge__backup=""
     ai_tools_settings_merge__reference=""
-    ai_tools_settings_merge__reference_status=0
+    AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS=0
     ai_tools_settings_merge__reason=""
 
     _refuse() {
         ai_tools_settings_merge__reason="$1"
         # shellcheck disable=SC2034  # read by install.sh
         ai_tools_settings_merge__reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" \
-            || ai_tools_settings_merge__reference_status=$?
+            || AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS=$?
         return 2
     }
 

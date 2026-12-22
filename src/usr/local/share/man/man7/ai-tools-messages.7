@@ -619,11 +619,11 @@ semodule not found \-\- install policycoreutils
 .TP
 .B MSG-B2E6
 WARNING.
-the ask entries in $(_pu_san "${settings}") were not checked \-\- jq is missing or the file is not valid JSON
+the ask entries in $(_ai_tools_admin__sanitize "${settings}") were not checked \-\- jq is missing or the file is not valid JSON
 .TP
 .B MSG-B2K5
 WARNING.
-The baseline copies of $(_pu_san "${file}") changed during removal. Removal stopped.
+The baseline copies of $(_ai_tools_admin__sanitize "${file}") changed during removal. Removal stopped.
 .TP
 .B MSG-B4Z5
 ERROR.
@@ -675,7 +675,7 @@ could not restore labels under ${dir} \-\- ${kept:\-ai\-tools\-relabel\-tree exi
 .TP
 .B MSG-D3N7
 WARNING.
-Could not write the merge copy to $(_pu_san "${rpmnew}\-merge"): ${_PU_PLACEMENT_FAILURE}. The merge below uses the original shipped copy.
+Could not write the merge copy to $(_ai_tools_admin__sanitize "${baseline_copy}\-merge"): ${_AI_TOOLS_ADMIN__PLACEMENT_FAILURE}. The merge below uses the original shipped copy.
 .TP
 .B MSG-D4S7
 ERROR.
@@ -683,7 +683,7 @@ unknown command: assets ${verb} \-\- run '${help_command}'
 .TP
 .B MSG-D5D2
 WARNING.
-the copies under $(_pu_san "$1") could not all be listed (the walk exited $2) \-\- this run does not remove a copy
+the copies under $(_ai_tools_admin__sanitize "$1") could not all be listed (the walk exited $2) \-\- this run does not remove a copy
 .TP
 .B MSG-D6K9
 ERROR.
@@ -715,7 +715,7 @@ a verb outside the command charset: ${fragment} declares $(printf '%q' "${verb}"
 .TP
 .B MSG-E8S4
 WARNING.
-live file $(_pu_san "${path}"): ${detail}
+live file $(_ai_tools_admin__sanitize "${path}"): ${detail}
 .TP
 .B MSG-E8S8
 WARNING.
@@ -751,11 +751,11 @@ proceeding without the relabel lock: ${AI_TOOLS_RELABEL__LOCK_NOTE}
 .TP
 .B MSG-G4B7
 WARNING.
-Could not list the managed files declared in the agent manifests (exit status ${_PU_MANAGED_PAIRS_STATUS}). All baseline copies were kept. Run atr admin system post\-upgrade again.
+Could not list the managed files declared in the agent manifests (exit status ${_AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS}). All baseline copies were kept. Run atr admin system post\-upgrade again.
 .TP
 .B MSG-G4R6
 WARNING.
-The file or its baseline copies changed since the question was asked. All copies of $(_pu_san "${file}") are kept. Run atr admin system post\-upgrade again.
+The file or its baseline copies changed since the question was asked. All copies of $(_ai_tools_admin__sanitize "${file}") are kept. Run atr admin system post\-upgrade again.
 .TP
 .B MSG-G6H4
 WARNING.
@@ -763,7 +763,7 @@ registry\-invalid
 .TP
 .B MSG-G7P9
 WARNING.
-The baseline copies of $(_pu_san "${_PU_SPENT_FILES[i]}") changed while waiting for your answer. No copies were removed. Run atr admin system post\-upgrade again for an updated removal list.
+The baseline copies of $(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}") changed while waiting for your answer. No copies were removed. Run atr admin system post\-upgrade again for an updated removal list.
 .TP
 .B MSG-H2P9
 ERROR.
@@ -807,7 +807,7 @@ This file defines the sudo grant that lets an operator launch the sandbox. It is
 .TP
 .B MSG-H8Q9
 WARNING.
-the file $(_pu_san "$1") was not compared with $(_pu_san "$2"): $3 \-\- the copy is kept
+the file $(_ai_tools_admin__sanitize "$1") was not compared with $(_ai_tools_admin__sanitize "$2"): $3 \-\- the copy is kept
 .TP
 .B MSG-H8U2
 WARNING.
@@ -975,7 +975,7 @@ assets: the write of AI_TOOLS_ASSETS to ${conf} was not confirmed (writer status
 .TP
 .B MSG-Q9B5
 WARNING.
-Could not check the shared assets (exit status ${_PU_ASSETS_STATUS}). All baseline copies were kept. Run atr admin system post\-upgrade again.
+Could not check the shared assets (exit status ${_AI_TOOLS_ADMIN__ASSETS_STATUS}). All baseline copies were kept. Run atr admin system post\-upgrade again.
 .TP
 .B MSG-R3M6
 ERROR.
@@ -1071,7 +1071,7 @@ assets: ${conf} could not be backed up, so AI_TOOLS_ASSETS was not written
 .TP
 .B MSG-V3X2
 WARNING.
-Could not determine the order of the baseline copies of $(_pu_san "$1"). All copies were kept to avoid making an older copy current. Run atr admin system post\-upgrade again.
+Could not determine the order of the baseline copies of $(_ai_tools_admin__sanitize "$1"). All copies were kept to avoid making an older copy current. Run atr admin system post\-upgrade again.
 .TP
 .B MSG-V5J3
 ERROR.
@@ -1131,7 +1131,7 @@ copy\-kept
 .TP
 .B MSG-X2A9
 WARNING.
-could not remove $(_pu_san "${listed_copies[copy_index]}") \-\- it and the newer copies of $(_pu_san "${file}") are kept; remove them with:
+could not remove $(_ai_tools_admin__sanitize "${listed_copies[copy_index]}") \-\- it and the newer copies of $(_ai_tools_admin__sanitize "${file}") are kept; remove them with:
 .TP
 .B MSG-X4X3
 WARNING.
@@ -1147,7 +1147,7 @@ system bootstrap: \-\-agents takes a value (NAME[,NAME...])
 .TP
 .B MSG-X9F8
 WARNING.
-the merge failed: ${ai_tools_settings_merge__reason} \-\- $(_pu_san "${deployed}") is unchanged
+the merge failed: ${ai_tools_settings_merge__reason} \-\- $(_ai_tools_admin__sanitize "${deployed}") is unchanged
 .TP
 .B MSG-Y2F7
 WARNING.

@@ -480,13 +480,13 @@ seed_result() {
     log "${path} ${verb}${detail:+ (${detail})}"
 }
 
-# report_baseline_clock <deployed> <shipped> -- warn that the system clock is behind a file this install orders by date,
-# naming each: <deployed>, the shipped copy, or an accepted baseline copy beside <deployed>
+# _ai_tools_install__report_files_ahead_of_clock <deployed> <shipped> -- warn that the system clock is behind a file
+# this install orders by date, naming each: <deployed>, the shipped copy, or an accepted baseline copy beside <deployed>
 # (ai_tools_conf__find_paths_ahead_of_clock). The report a caller prints where ai_tools_conf__ensure_reference returned
 # 2, which is that decision: a copy stamped under a clock that is behind would sort before the copies it supersedes
 # and send the next post-upgrade to the wrong one, so the call wrote no copy, and the clock is named as the first thing
 # to correct.
-report_baseline_clock() {
+_ai_tools_install__report_files_ahead_of_clock() {
     local deployed="$1" shipped="$2" behind="" line
     local -a copies=()
     ai_tools_conf__read_baseline_copies copies "${deployed}" || true
@@ -519,7 +519,7 @@ report_new_conf_keys() {
         warn "  ${key}"
     done
     reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" || reference_status=$?
-    (( reference_status != 2 )) || report_baseline_clock "${deployed}" "${shipped}"
+    (( reference_status != 2 )) || _ai_tools_install__report_files_ahead_of_clock "${deployed}" "${shipped}"
     if [[ -n "${reference}" ]]; then
         warn "  documented in ${reference} -- copy the blocks you want;"
         warn "  each is optional and an unmentioned key keeps its default"
@@ -545,7 +545,7 @@ reconcile_hook_declarations() {
     1)  return 0 ;;                     # already current: nothing done, nothing to say
     2)  warn MSG-V7M6 "hook declarations not merged into ${deployed}: ${ai_tools_settings_merge__reason}"
         warn "  the file is unchanged; the hooks it does not declare do not run"
-        (( ai_tools_settings_merge__reference_status != 2 )) || report_baseline_clock "${deployed}" "${shipped}"
+        (( AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS != 2 )) || _ai_tools_install__report_files_ahead_of_clock "${deployed}" "${shipped}"
         if [[ -n "${ai_tools_settings_merge__reference}" ]]; then
             warn "  shipped baseline written to ${ai_tools_settings_merge__reference} -- merge its"
             warn "  \"hooks\" block by hand, then re-run tests/integration/hooks.sh"
@@ -611,7 +611,7 @@ report_settings_gaps() {
     fi
     [[ -n "${failure}" ]] || (( ${#missing_rules[@]} > 0 || ${#hook_differences[@]} > 0 || differs )) || return 0
     reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" || reference_status=$?
-    (( reference_status != 2 )) || report_baseline_clock "${deployed}" "${shipped}"
+    (( reference_status != 2 )) || _ai_tools_install__report_files_ahead_of_clock "${deployed}" "${shipped}"
     if [[ -n "${failure}" ]]; then
         if [[ -n "${reference}" ]]; then
             warn MSG-A4T5 "the kept ${deployed} was not compared with this version's: ${failure} -- this version's copy is kept as ${reference}; compare and merge with: atr admin system post-upgrade"

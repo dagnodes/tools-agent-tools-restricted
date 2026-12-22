@@ -623,11 +623,11 @@ if [[ "${pu_rc}" == 4 && -f "${LONG_CONF}.rpmnew" && -f "${LONG_CONF}.rpmnew-mer
 else
     fail "a 240-byte name with a new key (exit ${pu_rc}): ${out}"
 fi
-# A rendering that _pu_render_merge_copy does not complete is a comparison that did not complete: the copy is kept
-# at exit 5.
+# A rendering that _ai_tools_admin__render_merge_copy does not complete is a comparison that did not complete: the copy
+# is kept at exit 5.
 reset_root
 printf 'A=1\n' > "${CONF}"; printf 'A=1\n#B=2\n' > "${CONF}.rpmnew"
-pu_sourced '_pu_render_merge_copy() { return 1; }'
+pu_sourced '_ai_tools_admin__render_merge_copy() { return 1; }'
 if [[ "${check_rc}" == 5 && -f "${CONF}.rpmnew" && "${out}" != *"Spent and superseded"* ]]; then
     assert_msg MSG-H8Q9 "${out}" "the rendering that could not be made is named"
     pass "a merge copy that cannot be rendered keeps the copy at exit 5"
@@ -830,8 +830,8 @@ REQ="${ROOT}/etc/acme/req.toml"; REQ_REF="${ROOT}/usr/share/ai-tools/acme/req.to
 # The fixture agent's directory is not one the command walks for copies, so the removal question is wrapped to remove
 # the .rpmnew as a confirmed cleanup does, which shows the block reads the state the cleanup leaves.
 printf 'pin = 2\n' > "${REQ}"; cp "${REQ}" "${REQ}.rpmnew"
-pu_sourced "eval \"real_\$(declare -f _pu_ask_removals)\"
-    _pu_ask_removals() { real__pu_ask_removals \"\$@\"; rm -f $(printf '%q' "${REQ}.rpmnew"); }"
+pu_sourced "eval \"real_\$(declare -f _ai_tools_admin__confirm_and_remove_spent_copies)\"
+    _ai_tools_admin__confirm_and_remove_spent_copies() { real__ai_tools_admin__confirm_and_remove_spent_copies \"\$@\"; rm -f $(printf '%q' "${REQ}.rpmnew"); }"
 if [[ ! -e "${REQ}.rpmnew" && "$(key_block)" == *"sudo cp -- ${REQ_REF} ${REQ}.rpmnew"* \
       && "$(key_block)" == *"sudoedit ${REQ} ${REQ}.rpmnew"* && -f "${REQ_REF}" ]]; then
     pass "after the identical .rpmnew is removed, the key report copies the reference to that name and merges with it"
@@ -1219,8 +1219,8 @@ for replacement in foreign directory; do
     else
         swap="rm -f ${q_merge}; mkdir ${q_merge}"
     fi
-    pu_sourced "eval \"real_\$(declare -f _pu_ask_removals)\"
-        _pu_ask_removals() { ${swap}; real__pu_ask_removals \"\$@\"; }"
+    pu_sourced "eval \"real_\$(declare -f _ai_tools_admin__confirm_and_remove_spent_copies)\"
+        _ai_tools_admin__confirm_and_remove_spent_copies() { ${swap}; real__ai_tools_admin__confirm_and_remove_spent_copies \"\$@\"; }"
     if [[ -e "${CONF}.rpmnew-merge" && ! -e "${CONF}.20200101-1.shipped-merge" \
           && "${out}" == *"• kept ${CONF}.rpmnew-merge -- the file changed during this run"* \
           && "${out}" == *"• removed ${CONF}.20200101-1.shipped-merge"* && "${check_rc}" == 4 ]]; then
@@ -1243,8 +1243,8 @@ fi
 kept_group
 pu_sourced "eval \"real_\$(declare -f ai_tools_conf__read_baseline_copies)\"
     ai_tools_conf__read_baseline_copies() { [[ -z \"\${AT_CLOSE-}\" ]] || return 1; real_ai_tools_conf__read_baseline_copies \"\$@\"; }
-    eval \"real_\$(declare -f _pu_close_block)\"
-    _pu_close_block() { AT_CLOSE=1; real__pu_close_block \"\$@\"; unset AT_CLOSE; }"
+    eval \"real_\$(declare -f _ai_tools_admin__close_copy_block)\"
+    _ai_tools_admin__close_copy_block() { AT_CLOSE=1; real__ai_tools_admin__close_copy_block \"\$@\"; unset AT_CLOSE; }"
 if [[ "${check_rc}" == 5 && "${out}" != *"sudo rm -f -- ${CONF}"* && -f "${CONF}.rpmnew" && -f "${CONF}.20240101-1.shipped" ]]; then
     assert_msg MSG-V3X2 "${out}" "an order that does not read at the block's close is named"
     pass "an order that does not read at the block's close prints no removal for that file and exits 5"
@@ -1269,11 +1269,11 @@ fi
 # where newer copies follow. The removal matrix is replaced to give the middle entry a review.
 # shellcheck disable=SC2016  # the body is the inner shell's
 held_out="$(bash -c 'source "$1"
-    _pu_format_removal() {
-        if [[ "$1" == */b ]]; then _PU_REVIEW_ENTRY="regular file, owner x:y"; _PU_REVIEW_TEXT="Review this entry by hand. A reason."; return 1; fi
-        printf -v _PU_REMOVAL_COMMAND "sudo rm -f -- %q" "$1"
+    _ai_tools_admin__can_offer_removal_command() {
+        if [[ "$1" == */b ]]; then _AI_TOOLS_ADMIN__REMOVAL_REVIEW_ENTRY="regular file, owner x:y"; _AI_TOOLS_ADMIN__REMOVAL_REVIEW_TEXT="Review this entry by hand. A reason."; return 1; fi
+        printf -v _AI_TOOLS_ADMIN__REMOVAL_COMMAND "sudo rm -f -- %q" "$1"
     }
-    _pu_print_removal_list /p/a /p/b /p/c' _ "${HELPER}" 2>&1)" || true
+    _ai_tools_admin__print_removal_list /p/a /p/b /p/c' _ "${HELPER}" 2>&1)" || true
 if [[ "${held_out}" == $'      sudo rm -f -- /p/a\n      /p/b -- regular file, owner x:y\n      Review this entry by hand. A reason.\n      Review this entry before removing any newer copies.' ]]; then
     pass "a removal list ends at the entry that takes a review, which is to be reviewed before the newer copies"
 else
@@ -1869,8 +1869,8 @@ fi
 # kept and the newest stays the reference.
 reset_root
 printf 'OPERATORS="root"\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
-pu_sourced "eval \"real_\$(declare -f _pu_evaluate_copy)\"
-    _pu_evaluate_copy() { printf 'OLD=1\n' > ${q_conf}.20200101-1.shipped; touch -d 2020-01-01 ${q_conf}.20200101-1.shipped; real__pu_evaluate_copy \"\$@\"; }"
+pu_sourced "eval \"real_\$(declare -f _ai_tools_admin__evaluate_baseline_copy)\"
+    _ai_tools_admin__evaluate_baseline_copy() { printf 'OLD=1\n' > ${q_conf}.20200101-1.shipped; touch -d 2020-01-01 ${q_conf}.20200101-1.shipped; real__ai_tools_admin__evaluate_baseline_copy \"\$@\"; }"
 latest="$(bash -c 'source "$1"; ai_tools_conf__find_latest_copy "$2"' _ /usr/local/lib/ai-tools/conf.lib.sh "${CONF}")" || latest=""
 if [[ "${check_rc}" == 1 && -f "${CONF}.rpmnew" && -f "${CONF}.20200101-1.shipped" && "${latest}" == "${CONF}.rpmnew" ]]; then
     assert_msg MSG-G4R6 "${out}" "a copy that arrived during the comparison is named"
@@ -1948,7 +1948,7 @@ reset_root
 jq '.permissions.deny -= ["Bash(gpg)"]' "${SHIPPED_SETTINGS}" > "${SETTINGS}"; cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
 count_file="$(printf '%q' "${TESTDIR}/mktemp.count")"
 later_mktemp="mktemp() {
-    if [[ -n \"\${_PU_SCRATCH:-}\" && \"\${1-}\" == -d ]]; then
+    if [[ -n \"\${_AI_TOOLS_ADMIN__POST_UPGRADE_SCRATCH:-}\" && \"\${1-}\" == -d ]]; then
         local calls; calls=\$(( \$(cat ${count_file} 2>/dev/null || printf 0) + 1 )); printf '%s' \"\${calls}\" > ${count_file}
         (( calls == 2 )) && return 1
     fi
@@ -1995,8 +1995,8 @@ for relabel in /bin/true /bin/false; do
     el_out="$(env -u AI_TOOLS_POSTUPGRADE_ROOT bash -c '
         eval "$(sed -n "/^_pu_kind_migrate() {/,/^}/p" "$1")"
         RELABEL_ENTRYPOINT_BIN="$2"; PROVIDERS_LIB=x
-        _pu_check_live() { return 0; }; _pu_say() { printf "%s %s\n" "$1" "$2"; }
-        _pu_failed() { echo FAILED; }; _pu_left() { :; }; ai_tools_msg__headline() { :; }; _pu_kind_noun() { :; }
+        _ai_tools_admin__check_live_file() { return 0; }; _pu_say() { printf "%s %s\n" "$1" "$2"; }
+        _ai_tools_admin__record_failed_change() { echo FAILED; }; _ai_tools_admin__record_left_item() { :; }; ai_tools_msg__headline() { :; }; _pu_kind_noun() { :; }
         ai_tools_providers__migrate_kinds() { printf "rewritten\tAI_TOOLS_AGENTS\tacme\tagent-acme\n"; }
         _pu_kind_migrate /' _ "${HELPER}" "${relabel}" 2>&1)" || true
     if [[ "${relabel}" == /bin/true ]]; then

@@ -1159,7 +1159,7 @@ settings_report() {
         source "${ROOT}/src/usr/local/lib/ai-tools/settings-merge.lib.sh" || exit 3
         eval "$(grep -E '^(ok|log)\(\)[[:space:]]+\{.*\}$' "${INSTALLER}")"
         local name
-        for name in warn report_baseline_clock reconcile_hook_declarations report_settings_gaps; do
+        for name in warn _ai_tools_install__report_files_ahead_of_clock reconcile_hook_declarations report_settings_gaps; do
             eval "$(extract_function "${INSTALLER}" "${name}")"
         done
         [[ -z "${with_merge}" ]] || reconcile_hook_declarations "${deployed}" "${shipped}"
