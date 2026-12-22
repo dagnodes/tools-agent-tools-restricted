@@ -2551,8 +2551,9 @@ _pu_asset_report() {
 # or subagent under /opt/ai-tools/retired -- grouped by the file they belong to, then by date, then by the day's number,
 # an unnumbered copy counting as 1 and a name that carries a date in another shape (a copy made by hand) after the day's
 # numbered copies. Read NUL-separated, and sorted on keys that hold no raw path byte, so a name holding a line feed is
-# one entry. An entry under a .shipped copy's name the test refuses is left out: it is an untrusted copy, reported
-# as that. A .bak set aside keeps its owner, which may be the sandbox account's, and no command reads one. Returns 1
+# one entry. A .shipped is listed only where its name parses as a baseline copy's and the copy test accepts it: an entry
+# the test refuses is an untrusted copy, reported as that, and a name outside the grammar is not a copy this stack
+# wrote. A .bak set aside keeps its owner, which may be the sandbox account's, and no command reads one. Returns 1
 # when a directory walk failed, with the entries it did list.
 _pu_read_kept_copies() {
     local -n _pu_kept_out="$1"
@@ -2580,8 +2581,8 @@ _pu_read_kept_copies() {
     fi
     for index in "${!found[@]}"; do
         path="${found[index]}"
-        if [[ "${path}" == *.shipped ]] && ai_tools_conf__parse_baseline_copy_name "${path}" \
-                && ! ai_tools_conf__is_root_held_file "${path}"; then
+        if [[ "${path}" == *.shipped ]] && ! { ai_tools_conf__parse_baseline_copy_name "${path}" \
+                && ai_tools_conf__is_root_held_file "${path}"; }; then
             continue
         fi
         if [[ "${path}" =~ ^(.+)\.([0-9]{8})(-([0-9]+))?\.(bak|shipped|retired)$ ]]; then
@@ -2898,7 +2899,23 @@ _pu_run_check() {
         fi
     done
 
-    for path in "${_PU_KEPT_COPIES[@]+"${_PU_KEPT_COPIES[@]}"}"; do _pu_write_finding copy-kept file "${path}" ""; done
+    for path in "${_PU_KEPT_COPIES[@]+"${_PU_KEPT_COPIES[@]}"}"; do _pu_write_kept_finding "${path}"; done
+}
+
+# _pu_write_kept_finding <path>: the copy-kept row for a dated copy discovery listed, its subject-type the type read
+# at the path (records.rule.md); a type the reader refuses, or a read that did not complete, takes `file`, the type
+# expected of a copy, and an `error` row about the same subject. A copy gone since discovery does not take a row.
+_pu_write_kept_finding() {
+    local path="$1" subject_type read_status=0
+    subject_type="$(ai_tools_records_base__read_subject_type "${path}")" || read_status=$?
+    case "${read_status}" in
+        0) _pu_write_finding copy-kept "${subject_type}" "${path}" "" ;;
+        2) ;;
+        *) _pu_write_finding copy-kept file "${path}" ""
+           _pu_write_finding error file "${path}" \
+               "the type of the entry here could not be read as a file, a link or a directory, so the copy-kept row about it carries the type expected here, file" \
+               copy-type ;;
+    esac
 }
 
 # _pu_write_untrusted_finding <path>: the copy-untrusted row for an entry under a copy's name the test refused, its

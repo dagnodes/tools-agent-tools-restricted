@@ -110,6 +110,13 @@ row_detail() {
         $col["finding"] == ENVIRON["RD_FINDING"] && $col["subject"] == ENVIRON["RD_SUBJECT"] { print $col["detail"]; exit }' \
         <<< "${out}"
 }
+# has_row <finding> <subject>: the stream holds a row carrying <finding> about <subject>, whatever its detail, so a row
+# with an empty detail is told from no row.
+has_row() {
+    HR_FINDING="$1" HR_SUBJECT="$2" awk -F '\t' 'NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+        $col["finding"] == ENVIRON["HR_FINDING"] && $col["subject"] == ENVIRON["HR_SUBJECT"] { found = 1 }
+        END { exit !found }' <<< "${out}"
+}
 # count_rows <finding>: how many rows carry <finding>.
 count_rows() { awk -F '\t' -v f="$1" 'NR > 1 && $6 == f { n++ } END { print n + 0 }' <<< "${out}"; }
 # record_ids_unique: no two rows of the stream share a record id.
@@ -1544,6 +1551,29 @@ if [[ "${sticky_block}" == *"Review this entry by hand. Another account can repl
     pass "another account's entry is a review naming the reason: a name it can replace, or its owner"
 else
     fail "the review of another account's entries: ${out}"
+fi
+# The earlier-copies list: a .shipped whose name the copy grammar refuses is not listed, a retired directory's copy-kept
+# row reads `directory`, and another account's .bak under a root-only parent takes the review naming its type and owner.
+reset_root
+BAD_NAME="${CONF}.20240101-not-a-number.shipped"; printf 'x\n' > "${BAD_NAME}"
+RETIRED_DIR="${ROOT}/opt/ai-tools/retired/ai-tools-gone.20250101-1.retired"; mkdir -p "${RETIRED_DIR}"
+FOREIGN_BAK="${ROOT}/etc/ai-tools/x.conf.20240101.bak"; printf 'x\n' > "${FOREIGN_BAK}"; chown 65534 "${FOREIGN_BAK}"
+run_check --all
+if ! has_row copy-kept "${BAD_NAME}" && has_row copy-kept "${RETIRED_DIR}" \
+        && grep -q $'\tcopy-kept\tdirectory\t\t\t'"${RETIRED_DIR}"$'\t' <<< "${out}" && has_row copy-kept "${FOREIGN_BAK}"; then
+    pass "a .shipped outside the copy grammar takes no copy-kept row, and a retired directory's row reads directory"
+else
+    fail "the copy-kept rows of the earlier copies: ${out}"
+fi
+out="$(run_pu)"
+foreign_bak_block="$(grep -A2 -F "${FOREIGN_BAK}" <<< "${out}" || true)"
+if [[ "${out}" != *"${BAD_NAME}"* \
+      && "${foreign_bak_block}" == *"regular file, owner $(stat -c %U:%G "${FOREIGN_BAK}")"* \
+      && "${foreign_bak_block}" == *"Review this entry by hand. Its owner, $(stat -c %U "${FOREIGN_BAK}"), prevents a safe removal command."* \
+      && "${out}" != *"sudo rm -f -- ${FOREIGN_BAK}"* ]]; then
+    pass "the listing leaves out the name outside the grammar, and reviews another account's .bak naming its type and owner"
+else
+    fail "the earlier-copies listing: ${out}"
 fi
 # The write matrix: a missing name in a sticky directory another account writes does not take a restore command,
 # and a .rpmnew the key-gaps merge would recreate over an entry that fails the test does not take a copy command.
