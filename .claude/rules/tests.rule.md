@@ -1122,7 +1122,8 @@ off the header, exit 4 with a finding, no output and exit 0 on a clean host, the
 and an `error` row and exit 5 for a walk that exits non-zero, driven by sourcing the helper with `find` a shell function
 that fails — and no write. Its section on what a reader takes plants entries under copy names (another account's file,
 a link, a directory, a FIFO) and live files that fail the test (a link, a dangling one, another account's file,
-a hardlinked one, and a group-writable `operator.conf` over an earlier registry), and asserts each row, each block,
+a hardlinked one, and a group-writable `operator.conf` over an earlier registry) and a two-link `operator.conf` holding
+back the asset report, behind a one-link control the resolver's hooks reach, and asserts each row, each block,
 the interactive fold, each row of the removal and the write matrices with its `%q` path, a name holding a line feed
 or a `|` as one path, a mixed copy history cleaned up and a second run that does not report an older baseline, an older
 copy whose removal fails keeping the newest as the reference, a comparison that cannot complete kept and reported

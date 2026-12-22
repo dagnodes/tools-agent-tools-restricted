@@ -1409,6 +1409,54 @@ if [[ "${pu_rc}" == 5 && "$(grep -cxF MSG-E8S4 <<< "${out}")" == 1 && "$(md5sum 
 else
     fail "a group-writable operator.conf, interactively (exit ${pu_rc}): ${out}"
 fi
+# The asset collector's agent resolver reads operator.conf's agent list, so a refused operator.conf holds the asset
+# report back. The resolver reads the provider configuration and the manifests through its own hooks,
+# AI_TOOLS_OPERATOR_CONF and AI_TOOLS_AGENTS_DIR, so the fixture points both at an operator.conf naming a fixture agent
+# whose skills directory does not hold a link to a managed skill. The control comes first: with a one-link
+# operator.conf, each run reports that agent's missing link, which shows the hooks reached the resolver.
+assets_fixture() {
+    reset_root
+    mkdir -p "${TESTDIR}/f9/agents.d" "${ROOT}/opt/ai-tools/.acme/skills" \
+        "${ROOT}/usr/share/ai-tools/skills/ai-tools-demo" "${ROOT}/opt/ai-tools/skills/ai-tools-demo"
+    printf 'npm_package=@acme/agent\nlauncher=acme\ndefault_enable=no\nconfig_dir=.acme\nskills_dir=skills\n' \
+        > "${TESTDIR}/f9/agents.d/acme.conf"
+    printf 'AI_TOOLS_AGENTS=[agent-acme]\n' > "${CONF}"
+    printf -- '---\nname: ai-tools-demo\nx-ai-tools-managed: true\n---\n' \
+        > "${ROOT}/usr/share/ai-tools/skills/ai-tools-demo/SKILL.md"
+    cp "${ROOT}/usr/share/ai-tools/skills/ai-tools-demo/SKILL.md" "${ROOT}/opt/ai-tools/skills/ai-tools-demo/SKILL.md"
+}
+run_assets() {   # run_assets [--check]: the helper with the resolver's hooks at the fixture; output in out, status in check_rc
+    check_rc=0
+    out="$(setsid env AI_TOOLS_OPERATOR_CONF="${CONF}" AI_TOOLS_AGENTS_DIR="${TESTDIR}/f9/agents.d" \
+        AI_TOOLS_POSTUPGRADE_ROOT="${ROOT}" "${HELPER}" system post-upgrade "$@" < /dev/null 2>&1)" || check_rc=$?
+}
+DEMO_LINK="${ROOT}/opt/ai-tools/.acme/skills/ai-tools-demo"
+assets_fixture
+run_assets --check
+control_check="${out}"; control_check_rc="${check_rc}"
+run_assets
+if [[ "${control_check_rc}" == 4 && "${control_check}" == *$'\tasset-unlinked\tlink\t\t\t'"${DEMO_LINK}"$'\tacme: no link'* \
+      && "${out}" == *"shared skills, subagents and orientation"* && "${out}" == *"acme: no link"* ]]; then
+    pass "control: a one-link operator.conf naming the fixture agent reports its missing skill link in both runs"
+else
+    fail "control: the asset finding for the fixture agent (exit ${control_check_rc}): ${control_check} ${out}"
+fi
+assets_fixture
+ln "${CONF}" "${ROOT}/etc/operator.conf.second-name"
+run_assets --check
+if [[ "${check_rc}" == 5 && "$(tail -n +2 <<< "${out}" | grep -c .)" == 1 && "$(count_rows asset-unlinked)" == 0 \
+      && "$(row_detail error "${CONF}")" == *"2 hard links"* ]]; then
+    pass "a two-link operator.conf is one error row under --check, with no asset row, at exit 5"
+else
+    fail "a two-link operator.conf under --check (exit ${check_rc}): ${out}"
+fi
+run_assets
+if [[ "${check_rc}" == 5 && "${out}" != *"shared skills, subagents and orientation"* && "${out}" != *"acme: no link"* ]]; then
+    assert_msg MSG-E8S4 "${out}" "the refused operator.conf is named"
+    pass "a two-link operator.conf holds back the asset block in the interactive run, at exit 5"
+else
+    fail "a two-link operator.conf, interactively (exit ${check_rc}): ${out}"
+fi
 
 # The interactive fold: a failed change wins, then an incomplete reading, then a finding.
 reset_root

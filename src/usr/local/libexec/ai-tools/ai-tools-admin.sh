@@ -1952,6 +1952,10 @@ _pu_discover() {
     _pu_read_kept_copies _PU_KEPT_COPIES "${root}" || _pu_record_walk_failure "${root:-/}" 1 kept-copies
     ai_tools_records_base__read_collector _PU_MANAGED_PAIR_LINES _PU_MANAGED_PAIRS_STATUS _pu_managed_pairs "${root}"
     (( _PU_MANAGED_PAIRS_STATUS == 0 )) || _PU_DISCOVERY_FAILURES=$(( _PU_DISCOVERY_FAILURES + 1 ))
+    # The asset collector's agent resolver reads operator.conf's agent list, so an operator.conf that fails the live
+    # test holds the collector back, interactively and under `--check`; the file's own refusal is its one reading.
+    status=0; _pu_check_live "$(_pu_registry_conf "${root}")" || status=$?
+    (( status == 1 )) && return 0
     ai_tools_records_base__read_collector _PU_ASSET_LINES _PU_ASSETS_STATUS _pu_assets "${root}"
     (( _PU_ASSETS_STATUS == 0 )) || _PU_DISCOVERY_FAILURES=$(( _PU_DISCOVERY_FAILURES + 1 ))
     for line in "${_PU_ASSET_LINES[@]+"${_PU_ASSET_LINES[@]}"}"; do

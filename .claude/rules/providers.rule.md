@@ -489,25 +489,25 @@ while one remains.
 The same command answers unattended. It folds its outcome as `ai-tools-records(5)` states for a command that changes
 the host: 1 where a merge, a migration or a removal it made failed, 5 where a reading did not complete, 4 while anything
 it reports needs the operator, and 0 otherwise. An `operator.conf` that is not root's regular file under directories
-root holds is not read: the run reports it once, does not rewrite a provider name or read `OPERATORS`, and leaves every
-registry as written. `--check` writes the findings as the record stream `ai-tools-records(5)` states
-([records](records.rule.md)): a header row, then one row per finding carrying its message code, its severity, the file
-or directory it is about, the item inside it the collector's own granularity gives (a hook's event and command,
-a permission list and rule, a key), and its detail, with no output on a host with no finding, since `cron` mails
-whatever a job prints. It reads every predicate the report reads and writes nothing, so a merge the interactive run
-would offer is reported as pending. Its exit is the stream's: 4 with a finding that needs attention, 5 when a check
-could not run or a collector exited non-zero — each an `error` row naming the check — and 0 with neither. The findings
-that need no action — an identical copy, a kept `.bak`, `.shipped` or `.retired`, an outdated or overridden skill — are
-written under `--all` alone, at severity `info`, and do not change the exit status. Each finding is one situation
-and carries one code, tied to it with its severity in `_pu_write_finding`; `ai-tools-admin(8)` lists them. The check
-reaches past the `.rpmnew` files to what provisioning places on an upgrade: a shipped skill, subagent or orientation
-text not seeded, or an enabled agent without its link to one, needs attention, because a session is not offered
-that asset. An entry under a copy's name that the copy test refuses is `copy-untrusted`, at `attention`, and is not
-read. Every command either run prints for a path follows one of two matrices: a removal only where no account
-but the one the command runs as can swap the name (`_pu_format_removal`), and a write only where the destination passes
-the copy test, or is absent under a parent no other account can create a name in (`_pu_format_write`); every other entry
-is named for review with its type, its owner and the reason the matrix read, a removal list ending at it, and every path
-is `printf %q`-quoted.
+root holds is not read: the run reports it once, does not rewrite a provider name, read `OPERATORS` or report the shared
+assets, whose agent resolver reads its agent list, and leaves every registry as written. `--check` writes the findings
+as the record stream `ai-tools-records(5)` states ([records](records.rule.md)): a header row, then one row per finding
+carrying its message code, its severity, the file or directory it is about, the item inside it the collector's own
+granularity gives (a hook's event and command, a permission list and rule, a key), and its detail, with no output
+on a host with no finding, since `cron` mails whatever a job prints. It reads every predicate the report reads
+and writes nothing, so a merge the interactive run would offer is reported as pending. Its exit is the stream's: 4
+with a finding that needs attention, 5 when a check could not run or a collector exited non-zero — each an `error` row
+naming the check — and 0 with neither. The findings that need no action — an identical copy, a kept `.bak`, `.shipped`
+or `.retired`, an outdated or overridden skill — are written under `--all` alone, at severity `info`, and do not change
+the exit status. Each finding is one situation and carries one code, tied to it with its severity
+in `_pu_write_finding`; `ai-tools-admin(8)` lists them. The check reaches past the `.rpmnew` files to what provisioning
+places on an upgrade: a shipped skill, subagent or orientation text not seeded, or an enabled agent without its link
+to one, needs attention, because a session is not offered that asset. An entry under a copy's name that the copy test
+refuses is `copy-untrusted`, at `attention`, and is not read. Every command either run prints for a path follows one
+of two matrices: a removal only where no account but the one the command runs as can swap the name
+(`_pu_format_removal`), and a write only where the destination passes the copy test, or is absent under a parent no
+other account can create a name in (`_pu_format_write`); every other entry is named for review with its type, its owner
+and the reason the matrix read, a removal list ending at it, and every path is `printf %q`-quoted.
 
 ### A config file's header is a pointer
 

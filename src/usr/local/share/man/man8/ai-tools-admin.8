@@ -478,7 +478,10 @@ by no group or other account, under directories root holds; the file beside
 it takes the same test.
 Any other entry under a copy's name is reported with its owner and type and is
 not read, and a file that fails the test is reported and not read, merged or
-migrated, its copies kept.
+migrated, its copies kept; an
+.I operator.conf
+that fails it also holds back the provider-name rewrite, the registry
+migration and the shared-asset report, which read it.
 A file or copy dated after the system clock means the clock is behind, so the
 command names the clock as the first thing to set and does not compare
 a file until it is.
