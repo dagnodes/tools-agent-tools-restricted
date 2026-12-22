@@ -81,6 +81,37 @@ check_value "# inside quotes stays literal"        HASH_IN_QUOTES "keep # this"
 check_value "interior # is not a comment"          HASH_INTERIOR "csharp#7"
 check_value "repeated key takes the last"          REPEATED      "last"
 
+# The span a reader puts another value in place of: the whitespace ahead of the value, the value as written with its
+# quotes, and the rest of the text after `=`, for each form of the grammar fixture, text after a closing quote, an empty
+# value before an inline comment, and an unmatched quote, whose value the grammar does not place.
+check_span() {
+    local desc="$1" raw="$2" lead="$3" span="$4" tail="$5"
+    if ai_tools_conf__parse_value_span "${raw}" && [[ "${AI_TOOLS_CONF__VALUE_LEAD}" == "${lead}" \
+            && "${AI_TOOLS_CONF__VALUE_SPAN}" == "${span}" && "${AI_TOOLS_CONF__VALUE_TAIL}" == "${tail}" ]]; then
+        pass "span: ${desc}"
+    else
+        fail "span: ${desc}: lead '${AI_TOOLS_CONF__VALUE_LEAD}' span '${AI_TOOLS_CONF__VALUE_SPAN}' tail '${AI_TOOLS_CONF__VALUE_TAIL}'"
+    fi
+}
+check_span "an unquoted value"                 'plain'                     ''    'plain'          ''
+check_span "double quotes in the span"         '"a b c"'                   ''    '"a b c"'        ''
+check_span "single quotes in the span"         "'a b c'"                   ''    "'a b c'"        ''
+check_span "whitespace around the value"       '   padded value  '         '   ' 'padded value'   '  '
+check_span "an inline comment in the tail"     'value    # why this value' ''    'value'          '    # why this value'
+check_span "# inside quotes in the span"       '"keep # this"'             ''    '"keep # this"'  ''
+check_span "an interior # in the span"         'csharp#7'                  ''    'csharp#7'       ''
+check_span "an empty value"                    ''                          ''    ''               ''
+check_span "a list value"                      'a, b  c ,d'                ''    'a, b  c ,d'     ''
+check_span "text after a closing quote"        '"a"b'                      ''    '"a"'            'b'
+check_span "an empty value before a comment"   ' # c'                      ' '   ''               '# c'
+ai_tools_conf__value=kept
+if ! ai_tools_conf__parse_value_span '"open' && [[ -z "${AI_TOOLS_CONF__VALUE_SPAN}${AI_TOOLS_CONF__VALUE_TAIL}" ]] \
+        && ai_tools_conf__parse_value_span 'x # y' && [[ "${ai_tools_conf__value}" == kept ]]; then
+    pass "span: an unmatched quote is not placed, and the reader leaves the parser's value as it was"
+else
+    fail "span: an unmatched quote, or the parser's value after the reader: '${ai_tools_conf__value}'"
+fi
+
 # Present-but-empty vs absent: the distinction the fail-closed provider gating turns on.
 if ai_tools_conf__read "${conf}" EMPTY && [[ -z "${ai_tools_conf__value}" ]]; then
     pass "present-but-empty key reads as PRESENT with an empty value"

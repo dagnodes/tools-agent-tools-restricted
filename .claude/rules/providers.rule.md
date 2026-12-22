@@ -442,16 +442,17 @@ whenever one is present, and `atr admin system post-upgrade` — which reads the
 `.rpmnew` or the `.shipped` a from-source install leaves ([claude-settings](claude-settings.rule.md) holds the rule) —
 names the options the new version documents that the file does not mention, the keys the host sets for itself,
 and whether the comment prose differs, and gives the `sudoedit` merge that opens the two side by side, the package copy
-on the right with every value the file sets carried in: `<copy>-merge`, written `0600` root beside the `.rpmnew`
-or `.shipped` copy and removed by a run that compared the file and does not find a merge pending for it,
-so the comparison shows what the version changed rather than every value the host sets, `OPERATORS` among them. One
-rendering of that copy, made in the run's private scratch, decides both what the block says and whether the copy is
-spent; it is placed at its name by a rename that refuses a directory there and is read back as root's `0600` regular
-file, and where that fails the merge opens the copy as shipped and the block names why. It prints neither file: a kept
-`KEY=value` file may hold a credential. It leaves this file's prose and options as written and keeps the copy
-as the baseline the operator edits from while the copy holds something the file lacks. A copy is spent only where every
-option is mentioned, the prose is the same and the merge copy equals the file, so host-set values alone differ; one
-question per run then offers it for removal with the older copies it supersedes. One gate,
+on the right with every value the file sets carried into the copy's own line for that key, the rest of that line
+as the copy wrote it: `<copy>-merge`, written `0600` root beside the `.rpmnew` or `.shipped` copy and removed by a run
+that compared the file and does not find a merge pending for it, so the comparison shows what the version changed rather
+than every value the host sets, `OPERATORS` among them. One rendering of that copy, made in the run's private scratch,
+decides both what the block says and whether the copy is spent; it is placed at its name by a rename that refuses
+a directory there and is read back as root's `0600` regular file, and where that fails the merge opens the copy
+as shipped and the block names why. It prints neither file: a kept `KEY=value` file may hold a credential. It leaves
+this file's prose and options as written and keeps the copy as the baseline the operator edits from while the copy holds
+something the file lacks. A copy is spent only where every option is mentioned, the prose is the same and the merge copy
+equals the file, so host-set values alone differ, and an inline comment or the spacing around `=` on the copy's line is
+a difference; one question per run then offers it for removal with the older copies it supersedes. One gate,
 `_ai_tools_admin__can_act_on_copies`, decides each removal of a copy, each removal printed for one and each prune
 of a merge copy rendered from one: discovery completed, the run took the file to a verdict, and the file and its copies
 read as that verdict read them, so a file the clock check stopped, one the live test refused and one whose comparison

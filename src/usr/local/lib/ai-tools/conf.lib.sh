@@ -195,6 +195,32 @@ _ai_tools_conf__parse_value() {
     ai_tools_conf__value="${value%"${value##*[![:space:]]}"}"
 }
 
+# ai_tools_conf__parse_value_span <raw> : split <raw>, the text after a line's first `=`, into the parts the grammar
+#   reads it as (_ai_tools_conf__parse_value): AI_TOOLS_CONF__VALUE_LEAD, the whitespace ahead of the value;
+#   AI_TOOLS_CONF__VALUE_SPAN, the value as written, a matched quote pair included; and AI_TOOLS_CONF__VALUE_TAIL,
+#   the rest -- the whitespace and inline comment after an unquoted value, or what follows a closing quote,
+#   which the grammar discards. The three joined are <raw>, so a reader puts another value in place of the span
+#   and keeps the rest of the line as written. Fails, with each empty, for a value that opens with a quote it does not
+#   close: the grammar takes that value verbatim and does not place its end.
+# shellcheck disable=SC2034  # AI_TOOLS_CONF__VALUE_* are read by ai-tools-admin's post-upgrade
+ai_tools_conf__parse_value_span() {
+    local raw="${1-}" value lead span quote rest saved="${ai_tools_conf__value-}"
+    AI_TOOLS_CONF__VALUE_LEAD=""; AI_TOOLS_CONF__VALUE_SPAN=""; AI_TOOLS_CONF__VALUE_TAIL=""
+    value="${raw#"${raw%%[![:space:]]*}"}"
+    lead="${raw%"${value}"}"
+    case "${value}" in
+        '"'*|"'"*)
+            quote="${value:0:1}"; rest="${value#?}"
+            [[ "${rest}" == *"${quote}"* ]] || return 1
+            span="${quote}${rest%%"${quote}"*}${quote}" ;;
+        *)
+            _ai_tools_conf__strip_inline_comment "${value}"
+            span="${ai_tools_conf__value%"${ai_tools_conf__value##*[![:space:]]}"}"
+            ai_tools_conf__value="${saved}" ;;
+    esac
+    AI_TOOLS_CONF__VALUE_LEAD="${lead}"; AI_TOOLS_CONF__VALUE_SPAN="${span}"; AI_TOOLS_CONF__VALUE_TAIL="${value#"${span}"}"
+}
+
 # ai_tools_conf__read <file> <key> : set ai_tools_conf__value to the value of the LAST assignment of <key> in <file>.
 #   Returns 0 when the key is PRESENT (an empty value included), 1 when it is absent from a file read whole, and 2
 #   when the file fails the regular-file or read-permission test or its read did not complete -- the present-but-empty /

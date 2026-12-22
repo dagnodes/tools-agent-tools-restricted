@@ -885,60 +885,61 @@ the same lines in both orders pins which line `blocked` names. It reads the chec
 `conf.sh` pins the shared `KEY=value` grammar every `operator.conf` key and every manifest is read with — quotes
 optional, commas and whitespace both separating, inline comments ending a value, a present-but-empty key distinguishable
 from an absent one, and the bracketed list form beside the plain one, driven as a table of valid and invalid values
-with an invalid value asserted to read as the empty list, and the kind-prefixed reader over a table of its own (a bare
-name, another kind's prefix and the prefix alone each empty under their code, the writer's side and the detection
-predicate beside it) — plus two properties whose breakage is silent in production: the splitter must be
-**IFS-independent** (it is sourced into scripts that set `IFS=$'\n\t'`, where an inherited IFS collapses a multi-item
-value into one bogus item), and `ai_tools_conf__is_trusted` must refuse every state a non-root writer can create
-(non-root-owned, group- or other-writable, a symlink), for directories as well as files,
-and `ai_tools_conf__find_untrusted_directory` must name the first such directory from a base down to a file, beside
-an all-trusted chain, and refuse a path outside the base or not canonical. The baseline-copy test is held the same way:
-the directory test over its truth table, a copy at another owner, a writable one, a link, a hardlinked one, a FIFO
-and one under a group-writable directory without the sticky bit refused beside a root-held copy in a root-held
-and in a sticky directory, the walk over a path's directories (a root-held link through a directory another account
-writes refused at that directory, a root-held link to a root-held directory passing absolute and relative, a `..`
-in a target read where the link resolved, another account's link, a loop and a missing target refused, and the strict
-test held to the sibling a name ending in a line feed names, with the modes of the two reversed as the control), the one
-order of the accepted copies (a date and number compared as numbers, a `.rpmnew` the newest of a tie),
-and `ensure_reference` reusing the newest copy alone, re-stamping a fresh copy that ties a `.rpmnew` and removing one it
-cannot make the newest, and refusing a write under a clock that an accepted copy shows is behind. The refusal's text is
-pinned with it: the owner uid and mode the predicate read, the map parser over fixture `uid_map` contents (the kernel's
-padded identity line, a translated map, a multi-range map, an empty one, and the identity line under the strict-mode
-IFS), and — inside a real user namespace where `unshare -Ur` is permitted, skipped otherwise — the clause naming
-a translated uid beside the `65534` it read, and — as the projects user, inside an unprivileged user namespace it
-creates — the acceptance path: its own file reading as owner 0 and accepted
-([ref-section-x4z9](providers.rule.md#ref-section-x4z9)). Whether the run's own reading carries the clause is held
-to the uid map the case reads apart from the library, matched as a regex so the IFS in force does not decide it: absent
-under the identity map, present under any other (a rootless container selftest, or a map not written yet), and a map
-that does not read fails the case. Its new-option report carries a third: a commented **default** (`#KEY=`, `# KEY=`) is
-a mention while an indented **example** in a header block is not, so a file seeded with `operator.conf`'s own grammar
-comments is not mistaken for one that already knows every option. Its portable-name section drives
-`ai_tools_conf__is_portable_name_valid` over a table of path components — a slash, whitespace, a backslash, a glob
-character, a byte outside ASCII and a leading hyphen each refused — then a non-ASCII letter under a UTF-8 locale,
-where a bracket range would otherwise match it, and the `NAME_MAX` edge. `providers.sh` drives the enablement truth
-table and then, for each untrusted input in turn — `operator.conf`, a manifest, a manifest directory — asserts
-the resolver moves to *less* access and says so, never more. It closes with the installed-manifest field reader
-(`ai_tools_providers__list_integrations_declaring`), which `relabel.lib.sh` reads `build_output_dirs` through: a key is
-read from an installed integration whether or not it is enabled, since a project's label is applied at claim time,
-and an untrusted manifest or directory does not yield any value, under the same trust rules as the resolver. The read
-across both manifest kinds follows, over a table of a key each kind carries and does not carry and a name neither holds,
-since `ai-tools-run` reads an integration manifest's absent `session_env` as status 1 through it. It then drives
-the empty-set verdict the updater reads once the resolver printed an empty set: each refused input, and an allowlist
-none of whose names resolved, reads `fault` with the path and the owner and mode named on one line, while an empty
-allowlist, an empty manifest directory, and a set of `default_enable=no` manifests read `none` — the split that decides
-whether the updater exits `1` or maintains `npm` and exits `0`. An `operator.conf` the trust predicate accepts
-and the sandbox account cannot read is driven as that account through `as_sandbox`, since root reads any file: the gate
-reads `unreadable` under its code, the enabled set is the baseline, and the verdict is `fault`, beside the same file
-at `0644` as the control. Its last section pins the managed-file reading the two status reports share: the pure verdict
-over a byte-identical, an edited, an absent, a symlinked and a directory-shaped file (each way the comparison cannot be
-made reads `unknown`, never either answer), and the manifest reader that turns `managed_files` into (live, reference)
-pairs, refusing an entry that is not a plain name under `/etc/<agent>/` and a name already paired, since the reference
-is composed from that name. The write beside them is driven the same way, and every case there is about which file is
-destroyed: only one proven byte-identical to its reference is removed, an edit and an uncomparable file are moved aside
-under the dated `.retired` name, and a move that cannot be made leaves the file where it is — that last case
-as the **projects user**, since root ignores the directory mode the refusal turns on. Its last section drives
-the kind-prefix migration over a table of lines: a key is rewritten only when every item maps onto an installed name,
-one `.bak` precedes the first write, every other line survives byte for byte, and an untrusted file is not touched.
+with an invalid value asserted to read as the empty list, the span reader over each form of the grammar fixture
+and an unmatched quote it does not place, and the kind-prefixed reader over a table of its own (a bare name, another
+kind's prefix and the prefix alone each empty under their code, the writer's side and the detection predicate beside it)
+— plus two properties whose breakage is silent in production: the splitter must be **IFS-independent** (it is sourced
+into scripts that set `IFS=$'\n\t'`, where an inherited IFS collapses a multi-item value into one bogus item),
+and `ai_tools_conf__is_trusted` must refuse every state a non-root writer can create (non-root-owned, group-
+or other-writable, a symlink), for directories as well as files, and `ai_tools_conf__find_untrusted_directory` must name
+the first such directory from a base down to a file, beside an all-trusted chain, and refuse a path outside the base
+or not canonical. The baseline-copy test is held the same way: the directory test over its truth table, a copy
+at another owner, a writable one, a link, a hardlinked one, a FIFO and one under a group-writable directory without
+the sticky bit refused beside a root-held copy in a root-held and in a sticky directory, the walk over a path's
+directories (a root-held link through a directory another account writes refused at that directory, a root-held link
+to a root-held directory passing absolute and relative, a `..` in a target read where the link resolved, another
+account's link, a loop and a missing target refused, and the strict test held to the sibling a name ending in a line
+feed names, with the modes of the two reversed as the control), the one order of the accepted copies (a date and number
+compared as numbers, a `.rpmnew` the newest of a tie), and `ensure_reference` reusing the newest copy alone, re-stamping
+a fresh copy that ties a `.rpmnew` and removing one it cannot make the newest, and refusing a write under a clock
+that an accepted copy shows is behind. The refusal's text is pinned with it: the owner uid and mode the predicate read,
+the map parser over fixture `uid_map` contents (the kernel's padded identity line, a translated map, a multi-range map,
+an empty one, and the identity line under the strict-mode IFS), and — inside a real user namespace where `unshare -Ur`
+is permitted, skipped otherwise — the clause naming a translated uid beside the `65534` it read, and — as the projects
+user, inside an unprivileged user namespace it creates — the acceptance path: its own file reading as owner 0
+and accepted ([ref-section-x4z9](providers.rule.md#ref-section-x4z9)). Whether the run's own reading carries the clause
+is held to the uid map the case reads apart from the library, matched as a regex so the IFS in force does not decide it:
+absent under the identity map, present under any other (a rootless container selftest, or a map not written
+yet), and a map that does not read fails the case. Its new-option report carries a third: a commented **default**
+(`#KEY=`, `# KEY=`) is a mention while an indented **example** in a header block is not, so a file seeded
+with `operator.conf`'s own grammar comments is not mistaken for one that already knows every option. Its portable-name
+section drives `ai_tools_conf__is_portable_name_valid` over a table of path components — a slash, whitespace,
+a backslash, a glob character, a byte outside ASCII and a leading hyphen each refused — then a non-ASCII letter
+under a UTF-8 locale, where a bracket range would otherwise match it, and the `NAME_MAX` edge. `providers.sh` drives
+the enablement truth table and then, for each untrusted input in turn — `operator.conf`, a manifest, a manifest
+directory — asserts the resolver moves to *less* access and says so, never more. It closes with the installed-manifest
+field reader (`ai_tools_providers__list_integrations_declaring`), which `relabel.lib.sh` reads `build_output_dirs`
+through: a key is read from an installed integration whether or not it is enabled, since a project's label is applied
+at claim time, and an untrusted manifest or directory does not yield any value, under the same trust rules
+as the resolver. The read across both manifest kinds follows, over a table of a key each kind carries and does not carry
+and a name neither holds, since `ai-tools-run` reads an integration manifest's absent `session_env` as status 1
+through it. It then drives the empty-set verdict the updater reads once the resolver printed an empty set: each refused
+input, and an allowlist none of whose names resolved, reads `fault` with the path and the owner and mode named on one
+line, while an empty allowlist, an empty manifest directory, and a set of `default_enable=no` manifests read `none` —
+the split that decides whether the updater exits `1` or maintains `npm` and exits `0`. An `operator.conf` the trust
+predicate accepts and the sandbox account cannot read is driven as that account through `as_sandbox`, since root reads
+any file: the gate reads `unreadable` under its code, the enabled set is the baseline, and the verdict is `fault`,
+beside the same file at `0644` as the control. Its last section pins the managed-file reading the two status reports
+share: the pure verdict over a byte-identical, an edited, an absent, a symlinked and a directory-shaped file (each way
+the comparison cannot be made reads `unknown`, never either answer), and the manifest reader that turns `managed_files`
+into (live, reference) pairs, refusing an entry that is not a plain name under `/etc/<agent>/` and a name already
+paired, since the reference is composed from that name. The write beside them is driven the same way, and every case
+there is about which file is destroyed: only one proven byte-identical to its reference is removed, an edit
+and an uncomparable file are moved aside under the dated `.retired` name, and a move that cannot be made leaves the file
+where it is — that last case as the **projects user**, since root ignores the directory mode the refusal turns on. Its
+last section drives the kind-prefix migration over a table of lines: a key is rewritten only when every item maps
+onto an installed name, one `.bak` precedes the first write, every other line survives byte for byte, and an untrusted
+file is not touched.
 
 `claude-prompt.sh` and `claude-endpoint.sh` are the runtime half of the custom system prompt and custom API endpoint
 (see [launch](launch.rule.md) and [providers](providers.rule.md)). Each drives its resolver over a root-only base-dir
@@ -1104,22 +1105,23 @@ from dispatch through the registry to each treatment (see [providers](providers.
 and [claude-settings](claude-settings.rule.md)). It asserts which treatment each file got — the settings JSON merged
 with its permission rules intact and a dated `.bak` written first, `operator.conf` reported and byte-identical
 afterwards, its merge opened against a root-only merge copy with the host's values carried in, so `OPERATORS` is not
-among the differences, present only while a merge is pending, placed at its exact name or named as a placement
-that failed (a directory at the name, a 240-byte copy name), a rendering that did not complete keeping the copy at exit
-5, the sudoers grant shown and neither written nor dropped (its fixture is a grant of everything to everyone,
-so a silent adoption fails loudly), a kept file the registry does not name found by its directory with neither a value
-nor the copy's content printed, a copy that holds something its file lacks kept and named with its removal, a re-wrapped
-or reordered `KEY=value` copy kept with its removal printed and no `--check` row, a spent copy — byte-identical,
-or differing in the host's values alone — listed under the one question with the older copies it supersedes and removed,
-the newest last, a `.bak` listed and left in place, a `.shipped` outside the copy grammar not listed, a retired
-directory's `copy-kept` row typed `directory`, another account's `.bak` reviewed with its type and owner, a copy dated
-before the installation named as such, an ask entry the kept `settings.json` lacks named with no `.rpmnew` waiting
-and the file left as written, a key an agent's managed file lacks against its shipped copy named with the `sudoedit`
-merge and the file left as written, its merge source chosen after the cleanup (the reference copied to a name
-the cleanup emptied, a kept `.rpmnew` without the key named with neither command, a dangling link at that name taking
-the review), the rules a kept `settings.json` lacks named while a reordered list, a moved key and regrouped hooks are
-not, a hook the copy declares under another matcher or attribute value reported as `hook-differs`, commands differing
-after a tab two rows, a command under two matchers one `hook-missing` row and one declared three times one
+among the differences, the copy's line kept around each value, so an inline comment or the spacing around `=` keeps
+the copy and a value alone, quoted or commented out, spends it, present only while a merge is pending, placed at its
+exact name or named as a placement that failed (a directory at the name, a 240-byte copy name), a rendering that did not
+complete keeping the copy at exit 5, the sudoers grant shown and neither written nor dropped (its fixture is a grant
+of everything to everyone, so a silent adoption fails loudly), a kept file the registry does not name found by its
+directory with neither a value nor the copy's content printed, a copy that holds something its file lacks kept and named
+with its removal, a re-wrapped or reordered `KEY=value` copy kept with its removal printed and no `--check` row, a spent
+copy — byte-identical, or differing in the host's values alone — listed under the one question with the older copies it
+supersedes and removed, the newest last, a `.bak` listed and left in place, a `.shipped` outside the copy grammar not
+listed, a retired directory's `copy-kept` row typed `directory`, another account's `.bak` reviewed with its type
+and owner, a copy dated before the installation named as such, an ask entry the kept `settings.json` lacks named with no
+`.rpmnew` waiting and the file left as written, a key an agent's managed file lacks against its shipped copy named
+with the `sudoedit` merge and the file left as written, its merge source chosen after the cleanup (the reference copied
+to a name the cleanup emptied, a kept `.rpmnew` without the key named with neither command, a dangling link at that name
+taking the review), the rules a kept `settings.json` lacks named while a reordered list, a moved key and regrouped hooks
+are not, a hook the copy declares under another matcher or attribute value reported as `hook-differs`, commands
+differing after a tab two rows, a command under two matchers one `hook-missing` row and one declared three times one
 `hook-repeated` row counting two repeats, a provider list an earlier release wrote bare rewritten with no `.rpmnew`
 waiting while a name no installed manifest or rule set matches stays as written, and `--check` held to the record stream
 `ai-tools-records(5)` states — one row per finding under its code with the item its collector gives, read by column name

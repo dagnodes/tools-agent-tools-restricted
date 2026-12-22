@@ -1576,38 +1576,64 @@ _pu_own_keys() {
 }
 
 # _ai_tools_admin__render_merge_copy <deployed> <rpmnew> <out>: write to <out> the package copy with this host's
-# settings carried in. Each key the live file sets replaces the copy's first line for that key, set or commented,
-# with the live file's own line, and a later assignment of the key in the copy is dropped. The merge then shows
-# the options and prose the version changed, and not each value the host chose, which differs from the template
-# by design and would otherwise be a difference to review and leave. A key the copy does not mention is not carried:
-# the live line then stands alone on the left, which is a difference worth seeing. Returns 1 when <out> could not be
-# written.
+# settings carried in. For each key the live file sets, the copy's first line for that key, set or commented, keeps its
+# own text and takes the value the file's last assignment writes, as written with its quotes, in place of its own
+# (_ai_tools_admin__render_merge_line): the spacing around `=` and an inline comment stay the copy's, a commented
+# default loses its `#`, and a later assignment of the key in the copy is dropped. The merge then shows the options
+# and prose the version changed, and not each value the host chose, which differs from the template by design and would
+# otherwise be a difference to review and leave. A key the copy does not mention is not carried: the live line then
+# stands alone on the left, which is a difference worth seeing. Returns 1 when <out> could not be written.
 _ai_tools_admin__render_merge_copy() {
-    local deployed="$1" baseline_copy="$2" merge_path="$3" line key trimmed
+    local deployed="$1" baseline_copy="$2" merge_path="$3" line key trimmed head raw assigned
     local -a set_keys=()
-    local -A live_line=() carried_keys=()
+    local -A live_spans=() carried_keys=()
     _pu_set_keys set_keys "${deployed}"
+    # A value the grammar does not place is held as a line feed, which no line's span holds.
     while IFS= read -r line || [[ -n "${line}" ]]; do
         trimmed="${line#"${line%%[![:space:]]*}"}"
         [[ -z "${trimmed}" || "${trimmed}" == '#'* || "${trimmed}" != *=* ]] && continue
         key="${trimmed%%=*}"; key="${key%"${key##*[![:space:]]}"}"
-        [[ " ${set_keys[*]} " == *" ${key} "* ]] && live_line["${key}"]="${line}"
+        [[ " ${set_keys[*]} " == *" ${key} "* ]] || continue
+        if ai_tools_conf__parse_value_span "${trimmed#*=}"; then
+            live_spans["${key}"]="${AI_TOOLS_CONF__VALUE_SPAN}"
+        else
+            live_spans["${key}"]=$'\n'
+        fi
     done < "${deployed}" || return 1
     while IFS= read -r line || [[ -n "${line}" ]]; do
-        if [[ "${line}" =~ ^[[:space:]]*#[[:space:]]?([A-Za-z_][A-Za-z0-9_]*)= ]]; then
-            key="${BASH_REMATCH[1]}"
-            if [[ -n "${live_line[${key}]+set}" && -z "${carried_keys[${key}]+set}" ]]; then
-                printf '%s\n' "${live_line[${key}]}"; carried_keys["${key}"]=1; continue
+        key=""
+        if [[ "${line}" =~ ^([[:space:]]*)#[[:space:]]?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            key="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[1]}${key}="; raw="${BASH_REMATCH[3]}"; assigned=0
+        elif [[ "${line}" =~ ^([[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=)(.*)$ ]]; then
+            key="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[1]}"; raw="${BASH_REMATCH[3]}"; assigned=1
+        fi
+        if [[ -n "${key}" ]] && [[ -n "${live_spans[${key}]+set}" ]]; then
+            if [[ -z "${carried_keys[${key}]+set}" ]]; then
+                carried_keys["${key}"]=1
+                _ai_tools_admin__render_merge_line "${head}" "${raw}" "${live_spans[${key}]}" || printf '%s\n' "${line}"
+                continue
             fi
-        elif [[ "${line}" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*= ]]; then
-            key="${BASH_REMATCH[1]}"
-            if [[ -n "${live_line[${key}]+set}" ]]; then
-                [[ -n "${carried_keys[${key}]+set}" ]] && continue
-                printf '%s\n' "${live_line[${key}]}"; carried_keys["${key}"]=1; continue
-            fi
+            (( ! assigned )) || continue
         fi
         printf '%s\n' "${line}"
     done < "${baseline_copy}" > "${merge_path}"
+}
+
+# _ai_tools_admin__render_merge_line <head> <raw> <span>: print the copy's line <head><raw> -- <head> the text
+# through its `=`, a commented default's without the `#` -- with <span>, the file's value as written, in place
+# of the value <raw> holds, the text around it kept (ai_tools_conf__parse_value_span). Returns 1 without output
+# where the grammar does not place the value of <raw> or <span>, or the line would not read back to <span>, as an empty
+# value followed by an inline comment does once a value fills it; the caller then writes the copy's line as it is,
+# so the rendering differs from the file and the copy is kept.
+_ai_tools_admin__render_merge_line() {
+    local head="$1" raw="$2" span="$3" rendered
+    [[ "${span}" != $'\n' ]] || return 1
+    ai_tools_conf__parse_value_span "${raw}" || return 1
+    rendered="${AI_TOOLS_CONF__VALUE_LEAD}${span}${AI_TOOLS_CONF__VALUE_TAIL}"
+    if ! ai_tools_conf__parse_value_span "${rendered}" || [[ "${AI_TOOLS_CONF__VALUE_SPAN}" != "${span}" ]]; then
+        return 1
+    fi
+    printf '%s%s\n' "${head}" "${rendered}"
 }
 
 # _ai_tools_admin__render_scratch_merge_copy <out-var> <deployed> <rpmnew>: render the merge copy

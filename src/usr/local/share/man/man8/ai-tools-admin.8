@@ -509,8 +509,8 @@ credential; the report names the options it lacks, the keys you set, and
 whether the comments differ.
 Its merge command opens your file beside its
 .I .rpmnew\-merge
-copy, the package copy with every value your file sets carried in, written
-readable by root alone beside the
+copy, the package copy with every value your file sets carried into its own
+line for that key, written readable by root alone beside the
 .IR .rpmnew ,
 so the comparison shows what the new version changed rather than each value
 you chose.
@@ -521,7 +521,7 @@ package copy as shipped and the report names why.
 The merge confirms and writes a dated backup before changing anything.
 A copy is spent where it does not add an option, a comment or a setting to your
 file: one identical to the file,
-one that differs only in your values, and a
+one that differs only in your values, quoted or not, and a
 .I settings.json
 copy the file matches once its hooks are merged.
 One question per run lists each spent copy with the older copies it
@@ -531,8 +531,10 @@ A file that changed, or whose copies changed, after its block compared
 them, keeps every copy not yet removed, and the command names the copies it
 removed and asks for a second run.
 Each other copy is kept, and its block closes with its removal, the older copies
-first, for when your merge is done; a copy whose comments or layout alone differ
-is kept the same way.
+first, for when your merge is done; a copy whose comments or layout alone differ,
+an inline comment or the spacing around
+.B =
+on a line among them, is kept the same way.
 A copy dated before the installation is named as an earlier version's
 template, and the dated
 .I .bak

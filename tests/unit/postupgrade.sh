@@ -544,6 +544,46 @@ else
     fail "a merge copy outlived its package copy: ${out}"
 fi
 
+# The merge copy keeps the copy's own line and takes the file's value in place of the copy's, so the text outside
+# the value -- an inline comment, the spacing around `=` -- is a difference the copy is kept for, with its merge,
+# and a difference in the value alone, quoted or commented out in the copy, spends it. value_case <file-text>
+# <copy-text>: x.conf and its .rpmnew holding those lines, run, the status in pu_rc.
+VALUE_FILE="${ROOT}/etc/ai-tools/x.conf"
+value_case() {
+    reset_root
+    printf '%s\n' "$1" > "${VALUE_FILE}"; printf '%s\n' "$2" > "${VALUE_FILE}.rpmnew"
+    run_pu_rc
+}
+kept_labels=("an inline comment the copy adds" "the copy's spacing around =" "a comment on a line of its own"
+    "an inline comment the file's line carries")
+kept_files=('A=1' 'A=1' 'A=1' 'A=1 # set here')
+kept_copies=('A=1 # new documentation' 'A = 1' $'# new documentation\nA=1' 'A=1')
+for index in "${!kept_labels[@]}"; do
+    value_case "${kept_files[index]}" "${kept_copies[index]}"
+    if [[ "${pu_rc}" == 4 && -f "${VALUE_FILE}.rpmnew" && "${out}" == *"sudoedit ${VALUE_FILE} ${VALUE_FILE}.rpmnew-merge"* ]]; then
+        pass "${kept_labels[index]} keeps the copy at exit 4 with its merge command"
+    else
+        fail "${kept_labels[index]} (exit ${pu_rc}): ${out}"
+    fi
+done
+if [[ "$(cat "${VALUE_FILE}.rpmnew-merge" 2>/dev/null)" == 'A=1' ]]; then
+    pass "the merge copy keeps the copy's line without the file's inline comment"
+else
+    fail "the merge copy over a file's inline comment: $(cat "${VALUE_FILE}.rpmnew-merge" 2>&1)"
+fi
+spent_labels=("a value alone" "a quoted value holding a #" "a commented default the file sets"
+    "a file's quoted value over a bare one")
+spent_files=('A=1' 'A="host # value"' 'A=2' 'A="2"')
+spent_copies=('A=2' 'A="shipped # value"' '#A=1' 'A=1')
+for index in "${!spent_labels[@]}"; do
+    value_case "${spent_files[index]}" "${spent_copies[index]}"
+    if [[ "${pu_rc}" == 0 && ! -e "${VALUE_FILE}.rpmnew" && "${out}" == *"only in the values set here"* ]]; then
+        pass "a copy differing in ${spent_labels[index]} is spent and removed at exit 0"
+    else
+        fail "a copy differing in ${spent_labels[index]} (exit ${pu_rc}): ${out}"
+    fi
+done
+
 # A from-source host compares against a dated .shipped, which stays as recovery material, so its merge copy is
 # <copy>-merge too and lives only while a merge is pending: once the file carries what the copy added, the next run
 # removes it and names it. A same-named file another account owns is not this command's to remove.
