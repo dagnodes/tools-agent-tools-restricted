@@ -616,6 +616,10 @@ Every path in a printed command is quoted for a shell, and a command is
 printed only where no other account can swap or create the name it acts on;
 any other entry is named for review with its type, its owner and the reason
 no command is printed, and a list of removals ends at that entry.
+Where a walk of the configuration directories, a reading of the managed
+files or of the shared assets did not complete, the run does not ask the
+removal question or print a removal command, and keeps every copy; a file whose copies
+it could not read in order keeps its copies the same way.
 Idempotent, and leaves every file as it is when no baseline copy
 is waiting.
 Exits 1 when a merge, a migration or a removal it made failed, 5 when a reading

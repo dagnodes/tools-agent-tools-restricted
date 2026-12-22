@@ -1127,13 +1127,17 @@ that does not report an older baseline, an older copy whose removal fails keepin
 a comparison that cannot complete kept and reported as one, and the removal question through a pseudo-terminal
 (`script`) and through a stubbed confirm that changes the copies while the question waits (a rewrite within one second,
 an arrival during the comparison, a change after the first removal, a refused newest copy whose content is not read,
-and an arrival before a No); the entrypoint line runs `_pu_kind_migrate` read out of the installed helper as text, since
-the fixture root returns ahead of the relabel helper. Every run is under `setsid`, so each prompt takes its own default:
-that is the unattended behaviour and what makes an interactive command reproducible, and the file pins `umask 022`,
-since the command reads a copy only while no group or other account can write it. The boundary half is deployed:
-`boundary/access.sh` covers `settings.json`, the helper directory, and the sticky `.claude` and `.codex`
-in which the agent neither unlinks nor renames a file it does not own, `boundary/providers.sh` and `boundary/filters.sh`
-cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no input this command reads is agent-writable.
+and an arrival before a No); a discovery that did not complete — a copy walk, the merge copies' walk, a collector
+or a reader inside one at status 7, an asset collector's `error` line, an order that does not read again — not asking
+the question, printing a removal or calling the prune, which a recorder around it shows, beside a complete discovery
+as the control, and a merge copy replaced after discovery kept and named; the entrypoint line runs `_pu_kind_migrate`
+read out of the installed helper as text, since the fixture root returns ahead of the relabel helper. Every run is
+under `setsid`, so each prompt takes its own default: that is the unattended behaviour and what makes an interactive
+command reproducible, and the file pins `umask 022`, since the command reads a copy only while no group or other account
+can write it. The boundary half is deployed: `boundary/access.sh` covers `settings.json`, the helper directory,
+and the sticky `.claude` and `.codex` in which the agent neither unlinks nor renames a file it does not own,
+`boundary/providers.sh` and `boundary/filters.sh` cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no
+input this command reads is agent-writable.
 
 `admin-commands.sh` pins the seam that lets a provider package add a domain to `ai-tools-admin` (see
 [providers](providers.rule.md)). What it drives is a dispatch that **execs a file as root**, so every assertion targets

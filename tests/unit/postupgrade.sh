@@ -1073,6 +1073,165 @@ if [[ "${check_rc}" == 5 && "${out}" == *"could not all be listed (the walk exit
 else
     fail "a run whose walk failed (exit ${check_rc}): ${out}"
 fi
+# The copy walks alone fail, so the merge copies' walk lists the root-held merge copy: the prune is not called,
+# which a wrapper recording each call shows, and the kept operator.conf block, a key added over an older accepted copy,
+# does not print a removal. The control is the same fixture with every walk completing, where the prune runs and removes
+# the copy.
+kept_group() {
+    reset_root
+    cp "${SHIPPED_SETTINGS}" "${SETTINGS}"; cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
+    printf 'OPERATORS="root"\n' > "${CONF}"
+    printf '#OPERATORS=[]\n' > "${CONF}.20240101-1.shipped"; touch -d 2024-01-01 "${CONF}.20240101-1.shipped"
+    printf '#OPERATORS=[]\n#NEW_OPTION=1\n' > "${CONF}.rpmnew"
+    printf 'OPERATORS="root"\n' > "${SETTINGS}.rpmnew-merge"; chmod 600 "${SETTINGS}.rpmnew-merge"
+}
+prune_recorder="eval \"real_\$(declare -f _pu_prune_merge_copies)\"
+    _pu_prune_merge_copies() { printf 'prune\n' >> $(printf '%q' "${TESTDIR}/prune.log"); real__pu_prune_merge_copies \"\$@\"; }"
+kept_group
+pu_sourced "find() { local a; for a in \"\$@\"; do [[ \"\${a}\" == '*.rpmnew' ]] && return 7; done; command find \"\$@\"; }
+    ${prune_recorder}"
+if [[ "${check_rc}" == 5 && ! -e "${TESTDIR}/prune.log" && -f "${SETTINGS}.rpmnew-merge" && -f "${SETTINGS}.rpmnew" \
+      && "${out}" != *"sudo rm"* && "${out}" == *"copies kept -- the check did not complete"* ]]; then
+    pass "a run whose copy walks failed does not call the prune, and its kept group prints no removal"
+else
+    fail "a run whose copy walks alone failed (exit ${check_rc}, prune $(cat "${TESTDIR}/prune.log" 2>/dev/null)): ${out}"
+fi
+kept_group
+pu_sourced "${prune_recorder}"
+if [[ "$(cat "${TESTDIR}/prune.log" 2>/dev/null)" == prune && ! -e "${SETTINGS}.rpmnew-merge" \
+      && "${out}" == *"sudo rm -f -- ${CONF}.20240101-1.shipped &&"* ]]; then
+    pass "control: with every walk complete the prune runs once and the kept group prints its removals"
+else
+    fail "control: a complete discovery (exit ${check_rc}, prune $(cat "${TESTDIR}/prune.log" 2>/dev/null)): ${out}"
+fi
+rm -f "${TESTDIR}/prune.log"
+# A failing walk for the merge copies alone keeps the spent copy, and no file is removed.
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
+printf 'OPERATORS="root"\n' > "${CONF}.20200101-1.shipped-merge"; chmod 600 "${CONF}.20200101-1.shipped-merge"
+pu_sourced "find() { local a; for a in \"\$@\"; do [[ \"\${a}\" == '*.shipped-merge' ]] && return 7; done; command find \"\$@\"; }"
+if [[ "${check_rc}" == 5 && -f "${CONF}.rpmnew" && -f "${CONF}.20200101-1.shipped-merge" && "${out}" != *"• removed"* \
+      && "${out}" != *"Spent and superseded"* ]]; then
+    assert_msg MSG-D5D2 "${out}" "the merge-copy walk that did not complete is named"
+    pass "a failing walk for the merge copies alone keeps the spent copy and removes nothing, at exit 5"
+else
+    fail "a failing walk for the merge copies alone (exit ${check_rc}): ${out}"
+fi
+# A collector that exits non-zero, and one that writes an `error` line, leave discovery incomplete: exit 5
+# and the identical copy kept. The asset collector is replaced after the helper loads.
+collector_stubs=('_pu_assets() { return 7; }' "_pu_assets() { printf 'error\tdirectory\t%s\tshared assets not checked\n' /x; }")
+collector_labels=("exits 7 without output" "writes an error line")
+for index in "${!collector_stubs[@]}"; do
+    reset_root
+    printf 'OPERATORS="root"\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
+    pu_sourced "${collector_stubs[index]}"
+    if [[ "${check_rc}" == 5 && -f "${CONF}.rpmnew" && "${out}" != *"Spent and superseded"* ]]; then
+        pass "an asset collector that ${collector_labels[index]} leaves the identical copy kept at exit 5"
+    else
+        fail "an asset collector that ${collector_labels[index]} (exit ${check_rc}): ${out}"
+    fi
+done
+# A reader that fails inside a collector is the collector's failure: the managed-file reader under _pu_managed_pairs,
+# and the agents' asset directory resolver under _pu_assets, each at status 7, exit 5 in the interactive run and write
+# an `error` row under `--check`, and the identical copy is kept. The asset fixture is one managed orientation text
+# with its live copy, the shape that reaches the resolver; control-plane.lib.sh is loaded first, so its include guard
+# keeps the collector's own source of it from replacing the stub.
+reader_stubs=(
+    "ai_tools_providers__list_installed_agents() { printf 'acme\tacme-pkg\tacme\n'; }
+     ai_tools_providers__list_agent_managed_files() { return 7; }"
+    "source /usr/local/lib/ai-tools/control-plane.lib.sh
+     ai_tools_control_plane__list_agent_memory_targets() { return 7; }"
+)
+reader_rows=(managed-pairs shared-assets)
+for index in "${!reader_stubs[@]}"; do
+    reset_root
+    printf 'OPERATORS="root"\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
+    mkdir -p "${ROOT}/usr/share/ai-tools/orientation" "${ROOT}/opt/ai-tools/orientation"
+    printf 'x-ai-tools-managed: true\n' > "${ROOT}/usr/share/ai-tools/orientation/AGENTS.md"
+    cp "${ROOT}/usr/share/ai-tools/orientation/AGENTS.md" "${ROOT}/opt/ai-tools/orientation/AGENTS.md"
+    pu_sourced "${reader_stubs[index]}" --check
+    check_status="${check_rc}"; check_out="${out}"
+    pu_sourced "${reader_stubs[index]}"
+    if [[ "${check_status}" == 5 && "$(out="${check_out}"; count_rows error)" -ge 1 && "${check_rc}" == 5 \
+          && -f "${CONF}.rpmnew" && "${out}" != *"Spent and superseded"* && "${check_out}" == *"exited 7"* ]]; then
+        pass "a reader at status 7 inside the ${reader_rows[index]} collector is an error under --check and exit 5 interactively, the copy kept"
+    else
+        fail "a reader at status 7 inside the ${reader_rows[index]} collector (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
+    fi
+done
+# A merge copy replaced after discovery listed it -- by another account's file, and by a directory -- is kept and named,
+# and the prune removes the one still at the identity it read.
+for replacement in foreign directory; do
+    reset_root
+    printf 'OPERATORS="root"\n' > "${CONF}"
+    printf 'OPERATORS="root"\n' > "${CONF}.rpmnew-merge"; chmod 600 "${CONF}.rpmnew-merge"
+    printf 'OPERATORS="root"\n' > "${CONF}.20200101-1.shipped-merge"; chmod 600 "${CONF}.20200101-1.shipped-merge"
+    q_merge="$(printf '%q' "${CONF}.rpmnew-merge")"
+    if [[ "${replacement}" == foreign ]]; then
+        swap="rm -f ${q_merge}; printf 'x\n' > ${q_merge}; chown 65534 ${q_merge}"
+    else
+        swap="rm -f ${q_merge}; mkdir ${q_merge}"
+    fi
+    pu_sourced "eval \"real_\$(declare -f _pu_ask_removals)\"
+        _pu_ask_removals() { ${swap}; real__pu_ask_removals \"\$@\"; }"
+    if [[ -e "${CONF}.rpmnew-merge" && ! -e "${CONF}.20200101-1.shipped-merge" \
+          && "${out}" == *"• kept ${CONF}.rpmnew-merge -- the file changed during this run"* \
+          && "${out}" == *"• removed ${CONF}.20200101-1.shipped-merge"* && "${check_rc}" == 4 ]]; then
+        pass "a merge copy replaced after discovery by a ${replacement} is kept and named, and an unchanged one is removed"
+    else
+        fail "a merge copy replaced after discovery by a ${replacement} (exit ${check_rc}): ${out}"
+    fi
+done
+# The failed reading of a copy order holds back that file's removals. A failed directory walk does not print a removal
+# for the pair the registry's names find; an order that does not read again at the block's close does not print one
+# and exits 5; and an older copy replaced by a link while the question waits, then No, does not print a removal
+# of the newest.
+kept_group
+pu_sourced 'find() { return 7; }'
+if [[ "${check_rc}" == 5 && "${out}" != *"sudo rm"* && "${out}" == *"copies kept -- the check did not complete"* ]]; then
+    pass "a failed directory walk prints no removal for the copies the registry's names find"
+else
+    fail "a failed directory walk over a kept group (exit ${check_rc}): ${out}"
+fi
+kept_group
+pu_sourced "eval \"real_\$(declare -f ai_tools_conf__read_baseline_copies)\"
+    ai_tools_conf__read_baseline_copies() { [[ -z \"\${AT_CLOSE-}\" ]] || return 1; real_ai_tools_conf__read_baseline_copies \"\$@\"; }
+    eval \"real_\$(declare -f _pu_close_block)\"
+    _pu_close_block() { AT_CLOSE=1; real__pu_close_block \"\$@\"; unset AT_CLOSE; }"
+if [[ "${check_rc}" == 5 && "${out}" != *"sudo rm -f -- ${CONF}"* && -f "${CONF}.rpmnew" && -f "${CONF}.20240101-1.shipped" ]]; then
+    assert_msg MSG-V3X2 "${out}" "an order that does not read at the block's close is named"
+    pass "an order that does not read at the block's close prints no removal for that file and exits 5"
+else
+    fail "an order failing at the block's close (exit ${check_rc}): ${out}"
+fi
+spent_pair_link() {
+    reset_root
+    printf 'OPERATORS="root"\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
+    printf 'B=b\n' > "${CONF}.20240101-1.shipped"; touch -d 2024-01-01 "${CONF}.20240101-1.shipped"
+}
+spent_pair_link
+q_older="$(printf '%q' "${CONF}.20240101-1.shipped")"
+pu_sourced "ai_tools_msg__confirm() { rm -f ${q_older}; ln -s /etc/hostname ${q_older}; return 1; }"
+if [[ "${out}" != *"sudo rm -f -- ${CONF}.rpmnew"* && -f "${CONF}.rpmnew" && "${check_rc}" == 4 ]]; then
+    assert_msg MSG-G7P9 "${out}" "an older copy replaced by a link before a No is named as a change"
+    pass "an older copy replaced by a link while the question waits, then No, prints no removal of the newest"
+else
+    fail "an older copy replaced by a link before a No (exit ${check_rc}): ${out}"
+fi
+# A removal list ends at its first entry that takes a review, with the line asking for it to be reviewed first
+# where newer copies follow. The removal matrix is replaced to give the middle entry a review.
+# shellcheck disable=SC2016  # the body is the inner shell's
+held_out="$(bash -c 'source "$1"
+    _pu_format_removal() {
+        if [[ "$1" == */b ]]; then _PU_REVIEW_ENTRY="regular file, owner x:y"; _PU_REVIEW_TEXT="Review this entry by hand. A reason."; return 1; fi
+        printf -v _PU_REMOVAL_COMMAND "sudo rm -f -- %q" "$1"
+    }
+    _pu_print_removal_list /p/a /p/b /p/c' _ "${HELPER}" 2>&1)" || true
+if [[ "${held_out}" == $'      sudo rm -f -- /p/a\n      /p/b -- regular file, owner x:y\n      Review this entry by hand. A reason.\n      Review this entry before removing any newer copies.' ]]; then
+    pass "a removal list ends at the entry that takes a review, which is to be reviewed before the newer copies"
+else
+    fail "a removal list over a review entry: $(printf '%q' "${held_out}")"
+fi
 
 # ── (J) What a reader takes as a baseline copy, and what the run prints for the rest ───────────────────────
 # A copy is read only where root holds it, and the file beside it only where the same test holds. Every other entry

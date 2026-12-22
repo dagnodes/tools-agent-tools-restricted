@@ -749,6 +749,10 @@ the entrypoint relabel helper is not installed: ${RELABEL_ENTRYPOINT_BIN} \-\- i
 WARNING.
 proceeding without the relabel lock: ${AI_TOOLS_RELABEL__LOCK_NOTE}
 .TP
+.B MSG-G4B7
+WARNING.
+Could not list the managed files declared in the agent manifests (exit status ${_PU_MANAGED_PAIRS_STATUS}). All baseline copies were kept. Run atr admin system post\-upgrade again.
+.TP
 .B MSG-G4R6
 WARNING.
 The file or its baseline copies changed since the question was asked. All copies of $(_pu_san "${file}") are kept. Run atr admin system post\-upgrade again.
@@ -969,6 +973,10 @@ semodule failed to remove ai_tools_${name}
 ERROR.
 assets: the write of AI_TOOLS_ASSETS to ${conf} was not confirmed (writer status ${rc}), so the file holds the list it held or the one this call wrote${backup:+; the file as it was is ${backup}} \-\- read the line, then run atr admin assets reconcile to bring the links in line with it
 .TP
+.B MSG-Q9B5
+WARNING.
+Could not check the shared assets (exit status ${_PU_ASSETS_STATUS}). All baseline copies were kept. Run atr admin system post\-upgrade again.
+.TP
 .B MSG-R3M6
 ERROR.
 assets enable \-\-set: '$(ai_tools_log__sanitize "${set}")' is not a set name \-\- 1\-64 characters of a\-z, 0\-9 and single hyphens; AI_TOOLS_ASSETS is unchanged
@@ -1060,6 +1068,10 @@ no such user: ${user}
 .B MSG-V3M3
 ERROR.
 assets: ${conf} could not be backed up, so AI_TOOLS_ASSETS was not written
+.TP
+.B MSG-V3X2
+WARNING.
+Could not determine the order of the baseline copies of $(_pu_san "$1"). All copies were kept to avoid making an older copy current. Run atr admin system post\-upgrade again.
 .TP
 .B MSG-V5J3
 ERROR.

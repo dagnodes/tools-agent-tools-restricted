@@ -1316,22 +1316,31 @@ _pu_san() { ai_tools_log__sanitize "$1"; }
 # is recorded for the removal question (_pu_record_spent); a copy whose comparison did not complete is kept and named;
 # and a copy that is kept names its removal, the copies it supersedes first, behind "carry over what you want by hand"
 # where the block left something to carry over (_PU_BLOCK_PENDING) and as the operator's to run where it differs in its
-# layout alone.
+# layout alone. A run whose discovery did not complete does not record a spent copy or print a removal, and an order
+# that does not read again does not print one for that file (_pu_read_file_copies).
 _pu_close_block() {
     local file="$1" kind="$2" copy="$3" status=0
     local -a copies=()
     if [[ -n "${4-}" ]]; then status="$4"; else _pu_evaluate_copy "${file}" "${kind}" "${copy}" || status=$?; fi
     case "${status}" in
-        0)  _pu_record_spent "${file}" "${kind}" "${copy}"
+        0)  if ! _pu_is_discovery_complete; then
+                _pu_say info "copies kept -- the check did not complete, so removal may be unsafe"
+                return 0
+            fi
+            _pu_record_spent "${file}" "${kind}" "${copy}"
             _pu_say ok "nothing is left to carry over -- the copy is listed for removal below"
             return 0 ;;
         2)  _pu_comparison_incomplete "${file}" "${copy}" "${_PU_EVAL_REASON}"
             return 0 ;;
     esac
-    _pu_read_file_copies copies "${file}" "${copy}"
+    (( ! _PU_BLOCK_PENDING )) || _pu_left merge
+    if ! _pu_is_discovery_complete; then
+        _pu_say info "copies kept -- the check did not complete, so removal may be unsafe"
+        return 0
+    fi
+    _pu_read_file_copies copies "${file}" "${copy}" || return 0
     if (( _PU_BLOCK_PENDING )); then
         _pu_say act "carry over what you want by hand, then remove:"
-        _pu_left merge
     else
         _pu_say ok "nothing is left to carry over -- remove the copy when you are ready:"
         _pu_left removal "${#copies[@]}"
@@ -1628,31 +1637,30 @@ _pu_place_merge_copy() {
 _PU_MERGE_WRITTEN=()
 _PU_PLACEMENT_FAILURE=""
 
-# _pu_prune_merge_copies <root>: remove each root-owned <copy>-merge under the scanned locations that this run did not
-# write, naming it. A merge copy carries the live file's values, so it exists only while the report asks for a merge:
-# once the operator has merged, removed the package copy, or a .shipped copy stays behind as recovery material, the next
-# run removes it. A same-named file of another owner -- one the sandbox account placed in its own config directory -- is
-# not this command's to remove and is left as it is. Removal unlinks the name and does not follow it. A walk that did
-# not complete is named, and the run does not remove a merge copy, since a run that could not list every copy does not
-# remove one.
+# _pu_prune_merge_copies: remove each merge copy discovery listed (_PU_MERGE_COPIES) that this run did not write, naming
+# it. A merge copy carries the live file's values, so it exists only while the report asks for a merge: once
+# the operator has merged, removed the package copy, or a .shipped copy stays behind as recovery material, the next run
+# removes it. Discovery lists root's regular files alone, so a same-named file of another owner -- one the sandbox
+# account placed in its own config directory -- is not this command's to remove and is left as it is. Each name is read
+# again by lstat before it is removed: root's regular file, one link, at the identity discovery read; a name
+# that changed is kept and named, and one that is gone is passed over. Removal unlinks the name and does not follow it.
+# The caller runs this only where discovery completed, since a run that could not list every copy does not remove one.
 _pu_prune_merge_copies() {
-    local root="$1" dir copy written list status
-    local -a copies=()
-    for dir in "${POSTUPGRADE_DIRS[@]}"; do
-        [[ -d "${root}${dir}" ]] || continue
-        list="${_PU_SCRATCH}/merge-copies"; status=0
-        { find "${root}${dir}" -maxdepth 3 -type f -uid 0 \( -name '*.rpmnew-merge' -o -name '*.shipped-merge' \) \
-            -print0 2>/dev/null > "${list}"; } || status=$?
-        if (( status != 0 )); then
-            _pu_report_walk_failure "${root}${dir}" "${status}"
-            return 0
-        fi
-        mapfile -d '' -t -O "${#copies[@]}" copies < "${list}"
-    done
-    for copy in "${copies[@]+"${copies[@]}"}"; do
+    local copy_index copy written type owner_uid links
+    for copy_index in "${!_PU_MERGE_COPIES[@]}"; do
+        copy="${_PU_MERGE_COPIES[copy_index]}"
         for written in "${_PU_MERGE_WRITTEN[@]+"${_PU_MERGE_WRITTEN[@]}"}"; do
             [[ "${copy}" == "${written}" ]] && continue 2
         done
+        [[ -e "${copy}" || -L "${copy}" ]] || continue
+        if ! IFS='|' read -r type owner_uid links < <(LC_ALL=C stat -c '%F|%u|%h' -- "${copy}" 2>/dev/null) \
+                || [[ "${type}" != 'regular file' && "${type}" != 'regular empty file' ]] \
+                || [[ "${owner_uid}" != 0 || "${links}" != 1 ]] \
+                || [[ "$(_pu_read_copy_identity "${copy}")" != "${_PU_MERGE_IDENTITIES[copy_index]}" ]]; then
+            printf '%s• kept %s -- the file changed during this run%s\n' "${_PU_DIM}" "$(_pu_san "${copy}")" "${_PU_RST}"
+            _pu_left warning
+            continue
+        fi
         rm -f -- "${copy}" && printf '%s• removed %s -- no merge is pending for it%s\n' "${_PU_DIM}" "$(_pu_san "${copy}")" "${_PU_RST}"
     done
 }
@@ -1830,19 +1838,58 @@ _pu_check_live() {
     return 1
 }
 
-# Discovery (_pu_discover), which the interactive run and `--check` read: the files with an accepted copy waiting, each
-# with its treatment, its label and its newest copy; each entry under a copy's name the test refuses; each accepted
-# .rpmnew whose file has no entry; and each walk that did not complete, after which the run does not remove a copy.
+# Discovery (_pu_discover), which the interactive run and `--check` read before either decides or prints a removal:
+# the files with an accepted copy waiting, each with its treatment, its label and its newest copy; each entry
+# under a copy's name the test refuses; each accepted .rpmnew whose file has no entry; the dated copies kept as recovery
+# material; the merge copies root wrote, each at the identity read for it; the lines of the managed-pairs and asset
+# collectors with each one's status; and each walk that did not complete, with the item its row carries. A walk
+# or a collector that did not complete, an `error` line a collector wrote, and an order that did not read each leave
+# discovery incomplete (_PU_DISCOVERY_FAILURES), after which the run does not ask, prune or print a removal.
 _PU_ENTRY_FILES=()
 _PU_ENTRY_KINDS=()
 _PU_ENTRY_LABELS=()
 _PU_ENTRY_COPIES=()
 _PU_UNTRUSTED=()
 _PU_ORPHANS=()
+_PU_KEPT_COPIES=()
+_PU_MERGE_COPIES=()
+_PU_MERGE_IDENTITIES=()
+_PU_MANAGED_PAIR_LINES=()
+_PU_MANAGED_PAIRS_STATUS=0
+_PU_ASSET_LINES=()
+_PU_ASSETS_STATUS=0
 _PU_WALK_FAILED_DIRS=()
 _PU_WALK_FAILED_STATUS=()
+_PU_WALK_FAILED_ITEMS=()
+_PU_DISCOVERY_FAILURES=0
+declare -A _PU_ORDER_FAILED=()
 _PU_ROOT=""
 _PU_SCRATCH=""
+
+# _pu_is_discovery_complete: succeed where every walk, every collector and every order discovery read completed.
+_pu_is_discovery_complete() { (( _PU_DISCOVERY_FAILURES == 0 )); }
+
+# _pu_record_walk_failure <directory> <status> <item>: one walk discovery could not complete, which leaves discovery
+# incomplete. <item> is the component the walk's `error` row carries under `--check`: `copies`, `merge-copies`
+# or `kept-copies`.
+_pu_record_walk_failure() {
+    _PU_WALK_FAILED_DIRS+=("$1"); _PU_WALK_FAILED_STATUS+=("$2"); _PU_WALK_FAILED_ITEMS+=("$3")
+    _PU_DISCOVERY_FAILURES=$(( _PU_DISCOVERY_FAILURES + 1 ))
+}
+
+# _pu_record_order_failure <file>: the order of <file>'s accepted copies did not read, once a run per file: an `error`
+# row under `--check`, MSG-V3X2 interactively, and an incomplete reading either way. A reader of the order does not
+# print a removal or make a comparison for that file.
+_pu_record_order_failure() {
+    [[ -z "${_PU_ORDER_FAILED[$1]+set}" ]] || return 0
+    _PU_ORDER_FAILED["$1"]=1
+    if [[ "${_PU_MODE}" == check ]]; then
+        _pu_write_finding error file "$1" "could not determine the order of the baseline copies" copy-order
+        return 0
+    fi
+    warn MSG-V3X2 "Could not determine the order of the baseline copies of $(_pu_san "$1"). All copies were kept to avoid making an older copy current. Run atr admin system post-upgrade again."
+    _pu_incomplete
+}
 
 # _pu_discover <root>: fill the discovery state, in the run's own shell. The names come from a walk of each directory
 # in POSTUPGRADE_DIRS and the copy names of each registry file, read NUL-separated so a name holding a line feed
@@ -1850,7 +1897,7 @@ _PU_SCRATCH=""
 # beside a copy takes the live test (_pu_check_live), and its copies are the order ai_tools_conf__read_baseline_copies
 # reads. A registry file keeps its treatment and label; any other takes `keyval` for a `*.conf` and `show` otherwise.
 _pu_discover() {
-    local root="$1" entry file kind label dir list status candidate
+    local root="$1" entry file kind label dir list status candidate line
     local -a found=() candidates=() copies=()
     local -A discovered=() has_copy=() registry_kind=() registry_label=() untrusted_seen=()
     for entry in "${POSTUPGRADE_FILES[@]}"; do
@@ -1866,9 +1913,7 @@ _pu_discover() {
         list="${_PU_SCRATCH}/copy-names"; status=0
         { find "${root}${dir}" -maxdepth 3 \( -name '*.rpmnew' -o -name '*.shipped' \) -print0 2>/dev/null \
             | LC_ALL=C sort -z > "${list}"; } || status=$?
-        if (( status != 0 )); then
-            _PU_WALK_FAILED_DIRS+=("${root}${dir}"); _PU_WALK_FAILED_STATUS+=("${status}")
-        fi
+        (( status == 0 )) || _pu_record_walk_failure "${root}${dir}" "${status}" copies
         mapfile -d '' -t -O "${#found[@]}" found < "${list}"
     done
     for candidate in "${found[@]+"${found[@]}"}"; do
@@ -1889,7 +1934,8 @@ _pu_discover() {
             1)  continue ;;
         esac
         if ! ai_tools_conf__read_baseline_copies copies "${file}"; then
-            _PU_WALK_FAILED_DIRS+=("${file%/*}"); _PU_WALK_FAILED_STATUS+=(1)
+            _pu_record_order_failure "${file}"
+            _PU_DISCOVERY_FAILURES=$(( _PU_DISCOVERY_FAILURES + 1 ))
             continue
         fi
         (( ${#copies[@]} > 0 )) || continue
@@ -1902,17 +1948,56 @@ _pu_discover() {
         _PU_ENTRY_FILES+=("${file}"); _PU_ENTRY_KINDS+=("${kind}"); _PU_ENTRY_LABELS+=("${label}")
         _PU_ENTRY_COPIES+=("${copies[-1]}")
     done
+    _pu_discover_merge_copies "${root}"
+    _pu_read_kept_copies _PU_KEPT_COPIES "${root}" || _pu_record_walk_failure "${root:-/}" 1 kept-copies
+    ai_tools_records_base__read_collector _PU_MANAGED_PAIR_LINES _PU_MANAGED_PAIRS_STATUS _pu_managed_pairs "${root}"
+    (( _PU_MANAGED_PAIRS_STATUS == 0 )) || _PU_DISCOVERY_FAILURES=$(( _PU_DISCOVERY_FAILURES + 1 ))
+    ai_tools_records_base__read_collector _PU_ASSET_LINES _PU_ASSETS_STATUS _pu_assets "${root}"
+    (( _PU_ASSETS_STATUS == 0 )) || _PU_DISCOVERY_FAILURES=$(( _PU_DISCOVERY_FAILURES + 1 ))
+    for line in "${_PU_ASSET_LINES[@]+"${_PU_ASSET_LINES[@]}"}"; do
+        [[ "${line%%$'\t'*}" != error ]] || _PU_DISCOVERY_FAILURES=$(( _PU_DISCOVERY_FAILURES + 1 ))
+    done
 }
 
-# _pu_read_file_copies <array-name> <file> <newest>: the accepted copies of <file>, oldest first, ending at <newest>,
-# the list a removal of <newest> names; <newest> alone where the order no longer ends at it.
+# _pu_discover_merge_copies <root>: list each root-owned <copy>-merge under the scanned locations into _PU_MERGE_COPIES,
+# with the identity read for it in _PU_MERGE_IDENTITIES, the names _pu_prune_merge_copies takes. A walk that did not
+# complete is recorded and leaves discovery incomplete.
+_pu_discover_merge_copies() {
+    local root="$1" dir list status copy
+    local -a found=()
+    for dir in "${POSTUPGRADE_DIRS[@]}"; do
+        [[ -d "${root}${dir}" ]] || continue
+        list="${_PU_SCRATCH}/merge-copies"; status=0
+        { find "${root}${dir}" -maxdepth 3 -type f -uid 0 \( -name '*.rpmnew-merge' -o -name '*.shipped-merge' \) \
+            -print0 2>/dev/null > "${list}"; } || status=$?
+        if (( status != 0 )); then
+            _pu_record_walk_failure "${root}${dir}" "${status}" merge-copies
+            continue
+        fi
+        mapfile -d '' -t -O "${#found[@]}" found < "${list}"
+    done
+    for copy in "${found[@]+"${found[@]}"}"; do
+        _PU_MERGE_COPIES+=("${copy}"); _PU_MERGE_IDENTITIES+=("$(_pu_read_copy_identity "${copy}")")
+    done
+}
+
+# _pu_read_file_copies <array-name> <file> <newest>: set the array to the accepted copies of <file>, oldest first,
+# ending at <newest>, the list a removal of <newest> names. An order that does not read, or no longer ends at <newest>,
+# leaves the array empty and returns 1 after recording the failure (_pu_record_order_failure), and so does every later
+# read of that file's order in the run: the newest copy alone is not a list a removal can take, since removing it would
+# leave an older copy the reference.
 _pu_read_file_copies() {
     local -n _pu_file_copies_out="$1"
-    local file="$2" newest="$3"
-    ai_tools_conf__read_baseline_copies _pu_file_copies_out "${file}" || _pu_file_copies_out=()
-    if (( ${#_pu_file_copies_out[@]} == 0 )) || [[ "${_pu_file_copies_out[-1]}" != "${newest}" ]]; then
-        _pu_file_copies_out=("${newest}")
+    local _removal_file="$2" _removal_newest="$3"
+    _pu_file_copies_out=()
+    [[ -z "${_PU_ORDER_FAILED[${_removal_file}]+set}" ]] || return 1
+    if ai_tools_conf__read_baseline_copies _pu_file_copies_out "${_removal_file}" \
+            && (( ${#_pu_file_copies_out[@]} > 0 )) && [[ "${_pu_file_copies_out[-1]}" == "${_removal_newest}" ]]; then
+        return 0
     fi
+    _pu_file_copies_out=()
+    _pu_record_order_failure "${_removal_file}"
+    return 1
 }
 
 # _pu_evaluate_copy <file> <kind> <copy>: decide whether <copy> holds anything <file> lacks, on positive evidence alone.
@@ -2028,44 +2113,50 @@ _pu_is_copy_list_current() {
 # and does not take a removal, since a second run lists its copies as they are. A run whose discovery did not complete
 # does not ask, since a copy it did not see may be newer than the one it would remove.
 _pu_ask_removals() {
-    local i j file listed_count
-    local -a copies=() listed_paths=() listed_identities=() listed_start=() listed_counts=()
+    local i j listed_index listed_count
+    local -a copies=() listed_files=() listed_paths=() listed_identities=() listed_start=() listed_counts=()
     (( ${#_PU_SPENT_FILES[@]} > 0 )) || return 0
-    (( ${#_PU_WALK_FAILED_DIRS[@]} == 0 )) || return 0
-    _PU_NAME="copies"
-    ai_tools_msg__headline "Spent and superseded baseline copies" 1
+    _pu_is_discovery_complete || return 0
     for i in "${!_PU_SPENT_FILES[@]}"; do
-        file="${_PU_SPENT_FILES[i]}"
-        _pu_read_file_copies copies "${file}" "${_PU_SPENT_COPIES[i]}"
-        listed_start+=("${#listed_paths[@]}"); listed_counts+=("${#copies[@]}")
-        printf '  %s:\n' "$(_pu_san "${file}")"
+        _pu_read_file_copies copies "${_PU_SPENT_FILES[i]}" "${_PU_SPENT_COPIES[i]}" || continue
+        listed_files+=("${i}"); listed_start+=("${#listed_paths[@]}"); listed_counts+=("${#copies[@]}")
         for (( j = 0; j < ${#copies[@]}; j++ )); do
             listed_paths+=("${copies[j]}"); listed_identities+=("$(_pu_read_copy_identity "${copies[j]}")")
-            if (( j < ${#copies[@]} - 1 )); then
-                printf '    superseded  %s\n' "$(_pu_san "${copies[j]}")"
+        done
+    done
+    (( ${#listed_files[@]} > 0 )) || return 0
+    _PU_NAME="copies"
+    ai_tools_msg__headline "Spent and superseded baseline copies" 1
+    for listed_index in "${!listed_files[@]}"; do
+        printf '  %s:\n' "$(_pu_san "${_PU_SPENT_FILES[listed_files[listed_index]]}")"
+        for (( j = 0; j < listed_counts[listed_index]; j++ )); do
+            if (( j < listed_counts[listed_index] - 1 )); then
+                printf '    superseded  %s\n' "$(_pu_san "${listed_paths[listed_start[listed_index] + j]}")"
             else
-                printf '    spent       %s\n' "$(_pu_san "${copies[j]}")"
+                printf '    spent       %s\n' "$(_pu_san "${listed_paths[listed_start[listed_index] + j]}")"
             fi
         done
     done
     if ai_tools_msg__confirm "  Remove these copies?" y; then
-        for i in "${!_PU_SPENT_FILES[@]}"; do
+        for listed_index in "${!listed_files[@]}"; do
+            i="${listed_files[listed_index]}"
             _pu_remove_file_copies "${_PU_SPENT_FILES[i]}" "${_PU_SPENT_KINDS[i]}" \
-                "${listed_paths[@]:listed_start[i]:listed_counts[i]}" -- \
-                "${listed_identities[@]:listed_start[i]:listed_counts[i]}"
+                "${listed_paths[@]:listed_start[listed_index]:listed_counts[listed_index]}" -- \
+                "${listed_identities[@]:listed_start[listed_index]:listed_counts[listed_index]}"
         done
         return 0
     fi
     printf '  kept -- remove them with:\n'
-    for i in "${!_PU_SPENT_FILES[@]}"; do
-        listed_count="${listed_counts[i]}"
-        if ! _pu_is_copy_list_current "${_PU_SPENT_FILES[i]}" "${listed_paths[@]:listed_start[i]:listed_count}" -- \
-                "${listed_identities[@]:listed_start[i]:listed_count}"; then
+    for listed_index in "${!listed_files[@]}"; do
+        i="${listed_files[listed_index]}"; listed_count="${listed_counts[listed_index]}"
+        if ! _pu_is_copy_list_current "${_PU_SPENT_FILES[i]}" \
+                "${listed_paths[@]:listed_start[listed_index]:listed_count}" -- \
+                "${listed_identities[@]:listed_start[listed_index]:listed_count}"; then
             warn MSG-G7P9 "The baseline copies of $(_pu_san "${_PU_SPENT_FILES[i]}") changed while waiting for your answer. No copies were removed. Run atr admin system post-upgrade again for an updated removal list."
             _pu_left warning
             continue
         fi
-        _pu_print_removal_list "${listed_paths[@]:listed_start[i]:listed_count}"
+        _pu_print_removal_list "${listed_paths[@]:listed_start[listed_index]:listed_count}"
         _pu_left removal "${listed_count}"
     done
 }
@@ -2232,14 +2323,16 @@ _pu_format_write() {
 }
 
 # _pu_untrusted_report: a block per entry under a copy's name the test refused, with its removal where the matrix gives
-# one and a review otherwise. The entry is not read, merged, compared or ordered.
+# one and discovery completed, and a review otherwise. The entry is not read, merged, compared or ordered.
 _pu_untrusted_report() {
     local path
     for path in "${_PU_UNTRUSTED[@]+"${_PU_UNTRUSTED[@]}"}"; do
         _PU_NAME="$(_pu_san "${path##*/}")"
         ai_tools_msg__headline "${_PU_NAME} -- untrusted baseline copy" 1 "$(_pu_san "${path}")"
         _pu_say act "$(_pu_describe_refusal "${path}" copy)"
-        if _pu_format_removal "${path}"; then
+        if ! _pu_is_discovery_complete; then
+            _pu_say info "copies kept -- the check did not complete, so removal may be unsafe"
+        elif _pu_format_removal "${path}"; then
             _pu_say info "remove it:"
             printf '      %s\n' "${_PU_REMOVAL_COMMAND}"
         else
@@ -2249,10 +2342,19 @@ _pu_untrusted_report() {
     done
 }
 
-# _pu_walk_report: name each walk discovery could not complete; the run then does not remove a copy.
+# _pu_walk_report: name each walk and each collector discovery could not complete, each an incomplete reading; the run
+# then does not remove a copy. An `error` line an asset collector wrote is named in the asset block.
 _pu_walk_report() {
     local i
     for i in "${!_PU_WALK_FAILED_DIRS[@]}"; do _pu_report_walk_failure "${_PU_WALK_FAILED_DIRS[i]}" "${_PU_WALK_FAILED_STATUS[i]}"; done
+    if (( _PU_MANAGED_PAIRS_STATUS != 0 )); then
+        warn MSG-G4B7 "Could not list the managed files declared in the agent manifests (exit status ${_PU_MANAGED_PAIRS_STATUS}). All baseline copies were kept. Run atr admin system post-upgrade again."
+        _pu_incomplete
+    fi
+    if (( _PU_ASSETS_STATUS != 0 )); then
+        warn MSG-Q9B5 "Could not check the shared assets (exit status ${_PU_ASSETS_STATUS}). All baseline copies were kept. Run atr admin system post-upgrade again."
+        _pu_incomplete
+    fi
 }
 
 # _pu_report_walk_failure <dir> <status>: one walk under <dir> that did not complete, named and counted as a reading
@@ -2294,20 +2396,34 @@ _pu_ask_gaps() {
 
 # _pu_managed_pairs <root>: "<live>\t<reference>" per managed file an installed agent's manifest declares
 # (ai_tools_providers__list_agent_managed_files), both paths under <root>. The manifests are read under <root> as well,
-# so the unit suite drives the check against fixture manifests. Returns 1, printing nothing, when the provider library
-# did not load.
+# so the unit suite drives the check against fixture manifests. Each reader is read with its exit status
+# (ai_tools_records_base__read_collector), and a reader that fails is this collector's failure: it returns that status
+# after the pairs it read, and 1, printing nothing, when the provider library did not load.
 _pu_managed_pairs() {
-    local root="$1" agent live reference
+    local root="$1" agent_line agent pair_line live reference agents_status=0 pairs_status=0
+    local -a agent_lines=() pair_lines=()
     declare -F ai_tools_providers__list_agent_managed_files >/dev/null 2>&1 || return 1
     # shellcheck disable=SC2034  # read by the provider functions this one calls, which see it through dynamic scope
     local AI_TOOLS_AGENTS_DIR="${root}${AI_TOOLS_AGENTS_DIR}"
-    while IFS=$'\t' read -r agent _ _; do
+    ai_tools_records_base__read_collector agent_lines agents_status _pu_run_quietly \
+        ai_tools_providers__list_installed_agents
+    (( agents_status == 0 )) || return "${agents_status}"
+    for agent_line in "${agent_lines[@]+"${agent_lines[@]}"}"; do
+        IFS=$'\t' read -r agent _ _ <<< "${agent_line}"
         [[ -n "${agent}" ]] || continue
-        while IFS=$'\t' read -r live reference; do
+        ai_tools_records_base__read_collector pair_lines pairs_status _pu_run_quietly \
+            ai_tools_providers__list_agent_managed_files "${agent}"
+        for pair_line in "${pair_lines[@]+"${pair_lines[@]}"}"; do
+            IFS=$'\t' read -r live reference <<< "${pair_line}"
             printf '%s\t%s\n' "${root}${live}" "${root}${reference}"
-        done < <(ai_tools_providers__list_agent_managed_files "${agent}" 2>/dev/null)
-    done < <(ai_tools_providers__list_installed_agents 2>/dev/null)
+        done
+        (( pairs_status == 0 )) || return "${pairs_status}"
+    done
 }
+
+# _pu_run_quietly <command> [<arg>...]: run <command> with its stderr discarded, the reader a collector's own readers
+# run through: a provider resolver reports a refusal on stderr, which the report names from the collector's status.
+_pu_run_quietly() { "$@" 2>/dev/null; }
 
 # _pu_merge_command <file> <copy>: the command that merges a file with its package copy side by side, the file
 # on the left. sudoedit reads each as root into a temporary copy the invoking user owns, runs the merge tool
@@ -2325,9 +2441,10 @@ _pu_merge_command() {
 # would not carry over. The live file and its reference each take the live test first, and the .rpmnew the merge runs
 # against is recreated only where the write matrix prints the command (_pu_format_write).
 _pu_key_gaps() {
-    local root="$1" live reference keys key rpmnew
+    local root="$1" pair_line live reference keys key rpmnew
     local -a missing=()
-    while IFS=$'\t' read -r live reference; do
+    for pair_line in "${_PU_MANAGED_PAIR_LINES[@]+"${_PU_MANAGED_PAIR_LINES[@]}"}"; do
+        IFS=$'\t' read -r live reference <<< "${pair_line}"
         _pu_check_live "${live}" || continue
         _pu_check_live "${reference}" || continue
         cmp -s "${live}" "${reference}" && continue
@@ -2353,7 +2470,7 @@ _pu_key_gaps() {
         [[ -e "${rpmnew}" || -L "${rpmnew}" ]] || printf '      sudo cp -- %q %q\n' "${reference}" "${rpmnew}"
         printf '      %s\n' "$(_pu_merge_command "${live}" "${rpmnew}")"
         _pu_say info "then remove $(_pu_san "${rpmnew}") -- this command does not edit the file, since its contents are yours"
-    done < <(_pu_managed_pairs "${root}")
+    done
 }
 
 # _pu_orphan_report: a block per accepted package copy whose file has no entry, naming the two ways to settle it, each
@@ -2370,7 +2487,9 @@ _pu_orphan_report() {
         else
             _pu_say act "${_PU_WRITE_REVIEW}"
         fi
-        if _pu_format_removal "${path}"; then
+        if ! _pu_is_discovery_complete; then
+            _pu_say info "copies kept -- the check did not complete, so removal may be unsafe"
+        elif _pu_format_removal "${path}"; then
             printf '      %s\n' "${_PU_REMOVAL_COMMAND}"
         else
             _pu_say act "${_PU_REVIEW_TEXT}"
@@ -2380,20 +2499,21 @@ _pu_orphan_report() {
 }
 
 # _pu_asset_report <root>: one block for the shared skills, subagents and orientation text whose live copy or agent link
-# is not the one provisioning places. A missing asset or link needs the operator; an outdated or overridden one is named
-# as their choice.
+# is not the one provisioning places, from the lines discovery read (_PU_ASSET_LINES). A missing asset or link needs
+# the operator; an outdated or overridden one is named as their choice; an `error` line is a reading that did not
+# complete.
 _pu_asset_report() {
     local state path detail needs=0
-    local -a lines=()
-    mapfile -t lines < <(_pu_assets "$1")
+    local -a lines=("${_PU_ASSET_LINES[@]+"${_PU_ASSET_LINES[@]}"}")
     (( ${#lines[@]} > 0 )) || return 0
     _PU_NAME="assets"
     ai_tools_msg__headline "shared skills, subagents and orientation" 1 "$1/opt/ai-tools"
     for path in "${lines[@]}"; do
         IFS=$'\t' read -r state _ path detail <<< "${path}"
         case "${state}" in
-            asset-missing|asset-unlinked|error) _pu_say act "$(_pu_san "${path}") -- ${detail}"; needs=1 ;;
-            *)                                  _pu_say info "$(_pu_san "${path}") -- ${detail}" ;;
+            asset-missing|asset-unlinked) _pu_say act "$(_pu_san "${path}") -- ${detail}"; needs=1 ;;
+            error)                        _pu_say err "$(_pu_san "${path}") -- ${detail}"; _pu_incomplete ;;
+            *)                            _pu_say info "$(_pu_san "${path}") -- ${detail}" ;;
         esac
     done
     (( ! needs )) || _pu_left warning
@@ -2460,28 +2580,24 @@ _pu_read_kept_copies() {
     return "${failed}"
 }
 
-# _pu_sidecars <root> [<reference>...]: list the dated copies _pu_read_kept_copies reads, so an operator learns they
-# exist, each with its removal where the matrix gives one (_pu_format_removal), leaving out each <reference> -- a copy
-# _pu_report compared a file with, which has a block of its own -- and every accepted copy of a file the removal
-# question lists. A .bak is the only copy that restores host tuning a merge got wrong. One dated before this command's
-# own file is from an earlier installation, which is said beside it. A run whose discovery did not complete does not
-# print a removal here either.
+# _pu_sidecars <root> [<reference>...]: list the dated copies discovery read (_PU_KEPT_COPIES, _pu_read_kept_copies),
+# so an operator learns they exist, each with its removal where the matrix gives one (_pu_format_removal), leaving
+# out each <reference> -- a copy _pu_report compared a file with, which has a block of its own -- and every accepted
+# copy of a file the removal question lists. A .bak is the only copy that restores host tuning a merge got wrong. One
+# dated before this command's own file is from an earlier installation, which is said beside it. A run whose discovery
+# did not complete, or in which an order did not read, does not print a removal here either.
 _pu_sidecars() {
     local root="$1" path stamp installed i file
     shift
-    local -a copies=() spent_copies=() listed=()
+    local -a spent_copies=() listed=()
     local -A left_out=()
     for path in "$@"; do left_out["${path}"]=1; done
     for i in "${!_PU_SPENT_FILES[@]}"; do
-        _pu_read_file_copies spent_copies "${_PU_SPENT_FILES[i]}" "${_PU_SPENT_COPIES[i]}"
+        _pu_read_file_copies spent_copies "${_PU_SPENT_FILES[i]}" "${_PU_SPENT_COPIES[i]}" || continue
         for file in "${spent_copies[@]}"; do left_out["${file}"]=1; done
     done
     installed="$(_pu_installed_day)" || installed=""
-    if ! _pu_read_kept_copies copies "${root}"; then
-        _PU_WALK_FAILED_DIRS+=("${root:-/}"); _PU_WALK_FAILED_STATUS+=(1)
-        _pu_report_walk_failure "${root:-/}" 1
-    fi
-    for path in "${copies[@]+"${copies[@]}"}"; do
+    for path in "${_PU_KEPT_COPIES[@]+"${_PU_KEPT_COPIES[@]}"}"; do
         [[ -n "${left_out[${path}]+set}" ]] || listed+=("${path}")
     done
     (( ${#listed[@]} > 0 )) || return 0
@@ -2497,13 +2613,16 @@ _pu_sidecars() {
         else
             printf '  %s\n' "$(_pu_san "${path}")"
         fi
-        (( ${#_PU_WALK_FAILED_DIRS[@]} == 0 )) || continue
+        if ! _pu_is_discovery_complete || (( ${#_PU_ORDER_FAILED[@]} > 0 )); then continue; fi
         if _pu_format_removal "${path}"; then
             printf '      %s\n' "${_PU_REMOVAL_COMMAND}"
         else
             printf '      %s\n      %s\n' "${_PU_REVIEW_ENTRY}" "${_PU_REVIEW_TEXT}"
         fi
     done
+    if ! _pu_is_discovery_complete || (( ${#_PU_ORDER_FAILED[@]} > 0 )); then
+        printf '  copies kept -- the check did not complete, so removal may be unsafe\n'
+    fi
     printf '  each is yours to keep or remove -- this command reads only the newest copy beside a file, above\n'
 }
 
@@ -2566,10 +2685,10 @@ postupgrade() {
 # The copies and the files beside them come from _pu_discover, read in the report's own shell, which walks each
 # directory NUL-separated and keeps every path in an array, so a name holding a line feed or a `|` is one row; a walk
 # that did not complete is an `error` row on its directory, so a failed walk is not a shorter set read as complete.
-# The other collectors feed the check through _pu_read_collector, which reads each through the records reader
-# (records.rule.md) and writes an `error` row on the root it walked where the collector exited non-zero, ahead
-# of the rows for the lines it printed. Each of their lines names a path the packages install or a key, which does not
-# hold a line feed.
+# Discovery reads the managed-pairs and asset collectors too, through the records reader (records.rule.md), and a status
+# other than 0 is an `error` row on the root the collector read, ahead of the rows for the lines it printed;
+# the remaining collectors feed the check through _pu_read_collector, which does the same. Each of their lines names
+# a path the packages install or a key, which does not hold a line feed.
 _PU_ALL=0
 _PU_CODE=""
 _PU_SEVERITY=""
@@ -2652,22 +2771,29 @@ _pu_read_collector() {
 # predicate the report does. The caller reads the outcome off the report state, ai_tools_records_base__get_exit_status.
 _pu_run_check() {
     local root="$1" file kind copy index status key line state stype path detail live reference collector_line
-    local -a new_keys=() entries=() collector_lines=() clock_paths=() copies=() clock_lines=()
+    local -a new_keys=() entries=() clock_paths=() copies=() clock_lines=()
     ai_tools_records_base__begin_report
     _pu_kind_findings "${root}"
     _pu_registry_findings "${root}"
     _pu_discover "${root}"
     for index in "${!_PU_WALK_FAILED_DIRS[@]}"; do
-        _pu_write_finding error directory "${_PU_WALK_FAILED_DIRS[index]}" \
-            "the walk under ${_PU_WALK_FAILED_DIRS[index]} exited ${_PU_WALK_FAILED_STATUS[index]}" copies
+        case "${_PU_WALK_FAILED_ITEMS[index]}" in
+            kept-copies)  detail="the walk for the kept copies did not complete" ;;
+            merge-copies) detail="the walk for the merge copies under ${_PU_WALK_FAILED_DIRS[index]} exited ${_PU_WALK_FAILED_STATUS[index]}" ;;
+            *)            detail="the walk under ${_PU_WALK_FAILED_DIRS[index]} exited ${_PU_WALK_FAILED_STATUS[index]}" ;;
+        esac
+        _pu_write_finding error directory "${_PU_WALK_FAILED_DIRS[index]}" "${detail}" "${_PU_WALK_FAILED_ITEMS[index]}"
     done
     for path in "${_PU_UNTRUSTED[@]+"${_PU_UNTRUSTED[@]}"}"; do _pu_write_untrusted_finding "${path}"; done
     # A file or copy dated after the clock: the comparison would pick the wrong copy, so each is an `error` row --
     # a check that could not run -- and the run does not compare a file. Each file's accepted copies decide the order,
-    # so each takes the check.
+    # so each takes the check; an order that does not read is an `error` row of its own, and that file is not compared.
     for index in "${!_PU_ENTRY_FILES[@]}"; do
         clock_paths+=("${_PU_ENTRY_FILES[index]}")
-        ai_tools_conf__read_baseline_copies copies "${_PU_ENTRY_FILES[index]}" || copies=("${_PU_ENTRY_COPIES[index]}")
+        if ! ai_tools_conf__read_baseline_copies copies "${_PU_ENTRY_FILES[index]}"; then
+            _pu_record_order_failure "${_PU_ENTRY_FILES[index]}"
+            continue
+        fi
         clock_paths+=("${copies[@]}")
     done
     local compare=1
@@ -2680,6 +2806,7 @@ _pu_run_check() {
     for index in "${!_PU_ENTRY_FILES[@]}"; do
         (( compare )) || break
         file="${_PU_ENTRY_FILES[index]}"; kind="${_PU_ENTRY_KINDS[index]}"; copy="${_PU_ENTRY_COPIES[index]}"
+        [[ -z "${_PU_ORDER_FAILED[${file}]+set}" ]] || continue
         if cmp -s "${file}" "${copy}"; then _pu_write_finding rpmnew-residual file "${copy}" ""; continue; fi
         case "${kind}" in
         json)    _pu_json_findings "${file}" "${copy}" ;;
@@ -2716,8 +2843,9 @@ _pu_run_check() {
     fi
 
     if declare -F ai_tools_providers__find_managed_file_missing_keys >/dev/null 2>&1; then
-        _pu_read_collector collector_lines directory "${root}/etc" managed-pairs _pu_managed_pairs "${root}"
-        for collector_line in "${collector_lines[@]}"; do
+        (( _PU_MANAGED_PAIRS_STATUS == 0 )) || _pu_write_finding error directory "${root}/etc" \
+            "the managed-pairs collector exited ${_PU_MANAGED_PAIRS_STATUS}" managed-pairs
+        for collector_line in "${_PU_MANAGED_PAIR_LINES[@]+"${_PU_MANAGED_PAIR_LINES[@]}"}"; do
             IFS=$'\t' read -r live reference <<< "${collector_line}"
             _pu_check_live "${live}" || continue
             _pu_check_live "${reference}" || continue
@@ -2736,8 +2864,9 @@ _pu_run_check() {
             managed-keys
     fi
 
-    _pu_read_collector collector_lines directory "${root}/opt/ai-tools" assets _pu_assets "${root}"
-    for collector_line in "${collector_lines[@]}"; do
+    (( _PU_ASSETS_STATUS == 0 )) || _pu_write_finding error directory "${root}/opt/ai-tools" \
+        "the assets collector exited ${_PU_ASSETS_STATUS}" assets
+    for collector_line in "${_PU_ASSET_LINES[@]+"${_PU_ASSET_LINES[@]}"}"; do
         IFS=$'\t' read -r state stype path detail <<< "${collector_line}"
         if [[ "${state}" == error ]]; then
             _pu_write_finding error "${stype}" "${path}" "${detail}" shared-assets
@@ -2746,10 +2875,7 @@ _pu_run_check() {
         fi
     done
 
-    copies=()
-    _pu_read_kept_copies copies "${root}" \
-        || _pu_write_finding error directory "${root:-/}" "the walk for the kept copies did not complete" kept-copies
-    for path in "${copies[@]+"${copies[@]}"}"; do _pu_write_finding copy-kept file "${path}" ""; done
+    for path in "${_PU_KEPT_COPIES[@]+"${_PU_KEPT_COPIES[@]}"}"; do _pu_write_finding copy-kept file "${path}" ""; done
 }
 
 # _pu_write_untrusted_finding <path>: the copy-untrusted row for an entry under a copy's name the test refused, its
@@ -2972,10 +3098,12 @@ _pu_asset_line() {
 # for an agent's link, the types provisioning places. A live asset that is absent or an empty directory is missing:
 # a session is not offered it. A real file where an agent's link belongs, or a live asset without the managed marker, is
 # the operator's override and is left to them. A symlink at the live name is the assets resolver's view link and is not
-# compared. Checked only where the pristine assets are installed, under <root>.
+# compared. Checked only where the pristine assets are installed, under <root>. The agent-directory resolver is read
+# with its status; one that fails ends the collector with an `error` line and that status.
 _pu_assets() {
     local root="$1" src_root="$1/usr/share/ai-tools" live_root="$1/opt/ai-tools"
-    local kind glob src name marker dst dst_marker cur new field agent dir link target kind_type
+    local kind glob src name marker dst dst_marker cur new field agent dir link target kind_type dir_line dirs_status
+    local -a dir_lines=()
     [[ -d "${src_root}" ]] || return 0
     # shellcheck source=SCRIPTDIR/../../lib/ai-tools/control-plane.lib.sh
     source /usr/local/lib/ai-tools/control-plane.lib.sh 2>/dev/null || true
@@ -3022,7 +3150,22 @@ _pu_assets() {
             cur="$(ai_tools_managed_assets__read_asset_version "${dst_marker}")"
             [[ -n "${new}" && -n "${cur}" && "${new}" -gt "${cur}" ]] \
                 && _pu_asset_line asset-outdated "${kind_type}" "${dst}" "v${cur} live, v${new} shipped"
-            while IFS=$'\t' read -r agent dir; do
+            # The resolver is read with its status, and a failure is this collector's: an agent's link it did not list
+            # would otherwise read as no link to report.
+            dirs_status=0
+            if [[ -n "${field}" ]]; then
+                ai_tools_records_base__read_collector dir_lines dirs_status ai_tools_control_plane__list_agent_asset_dirs \
+                    "${field}"
+            else
+                ai_tools_records_base__read_collector dir_lines dirs_status ai_tools_control_plane__list_agent_memory_targets
+            fi
+            if (( dirs_status != 0 )); then
+                printf 'error\tdirectory\t%s\t%s\n' "${live_root}" \
+                    "shared assets not checked: the agents' asset directories could not be read (the resolver exited ${dirs_status})"
+                return "${dirs_status}"
+            fi
+            for dir_line in "${dir_lines[@]+"${dir_lines[@]}"}"; do
+                IFS=$'\t' read -r agent dir <<< "${dir_line}"
                 [[ -n "${agent}" ]] || continue
                 if [[ -n "${field}" ]]; then link="${root}${dir}/${name}"; else link="${root}${dir}"; fi
                 [[ -d "${link%/*}" ]] || continue
@@ -3037,8 +3180,7 @@ _pu_assets() {
                 else
                     _pu_asset_line asset-unlinked link "${link}" "${agent}: no link"
                 fi
-            done < <(if [[ -n "${field}" ]]; then ai_tools_control_plane__list_agent_asset_dirs "${field}"
-                     else ai_tools_control_plane__list_agent_memory_targets; fi)
+            done
         done
     done
     return 0
@@ -3173,9 +3315,11 @@ _pu_registry_migrate() {
     done < <(_pu_registry_list "${root}")
 }
 
-# _pu_report: the reconciliation itself -- the two migrations, a block per file with an accepted copy waiting, a block
-# per entry the copy test refused, the readers that run whether or not a copy waits, the earlier copies, the one removal
-# question, and the closing line, which names what the run left.
+# _pu_report: the reconciliation itself -- the two migrations, discovery (_pu_discover), a block per file
+# with an accepted copy waiting, a block per entry the copy test refused, the readers that run whether or not a copy
+# waits, the earlier copies, the one removal question, and the closing line, which names what the run left. Discovery
+# reads every walk and collector with its status before the first copy's block prints, and after the migrations, since
+# the asset collector reads the provider list the first one rewrites.
 _pu_report() {
     local file kind label title copy index
     local root="${_PU_ROOT}"
@@ -3189,11 +3333,15 @@ _pu_report() {
     _pu_walk_report
     for index in "${!_PU_ENTRY_FILES[@]}"; do
         clock_paths+=("${_PU_ENTRY_FILES[index]}")
-        ai_tools_conf__read_baseline_copies copies "${_PU_ENTRY_FILES[index]}" || copies=("${_PU_ENTRY_COPIES[index]}")
+        if ! ai_tools_conf__read_baseline_copies copies "${_PU_ENTRY_FILES[index]}"; then
+            _pu_record_order_failure "${_PU_ENTRY_FILES[index]}"
+            continue
+        fi
         clock_paths+=("${copies[@]}")
     done
     # A file or copy dated after the clock says the clock is behind, and the copy this run would compare a file with is
     # the newest by date: the block names the clock as the first thing to correct, and this run does not compare a file.
+    # A file whose order did not read is not compared either.
     local compare=1
     if ! _pu_clock_lines clock_lines "${clock_paths[@]+"${clock_paths[@]}"}"; then
         _PU_NAME="clock"
@@ -3208,6 +3356,7 @@ _pu_report() {
         file="${_PU_ENTRY_FILES[index]}"; kind="${_PU_ENTRY_KINDS[index]}"
         label="${_PU_ENTRY_LABELS[index]}"; copy="${_PU_ENTRY_COPIES[index]}"
         references+=("${copy}")
+        [[ -z "${_PU_ORDER_FAILED[${file}]+set}" ]] || continue
         # A copy byte-identical to the file does not add an option or a line of prose to it, whatever its format, so it
         # does not get a block of its own: it is spent, and the removal question lists it.
         if cmp -s "${file}" "${copy}"; then
@@ -3235,7 +3384,7 @@ _pu_report() {
     _pu_asset_report "${root}"
     _pu_sidecars "${root}" "${references[@]+"${references[@]}"}"
     _pu_ask_removals
-    (( ${#_PU_WALK_FAILED_DIRS[@]} > 0 )) || _pu_prune_merge_copies "${root}"
+    ! _pu_is_discovery_complete || _pu_prune_merge_copies
     printf '\n'
     _pu_print_closing
     # The comparison command is printed on a line of its own, indented, so it copies whole. It is offered only while
