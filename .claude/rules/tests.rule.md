@@ -895,14 +895,18 @@ and `ai_tools_conf__find_untrusted_directory` must name the first such directory
 an all-trusted chain, and refuse a path outside the base or not canonical. The baseline-copy test is held the same way:
 the directory test over its truth table, a copy at another owner, a writable one, a link, a hardlinked one, a FIFO
 and one under a group-writable directory without the sticky bit refused beside a root-held copy in a root-held
-and in a sticky directory, the one order of the accepted copies (a date and number compared as numbers, a `.rpmnew`
-the newest of a tie), and `ensure_reference` reusing the newest copy alone, re-stamping a fresh copy that ties
-a `.rpmnew` and removing one it cannot make the newest, and refusing a write under a clock that an accepted copy shows
-is behind. The refusal's text is pinned with it: the owner uid and mode the predicate read, the map parser over fixture
-`uid_map` contents (the kernel's padded identity line, a translated map, a multi-range map, an empty one,
-and the identity line under the strict-mode IFS), and — inside a real user namespace where `unshare -Ur` is permitted,
-skipped otherwise — the clause naming a translated uid beside the `65534` it read, and — as the projects user, inside
-an unprivileged user namespace it creates — the acceptance path: its own file reading as owner 0 and accepted
+and in a sticky directory, the walk over a path's directories (a root-held link through a directory another account
+writes refused at that directory, a root-held link to a root-held directory passing absolute and relative, a `..`
+in a target read where the link resolved, another account's link, a loop and a missing target refused, and the strict
+test held to the sibling a name ending in a line feed names, with the modes of the two reversed as the control), the one
+order of the accepted copies (a date and number compared as numbers, a `.rpmnew` the newest of a tie),
+and `ensure_reference` reusing the newest copy alone, re-stamping a fresh copy that ties a `.rpmnew` and removing one it
+cannot make the newest, and refusing a write under a clock that an accepted copy shows is behind. The refusal's text is
+pinned with it: the owner uid and mode the predicate read, the map parser over fixture `uid_map` contents (the kernel's
+padded identity line, a translated map, a multi-range map, an empty one, and the identity line under the strict-mode
+IFS), and — inside a real user namespace where `unshare -Ur` is permitted, skipped otherwise — the clause naming
+a translated uid beside the `65534` it read, and — as the projects user, inside an unprivileged user namespace it
+creates — the acceptance path: its own file reading as owner 0 and accepted
 ([ref-section-x4z9](providers.rule.md#ref-section-x4z9)). Whether the run's own reading carries the clause is held
 to the uid map the case reads apart from the library, matched as a regex so the IFS in force does not decide it: absent
 under the identity map, present under any other (a rootless container selftest, or a map not written yet), and a map

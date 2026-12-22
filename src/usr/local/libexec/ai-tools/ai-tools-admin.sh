@@ -2051,7 +2051,7 @@ _pu_remove_file_copies() {
 # _pu_format_removal <path>: set _PU_REMOVAL_COMMAND to the command that removes <path>, every path in it printf %q
 # quoted after `--`, and return 0, where no account but the one the command runs as can swap the name it removes:
 #   the sandbox account's regular file or symbolic link in a root-held sticky directory, every directory of its path
-#     held (ai_tools_conf__find_unheld_directory)       sudo -u <account> rm -f -- <path>
+#     held (ai_tools_conf__find_first_unheld_directory)       sudo -u <account> rm -f -- <path>
 #   root's regular file, every directory of its path held     sudo rm -f -- <path>
 #   a .retired asset directory under /opt/ai-tools/retired, its path held     sudo rm -rf -- <path>
 # Otherwise return 1 with _PU_REVIEW_TEXT naming a review and no command, apart for a name another account can replace.
@@ -2062,7 +2062,7 @@ _pu_format_removal() {
     owner_user="${_PU_ENTRY_OWNER%%:*}"
     parent="${path%/*}"; parent="${parent:-/}"
     IFS=' ' read -r parent_owner parent_mode < <(stat -c '%u %a' -- "${parent}" 2>/dev/null) || parent_owner=""
-    ai_tools_conf__find_unheld_directory "${path}" 0 >/dev/null || unheld_status=$?
+    ai_tools_conf__find_first_unheld_directory "${path}" 0 >/dev/null || unheld_status=$?
     if (( unheld_status == 1 )); then
         case "${_PU_ENTRY_TYPE}:${owner_user}" in
             file:root)
@@ -2113,8 +2113,8 @@ _pu_print_removal_list() {
 
 # _pu_format_write <destination>: return 0 where a command that writes <destination> is safe to print -- the entry there
 # passes ai_tools_conf__is_root_held_file, or no entry is there by lstat and every directory of its path is held, its
-# parent without the sticky clause (ai_tools_conf__find_unheld_directory strict), since the sticky bit does not stop
-# another account creating the name before the operator runs the command. Otherwise return 1 with _PU_WRITE_REVIEW
+# parent without the sticky clause (ai_tools_conf__find_first_unheld_directory strict), since the sticky bit does not
+# stop another account creating the name before the operator runs the command. Otherwise return 1 with _PU_WRITE_REVIEW
 # naming the review and the reinstall of the package that ships the file, which places it.
 _pu_format_write() {
     local destination="$1" status=0 unheld_status=0 package="" base
@@ -2122,7 +2122,7 @@ _pu_format_write() {
     _pu_describe_entry "${destination}" || status=$?
     if (( status == 0 )) && ai_tools_conf__is_root_held_file "${destination}"; then return 0; fi
     if (( status == 2 )); then
-        ai_tools_conf__find_unheld_directory "${destination}" 0 strict >/dev/null || unheld_status=$?
+        ai_tools_conf__find_first_unheld_directory "${destination}" 0 strict >/dev/null || unheld_status=$?
         (( unheld_status != 1 )) || return 0
         base="restore it by hand -- no command is printed, since another account can create $(_pu_san "${destination}") before you run one"
     else

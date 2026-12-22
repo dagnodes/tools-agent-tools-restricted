@@ -608,81 +608,105 @@ ai_tools_conf__is_directory_held() {
     return 3
 }
 
-# ai_tools_conf__find_unheld_directory <path> <uid> [strict] : print the first directory on the way to <path>
+# ai_tools_conf__find_first_unheld_directory <path> <uid> [strict] : print the first directory on the way to <path>
 #   that ai_tools_conf__is_directory_held refuses for <uid>, and return 0; return 1, printing nothing, where every one
-#   passes. The directories are read twice: each prefix of <path>'s parent as written, by lstat, so a symbolic link
-#   there is held by <uid> or root, and each directory of the path that parent resolves to, which holds what the link
-#   names. `strict` applies to the parent alone, where a new name is created; the parent's ancestors keep the sticky
-#   clause, which keeps the names they hold their holders'. Returns 2, printing nothing, for a <path> that is not
-#   absolute or holds an empty, `.` or `..` component, or whose parent does not resolve. AI_TOOLS_CONF__UNHELD_REASON
-#   names why the printed directory was refused.
-ai_tools_conf__find_unheld_directory() {
-    local path="${1-}" uid="${2-}" strictness="${3-}" parent canonical
+#   passes. One walk from `/` over <path>'s parent, a component at a time, as the kernel resolves it: each component is
+#   read by lstat, a directory passes the test before the walk enters it, and a symbolic link, held by <uid> or root, is
+#   replaced by its target's components, walked from `/` for an absolute target and from the directory holding the link
+#   for a relative one. In a target a `..` returns to the directory the walk entered the current one from, and a `.`
+#   or an empty component is passed over. The walk keeps the physical path it has reached, so the directory it tests is
+#   the one a later lookup enters, and a directory a link's resolution passes through is tested like one written
+#   in <path>. `strict` applies to the last directory reached, where a new name is created; the directories before it
+#   keep the sticky clause, which keeps the names they hold their holders'. Any other type on the way is a refusal.
+#   Returns 2, printing nothing, for a <path> that is not absolute or holds an empty, `.` or `..` component,
+#   and for a parent that does not resolve: a missing component, a link readlink does not print a target for, or more
+#   than 40 link expansions. AI_TOOLS_CONF__UNHELD_REASON names why the printed directory was refused. A path
+#   and a link's target never pass through a command substitution, which would drop a trailing line feed and test
+#   a sibling of the directory meant.
+ai_tools_conf__find_first_unheld_directory() {
+    local path="${1-}" accepted_uid="${2-}" strict_parent="${3-}" reached=/ component next type owner_uid target
+    local expansions=0
+    local -a remaining_components=() target_components=()
     AI_TOOLS_CONF__UNHELD_REASON=""
-    [[ "${path}" == /* && -n "${uid}" ]] || return 2
+    [[ "${path}" == /* && -n "${accepted_uid}" ]] || return 2
     [[ "${path}/" != *//* && "${path}/" != */./* && "${path}/" != */../* ]] || return 2
-    parent="${path%/*}"; parent="${parent:-/}"
-    canonical="$(realpath -e -- "${parent}" 2>/dev/null)" || return 2
-    if [[ "${canonical}" == "${parent}" ]]; then
-        _ai_tools_conf__find_unheld_prefix "${parent}" "${uid}" "${strictness}" written parent && return 0
-        return 1
+    _ai_tools_conf__split_path_components remaining_components "${path%/*}"
+    if ! _ai_tools_conf__is_walk_directory_held / "${accepted_uid}" ""; then printf '/'; return 0; fi
+    while (( ${#remaining_components[@]} > 0 )); do
+        component="${remaining_components[0]}"; remaining_components=("${remaining_components[@]:1}")
+        case "${component}" in
+            ''|.) continue ;;
+            ..)   reached="${reached%/*}"; reached="${reached:-/}"; continue ;;
+        esac
+        if [[ "${reached}" == / ]]; then next="/${component}"; else next="${reached}/${component}"; fi
+        if ! IFS='|' read -r type owner_uid < <(LC_ALL=C stat -c '%F|%u' -- "${next}" 2>/dev/null); then
+            [[ -e "${next}" || -L "${next}" ]] || return 2
+            AI_TOOLS_CONF__UNHELD_REASON="${next} could not be read"; printf '%s' "${next}"; return 0
+        fi
+        case "${type}" in
+            directory)
+                if ! _ai_tools_conf__is_walk_directory_held "${next}" "${accepted_uid}" ""; then
+                    printf '%s' "${next}"; return 0
+                fi
+                reached="${next}" ;;
+            'symbolic link')
+                if [[ "${owner_uid}" != "${accepted_uid}" && "${owner_uid}" != 0 ]]; then
+                    AI_TOOLS_CONF__UNHELD_REASON="${next} is a symbolic link held by uid ${owner_uid}"
+                    printf '%s' "${next}"; return 0
+                fi
+                (( ++expansions <= 40 )) || return 2
+                IFS= read -r -d '' target < <(readlink -z -- "${next}" 2>/dev/null) || return 2
+                [[ "${target}" != /* ]] || reached=/
+                _ai_tools_conf__split_path_components target_components "${target}"
+                remaining_components=("${target_components[@]+"${target_components[@]}"}"
+                    "${remaining_components[@]+"${remaining_components[@]}"}") ;;
+            *)  AI_TOOLS_CONF__UNHELD_REASON="${next} is not a directory"; printf '%s' "${next}"; return 0 ;;
+        esac
+    done
+    if [[ "${strict_parent}" == strict ]] && ! _ai_tools_conf__is_walk_directory_held "${reached}" "${accepted_uid}" strict
+    then
+        printf '%s' "${reached}"; return 0
     fi
-    # The parent as written reaches its directory through a link, so the directory the new name lands in is the resolved
-    # one: the strictness applies there.
-    _ai_tools_conf__find_unheld_prefix "${parent}" "${uid}" "" written "" && return 0
-    _ai_tools_conf__find_unheld_prefix "${canonical}" "${uid}" "${strictness}" resolved parent && return 0
     return 1
 }
 
-# _ai_tools_conf__find_unheld_prefix <directory> <uid> <strictness> <written|resolved> <parent-or-empty> : the walk
-#   ai_tools_conf__find_unheld_directory makes over each prefix of <directory>, from `/` down, printing the first one
-#   refused and returning 0, or returning 1. A `written` walk reads each prefix with lstat and takes a symbolic link
-#   held by <uid> or root as passing, since the resolved walk reads what it names; <strictness> applies to <directory>
-#   itself where the fifth argument is `parent`.
-_ai_tools_conf__find_unheld_prefix() {
-    local directory="$1" uid="$2" strictness="$3" walk="$4" last="$5" prefix="" rest type owner_uid held_status
-    rest="${directory#/}"
-    while :; do
-        [[ -n "${prefix}" ]] || prefix="/"
-        if [[ "${walk}" == written ]]; then
-            if ! IFS='|' read -r type owner_uid < <(LC_ALL=C stat -c '%F|%u' -- "${prefix}" 2>/dev/null); then
-                AI_TOOLS_CONF__UNHELD_REASON="${prefix} could not be read"; printf '%s' "${prefix}"; return 0
-            fi
-            case "${type}" in
-                'symbolic link')
-                    if [[ "${owner_uid}" != "${uid}" && "${owner_uid}" != 0 ]]; then
-                        AI_TOOLS_CONF__UNHELD_REASON="${prefix} is a symbolic link held by uid ${owner_uid}"
-                        printf '%s' "${prefix}"; return 0
-                    fi ;;
-                directory) ;;
-                *)  AI_TOOLS_CONF__UNHELD_REASON="${prefix} is not a directory"; printf '%s' "${prefix}"; return 0 ;;
-            esac
+# _ai_tools_conf__split_path_components <array-name> <path> : set the named array to the components of <path>
+#   between its slashes, an empty component kept, by parameter expansion alone, so a component holding a line feed keeps
+#   its
+#   bytes.
+_ai_tools_conf__split_path_components() {
+    local -n _ai_tools_conf__components_out="$1"
+    local _ai_tools_conf__components_rest="$2"
+    _ai_tools_conf__components_out=()
+    _ai_tools_conf__components_rest="${_ai_tools_conf__components_rest#/}"
+    while [[ -n "${_ai_tools_conf__components_rest}" ]]; do
+        if [[ "${_ai_tools_conf__components_rest}" == */* ]]; then
+            _ai_tools_conf__components_out+=("${_ai_tools_conf__components_rest%%/*}")
+            _ai_tools_conf__components_rest="${_ai_tools_conf__components_rest#*/}"
+        else
+            _ai_tools_conf__components_out+=("${_ai_tools_conf__components_rest}")
+            _ai_tools_conf__components_rest=""
         fi
-        if [[ "${walk}" == resolved || "${type}" == directory ]]; then
-            held_status=0
-            if [[ "${prefix}" == "${directory}" && "${last}" == parent ]]; then
-                ai_tools_conf__is_directory_held "${prefix}" "${uid}" "${strictness}" || held_status=$?
-            else
-                ai_tools_conf__is_directory_held "${prefix}" "${uid}" || held_status=$?
-            fi
-            case "${held_status}" in
-                0) ;;
-                2) AI_TOOLS_CONF__UNHELD_REASON="${prefix} is held by uid ${AI_TOOLS_CONF__DIRECTORY_OWNER_UID}"
-                   printf '%s' "${prefix}"; return 0 ;;
-                3) AI_TOOLS_CONF__UNHELD_REASON="${prefix} is writable by its group or others (mode ${AI_TOOLS_CONF__DIRECTORY_MODE})"
-                   printf '%s' "${prefix}"; return 0 ;;
-                *) AI_TOOLS_CONF__UNHELD_REASON="${prefix} could not be read"; printf '%s' "${prefix}"; return 0 ;;
-            esac
-        fi
-        [[ -n "${rest}" ]] || return 1
-        if [[ "${prefix}" == / ]]; then prefix="/${rest%%/*}"; else prefix+="/${rest%%/*}"; fi
-        if [[ "${rest}" == */* ]]; then rest="${rest#*/}"; else rest=""; fi
     done
+}
+
+# _ai_tools_conf__is_walk_directory_held <directory> <uid> <strictness> : ai_tools_conf__is_directory_held over one
+#   directory the walk enters, succeeding where it holds and failing with AI_TOOLS_CONF__UNHELD_REASON naming why not.
+_ai_tools_conf__is_walk_directory_held() {
+    local directory="$1" held_status=0
+    ai_tools_conf__is_directory_held "${directory}" "$2" "$3" || held_status=$?
+    case "${held_status}" in
+        0) return 0 ;;
+        2) AI_TOOLS_CONF__UNHELD_REASON="${directory} is held by uid ${AI_TOOLS_CONF__DIRECTORY_OWNER_UID}" ;;
+        3) AI_TOOLS_CONF__UNHELD_REASON="${directory} is writable by its group or others (mode ${AI_TOOLS_CONF__DIRECTORY_MODE})" ;;
+        *) AI_TOOLS_CONF__UNHELD_REASON="${directory} could not be read" ;;
+    esac
+    return 1
 }
 
 # ai_tools_conf__is_root_held_file <path> : succeed when lstat reads <path> as a regular file with one link,
 #   ai_tools_conf__is_trusted holds for it, and every directory on the way to it is held by root
-#   (ai_tools_conf__find_unheld_directory): the state in which no account but root can change the file's bytes
+#   (ai_tools_conf__find_first_unheld_directory): the state in which no account but root can change the file's bytes
 #   or replace its name, so a later read by path, and a command printed for it, reach the file this test read. It is
 #   the test a baseline copy, and the live file beside it, pass before a reader reads either. Fails
 #   with AI_TOOLS_CONF__ROOT_HELD_REFUSAL naming the first property that did not hold.
@@ -701,7 +725,7 @@ ai_tools_conf__is_root_held_file() {
     if ! ai_tools_conf__is_trusted "${path}"; then
         AI_TOOLS_CONF__ROOT_HELD_REFUSAL="$(ai_tools_conf__read_untrusted_reason "${path}")"; return 1
     fi
-    ai_tools_conf__find_unheld_directory "${path}" 0 >/dev/null || unheld_status=$?
+    ai_tools_conf__find_first_unheld_directory "${path}" 0 >/dev/null || unheld_status=$?
     case "${unheld_status}" in
         1) return 0 ;;
         0) AI_TOOLS_CONF__ROOT_HELD_REFUSAL="${AI_TOOLS_CONF__UNHELD_REASON}" ;;

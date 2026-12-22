@@ -860,6 +860,60 @@ else
 fi
 rm -rf -- "${cp_dir}" "${hd}"
 
+# The walk over a path's directories reads each component as the kernel resolves it, so a directory a link's resolution
+# passes through is tested like one written in the path, and a name ending in a line feed keeps it. unheld_is <status>
+# <directory> <what> <path> [strict]: ai_tools_conf__find_first_unheld_directory's status over <path> for root,
+# and the directory it printed, read through a file so a trailing line feed stays.
+unheld_is() {
+    local expected="$1" expected_dir="$2" what="$3" status=0 printed
+    shift 3
+    ai_tools_conf__find_first_unheld_directory "$1" 0 "${2-}" > "${TESTDIR}/unheld.out" || status=$?
+    printed="$(cat "${TESTDIR}/unheld.out"; printf x)"; printed="${printed%x}"
+    if [[ "${status}" == "${expected}" && "${printed}" == "${expected_dir}" ]]; then
+        pass "${what}"
+    else
+        fail "${what}: status ${status}, expected ${expected}, printed $(printf '%q' "${printed}") (${AI_TOOLS_CONF__UNHELD_REASON})"
+    fi
+}
+wd="${TESTDIR}/walk"; mkdir -p "${wd}/stable" "${wd}/writable/inner"
+chmod 755 "${wd}" "${wd}/stable" "${wd}/writable/inner"; chmod 0777 "${wd}/writable"
+printf 'X\n' > "${wd}/stable/x.rpmnew"; chmod 640 "${wd}/stable/x.rpmnew"
+ln -s "${wd}/stable" "${wd}/writable/step"; ln -s writable/step "${wd}/alias"
+unheld_is 0 "${wd}/writable" "a root-held link through a directory another account writes is refused at that directory" \
+    "${wd}/alias/x.rpmnew"
+unheld_is 0 "${wd}/writable" "the path written through that directory is refused at it" "${wd}/writable/step/x.rpmnew"
+accepted_is 1 "a root-held copy reached through a link that crosses a writable directory is refused" "${wd}/alias/x.rpmnew"
+unheld_is 0 "${wd}/writable" "a write through that link is refused at the writable directory" "${wd}/alias/x" strict
+ln -s "${wd}/stable" "${wd}/abs"; ln -s "../${wd##*/}/stable" "${wd}/rel"
+unheld_is 1 "" "a root-held link to a root-held directory passes, written absolute" "${wd}/abs/x.rpmnew"
+unheld_is 1 "" "a root-held link to a root-held directory passes, written relative with a .. in its target" \
+    "${wd}/rel/x.rpmnew"
+unheld_is 1 "" "a write through that link passes where its directory is root's alone" "${wd}/rel/x" strict
+accepted_is 0 "a root-held copy reached through that link is accepted" "${wd}/rel/x.rpmnew"
+# A `..` in a target leaves the directory the walk entered, not the text before it: deep/.. is the writable directory
+# deep resolves through, where reading it as the text would skip that directory.
+ln -s writable/inner "${wd}/deep"; ln -s deep/.. "${wd}/hop"
+unheld_is 0 "${wd}/writable" "a .. after a link returns to the directory the link resolved into" "${wd}/hop/x"
+ln -s "${wd}/stable" "${wd}/foreignlink"; chown -h 65534 "${wd}/foreignlink"
+unheld_is 0 "${wd}/foreignlink" "a link another account holds is refused" "${wd}/foreignlink/x.rpmnew"
+ln -s loop2 "${wd}/loop1"; ln -s loop1 "${wd}/loop2"
+unheld_is 2 "" "a link loop is a path that does not resolve" "${wd}/loop1/x.rpmnew"
+ln -s "${wd}/absent" "${wd}/dangling"
+unheld_is 2 "" "a link to a missing target is a path that does not resolve" "${wd}/dangling/x.rpmnew"
+unheld_is 0 "${wd}/stable/x.rpmnew" "a file on the way is refused as not a directory" "${wd}/stable/x.rpmnew/y"
+unheld_is 2 "" "a path holding a .. component is refused before the walk" "${wd}/stable/../stable/x.rpmnew"
+# Two sibling directories whose names differ by a final line feed: the strict test applies to the one the name holds.
+fd="${TESTDIR}/linefeed"; lf_dir="${fd}/bin"$'\n'; mkdir -p "${fd}/bin" "${lf_dir}"; chmod 755 "${fd}"
+printf 'X\n' > "${lf_dir}/x.rpmnew"; chmod 640 "${lf_dir}/x.rpmnew"; ln -s "${lf_dir}" "${fd}/nl"
+for modes in sticky-lf sticky-plain; do
+    if [[ "${modes}" == sticky-lf ]]; then chmod 755 "${fd}/bin"; chmod 1777 "${lf_dir}"; expected=0; printed="${lf_dir}"
+    else chmod 1777 "${fd}/bin"; chmod 755 "${lf_dir}"; expected=1; printed=""; fi
+    unheld_is "${expected}" "${printed}" "a write into the directory named with the line feed, ${modes}" "${lf_dir}/x" strict
+    unheld_is "${expected}" "${printed}" "a write through a link whose target ends in a line feed, ${modes}" \
+        "${fd}/nl/x" strict
+done
+rm -rf -- "${wd}" "${fd}" "${TESTDIR}/unheld.out"
+
 # The order: by modification time, then a .shipped ahead of the .rpmnew, then the date and the number of a .shipped,
 # each compared as a number, so `-10` follows `-2` and a .rpmnew of the same second is the newest.
 od="${TESTDIR}/order"; mkdir -p "${od}"; chmod 755 "${od}"
