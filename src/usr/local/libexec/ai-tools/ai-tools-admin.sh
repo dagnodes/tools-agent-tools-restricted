@@ -1311,15 +1311,16 @@ _pu_get_exit_status() {
 # through printf %q instead, which quotes every byte for the shell.
 _pu_san() { ai_tools_log__sanitize "$1"; }
 
-# _pu_close_block <file> <kind> <copy>: close a file's block once its treatment ran. The copy is read again
-# (_pu_evaluate_copy): a spent copy is recorded for the removal question (_pu_record_spent); a copy whose comparison did
-# not complete is kept and named; and a copy that is kept names its removal, the copies it supersedes first, behind
-# "carry over what you want by hand" where the block left something to carry over (_PU_BLOCK_PENDING)
-# and as the operator's to run where it differs in its layout alone.
+# _pu_close_block <file> <kind> <copy> [<verdict>]: close a file's block once its treatment ran. The copy is read again
+# (_pu_evaluate_copy), or takes the <verdict> the treatment's own comparison returned in its status form: a spent copy
+# is recorded for the removal question (_pu_record_spent); a copy whose comparison did not complete is kept and named;
+# and a copy that is kept names its removal, the copies it supersedes first, behind "carry over what you want by hand"
+# where the block left something to carry over (_PU_BLOCK_PENDING) and as the operator's to run where it differs in its
+# layout alone.
 _pu_close_block() {
     local file="$1" kind="$2" copy="$3" status=0
     local -a copies=()
-    _pu_evaluate_copy "${file}" "${kind}" "${copy}" || status=$?
+    if [[ -n "${4-}" ]]; then status="$4"; else _pu_evaluate_copy "${file}" "${kind}" "${copy}" || status=$?; fi
     case "${status}" in
         0)  _pu_record_spent "${file}" "${kind}" "${copy}"
             _pu_say ok "nothing is left to carry over -- the copy is listed for removal below"
@@ -1560,7 +1561,7 @@ _pu_render_merge_copy() {
         [[ -z "${trimmed}" || "${trimmed}" == '#'* || "${trimmed}" != *=* ]] && continue
         key="${trimmed%%=*}"; key="${key%"${key##*[![:space:]]}"}"
         [[ " ${set_keys[*]} " == *" ${key} "* ]] && live_line["${key}"]="${line}"
-    done < "${deployed}"
+    done < "${deployed}" || return 1
     while IFS= read -r line || [[ -n "${line}" ]]; do
         if [[ "${line}" =~ ^[[:space:]]*#[[:space:]]?([A-Za-z_][A-Za-z0-9_]*)= ]]; then
             key="${BASH_REMATCH[1]}"
@@ -1578,33 +1579,54 @@ _pu_render_merge_copy() {
     done < "${rpmnew}" > "${merge_path}"
 }
 
-# _pu_merge_copy <out-var> <deployed> <rpmnew>: write <rpmnew>-merge, the package copy with this host's settings carried
-# in (_pu_render_merge_copy), and set <out-var> to its path. The copy sits beside the package copy it is made from --
-# an .rpmnew, or the .shipped a from-source install leaves -- and exists only while a merge is pending: each run removes
-# the ones it did not rewrite (_pu_prune_merge_copies). It is 0600 root whatever the live file's mode, since it carries
-# the live values and a kept KEY=value file may hold a credential, and its name does not end in .rpmnew or .shipped,
-# so no scan here reads it as a package copy. The comparison with the live file ignores trailing newlines, so a file
-# without a final one is not offered a merge for it. Returns 0 with the copy written and recorded in _PU_MERGE_WRITTEN,
-# 2 with no copy when it would equal the live file -- the package copy then differs only in the host's values -- and 1
-# with <out-var> empty when it could not be written.
-_pu_merge_copy() {
-    local -n _pu_merge_out="$1"
-    local deployed="$2" rpmnew="$3" scratch
-    _pu_merge_out=""
-    # mktemp creates the file 0600 and owned by this root process, before a line of the live file is written to it.
-    scratch="$(mktemp "${rpmnew%/*}/.${rpmnew##*/}-merge.XXXXXX" 2>/dev/null)" || return 1
-    _pu_render_merge_copy "${deployed}" "${rpmnew}" "${scratch}" || { rm -f "${scratch}"; return 1; }
-    if [[ "$(< "${deployed}")" == "$(< "${scratch}")" ]]; then
-        rm -f "${scratch}"
-        return 2
+# _pu_render_merge_scratch <out-var> <deployed> <rpmnew>: render the merge copy (_pu_render_merge_copy) into a file
+# of its own in the run's private scratch directory and set <out-var> to its path; return 1, with <out-var> empty and no
+# file left, where it could not be rendered. mktemp creates the file 0600 and owned by this root process, before a line
+# of the live file is written to it. The one rendering decides both what a block says and whether its copy is spent.
+_pu_render_merge_scratch() {
+    local -n _pu_rendering_out="$1"
+    local _pu_rendering_deployed="$2" _pu_rendering_rpmnew="$3" _pu_rendering_path
+    _pu_rendering_out=""
+    _pu_rendering_path="$(mktemp "${_PU_SCRATCH}/merge.XXXXXX" 2>/dev/null)" || return 1
+    if ! _pu_render_merge_copy "${_pu_rendering_deployed}" "${_pu_rendering_rpmnew}" "${_pu_rendering_path}" 2>/dev/null
+    then
+        rm -f -- "${_pu_rendering_path}"
+        return 1
     fi
-    mv -f "${scratch}" "${rpmnew}-merge" 2>/dev/null || { rm -f "${scratch}"; return 1; }
-    _PU_MERGE_WRITTEN+=("${rpmnew}-merge")
-    _pu_merge_out="${rpmnew}-merge"
+    _pu_rendering_out="${_pu_rendering_path}"
+}
+
+# _pu_place_merge_copy <rendering> <copy>: place <rendering> at <copy>-merge, beside the package copy it is made from --
+# an .rpmnew, or the .shipped a from-source install leaves -- and record it in _PU_MERGE_WRITTEN. The bytes go
+# to a temporary file in that directory whose name does not carry the copy's, so a long copy name does not push it past
+# the name limit, and `mv -T` moves it: rename(2) refuses a directory at the name and replaces a link there without
+# following it. The name is then read back by lstat as root's regular file, one link, mode 0600, since it carries
+# the live values and a kept KEY=value file may hold a credential. Its name does not end in .rpmnew or .shipped, so no
+# scan here reads it as a package copy, and it exists only while a merge is pending: a run removes each one discovery
+# listed that it did not write (_pu_prune_merge_copies). Returns 1 with _PU_PLACEMENT_FAILURE naming the step
+# that failed and the temporary file removed.
+_pu_place_merge_copy() {
+    local rendering="$1" target="$2-merge" temporary type owner_uid links mode
+    _PU_PLACEMENT_FAILURE=""
+    if ! temporary="$(mktemp "${2%/*}/.ai-tools-merge.XXXXXX" 2>/dev/null)"; then
+        _PU_PLACEMENT_FAILURE="no temporary file could be created beside it"; return 1
+    fi
+    if ! cat -- "${rendering}" > "${temporary}" 2>/dev/null; then
+        rm -f -- "${temporary}"; _PU_PLACEMENT_FAILURE="the temporary file could not be written"; return 1
+    fi
+    if ! mv -T -- "${temporary}" "${target}" 2>/dev/null; then
+        rm -f -- "${temporary}"; _PU_PLACEMENT_FAILURE="a directory or another entry holds that name"; return 1
+    fi
+    if ! IFS='|' read -r type owner_uid links mode < <(LC_ALL=C stat -c '%F|%u|%h|%a' -- "${target}" 2>/dev/null) \
+            || [[ "${type}" != 'regular file' || "${owner_uid}" != 0 || "${links}" != 1 || "${mode}" != 600 ]]; then
+        _PU_PLACEMENT_FAILURE="the name did not read back as root's regular file, one link, mode 0600"; return 1
+    fi
+    _PU_MERGE_WRITTEN+=("${target}")
 }
 
 # The merge copies this run wrote, so the closing prune keeps them.
 _PU_MERGE_WRITTEN=()
+_PU_PLACEMENT_FAILURE=""
 
 # _pu_prune_merge_copies <root>: remove each root-owned <copy>-merge under the scanned locations that this run did not
 # write, naming it. A merge copy carries the live file's values, so it exists only while the report asks for a merge:
@@ -1640,10 +1662,11 @@ _pu_prune_merge_copies() {
 # predict it. Name the options the new version documents that this file does not mention, the operator's own settings,
 # and whether the comments changed, and leave the edit to them. The difference is named as a command and not printed:
 # a kept KEY=value file may hold a credential. The copy is spent only where every option is mentioned, the prose is
-# the same and the merge copy equals the file (_pu_evaluate_keyval_copy); one that differs in its layout alone is kept
-# with its removal named, since automatic removal wants stronger evidence than a re-wrapped comment gives.
+# the same and the merge copy equals the file; one that differs in its layout alone is kept with its removal named,
+# since automatic removal wants stronger evidence than a re-wrapped comment gives. One rendering of the merge copy,
+# in the run's scratch, decides both what the block says and that verdict, which the block's close takes.
 _pu_keyval() {
-    local deployed="$1" rpmnew="$2" key page status=0
+    local deployed="$1" rpmnew="$2" key page status=0 prose_same=1 rendering verdict=1
     local -a new_keys=() own_keys=()
     ai_tools_conf__find_new_keys new_keys "${deployed}" "${rpmnew}" || status=$?
     case "${status}" in
@@ -1659,24 +1682,34 @@ _pu_keyval() {
 
     page="ai-tools-${deployed##*/}"
     if [[ "$(_pu_prose "${deployed}")" != "$(_pu_prose "${rpmnew}")" ]]; then
+        prose_same=0
         if [[ -r "/usr/local/share/man/man5/${page}.5" ]]; then
             _pu_say act "the comments differ from this version's -- the current wording is in ${page}(5)"
         else
             _pu_say act "the comments differ from this version's"
         fi
     fi
-    local merge_copy merge_status=0
-    _pu_merge_copy merge_copy "${deployed}" "${rpmnew}" || merge_status=$?
-    case "${merge_status}" in
-        0)  _pu_say info "merge into the left (live file); the right is this version's copy with the values set here carried in, so each difference is one the version made:"
-            printf '      %s\n' "$(_pu_merge_command "${deployed}" "${merge_copy}")" ;;
-        2)  _pu_say ok "the copy differs from the file only in the values set here" ;;
-        # A merge copy that could not be written leaves the comparison with the copy as shipped, so the block names
-        # a merge rather than closing on nothing left to carry over.
-        *)  _pu_say act "merge into the left (live file); the right is this version's copy as shipped, so keep the left side of each key set here:"
-            printf '      %s\n' "$(_pu_merge_command "${deployed}" "${rpmnew}")" ;;
-    esac
-    _pu_close_block "${deployed}" keyval "${rpmnew}"
+    if ! _pu_render_merge_scratch rendering "${deployed}" "${rpmnew}"; then
+        _pu_comparison_incomplete "${deployed}" "${rpmnew}" "the merge copy could not be rendered"
+        return 0
+    fi
+    # The comparison with the live file ignores trailing newlines, so a file without a final one is not offered a merge
+    # for it.
+    if [[ "$(< "${deployed}")" == "$(< "${rendering}")" ]]; then
+        _pu_say ok "the copy differs from the file only in the values set here"
+        (( status == 1 && prose_same )) && verdict=0
+    elif _pu_place_merge_copy "${rendering}" "${rpmnew}"; then
+        _pu_say info "merge into the left (live file); the right is this version's copy with the values set here carried in, so each difference is one the version made:"
+        printf '      %s\n' "$(_pu_merge_command "${deployed}" "${rpmnew}-merge")"
+    else
+        # The comparison falls back to the copy as shipped, so the block names a merge rather than closing on nothing
+        # left to carry over.
+        warn MSG-D3N7 "Could not write the merge copy to $(_pu_san "${rpmnew}-merge"): ${_PU_PLACEMENT_FAILURE}. The merge below uses the original shipped copy."
+        _pu_say act "merge into the left (live file). The right shows the shipped defaults. Keep the values you set on this host."
+        printf '      %s\n' "$(_pu_merge_command "${deployed}" "${rpmnew}")"
+    fi
+    rm -f -- "${rendering}"
+    _pu_close_block "${deployed}" keyval "${rpmnew}" "${verdict}"
 }
 
 # _pu_review <deployed> <rpmnew>: show and stop. This file is the sudo grant itself. The adoption command is printed
@@ -1936,10 +1969,11 @@ _pu_evaluate_json_copy() {
 
 # _pu_evaluate_keyval_copy <file> <copy>: a KEY=value copy is spent where every option it documents is mentioned,
 # the comment prose is the same, and the merge copy equals the file, so host-set values alone differ. A re-wrapped
-# comment, a reordered line or a changed commented default each keep it. The merge copy is rendered into a private
-# directory, since it carries the live values.
+# comment, a reordered line or a changed commented default each keep it. The merge copy is rendered into the run's
+# private scratch (_pu_render_merge_scratch), since it carries the live values. The block's verdict is _pu_keyval's own
+# rendering; this one is the reading again that precedes a removal.
 _pu_evaluate_keyval_copy() {
-    local file="$1" copy="$2" status=0 scratch result=1
+    local file="$1" copy="$2" status=0 rendering result=1
     local -a new_keys=()
     ai_tools_conf__find_new_keys new_keys "${file}" "${copy}" || status=$?
     case "${status}" in
@@ -1948,13 +1982,11 @@ _pu_evaluate_keyval_copy() {
         *) _PU_EVAL_REASON="the options were not compared: a file could not be read"; return 2 ;;
     esac
     [[ "$(_pu_prose "${file}")" == "$(_pu_prose "${copy}")" ]] || return 1
-    scratch="$(mktemp -d)" || { _PU_EVAL_REASON="no temporary directory for the merge copy"; return 2; }
-    if ! _pu_render_merge_copy "${file}" "${copy}" "${scratch}/merge"; then
-        _PU_EVAL_REASON="the merge copy could not be written"; result=2
-    elif [[ "$(< "${file}")" == "$(< "${scratch}/merge")" ]]; then
-        result=0
+    if ! _pu_render_merge_scratch rendering "${file}" "${copy}"; then
+        _PU_EVAL_REASON="the merge copy could not be rendered"; return 2
     fi
-    rm -rf "${scratch}"
+    [[ "$(< "${file}")" == "$(< "${rendering}")" ]] && result=0
+    rm -f -- "${rendering}"
     return "${result}"
 }
 

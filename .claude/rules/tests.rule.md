@@ -1101,36 +1101,37 @@ beside an apply whose reading still offers the grant as the control.
 from dispatch through the registry to each treatment (see [providers](providers.rule.md)
 and [claude-settings](claude-settings.rule.md)). It asserts which treatment each file got — the settings JSON merged
 with its permission rules intact and a dated `.bak` written first, `operator.conf` reported and byte-identical
-afterwards, its merge opened against a root-only merge copy with the host's values carried in, present only while
-a merge is pending, so `OPERATORS` is not among the differences, the sudoers grant shown and neither written nor dropped
-(its fixture is a grant of everything to everyone, so a silent adoption fails loudly), a kept file the registry does not
-name found by its directory with neither a value nor the copy's content printed, a copy that holds something its file
-lacks kept and named with its removal, a re-wrapped or reordered `KEY=value` copy kept with its removal printed and no
-`--check` row, a spent copy — byte-identical, or differing in the host's values alone — listed under the one question
-with the older copies it supersedes and removed, the newest last, a `.bak` listed and left in place, a copy dated
-before the installation named as such, an ask entry the kept `settings.json` lacks named with no `.rpmnew` waiting
-and the file left as written, a key an agent's managed file lacks against its shipped copy named with the `sudoedit`
-merge and the file left as written, the rules a kept `settings.json` lacks named while a reordered list, a moved key
-and regrouped hooks are not, a hook the copy declares under another matcher or attribute value reported
-as `hook-differs`, a provider list an earlier release wrote bare rewritten with no `.rpmnew` waiting while a name no
-installed manifest or rule set matches stays as written, and `--check` held to the record stream `ai-tools-records(5)`
-states — one row per finding under its code with the item its collector gives, read by column name off the header, exit
-4 with a finding, no output and exit 0 on a clean host, the no-action findings under `--all` alone, and an `error` row
-and exit 5 for a walk that exits non-zero, driven by sourcing the helper with `find` a shell function that fails —
-and no write. Its section on what a reader takes plants entries under copy names (another account's file, a link,
-a directory, a FIFO) and live files that fail the test (a link, a dangling one, another account's file, a hardlinked
-one, and a group-writable `operator.conf` over an earlier registry), and asserts each row, each block, the interactive
-fold, each row of the removal and the write matrices with its `%q` path, a name holding a line feed or a `|` as one
-path, a mixed copy history cleaned up and a second run that does not report an older baseline, an older copy
-whose removal fails keeping the newest as the reference, a comparison that cannot complete kept and reported as one,
-and the removal question through a pseudo-terminal (`script`); the entrypoint line runs `_pu_kind_migrate` read
-out of the installed helper as text, since the fixture root returns ahead of the relabel helper. Every run is
-under `setsid`, so each prompt takes its own default: that is the unattended behaviour and what makes an interactive
-command reproducible, and the file pins `umask 022`, since the command reads a copy only while no group or other account
-can write it. The boundary half is deployed: `boundary/access.sh` covers `settings.json`, the helper directory,
-and the sticky `.claude` and `.codex` in which the agent neither unlinks nor renames a file it does not own,
-`boundary/providers.sh` and `boundary/filters.sh` cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no
-input this command reads is agent-writable.
+afterwards, its merge opened against a root-only merge copy with the host's values carried in, so `OPERATORS` is not
+among the differences, present only while a merge is pending, placed at its exact name or named as a placement
+that failed (a directory at the name, a 240-byte copy name), a rendering that did not complete keeping the copy at exit
+5, the sudoers grant shown and neither written nor dropped (its fixture is a grant of everything to everyone,
+so a silent adoption fails loudly), a kept file the registry does not name found by its directory with neither a value
+nor the copy's content printed, a copy that holds something its file lacks kept and named with its removal, a re-wrapped
+or reordered `KEY=value` copy kept with its removal printed and no `--check` row, a spent copy — byte-identical,
+or differing in the host's values alone — listed under the one question with the older copies it supersedes and removed,
+the newest last, a `.bak` listed and left in place, a copy dated before the installation named as such, an ask entry
+the kept `settings.json` lacks named with no `.rpmnew` waiting and the file left as written, a key an agent's managed
+file lacks against its shipped copy named with the `sudoedit` merge and the file left as written, the rules a kept
+`settings.json` lacks named while a reordered list, a moved key and regrouped hooks are not, a hook the copy declares
+under another matcher or attribute value reported as `hook-differs`, a provider list an earlier release wrote bare
+rewritten with no `.rpmnew` waiting while a name no installed manifest or rule set matches stays as written,
+and `--check` held to the record stream `ai-tools-records(5)` states — one row per finding under its code with the item
+its collector gives, read by column name off the header, exit 4 with a finding, no output and exit 0 on a clean host,
+the no-action findings under `--all` alone, and an `error` row and exit 5 for a walk that exits non-zero, driven
+by sourcing the helper with `find` a shell function that fails — and no write. Its section on what a reader takes plants
+entries under copy names (another account's file, a link, a directory, a FIFO) and live files that fail the test (a
+link, a dangling one, another account's file, a hardlinked one, and a group-writable `operator.conf` over an earlier
+registry), and asserts each row, each block, the interactive fold, each row of the removal and the write matrices
+with its `%q` path, a name holding a line feed or a `|` as one path, a mixed copy history cleaned up and a second run
+that does not report an older baseline, an older copy whose removal fails keeping the newest as the reference,
+a comparison that cannot complete kept and reported as one, and the removal question through a pseudo-terminal
+(`script`); the entrypoint line runs `_pu_kind_migrate` read out of the installed helper as text, since the fixture root
+returns ahead of the relabel helper. Every run is under `setsid`, so each prompt takes its own default: that is
+the unattended behaviour and what makes an interactive command reproducible, and the file pins `umask 022`, since
+the command reads a copy only while no group or other account can write it. The boundary half is deployed:
+`boundary/access.sh` covers `settings.json`, the helper directory, and the sticky `.claude` and `.codex`
+in which the agent neither unlinks nor renames a file it does not own, `boundary/providers.sh` and `boundary/filters.sh`
+cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no input this command reads is agent-writable.
 
 `admin-commands.sh` pins the seam that lets a provider package add a domain to `ai-tools-admin` (see
 [providers](providers.rule.md)). What it drives is a dispatch that **execs a file as root**, so every assertion targets

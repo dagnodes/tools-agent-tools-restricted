@@ -444,18 +444,20 @@ names the options the new version documents that the file does not mention, the 
 and whether the comment prose differs, and gives the `sudoedit` merge that opens the two side by side, the package copy
 on the right with every value the file sets carried in: `<copy>-merge`, written `0600` root beside the `.rpmnew`
 or `.shipped` copy and removed by a run that does not find a merge pending for it, so the comparison shows
-what the version changed rather than every value the host sets, `OPERATORS` among them. It prints neither file: a kept
-`KEY=value` file may hold a credential. It leaves this file's prose and options as written and keeps the copy
-as the baseline the operator edits from while the copy holds something the file lacks. A copy is spent only where every
-option is mentioned, the prose is the same and the merge copy equals the file, so host-set values alone differ; one
-question per run then offers it for removal with the older copies it supersedes. A copy whose comments are re-wrapped,
-whose lines are reordered or whose commented default changed is kept with its removal printed, since an automatic
-removal takes stronger evidence than a layout difference gives. A copy dated before the installation is named
-as an earlier version's template. The same treatment reaches a kept `*.conf` another package ships
-under `/etc/ai-tools`, which the command finds by its directory rather than by name. An additive merge could append
-an option block the file lacks, but it could never correct the prose of one already there,
-so `ai-tools-operator.conf(5)` is the single current statement of what an option means and the file points at the man
-page rather than restating it.
+what the version changed rather than every value the host sets, `OPERATORS` among them. One rendering of that copy, made
+in the run's private scratch, decides both what the block says and whether the copy is spent; it is placed at its name
+by a rename that refuses a directory there and is read back as root's `0600` regular file, and where that fails
+the merge opens the copy as shipped and the block names why. It prints neither file: a kept `KEY=value` file may hold
+a credential. It leaves this file's prose and options as written and keeps the copy as the baseline the operator edits
+from while the copy holds something the file lacks. A copy is spent only where every option is mentioned, the prose is
+the same and the merge copy equals the file, so host-set values alone differ; one question per run then offers it
+for removal with the older copies it supersedes. A copy whose comments are re-wrapped, whose lines are reordered
+or whose commented default changed is kept with its removal printed, since an automatic removal takes stronger evidence
+than a layout difference gives. A copy dated before the installation is named as an earlier version's template. The same
+treatment reaches a kept `*.conf` another package ships under `/etc/ai-tools`, which the command finds by its directory
+rather than by name. An additive merge could append an option block the file lacks, but it could never correct the prose
+of one already there, so `ai-tools-operator.conf(5)` is the single current statement of what an option means
+and the file points at the man page rather than restating it.
 
 **It makes two rewrites, and both are spelling.** The first is the kind prefix. A provider list an earlier release wrote
 with bare names is invalid under [the kind prefix](#the-shared-config-grammar-conflibsh), so every session start refuses

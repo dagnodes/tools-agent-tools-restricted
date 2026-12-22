@@ -577,6 +577,57 @@ else
     fail "removed a merge copy root did not write: ${out}"
 fi
 
+# One rendering of the merge copy decides what the block names and whether the copy is spent, and the copy is placed
+# at its exact name. A directory another account made at <copy>-merge in a sticky directory others write does not take
+# a file: the block names the failed placement and opens the copy as shipped, and the copy is kept.
+reset_root
+chmod 1777 "${ROOT}/etc/ai-tools"
+printf 'A=1\n' > "${CONF}"; printf 'A=1\n#B=2\n' > "${CONF}.rpmnew"
+mkdir "${CONF}.rpmnew-merge"; chown 65534 "${CONF}.rpmnew-merge"
+run_pu_rc
+shopt -s nullglob dotglob; inside=("${CONF}.rpmnew-merge"/*); temporaries=("${ROOT}/etc/ai-tools/.ai-tools-merge."*)
+shopt -u nullglob dotglob
+if [[ "${pu_rc}" == 4 && -f "${CONF}.rpmnew" && -d "${CONF}.rpmnew-merge" && ${#inside[@]} == 0 && ${#temporaries[@]} == 0 \
+      && "${out}" == *"sudoedit ${CONF} ${CONF}.rpmnew"$'\n'* && "${out}" != *"sudoedit ${CONF} ${CONF}.rpmnew-merge"* \
+      && "${out}" == *"carry over what you want by hand, then remove:"* ]]; then
+    assert_msg MSG-D3N7 "${out}" "the merge copy that could not be placed is named"
+    pass "a directory at the merge copy's name takes no file, the merge opens the copy as shipped, and the copy is kept"
+else
+    fail "a directory at the merge copy's name (exit ${pu_rc}, ${#inside[@]} inside, ${#temporaries[@]} left): ${out}"
+fi
+# A 240-byte name: the copy and its merge copy fit the name limit, and a temporary file named for the copy would not.
+# Host-set values alone differing, the copy is spent with no merge offered; a new key in the copy keeps it, with its
+# merge copy placed and named.
+reset_root
+LONG_CONF="${ROOT}/etc/ai-tools/$(printf 'n%.0s' {1..235}).conf"
+printf 'A=a\n' > "${LONG_CONF}"; printf 'A=b\n' > "${LONG_CONF}.rpmnew"
+run_pu_rc
+if [[ "${pu_rc}" == 0 && "${out}" == *"only in the values set here"* && "${out}" != *"sudoedit"* \
+      && "${out}" == *"• removed ${LONG_CONF}.rpmnew"* && ! -e "${LONG_CONF}.rpmnew" ]]; then
+    pass "a 240-byte name whose copy differs in host-set values alone is spent and removed at exit 0, with no merge offered"
+else
+    fail "a 240-byte name differing in host-set values alone (exit ${pu_rc}): ${out}"
+fi
+printf 'A=b\n#B=2\n' > "${LONG_CONF}.rpmnew"
+run_pu_rc
+if [[ "${pu_rc}" == 4 && -f "${LONG_CONF}.rpmnew" && -f "${LONG_CONF}.rpmnew-merge" \
+      && "${out}" == *"sudoedit ${LONG_CONF} ${LONG_CONF}.rpmnew-merge"* ]]; then
+    pass "the same name with a new key in its copy is kept, its merge copy placed and opened by the merge command"
+else
+    fail "a 240-byte name with a new key (exit ${pu_rc}): ${out}"
+fi
+# A rendering that _pu_render_merge_copy does not complete is a comparison that did not complete: the copy is kept
+# at exit 5.
+reset_root
+printf 'A=1\n' > "${CONF}"; printf 'A=1\n#B=2\n' > "${CONF}.rpmnew"
+pu_sourced '_pu_render_merge_copy() { return 1; }'
+if [[ "${check_rc}" == 5 && -f "${CONF}.rpmnew" && "${out}" != *"Spent and superseded"* ]]; then
+    assert_msg MSG-H8Q9 "${out}" "the rendering that could not be made is named"
+    pass "a merge copy that cannot be rendered keeps the copy at exit 5"
+else
+    fail "a merge copy that cannot be rendered (exit ${check_rc}): ${out}"
+fi
+
 # ── (E3) A kept file another package ships: found, reported, and never printed ─────────────────────
 # The registry is base's, so an integration's endpoint file is found by the directory it sits in. It carries a key,
 # so neither its value nor the copy's content may reach the output.
