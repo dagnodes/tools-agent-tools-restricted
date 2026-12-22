@@ -1744,23 +1744,6 @@ _pu_show() {
     _pu_close_block "${deployed}" show "${rpmnew}"
 }
 
-# _pu_clock_lines <array-name> <path>...: fill the named array with "<when>  <path>" for every path dated after
-# the system clock (ai_tools_conf__find_paths_ahead_of_clock), and fail when there is one. The copy a file is compared
-# with is the newest by date, so under a clock that is behind the comparison picks the wrong copy and the report would
-# send the operator to merge from it: the interactive run and `--check` ask this first, over each file and its accepted
-# copies, and, with a finding, name the clock as the first thing to correct and make no comparison.
-_pu_clock_lines() {
-    local -n _pu_clock_out="$1"
-    shift
-    local when path
-    _pu_clock_out=()
-    (( $# > 0 )) || return 0
-    while IFS=$'\t' read -r when path; do
-        [[ -n "${path}" ]] && _pu_clock_out+=("${when}  ${path}")
-    done < <(ai_tools_conf__find_paths_ahead_of_clock "$@" || true)
-    (( ${#_pu_clock_out[@]} == 0 ))
-}
-
 # _pu_describe_entry <path>: label the entry at <path> for a line or a row, from lstat: _PU_ENTRY_TYPE is the records
 # subject-type (ai_tools_records_base__read_subject_type), _PU_ENTRY_TEXT what stat names the type, or the read
 # that failed, and _PU_ENTRY_OWNER `<user>:<group>`. Returns 0 for a file, a link or a directory, 2 for no entry, and 1
@@ -2795,7 +2778,7 @@ _pu_read_collector() {
 # predicate the report does. The caller reads the outcome off the report state, ai_tools_records_base__get_exit_status.
 _pu_run_check() {
     local root="$1" file kind copy index status key line state stype path detail live reference collector_line
-    local -a new_keys=() entries=() clock_paths=() copies=() clock_lines=()
+    local -a new_keys=() entries=() clock_paths=() copies=() clock_whens=() clock_ahead=()
     ai_tools_records_base__begin_report
     _pu_kind_findings "${root}"
     _pu_registry_findings "${root}"
@@ -2821,9 +2804,9 @@ _pu_run_check() {
         clock_paths+=("${copies[@]}")
     done
     local compare=1
-    if ! _pu_clock_lines clock_lines "${clock_paths[@]+"${clock_paths[@]}"}"; then
-        for line in "${clock_lines[@]}"; do
-            _pu_write_finding error file "${line#*  }" "dated ${line%%  *}, after the system clock -- set the clock before acting on this report" clock
+    if ! ai_tools_conf__read_paths_ahead_of_clock clock_whens clock_ahead "${clock_paths[@]+"${clock_paths[@]}"}"; then
+        for index in "${!clock_ahead[@]}"; do
+            _pu_write_finding error file "${clock_ahead[index]}" "dated ${clock_whens[index]}, after the system clock -- set the clock before acting on this report" clock
         done
         compare=0
     fi
@@ -3365,7 +3348,7 @@ _pu_report() {
     local root="${_PU_ROOT}"
     # Files whose copy still differs after their treatment, which is when a side-by-side comparison has something
     # to show.
-    local -a to_compare=() references=() clock_paths=() clock_lines=() copies=()
+    local -a to_compare=() references=() clock_paths=() clock_lines=() clock_whens=() clock_ahead=() copies=()
 
     _pu_kind_migrate "${root}"
     _pu_registry_migrate "${root}"
@@ -3383,9 +3366,9 @@ _pu_report() {
     # the newest by date: the block names the clock as the first thing to correct, and this run does not compare a file.
     # A file whose order did not read is not compared either.
     local compare=1
-    if ! _pu_clock_lines clock_lines "${clock_paths[@]+"${clock_paths[@]}"}"; then
+    if ! ai_tools_conf__read_paths_ahead_of_clock clock_whens clock_ahead "${clock_paths[@]+"${clock_paths[@]}"}"; then
         _PU_NAME="clock"
-        for index in "${!clock_lines[@]}"; do clock_lines[index]="$(_pu_san "${clock_lines[index]}")"; done
+        for index in "${!clock_ahead[@]}"; do clock_lines+=("${clock_whens[index]}  $(_pu_san "${clock_ahead[index]}")"); done
         ai_tools_msg__headline "the system clock is behind a file this command orders by date" 1 "${clock_lines[@]}"
         warn MSG-S5S2 "the system clock reads $(date '+%Y-%m-%d %H:%M:%S'), earlier than the file(s) above -- the copy a file is compared with is the newest by date, so set the clock first (timedatectl set-time, or chronyc makestep once a time source is reachable), then re-run this command; no file was compared"
         _pu_incomplete

@@ -802,6 +802,17 @@ else
     fail "future-dated file: $(ai_tools_conf__find_paths_ahead_of_clock "${lc}" "${lc}.rpmnew" || true)"
 fi
 rm -f "${lc}" "${lc}".*
+# The array form keeps a path whole, a line feed included, which the line form splits at.
+lf_clock="${TESTDIR}/c"$'\n'"d.conf"; printf 'X\n' > "${lf_clock}"; touch -d '+2 days' "${lf_clock}"
+declare -a clock_whens=() clock_paths=()
+if ! ai_tools_conf__read_paths_ahead_of_clock clock_whens clock_paths "${lf_clock}" \
+        && [[ "${#clock_paths[@]}" == 1 && "${clock_paths[0]}" == "${lf_clock}" \
+              && "${clock_whens[0]}" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}$ ]]; then
+    pass "the array form reports a future-dated path holding a line feed whole, with its date"
+else
+    fail "the array form over a line feed: $(printf '%q ' "${clock_paths[@]-}")"
+fi
+rm -f -- "${lf_clock}"
 
 # --- What a reader takes as a baseline copy -----------------------------------------------------
 # A copy is read only where root wrote it and no other account can replace it since: the agent's configuration

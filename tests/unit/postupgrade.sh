@@ -1592,10 +1592,15 @@ fi
 reset_root
 NL_COPY="${ROOT}/etc/ai-tools/$(printf 'c\nd').conf.rpmnew"; BAR_COPY="${ROOT}/etc/ai-tools/a|b.conf.rpmnew"
 printf 'OPERATORS=[]\n' > "${NL_COPY}"; printf 'OPERATORS=[]\n' > "${BAR_COPY}"
+# wire_field <value>: <value> as the record stream encodes a field, read through the records library the helper reads.
+# shellcheck disable=SC2016  # the body is the inner shell's
+wire_field() { bash -c 'source "$1"; ai_tools_records_tsv__encode_field field "$2"; printf "%s" "${field}"' _ \
+    "${RECORDS_BASE_LIB%/*}/records-tsv.lib.sh" "$1"; }
 run_check
 if [[ "${check_rc}" == 4 && "$(count_rows rpmnew-orphan)" == 2 ]] \
-        && has_finding MSG-K8D2 "${BAR_COPY}" rpmnew-orphan "the file it belongs to is gone"; then
-    pass "a name holding a line feed and one holding a | are one row each"
+        && has_finding MSG-K8D2 "${BAR_COPY}" rpmnew-orphan "the file it belongs to is gone" \
+        && has_finding MSG-K8D2 "$(wire_field "${NL_COPY}")" rpmnew-orphan "the file it belongs to is gone"; then
+    pass "a name holding a line feed and one holding a | are one row each, the line feed's subject whole on the wire"
 else
     fail "names holding a line feed and a | under --check (exit ${check_rc}): ${out}"
 fi
@@ -1604,6 +1609,27 @@ if [[ "${out}" == *"$(printf 'sudo rm -f -- %q' "${NL_COPY}")"* && "${out}" == *
     pass "each is one %q-quoted path in its command"
 else
     fail "names holding a line feed and a | in the commands: $(printf '%q' "${out}")"
+fi
+# The clock's paths stay whole: a live file whose name holds a line feed, beside an accepted copy dated after the clock,
+# is the error row's subject whole, and the interactive block names it through the sanitizer.
+reset_root
+NL_LIVE="${ROOT}/etc/ai-tools/$(printf 'c\nd').conf"
+printf 'A=1\n' > "${NL_LIVE}"; printf 'A=1\n#B=2\n' > "${NL_LIVE}.rpmnew"; touch -d '+2 days' "${NL_LIVE}.rpmnew"
+run_check
+if [[ "${check_rc}" == 5 ]] && has_row error "$(wire_field "${NL_LIVE}.rpmnew")" \
+        && ! has_row error "${ROOT}/etc/ai-tools/c"; then
+    pass "a copy dated after the clock whose name holds a line feed is the error row's subject whole"
+else
+    fail "a future-dated copy whose name holds a line feed under --check (exit ${check_rc}): $(printf '%q' "${out}")"
+fi
+# shellcheck disable=SC2016  # the body is the inner shell's
+nl_sanitized="$(bash -c 'source "$1"; ai_tools_log__sanitize "$2"' _ "${RECORDS_BASE_LIB%/*}/log.lib.sh" "${NL_LIVE}.rpmnew")"
+run_pu_rc
+if [[ "${pu_rc}" == 5 && "${out}" == *"  ${nl_sanitized}"* ]]; then
+    assert_msg MSG-S5S2 "${out}" "the clock that is behind is named"
+    pass "the interactive run names that copy whole, through the sanitizer"
+else
+    fail "a future-dated copy whose name holds a line feed, interactively (exit ${pu_rc}): $(printf '%q' "${out}")"
 fi
 
 # A hook declaration the file holds otherwise is hook-differs, one row per event and command, and the copy is kept.

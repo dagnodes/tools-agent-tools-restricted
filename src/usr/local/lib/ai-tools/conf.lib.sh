@@ -533,7 +533,7 @@ ai_tools_conf__find_unmigrated_items() {
 # a .rpmnew beside an older .shipped, and the reverse leaves a newer .shipped beside an older .rpmnew -- so a reader
 # that reconciles a kept file takes ONE reference, the newest copy of either kind (ai_tools_conf__find_latest_copy),
 # and compares the live file with the baseline that reached the host last. That order is a reading of the clock,
-# so a reader asks ai_tools_conf__find_paths_ahead_of_clock first: a file dated after now means the clock is behind,
+# so a reader asks ai_tools_conf__read_paths_ahead_of_clock first: a file dated after now means the clock is behind,
 # and the reader names the clock as the first thing to correct instead of ordering the copies under it.
 #
 # A baseline copy is read only where root wrote it and no other account can replace it since: a regular file with one
@@ -818,15 +818,17 @@ ai_tools_conf__find_latest_copy() {
 #   so a later run does not find a placement to supersede. Returns 0 with the path printed; 1 without a path
 #   where the baseline is absent, the order could not be read, or the copy was not placed as the newest; and 2 without
 #   a path or a write where <deployed>, <shipped> or an accepted copy is dated after the system clock
-#   (ai_tools_conf__find_paths_ahead_of_clock), since a copy stamped under a clock that is behind sorts
+#   (ai_tools_conf__read_paths_ahead_of_clock), since a copy stamped under a clock that is behind sorts
 #   before the copies it supersedes. The caller names the clock on 2.
 ai_tools_conf__ensure_reference() {
     local deployed="$1" shipped="$2" target scratch attempt
     local -a copies=()
     [[ -f "${shipped}" ]] || return 1
     ai_tools_conf__read_baseline_copies copies "${deployed}" || return 1
-    ai_tools_conf__find_paths_ahead_of_clock "${deployed}" "${shipped}" "${copies[@]+"${copies[@]}"}" >/dev/null \
-        || return 2
+    # shellcheck disable=SC2034  # filled by ai_tools_conf__read_paths_ahead_of_clock; the caller names the clock on 2
+    local -a ahead_whens=() ahead_paths=()
+    ai_tools_conf__read_paths_ahead_of_clock ahead_whens ahead_paths "${deployed}" "${shipped}" \
+        "${copies[@]+"${copies[@]}"}" || return 2
     if (( ${#copies[@]} > 0 )) && [[ "${copies[-1]}" == *.shipped ]] && cmp -s -- "${copies[-1]}" "${shipped}"; then
         printf '%s' "${copies[-1]}"
         return 0
@@ -857,25 +859,45 @@ _ai_tools_conf__restamp_copy() {
     touch -c -- "$1" 2>/dev/null
 }
 
-# ai_tools_conf__find_paths_ahead_of_clock <path>... : print "<YYYY-MM-DD HH:MM:SS>\t<path>" for every existing path
-#   whose modification time is after the system clock, and fail when there is one; succeed without output otherwise.
-#   A file dated after now says the clock is behind -- a host without a battery-backed clock boots into an earlier time
-#   and stays there until it reaches a time source -- and every ordering of files by date made under it is wrong,
-#   so a caller that orders copies by date, or stamps a new one, asks this first and names the clock as the first thing
-#   to correct. Where `date` does not print a clock at all the function succeeds, so an unreadable clock is not reported
-#   as behind.
-ai_tools_conf__find_paths_ahead_of_clock() {
-    local now path mtime when behind=0
-    now="$(date +%s 2>/dev/null)" || return 0
-    for path in "$@"; do
-        [[ -f "${path}" ]] || continue
-        mtime="$(stat -c %Y "${path}" 2>/dev/null)" || continue
-        (( mtime > now )) || continue
-        when="$(date -d "@${mtime}" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" || when="${mtime}"
-        printf '%s\t%s\n' "${when}" "${path}"
-        behind=1
+# ai_tools_conf__read_paths_ahead_of_clock <whens-array> <paths-array> <path>... : set the two named arrays to the date,
+#   as "YYYY-MM-DD HH:MM:SS", and the path of every existing <path> whose modification time is after the system clock,
+#   and fail when there is one; succeed with both empty otherwise. Each path stays whole in its array, a line feed
+#   included, which the line form ai_tools_conf__find_paths_ahead_of_clock prints splits at. A file dated after now says
+#   the clock is behind -- a host without a battery-backed clock boots into an earlier time and stays there until it
+#   reaches a time source -- and every ordering of files by date made under it is wrong, so a caller that orders copies
+#   by date, or stamps a new one, asks this first and names the clock as the first thing to correct. Where `date` does
+#   not print a clock at all the function succeeds, so an unreadable clock is not reported as behind.
+ai_tools_conf__read_paths_ahead_of_clock() {
+    local -n _ai_tools_conf__clock_whens="$1" _ai_tools_conf__clock_paths="$2"
+    shift 2
+    local _ai_tools_conf__clock_now _ai_tools_conf__clock_path _ai_tools_conf__clock_mtime _ai_tools_conf__clock_when
+    _ai_tools_conf__clock_whens=(); _ai_tools_conf__clock_paths=()
+    _ai_tools_conf__clock_now="$(date +%s 2>/dev/null)" || return 0
+    for _ai_tools_conf__clock_path in "$@"; do
+        [[ -f "${_ai_tools_conf__clock_path}" ]] || continue
+        _ai_tools_conf__clock_mtime="$(stat -c %Y -- "${_ai_tools_conf__clock_path}" 2>/dev/null)" || continue
+        (( _ai_tools_conf__clock_mtime > _ai_tools_conf__clock_now )) || continue
+        _ai_tools_conf__clock_when="$(date -d "@${_ai_tools_conf__clock_mtime}" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" \
+            || _ai_tools_conf__clock_when="${_ai_tools_conf__clock_mtime}"
+        _ai_tools_conf__clock_whens+=("${_ai_tools_conf__clock_when}")
+        _ai_tools_conf__clock_paths+=("${_ai_tools_conf__clock_path}")
     done
-    (( behind == 0 ))
+    (( ${#_ai_tools_conf__clock_paths[@]} == 0 ))
+}
+
+# ai_tools_conf__find_paths_ahead_of_clock <path>... : print "<YYYY-MM-DD HH:MM:SS>\t<path>" for every existing path
+#   ai_tools_conf__read_paths_ahead_of_clock reports, and fail when there is one; succeed without output otherwise. One
+#   line per path, for the callers that pass fixed paths, whose names do not hold a line feed.
+ai_tools_conf__find_paths_ahead_of_clock() {
+    local -a _ai_tools_conf__ahead_whens=() _ai_tools_conf__ahead_paths=()
+    local _ai_tools_conf__ahead_index _ai_tools_conf__ahead_status=0
+    ai_tools_conf__read_paths_ahead_of_clock _ai_tools_conf__ahead_whens _ai_tools_conf__ahead_paths "$@" \
+        || _ai_tools_conf__ahead_status=$?
+    for _ai_tools_conf__ahead_index in "${!_ai_tools_conf__ahead_paths[@]}"; do
+        printf '%s\t%s\n' "${_ai_tools_conf__ahead_whens[_ai_tools_conf__ahead_index]}" \
+            "${_ai_tools_conf__ahead_paths[_ai_tools_conf__ahead_index]}"
+    done
+    return "${_ai_tools_conf__ahead_status}"
 }
 
 # ── KEY=value files: report new keys, never rewrite ──────────────────────────────────────────

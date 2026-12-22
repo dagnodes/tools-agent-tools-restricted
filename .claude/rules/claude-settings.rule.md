@@ -372,7 +372,7 @@ where each is root's regular file with one link under directories root holds (`a
 which is reported as `copy-untrusted` and is not read, merged or ordered, and a file that fails the test is an `error`
 with every copy beside it kept. So a host whose install routes alternated — an rpm upgrade over a from-source install,
 a from-source install over an rpm — is compared with the baseline that reached it last, and each block names which route
-left the copy it read. That order is a reading of the clock, so both runs ask `ai_tools_conf__find_paths_ahead_of_clock`
+left the copy it read. That order is a reading of the clock, so both runs ask `ai_tools_conf__read_paths_ahead_of_clock`
 first: a file or copy dated after now says the clock is behind (a host with no battery-backed clock boots
 into an earlier time until it reaches a time source), and the run then names the clock as the first thing to correct
 and does not compare a file, at exit 5 — while `ai_tools_conf__ensure_reference` does not write a stamped copy, since
