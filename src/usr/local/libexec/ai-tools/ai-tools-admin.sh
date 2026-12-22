@@ -2438,11 +2438,15 @@ _pu_merge_command() {
 # _pu_key_gaps <root>: name each key an agent's managed file does not set that its shipped copy does, with the command
 # that merges the file with that copy. Checked whether or not a .rpmnew is waiting, for the reason _pu_ask_gaps states,
 # and not written: the file is the host's, and a key arrives with the comment that explains it, which a key-by-key edit
-# would not carry over. The live file and its reference each take the live test first, and the .rpmnew the merge runs
-# against is recreated only where the write matrix prints the command (_pu_format_write).
+# would not carry over. The live file and its reference each take the live test first. It runs after the removal
+# question, so the merge source is chosen from the copies the cleanup left: an accepted .rpmnew that sets every key
+# named is the merge source; one that does not set them all is kept as it is and named, with neither a copy nor a merge
+# command, since merging from it would not carry the keys; and where no entry holds the name, the reference is copied
+# to it through the write matrix (_pu_format_write), whose review is printed where it refuses, as it is for an entry
+# the copy test refuses.
 _pu_key_gaps() {
-    local root="$1" pair_line live reference keys key rpmnew
-    local -a missing=()
+    local root="$1" pair_line live reference keys key rpmnew entry_status lacking
+    local -a missing=() rpmnew_lacks=()
     for pair_line in "${_PU_MANAGED_PAIR_LINES[@]+"${_PU_MANAGED_PAIR_LINES[@]}"}"; do
         IFS=$'\t' read -r live reference <<< "${pair_line}"
         _pu_check_live "${live}" || continue
@@ -2458,16 +2462,31 @@ _pu_key_gaps() {
         ai_tools_msg__headline "${_PU_NAME} -- keys this release ships that the file does not set" 1 "$(_pu_san "${live}")"
         for key in "${missing[@]}"; do _pu_say act "  ${key}"; done
         _pu_left merge
-        # sudoedit writes back an edited right-hand pane too, so the merge runs against a .rpmnew -- the one rpm left,
-        # or one recreated here -- and the pristine copy the status reports compare with stays untouched.
+        # sudoedit writes back an edited right-hand pane too, so the merge runs against a .rpmnew -- the one the cleanup
+        # left, or one recreated here -- and the pristine copy the status reports compare with stays untouched.
         rpmnew="${live}.rpmnew"
-        if ! ai_tools_conf__is_root_held_file "${rpmnew}" && ! _pu_format_write "${rpmnew}"; then
+        entry_status=0; _pu_describe_entry "${rpmnew}" || entry_status=$?
+        if (( entry_status != 2 )) && ai_tools_conf__is_root_held_file "${rpmnew}"; then
+            if ! lacking="$(ai_tools_providers__find_managed_file_missing_keys "${rpmnew}" "${reference}")"; then
+                _pu_comparison_incomplete "${rpmnew}" "${reference}" "the keys were not compared: a file could not be read"
+                continue
+            fi
+            rpmnew_lacks=()
+            [[ -z "${lacking}" ]] || mapfile -t rpmnew_lacks <<< "${lacking}"
+            for key in "${missing[@]}"; do
+                if [[ " ${rpmnew_lacks[*]-} " == *" ${key} "* ]]; then
+                    _pu_say act "$(_pu_san "${rpmnew}") does not contain all the missing keys."
+                    _pu_say act "Review and merge that copy first, then run atr admin system post-upgrade again."
+                    continue 2
+                fi
+            done
+        elif ! _pu_format_write "${rpmnew}"; then
             _pu_say act "${_PU_WRITE_REVIEW}"
             continue
         fi
         _pu_say info "merge into the left (live file); new changes are on the right:"
         # Printed bare, so each command copies out of the terminal whole.
-        [[ -e "${rpmnew}" || -L "${rpmnew}" ]] || printf '      sudo cp -- %q %q\n' "${reference}" "${rpmnew}"
+        (( entry_status != 2 )) || printf '      sudo cp -- %q %q\n' "${reference}" "${rpmnew}"
         printf '      %s\n' "$(_pu_merge_command "${live}" "${rpmnew}")"
         _pu_say info "then remove $(_pu_san "${rpmnew}") -- this command does not edit the file, since its contents are yours"
     done
@@ -3380,10 +3399,10 @@ _pu_report() {
     _pu_untrusted_report
     _pu_orphan_report
     _pu_ask_gaps "${root}"
-    _pu_key_gaps "${root}"
     _pu_asset_report "${root}"
     _pu_sidecars "${root}" "${references[@]+"${references[@]}"}"
     _pu_ask_removals
+    _pu_key_gaps "${root}"
     ! _pu_is_discovery_complete || _pu_prune_merge_copies
     printf '\n'
     _pu_print_closing

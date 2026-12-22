@@ -811,6 +811,46 @@ if [[ "${out}" != *"keys this release ships"* ]]; then
 else
     fail "a file setting every key was reported: ${out}"
 fi
+# The key report runs after the removal question, so its merge source is what the cleanup left. key_block: the lines
+# of the key report's block, from its headline to the next one. The headline's second line, the file's path, is
+# flush-left too, so the block ends at the next flush-left line after it.
+key_block() {
+    awk '/keys this release ships that the file does not set/ { on = 1; path = 1; print; next }
+         on && path { path = 0; print; next } on && /^[^ ]/ { exit } on' <<< "${out}"
+}
+REQ="${ROOT}/etc/acme/req.toml"; REQ_REF="${ROOT}/usr/share/ai-tools/acme/req.toml"
+# The cleanup removes an identical .rpmnew; the block then copies the reference to that name and merges with it.
+# The fixture agent's directory is not one the command walks for copies, so the removal question is wrapped to remove
+# the .rpmnew as a confirmed cleanup does, which shows the block reads the state the cleanup leaves.
+printf 'pin = 2\n' > "${REQ}"; cp "${REQ}" "${REQ}.rpmnew"
+pu_sourced "eval \"real_\$(declare -f _pu_ask_removals)\"
+    _pu_ask_removals() { real__pu_ask_removals \"\$@\"; rm -f $(printf '%q' "${REQ}.rpmnew"); }"
+if [[ ! -e "${REQ}.rpmnew" && "$(key_block)" == *"sudo cp -- ${REQ_REF} ${REQ}.rpmnew"* \
+      && "$(key_block)" == *"sudoedit ${REQ} ${REQ}.rpmnew"* && -f "${REQ_REF}" ]]; then
+    pass "after the identical .rpmnew is removed, the key report copies the reference to that name and merges with it"
+else
+    fail "the key report after the cleanup: ${out}"
+fi
+# A kept .rpmnew with a line of its own and without the key: neither a copy nor a merge command for the keys,
+# and the copy is as it was.
+printf 'pin = 2\nextra = 1\n' > "${REQ}.rpmnew"; cp "${REQ}.rpmnew" "${TESTDIR}/pre.req.rpmnew"
+out="$(run_pu)"
+if [[ "$(key_block)" == *"${REQ}.rpmnew does not contain all the missing keys."* \
+      && "$(key_block)" != *"sudo cp"* && "$(key_block)" != *"sudoedit"* ]] \
+        && cmp -s "${REQ}.rpmnew" "${TESTDIR}/pre.req.rpmnew"; then
+    pass "a kept .rpmnew without the key takes neither a copy nor a merge command for the keys, and is as it was"
+else
+    fail "a kept .rpmnew lacking the key: $(key_block)"
+fi
+# A dangling link at the .rpmnew's name: the copy test refuses it, so the review is printed with neither command.
+rm -f "${REQ}.rpmnew"; ln -s "${ROOT}/absent" "${REQ}.rpmnew"
+out="$(run_pu)"
+if [[ "$(key_block)" == *"restore it by hand"* && "$(key_block)" != *"sudo cp"* && "$(key_block)" != *"sudoedit"* ]]; then
+    pass "a dangling link at the managed file's .rpmnew takes the review, with neither a copy nor a merge command"
+else
+    fail "a dangling link at the managed .rpmnew: $(key_block)"
+fi
+rm -f "${REQ}.rpmnew"
 
 # ── (E9) `--check`: one row per finding, no output when clean, and no write ──────────────────────────────────
 reset_root

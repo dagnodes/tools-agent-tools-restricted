@@ -610,7 +610,9 @@ through
 .BR sudoedit (8),
 so the merge tool runs as you rather than as root; where no
 .I .rpmnew
-is waiting, the first command recreates it from the shipped copy.
+is waiting once the cleanup has run, the first command recreates it from the
+shipped copy, and a kept one that does not contain every missing key is named
+for its own merge first.
 It does not edit the file.
 Every path in a printed command is quoted for a shell, and a command is
 printed only where no other account can swap or create the name it acts on;
