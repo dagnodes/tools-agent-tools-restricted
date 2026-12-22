@@ -1459,6 +1459,76 @@ else
     fi
 fi
 
+# The removal reads again before each unlink. Each case changes the copies while the question waits,
+# through an ai_tools_msg__confirm defined after the helper loads (pu_sourced), so the change lands between the question
+# and the removal on every run. spent_pair: an operator.conf whose .rpmnew is byte-identical to it, spent, and an older
+# accepted .shipped it supersedes, at a modification time with a fraction.
+spent_pair() {
+    reset_root
+    printf 'OPERATORS="root"\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
+    printf 'B=b\n' > "${CONF}.20240101-1.shipped"; touch -d '@1700000000.1' "${CONF}.20240101-1.shipped"
+}
+q_conf="$(printf '%q' "${CONF}")"
+# An older copy rewritten in place at one size within one second: its whole-second time and size are as listed, its
+# full-resolution times are not, so both copies are kept.
+spent_pair
+pu_sourced "ai_tools_msg__confirm() { printf 'B=c\n' > ${q_conf}.20240101-1.shipped; touch -d '@1700000000.8' ${q_conf}.20240101-1.shipped; return 0; }"
+if [[ "${check_rc}" == 1 && -f "${CONF}.rpmnew" && "$(cat "${CONF}.20240101-1.shipped")" == B=c ]]; then
+    assert_msg MSG-G4R6 "${out}" "a copy rewritten within one second at one size is named"
+    pass "an older copy rewritten in place at one size within one second keeps both copies at exit 1"
+else
+    fail "an older copy rewritten in place within one second (exit ${check_rc}): ${out}"
+fi
+# A copy that arrives during the evidence comparison: the order read after the comparison holds it, so every copy is
+# kept and the newest stays the reference.
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
+pu_sourced "eval \"real_\$(declare -f _pu_evaluate_copy)\"
+    _pu_evaluate_copy() { printf 'OLD=1\n' > ${q_conf}.20200101-1.shipped; touch -d 2020-01-01 ${q_conf}.20200101-1.shipped; real__pu_evaluate_copy \"\$@\"; }"
+latest="$(bash -c 'source "$1"; ai_tools_conf__find_latest_copy "$2"' _ /usr/local/lib/ai-tools/conf.lib.sh "${CONF}")" || latest=""
+if [[ "${check_rc}" == 1 && -f "${CONF}.rpmnew" && -f "${CONF}.20200101-1.shipped" && "${latest}" == "${CONF}.rpmnew" ]]; then
+    assert_msg MSG-G4R6 "${out}" "a copy that arrived during the comparison is named"
+    pass "a copy that arrives during the evidence comparison keeps every copy at exit 1, the newest still the reference"
+else
+    fail "a copy arriving during the evidence comparison (exit ${check_rc}, newest ${latest}): ${out}"
+fi
+# A copy that changes after the first removal: the run stops, the remaining copy stays, and the removed one is named.
+spent_pair
+pu_sourced "rm() { command rm \"\$@\"; local a; for a in \"\$@\"; do [[ \"\${a}\" == ${q_conf}.20240101-1.shipped ]] && printf 'X\n' >> ${q_conf}.rpmnew; done; return 0; }"
+removed_block="$(grep -A3 -F 'Already removed:' <<< "${out}" || true)"
+if [[ "${check_rc}" == 1 && ! -e "${CONF}.20240101-1.shipped" && -f "${CONF}.rpmnew" \
+      && "${removed_block}" == *"${CONF}.20240101-1.shipped"* && "${out}" == *"The remaining copies were kept."* ]]; then
+    assert_msg MSG-B2K5 "${out}" "a removal stopped part-way is named"
+    pass "a copy that changes after the first removal stops the file, keeps the rest and names the removed copy, at exit 1"
+else
+    fail "a copy changing after the first removal (exit ${check_rc}): ${out}"
+fi
+# The newest copy replaced while the question waits by an entry the copy test refuses: the run does not read that entry,
+# which a cmp recording each path it is given after the question shows, and keeps every copy.
+spent_pair
+pu_sourced "ai_tools_msg__confirm() { mv ${q_conf}.rpmnew ${q_conf}.moved; cp ${q_conf}.moved ${q_conf}.rpmnew; chmod 664 ${q_conf}.rpmnew; ANSWERED=1; return 0; }
+    cmp() { [[ -z \"\${ANSWERED-}\" ]] || printf '%s\n' \"\$@\" >> $(printf '%q' "${TESTDIR}/cmp.log"); command cmp \"\$@\"; }"
+if [[ "${check_rc}" == 1 && -f "${CONF}.rpmnew" && -f "${CONF}.20240101-1.shipped" ]] \
+        && ! grep -qxF "${CONF}.rpmnew" "${TESTDIR}/cmp.log" 2>/dev/null; then
+    assert_msg MSG-G4R6 "${out}" "a newest copy the test refuses after the question is named"
+    pass "a newest copy replaced by an entry the copy test refuses is not read, and every copy is kept at exit 1"
+else
+    fail "a newest copy replaced while the question waited (exit ${check_rc}, cmp read: $(cat "${TESTDIR}/cmp.log" 2>/dev/null)): ${out}"
+fi
+rm -f "${TESTDIR}/cmp.log"
+# An older accepted copy that arrives while the question waits, then No: that file does not take a removal and is named,
+# and a file whose copies did not change keeps its list.
+spent_pair
+OTHER_CONF="${ROOT}/etc/ai-tools/other.conf"; printf 'A=1\n' > "${OTHER_CONF}"; cp "${OTHER_CONF}" "${OTHER_CONF}.rpmnew"
+pu_sourced "ai_tools_msg__confirm() { printf 'OLD=1\n' > ${q_conf}.20200101-1.shipped; touch -d 2020-01-01 ${q_conf}.20200101-1.shipped; return 1; }"
+if [[ "${check_rc}" == 4 && -f "${CONF}.rpmnew" && "${out}" != *"sudo rm -f -- ${CONF}.rpmnew"* \
+      && "${out}" == *"sudo rm -f -- ${OTHER_CONF}.rpmnew"* && -f "${OTHER_CONF}.rpmnew" ]]; then
+    assert_msg MSG-G7P9 "${out}" "a file whose copies changed while the question waited is named"
+    pass "after No, a file whose copies changed takes no removal and is named, and an unchanged file keeps its list"
+else
+    fail "a copy arriving before a No (exit ${check_rc}): ${out}"
+fi
+
 # A comparison that cannot complete keeps the copy and names the failure, at exit 5, and is not read as current.
 reset_root
 printf 'OPERATORS="root"\n' > "${CONF}"; printf '#OPERATORS=[]\n#NEW=1\n' > "${CONF}.rpmnew"

@@ -1996,14 +1996,37 @@ _PU_SPENT_KINDS=()
 _PU_SPENT_COPIES=()
 _pu_record_spent() { _PU_SPENT_FILES+=("$1"); _PU_SPENT_KINDS+=("$2"); _PU_SPENT_COPIES+=("$3"); }
 
-# _pu_read_copy_identity <path>: the device, inode, size and modification time of <path>, the reading a removal is made
-# against.
-_pu_read_copy_identity() { stat -c '%d:%i:%s:%Y' -- "$1" 2>/dev/null; }
+# _pu_read_copy_identity <path>: the device, inode, size, and modification and change times at full resolution
+# of <path>, the reading a removal is made against, or an empty string where stat cannot read it, which the comparison
+# reads as a change. The order of the copies keeps whole seconds (ai_tools_conf__read_baseline_copies); a rewrite within
+# one second at one size changes the times here.
+_pu_read_copy_identity() { stat -c '%d:%i:%s:%.9Y:%.9Z' -- "$1" 2>/dev/null; }
+
+# _pu_is_copy_list_current <file> <copy>... -- <identity>...: succeed where the accepted copies of <file>, in their one
+# order, are exactly the <copy> list and each is at the <identity> read for it; an order that does not read, a copy
+# that arrived or went, and an identity that is empty or differs each fail.
+_pu_is_copy_list_current() {
+    local file="$1" copy_index
+    shift
+    local -a listed_copies=() listed_identities=() current_copies=()
+    while (( $# > 0 )) && [[ "$1" != -- ]]; do listed_copies+=("$1"); shift; done
+    shift
+    listed_identities=("$@")
+    ai_tools_conf__read_baseline_copies current_copies "${file}" || return 1
+    (( ${#current_copies[@]} == ${#listed_copies[@]} )) || return 1
+    for (( copy_index = 0; copy_index < ${#listed_copies[@]}; copy_index++ )); do
+        [[ "${current_copies[copy_index]}" == "${listed_copies[copy_index]}" ]] || return 1
+        [[ -n "${listed_identities[copy_index]-}" ]] || return 1
+        [[ "$(_pu_read_copy_identity "${listed_copies[copy_index]}")" == "${listed_identities[copy_index]}" ]] || return 1
+    done
+}
 
 # _pu_ask_removals: one question per run over every spent copy and each older accepted copy it supersedes, default Yes,
 # which AI_TOOLS_ASSUME_YES and a run without a terminal take. Yes removes each file's copies, the superseded first
-# and the newest last (_pu_remove_file_copies); No keeps them and prints each file's removals. A run whose discovery did
-# not complete does not ask, since a copy it did not see may be newer than the one it would remove.
+# and the newest last (_pu_remove_file_copies). No keeps them and prints each file's removals, once its order
+# and identities read again as the question listed them; a file whose copies changed while the question waited is named
+# and does not take a removal, since a second run lists its copies as they are. A run whose discovery did not complete
+# does not ask, since a copy it did not see may be newer than the one it would remove.
 _pu_ask_removals() {
     local i j file listed_count
     local -a copies=() listed_paths=() listed_identities=() listed_start=() listed_counts=()
@@ -2036,44 +2059,60 @@ _pu_ask_removals() {
     printf '  kept -- remove them with:\n'
     for i in "${!_PU_SPENT_FILES[@]}"; do
         listed_count="${listed_counts[i]}"
+        if ! _pu_is_copy_list_current "${_PU_SPENT_FILES[i]}" "${listed_paths[@]:listed_start[i]:listed_count}" -- \
+                "${listed_identities[@]:listed_start[i]:listed_count}"; then
+            warn MSG-G7P9 "The baseline copies of $(_pu_san "${_PU_SPENT_FILES[i]}") changed while waiting for your answer. No copies were removed. Run atr admin system post-upgrade again for an updated removal list."
+            _pu_left warning
+            continue
+        fi
         _pu_print_removal_list "${listed_paths[@]:listed_start[i]:listed_count}"
         _pu_left removal "${listed_count}"
     done
 }
 
-# _pu_remove_file_copies <file> <kind> <copy>... -- <identity>...: remove one file's listed copies, oldest first,
-# after reading the file again: the live test, the order of its accepted copies, each copy at the identity read
-# for the question, and the evidence that made the newest spent. Any difference, a copy that arrived since among them,
-# keeps every copy of the file and fails the run, since a second run decides again. A removal that fails keeps that copy
-# and every newer one, and prints their removals. Each removal is one log line.
+# _pu_remove_file_copies <file> <kind> <copy>... -- <identity>...: remove one file's listed copies, oldest first.
+# The live file and the newest copy take the copy test again before either's content is read, so an entry that took
+# a copy's name while the question waited is not read; the evidence that made the newest spent is compared again
+# (_pu_evaluate_copy); and immediately before each unlink, the order of the accepted copies and each remaining copy's
+# identity are read against the copies still expected (_pu_is_copy_list_current). A difference ahead of the first unlink
+# keeps every copy of the file (MSG-G4R6); one after a removal stops the file, keeps each remaining copy and names
+# the copies already removed (MSG-B2K5); either fails the run, since a second run decides again. A removal that fails
+# keeps that copy and every newer one, and prints their removals. Each removal is one log line. A copy root changes
+# between the last reading and its unlink is not seen, and no lock is taken, since rpm and an administrator's own write
+# would not take one.
 _pu_remove_file_copies() {
-    local file="$1" kind="$2" i changed=0
+    local file="$1" kind="$2" copy_index changed=0 removed
     shift 2
-    local -a listed=() identities=() now=()
-    while (( $# > 0 )) && [[ "$1" != -- ]]; do listed+=("$1"); shift; done
+    local -a listed_copies=() listed_identities=() removed_copies=()
+    while (( $# > 0 )) && [[ "$1" != -- ]]; do listed_copies+=("$1"); shift; done
     shift
-    identities=("$@")
+    listed_identities=("$@")
     ai_tools_conf__is_root_held_file "${file}" || changed=1
-    if (( ! changed )) && { ! ai_tools_conf__read_baseline_copies now "${file}" \
-            || [[ "${now[*]-}" != "${listed[*]}" || ${#now[@]} -ne ${#listed[@]} ]]; }; then
-        changed=1
-    fi
-    for (( i = 0; ! changed && i < ${#listed[@]}; i++ )); do
-        [[ "$(_pu_read_copy_identity "${listed[i]}")" == "${identities[i]}" ]] || changed=1
-    done
-    (( changed )) || _pu_evaluate_copy "${file}" "${kind}" "${listed[-1]}" || changed=1
-    if (( changed )); then
-        warn MSG-G4R6 "The file or its baseline copies changed since the question was asked. All copies of $(_pu_san "${file}") are kept. Run atr admin system post-upgrade again."
-        _pu_failed
-        return 0
-    fi
-    for (( i = 0; i < ${#listed[@]}; i++ )); do
-        if rm -f -- "${listed[i]}" 2>/dev/null && [[ ! -e "${listed[i]}" && ! -L "${listed[i]}" ]]; then
-            printf '%s• removed %s%s\n' "${_PU_DIM}" "$(_pu_san "${listed[i]}")" "${_PU_RST}"
-            ai_tools_log__info "system post-upgrade: removed ${listed[i]}"
+    (( changed )) || ai_tools_conf__is_root_held_file "${listed_copies[-1]}" || changed=1
+    (( changed )) || _pu_evaluate_copy "${file}" "${kind}" "${listed_copies[-1]}" || changed=1
+    for (( copy_index = 0; copy_index < ${#listed_copies[@]}; copy_index++ )); do
+        (( changed )) || _pu_is_copy_list_current "${file}" "${listed_copies[@]:copy_index}" -- \
+            "${listed_identities[@]:copy_index}" || changed=1
+        if (( changed )) && (( ${#removed_copies[@]} == 0 )); then
+            warn MSG-G4R6 "The file or its baseline copies changed since the question was asked. All copies of $(_pu_san "${file}") are kept. Run atr admin system post-upgrade again."
+            _pu_failed
+            return 0
+        elif (( changed )); then
+            warn MSG-B2K5 "The baseline copies of $(_pu_san "${file}") changed during removal. Removal stopped."
+            printf '  Already removed:\n' >&2
+            for removed in "${removed_copies[@]}"; do printf '    %s\n' "$(_pu_san "${removed}")" >&2; done
+            printf '  The remaining copies were kept. Run atr admin system post-upgrade again.\n' >&2
+            _pu_failed
+            return 0
+        fi
+        if rm -f -- "${listed_copies[copy_index]}" 2>/dev/null \
+                && [[ ! -e "${listed_copies[copy_index]}" && ! -L "${listed_copies[copy_index]}" ]]; then
+            printf '%s• removed %s%s\n' "${_PU_DIM}" "$(_pu_san "${listed_copies[copy_index]}")" "${_PU_RST}"
+            ai_tools_log__info "system post-upgrade: removed ${listed_copies[copy_index]}"
+            removed_copies+=("${listed_copies[copy_index]}")
         else
-            warn MSG-X2A9 "could not remove $(_pu_san "${listed[i]}") -- it and the newer copies of $(_pu_san "${file}") are kept; remove them with:"
-            _pu_print_removal_list "${listed[@]:i}"
+            warn MSG-X2A9 "could not remove $(_pu_san "${listed_copies[copy_index]}") -- it and the newer copies of $(_pu_san "${file}") are kept; remove them with:"
+            _pu_print_removal_list "${listed_copies[@]:copy_index}"
             _pu_failed
             return 0
         fi

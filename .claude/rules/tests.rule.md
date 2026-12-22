@@ -1125,10 +1125,12 @@ registry), and asserts each row, each block, the interactive fold, each row of t
 with its `%q` path, a name holding a line feed or a `|` as one path, a mixed copy history cleaned up and a second run
 that does not report an older baseline, an older copy whose removal fails keeping the newest as the reference,
 a comparison that cannot complete kept and reported as one, and the removal question through a pseudo-terminal
-(`script`); the entrypoint line runs `_pu_kind_migrate` read out of the installed helper as text, since the fixture root
-returns ahead of the relabel helper. Every run is under `setsid`, so each prompt takes its own default: that is
-the unattended behaviour and what makes an interactive command reproducible, and the file pins `umask 022`, since
-the command reads a copy only while no group or other account can write it. The boundary half is deployed:
+(`script`) and through a stubbed confirm that changes the copies while the question waits (a rewrite within one second,
+an arrival during the comparison, a change after the first removal, a refused newest copy whose content is not read,
+and an arrival before a No); the entrypoint line runs `_pu_kind_migrate` read out of the installed helper as text, since
+the fixture root returns ahead of the relabel helper. Every run is under `setsid`, so each prompt takes its own default:
+that is the unattended behaviour and what makes an interactive command reproducible, and the file pins `umask 022`,
+since the command reads a copy only while no group or other account can write it. The boundary half is deployed:
 `boundary/access.sh` covers `settings.json`, the helper directory, and the sticky `.claude` and `.codex`
 in which the agent neither unlinks nor renames a file it does not own, `boundary/providers.sh` and `boundary/filters.sh`
 cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no input this command reads is agent-writable.

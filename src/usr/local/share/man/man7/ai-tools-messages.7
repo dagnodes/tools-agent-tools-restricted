@@ -621,6 +621,10 @@ semodule not found \-\- install policycoreutils
 WARNING.
 the ask entries in $(_pu_san "${settings}") were not checked \-\- jq is missing or the file is not valid JSON
 .TP
+.B MSG-B2K5
+WARNING.
+The baseline copies of $(_pu_san "${file}") changed during removal. Removal stopped.
+.TP
 .B MSG-B4Z5
 ERROR.
 assets: AI_TOOLS_ASSETS in ${conf} is not a valid list, so it is not rewritten \-\- write it as [<set>/<kind>/<name>, ...] and run the command again
@@ -752,6 +756,10 @@ The file or its baseline copies changed since the question was asked. All copies
 .B MSG-G6H4
 WARNING.
 registry\-invalid
+.TP
+.B MSG-G7P9
+WARNING.
+The baseline copies of $(_pu_san "${_PU_SPENT_FILES[i]}") changed while waiting for your answer. No copies were removed. Run atr admin system post\-upgrade again for an updated removal list.
 .TP
 .B MSG-H2P9
 ERROR.
@@ -1111,7 +1119,7 @@ copy\-kept
 .TP
 .B MSG-X2A9
 WARNING.
-could not remove $(_pu_san "${listed[i]}") \-\- it and the newer copies of $(_pu_san "${file}") are kept; remove them with:
+could not remove $(_pu_san "${listed_copies[copy_index]}") \-\- it and the newer copies of $(_pu_san "${file}") are kept; remove them with:
 .TP
 .B MSG-X4X3
 WARNING.

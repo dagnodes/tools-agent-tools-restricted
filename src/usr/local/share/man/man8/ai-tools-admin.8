@@ -524,6 +524,9 @@ copy the file matches once its hooks are merged.
 One question per run lists each spent copy with the older copies it
 supersedes, default yes, and removes them, the newest last; answered no, it
 prints their removals.
+A file whose copies changed while the question waited, or change during
+their removal, keeps every copy not yet removed, and the command names the
+copies it removed and asks for a second run.
 Each other copy is kept, and its block closes with its removal, the older copies
 first, for when your merge is done; a copy whose comments or layout alone differ
 is kept the same way.
