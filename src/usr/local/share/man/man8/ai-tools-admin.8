@@ -514,8 +514,8 @@ readable by root alone beside the
 .IR .rpmnew ,
 so the comparison shows what the new version changed rather than each value
 you chose.
-It is removed once no merge is pending for it; a merge copy another account
-owns is left as it is.
+It is removed once no merge is pending for it, and kept while the run could
+not compare your file; a merge copy another account owns is left as it is.
 Where writing the merge copy at that name fails, the merge opens the
 package copy as shipped and the report names why.
 The merge confirms and writes a dated backup before changing anything.
@@ -527,9 +527,9 @@ copy the file matches once its hooks are merged.
 One question per run lists each spent copy with the older copies it
 supersedes, default yes, and removes them, the newest last; answered no, it
 prints their removals.
-A file whose copies changed while the question waited, or change during
-their removal, keeps every copy not yet removed, and the command names the
-copies it removed and asks for a second run.
+A file that changed, or whose copies changed, after its block compared
+them, keeps every copy not yet removed, and the command names the copies it
+removed and asks for a second run.
 Each other copy is kept, and its block closes with its removal, the older copies
 first, for when your merge is done; a copy whose comments or layout alone differ
 is kept the same way.
@@ -538,7 +538,9 @@ template, and the dated
 .I .bak
 and
 .I .shipped
-copies kept beside the configuration files are listed.
+copies kept beside the configuration files are listed; a
+.I .shipped
+copy of a file the run did not compare is listed without its removal.
 Whether or not a copy is waiting, the command rewrites each provider list in
 .BR ai-tools-operator.conf (5)
 that an earlier release wrote with bare names:

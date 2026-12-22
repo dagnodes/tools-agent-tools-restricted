@@ -1915,6 +1915,112 @@ else
     fail "a copy arriving before a No (exit ${check_rc}): ${out}"
 fi
 
+# The live file is held to the verdict's reading as its copies are: rewritten after the first removal, the removal stops
+# with the newest copy kept; rewritten while the question waits, a Yes keeps every copy and a No does not print
+# a removal. The unchanged file is the control, its copies removed on Yes and listed on No.
+q_rewrite="printf 'OPERATORS=\"op\"\n' > ${q_conf}"
+spent_pair
+pu_sourced "rm() { command rm \"\$@\"; local a; for a in \"\$@\"; do [[ \"\${a}\" == ${q_conf}.20240101-1.shipped ]] && ${q_rewrite}; done; return 0; }"
+if [[ "${check_rc}" == 1 && ! -e "${CONF}.20240101-1.shipped" && -f "${CONF}.rpmnew" \
+      && "$(grep -A1 -F 'Already removed:' <<< "${out}" || true)" == *"${CONF}.20240101-1.shipped"* ]]; then
+    assert_msg MSG-B2K5 "${out}" "a live file rewritten after the first removal stops the removal"
+    pass "a live file rewritten after the first removal keeps the newest copy and names the removed one, at exit 1"
+else
+    fail "a live file rewritten after the first removal (exit ${check_rc}): ${out}"
+fi
+spent_pair
+pu_sourced "ai_tools_msg__confirm() { ${q_rewrite}; return 0; }"
+if [[ "${check_rc}" == 1 && -f "${CONF}.rpmnew" && -f "${CONF}.20240101-1.shipped" && "${out}" != *"• removed"* ]]; then
+    assert_msg MSG-G4R6 "${out}" "a live file rewritten while the question waits, then Yes, is named"
+    pass "a live file rewritten while the question waits, then Yes, keeps every copy at exit 1"
+else
+    fail "a live file rewritten before a Yes (exit ${check_rc}): ${out}"
+fi
+spent_pair
+pu_sourced "ai_tools_msg__confirm() { ${q_rewrite}; return 1; }"
+if [[ "${check_rc}" == 4 && -f "${CONF}.rpmnew" && "${out}" != *"sudo rm -f -- ${CONF}"* ]]; then
+    assert_msg MSG-G7P9 "${out}" "a live file rewritten while the question waits, then No, is named"
+    pass "a live file rewritten while the question waits, then No, takes no removal"
+else
+    fail "a live file rewritten before a No (exit ${check_rc}): ${out}"
+fi
+spent_pair
+pu_sourced 'ai_tools_msg__confirm() { return 1; }'
+if [[ "${check_rc}" == 4 && "${out}" == *"sudo rm -f -- ${CONF}.20240101-1.shipped &&"* \
+      && "${out}" == *"sudo rm -f -- ${CONF}.rpmnew"* && -f "${CONF}.rpmnew" ]]; then
+    pass "control: a No over an unchanged file prints its removals"
+else
+    fail "control: a No over an unchanged file (exit ${check_rc}): ${out}"
+fi
+spent_pair
+run_pu_rc
+if [[ "${pu_rc}" == 0 && ! -e "${CONF}.rpmnew" && ! -e "${CONF}.20240101-1.shipped" ]]; then
+    pass "control: a Yes over an unchanged file removes both copies at exit 0"
+else
+    fail "control: a Yes over an unchanged file (exit ${pu_rc}): ${out}"
+fi
+
+# A file the run did not compare is not assessed, so its copies take no removal and a merge copy rendered from one
+# stays: every file, where the clock is behind a path, and a live file the test refuses. Each run carries an unrelated
+# entry whose cleanup shows the cleanup ran -- a .bak listed with its removal under the clock, a spent pair removed
+# beside the two-link file -- and the same copy dated in the past is the control: compared, its removal printed, its
+# merge copy placed.
+KV_FILE="${ROOT}/etc/ai-tools/x.conf"
+OTHER_CONF="${ROOT}/etc/ai-tools/other.conf"
+kv_group() {   # kv_group <copy-date>: x.conf and one .shipped copy, dated <copy-date>, that documents an option it lacks
+    reset_root
+    printf 'A=1\n' > "${KV_FILE}"
+    KV_COPY="${KV_FILE}.$(date -d "$1" +%Y%m%d)-1.shipped"
+    printf 'A=1\n#NEW_OPTION=1\n' > "${KV_COPY}"; touch -d "$1" "${KV_COPY}"
+    printf 'stale\n' > "${KV_COPY}-merge"; chmod 600 "${KV_COPY}-merge"
+}
+kv_group tomorrow
+printf 'x\n' > "${OTHER_CONF}.20240101.bak"
+run_pu_rc
+if [[ "${pu_rc}" == 5 && -f "${KV_COPY}" && "$(cat "${KV_COPY}-merge")" == stale && "${out}" != *"sudo rm -f -- ${KV_COPY}"* \
+      && "$(grep -A1 -xF "  ${KV_COPY}" <<< "${out}" || true)" == *"copies kept -- the file was not compared, so removal may be unsafe" \
+      && "${out}" == *"sudo rm -f -- ${OTHER_CONF}.20240101.bak"* ]]; then
+    pass "under a clock that is behind, the only copy is listed without a removal and its merge copy stays, at exit 5"
+else
+    fail "a copy the clock check stopped (exit ${pu_rc}): ${out}"
+fi
+kv_group 2024-01-01
+run_pu_rc
+if [[ "${pu_rc}" == 4 && -f "${KV_COPY}" && "$(cat "${KV_COPY}-merge")" != stale && "${out}" == *"sudo rm -f -- ${KV_COPY}"* ]]; then
+    pass "control: the same copy dated in the past is compared, its removal printed and its merge copy placed"
+else
+    fail "control: the copy dated in the past (exit ${pu_rc}): ${out}"
+fi
+kv_group 2024-01-01
+ln "${KV_FILE}" "${TESTDIR}/x.conf.link"
+printf 'A=1\n' > "${OTHER_CONF}"; cp "${OTHER_CONF}" "${OTHER_CONF}.rpmnew"
+run_pu_rc
+rm -f "${TESTDIR}/x.conf.link"
+if [[ "${pu_rc}" == 5 && -f "${KV_COPY}" && "$(cat "${KV_COPY}-merge")" == stale && "${out}" != *"sudo rm -f -- ${KV_COPY}"* \
+      && "$(grep -A1 -xF "  ${KV_COPY}  (before this installation)" <<< "${out}" || true)" == *"copies kept -- the file was not compared"* \
+      && ! -e "${OTHER_CONF}.rpmnew" ]]; then
+    assert_msg MSG-E8S4 "${out}" "a live file with two links is named"
+    pass "beside a live file with two links, its copy takes no removal and its merge copy stays, and a spent pair is removed"
+else
+    fail "a copy beside a live file with two links (exit ${pu_rc}): ${out}"
+fi
+
+# The prune removes a merge copy whose baseline copy is gone, and one beside a copy its file's block compared without
+# placing it; one its block placed stays.
+kv_group 2024-01-01
+printf 'B=1\n' > "${OTHER_CONF}"; printf 'stale\n' > "${OTHER_CONF}.rpmnew-merge"; chmod 600 "${OTHER_CONF}.rpmnew-merge"
+SHOWN="${ROOT}/etc/ai-tools/x.json"
+printf '{}\n' > "${SHOWN}"; printf '{"a": 1}\n' > "${SHOWN}.rpmnew"
+printf 'stale\n' > "${SHOWN}.rpmnew-merge"; chmod 600 "${SHOWN}.rpmnew-merge"
+run_pu_rc
+if [[ ! -e "${OTHER_CONF}.rpmnew-merge" && "${out}" == *"• removed ${OTHER_CONF}.rpmnew-merge -- no merge is pending for it"* \
+      && ! -e "${SHOWN}.rpmnew-merge" && -f "${SHOWN}.rpmnew" \
+      && -f "${KV_COPY}-merge" && "$(cat "${KV_COPY}-merge")" != stale ]]; then
+    pass "the prune removes a merge copy without its baseline copy and one its compared block did not place, and keeps a placed one"
+else
+    fail "the prune over a gone, an unplaced and a placed merge copy (exit ${pu_rc}): ${out}"
+fi
+
 # A comparison that cannot complete keeps the copy and names the failure, at exit 5, and is not read as current.
 # The caller's handling of find_new_keys' status 2 is driven with the function replaced; the read failure itself,
 # with the key reader failing over the copy alone, so the real find_new_keys returns that status.

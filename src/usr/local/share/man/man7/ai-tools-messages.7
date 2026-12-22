@@ -623,7 +623,7 @@ the ask entries in $(_ai_tools_admin__sanitize "${settings}") were not checked \
 .TP
 .B MSG-B2K5
 WARNING.
-The baseline copies of $(_ai_tools_admin__sanitize "${file}") changed during removal. Removal stopped.
+The file $(_ai_tools_admin__sanitize "${file}") or its baseline copies changed during removal. Removal stopped.
 .TP
 .B MSG-B4Z5
 ERROR.
@@ -763,7 +763,7 @@ registry\-invalid
 .TP
 .B MSG-G7P9
 WARNING.
-The baseline copies of $(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}") changed while waiting for your answer. No copies were removed. Run atr admin system post\-upgrade again for an updated removal list.
+The file $(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}") or its baseline copies changed while atr waited for your answer. No copies were removed. Run atr admin system post\-upgrade again for an updated removal list.
 .TP
 .B MSG-H2P9
 ERROR.

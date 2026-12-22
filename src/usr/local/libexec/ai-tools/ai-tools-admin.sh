@@ -1210,7 +1210,9 @@ entrypoints_relabel() {
 # first, backs the file up before writing, and names each path it touched. A copy stays while it holds something its
 # file lacks, since it is the baseline the operator's edit is made from, and its block closes by naming its removal
 # for when the merge is done. A copy that holds nothing its file lacks is spent, and one question per run offers it
-# for removal with the older copies it supersedes (_ai_tools_admin__confirm_and_remove_spent_copies).
+# for removal with the older copies it supersedes (_ai_tools_admin__confirm_and_remove_spent_copies). The run removes
+# a copy, prints its removal or prunes a merge copy rendered from it only where one gate holds for its file
+# (_ai_tools_admin__can_act_on_copies).
 #
 # A copy is read only where ai_tools_conf__is_root_held_file accepts it, and the file beside it only where the same test
 # holds (_ai_tools_admin__check_live_file): `.claude` is sticky and sandbox-group-writable, so the sandbox account can
@@ -1315,20 +1317,30 @@ _ai_tools_admin__get_post_upgrade_exit_status() {
 _ai_tools_admin__sanitize() { ai_tools_log__sanitize "$1"; }
 
 # _ai_tools_admin__close_copy_block <file> <kind> <copy> [<verdict>]: close a file's block once its treatment ran.
-# The copy is read again (_ai_tools_admin__evaluate_baseline_copy), or takes the <verdict> the treatment's own
-# comparison returned in its status form: a spent copy is recorded for the removal question
-# (_ai_tools_admin__record_spent_copy); a copy whose comparison did not complete is kept and named; and a copy that is
-# kept names its removal, the copies it supersedes first, behind "carry over what you want by hand" where the block left
-# something to carry over (_AI_TOOLS_ADMIN__BLOCK_HAS_PENDING_MERGE) and as the operator's to run where it differs
-# in its layout alone. A run whose discovery did not complete does not record a spent copy or print a removal,
-# and an order that does not read again does not print one for that file (_ai_tools_admin__read_removal_candidates).
+# The copy is read again (_ai_tools_admin__evaluate_baseline_copy) after the file's copy state, or takes the <verdict>
+# the treatment's own comparison returned in its status form, against the state the block read before that comparison
+# (_AI_TOOLS_ADMIN__BLOCK_COPY_STATE); a verdict records that state as the file's assessment. A spent copy is recorded
+# for the removal question (_ai_tools_admin__record_spent_copy); a copy whose comparison did not complete is kept
+# and named, its file not assessed; and a copy that is kept names its removal, the copies it supersedes first, behind
+# "carry over what you want by hand" where the block left something to carry
+# over (_AI_TOOLS_ADMIN__BLOCK_HAS_PENDING_MERGE) and as the operator's to run where it differs in its layout alone.
+# Where the gate refuses (_ai_tools_admin__can_act_on_copies) the block does not record a spent copy or print a removal,
+# and names why; an order that does not read again does not print one for that file
+# (_ai_tools_admin__read_removal_candidates).
 _ai_tools_admin__close_copy_block() {
     local file="$1" kind="$2" copy="$3" status=0
     local -a copies=()
-    if [[ -n "${4-}" ]]; then status="$4"; else _ai_tools_admin__evaluate_baseline_copy "${file}" "${kind}" "${copy}" || status=$?; fi
+    if [[ -n "${4-}" ]]; then
+        status="$4"
+    else
+        _ai_tools_admin__read_copy_state "${file}" || true
+        _AI_TOOLS_ADMIN__BLOCK_COPY_STATE="${_AI_TOOLS_ADMIN__COPY_STATE}"
+        _ai_tools_admin__evaluate_baseline_copy "${file}" "${kind}" "${copy}" || status=$?
+    fi
+    (( status == 2 )) || _ai_tools_admin__record_assessment "${file}" "${_AI_TOOLS_ADMIN__BLOCK_COPY_STATE}"
     case "${status}" in
-        0)  if ! _ai_tools_admin__is_discovery_complete; then
-                _pu_say info "copies kept -- the check did not complete, so removal may be unsafe"
+        0)  if ! _ai_tools_admin__can_act_on_copies "${file}"; then
+                _pu_say info "$(_ai_tools_admin__format_copy_gate_refusal)"
                 return 0
             fi
             _ai_tools_admin__record_spent_copy "${file}" "${kind}" "${copy}"
@@ -1338,8 +1350,8 @@ _ai_tools_admin__close_copy_block() {
             return 0 ;;
     esac
     (( ! _AI_TOOLS_ADMIN__BLOCK_HAS_PENDING_MERGE )) || _ai_tools_admin__record_left_item merge
-    if ! _ai_tools_admin__is_discovery_complete; then
-        _pu_say info "copies kept -- the check did not complete, so removal may be unsafe"
+    if ! _ai_tools_admin__can_act_on_copies "${file}"; then
+        _pu_say info "$(_ai_tools_admin__format_copy_gate_refusal)"
         return 0
     fi
     _ai_tools_admin__read_removal_candidates copies "${file}" "${copy}" || return 0
@@ -1415,9 +1427,12 @@ _pu_json() {
         for line in "${ai_tools_settings_merge__removed[@]}"; do _pu_say act "  - ${line}"; done
     fi
     _pu_say info "the permission rules stay as written"
+    # The probe found declarations the file lacks, so the copy is kept: a merge that is skipped or fails records
+    # that verdict against the state the block read before the probe.
     if ! ai_tools_msg__confirm "  Merge these into $(_ai_tools_admin__sanitize "${deployed}")?" y; then
         _pu_say act "skipped -- $(_ai_tools_admin__sanitize "${deployed}") unchanged"
         _ai_tools_admin__record_left_item merge
+        _ai_tools_admin__record_assessment "${deployed}" "${_AI_TOOLS_ADMIN__BLOCK_COPY_STATE}"
         return 0
     fi
 
@@ -1426,6 +1441,7 @@ _pu_json() {
     if (( status >= 2 )); then
         warn MSG-X9F8 "the merge failed: ${ai_tools_settings_merge__reason} -- $(_ai_tools_admin__sanitize "${deployed}") is unchanged"
         _ai_tools_admin__record_failed_change
+        _ai_tools_admin__record_assessment "${deployed}" "${_AI_TOOLS_ADMIN__BLOCK_COPY_STATE}"
         return 0
     fi
     # The confirmed merge's own lines are not left to carry over: the block's state is what the comparison after it
@@ -1645,15 +1661,17 @@ _PU_MERGE_WRITTEN=()
 _AI_TOOLS_ADMIN__PLACEMENT_FAILURE=""
 
 # _pu_prune_merge_copies: remove each merge copy discovery listed (_AI_TOOLS_ADMIN__MERGE_COPIES) that this run did not
-# write, naming it. A merge copy carries the live file's values, so it exists only while the report asks for a merge:
-# once the operator has merged, removed the package copy, or a .shipped copy stays behind as recovery material, the next
-# run removes it. Discovery lists root's regular files alone, so a same-named file of another owner -- one the sandbox
-# account placed in its own config directory -- is not this command's to remove and is left as it is. Each name is read
-# again by lstat before it is removed: root's regular file, one link, at the identity discovery read; a name
-# that changed is kept and named, and one that is gone is passed over. Removal unlinks the name and does not follow it.
-# The caller runs this only where discovery completed, since a run that could not list every copy does not remove one.
+# write, naming it. A merge copy carries the live file's values, so it exists only while the report asks for a merge: it
+# is removed where no accepted baseline copy stands at the name it was rendered from, or where that copy's file was
+# assessed in this run (_ai_tools_admin__can_act_on_copies) and its block did not place it. One beside a copy whose file
+# the gate refuses -- not compared, or changed since its verdict -- stays, since its merge may still be pending.
+# Discovery lists root's regular files alone, so a same-named file of another owner -- one the sandbox account placed
+# in its own config directory -- is not this command's to remove and is left as it is. Each name is read again by lstat
+# before it is removed: root's regular file, one link, at the identity discovery read; a name that changed is kept
+# and named, and one that is gone is passed over. Removal unlinks the name and does not follow it. The caller runs this
+# only where discovery completed, since a run that could not list every copy does not remove one.
 _pu_prune_merge_copies() {
-    local copy_index copy written type owner_uid links
+    local copy_index copy written type owner_uid links baseline_copy
     for copy_index in "${!_AI_TOOLS_ADMIN__MERGE_COPIES[@]}"; do
         copy="${_AI_TOOLS_ADMIN__MERGE_COPIES[copy_index]}"
         for written in "${_PU_MERGE_WRITTEN[@]+"${_PU_MERGE_WRITTEN[@]}"}"; do
@@ -1666,6 +1684,11 @@ _pu_prune_merge_copies() {
                 || [[ "$(_ai_tools_admin__read_copy_identity "${copy}")" != "${_AI_TOOLS_ADMIN__MERGE_COPY_IDENTITIES[copy_index]}" ]]; then
             printf '%s• kept %s -- the file changed during this run%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "${copy}")" "${_PU_RST}"
             _ai_tools_admin__record_left_item warning
+            continue
+        fi
+        baseline_copy="${copy%-merge}"
+        if ai_tools_conf__parse_baseline_copy_name "${baseline_copy}" && ai_tools_conf__is_root_held_file "${baseline_copy}" \
+                && ! _ai_tools_admin__can_act_on_copies "${AI_TOOLS_CONF__COPY_FILE}"; then
             continue
         fi
         rm -f -- "${copy}" && printf '%s• removed %s -- no merge is pending for it%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "${copy}")" "${_PU_RST}"
@@ -2089,6 +2112,82 @@ _ai_tools_admin__record_spent_copy() { _AI_TOOLS_ADMIN__SPENT_FILES+=("$1"); _AI
 # (ai_tools_conf__read_baseline_copies); a rewrite within one second at one size changes the times here.
 _ai_tools_admin__read_copy_identity() { stat -c '%d:%i:%s:%.9Y:%.9Z' -- "$1" 2>/dev/null; }
 
+# A file's copy state is the reading a verdict on its copies is made against: the file's identity, then each accepted
+# copy in its one order with the copy's identity. _ai_tools_admin__read_copy_state reads it
+# into _AI_TOOLS_ADMIN__COPY_STATE_LIVE_IDENTITY, _AI_TOOLS_ADMIN__COPY_STATE_COPIES
+# and _AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES, and as one string into _AI_TOOLS_ADMIN__COPY_STATE. A comparison
+# that takes a file to a verdict, spent or kept, records the state read before its evidence
+# (_ai_tools_admin__record_assessment), the block's reading in _AI_TOOLS_ADMIN__BLOCK_COPY_STATE; a file without
+# an entry was not assessed in this run.
+declare -A _AI_TOOLS_ADMIN__ASSESSED_COPY_STATES=()
+_AI_TOOLS_ADMIN__BLOCK_COPY_STATE=""
+_AI_TOOLS_ADMIN__COPY_STATE=""
+_AI_TOOLS_ADMIN__COPY_STATE_LIVE_IDENTITY=""
+_AI_TOOLS_ADMIN__COPY_STATE_COPIES=()
+_AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES=()
+_AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=""
+
+# _ai_tools_admin__format_copy_state <field>...: the string form of a copy state, each field printf %q quoted
+# and followed by a space, so two readings give one string exactly where every field is equal.
+_ai_tools_admin__format_copy_state() { printf '%q ' "$@"; }
+
+# _ai_tools_admin__read_copy_state <file>: read <file>'s copy state. Returns 2 where the order of the copies
+# (ai_tools_conf__read_baseline_copies) does not read and 1 where an identity does not, each
+# with _AI_TOOLS_ADMIN__COPY_STATE empty.
+_ai_tools_admin__read_copy_state() {
+    local file="$1" copy identity
+    local -a fields=()
+    _AI_TOOLS_ADMIN__COPY_STATE=""; _AI_TOOLS_ADMIN__COPY_STATE_COPIES=(); _AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES=()
+    _AI_TOOLS_ADMIN__COPY_STATE_LIVE_IDENTITY="$(_ai_tools_admin__read_copy_identity "${file}")"
+    [[ -n "${_AI_TOOLS_ADMIN__COPY_STATE_LIVE_IDENTITY}" ]] || return 1
+    ai_tools_conf__read_baseline_copies _AI_TOOLS_ADMIN__COPY_STATE_COPIES "${file}" || return 2
+    fields=("${_AI_TOOLS_ADMIN__COPY_STATE_LIVE_IDENTITY}")
+    for copy in "${_AI_TOOLS_ADMIN__COPY_STATE_COPIES[@]+"${_AI_TOOLS_ADMIN__COPY_STATE_COPIES[@]}"}"; do
+        identity="$(_ai_tools_admin__read_copy_identity "${copy}")"
+        [[ -n "${identity}" ]] || return 1
+        _AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES+=("${identity}"); fields+=("${copy}" "${identity}")
+    done
+    _AI_TOOLS_ADMIN__COPY_STATE="$(_ai_tools_admin__format_copy_state "${fields[@]}")"
+}
+
+# _ai_tools_admin__record_assessment <file> <state>: <file>'s comparison reached a verdict on the copy state <state>,
+# which is empty where that state did not read, so the gate reads every later state of the file as a change.
+_ai_tools_admin__record_assessment() { _AI_TOOLS_ADMIN__ASSESSED_COPY_STATES["$1"]="$2"; }
+
+# _ai_tools_admin__can_act_on_copies <file>: the one gate on <file>'s baseline copies, asked before the run removes one,
+# prunes a merge copy rendered from one, or prints a removal of one. Succeeds where discovery completed, a comparison
+# took <file> to a verdict in this run, and <file> and its copies read now as that verdict read them, the reading left
+# in _AI_TOOLS_ADMIN__COPY_STATE_* for the caller. Otherwise returns 1 with _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL
+# `incomplete`, `unassessed` or `changed`: a file the clock check stopped, one whose live test refused it and one
+# whose comparison did not complete are each unassessed, and an order that does not read is recorded
+# (_ai_tools_admin__record_order_failure) and incomplete.
+_ai_tools_admin__can_act_on_copies() {
+    local file="$1" state_status=0
+    _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=""
+    if ! _ai_tools_admin__is_discovery_complete; then _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=incomplete; return 1; fi
+    if [[ -z "${_AI_TOOLS_ADMIN__ASSESSED_COPY_STATES[${file}]+set}" ]]; then
+        _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=unassessed; return 1
+    fi
+    _ai_tools_admin__read_copy_state "${file}" || state_status=$?
+    if (( state_status == 2 )); then
+        _ai_tools_admin__record_order_failure "${file}"
+        _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=incomplete; return 1
+    fi
+    if (( state_status != 0 )) || [[ "${_AI_TOOLS_ADMIN__COPY_STATE}" != "${_AI_TOOLS_ADMIN__ASSESSED_COPY_STATES[${file}]}" ]]; then
+        _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=changed; return 1
+    fi
+}
+
+# _ai_tools_admin__format_copy_gate_refusal: the line a site without a coded line of its own prints for the gate's
+# refusal (_AI_TOOLS_ADMIN__COPY_GATE_REFUSAL).
+_ai_tools_admin__format_copy_gate_refusal() {
+    case "${_AI_TOOLS_ADMIN__COPY_GATE_REFUSAL}" in
+        incomplete) printf 'copies kept -- the check did not complete, so removal may be unsafe' ;;
+        unassessed) printf 'copies kept -- the file was not compared, so removal may be unsafe' ;;
+        *)          printf 'copies kept -- the file or its copies changed during this run, so removal may be unsafe' ;;
+    esac
+}
+
 # _ai_tools_admin__is_copy_list_current <file> <copy>... -- <identity>...: succeed where the accepted copies of <file>,
 # in their one order, are exactly the <copy> list and each is at the <identity> read for it; an order that does not
 # read, a copy that arrived or went, and an identity that is empty or differs each fail.
@@ -2111,10 +2210,11 @@ _ai_tools_admin__is_copy_list_current() {
 # _ai_tools_admin__confirm_and_remove_spent_copies: one question per run over every spent copy and each older accepted
 # copy it supersedes, default Yes, which AI_TOOLS_ASSUME_YES and a run without a terminal take. Yes removes each file's
 # copies, the superseded first and the newest last (_ai_tools_admin__remove_confirmed_copies). No keeps them and prints
-# each file's removals, once its order and identities read again as the question listed them; a file whose copies
-# changed while the question waited is named and does not take a removal, since a second run lists its copies as they
-# are. A run whose discovery did not complete does not ask, since a copy it did not see may be newer than the one it
-# would remove.
+# each file's removals where the gate holds (_ai_tools_admin__can_act_on_copies) and its copies read again
+# as the question listed them; a file that changed, or whose copies changed, since its block's verdict is named and does
+# not take a removal, since a second run lists its copies as they are. A run whose discovery did not complete does not
+# ask, since a copy it did not see may be newer than the one it would remove, and every file it lists was assessed,
+# so a refusal of the gate here is a change.
 _ai_tools_admin__confirm_and_remove_spent_copies() {
     local i j listed_index listed_count
     local -a copies=() listed_files=() listed_paths=() listed_identities=() listed_start=() listed_counts=()
@@ -2152,10 +2252,11 @@ _ai_tools_admin__confirm_and_remove_spent_copies() {
     printf '  kept -- remove them with:\n'
     for listed_index in "${!listed_files[@]}"; do
         i="${listed_files[listed_index]}"; listed_count="${listed_counts[listed_index]}"
-        if ! _ai_tools_admin__is_copy_list_current "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}" \
-                "${listed_paths[@]:listed_start[listed_index]:listed_count}" -- \
-                "${listed_identities[@]:listed_start[listed_index]:listed_count}"; then
-            warn MSG-G7P9 "The baseline copies of $(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}") changed while waiting for your answer. No copies were removed. Run atr admin system post-upgrade again for an updated removal list."
+        if ! _ai_tools_admin__can_act_on_copies "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}" \
+                || ! _ai_tools_admin__is_copy_list_current "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}" \
+                    "${listed_paths[@]:listed_start[listed_index]:listed_count}" -- \
+                    "${listed_identities[@]:listed_start[listed_index]:listed_count}"; then
+            warn MSG-G7P9 "The file $(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}") or its baseline copies changed while atr waited for your answer. No copies were removed. Run atr admin system post-upgrade again for an updated removal list."
             _ai_tools_admin__record_left_item warning
             continue
         fi
@@ -2165,34 +2266,49 @@ _ai_tools_admin__confirm_and_remove_spent_copies() {
 }
 
 # _ai_tools_admin__remove_confirmed_copies <file> <kind> <copy>... -- <identity>...: remove one file's listed copies,
-# oldest first. The live file and the newest copy take the copy test again before either's content is read, so an entry
-# that took a copy's name while the question waited is not read; the evidence that made the newest spent is compared
-# again (_ai_tools_admin__evaluate_baseline_copy); and immediately before each unlink, the order of the accepted copies
-# and each remaining copy's identity are read against the copies still expected (_ai_tools_admin__is_copy_list_current).
-# A difference ahead of the first unlink keeps every copy of the file (MSG-G4R6); one after a removal stops the file,
-# keeps each remaining copy and names the copies already removed (MSG-B2K5); either fails the run, since a second run
-# decides again. A removal that fails keeps that copy and every newer one, and prints their removals. Each removal is
-# one log line. A copy root changes between the last reading and its unlink is not seen, and no lock is taken, since rpm
-# and an administrator's own write would not take one.
+# oldest first. The gate (_ai_tools_admin__can_act_on_copies) reads the file and its copies against the state its
+# block's verdict read, and the listed copies are read against the question's list
+# (_ai_tools_admin__is_copy_list_current); the live file and the newest copy then take the copy test again
+# before either's content is read, so an entry that took a name while the question waited is not read, and the evidence
+# that made the newest spent is compared again (_ai_tools_admin__evaluate_baseline_copy). The state the gate read is
+# the one each unlink is held to: immediately before each, the gate and the question's list are read again,
+# and after each the recorded state drops the copy removed. A difference ahead of the first unlink keeps every copy
+# of the file (MSG-G4R6); one after a removal stops the file, keeps each remaining copy and names the copies already
+# removed (MSG-B2K5); either fails the run, since a second run decides again. The question lists assessed files
+# over a complete discovery alone, so every refusal of the gate here is a change. A removal that fails keeps that copy
+# and every newer one, and prints their removals. Each removal is one log line. A change made between the last reading
+# and the unlink is not seen, and no lock is taken, since rpm and an administrator's own write would not take one.
 _ai_tools_admin__remove_confirmed_copies() {
-    local file="$1" kind="$2" copy_index changed=0 removed
+    local file="$1" kind="$2" copy_index changed=0 removed live_identity remaining_index
     shift 2
-    local -a listed_copies=() listed_identities=() removed_copies=()
+    local -a listed_copies=() listed_identities=() removed_copies=() state_identities=() remaining_state=()
     while (( $# > 0 )) && [[ "$1" != -- ]]; do listed_copies+=("$1"); shift; done
     shift
     listed_identities=("$@")
-    ai_tools_conf__is_root_held_file "${file}" || changed=1
+    if _ai_tools_admin__can_act_on_copies "${file}"; then
+        live_identity="${_AI_TOOLS_ADMIN__COPY_STATE_LIVE_IDENTITY}"
+        state_identities=("${_AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES[@]+"${_AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES[@]}"}")
+        _ai_tools_admin__is_copy_list_current "${file}" "${listed_copies[@]}" -- "${listed_identities[@]}" || changed=1
+    else
+        changed=1
+    fi
+    (( changed )) || ai_tools_conf__is_root_held_file "${file}" || changed=1
     (( changed )) || ai_tools_conf__is_root_held_file "${listed_copies[-1]}" || changed=1
     (( changed )) || _ai_tools_admin__evaluate_baseline_copy "${file}" "${kind}" "${listed_copies[-1]}" || changed=1
     for (( copy_index = 0; copy_index < ${#listed_copies[@]}; copy_index++ )); do
-        (( changed )) || _ai_tools_admin__is_copy_list_current "${file}" "${listed_copies[@]:copy_index}" -- \
-            "${listed_identities[@]:copy_index}" || changed=1
+        if (( ! changed )); then
+            if ! _ai_tools_admin__can_act_on_copies "${file}" \
+                    || ! _ai_tools_admin__is_copy_list_current "${file}" "${listed_copies[@]:copy_index}" -- \
+                        "${listed_identities[@]:copy_index}"; then
+                changed=1
+            fi
+        fi
         if (( changed )) && (( ${#removed_copies[@]} == 0 )); then
             warn MSG-G4R6 "The file or its baseline copies changed since the question was asked. All copies of $(_ai_tools_admin__sanitize "${file}") are kept. Run atr admin system post-upgrade again."
             _ai_tools_admin__record_failed_change
             return 0
         elif (( changed )); then
-            warn MSG-B2K5 "The baseline copies of $(_ai_tools_admin__sanitize "${file}") changed during removal. Removal stopped."
+            warn MSG-B2K5 "The file $(_ai_tools_admin__sanitize "${file}") or its baseline copies changed during removal. Removal stopped."
             printf '  Already removed:\n' >&2
             for removed in "${removed_copies[@]}"; do printf '    %s\n' "$(_ai_tools_admin__sanitize "${removed}")" >&2; done
             printf '  The remaining copies were kept. Run atr admin system post-upgrade again.\n' >&2
@@ -2204,6 +2320,11 @@ _ai_tools_admin__remove_confirmed_copies() {
             printf '%s• removed %s%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "${listed_copies[copy_index]}")" "${_PU_RST}"
             ai_tools_log__info "system post-upgrade: removed ${listed_copies[copy_index]}"
             removed_copies+=("${listed_copies[copy_index]}")
+            remaining_state=("${live_identity}")
+            for (( remaining_index = copy_index + 1; remaining_index < ${#listed_copies[@]}; remaining_index++ )); do
+                remaining_state+=("${listed_copies[remaining_index]}" "${state_identities[remaining_index]}")
+            done
+            _ai_tools_admin__record_assessment "${file}" "$(_ai_tools_admin__format_copy_state "${remaining_state[@]}")"
         else
             warn MSG-X2A9 "could not remove $(_ai_tools_admin__sanitize "${listed_copies[copy_index]}") -- it and the newer copies of $(_ai_tools_admin__sanitize "${file}") are kept; remove them with:"
             _ai_tools_admin__print_removal_list "${listed_copies[@]:copy_index}"
@@ -2617,7 +2738,8 @@ _ai_tools_admin__read_kept_copies() {
 # with, which has a block of its own -- and every accepted copy of a file the removal question lists. A .bak is the only
 # copy that restores host tuning a merge got wrong. One dated before this command's own file is from an earlier
 # installation, which is said beside it. A run whose discovery did not complete, or in which an order did not read, does
-# not print a removal here either.
+# not print a removal here either, and a .shipped baseline copy takes its removal only where the gate holds for its file
+# (_ai_tools_admin__can_act_on_copies), the line naming why otherwise.
 _pu_sidecars() {
     local root="$1" path stamp installed i file
     shift
@@ -2646,6 +2768,10 @@ _pu_sidecars() {
             printf '  %s\n' "$(_ai_tools_admin__sanitize "${path}")"
         fi
         if ! _ai_tools_admin__is_discovery_complete || (( ${#_AI_TOOLS_ADMIN__ORDER_FAILED_FILES[@]} > 0 )); then continue; fi
+        if ai_tools_conf__parse_baseline_copy_name "${path}" && ! _ai_tools_admin__can_act_on_copies "${AI_TOOLS_CONF__COPY_FILE}"; then
+            printf '      %s\n' "$(_ai_tools_admin__format_copy_gate_refusal)"
+            continue
+        fi
         if _ai_tools_admin__can_offer_removal_command "${path}"; then
             printf '      %s\n' "${_AI_TOOLS_ADMIN__REMOVAL_COMMAND}"
         else
@@ -3436,9 +3562,13 @@ _pu_report() {
         label="${_AI_TOOLS_ADMIN__COPY_ENTRY_LABELS[index]}"; copy="${_AI_TOOLS_ADMIN__COPY_ENTRY_NEWEST_COPIES[index]}"
         references+=("${copy}")
         [[ -z "${_AI_TOOLS_ADMIN__ORDER_FAILED_FILES[${file}]+set}" ]] || continue
+        # The copy state read before any evidence is the one a verdict from this block is recorded against.
+        _ai_tools_admin__read_copy_state "${file}" || true
+        _AI_TOOLS_ADMIN__BLOCK_COPY_STATE="${_AI_TOOLS_ADMIN__COPY_STATE}"
         # A copy byte-identical to the file does not add an option or a line of prose to it, whatever its format, so it
         # does not get a block of its own: it is spent, and the removal question lists it.
         if cmp -s "${file}" "${copy}"; then
+            _ai_tools_admin__record_assessment "${file}" "${_AI_TOOLS_ADMIN__BLOCK_COPY_STATE}"
             _ai_tools_admin__record_spent_copy "${file}" "${kind}" "${copy}"
             continue
         fi
