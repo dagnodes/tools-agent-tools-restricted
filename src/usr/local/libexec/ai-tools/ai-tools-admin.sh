@@ -3308,7 +3308,9 @@ _pu_kind_migrate() {
 # What the migration keeps, drops and names is conf.lib.sh's (NOTE-Q2D8); this block prints the plan row by row first,
 # names a registry no reader accepts, legacy or current, and leaves it as written, migrates a legacy file the gate
 # refuses only for an exclusion through a link and names the line after its rows, and writes as root
-# through the operator's own 0700 directory, the new file taking the source's owner and mode.
+# through the operator's own 0700 directory, the new file taking the source's owner and mode. A registry no reader
+# accepts, and a source the migration refuses for what it is or holds, is a finding left for the operator, as `--check`
+# writes registry-invalid; a migration whose write failed is a failed change.
 _pu_registry_migrate() {
     local root="$1" user uid state path verdict number raw hint sidecar rc scratch notes registry
     _pu_check_live "$(_pu_registry_conf "${root}")" || return 0
@@ -3319,8 +3321,8 @@ _pu_registry_migrate() {
                 _PU_NAME="registry"
                 ai_tools_msg__headline "project registry -- ${user}" 1 "${path}"
                 { ai_tools_conf__check_registry "${path}" 2>&1 || true; } | sed 's/^/    /'
-                _pu_say err "no reader accepts this registry, so no session starts under it -- fix the line named above"
-                _pu_failed
+                _pu_say act "no reader accepts this registry, so no session starts under it -- fix the line named above"
+                _pu_left warning
                 continue ;;
             legacy) ;;
             *) continue ;;
@@ -3351,8 +3353,8 @@ _pu_registry_migrate() {
         sidecar="$(cat "${scratch}")"; rm -f "${scratch}"
         case "${rc}" in
             0) _pu_say ok "written ${path%/*}/project-registry; the file as it was is saved as ${sidecar}" ;;
-            2|3) _pu_say err "not migrated: ${AI_TOOLS_CONF__MIGRATION_REFUSAL} -- fix it, then re-run atr admin system post-upgrade"
-                 _pu_failed ;;
+            2|3) _pu_say act "not migrated: ${AI_TOOLS_CONF__MIGRATION_REFUSAL} -- fix it, then re-run atr admin system post-upgrade"
+                 _pu_left warning ;;
             *) _pu_say err "not migrated: ${AI_TOOLS_CONF__MIGRATION_REFUSAL} -- ${path} stays the registry; re-run atr admin system post-upgrade"
                _pu_failed ;;
         esac
@@ -3361,8 +3363,8 @@ _pu_registry_migrate() {
         registry="${path}"; (( rc == 0 )) && registry="${path%/*}/project-registry"
         if ! ai_tools_conf__check_registry "${registry}" 2>/dev/null; then
             { ai_tools_conf__check_registry "${registry}" 2>&1 || true; } | sed 's/^/    /'
-            _pu_say err "no reader accepts ${registry}, so no session starts under it -- fix the line named above"
-            _pu_failed
+            _pu_say act "no reader accepts ${registry}, so no session starts under it -- fix the line named above"
+            _pu_left warning
         fi
     done < <(_pu_registry_list "${root}")
 }

@@ -2012,11 +2012,21 @@ if [[ "${check_rc}" == 4 ]] && awk -F '\t' -v f="${REG_DIR}/allowed-projects" 'N
 else
     fail "--check over a refused legacy registry: ${out}"
 fi
-out="$(run_pu)"
-if [[ -f "${REG_DIR}/allowed-projects" && ! -e "${REG_DIR}/project-registry" ]] && grep -qF "not migrated" <<<"${out}"; then
-    pass "the run leaves a refused source under its name, writes no ~/.config/ai-tools/project-registry, and says so"
+reg_refused_before="$(cat "${REG_DIR}/allowed-projects")"
+run_pu_rc
+if [[ "${pu_rc}" == 4 && -f "${REG_DIR}/allowed-projects" && ! -e "${REG_DIR}/project-registry" \
+      && "$(cat "${REG_DIR}/allowed-projects")" == "${reg_refused_before}" ]] && grep -qF "not migrated" <<<"${out}"; then
+    pass "the run leaves a refused source as written, writes no ~/.config/ai-tools/project-registry, says so, and exits 4"
 else
-    fail "the run over a refused source: ${out}"
+    fail "the run over a refused source (exit ${pu_rc}): ${out}"
+fi
+# A migration whose write fails is a failed change: exit 1, the source as written.
+reg_reset "/srv/p"
+pu_sourced 'ai_tools_conf__migrate_registry() { AI_TOOLS_CONF__MIGRATION_REFUSAL="the new file could not be written"; return 1; }'
+if [[ "${check_rc}" == 1 && -f "${REG_DIR}/allowed-projects" && ! -e "${REG_DIR}/project-registry" ]]; then
+    pass "a migration whose write fails exits 1 and leaves the source as written"
+else
+    fail "a migration whose write failed (exit ${check_rc}): ${out}"
 fi
 # A source at another mode is the migration's refusal too, read by `--check` before any write.
 reg_reset "/srv/p"; chmod 644 "${REG_DIR}/allowed-projects"
@@ -2102,12 +2112,12 @@ if [[ "${check_rc}" == 4 ]] && awk -F '\t' -v f="${REG_DIR}/project-registry" 'N
 else
     fail "--check over a 1.0 file not in canonical form (exit ${check_rc}): ${out}"
 fi
-out="$(run_pu)"
-if [[ "$(cat "${REG_DIR}/project-registry")" == "${reg_before}" ]] && grep -qF "comment-line" <<<"${out}" \
+run_pu_rc
+if [[ "${pu_rc}" == 4 && "$(cat "${REG_DIR}/project-registry")" == "${reg_before}" ]] && grep -qF "comment-line" <<<"${out}" \
         && grep -qF "no session starts under it" <<<"${out}"; then
-    pass "the run reports the 1.0 file not in canonical form with its remedy and leaves it as written"
+    pass "the run reports a current registry the gate refuses with its remedy, leaves it as written, and exits 4"
 else
-    fail "the run over a 1.0 file not in canonical form: ${out}"
+    fail "the run over a 1.0 file not in canonical form (exit ${pu_rc}): ${out}"
 fi
 reset_root
 
