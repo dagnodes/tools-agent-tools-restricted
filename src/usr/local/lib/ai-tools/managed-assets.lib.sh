@@ -317,21 +317,31 @@ _ai_tools_managed_assets__own_asset() {
     restorecon -R "${dst}" >/dev/null 2>&1 || :
 }
 
-# _ai_tools_managed_assets__place_asset <src> <dst> <group>: copy one asset from source to live, owned root:<group>,
-# files 640 and directories 750. A file (subagent) installs directly; a directory (skill) is replaced whole,
-# so a removed source file cannot linger. Returns 1 when a step failed, whose error the tool printed. A copy
-# that stopped part-way is removed: its marker can already carry the new version, which every later run would read
-# as up to date.
+# _ai_tools_managed_assets__place_asset <src> <dst> <group>: put a copy of one asset, a file or a directory, at <dst>,
+# <live_root>/<kind>/<name>, owned root:<group>, files 640 and directories 750. The copy is made and brought to its
+# ownership in a root-only directory beside the kinds, and takes the name by a rename once it is whole, so a failed
+# update leaves the version sessions read and a failed install leaves the name absent; a copy that stopped part-way
+# at the name would carry the new version's marker and read as up to date from then on. Returns 1 when a step failed,
+# whose error the tool printed. A previous version that could not be put back stays in that directory, which is named.
 _ai_tools_managed_assets__place_asset() {
-    local src="$1" dst="$2" group="$3" own_status=0
-    if [[ -d "${src}" ]]; then
-        rm -rf "${dst}" || return 1
-        cp -rT "${src}" "${dst}" || { rm -rf "${dst}"; return 1; }
-        _ai_tools_managed_assets__own_asset "${dst}" "${group}" || own_status=$?
-        (( own_status < 2 )) || return 1
+    local src="$1" dst="$2" group="$3" staging own_status=0
+    staging="$(mktemp -d "${dst%/*/*}/.asset-staging.XXXXXX")" || return 1
+    if cp -rT "${src}" "${staging}/new"; then
+        _ai_tools_managed_assets__own_asset "${staging}/new" "${group}" || own_status=$?
     else
-        install -o root -g "${group}" -m 640 "${src}" "${dst}" || { rm -f "${dst}"; return 1; }
+        own_status=2
     fi
+    if (( own_status > 1 )) || { [[ -e "${dst}" ]] && ! mv -T "${dst}" "${staging}/previous"; }; then
+        rm -rf "${staging}"; return 1
+    fi
+    if ! mv -T "${staging}/new" "${dst}"; then
+        if [[ -e "${staging}/previous" ]] && ! mv -T "${staging}/previous" "${dst}"; then
+            printf 'the previous version is kept in %s\n' "${staging}/previous" >&2
+            return 1
+        fi
+        rm -rf "${staging}"; return 1
+    fi
+    rm -rf "${staging}"
     restorecon -R "${dst}" >/dev/null 2>&1 || :
 }
 

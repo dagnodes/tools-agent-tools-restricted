@@ -30,9 +30,9 @@
 #   7. AN ASSET BOUND TO AN INTEGRATION FOLLOWS ITS MANIFEST (shipped-assets.rule.md), whatever
 #      the source root holds. Driven with the manifest absent, present, untrusted, and removed after
 #      a seed, since an absent gate leaves every session listing a skill whose command the host lacks.
-#  10. A FAILED STEP IS NOT A SUCCESS. A copy that stopped part-way already carries the new version's marker,
-#      so left in place it reads as up to date on every later run, and reported as seeded it hides the
-#      cause. Driven with cp, install and chown failing.
+#  10. A FAILED STEP IS NOT A SUCCESS, AND COSTS NO WORKING COPY. A copy that stopped part-way already
+#      carries the new version's marker, so at the live name it would read as up to date on every
+#      later run. Driven with cp, mv and chown failing.
 #  11. A SCRIPTLET SPEAKS OF CHANGES. Two packages seed the same root in one transaction, so a line for each asset
 #      left as it is would print twice and hide the one that changed.
 #
@@ -259,9 +259,10 @@ fi
 
 # ── A step that fails is told from an asset left as it is ────────────────────────
 # Property 10. An asset is written, current, or not written, and the report follows the step's status: a copy
-# that stopped part-way is not reported as seeded, does not stay for the next run to read as up to date, and does not
-# end the pass. The failing tool is a shell function selected by a marker in the asset's name, defined in the case's own
-# subshell. own_status <dst> -- the ownership step's status over a live asset, with the group every case seeds under.
+# that stopped part-way is not reported as seeded, does not reach the live name, and does not end the pass. The failing
+# tool is a shell function selected by a marker in the asset's name, defined in the case's own subshell.
+#
+# own_status <dst> -- the ownership step's status over a live asset, with the group every case seeds under.
 own_status() { local rc=0; _ai_tools_managed_assets__own_asset "$1" root >/dev/null 2>&1 || rc=$?; printf '%s' "${rc}"; }
 reset_roots
 write_skill "${SHIPPED}" ai-tools-owned 1
@@ -279,19 +280,17 @@ else
     fail "the ownership step's statuses, changed/current/unwritten/hard-linked: ${changed}/${current}/${unwritten}/${hardlinked}"
 fi
 
-# seed_with_failures -- the seeder over both kinds with cp and install stopping part-way for a name holding "breaks",
-# each leaving a copy whose marker already carries the shipped version.
+# seed_with_failures -- the seeder over both kinds with cp failing for a name holding "breaks", after a copy
+# that already carries the shipped version's marker.
 seed_with_failures() (
     cp() {
-        [[ "$*" == *breaks* ]] || { command cp "$@"; return; }
-        mkdir -p "${@: -1}"; command cp "${@: -2:1}/SKILL.md" "${@: -1}/SKILL.md"; echo "cp: no space left" >&2; return 1
-    }
-    install() {
-        [[ "$*" == *breaks* ]] || { command install "$@"; return; }
-        command cp "${@: -2:1}" "${@: -1}"; echo "install: no space left" >&2; return 1
+        command cp "$@" || return
+        [[ "$*" != *breaks* ]] || { echo "cp: no space left" >&2; return 1; }
     }
     AI_TOOLS_ASSUME_YES=1 seed
 )
+# list_staging -- each entry a placing step left under the live root.
+list_staging() { find "${LIVE}" -maxdepth 1 -name '.asset-staging.*'; }
 reset_roots
 write_skill "${SHIPPED}" ai-tools-aaa-breaks 3; write_skill "${LIVE}" ai-tools-aaa-breaks 2
 write_skill "${SHIPPED}" ai-tools-zzz-seeded 1
@@ -304,9 +303,9 @@ if (( rc == 1 )) \
 else
     fail "a failed write (rc=${rc}): ${out}"
 fi
-if [[ ! -e "${LIVE}/skills/ai-tools-aaa-breaks" && ! -e "${LIVE}/subagents/ai-tools-breaks-too.md" \
-        && -f "${LIVE}/skills/ai-tools-zzz-seeded/SKILL.md" ]]; then
-    pass "a copy that stopped part-way is removed, and the assets after it are still seeded"
+if [[ "$(asset_version "${LIVE}/skills/ai-tools-aaa-breaks/SKILL.md")" == 2 && ! -e "${LIVE}/subagents/ai-tools-breaks-too.md" \
+        && -f "${LIVE}/skills/ai-tools-zzz-seeded/SKILL.md" && -z "$(list_staging)" ]]; then
+    pass "a failed update keeps the version sessions read, a failed install leaves the name absent, and the assets after it are still seeded"
 else
     fail "after a failed write the live root holds: $(find "${LIVE}" -mindepth 2 | tr '\n' ' ')"
 fi
@@ -316,6 +315,25 @@ if (( rc == 0 )) && [[ "$(asset_version "${LIVE}/skills/ai-tools-aaa-breaks/SKIL
 else
     fail "the run after a failed write (rc=${rc}): ${out}"
 fi
+# A rename into place that fails puts the previous version back. The name the copy is renamed to is the one mv refuses.
+write_skill "${SHIPPED}" ai-tools-aaa-breaks 4
+rc=0; out="$(mv() { [[ "$*" != *"/new "* ]] || { echo "mv: refused" >&2; return 1; }; command mv "$@"; }; AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || rc=$?
+if (( rc == 1 )) && [[ "$(asset_version "${LIVE}/skills/ai-tools-aaa-breaks/SKILL.md")" == 3 && -z "$(list_staging)" ]] \
+        && grep -q 'ai-tools-aaa-breaks could not be installed or updated (v4)' <<<"${out}"; then
+    pass "a rename into place that fails puts the previous version back and is reported"
+else
+    fail "a failed rename (rc=${rc}): $(asset_version "${LIVE}/skills/ai-tools-aaa-breaks/SKILL.md"), left $(list_staging): ${out}"
+fi
+rc=0; out="$(mv() { [[ "${@: -1}" != "${LIVE}/skills/"* ]] || return 1; command mv "$@"; }; AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || rc=$?
+kept="$(list_staging)"
+if (( rc == 1 )) && [[ -n "${kept}" && "$(asset_version "${kept}/previous/SKILL.md")" == 3 && "${out}" == *"the previous version is kept in ${kept}/previous"* \
+        && "$(stat -c '%a' "${kept}")" == *700 ]]; then
+    pass "a previous version that cannot be put back is kept in a root-only directory, which is named"
+else
+    fail "a version that could not be put back (rc=${rc}), left '${kept}': ${out}"
+fi
+[[ -z "${kept}" ]] || rm -rf "${kept}"
+AI_TOOLS_ASSUME_YES=1 seed >/dev/null 2>&1 || true
 chmod 0600 "${LIVE}/skills/ai-tools-zzz-seeded/SKILL.md"
 rc=0; out="$(chown() { echo "chown: read-only" >&2; return 1; }; AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || rc=$?
 if (( rc == 1 )) && ! grep -q 'restored (' <<<"${out}" \
@@ -346,7 +364,7 @@ build_scriptlet_fixture() {
         write_skill "${SHIPPED}" "ai-tools-${name}" 3; write_skill "${LIVE}" "ai-tools-${name}" 3
         _ai_tools_managed_assets__own_asset "${LIVE}/skills/ai-tools-${name}" root || true
     done
-    write_subagent "${LIVE}" ai-tools-drifted 4
+    write_subagent "${LIVE}" ai-tools-drifted 4; chmod 0600 "${LIVE}/subagents/ai-tools-drifted.md"
     sed -i 's/^x-ai-tools-version/x-ai-tools-integration: acme\nx-ai-tools-version/' "${SHIPPED}/skills/ai-tools-retired-one/SKILL.md"
     rm -f "${TESTDIR}"/second-*
     ln "${LIVE}/skills/ai-tools-twolinks/SKILL.md" "${TESTDIR}/second-a"

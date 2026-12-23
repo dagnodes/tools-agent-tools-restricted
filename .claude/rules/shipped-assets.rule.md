@@ -379,12 +379,13 @@ agent/skill is never claimed or overwritten:
 - **a withdrawn name** → skipped outright, before any of the other cases (see [Withdrawing
   an asset](#withdrawing-an-asset)).
 
-**A step that failed is reported as one, and does not read as a copy left as it is.** The placing step returns
-the failure of its `rm`, `cp` or `install`, and the ownership step tells a copy it changed from one already right
-and from one it could not change or left for a second hard link. A copy that stopped part-way is removed, since its
-marker already carries the new version and every later run would read it as current; the next run places the asset
-again, and `system post-upgrade` reports it as `asset-missing` until then. The seeder goes on to the next asset
-and returns 1, which ends `install.sh` and `ai-tools-bootstrap` at that step.
+**A copy takes the name once it is whole, and a step that failed is reported as one.** The placing step makes the copy
+and brings it to its ownership in a root-only directory under the live root, then renames it into place, so a failed
+update leaves the version sessions read and a failed install leaves the name absent, which `system post-upgrade` reports
+as `asset-missing`. A copy that stopped part-way at the name would carry the new version's marker, which every later run
+reads as current. The ownership step tells a copy it changed from one already right and from one it could not change
+or left for a second hard link. The seeder goes on to the next asset and returns 1, which ends `install.sh`
+and `ai-tools-bootstrap` at that step.
 
 **A package scriptlet reports changes alone.** `install.sh` and `ai-tools-bootstrap` print a heading per kind and a line
 per asset under it. Base's `%post` and the typesafe package's each seed the whole pristine root in one transaction,
