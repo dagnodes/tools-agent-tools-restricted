@@ -26,6 +26,10 @@
 # of odd length ahead of an opening parenthesis, which RPM runs as a command at parse time; and, where `rpmspec` is
 # on the host, the spec parses with an empty stderr, and the two parameter expansions a scriptlet's result turns on are
 # evaluated from the parsed text.
+#
+# The transaction file trigger of ai-tools-base is run from the parsed text over a stub of the helper it calls,
+# with streams the checkout's own writer prints: what it says at each exit of the check, and that a reading that does
+# not complete is one line. What the line rests on is providers.rule.md's.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -289,20 +293,153 @@ else
     else
         fail "the shipped %postun does not take a project rule's literal: '${literal_line}'"
     fi
-    # The base %post names `system post-upgrade` while an enrolled operator's allowed-projects is unmigrated. Its
-    # closing block runs as RPM ships it, under /bin/sh with the readings set: a registry reading prints the migration
-    # line, and the same block with every reading clear prints nothing (the control).
+    # The base %post's closing block names the steps only an administrator can take. It runs as RPM ships it,
+    # under /bin/sh with the readings set: a missing toolchain and a missing operator print their commands, and the same
+    # block with every reading clear prints nothing (the control).
     steps="$(awk '/^%post -n ai-tools-base/ { open = 1; next } open && /^%[a-z]/ { exit }
                   open && /^if \[ "\$\{_at_toolchain\}/ { block = 1 } block { print } block && /^fi$/ { exit }' <<< "${parsed}")"
-    with_registry="$(_at_toolchain=0 _at_operator=0 _at_merge=0 _at_unmigrated=0 _at_path="" \
-        _at_registries="$(printf 'op\t/home/op/.config/ai-tools/allowed-projects')" sh -c "${steps}" 2>&1 || true)"
-    without="$(_at_toolchain=0 _at_operator=0 _at_merge=0 _at_unmigrated=0 _at_path="" _at_registries="" \
-        sh -c "${steps}" 2>&1 || true)"
-    if [[ -n "${steps}" && "${with_registry}" == *"atr admin system post-upgrade"*"migrates ~/.config/ai-tools/allowed-projects to ~/.config/ai-tools/project-registry"* \
-            && -z "${without}" ]] && grep -q 'ai_tools_operator__list_unmigrated_registries' <<< "${parsed}"; then
-        pass "the base %post names system post-upgrade for an unmigrated registry, and is silent without one"
+    owed="$(_at_toolchain=1 _at_operator=1 _at_path="" sh -c "${steps}" 2>&1 || true)"
+    settled="$(_at_toolchain=0 _at_operator=0 _at_path="" sh -c "${steps}" 2>&1 || true)"
+    if [[ -n "${steps}" && "${owed}" == *"atr admin system bootstrap"*"atr admin operators add"* && -z "${settled}" ]]; then
+        pass "the base %post names the steps a host still needs, and is silent on a host that needs none"
     else
-        fail "the base %post's registry line: with '${with_registry//$'\n'/ | }', without '${without//$'\n'/ | }'"
+        fail "the base %post's steps: owed '${owed//$'\n'/ | }', settled '${settled//$'\n'/ | }'"
+    fi
+    # A kept file is the transaction file trigger's to name, so no package's scriptlet reads a .rpmnew or the state
+    # the check reads. The reader runs over a control holding each form first.
+    #
+    # list_kept_file_probes <text>: print each code line that reads a parked copy, an unmigrated list or registry,
+    # or an ask entry a kept file lacks, and each claude-code trigger on another package.
+    list_kept_file_probes() {
+        grep -nE '\.rpmnew|find_unmigrated_items|list_unmigrated_registries|find_ask_gaps|^%triggerin -n ai-tools-agents' <<< "$1" \
+            | grep -vE '^[0-9]+:[[:space:]]*#' || true
+    }
+    probe_control=$'if [ -f /etc/x.rpmnew ]; then\nai_tools_conf__find_unmigrated_items x\nai_tools_operator__list_unmigrated_registries\n'
+    probe_control+=$'ai_tools_settings_merge__find_ask_gaps x\n%triggerin -n ai-tools-agents-a -- b\n# a .rpmnew in a comment\n'
+    probes="$(list_kept_file_probes "$(sed '/^%changelog/,$d' <<< "${parsed}")")"
+    if [[ "$(list_kept_file_probes "${probe_control}" | grep -c .)" != 5 ]]; then
+        fail "control: the reader does not flag each kept-file probe, so the check below cannot fail"
+    elif [[ -z "${probes}" ]]; then
+        pass "no package's scriptlet names a kept file of its own (the reader flags each probe on a control)"
+    else
+        fail "a scriptlet still reads a kept file's state: ${probes//$'\n'/; }"
+    fi
+fi
+
+section "the transaction file trigger of ai-tools-base prints one upgrade note (unit)"
+
+if [[ -z "${parsed:-}" ]]; then
+    note "the upgrade note" "rpmspec is absent on this host; the trigger was not run"
+else
+    mktestdir
+    # The trigger's body as RPM ships it. It names two host paths, the helper and the library directory: the helper
+    # becomes a stub run through bash, since the testdir may sit on a noexec mount, and the directory the checkout's.
+    # A body that still names a path under /usr/local after that is not run, since it would reach the host's own files.
+    note_body="$(awk '/^%transfiletriggerin -n ai-tools-base -p \/usr\/bin\/bash -- \/usr\/local\/lib\/ai-tools /{open=1; next}
+                      /^%[a-z]/{open=0} open' <<< "${parsed}")"
+    NOTE_STUB="${TESTDIR}/admin-stub.sh" NOTE_STREAM="${TESTDIR}/stream" NOTE_CALLS="${TESTDIR}/calls"
+    # shellcheck disable=SC2016  # the stub's own expansions
+    printf '%s\n' 'printf "%s\n" "$*" >> "${NOTE_CALLS}"' \
+        'if [[ "$*" == "system layout reconcile --without-rpm" ]]; then echo "a layout line"; exit 0; fi' \
+        'cat -- "${NOTE_STREAM}"; echo "a refusal on stderr" >&2; exit "${NOTE_STATUS}"' > "${NOTE_STUB}"
+    # rewrite_note_body <helper command> <library directory>: print the body with the two host paths replaced.
+    rewrite_note_body() {
+        local rewritten="${note_body//"/usr/local/libexec/ai-tools/ai-tools-admin"/"$1"}"
+        printf '%s\n' "${rewritten//"/usr/local/lib/ai-tools/"/"$2/"}"
+    }
+    note_script="$(rewrite_note_body "bash ${NOTE_STUB}" "${ROOT}/src/usr/local/lib/ai-tools")"
+    note_leftover="$(grep -vE '^[[:space:]]*#' <<< "${note_script}" | sed "s#${ROOT}/src/usr/local##g" | grep -F '/usr/local' || true)"
+
+    # run_note <status> [<body>]: run the body over NOTE_STREAM with the check exiting <status>, its output in note_out.
+    run_note() {
+        : > "${NOTE_CALLS}"
+        note_out="$(NOTE_STATUS="$1" NOTE_STREAM="${NOTE_STREAM}" NOTE_CALLS="${NOTE_CALLS}" \
+            bash -c "${2:-${note_script}}" 2>&1 <<< "/etc/ai-tools/operator.conf")" || note_out+=$'\n'"(exit $?)"
+    }
+    # write_note_stream <severity> <subject> [<severity> <subject>]...: write NOTE_STREAM through the checkout's own
+    # writer, one row per pair, so the trigger reads the encoding the helper prints.
+    write_note_stream() {
+        bash -c 'source "$1"; shift; ai_tools_records_base__begin_report
+                 while (( $# )); do
+                     ai_tools_records_tsv__write_record "" TEST-ROW "$1" fixture file "" "" "$2" "a detail"; shift 2
+                 done' _ "${ROOT}/src/usr/local/lib/ai-tools/records-tsv.lib.sh" "$@" > "${NOTE_STREAM}"
+    }
+    # expect_note <what> <line>...: pass when the run printed the layout line, then exactly the lines given.
+    expect_note() {
+        local what="$1" expected="ai-tools layout (files placed): a layout line" line; shift
+        for line in "$@"; do expected+=$'\n'"${line}"; done
+        if [[ "${note_out}" == "${expected}" ]]; then pass "${what}"; else fail "${what}: printed [${note_out//$'\n'/ | }]"; fi
+    }
+    note_command="atr admin system post-upgrade"
+    note_incomplete="ai-tools: the post-upgrade check did not complete -- run: ${note_command}"
+    settings=/opt/ai-tools/.claude/settings.json operator_conf=/etc/ai-tools/operator.conf
+
+    if [[ -z "${note_body}" || -n "${note_leftover}" ]]; then
+        fail "the trigger was not found in the form this file reads, or keeps a host path: ${note_leftover:-no body}"
+    else
+        : > "${NOTE_STREAM}"; run_note 0
+        expect_note "exit 0: the layout lines alone, no note"
+        if [[ "$(cat "${NOTE_CALLS}")" == $'system layout reconcile --without-rpm\nsystem post-upgrade --check --format tsv' ]]; then
+            pass "the check runs once, after the layout reconcile, as system post-upgrade --check --format tsv"
+        else
+            fail "the trigger's calls: $(tr '\n' ';' < "${NOTE_CALLS}")"
+        fi
+
+        write_note_stream attention "${operator_conf}" attention "${settings}" attention "${settings}"
+        run_note 4
+        expect_note "exit 4: one line naming the command and each subject once" \
+            "ai-tools: left to review after this transaction: ${operator_conf}, ${settings} -- run: ${note_command}"
+
+        write_note_stream attention "${operator_conf}" unreadable "${settings}" unreadable "${settings}"
+        run_note 5
+        expect_note "exit 5: the line names the subject the check could not assess once, and no other row's" \
+            "ai-tools: could not check ${settings} -- for the reason, run: ${note_command}"
+
+        # Every other outcome is the one line that says the check did not complete.
+        write_note_stream attention "${operator_conf}"
+        for status in 1 2 124; do
+            run_note "${status}"
+            expect_note "exit ${status} prints that the check did not complete, whatever the stream holds" "${note_incomplete}"
+        done
+        run_note 4 "$(rewrite_note_body "${TESTDIR}/absent-helper" "${ROOT}/src/usr/local/lib/ai-tools")"
+        if [[ "$(grep -cxF "${note_incomplete}" <<< "${note_out}")" == 1 && "${note_out}" != *"to review"* ]]; then
+            pass "a helper that is not there prints that the check did not complete"
+        else
+            fail "a missing helper: printed [${note_out//$'\n'/ | }]"
+        fi
+        run_note 4 "$(rewrite_note_body "bash ${NOTE_STUB}" "${TESTDIR}/absent-library")"
+        expect_note "a records library that does not load prints that the check did not complete" "${note_incomplete}"
+
+        write_note_stream unreadable "${settings}" attention "${operator_conf}"
+        header="$(head -n 1 "${NOTE_STREAM}")" row="$(tail -n 1 "${NOTE_STREAM}")"
+        printf '%s\n' "${header}" "${row}" > "${NOTE_STREAM}"; run_note 4
+        expect_note "control: the header and one row written apart read as a stream" \
+            "ai-tools: left to review after this transaction: ${operator_conf} -- run: ${note_command}"
+        run_note 5; expect_note "exit 5 without an unreadable row prints that the check did not complete" "${note_incomplete}"
+        printf '%s\n' "${header}" > "${NOTE_STREAM}"; run_note 4
+        expect_note "exit 4 without a finding row prints that the check did not complete" "${note_incomplete}"
+        : > "${NOTE_STREAM}"; run_note 4
+        expect_note "exit 4 with an empty stream prints that the check did not complete" "${note_incomplete}"
+        printf '%s\n' "${row}" > "${NOTE_STREAM}"; run_note 4
+        expect_note "a stream without its header prints that the check did not complete" "${note_incomplete}"
+        printf '%s\n' "${header}" "${row}" "${row%$'\t'*}" > "${NOTE_STREAM}"; run_note 4
+        expect_note "a row short of a field after a whole one prints that the check did not complete" "${note_incomplete}"
+        printf '%s\n' "${header}" "${row}" "${row}\\q" > "${NOTE_STREAM}"; run_note 4
+        expect_note "a field that does not decode prints that the check did not complete" "${note_incomplete}"
+
+        # The sandbox account can choose the name of an entry in an agent's configuration directory.
+        hostile="/opt/ai-tools/.claude/a"$'\n'"b"$'\e'"[31mc.rpmnew"
+        write_note_stream attention "${hostile}" attention "${hostile}"; run_note 4
+        expect_note "a name holding a line feed and an escape sequence prints once, on the one line, escaped" \
+            "ai-tools: left to review after this transaction: /opt/ai-tools/.claude/a\\nb\\x1b[31mc.rpmnew -- run: ${note_command}"
+        rows=() names=""
+        for number in 1 2 3 4 5 6 7 8; do rows+=(attention "/etc/ai-tools/${number}.conf"); names+=", /etc/ai-tools/${number}.conf"; done
+        write_note_stream "${rows[@]}"; run_note 4
+        expect_note "as many subjects as the bound are all named" \
+            "ai-tools: left to review after this transaction: ${names#, } -- run: ${note_command}"
+        write_note_stream "${rows[@]}" attention /etc/ai-tools/9.conf attention /etc/ai-tools/10.conf; run_note 4
+        expect_note "more subjects than the bound print the first eight and the count of the rest" \
+            "ai-tools: left to review after this transaction: ${names#, } and 2 more -- run: ${note_command}"
     fi
 fi
 

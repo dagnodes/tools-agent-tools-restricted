@@ -309,9 +309,8 @@ file-context and, when SELinux is enabled, relabels `/opt/ai-tools/bin`; no
 service of its own.
 
 `ai-tools-agents-codex-restricted`: `%post` applies its entrypoint file-context
-the same way, links the shared skills into `/etc/codex/skills` where that path
-is free, and names a waiting `.rpmnew` of either managed file, since codex
-reads the live file alone; `%preun` on final erase drops the file-context,
+the same way and links the shared skills into `/etc/codex/skills`
+where that path is free; `%preun` on final erase drops the file-context,
 the skills link, codex's npm package and its launcher link. No service of its
 own.
 

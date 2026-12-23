@@ -437,21 +437,22 @@ and the new pair reaches it as a line in the `.rpmnew`, which `system post-upgra
 shipped hook is installed but stays uninvoked until its declaration is merged
 ([claude-settings](claude-settings.rule.md)).
 
-The cost is that reconciling the `.rpmnew` is manual, so it is signposted: each package's `%post` prints the pointer
-whenever one is present, and `atr admin system post-upgrade` — which reads the newest copy beside a file, the package's
-`.rpmnew` or the `.shipped` a from-source install leaves ([claude-settings](claude-settings.rule.md) holds the rule) —
-names the options the new version documents that the file does not mention, the keys the host sets for itself,
-and whether the comment prose differs, and gives the `sudoedit` merge that opens the two side by side, the package copy
-on the right with every value the file sets carried into the copy's own line for that key, the rest of that line
-as the copy wrote it: `<copy>-merge`, written `0600` root beside the `.rpmnew` or `.shipped` copy and removed by a run
-that compared the file and does not find a merge pending for it, so the comparison shows what the version changed rather
-than every value the host sets, `OPERATORS` among them. One rendering of that copy, made in the run's private scratch,
-decides both what the block says and whether the copy is spent; it is placed at its name by a rename that refuses
-a directory there and is read back as root's `0600` regular file, and where that fails the merge opens the copy
-as shipped and the block names why. It prints neither file: a kept `KEY=value` file may hold a credential. It leaves
-this file's prose and options as written and keeps the copy as the baseline the operator edits from while the copy holds
-something the file lacks. A copy is spent only where every option is mentioned, the prose is the same and the merge copy
-equals the file, so host-set values alone differ, and an inline comment or the spacing around `=` on the copy's line is
+The cost is that reconciling the `.rpmnew` is manual, so it is signposted: each transaction prints one line naming
+the files that need it ([One upgrade note per transaction](#one-upgrade-note-per-transaction)),
+and `atr admin system post-upgrade` — which reads the newest copy beside a file, the package's `.rpmnew`
+or the `.shipped` a from-source install leaves ([claude-settings](claude-settings.rule.md) holds the rule) — names
+the options the new version documents that the file does not mention, the keys the host sets for itself, and whether
+the comment prose differs, and gives the `sudoedit` merge that opens the two side by side, the package copy on the right
+with every value the file sets carried into the copy's own line for that key, the rest of that line as the copy wrote
+it: `<copy>-merge`, written `0600` root beside the `.rpmnew` or `.shipped` copy and removed by a run that compared
+the file and does not find a merge pending for it, so the comparison shows what the version changed rather than every
+value the host sets, `OPERATORS` among them. One rendering of that copy, made in the run's private scratch, decides both
+what the block says and whether the copy is spent; it is placed at its name by a rename that refuses a directory there
+and is read back as root's `0600` regular file, and where that fails the merge opens the copy as shipped and the block
+names why. It prints neither file: a kept `KEY=value` file may hold a credential. It leaves this file's prose
+and options as written and keeps the copy as the baseline the operator edits from while the copy holds something
+the file lacks. A copy is spent only where every option is mentioned, the prose is the same and the merge copy equals
+the file, so host-set values alone differ, and an inline comment or the spacing around `=` on the copy's line is
 a difference; one question per run then offers it for removal with the older copies it supersedes. One gate,
 `_ai_tools_admin__can_act_on_copies`, decides each removal of a copy, each removal printed for one and each prune
 of a merge copy rendered from one: discovery completed, the order of the file's copies read each time the run asked
@@ -474,9 +475,9 @@ onto `filter-base`), so a rewritten line always reads back whole, and a key hold
 and is named, since only the operator knows what it meant. A rewritten `AI_TOOLS_AGENTS` is followed by the entrypoint
 reconciliation `system entrypoints relabel` runs (answering from an unchanged pin, as the unattended callers do): no
 relabel covered those agents while the line enabled none, so an install in that window leaves an entrypoint hardlinked
-to its platform package on that package's type. `system bootstrap` runs the same function ahead of its agent choice.
-`%post` and `install.sh` do not edit the file: each reads `ai_tools_conf__find_unmigrated_items` and names this command,
-`%post` among the steps a host still needs and `install.sh` first in its closing steps.
+to its platform package on that package's type. `system bootstrap` runs the same function ahead of its agent choice. No
+scriptlet edits the file, and neither does `install.sh`: the upgrade note names it on a package host, and `install.sh`
+reads `ai_tools_conf__find_unmigrated_items` and names this command first in its closing steps.
 
 The second is each enrolled operator's registry. A `~/.config/ai-tools/allowed-projects` an earlier release wrote stays
 every reader's registry, under the grammar it was written in, and every `projects` verb but the listing refuses over it
@@ -489,7 +490,7 @@ comment ([NOTE-Q2D8](../../src/usr/local/lib/ai-tools/conf.lib.sh)). A source th
 one the legacy grammar refuses, and one format 1.0 cannot carry — a path on an allow line and a `!` line, an entry
 carrying both quote characters — is named (`registry-invalid`) and left as written; a source whose exclusion crosses
 a link the gate refuses migrates and is named too. `--check` writes `registry-unmigrated` per legacy file. Enrolment
-does not seed the new file beside a legacy one (`MSG-A2P2`), and the base `%post` and `install.sh` name this command
+does not seed the new file beside a legacy one (`MSG-A2P2`), and the upgrade note and `install.sh` name this command
 while one remains.
 
 The same command answers unattended. It folds its outcome as `ai-tools-records(5)` states for a command that changes
@@ -515,6 +516,28 @@ of two matrices: a removal only where no account but the one the command runs as
 absent under a parent no other account can create a name in (`_ai_tools_admin__can_offer_write_command`); every other
 entry is named for review with its type, its owner and the reason the matrix read, a removal list ending at it,
 and every path is `printf %q`-quoted.
+
+### One upgrade note per transaction
+
+The transaction file trigger of `ai-tools-base` over the install prefixes ([layout](layout.rule.md)) runs
+`system post-upgrade --check` after its layout reconcile, once the scriptlets of every package in the transaction have
+run. It prints at most one line, for every kept file, registry and shared asset of the stack, and no package's scriptlet
+names its own `.rpmnew`:
+
+| the check | the line |
+|---|---|
+| exits 0 | none |
+| exits 4 with a finding | each finding's subject once, then the command |
+| exits 5 with an `unreadable` row | each subject the check could not assess once, then the command, which reports the stream's other rows too |
+| any other outcome: another status, no such row, a stream that does not read whole | that the check did not complete, then the command |
+
+A kept file the trust test refuses holds the check at exit 5 until an administrator corrects it, so that line names
+the file and not a failed check. The sandbox account can choose a subject's name in an agent's configuration directory:
+the line prints a name as the record stream escapes it, through the shared sanitizer, names a bounded number of them
+and counts the rest, and ends on the command. The check runs inside the transaction. It does not write a host file,
+the helper's `rpm` query sits behind the commands the interactive run prints, and a timeout bounds the run, since
+the sandbox account can fill a directory it walks. The trigger's status is ignored, so a finding does not fail
+an upgrade.
 
 ### A config file's header is a pointer
 

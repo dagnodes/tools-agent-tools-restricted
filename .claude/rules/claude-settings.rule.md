@@ -123,11 +123,11 @@ A file that dropped the file-tool entries is reported as one lacking any other s
 cannot tell a removed entry from one never added. The ask-gate table leaves them out, since it lists the commands
 that send data off the host. `ai_tools_settings_merge__find_ask_gaps` (`settings-merge.lib.sh`) names the entry a kept
 file lacks for an installed command, checked against a table there rather than a shipped copy, since a host may hold
-none after an upgrade. Three paths print it as a warning and none writes it: `install.sh` on a kept file,
-`atr admin system post-upgrade` whether or not a `.rpmnew` is waiting, and the agent package's rpm trigger
-on the typesafe package, which fires when either is installed or upgraded while the other is present, so the line shows
-in the `dnf` output. `tests/integration/hooks.sh` fails on the same gap. Codex's counterpart is a requirements rule
-marked `prompt` ([agent-codex](agent-codex.rule.md)), which is not shipped.
+none after an upgrade. `install.sh` on a kept file and `atr admin system post-upgrade`, whether or not a `.rpmnew` is
+waiting, each print it as a warning with the line to add, and neither writes it; a package transaction's upgrade note
+names `settings.json` while the entry is missing ([providers](providers.rule.md)). `tests/integration/hooks.sh` fails
+on the same gap. Codex's counterpart is a requirements rule marked `prompt` ([agent-codex](agent-codex.rule.md)),
+which is not shipped.
 
 ### Refused (`deny`)
 
@@ -389,7 +389,8 @@ No rpm directive resolves the split on its own, because rpm has no vocabulary fo
 `%config` would install the shipped file and move the host's aside to `.rpmsave`, reverting the permission rules
 the file was kept for, while `%config(noreplace)` alone leaves a newly shipped hook declared nowhere. The merge
 therefore runs on request — **`atr admin system post-upgrade`**, through the same `settings-merge.lib.sh` entry point —
-and the agent package's `%post` prints that pointer whenever a `.rpmnew` is present. No scriptlet edits a config file.
+and the upgrade note a transaction prints names the file while the merge is owed ([providers](providers.rule.md)). No
+scriptlet edits a config file.
 
 The command runs the merge on a throwaway copy first, so the list it shows is the exact set of declarations the real
 merge adds rather than a promise of one. It then confirms, writes the dated `.bak`, and names that backup. A file

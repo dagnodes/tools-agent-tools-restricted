@@ -18,6 +18,20 @@ the new version. The command moves every **installed** ai-tools package
 to the new version, and a host running `dnf-automatic` does the same unattended
 once its cache refreshes on schedule.
 
+## What an upgrade leaves for you
+
+```text
+ai-tools: left to review after this transaction: /etc/ai-tools/operator.conf -- run: atr admin system post-upgrade
+```
+
+An upgrade keeps every configuration file you edited, so what the new version
+adds to one waits for you. Once the packages are in place, `dnf` prints one
+line naming each file that needs you, and `atr admin system post-upgrade` shows
+what each one needs and offers the changes it can make. A line that says a file
+could not be checked, or that the check did not complete, names the same
+command, which prints the reason. The line comes back on each `ai-tools`
+transaction until no file needs you.
+
 ## Add a package the upgrade will not
 
 An upgrade does not add a package you do not already have, because DNF leaves

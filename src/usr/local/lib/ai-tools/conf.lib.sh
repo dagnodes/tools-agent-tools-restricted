@@ -514,9 +514,9 @@ ai_tools_conf__get_kind_item() {
 
 # ai_tools_conf__find_unmigrated_items <file> : print "KEY<TAB>item" for every item a key in the kind table holds
 #   without that key's prefix, in table order and then list order -- the items that make ai_tools_conf__read_kind_list
-#   refuse the list. The one detection predicate: the base package's %post, install.sh, `system post-upgrade --check`
-#   and both launch tiers read it. Read-only. A missing or untrusted <file>, an absent key and a list the grammar
-#   refuses print nothing, since each already has a report of its own.
+#   refuse the list. The one detection predicate: install.sh, `system post-upgrade --check` and both launch tiers read
+#   it. Read-only. A missing or untrusted <file>, an absent key and a list the grammar refuses print nothing, since each
+#   already has a report of its own.
 ai_tools_conf__find_unmigrated_items() {
     local file="$1" key prefix item
     local -a items=()

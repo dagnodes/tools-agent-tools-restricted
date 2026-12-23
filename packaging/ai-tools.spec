@@ -919,14 +919,14 @@ if command -v bash >/dev/null 2>&1; then
 fi
 # Direct the operator to the per-operator / network steps a scriptlet must not take itself.
 # Each is gated on the state it would create rather than on install-vs-upgrade, so an upgrade
-# names only what this host still owes, a step undone since an earlier run included. An operator
+# names only what this host still owes, a step undone since an earlier run included. What a kept
+# configuration file or registry still owes is the transaction file trigger's line. An operator
 # is two facts -- ai-ops membership and a name in OPERATORS (cli.rule.md) -- so either one
 # missing asks for `operators add`, which writes both. OPERATORS ships holding the literal
 # @PROJECTS_USER@ token, which the name-character class excludes. A gate that cannot read its
 # input prints its hint.
 _at_toolchain=1
 _at_operator=1
-_at_merge=0
 _at_path=""
 _at_repointed=""
 if [ -d /opt/ai-tools/.nvm ]; then
@@ -936,26 +936,6 @@ if [ -n "$(getent group ai-ops 2>/dev/null | cut -d: -f4)" ] \
    && grep -Eq '^[[:space:]]*OPERATORS[[:space:]]*=[[:space:]]*["[]?[[:space:],]*[A-Za-z0-9_]' \
         /etc/ai-tools/operator.conf 2>/dev/null; then
     _at_operator=0
-fi
-# operator.conf is config(noreplace), so an edited file is kept and this version's copy parked as
-# .rpmnew. Ignoring it costs silently: an option this version adds never reaches the host.
-if [ -f /etc/ai-tools/operator.conf.rpmnew ]; then
-    _at_merge=1
-fi
-# A provider list an earlier release wrote with bare names makes every session start refuse until
-# `system post-upgrade` rewrites it. A scriptlet does not edit a config file, so this names the
-# command; the predicate is the one the reader refuses by (conf.lib.sh).
-_at_unmigrated=0
-# An enrolled operator's ~/.config/ai-tools/allowed-projects from an earlier release stays the
-# registry every reader takes until `system post-upgrade` migrates it to ~/.config/ai-tools/project-registry,
-# and every `projects` verb refuses until then; the predicate is the one the migration reads its set from (operator.lib.sh).
-_at_registries=""
-if command -v bash >/dev/null 2>&1; then
-    _at_registries="$(bash -c '. /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/operator.lib.sh; declare -F ai_tools_operator__list_unmigrated_registries >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_operator__list_unmigrated_registries' 2>/dev/null || :)"
-fi
-if command -v bash >/dev/null 2>&1 \
-   && [ -n "$(bash -c '. /usr/local/lib/ai-tools/conf.lib.sh; declare -F ai_tools_conf__find_unmigrated_items >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_conf__find_unmigrated_items /etc/ai-tools/operator.conf' 2>/dev/null || :)" ]; then
-    _at_unmigrated=1
 fi
 # Repoint each enrolled operator's guard line where it still names the fragment's former path, then
 # name the operators whose init this scriptlet could not write. The bound on that edit, and what a
@@ -995,21 +975,13 @@ while IFS= read -r launcher; do
     done < <(ai_tools_agent_installs__find_executables "${launcher}")
 done < <(ai_tools_path_order__list_launchers)' 2>/dev/null || :)"
 fi
-if [ "${_at_toolchain}${_at_operator}${_at_merge}${_at_unmigrated}" != "0000" ] || [ -n "${_at_path}" ] \
-        || [ -n "${_at_registries}" ]; then
+if [ "${_at_toolchain}${_at_operator}" != "00" ] || [ -n "${_at_path}" ]; then
     echo "ai-tools-base: steps this host still needs:"
     if [ "${_at_toolchain}" = 1 ]; then
         echo "  atr admin system bootstrap          # install nvm + Node + the agent you choose (network)"
     fi
     if [ "${_at_operator}" = 1 ]; then
         echo "  atr admin operators add <your-user> # bind an operator (ai-ops, OPERATORS, linger)"
-    fi
-    if [ "${_at_unmigrated}" = 1 ]; then
-        echo "  atr admin system post-upgrade       # rewrites operator.conf's provider names; no session starts until then"
-    elif [ -n "${_at_registries}" ]; then
-        echo "  atr admin system post-upgrade       # migrates ~/.config/ai-tools/allowed-projects to ~/.config/ai-tools/project-registry; the projects verbs refuse until then"
-    elif [ "${_at_merge}" = 1 ]; then
-        echo "  atr admin system post-upgrade       # operator.conf.rpmnew is waiting"
     fi
     if [ -n "${_at_path}" ]; then
         echo "${_at_path}" | while read -r _at_u; do
@@ -1054,9 +1026,77 @@ cat >/dev/null 2>&1 || :
 # %posttrans starts runs the full pass. Output is kept, so the transaction log names each change;
 # an upgrade runs both scriptlets, so each prefixes its lines with whether files were placed
 # or removed. The status is ignored, since a layout finding does not fail an upgrade.
-%transfiletriggerin -n ai-tools-base -- /usr/local/lib/ai-tools /usr/local/libexec/ai-tools /opt/ai-tools /etc/ai-tools /etc/codex /var/opt/ai-tools /var/log/ai-tools /usr/share/ai-tools
+%transfiletriggerin -n ai-tools-base -p /usr/bin/bash -- /usr/local/lib/ai-tools /usr/local/libexec/ai-tools /opt/ai-tools /etc/ai-tools /etc/codex /var/opt/ai-tools /var/log/ai-tools /usr/share/ai-tools
 cat >/dev/null 2>&1 || :
 %{ai_libexecdir}/ai-tools-admin system layout reconcile --without-rpm 2>&1 | sed 's/^/ai-tools layout (files placed): /' || :
+# The upgrade note: one line per transaction for every kept configuration file, registry and shared asset of the stack,
+# read from `system post-upgrade --check` once the scriptlets of every package have run (providers.rule.md). The record
+# stream is read whole as ai-tools-records(5) states before a line is printed, and any outcome the reading does not
+# cover prints the line that says the check did not complete. The timeout bounds the transaction, since the check walks
+# directories the sandbox account can fill. The check's stderr is dropped: the command the line names prints
+# each refusal with its reason. The body is bash for the records library, and its status is ignored.
+_note_command='atr admin system post-upgrade'
+_note_incomplete="ai-tools: the post-upgrade check did not complete -- run: ${_note_command}"
+_note_name_limit=8
+. /usr/local/lib/ai-tools/records-tsv.lib.sh 2>/dev/null
+. /usr/local/lib/ai-tools/log.lib.sh 2>/dev/null
+declare -F ai_tools_records_tsv__decode_field ai_tools_log__sanitize >/dev/null 2>&1 || { echo "${_note_incomplete}"; exit 0; }
+_note_status=0
+_note_stream="$(timeout 300 %{ai_libexecdir}/ai-tools-admin system post-upgrade --check --format tsv 2>/dev/null)" || _note_status=$?
+case "${_note_status}" in
+    0)   exit 0 ;;
+    4|5) ;;
+    *)   echo "${_note_incomplete}"; exit 0 ;;
+esac
+_note_severity_column="" _note_subject_column="" _note_column_count=0
+_note_names=()
+declare -A _note_seen=()
+mapfile -t _note_rows <<< "${_note_stream}"
+for _note_row in "${_note_rows[@]}"; do
+    # Split by hand: `IFS=$'\t' read` collapses adjacent empty fields (records.rule.md).
+    _note_fields=() _note_values=() _note_rest="${_note_row}"$'\t'
+    while [[ -n "${_note_rest}" ]]; do
+        _note_field="${_note_rest%%%%$'\t'*}"; _note_rest="${_note_rest#*$'\t'}"
+        ai_tools_records_tsv__decode_field _note_value "${_note_field}" || { echo "${_note_incomplete}"; exit 0; }
+        _note_fields+=("${_note_field}"); _note_values+=("${_note_value}")
+    done
+    if (( _note_column_count == 0 )); then
+        _note_column_count="${#_note_values[@]}"
+        for _note_index in "${!_note_values[@]}"; do
+            case "${_note_values[_note_index]}" in
+                severity) _note_severity_column="${_note_index}" ;;
+                subject)  _note_subject_column="${_note_index}" ;;
+            esac
+        done
+        [[ -n "${_note_severity_column}" && -n "${_note_subject_column}" ]] || { echo "${_note_incomplete}"; exit 0; }
+        continue
+    fi
+    (( ${#_note_values[@]} == _note_column_count )) || { echo "${_note_incomplete}"; exit 0; }
+    # At exit 5 the line names what could not be checked, and the command reports the stream's other rows. At exit 4
+    # a severity this version does not know counts as a finding, as ai-tools-records(5) has a reader take it.
+    case "${_note_status}:${_note_values[_note_severity_column]}" in
+        4:ok|4:info)      continue ;;
+        4:*|5:unreadable) ;;
+        *)                continue ;;
+    esac
+    [[ -z "${_note_seen["x${_note_values[_note_subject_column]}"]+set}" ]] || continue
+    _note_seen["x${_note_values[_note_subject_column]}"]=1
+    # The sandbox account can choose a subject's name. The field as the stream escapes it holds printable ASCII alone,
+    # so a control byte prints as its escape; the shared allowlist holds that whatever the decoder accepted.
+    _note_names+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+done
+(( ${#_note_names[@]} > 0 )) || { echo "${_note_incomplete}"; exit 0; }
+printf -v _note_list '%%s, ' "${_note_names[@]:0:_note_name_limit}"
+_note_list="${_note_list%%, }"
+if (( ${#_note_names[@]} > _note_name_limit )); then
+    _note_list+=" and $(( ${#_note_names[@]} - _note_name_limit )) more"
+fi
+if (( _note_status == 4 )); then
+    echo "ai-tools: left to review after this transaction: ${_note_list} -- run: ${_note_command}"
+else
+    echo "ai-tools: could not check ${_note_list} -- for the reason, run: ${_note_command}"
+fi
+exit 0
 
 %transfiletriggerpostun -n ai-tools-base -- /usr/local/lib/ai-tools /usr/local/libexec/ai-tools /opt/ai-tools /etc/ai-tools /etc/codex /var/opt/ai-tools /var/log/ai-tools /usr/share/ai-tools
 cat >/dev/null 2>&1 || :
@@ -1534,7 +1574,7 @@ fi
 # change invalidates them) and the entrypoint's bytes are all unchanged; anything else re-fetches
 # and re-verifies.
 # The helper's status is the scriptlet's, taken at the END: the steps after it (the asset links,
-# the orientation link, the .rpmnew notice) are this package's whatever the relabel did, and a
+# the orientation link) are this package's whatever the relabel did, and a
 # session open at upgrade time makes the helper exit non-zero for a config directory it left.
 relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
@@ -1554,16 +1594,6 @@ fi
 # commands are refused and which paths it cannot reach. A real file already at that path wins.
 if [ -f /opt/ai-tools/orientation/AGENTS.md ] && command -v bash >/dev/null 2>&1; then
     bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__link_agent_memory >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__link_agent_memory /opt/ai-tools/orientation/AGENTS.md /opt/ai-tools/.claude CLAUDE.md ai-tools" >/dev/null 2>&1 || :
-fi
-# settings.json is %config(noreplace), so a host that tuned its permission rules keeps them and rpm
-# parks this version's copy as .rpmnew. Choosing between the two is the operator's call, made
-# through `atr admin system post-upgrade` -- a scriptlet does not edit a config file. Say so here,
-# because leaving it costs silently: a hook this version ships installs its body and its data, and
-# no event invokes it until its DECLARATION reaches settings.json.
-if [ -f /opt/ai-tools/.claude/settings.json.rpmnew ]; then
-    echo "ai-tools: settings.json.rpmnew is waiting -- this version's hook declarations are not in"
-    echo "  your settings.json yet, so the hooks they declare never run. Merge them with:"
-    echo "    atr admin system post-upgrade"
 fi
 exit "${relabel_rc}"
 
@@ -1588,26 +1618,6 @@ if [ "$1" -eq 0 ]; then
         bash -c '. /usr/local/lib/ai-tools/sandbox-exec.lib.sh; declare -F ai_tools_sandbox_exec__run_as_sandbox >/dev/null 2>&1 || { echo "skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_sandbox_exec__run_as_sandbox ai-tools bash -c ". /usr/local/lib/ai-tools/toolchain.lib.sh; declare -F ai_tools_toolchain__erase_agent_package >/dev/null 2>&1 || exit 0; ai_tools_toolchain__erase_agent_package /opt/ai-tools/.nvm claude-code"' 2>&1 | sed 's/^/ai-tools: /' || :
     fi
     rm -f /opt/ai-tools/bin/claude
-fi
-
-%triggerin -n ai-tools-agents-claude-code-restricted -- ai-tools-integration-typesafe
-# A typesafe decide call sends listing lines off the host, so settings.json asks before each
-# one. A kept settings.json does not gain that entry on upgrade: `atr admin system
-# post-upgrade` merges hook declarations alone, and a scriptlet does not edit a config file. So
-# name the line to add. rpm runs this when either package is installed or upgraded while
-# the other is installed, with the files of both on disk. Read-only, and a warning only.
-if [ -r /usr/local/lib/ai-tools/settings-merge.lib.sh ] && command -v bash >/dev/null 2>&1; then
-    bash -c '. /usr/local/lib/ai-tools/settings-merge.lib.sh 2>/dev/null || exit 0
-        declare -F ai_tools_settings_merge__find_ask_gaps ai_tools_settings_merge__format_ask_fix >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }
-        settings=/opt/ai-tools/.claude/settings.json
-        [ -f "${settings}" ] || exit 0
-        gaps="$(ai_tools_settings_merge__find_ask_gaps "${settings}")" || { echo "ai-tools: the ask entries in ${settings} were not checked -- jq is missing or the file is not valid JSON"; exit 0; }
-        [ -n "${gaps}" ] || exit 0
-        mapfile -t entries <<< "${gaps}"
-        echo "ai-tools: ${settings} runs these commands without asking, and each one sends data off the host:"
-        for entry in "${entries[@]}"; do echo "    ${entry}"; done
-        ai_tools_settings_merge__format_ask_fix "${settings}" "${entries[@]}" | { IFS= read -r where && echo "  to have it ask, ${where}"; while IFS= read -r line; do echo "      ${line}"; done; }
-        echo "  then check it with: atr admin system post-upgrade"' || :
 fi
 
 %post -n ai-tools-agents-codex-restricted
@@ -1645,15 +1655,6 @@ fi
 if [ -f /opt/ai-tools/orientation/AGENTS.md ] && command -v bash >/dev/null 2>&1; then
     bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__link_agent_memory >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__link_agent_memory /opt/ai-tools/orientation/AGENTS.md /opt/ai-tools/.codex AGENTS.md ai-tools" >/dev/null 2>&1 || :
 fi
-# The two managed files are %config(noreplace): a host that edited one keeps it, and rpm parks this
-# version's copy as .rpmnew. Say so, because a key this version adds is not in the live file until
-# the operator merges it, and codex reads only the live file.
-for f in requirements.toml managed_config.toml; do
-    if [ -f "%{_sysconfdir}/codex/${f}.rpmnew" ]; then
-        echo "ai-tools: %{_sysconfdir}/codex/${f}.rpmnew is waiting -- this version's keys are not in the live"
-        echo "  ${f} yet; compare the two and carry the keys over (codex reads the live file alone)"
-    fi
-done
 exit "${relabel_rc}"
 
 %posttrans -n ai-tools-agents-codex-restricted

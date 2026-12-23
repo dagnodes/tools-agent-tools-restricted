@@ -335,7 +335,7 @@ and no entrypoint provenance on the npm channel. Egress is not controlled by thi
 ## Quirks
 
 - **A `.rpmnew` for either managed file leaves a newly shipped key unread.** Codex reads the live file alone;
-  the `%post` names the parked copy, and the operator carries the keys over by hand.
+  the upgrade note of the transaction names the file, and the operator carries the keys over by hand.
   `ai-tools-admin system post-upgrade` names such a copy with the `sudoedit` merge that opens it beside the live file
   and does not merge it itself, since the files are TOML, not the JSON it merges. Whether or not a copy is waiting, it
   also names each key the live file lacks against the shipped copy under `/usr/share/ai-tools/codex`, with a `sudoedit`

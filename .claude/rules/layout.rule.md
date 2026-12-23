@@ -234,7 +234,8 @@ so the content comparison waits for the relabel service the base `%posttrans` st
 the full pass. An upgrade runs both scriptlets, and each prefixes its lines with whether files were placed or removed.
 `install.sh` and `ai-tools-bootstrap` run the installed command before each seeds the timer stamp, so the reconcile
 creates the unit search path chain and the stamp directory as rows ([ownership-and-hooks](ownership-and-hooks.rule.md)).
-Every caller runs the command, so every caller takes its deadline. The base `%post` keeps its `setfacl` lines and its
+Every caller runs the command, so every caller takes its deadline. The `%transfiletriggerin` scriptlet then prints
+the transaction's upgrade note ([providers](providers.rule.md)). The base `%post` keeps its `setfacl` lines and its
 setgid re-assert as the first state before any library loads.
 
 ## Tests

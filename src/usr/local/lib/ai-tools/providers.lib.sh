@@ -331,9 +331,8 @@ ai_tools_providers__evaluate_empty_agents() {
 # which ai_tools_conf__read_kind_list refuses (conf.lib.sh). `atr admin system post-upgrade` and `system bootstrap`
 # rewrite them through ai_tools_providers__migrate_kinds, a key at a time and only when every item the key holds maps
 # onto a name this host installs, so a rewritten line always reads back whole, and a line holding a name no installed
-# manifest or rule set matches stays as written and is named for the operator. The base package's %post and install.sh
-# detect the same state through ai_tools_conf__find_unmigrated_items and name that command; neither rewrites a config
-# file.
+# manifest or rule set matches stays as written and is named for the operator. install.sh detects the same state
+# through ai_tools_conf__find_unmigrated_items and names that command; it does not rewrite a config file.
 
 # _ai_tools_providers__migrate_kind_item <KEY> <item> : print the spelling <item> takes in <KEY> -- itself when it
 #   already carries the key's prefix around a plain name; the prefix and the name when the bare name is installed
