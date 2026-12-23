@@ -200,7 +200,9 @@ to the command it drives unchanged. A test whose fixture another account reads t
 explicitly or pins `umask 022` at its top, and one that exercises a verb a umask could change re-drives it
 under the stricter values in the same run (`integration/cli-flags.sh`). A command run as the operator through `runuser`
 reads that operator's `~/.gitconfig` too, so a fixture commit passes `-c commit.gpgsign=false`: with signing
-on, the commit waits on a pinentry prompt the run cannot answer until the per-file timeout kills it.
+on, the commit waits on a pinentry prompt the run cannot answer until the per-file timeout kills it. The harness clears
+the variables that name a repository (`git rev-parse --local-env-vars`), which git exports to a hook in a linked
+worktree and which take precedence over `git -C`, so a fixture's commit does not land in the caller's repository.
 
 ### Fixture names and the residue sweep
 
