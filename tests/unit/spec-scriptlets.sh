@@ -319,6 +319,53 @@ else
     else
         fail "the base %post's steps: owed '${owed//$'\n'/ | }', settled '${settled//$'\n'/ | }'"
     fi
+    # The %post's PATH-ordering step, from its first line to the block that prints the repointed files, then the closing
+    # block, over a library whose two readers answer fixture rows: every state the reading names takes one step
+    # an administrator can end, an account whose write failed is named from the repoint alone, and a host with no
+    # finding prints nothing (the control).
+    mktestdir
+    init_step="$(awk '/^%post -n ai-tools-base/ { open = 1; next } open && /^%[a-z]/ { exit }
+                      open && /^_at_init=""$/ { block = 1 } block && /^# Name an agent of an enabled launcher/ { exit } block { print }' <<< "${parsed}")"
+    mkdir "${TESTDIR}/init-lib"
+    : > "${TESTDIR}/init-lib/conf.lib.sh"
+    # shellcheck disable=SC2016  # the stub library's own expansions
+    printf '%s\n' 'ai_tools_operator__load_operators() { AI_TOOLS_OPERATOR__OPERATORS=(${INIT_OPERATORS}); }' \
+        > "${TESTDIR}/init-lib/operator.lib.sh"
+    # shellcheck disable=SC2016
+    printf '%s\n' "source '${ROOT}/src/usr/local/lib/ai-tools/path-order.lib.sh'" \
+        'ai_tools_path_order__repoint_user() {' \
+        '    case "$1" in moved) printf "repointed\t/home/moved/.bashrc\n" ;; short) printf "failed\t/home/short/.bashrc\n" ;; esac; }' \
+        'ai_tools_path_order__find_stale_operators() { local user; for user in "$@"; do case "${user}" in' \
+        '    former|unreadable|former-link|unreadable-link|short) printf "%s\t%s\t/home/%s/.bashrc\n" "${user}" "${user}" "${user}" ;; esac; done; }' \
+        > "${TESTDIR}/init-lib/path-order.lib.sh"
+    init_script="${init_step//"/usr/local/lib/ai-tools/conf.lib.sh"/"${TESTDIR}/init-lib/conf.lib.sh"}"
+    init_script="${init_script//". /usr/local/lib/ai-tools/path-order.lib.sh"/". ${TESTDIR}/init-lib/path-order.lib.sh"}"
+    init_script="${init_script//"/usr/local/lib/ai-tools/operator.lib.sh"/"${TESTDIR}/init-lib/operator.lib.sh"}"
+    if [[ "${init_script}" != *"ai_tools_path_order__find_stale_operators"*"_at_repointed"* || "${init_script}" == *". /usr/local/"* ]]; then
+        fail "the base %post's PATH-ordering step was not found, or still loads a host library"
+    else
+        init_out="$(INIT_OPERATORS="moved short former unreadable former-link unreadable-link settled" _at_toolchain=0 _at_operator=0 \
+            sh -c "${init_script}"$'\n'"${steps}" 2>&1 || true)"
+        init_expected="ai-tools-base: the PATH ordering line now sources /usr/local/lib/ai-tools/path-order.sh in:
+  /home/moved/.bashrc
+ai-tools-base: steps this host still needs:
+  atr admin operators add short # writing /home/short/.bashrc failed -- the file may be incomplete, review it first
+  atr admin operators add former # its PATH ordering line still names the previous fragment
+  atr admin operators add unreadable # /home/unreadable/.bashrc could not be read -- its PATH ordering line was not checked
+  edit the target of /home/former-link/.bashrc # a symbolic link -- in its PATH ordering line, replace path-dedup.sh with path-order.sh
+  restore the target of /home/unreadable-link/.bashrc, or remove the link # could not read its target to check PATH ordering"
+        if [[ "${init_out}" == "${init_expected}" ]]; then
+            pass "the base %post names each operator whose PATH ordering is not settled once, with the step that ends it"
+        else
+            fail "the base %post's PATH-ordering steps: ${init_out//$'\n'/ | }"
+        fi
+        init_out="$(INIT_OPERATORS="settled" _at_toolchain=0 _at_operator=0 sh -c "${init_script}"$'\n'"${steps}" 2>&1 || true)"
+        if [[ -z "${init_out}" ]]; then
+            pass "a host whose operators are all settled prints no PATH-ordering line (control)"
+        else
+            fail "a settled host: ${init_out//$'\n'/ | }"
+        fi
+    fi
     # A kept file is the transaction file trigger's to name, so no package's scriptlet reads a .rpmnew or the state
     # the check reads. The reader runs over a control holding each form first.
     #

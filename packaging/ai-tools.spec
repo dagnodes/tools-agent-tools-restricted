@@ -928,8 +928,6 @@ fi
 # input prints its hint.
 _at_toolchain=1
 _at_operator=1
-_at_path=""
-_at_repointed=""
 if [ -d /opt/ai-tools/.nvm ]; then
     _at_toolchain=0
 fi
@@ -939,19 +937,49 @@ if [ -n "$(getent group ai-ops 2>/dev/null | cut -d: -f4)" ] \
     _at_operator=0
 fi
 # Repoint each enrolled operator's guard line where it still names the fragment's former path, then
-# name the operators whose init this scriptlet could not write. The bound on that edit, and what a
-# reading of their shell needs instead, are ai_tools_path_order__repoint's header.
+# name the operators the ordering is not settled for, each with the step that ends it. The repoint and
+# the reading run in one process: a write that stopped part-way can leave a file the reading finds
+# settled, so that operator is named from the repoint's own outcome. The bound on the edit, and the
+# states the reading tells apart, are the headers of ai_tools_path_order__repoint
+# and ai_tools_path_order__find_stale_operators. A file behind a symbolic link takes a manual step,
+# since `operators add` leaves it as it is where the account's other init file is already wired.
+_at_init=""
 if command -v bash >/dev/null 2>&1; then
-    _at_repointed="$(bash -c '. /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/path-order.lib.sh; . /usr/local/lib/ai-tools/operator.lib.sh; declare -F ai_tools_operator__load_operators ai_tools_path_order__repoint_user >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_operator__load_operators; for op in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do ai_tools_path_order__repoint_user "${op}"; done' 2>/dev/null || :)"
-    # Read AFTER the repoint, so the report covers what this host still owes once the scriptlet has
-    # done what it can.
-    _at_path="$(bash -c '. /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/path-order.lib.sh; . /usr/local/lib/ai-tools/operator.lib.sh; declare -F ai_tools_operator__load_operators ai_tools_path_order__find_stale_operators >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_operator__load_operators; ai_tools_path_order__find_stale_operators "${AI_TOOLS_OPERATOR__OPERATORS[@]}"' 2>/dev/null || :)"
+    _at_init="$(bash -c '
+. /usr/local/lib/ai-tools/conf.lib.sh
+. /usr/local/lib/ai-tools/path-order.lib.sh
+. /usr/local/lib/ai-tools/operator.lib.sh
+declare -F ai_tools_operator__load_operators ai_tools_path_order__repoint_user ai_tools_path_order__find_stale_operators >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }
+ai_tools_operator__load_operators || exit 0
+unread=()
+for op in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do
+    failed=""
+    while IFS=$'"'"'\t'"'"' read -r outcome path; do
+        case "${outcome}" in
+            repointed) printf "repointed   %%s\n" "${path}" ;;
+            failed)    failed="${path}" ;;
+        esac
+    done < <(ai_tools_path_order__repoint_user "${op}")
+    if [ -n "${failed}" ]; then
+        printf "step   atr admin operators add %%s # writing %%s failed -- the file may be incomplete, review it first\n" "${op}" "${failed}"
+    else
+        unread+=("${op}")
+    fi
+done
+while IFS=$'"'"'\t'"'"' read -r op state path; do
+    case "${state}" in
+        former)          printf "step   atr admin operators add %%s # its PATH ordering line still names the previous fragment\n" "${op}" ;;
+        unreadable)      printf "step   atr admin operators add %%s # %%s could not be read -- its PATH ordering line was not checked\n" "${op}" "${path}" ;;
+        former-link)     printf "step   edit the target of %%s # a symbolic link -- in its PATH ordering line, replace %%s with %%s\n" "${path}" "${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER##*/}" "${AI_TOOLS_PATH_ORDER__FRAGMENT##*/}" ;;
+        unreadable-link) printf "step   restore the target of %%s, or remove the link # could not read its target to check PATH ordering\n" "${path}" ;;
+    esac
+done < <(ai_tools_path_order__find_stale_operators "${unread[@]}")' 2>/dev/null || :)"
 fi
+_at_repointed="$(printf '%%s\n' "${_at_init}" | sed -n 's/^repointed //p')"
+_at_path="$(printf '%%s\n' "${_at_init}" | sed -n 's/^step //p')"
 if [ -n "${_at_repointed}" ]; then
     echo "ai-tools-base: the PATH ordering line now sources /usr/local/lib/ai-tools/path-order.sh in:"
-    echo "${_at_repointed}" | while read -r _at_f; do
-        echo "  ${_at_f}"
-    done
+    echo "${_at_repointed}"
 fi
 # Name an agent of an enabled launcher's name installed outside /usr/local/bin, which runs
 # unconfined when a shell resolves that name to it. Nothing is removed here: which agent a host
@@ -986,9 +1014,7 @@ if [ "${_at_toolchain}${_at_operator}" != "00" ] || [ -n "${_at_path}" ]; then
         echo "  atr admin operators add <your-user> # bind an operator (ai-ops, OPERATORS, linger)"
     fi
     if [ -n "${_at_path}" ]; then
-        echo "${_at_path}" | while read -r _at_u; do
-            echo "  atr admin operators add ${_at_u} # its PATH ordering line still names the previous fragment"
-        done
+        echo "${_at_path}"
     fi
 fi
 

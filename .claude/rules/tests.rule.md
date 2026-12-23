@@ -1064,21 +1064,22 @@ stream that does not read whole, and a planted name that stays on that line; and
 to not reading a kept file's state themselves. It runs each agent package's `%post` the same way over stubs
 of the helpers: the pin reuse asked for, the assets reconcile run whatever the relabel returned, one failure wording,
 and the relabel's status as the scriptlet's. A scriptlet that seeds or withdraws an asset is held to asking
-for the changes-only report first. `spec-atr-names.sh` runs the `ai-tools-base` `%pre` the same way over a fixture tree
-of the names `atr` takes: each of this project's forms passes, the stub in each compression `man` reads among them, each
-foreign entry exits 1 ahead of the account creation, a page that adds lines after the stub's request, the compressed
-stubs failing their tool's `-t` and a page past the stub's size, compressed or decompressed, among them, and the refusal
-does not call `systemctl` and names the check of the relabel watcher and the start of the watcher and the relabel run
-to run once the transaction ends, since a start inside it would let a run fire while rpm places the packages ordered
-after base. On a host whose rpm creates the account from the `sysusers.d` file itself (Fedora 42 and later),
-the sysusers macro expands to an empty line, so the file notes that the body has no account step and does not read
-the order against one there. A stub is a shell function, which a command named by its path bypasses, so the body is read
-first for a command run from a system directory by its path, beside a control, and is not run where one is found.
-The command directories the shadowing loop reads are held to `install.sh`'s `ATR_COMMAND_DIRS` where the tree carries
-it, which an image's installed source tree does not, and are pointed at the fixture, where another executable named
-`atr` in each of them refuses under `MSG-E7B3` and this project's own entries pass. A compressed stub read without its
-tool on `PATH` is refused under `MSG-V2H5`, naming the tool, beside a plain stub that passes with none, and the file
-holds the package to the `Requires(pre)` lines that place the gzip reader's tools ahead of it.
+for the changes-only report first, and base's `%post` to one step per operator whose PATH ordering is not settled.
+`spec-atr-names.sh` runs the `ai-tools-base` `%pre` the same way over a fixture tree of the names `atr` takes: each
+of this project's forms passes, the stub in each compression `man` reads among them, each foreign entry exits 1 ahead
+of the account creation, a page that adds lines after the stub's request, the compressed stubs failing their tool's `-t`
+and a page past the stub's size, compressed or decompressed, among them, and the refusal does not call `systemctl`
+and names the check of the relabel watcher and the start of the watcher and the relabel run to run once the transaction
+ends, since a start inside it would let a run fire while rpm places the packages ordered after base. On a host whose rpm
+creates the account from the `sysusers.d` file itself (Fedora 42 and later), the sysusers macro expands to an empty
+line, so the file notes that the body has no account step and does not read the order against one there. A stub is
+a shell function, which a command named by its path bypasses, so the body is read first for a command run from a system
+directory by its path, beside a control, and is not run where one is found. The command directories the shadowing loop
+reads are held to `install.sh`'s `ATR_COMMAND_DIRS` where the tree carries it, which an image's installed source tree
+does not, and are pointed at the fixture, where another executable named `atr` in each of them refuses under `MSG-E7B3`
+and this project's own entries pass. A compressed stub read without its tool on `PATH` is refused under `MSG-V2H5`,
+naming the tool, beside a plain stub that passes with none, and the file holds the package to the `Requires(pre)` lines
+that place the gzip reader's tools ahead of it.
 
 `claim-notice.sh` reads `require_open_project_root` out of the checkout's `ai-tools.sh` as text and drives
 the owner-only refusal over a table of root modes: each mode without a group or other bit refused under the code
@@ -1244,15 +1245,18 @@ or a terminal — the launcher name interpolated into a command run as another a
 back. The answer is compared with the wrapper by file identity, so the fixture holds the wrapper reached
 through a merged `sbin -> bin` alias, which must read as the wrapper, beside a copy and another binary, which must not.
 The repoint a rename owes a deployed host is the other half: it is the one edit this project makes to an operator's
-shell init without asking, so what is asserted is the bound on it — one path token, inside a line this project wrote,
-with the rest of the file byte-identical, a file naming neither path untouched, the mode preserved, no sidecar written,
-and a second pass a no-op. The decision is pure and the probing separate (the split `confinement.sh` drives),
-so the file drives the table with no account to probe and **without root**; the two impure readers are driven with their
-dependencies stubbed as shell functions, which is also how the publishing contract is asserted from a real caller
-under `set -u`. The per-operator report is pinned with them, in both directions: a shadowed account is named with its
-launcher and the binary that wins the PATH search, and an account in any other state — one whose reading could not be
-taken included — is named by no line, so the report names an account only where typing the launcher starts an agent
-outside the wrapper. Its last section holds `ai-tools-run`'s session `PATH` to the fragment's Tier 1, both read
+shell init without asking, so what is asserted is the bound on it — the guard line this project wrote, matched whole,
+with every other byte compared, trailing blank lines, a missing final newline and a mention of the former path elsewhere
+included, a file naming neither path untouched, the inode, owner and mode preserved, no sidecar written, and a second
+pass a no-op. A write stopped by a file-size limit is a `failed` row, and the accounts a repoint leaves are driven one
+state at a time, a symbolic link read as its account among them, beside the states that do not need a step and do not
+print a row. The decision is pure and the probing separate (the split `confinement.sh` drives), so the file drives
+the table with no account to probe and **without root**; the two impure readers are driven with their dependencies
+stubbed as shell functions, which is also how the publishing contract is asserted from a real caller under `set -u`.
+The per-operator report is pinned with them, in both directions: a shadowed account is named with its launcher
+and the binary that wins the PATH search, and an account in any other state — one whose reading could not be taken
+included — is named by no line, so the report names an account only where typing the launcher starts an agent outside
+the wrapper. Its last section holds `ai-tools-run`'s session `PATH` to the fragment's Tier 1, both read
 from the checkout, and notes each name the order resolves to `/usr/local/bin` over another file in `/usr/sbin`
 on the host it runs on.
 
