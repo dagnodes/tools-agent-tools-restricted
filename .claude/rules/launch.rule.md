@@ -601,14 +601,20 @@ wired account with a line that succeeds and an ordering that stops applying, wit
 The library therefore records the fragment's **former name** and repoints it, the same shape the SELinux group registry
 uses for a renamed module ([confinement](confinement.rule.md)): `install.sh` repoints each enrolled operator's two init
 files in the step that moved the file, the base package's `%post` does the same on an upgrade, and `operators add`
-repoints before it reads. The `%post` prints one line per file it rewrote, so a host with no such line stays silent,
-and then names each operator whose home it could not read or write, with the `operators add` command that rewrites
-the line behind its confirm. No answer is asked for on that path: the edit is the same bounded token replacement
-wherever it runs, so an upgrade completes it without the operator present.
+repoints before it reads. The `%post` prints one line per file it rewrote, and then names each operator the ordering is
+not settled for, with the step that ends it: a guard line still naming the former path, a home or an init file it could
+not read, and a write that failed each take `operators add`; an init file that is a symbolic link takes an edit of its
+target, since the repoint does not write through a link and `operators add` leaves one as it is where the other init
+file is wired. A link is read as the account it belongs to and is named only where its target needs that edit or could
+not be read. An operator with a failed write is named from the repoint's own outcome, with every file it failed on.
+A host where every line is settled prints none of this. No answer is asked for on that path: the edit is the same
+one-line replacement wherever it runs, so an upgrade completes it without the operator present.
 
-That is the one edit this project makes to an operator's shell init without asking, and what bounds it is that it is not
-a merge: it replaces one path token, inside a line this project wrote, naming a file this project moved. It does not add
-a line or remove one, it leaves a file naming neither path byte-identical, and it rewrites through the existing inode
-so the file keeps the owner and mode its account gave it. It does not write a sidecar: the fragment ships root-owned
-and the package replaces it, and the deduplication and ordering it performs are unchanged, so the repointed line behaves
-as the old one did.
+That is the one edit this project makes to an operator's shell init without asking, and what bounds it is one line:
+the guard line as `operators add` wrote it under the former name, matched whole, becomes the line it writes today. It
+does not add a line or remove one. The two names are of one length, so the line is written over itself in place:
+the file is not truncated, no other byte is written, a write that fails leaves the file at its length, and the inode
+stays with the owner, mode, ACL and links its account gave it. A later rename to a name of another length needs another
+write, which `tests/unit/path-order.sh` fails on until it has one. It does not write a sidecar: the fragment ships
+root-owned and the package replaces it, and the deduplication and ordering it performs are unchanged, so the repointed
+line behaves as the old one did.

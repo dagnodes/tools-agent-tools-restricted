@@ -379,6 +379,21 @@ agent/skill is never claimed or overwritten:
 - **a withdrawn name** → skipped outright, before any of the other cases (see [Withdrawing
   an asset](#withdrawing-an-asset)).
 
+**A copy takes the name once it is whole, and a step that failed is reported as one.** The placing step makes the copy
+and brings it to its ownership in a root-only directory under the live root, then renames it into place, so a failed
+update leaves the version sessions read and a failed install leaves the name absent, which `system post-upgrade` reports
+as `asset-missing`. A copy that stopped part-way at the name would carry the new version's marker, which every later run
+reads as current. The ownership step tells a copy it changed from one already right and from one it could not change
+or left for a second hard link. The seeder goes on to the next asset and returns 1, which ends `install.sh`
+and `ai-tools-bootstrap` at that step.
+
+**A package scriptlet reports changes alone.** `install.sh` and `ai-tools-bootstrap` print a heading per kind and a line
+per asset under it. Base's `%post` and the typesafe package's each seed the whole pristine root in one transaction,
+so each calls `ai_tools_managed_assets__report_changes_only` first, as the typesafe `%postun` does before it withdraws:
+a line for each asset written or not writable, naming the project and the kind, and none for one left as it is.
+The second pass finds what the first wrote current, so a write prints once, while an asset neither could write is
+reported by each.
+
 Base's `%post` pre-answers the update confirm with `AI_TOOLS_ASSUME_YES=1` rather than letting it fall through to its
 default. The outcome is identical, but the prompt is written to `/dev/tty`, which *succeeds* when `dnf` runs
 on a terminal — so without it the operator is shown a question no one can answer and which is then decided without them.
@@ -396,7 +411,7 @@ Three paths provision, all root, and each resolves its destinations
 through `ai_tools_control_plane__list_agent_config_dirs` (`control-plane.lib.sh`): `install.sh` (stages the datadir,
 seeds each kind into its shared root, then runs the assets reconcile) and `ai-tools-bootstrap`
 (`seed_managed_assets_step`, gated on the control plane being present) reuse the lib directly and offer the interactive
-version update; in the RPM **base**'s `%post` seeds each shared root and then reconciles, and the **agent package**'s
+version update; in the RPM **base**'s `%post` seeds each shared root and then reconciles, and each **agent package**'s
 `%post` reconciles, which links the shared roots into the directories each enabled agent reads. The scriptlets reuse
 the same lib under an explicit `bash` (a scriptlet is `/bin/sh`) and, being non-interactive, take the update confirm's
 default: a scriptlet run places an absent asset, replaces a managed copy older than the shipped version whole, without

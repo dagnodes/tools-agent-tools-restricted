@@ -273,9 +273,9 @@ what a session loads, never widen access. Codex lists a skill placed there to th
 to the shared root, a directory of per-asset symlinks, or a copy — measured, which is why the lightest link ships.
 Erasing the package removes the link to the shared root, or the managed links inside a host-owned directory, and no
 other entry. The link is deliberately not in the package's file list: a listed path would be written over whatever
-a host holds there. The manifest names the path in `skills_root`, so the assets reconcile reports a host-owned entry
-there as `agent-root-foreign` — an enable, a disable or a set upgrade does not reach codex through it — and does not
-write that path ([shipped-assets](shipped-assets.rule.md)).
+a host holds there. The manifest names the path in `skills_root`, so the assets reconcile, which the `%post` ends
+on, reports a host-owned entry there as `agent-root-foreign` — an enable, a disable or a set upgrade does not reach
+codex through it — and does not write that path ([shipped-assets](shipped-assets.rule.md)).
 
 The orientation text is linked as `/opt/ai-tools/.codex/AGENTS.md`, the global-scope instructions codex reads
 before a project's own `AGENTS.md` files (`ai_tools_managed_assets__link_agent_memory`, the same non-displacing rule).
@@ -335,7 +335,7 @@ and no entrypoint provenance on the npm channel. Egress is not controlled by thi
 ## Quirks
 
 - **A `.rpmnew` for either managed file leaves a newly shipped key unread.** Codex reads the live file alone;
-  the `%post` names the parked copy, and the operator carries the keys over by hand.
+  the upgrade note of the transaction names the file, and the operator carries the keys over by hand.
   `ai-tools-admin system post-upgrade` names such a copy with the `sudoedit` merge that opens it beside the live file
   and does not merge it itself, since the files are TOML, not the JSON it merges. Whether or not a copy is waiting, it
   also names each key the live file lacks against the shipped copy under `/usr/share/ai-tools/codex`, with a `sudoedit`

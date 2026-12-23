@@ -647,6 +647,9 @@ Exits 0 with no row, 4 when a row needs attention, and 5 when a source could
 not be read, so a
 .BR cron (8)
 job mails only a host that needs you.
+A package transaction runs the check once its packages are in place and prints
+one line: the subjects that need you, the ones it could not check, or that the
+check did not complete.
 Each row's
 .I subject
 is the file or directory the finding is about,

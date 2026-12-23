@@ -12,8 +12,8 @@
 # for the launch decision, so the truth table is driven in tests/unit/path-order.sh against no account at all.
 # The callers: `atr admin operators add` (asks, then wires), `atr status` (re-checks, from the operator's own shell),
 # `atr admin system bootstrap` (names each operator whose shell reaches an agent elsewhere), the base package's %post
-# (repoints an init file that still sources the fragment's former path, and names the operators it could not write
-# for), and `install.sh`, which repoints as the %post does and names each operator whose shell reaches an agent
+# (repoints a guard line that still sources the fragment's former path, and names the operators it could not settle),
+# and `install.sh`, which repoints as the %post does and names each operator whose shell reaches an agent
 # elsewhere.
 #
 # It reports where a name resolves and does not decide any access question, so a reading it cannot take yields `unknown`
@@ -45,6 +45,8 @@ readonly AI_TOOLS_PATH_ORDER__FRAGMENT="/usr/local/lib/ai-tools/path-order.sh"
 readonly AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER="/usr/local/lib/ai-tools/path-dedup.sh"
 # shellcheck disable=SC2034  # read by ai-tools-admin, which appends this line, and by `atr status`
 readonly AI_TOOLS_PATH_ORDER__GUARD='[[ -f /usr/local/lib/ai-tools/path-order.sh ]] && source /usr/local/lib/ai-tools/path-order.sh || true'
+# The same line as a release that shipped the former name wrote it, the one line a repoint rewrites.
+readonly _AI_TOOLS_PATH_ORDER__GUARD_FORMER="[[ -f ${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER} ]] && source ${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER} || true"
 
 # ai_tools_path_order__evaluate <wired> <winner>... Echo a verdict token and return 0 (the ordering is right), 1 (a
 # launcher is shadowed) or 2 (the reading could not be taken) from the account's wiring and one winner per launcher:
@@ -220,35 +222,71 @@ _ai_tools_path_order__read() {
     return "${status}"
 }
 
+# _ai_tools_path_order__read_init_file <variable> <file> [<user>] Read <file> into <variable>, the trailing blank lines
+# and a missing final newline included. As root with <user>, the read runs as that account, which is how a symbolic link
+# is read: its target is whatever the account pointed it at. Returns 1 when the read failed or ran past its bound.
+_ai_tools_path_order__read_init_file() {
+    local _path_order_content
+    local -a _path_order_reader=(timeout 10)
+    [[ -n "${3:-}" && "${EUID}" -eq 0 ]] && _path_order_reader+=(runuser -u "$3" --)
+    # The trailing x keeps the newlines a command substitution would strip.
+    _path_order_content="$("${_path_order_reader[@]}" cat -- "$2" 2>/dev/null && printf x)" || return 1
+    printf -v "$1" '%s' "${_path_order_content%x}"
+}
+
+# _ai_tools_path_order__is_ordering_lost <content> Succeed when an init file's content holds the guard line naming
+# the FORMER fragment and does not hold the current one: the line succeeds, and the ordering is not applied. Each is
+# matched as a whole line, so a comment that mentions either path does not decide it.
+_ai_tools_path_order__is_ordering_lost() {
+    local lines=$'\n'"$1"$'\n'
+    [[ "${lines}" == *$'\n'"${_AI_TOOLS_PATH_ORDER__GUARD_FORMER}"$'\n'* && "${lines}" != *$'\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'* ]]
+}
+
 # ai_tools_path_order__repoint <file>... Point a guard line that names the FORMER fragment at the current one, in place,
-# and print each file rewritten. Returns 0 whichever files it rewrote; a file it cannot read or write is skipped without
-# a message, since the caller reports the ordering itself and the file belongs to the account.
+# and print `repointed<TAB><file>` for each file rewritten and `failed<TAB><file>` for one a write failed on. Returns 0
+# whichever it printed. A file that is missing, a symbolic link, not readable or not writable is left as it is without
+# a row; ai_tools_path_order__find_stale_operators names the account where that leaves the ordering lost.
 #
-# This is the one edit this project makes to an operator's shell init without asking, and the bound on it is that it is
-# neither a merge nor an addition: it replaces one path token, inside a line this package wrote, that names a file this
-# package moved. It does not add a line or remove one, and it leaves a file naming neither path byte-identical,
-# so an operator who never had the line does not acquire one and one who wrote their own keeps its spelling. Leaving
-# the line as it stands would instead stop the ordering applying at an upgrade, where no terminal exists to ask at.
+# This is the one edit this project makes to an operator's shell init without asking, and the bound on it is one line:
+# the guard line as `atr admin operators add` wrote it under the former name, matched whole, becomes the guard line it
+# writes today. The two names are of one length, so the line is written over itself at its offset and the file is not
+# truncated: no other byte is written, and a write that fails leaves the file at its length with every other line as it
+# was. The inode stays, and with it the owner, the mode, an ACL and a second hard link. Leaving the guard line as it
+# stands would instead stop the ordering applying at an upgrade, where no terminal exists to ask at.
 #
 # It does not write a sidecar. The fragment ships root-owned and the package replaces it, and the deduplication
 # and ordering it performs are unchanged, so the repointed line behaves as the old one did and a backup would preserve
 # a path resolving to a file that is gone.
 ai_tools_path_order__repoint() {
-    local f content rewritten
+    local LC_ALL=C   # lengths and offsets count bytes, as stat(1) and dd(1) do
+    local f content before outcome
+    local former=$'\n'"${_AI_TOOLS_PATH_ORDER__GUARD_FORMER}"$'\n' current=$'\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'
+    # A former name of another length would shift every byte after the line, which an overwrite in place cannot do.
+    (( ${#former} == ${#current} )) || return 0
     for f in "$@"; do
         [[ -f "${f}" && -r "${f}" && -w "${f}" && ! -L "${f}" ]] || continue
-        content="$(< "${f}")" || continue
-        [[ "${content}" == *"${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER}"* ]] || continue
-        rewritten="${content//${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER}/${AI_TOOLS_PATH_ORDER__FRAGMENT}}"
-        # Written through the existing inode, so the file keeps the owner, group and mode the account gave it -- this
-        # runs as root, and a fresh file would land root-owned.
-        printf '%s\n' "${rewritten}" > "${f}" 2>/dev/null || continue
-        printf '%s\n' "${f}"
+        # A NUL byte does not survive a shell variable, so a file that holds one reads short, its offsets are not
+        # the file's, and it is left as it is.
+        _ai_tools_path_order__read_init_file content "${f}" 2>/dev/null || continue
+        [[ "${#content}" == "$(stat -c %s -- "${f}" 2>/dev/null)" ]] || continue
+        content=$'\n'"${content}"$'\n'
+        outcome=""
+        while [[ "${content}" == *"${former}"* ]]; do
+            before="${content%%"${former}"*}"
+            # The line feed ahead of the content and the one that opens the match cancel out, so the text
+            # before the match is as long as the line's offset in the file.
+            printf '%s' "${AI_TOOLS_PATH_ORDER__GUARD}" \
+                | dd of="${f}" oflag=seek_bytes seek="${#before}" conv=notrunc status=none 2>/dev/null \
+                || { outcome=failed; break; }
+            outcome=repointed
+            content="${before}${current}${content#*"${former}"}"
+        done
+        [[ -z "${outcome}" ]] || printf '%s\t%s\n' "${outcome}" "${f}"
     done
 }
 
-# ai_tools_path_order__repoint_user <user> The same for an account, resolved through its passwd entry: the init files
-# bash reads.
+# ai_tools_path_order__repoint_user <user> The same, with the same rows, for the init files bash reads in an account's
+# home, resolved through its passwd entry.
 ai_tools_path_order__repoint_user() {
     local home; home="$(getent passwd "${1}" | cut -d: -f6)"
     [[ -n "${home}" && -d "${home}" ]] || return 0
@@ -276,22 +314,42 @@ ai_tools_path_order__find_shadowed_operators() {
     done
 }
 
-# ai_tools_path_order__find_stale_operators <user>... Print each named account whose bash init still names the FORMER
-# fragment. A READ: the base package's %post repoints first and calls this after, so what it prints is the accounts
-# the repoint could not write -- an unreadable home, a read-only mount -- for which `atr admin operators add` rewrites
-# the line with its confirm. It does not start a login shell: the accurate reading executes the account's own init,
-# which is a person's command to give rather than a transaction's.
+# ai_tools_path_order__find_stale_operators <user>... Print `<user><TAB><state><TAB><path>` for each named account
+# whose bash init a repoint leaves without the ordering, or could not be read to tell, one row per account:
+#   former            the guard line in <path> still names the former fragment: a file the repoint could not write
+#   former-link       the same, where <path> is a symbolic link, which the repoint does not write through
+#   unreadable        <path>, an init file or the home directory, could not be read
+#   unreadable-link   <path> is a symbolic link whose target could not be read
+# An account in any other state does not print a row: a missing init file, a mention of the former path outside
+# the guard line, a file that holds the current guard line beside the former one, and an account the database does not
+# hold. A link is read as the account it belongs to, and is not a finding by itself.
+#
+# A READ: the base package's %post repoints first and calls this after. It does not start a login shell: the accurate
+# reading executes the account's own init, which is a person's command to give rather than a transaction's.
 ai_tools_path_order__find_stale_operators() {
-    local user home f
+    local user account account_status home f content
     for user in "$@"; do
         [[ -n "${user}" ]] || continue
-        home="$(getent passwd "${user}" | cut -d: -f6)"
-        [[ -n "${home}" && -d "${home}" ]] || continue
+        account_status=0; account="$(getent passwd "${user}")" || account_status=$?
+        (( account_status != 2 )) || continue
+        IFS=: read -r _ _ _ _ _ home _ <<< "${account}"
+        if [[ -z "${home}" || ! -d "${home}" || ! -r "${home}" || ! -x "${home}" ]]; then
+            printf '%s\tunreadable\t%s\n' "${user}" "${home:-the home directory}"
+            continue
+        fi
         for f in "${home}/.bashrc" "${home}/.bash_profile"; do
-            [[ -r "${f}" ]] || continue
-            if grep -qF "${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER}" "${f}" 2>/dev/null; then
-                printf '%s\n' "${user}"
-                break
+            if [[ -L "${f}" ]]; then
+                if ! _ai_tools_path_order__read_init_file content "${f}" "${user}" 2>/dev/null; then
+                    printf '%s\tunreadable-link\t%s\n' "${user}" "${f}"; break
+                elif _ai_tools_path_order__is_ordering_lost "${content}"; then
+                    printf '%s\tformer-link\t%s\n' "${user}" "${f}"; break
+                fi
+            elif [[ -e "${f}" ]]; then
+                if ! _ai_tools_path_order__read_init_file content "${f}" 2>/dev/null; then
+                    printf '%s\tunreadable\t%s\n' "${user}" "${f}"; break
+                elif _ai_tools_path_order__is_ordering_lost "${content}"; then
+                    printf '%s\tformer\t%s\n' "${user}" "${f}"; break
+                fi
             fi
         done
     done

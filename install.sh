@@ -2277,9 +2277,12 @@ do_install() {
     # the path this step has just moved, which would leave the ordering unapplied on every enrolled operator's next
     # shell. Repoint it here, in the step that moved the file; the base package's %post does the same for a host
     # that upgrades. What the edit is bounded to is ai_tools_path_order__repoint's header.
-    local repointed
-    while IFS= read -r repointed; do
-        [[ -n "${repointed}" ]] && log "repointed the PATH ordering line in ${repointed}"
+    local outcome init_file
+    while IFS=$'\t' read -r outcome init_file; do
+        case "${outcome}" in
+            repointed) log "repointed the PATH ordering line in ${init_file}" ;;
+            failed)    warn "writing ${init_file} failed -- its PATH ordering line was not updated; fix the cause, then run: atr admin operators add <user>" ;;
+        esac
     done < <(
         # shellcheck source=SCRIPTDIR/src/usr/local/lib/ai-tools/conf.lib.sh
         . /usr/local/lib/ai-tools/conf.lib.sh 2>/dev/null || exit 0

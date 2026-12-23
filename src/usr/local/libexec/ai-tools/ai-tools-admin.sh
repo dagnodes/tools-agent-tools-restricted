@@ -728,10 +728,17 @@ wire_dedup() {
     # A host upgraded from a release that shipped the fragment under its former name carries a guard line naming a file
     # this package moved, and that line succeeds without applying the ordering. Repoint before reading, so the state
     # this command reports and asks about is the repaired one.
-    local repointed
-    while IFS= read -r repointed; do
-        [[ -n "${repointed}" ]] && log "repointed the PATH ordering line in ${repointed} to ${AI_TOOLS_PATH_ORDER__FRAGMENT}"
+    local outcome init_file write_failed=0
+    while IFS=$'\t' read -r outcome init_file; do
+        case "${outcome}" in
+            repointed) log "repointed the PATH ordering line in ${init_file} to ${AI_TOOLS_PATH_ORDER__FRAGMENT}" ;;
+            failed)    warn "writing ${init_file} failed -- its PATH ordering line was not updated"
+                       warn "    fix the cause, then run: atr admin operators add ${user}"
+                       write_failed=1 ;;
+        esac
     done < <(ai_tools_path_order__repoint_user "${user}")
+    # The appended line would meet the same failure, on a file this command has just been unable to write.
+    (( ! write_failed )) || return 0
 
     ai_tools_path_order__read_user "${user}" || true
     state="${AI_TOOLS_PATH_ORDER__STATE:-unknown}"

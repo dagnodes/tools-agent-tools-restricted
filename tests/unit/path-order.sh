@@ -140,7 +140,7 @@ cp -p "${TESTDIR}/.bashrc.none" "${TESTDIR}/none.before"
 
 repointed="$(ai_tools_path_order__repoint "${TESTDIR}/.bashrc.former" "${TESTDIR}/.bashrc.none" \
     "${TESTDIR}/absent")"
-if [[ "${repointed}" == "${TESTDIR}/.bashrc.former" ]]; then
+if [[ "${repointed}" == $'repointed\t'"${TESTDIR}/.bashrc.former" ]]; then
     pass "only the file naming the former fragment is rewritten, and a missing file is no error"
 else
     fail "the repoint reported the wrong set of files (${repointed})"
@@ -180,6 +180,117 @@ if [[ -z "$(ai_tools_path_order__repoint "${TESTDIR}/.bashrc.former")" ]]; then
 else
     fail "the repoint rewrote a file that already names the current fragment"
 fi
+
+# The bound is one line: the guard line as `operators add` wrote it, matched whole. Each fixture's expected bytes are
+# written beside it, so a trailing blank line, a missing final newline and a mention elsewhere are compared as bytes.
+former_guard="[[ -f ${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER} ]] && source ${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER} || true"
+former_path="${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER}"
+# expect_repoint <what> <content> <expected content>: repoint a file holding <content>, and compare the bytes,
+# the inode, the owner and the mode afterwards.
+expect_repoint() {
+    local what="$1" file="${TESTDIR}/bytes" before after row
+    printf '%s' "$2" > "${file}"; chmod 640 "${file}"; printf '%s' "$3" > "${TESTDIR}/bytes.expected"
+    before="$(stat -c '%i %u:%g %a' "${file}")"
+    row="$(ai_tools_path_order__repoint "${file}")"
+    after="$(stat -c '%i %u:%g %a' "${file}")"
+    if cmp -s "${file}" "${TESTDIR}/bytes.expected" && [[ "${after}" == "${before}" ]] \
+            && [[ "$2" == "$3" && -z "${row}" || "$2" != "$3" && "${row}" == $'repointed\t'"${file}" ]]; then
+        pass "${what}"
+    else
+        fail "${what}: identity ${before} -> ${after}, row '${row}', content $(od -An -c "${file}" | tr -s '\n ' ' ')"
+    fi
+}
+expect_repoint "trailing blank lines are kept" \
+    $'a\n'"${former_guard}"$'\n\n\n' $'a\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n\n\n'
+expect_repoint "a missing final newline stays missing, on the guard line itself" \
+    $'\n\na\n'"${former_guard}" $'\n\na\n'"${AI_TOOLS_PATH_ORDER__GUARD}"
+expect_repoint "each of two guard lines in a row is repointed" \
+    "${former_guard}"$'\n'"${former_guard}"$'\n' "${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'
+expect_repoint "a mention of the former path outside the guard line is left as written, beside one that is repointed" \
+    "# was ${former_path}"$'\n'"${former_guard}"$'\n'"echo ${former_path} # ${former_guard}"$'\n' \
+    "# was ${former_path}"$'\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'"echo ${former_path} # ${former_guard}"$'\n'
+expect_repoint "a file that only mentions the former path is left byte for byte" \
+    "source ${former_path}"$'\n' "source ${former_path}"$'\n'
+expect_repoint "a byte outside UTF-8 is kept" \
+    $'x=\xff\xe9\n'"${former_guard}"$'\n' $'x=\xff\xe9\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'
+printf 'a\0b\n%s\n' "${former_guard}" > "${TESTDIR}/nul"; cp "${TESTDIR}/nul" "${TESTDIR}/nul.before"
+if [[ -z "$(ai_tools_path_order__repoint "${TESTDIR}/nul" 2>&1)" ]] && cmp -s "${TESTDIR}/nul" "${TESTDIR}/nul.before"; then
+    pass "a file holding a NUL byte, which a shell variable drops, is not rewritten"
+else
+    fail "a file holding a NUL byte was rewritten"
+fi
+
+# The write in place rests on the two names being of one length.
+if [[ "${#AI_TOOLS_PATH_ORDER__FRAGMENT}" == "${#AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER}" ]]; then
+    pass "the former and the current fragment names are of one length, which the write in place needs"
+else
+    fail "the former fragment name is of another length than the current one, so the repoint does not rewrite a file"
+fi
+
+# A write that fails leaves every byte of the file: the guard line is written over itself and the file is not truncated
+# first. A soft file-size limit refuses a write past the first block, where this file's guard line sits; the same file
+# without the limit is the control.
+{ head -c 4000 /dev/zero | tr '\0' '#'; printf '\n%s\na last line\n' "${former_guard}"; } > "${TESTDIR}/long"
+cp "${TESTDIR}/long" "${TESTDIR}/long.control"; cp "${TESTDIR}/long" "${TESTDIR}/long.before"
+row="$( trap '' XFSZ; ulimit -S -f 1 && ai_tools_path_order__repoint "${TESTDIR}/long" )" || true
+control_row="$(ai_tools_path_order__repoint "${TESTDIR}/long.control")"
+if [[ "${row}" == $'failed\t'"${TESTDIR}/long" && "${control_row}" == $'repointed\t'"${TESTDIR}/long.control" ]] \
+        && cmp -s "${TESTDIR}/long" "${TESTDIR}/long.before"; then
+    pass "a write that fails is a failed row naming the file, which keeps every byte, and the control is repointed"
+else
+    fail "a failed write: row '${row}', control '${control_row}', $(stat -c %s "${TESTDIR}/long") bytes"
+fi
+
+# ── (C3) The accounts a repoint leaves without the ordering ────────────────────────────────────
+# Every state named is one a person can end, and the others print no row. The account is this run's own, since a link's
+# target is read as it, and getent answers the fixture home the case names.
+stub_home=""
+getent() { [[ "$2" != no-such-account ]] || return 2; printf '%s:x:1000:1000::%s:/bin/bash\n' "$2" "${stub_home}"; }
+# expect_stale <what> <home fixture> [<state> <file under it>]: the one row for the home, or none.
+expect_stale() {
+    local what="$1" expected="" got
+    stub_home="${TESTDIR}/homes/$2"
+    (( $# < 4 )) || expected="${PROJECTS_USER}"$'\t'"$3"$'\t'"${stub_home}${4:+/$4}"
+    got="$(ai_tools_path_order__find_stale_operators "${PROJECTS_USER}")"
+    if [[ "${got}" == "${expected}" ]]; then pass "${what}"; else fail "${what}: '${got}', expected '${expected}'"; fi
+}
+for home in missing former mention both link link-current link-dangling directory; do mkdir -p "${TESTDIR}/homes/${home}/dots"; done
+printf '%s\n' "${former_guard}" > "${TESTDIR}/homes/former/.bash_profile"
+printf 'source %s\n' "${former_path}" > "${TESTDIR}/homes/mention/.bashrc"
+printf '%s\n' "${former_guard}" "${AI_TOOLS_PATH_ORDER__GUARD}" > "${TESTDIR}/homes/both/.bashrc"
+printf '%s\n' "# moved to ${AI_TOOLS_PATH_ORDER__FRAGMENT}" "${former_guard}" > "${TESTDIR}/homes/link/dots/bashrc"
+printf '%s\n' "${AI_TOOLS_PATH_ORDER__GUARD}" > "${TESTDIR}/homes/link-current/dots/bashrc"
+for home in link link-current link-dangling; do ln -s dots/bashrc "${TESTDIR}/homes/${home}/.bashrc"; done
+mkdir "${TESTDIR}/homes/directory/.bashrc"
+chmod -R a+rX "${TESTDIR}/homes"
+expect_stale "a home with no init file is not named" missing
+expect_stale "a guard line still naming the former fragment is named, whichever of the two files holds it" former former .bash_profile
+expect_stale "a mention outside the guard line does not name the account" mention
+expect_stale "a file that also holds the current guard line is not named: the ordering applies" both
+expect_stale "a link whose target still holds the former guard line is named, a comment naming the current path beside it" link former-link .bashrc
+expect_stale "a link whose target is current is not named: a link is no finding by itself" link-current
+expect_stale "a link whose target cannot be read is named as that" link-dangling unreadable-link .bashrc
+expect_stale "an init file that cannot be read is named" directory unreadable .bashrc
+expect_stale "a home that cannot be read is named" no-such-home unreadable ""
+if [[ -z "$(ai_tools_path_order__find_stale_operators no-such-account)" ]]; then
+    pass "an account the database does not hold is not named"
+else
+    fail "named an account the database does not hold"
+fi
+before="$(cat "${TESTDIR}/homes/link/dots/bashrc")"
+if [[ -z "$(ai_tools_path_order__repoint "${TESTDIR}/homes/link/.bashrc")" && -L "${TESTDIR}/homes/link/.bashrc" \
+        && "$(cat "${TESTDIR}/homes/link/dots/bashrc")" == "${before}" ]]; then
+    pass "the repoint does not write through a link"
+else
+    fail "the repoint wrote through a link"
+fi
+if (( EUID == 0 )); then
+    chown root:root "${TESTDIR}/homes/link/dots/bashrc"; chmod 0600 "${TESTDIR}/homes/link/dots/bashrc"
+    expect_stale "as root, a link's target is read as the account: one only root can read is not read" link unreadable-link .bashrc
+else
+    note "a link's target read as its account" "this run is not root, so the read is the account's own either way"
+fi
+unset -f getent
 
 # ── (D) The reading this shell can take of itself ──────────────────────────────────────────── ai-tools.status
 # resolves the launcher on its own PATH, which is the operator's. Only the answers that do not depend on this host's

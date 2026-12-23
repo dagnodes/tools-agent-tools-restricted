@@ -154,8 +154,8 @@ ai_tools_operator__get_allowlist_path() {
 
 # ai_tools_operator__list_unmigrated_registries: print `<operator>\t<path>` for each enrolled operator whose registry is
 # still the `~/.config/ai-tools/allowed-projects` an earlier release wrote -- the file ai_tools_conf__resolve_registry
-# picks while it exists -- so the base %post and install.sh name `atr admin system post-upgrade` from one predicate.
-# A host with no operator, or without the library, prints nothing. Read as root: each config directory is the operator's
+# picks while it exists -- so install.sh names `atr admin system post-upgrade` while one remains. A host with no
+# operator, or without the library, prints nothing. Read as root: each config directory is the operator's
 # 0700.
 ai_tools_operator__list_unmigrated_registries() {
     local user home state path

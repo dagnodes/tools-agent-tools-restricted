@@ -30,6 +30,11 @@
 #   7. AN ASSET BOUND TO AN INTEGRATION FOLLOWS ITS MANIFEST (shipped-assets.rule.md), whatever
 #      the source root holds. Driven with the manifest absent, present, untrusted, and removed after
 #      a seed, since an absent gate leaves every session listing a skill whose command the host lacks.
+#  10. A FAILED STEP IS NOT A SUCCESS, AND COSTS NO WORKING COPY. A copy that stopped part-way already
+#      carries the new version's marker, so at the live name it would read as up to date on every
+#      later run. Driven with cp, mv and chown failing.
+#  11. A SCRIPTLET SPEAKS OF CHANGES. Two packages seed the same root in one transaction, so a line for each asset
+#      left as it is would print twice and hide the one that changed.
 #
 # Drives the INSTALLED library against fixtures in its own /tmp testdir: every root is an argument, so no case reads
 # or writes /usr/share/ai-tools, /opt/ai-tools, or any live asset. Needs root -- the seeder chowns what it places
@@ -132,7 +137,7 @@ else
 fi
 # Property 4: the seed report must name 7, the asset's own version -- not 2, the one the update immediately before it
 # read.
-if grep -q 'ai-tools-zzz-seeded seeded (v7)' <<<"${out}"; then
+if grep -q 'ai-tools-zzz-seeded installed (v7)' <<<"${out}"; then
     pass "a seeded asset reports its OWN version, not the previous iteration's"
 else
     fail "the seed report carried the wrong version (expected v7): ${out}"
@@ -178,7 +183,7 @@ write_skill "${SHIPPED}" ai-tools-aaa-updated 6
 mkdir -p "${LIVE}/skills/ai-tools-aaa-updated"
 out="$(AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || true
 if [[ "$(asset_version "${LIVE}/skills/ai-tools-aaa-updated/SKILL.md")" == "6" ]] \
-   && grep -q 'ai-tools-aaa-updated seeded (v6) into an empty directory' <<<"${out}"; then
+   && grep -q 'ai-tools-aaa-updated installed (v6) into an empty directory' <<<"${out}"; then
     pass "an empty live directory at a skill's name is seeded into and reported as such"
 else
     fail "an empty live skill directory was not seeded: ${out}"
@@ -251,6 +256,148 @@ if [[ "$(stat -c '%U:%G %a %h' "${TESTDIR}/hardlink-sentinel")" == "${sentinel_b
 else
     fail "a hard-linked copy: the sentinel is now $(stat -c '%U:%G %a %h' "${TESTDIR}/hardlink-sentinel"): ${out}"
 fi
+
+# ── A step that fails is told from an asset left as it is ────────────────────────
+# Property 10. An asset is written, current, or not written, and the report follows the step's status: a copy
+# that stopped part-way is not reported as seeded, does not reach the live name, and does not end the pass. The failing
+# tool is a shell function selected by a marker in the asset's name, defined in the case's own subshell.
+#
+# own_status <dst> -- the ownership step's status over a live asset, with the group every case seeds under.
+own_status() { local rc=0; _ai_tools_managed_assets__own_asset "$1" root >/dev/null 2>&1 || rc=$?; printf '%s' "${rc}"; }
+reset_roots
+write_skill "${SHIPPED}" ai-tools-owned 1
+AI_TOOLS_ASSUME_YES=1 seed >/dev/null 2>&1 || true
+current="$(own_status "${LIVE}/skills/ai-tools-owned")"
+chmod 0600 "${LIVE}/skills/ai-tools-owned/SKILL.md"
+changed="$(own_status "${LIVE}/skills/ai-tools-owned")"
+chmod 0600 "${LIVE}/skills/ai-tools-owned/SKILL.md"
+unwritten="$(chmod() { return 1; }; chown() { return 1; }; own_status "${LIVE}/skills/ai-tools-owned")"
+ln "${LIVE}/skills/ai-tools-owned/SKILL.md" "${TESTDIR}/second-name"
+hardlinked="$(own_status "${LIVE}/skills/ai-tools-owned")"; rm -f "${TESTDIR}/second-name"
+if [[ "${changed}/${current}/${unwritten}/${hardlinked}" == 0/1/2/2 ]]; then
+    pass "the ownership step returns 0 for a copy it changed, 1 for one already right, 2 for one it could not change or left for a second hard link"
+else
+    fail "the ownership step's statuses, changed/current/unwritten/hard-linked: ${changed}/${current}/${unwritten}/${hardlinked}"
+fi
+
+# seed_with_failures -- the seeder over both kinds with cp failing for a name holding "breaks", after a copy
+# that already carries the shipped version's marker.
+seed_with_failures() (
+    cp() {
+        command cp "$@" || return
+        [[ "$*" != *breaks* ]] || { echo "cp: no space left" >&2; return 1; }
+    }
+    AI_TOOLS_ASSUME_YES=1 seed
+)
+# list_staging -- each entry a placing step left under the live root.
+list_staging() { find "${LIVE}" -maxdepth 1 -name '.asset-staging.*'; }
+reset_roots
+write_skill "${SHIPPED}" ai-tools-aaa-breaks 3; write_skill "${LIVE}" ai-tools-aaa-breaks 2
+write_skill "${SHIPPED}" ai-tools-zzz-seeded 1
+write_subagent "${SHIPPED}" ai-tools-breaks-too 4
+rc=0; out="$(seed_with_failures 2>&1)" || rc=$?
+if (( rc == 1 )) \
+        && [[ "$(grep -c 'could not be installed or updated (v[34]) -- fix the error above, then run: atr admin system bootstrap' <<<"${out}")" == 2 ]] \
+        && ! grep -qE 'breaks[a-z-]*(\.md)? (seeded|installed|updated)' <<<"${out}"; then
+    pass "a write that fails is reported with its version and remedy, not as seeded, and the pass returns 1"
+else
+    fail "a failed write (rc=${rc}): ${out}"
+fi
+if [[ "$(asset_version "${LIVE}/skills/ai-tools-aaa-breaks/SKILL.md")" == 2 && ! -e "${LIVE}/subagents/ai-tools-breaks-too.md" \
+        && -f "${LIVE}/skills/ai-tools-zzz-seeded/SKILL.md" && -z "$(list_staging)" ]]; then
+    pass "a failed update keeps the version sessions read, a failed install leaves the name absent, and the assets after it are still seeded"
+else
+    fail "after a failed write the live root holds: $(find "${LIVE}" -mindepth 2 | tr '\n' ' ')"
+fi
+rc=0; out="$(AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || rc=$?
+if (( rc == 0 )) && [[ "$(asset_version "${LIVE}/skills/ai-tools-aaa-breaks/SKILL.md")" == 3 ]]; then
+    pass "the next run places what the failed one could not, and returns 0"
+else
+    fail "the run after a failed write (rc=${rc}): ${out}"
+fi
+# A rename into place that fails puts the previous version back. The name the copy is renamed to is the one mv refuses.
+write_skill "${SHIPPED}" ai-tools-aaa-breaks 4
+rc=0; out="$(mv() { [[ "$*" != *"/new "* ]] || { echo "mv: refused" >&2; return 1; }; command mv "$@"; }; AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || rc=$?
+if (( rc == 1 )) && [[ "$(asset_version "${LIVE}/skills/ai-tools-aaa-breaks/SKILL.md")" == 3 && -z "$(list_staging)" ]] \
+        && grep -q 'ai-tools-aaa-breaks could not be installed or updated (v4)' <<<"${out}"; then
+    pass "a rename into place that fails puts the previous version back and is reported"
+else
+    fail "a failed rename (rc=${rc}): $(asset_version "${LIVE}/skills/ai-tools-aaa-breaks/SKILL.md"), left $(list_staging): ${out}"
+fi
+rc=0; out="$(mv() { [[ "${@: -1}" != "${LIVE}/skills/"* ]] || return 1; command mv "$@"; }; AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || rc=$?
+kept="$(list_staging)"
+if (( rc == 1 )) && [[ -n "${kept}" && "$(asset_version "${kept}/previous/SKILL.md")" == 3 && "${out}" == *"the previous version is kept in ${kept}/previous"* \
+        && "$(stat -c '%a' "${kept}")" == *700 ]]; then
+    pass "a previous version that cannot be put back is kept in a root-only directory, which is named"
+else
+    fail "a version that could not be put back (rc=${rc}), left '${kept}': ${out}"
+fi
+[[ -z "${kept}" ]] || rm -rf "${kept}"
+AI_TOOLS_ASSUME_YES=1 seed >/dev/null 2>&1 || true
+chmod 0600 "${LIVE}/skills/ai-tools-zzz-seeded/SKILL.md"
+rc=0; out="$(chown() { echo "chown: read-only" >&2; return 1; }; AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || rc=$?
+if (( rc == 1 )) && ! grep -q 'restored (' <<<"${out}" \
+        && grep -q 'ai-tools-zzz-seeded could not restore ownership and permissions -- fix the error above, then run: atr admin system bootstrap' <<<"${out}"; then
+    pass "ownership that could not be restored is reported as that, not as restored, and the pass returns 1"
+else
+    fail "a failed chown (rc=${rc}): ${out}"
+fi
+
+# ── What a package scriptlet prints ─────────────────────────────────────────────
+# Property 11. Base's %post and the typesafe package's each seed the whole datadir in one transaction, so the report
+# a scriptlet asks for holds a line for a write or a failure and none for an asset left as it is. Each state is driven
+# in one run, beside the same run without the report as the control that every asset takes a line there.
+# seed_changes_only -- the seeder under the changes-only report, in a shell of its own, since the report lasts
+# for the shell that asks for it. The integrations directory it reads does not exist, so a bound asset is retired.
+seed_changes_only() ( ai_tools_managed_assets__report_changes_only
+    AI_TOOLS_INTEGRATIONS_DIR="${TESTDIR}/no-integrations" seed_with_failures )
+# build_scriptlet_fixture -- one asset per state, and a manifest-bound one whose live copy the pass retires.
+build_scriptlet_fixture() {
+    local name
+    reset_roots
+    write_skill "${SHIPPED}" ai-tools-absent 1
+    write_skill "${SHIPPED}" ai-tools-breaks 5
+    write_skill "${SHIPPED}" ai-tools-own 9;  write_skill "${LIVE}" ai-tools-own 1 notmanaged
+    write_skill "${SHIPPED}" ai-tools-old 2;  write_skill "${LIVE}" ai-tools-old 1
+    write_subagent "${SHIPPED}" ai-tools-drifted 4
+    for name in current twolinks linked-drift retired-one; do
+        write_skill "${SHIPPED}" "ai-tools-${name}" 3; write_skill "${LIVE}" "ai-tools-${name}" 3
+        _ai_tools_managed_assets__own_asset "${LIVE}/skills/ai-tools-${name}" root || true
+    done
+    write_subagent "${LIVE}" ai-tools-drifted 4; chmod 0600 "${LIVE}/subagents/ai-tools-drifted.md"
+    sed -i 's/^x-ai-tools-version/x-ai-tools-integration: acme\nx-ai-tools-version/' "${SHIPPED}/skills/ai-tools-retired-one/SKILL.md"
+    rm -f "${TESTDIR}"/second-*
+    ln "${LIVE}/skills/ai-tools-twolinks/SKILL.md" "${TESTDIR}/second-a"
+    ln "${LIVE}/skills/ai-tools-linked-drift/SKILL.md" "${TESTDIR}/second-b"; chmod 0600 "${TESTDIR}/second-b"
+}
+build_scriptlet_fixture
+rc=0; out="$(seed_changes_only 2>/dev/null)" || rc=$?
+expected="ai-tools: skills/ai-tools-absent installed (v1)
+ai-tools: skills/ai-tools-breaks could not be installed or updated (v5) -- fix the error above, then run: atr admin system bootstrap
+ai-tools: skills/ai-tools-linked-drift ownership and permissions left as they are (${LIVE}/skills/ai-tools-linked-drift/SKILL.md has a second hard link)
+ai-tools: skills/ai-tools-old updated (v1 -> v2)
+ai-tools: skills/ai-tools-retired-one retired (integration acme not installed) -- saved as retired/ai-tools-retired-one.$(date +%Y%m%d)-1.retired
+ai-tools: subagents/ai-tools-drifted.md ownership and permissions restored (root:root, 640/750)"
+if (( rc == 1 )) && [[ "${out}" == "${expected}" ]]; then
+    pass "a scriptlet's report holds each write and each failure, and no line for a current copy, an operator's own, or a second hard link alone"
+else
+    fail "a scriptlet's report (rc=${rc}): ${out}"
+fi
+rc=0; out="$(seed_changes_only 2>/dev/null)" || rc=$?
+if (( rc == 1 )) && [[ "$(grep -c . <<<"${out}")" == 2 && "${out}" == *"ai-tools-breaks could not"*"ai-tools-linked-drift ownership"* ]]; then
+    pass "a second pass prints no line for what the first wrote, and repeats what is still failing"
+else
+    fail "a second scriptlet pass (rc=${rc}): ${out}"
+fi
+build_scriptlet_fixture
+out="$( ( AI_TOOLS_INTEGRATIONS_DIR="${TESTDIR}/no-integrations" seed_with_failures ) 2>/dev/null)" || true
+if grep -q '^      ai-tools-current up to date (v3)$' <<<"${out}" && grep -q "^      ai-tools-own kept (operator's own" <<<"${out}" \
+        && ! grep -q '^ai-tools: ' <<<"${out}"; then
+    pass "control: without the report, install.sh and the bootstrap keep a line per asset, indented under their heading"
+else
+    fail "the seeder's default report: ${out}"
+fi
+rm -f "${TESTDIR}"/second-*
 
 # ── A withdrawn name is never seeded ─────────────────────────────────────────────
 # Property 3, in the state that occurs: the source root STILL CARRIES the withdrawn asset, because rpm has not
@@ -389,7 +536,7 @@ else
 
     chmod 664 "${INTEGRATIONS}/acme.conf"
     out="$(seed_bound 2>&1)" || true
-    if [[ ! -e "${LIVE}/skills/ai-tools-bound" ]] && grep -q "ai-tools-bound withdrawn (integration acme not installed)" <<<"${out}"; then
+    if [[ ! -e "${LIVE}/skills/ai-tools-bound" ]] && grep -q "ai-tools-bound retired (integration acme not installed) -- saved as retired/" <<<"${out}"; then
         pass "a group-writable manifest reads as not installed, and the live copy is moved aside with the reason"
     else
         fail "an untrusted manifest kept the bound asset live: ${out}"
@@ -405,7 +552,7 @@ else
     out="$(seed_bound 2>&1)" || true
     rm -f "${INTEGRATIONS}/acme.conf"
     out="$(seed_bound 2>&1)" || true
-    if [[ ! -e "${LIVE}/skills/ai-tools-bound" ]] && grep -q "ai-tools-bound withdrawn (integration acme not installed)" <<<"${out}"; then
+    if [[ ! -e "${LIVE}/skills/ai-tools-bound" ]] && grep -q "ai-tools-bound retired (integration acme not installed) -- saved as retired/" <<<"${out}"; then
         pass "a live copy is moved aside once the manifest is removed, so an erased integration takes its skill with it"
     else
         fail "the live copy outlived its integration's manifest: ${out}"
@@ -455,13 +602,13 @@ else
     else
         fail "a kept asset's ownership was not restored: $(stat -c '%a %U:%G' "${LIVE}/orientation/AGENTS.md") / $(stat -c '%a %U:%G' "${LIVE}/skills/ai-tools-owned/SKILL.md") / $(stat -c '%a' "${LIVE}/skills/ai-tools-owned/references") (${out})"
     fi
-    if [[ "$(grep -c 'ownership and modes restored' <<<"${out}")" -eq 2 ]]; then
+    if [[ "$(grep -c 'ownership and permissions restored' <<<"${out}")" -eq 2 ]]; then
         pass "each asset brought back is reported, and one already right is not"
     else
         fail "the restore report: ${out}"
     fi
     out="$(AI_TOOLS_ASSUME_YES=1 ai_tools_managed_assets__seed_assets_locked "${SHIPPED}" "${LIVE}" root skills orientation 2>&1)" || true
-    if ! grep -q 'ownership and modes restored' <<<"${out}"; then
+    if ! grep -q 'ownership and permissions restored' <<<"${out}"; then
         pass "a second run over assets already at their ownership reports no restore"
     else
         fail "a clean run reported a restore: ${out}"
@@ -638,7 +785,7 @@ else
     out="$(remove_retired skills subagents 2>&1)" || true
     # The skills call moves the first entry with a successor, so its line follows that call's per-asset lines.
     if [[ "$(grep -cF "${closing}" <<<"${out}")" == 1 ]] \
-       && [[ "$(grep -A1 'ai-tools-technical-docs withdrawn' <<<"${out}" | tail -n 1)" == *"${closing}" ]]; then
+       && [[ "$(grep -A1 'ai-tools-technical-docs retired (' <<<"${out}" | tail -n 1)" == *"${closing}" ]]; then
         pass "the pass closes with the successor set's command once, though the caller runs it once per kind"
     else
         fail "the closing line is absent, repeated or out of place: ${out}"
