@@ -44,15 +44,30 @@ if [[ ! -r "${SPEC}" ]]; then
 fi
 
 # One record per scriptlet section ahead of the %changelog line: the header line, then the section's text with newlines
-# folded, separated by a form feed. A section runs from a scriptlet header to the next line that opens a % section.
+# folded, separated by a form feed. A section runs from a scriptlet header to the next line that opens a section, which
+# a line opening with another macro does not: base's %post opens with %systemd_post and its %pre closes on the sysusers
+# macro.
 scriptlet_header='^%(pre|post|preun|postun|pretrans|posttrans|triggerin|triggerun|triggerpostun|transfiletriggerin|transfiletriggerpostun)( |$)'
+section_header='^%(package|description|prep|build|install|check|files|pre|post|preun|postun|pretrans|posttrans|triggerin|triggerun|triggerpostun|transfiletriggerin|transfiletriggerpostun)( |$)'
 mapfile -d $'\f' -t sections < <(
-    awk -v hdr="${scriptlet_header}" '
+    awk -v hdr="${scriptlet_header}" -v any="${section_header}" '
         /^%changelog/ { exit }
-        /^%[a-z]/ { if (open) printf "\f"; open = ($0 ~ hdr); if (open) printf "%s\n", $0; next }
+        $0 ~ any { if (open) printf "\f"; open = ($0 ~ hdr); if (open) printf "%s\n", $0; next }
         open { printf "%s\n", $0 }
     ' "${SPEC}"
 )
+
+# The control that the reader keeps a scriptlet whole: base's %post, which opens with a systemd macro, is read to the block
+# that closes it.
+base_post_read=0
+for sec in "${sections[@]}"; do
+    [[ "${sec%%$'\n'*}" == "%post -n ai-tools-base" && "${sec}" == *"steps this host still needs"* ]] && base_post_read=1
+done
+if (( base_post_read )); then
+    pass "the reader keeps a scriptlet whole past a systemd macro (base's %post is read to its closing block)"
+else
+    fail "the reader ends base's %post at its systemd macro, so the checks below do not cover it"
+fi
 
 checked=0
 for sec in "${sections[@]}"; do
