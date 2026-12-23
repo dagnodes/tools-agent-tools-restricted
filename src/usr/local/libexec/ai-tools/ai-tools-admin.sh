@@ -2221,9 +2221,9 @@ _AI_TOOLS_ADMIN__COPY_STATE_COPIES=()
 _AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES=()
 _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=""
 
-# _ai_tools_admin__format_copy_state <field>...: the string form of a copy state, each field printf %q quoted
+# _ai_tools_admin__serialize_copy_state <field>...: the string form of a copy state, each field printf %q quoted
 # and followed by a space, so two readings give one string exactly where every field is equal.
-_ai_tools_admin__format_copy_state() { printf '%q ' "$@"; }
+_ai_tools_admin__serialize_copy_state() { printf '%q ' "$@"; }
 
 # _ai_tools_admin__read_copy_state <file>: read <file>'s copy state. Returns 2 where the order of the copies
 # (ai_tools_conf__read_baseline_copies) does not read and 1 where an identity does not, each
@@ -2241,7 +2241,7 @@ _ai_tools_admin__read_copy_state() {
         [[ -n "${identity}" ]] || return 1
         _AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES+=("${identity}"); fields+=("${copy}" "${identity}")
     done
-    _AI_TOOLS_ADMIN__COPY_STATE="$(_ai_tools_admin__format_copy_state "${fields[@]}")"
+    _AI_TOOLS_ADMIN__COPY_STATE="$(_ai_tools_admin__serialize_copy_state "${fields[@]}")"
 }
 
 # _ai_tools_admin__record_assessment <file> <state>: <file>'s comparison reached a verdict on the copy state <state>,
@@ -2427,7 +2427,7 @@ _ai_tools_admin__remove_confirmed_copies() {
             for (( remaining_index = copy_index + 1; remaining_index < ${#listed_copies[@]}; remaining_index++ )); do
                 remaining_state+=("${listed_copies[remaining_index]}" "${state_identities[remaining_index]}")
             done
-            _ai_tools_admin__record_assessment "${file}" "$(_ai_tools_admin__format_copy_state "${remaining_state[@]}")"
+            _ai_tools_admin__record_assessment "${file}" "$(_ai_tools_admin__serialize_copy_state "${remaining_state[@]}")"
         else
             warn MSG-X2A9 "could not remove $(_ai_tools_admin__sanitize "${listed_copies[copy_index]}") -- it and the newer copies of $(_ai_tools_admin__sanitize "${file}") are kept; remove them with:"
             _ai_tools_admin__print_removal_list "${listed_copies[@]:copy_index}"
@@ -2659,7 +2659,7 @@ _pu_ask_gaps() {
 # so the unit suite drives the check against fixture manifests. Each provider reader is read with its exit status
 # (ai_tools_records_base__read_collector) and its stderr apart (_ai_tools_admin__run_capturing_stderr): a reader
 # that exits non-zero or writes a refusal is this collector's failure, which prints the pairs it read and then its
-# `error` lines (_ai_tools_admin__end_on_reader_failure), and returns 1, printing nothing, when the provider library did
+# `error` lines (_ai_tools_admin__write_reader_failures), and returns 1, printing nothing, when the provider library did
 # not load.
 _pu_managed_pairs() {
     local root="$1" agent_line agent pair_line live reference agents_status=0 pairs_status=0 refusals
@@ -2670,7 +2670,7 @@ _pu_managed_pairs() {
     refusals="${_AI_TOOLS_ADMIN__POST_UPGRADE_SCRATCH}/managed-pairs.stderr"
     ai_tools_records_base__read_collector agent_lines agents_status _ai_tools_admin__run_capturing_stderr "${refusals}" \
         ai_tools_providers__list_installed_agents
-    _ai_tools_admin__end_on_reader_failure "${agents_status}" "${refusals}" "the installed-agent reader" || return $?
+    _ai_tools_admin__write_reader_failures "${agents_status}" "${refusals}" "the installed-agent reader" || return $?
     for agent_line in "${agent_lines[@]+"${agent_lines[@]}"}"; do
         IFS=$'\t' read -r agent _ _ <<< "${agent_line}"
         [[ -n "${agent}" ]] || continue
@@ -2680,21 +2680,21 @@ _pu_managed_pairs() {
             IFS=$'\t' read -r live reference <<< "${pair_line}"
             printf '%s\t%s\n' "${root}${live}" "${root}${reference}"
         done
-        _ai_tools_admin__end_on_reader_failure "${pairs_status}" "${refusals}" "the managed-file reader for ${agent}" \
+        _ai_tools_admin__write_reader_failures "${pairs_status}" "${refusals}" "the managed-file reader for ${agent}" \
             || return $?
     done
 }
 
 # _ai_tools_admin__run_capturing_stderr <file> <command> [<arg>...]: run <command> with its stderr written to <file>,
 # the reader a collector's own readers run through: a provider resolver reports a refusal on stderr, which the collector
-# names (_ai_tools_admin__end_on_reader_failure).
+# names (_ai_tools_admin__write_reader_failures).
 _ai_tools_admin__run_capturing_stderr() { local stderr_file="$1"; shift; "$@" 2>"${stderr_file}"; }
 
-# _ai_tools_admin__end_on_reader_failure <status> <stderr-file> <reader>: succeed where the reader exited 0 and left
+# _ai_tools_admin__write_reader_failures <status> <stderr-file> <reader>: succeed where the reader exited 0 and left
 # <stderr-file> empty. Otherwise print an `error\trefusal\t<text>` line per refusal the reader wrote, its text and its
 # code, and an `error\tstatus\t<detail>` line naming <reader> and a status other than 0, and return <status>, or 1
 # for a refusal at status 0.
-_ai_tools_admin__end_on_reader_failure() {
+_ai_tools_admin__write_reader_failures() {
     local status="$1" stderr_file="$2" reader="$3" line code="" refusal_written=0
     while IFS= read -r line || [[ -n "${line}" ]]; do
         if [[ "${line}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then code="${line}"; continue; fi
