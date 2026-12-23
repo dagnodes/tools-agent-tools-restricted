@@ -74,7 +74,7 @@ not need a command on the line after it to find the path.
 The suite greps message text as well as codes ([tests](tests.rule.md)), so a reworded message is a code change: grep
 `tests/` for the text before editing it, and a match makes the edit its own commit with a root suite run behind it.
 
-## Message codes: the identity of a situation
+## Message codes: the identity of a situation <a id="ref-section-m8p3"></a>
 
 A message that names a **situation** — a refusal, a warning a test asserts, a guidance screen — carries a code, a reftag
 of the `MSG-` family (the grammar and the minter are the `ai-tools-reftags` skill's; the index is
@@ -82,11 +82,13 @@ of the `MSG-` family (the grammar and the minter are the `ai-tools-reftags` skil
 the situation by — the token typed into a search engine — so it stays fixed through every rewording: a rewrite keeps
 the code, and a new code is minted only for a new situation, with the old one retired. Retirement records an id that may
 have reached a log line, so it applies to a code that is on `develop` or in a release. A code minted on a branch
-and dropped before that branch merges is removed with its message: `ref-index.sh generate` still writes its row
-into `.claude/.referenced.md`, because the branch's committed index holds the code, and that row is deleted
-before the commit. A question (`confirm`, `pick`, `challenge`) and a `headline` carry none, since a question is not
-a situation and a headline is flow structure, and the outcome a question produces is what the decision audit trail
-records instead.
+and dropped before that branch merges is removed with its message, and does not take a row in `.claude/.referenced.md`:
+`ref-index.sh generate` retires a dropped code only where the index at the merge base of `HEAD` and `develop` holds it,
+and prints the name of each other one. On `develop` that commit is `HEAD`, so a code minted and dropped between two
+commits does not take a row either. Where git does not give that index, the run refuses before it writes a file;
+a repository before its first commit retires each code the tree dropped. A question (`confirm`, `pick`, `challenge`)
+and a `headline` carry none, since a question is not a situation and a headline is flow structure, and the outcome
+a question produces is what the decision audit trail records instead.
 
 The code is an **optional leading argument** to an alert emitter and to `ai_tools_msg__block`, detected by its form
 through `ai_tools_msg__is_code` (`MSG-` and a four-character letter-digit-letter-digit id, anchored on both ends),

@@ -584,37 +584,41 @@ what this repository adds around the reftags tool of the pinned `core` release, 
 suite: through the repository wrapper `tools/generators/ref-index.sh` it regenerates the index and diffs it
 against `.claude/references.md` and runs `check` over every tracked file, both skipped outside a git checkout,
 so a target that moved, was renamed, or was deleted is reported rather than pointed at its old place. An empty tree is
-a valid index, so the lockstep half is green before the first reftag. Its second section drives the one finding
-the **wrapper** holds rather than the tool — a runtime message carrying a URL, a Markdown link, or an HTML anchor
-([messaging](messaging.rule.md)) — which is repository knowledge on both counts: the emit chokepoints are this tree's,
-and a message string is not prose, so the checker that skips a quoted span never reads it. Each link shape is driven
-with the resolvable form beside it, a non-ASCII URL among them, since matching is on the ASCII delimiter a link needs
-and not on what a URI may contain; the pair that must stay silent is an ordinary message a looser pattern would report —
-a page name in parentheses, and an option set carrying a pipe. Every case id in this file carries the `TEST-` prefix,
-so a result line is told from a reftag or a message code at a glance. `prose-width.sh` is the width gate: it holds every
-tracked file in the scope `tools/lib/format-scope.sh` declares to its column through the pinned checker, counting
-the `comment-width`, `document-width` and `header-width` findings alone, since `--wrap` also runs the prose checks
-that belong to the writing pass. It runs the checker and not the formatter, because a gate does not write. Its fixture
-proves the gate before the tree is read: one over-width line of each kind is reported with its file, line and column;
-a vendored file, a file outside the scope and an untracked page, each over its column, are not measured; the corrected
-form passes; and a path the checker cannot read, or a tree git cannot list, fails the gate rather than reading
-as a clean one. `diagrams.sh` holds the diagrams to their placement rule ([docs-pages](docs-pages.rule.md)): each SVG
-under `docs/static/diagrams/` is what its layout in `tools/generators/diagrams.py` draws, through the generator's
-`stale` verb, each is embedded by a page whose embedding resolves, each diagram follows its `ref-diagram-` caption,
-and a Mermaid block or an SVG embedding sits in `README.md` or under `docs/` alone. A copy of the generator
-and a fixture repository first show each finding reported, a changed, a missing and a leftover SVG among them.
-`doc-links.sh` holds `packaging/rewrite-doc-links.py`, the `%build` step that points the installed documentation's links
-at the release tag ([docs-pages](docs-pages.rule.md)): over a fixture, a link into a rule or the source takes the tag
-with its anchor kept, a page link, an anchor, an absolute URL and a fenced block stay as written, a prerelease's Release
-names its `-rc.N` tag, and a link that leaves the tree refuses the run with every file as it was; over a copy
-of the checkout, every rewritten URL names a file and an anchor the checkout holds. That half skips outside a git
-checkout, since the selftest image copies part of the tree and leaves out the files the pages link to, and CI's
-`dev-tools` job runs it over the runner's checkout. `license-texts.sh` holds each licence text under `LICENSES/`
-to the SHA-256 of the SPDX License List's copy, the variant the SPDX headers name, and the root `LICENSE`
-to `LICENSES/AGPL-3.0-only.txt`, since REUSE lint does not read a licence text; a file without a pin and a pin without
-a file each fail. `dev-assets.sh` holds `tools/lib/assets.sh` to reading a tool from its pin alone, and holds that its
-callers do not read a fallback with the cache empty; its header lists the refusals it drives. It also holds the cache
-at `0700` under the user's own home, and a checkout variable to resolving with a `BYPASS` line. Its control is
+a valid index, so the lockstep half is green before the first reftag. Over repositories of its own it then drives
+what the wrapper decides for `generate` ([ref-section-m8p3](messaging.rule.md#ref-section-m8p3)): the row a dropped code
+takes where the merge base's index holds it, on a branch, on `develop` and against `origin/develop`, and does not take
+where the branch minted it; the run before a first commit, which has no baseline; and each refusal, with the index
+and the retired file compared byte for byte, since a run that went on would change both. Its last section drives the one
+finding the **wrapper** holds rather than the tool — a runtime message carrying a URL, a Markdown link, or an HTML
+anchor ([messaging](messaging.rule.md)) — which is repository knowledge on both counts: the emit chokepoints are this
+tree's, and a message string is not prose, so the checker that skips a quoted span never reads it. Each link shape is
+driven with the resolvable form beside it, a non-ASCII URL among them, since matching is on the ASCII delimiter a link
+needs and not on what a URI may contain; the pair that must stay silent is an ordinary message a looser pattern would
+report — a page name in parentheses, and an option set carrying a pipe. Every case id in this file carries the `TEST-`
+prefix, so a result line is told from a reftag or a message code at a glance. `prose-width.sh` is the width gate: it
+holds every tracked file in the scope `tools/lib/format-scope.sh` declares to its column through the pinned checker,
+counting the `comment-width`, `document-width` and `header-width` findings alone, since `--wrap` also runs the prose
+checks that belong to the writing pass. It runs the checker and not the formatter, because a gate does not write. Its
+fixture proves the gate before the tree is read: one over-width line of each kind is reported with its file, line
+and column; a vendored file, a file outside the scope and an untracked page, each over its column, are not measured;
+the corrected form passes; and a path the checker cannot read, or a tree git cannot list, fails the gate rather than
+reading as a clean one. `diagrams.sh` holds the diagrams to their placement rule ([docs-pages](docs-pages.rule.md)):
+each SVG under `docs/static/diagrams/` is what its layout in `tools/generators/diagrams.py` draws,
+through the generator's `stale` verb, each is embedded by a page whose embedding resolves, each diagram follows its
+`ref-diagram-` caption, and a Mermaid block or an SVG embedding sits in `README.md` or under `docs/` alone. A copy
+of the generator and a fixture repository first show each finding reported, a changed, a missing and a leftover SVG
+among them. `doc-links.sh` holds `packaging/rewrite-doc-links.py`, the `%build` step that points the installed
+documentation's links at the release tag ([docs-pages](docs-pages.rule.md)): over a fixture, a link into a rule
+or the source takes the tag with its anchor kept, a page link, an anchor, an absolute URL and a fenced block stay
+as written, a prerelease's Release names its `-rc.N` tag, and a link that leaves the tree refuses the run with every
+file as it was; over a copy of the checkout, every rewritten URL names a file and an anchor the checkout holds.
+That half skips outside a git checkout, since the selftest image copies part of the tree and leaves out the files
+the pages link to, and CI's `dev-tools` job runs it over the runner's checkout. `license-texts.sh` holds each licence
+text under `LICENSES/` to the SHA-256 of the SPDX License List's copy, the variant the SPDX headers name, and the root
+`LICENSE` to `LICENSES/AGPL-3.0-only.txt`, since REUSE lint does not read a licence text; a file without a pin and a pin
+without a file each fail. `dev-assets.sh` holds `tools/lib/assets.sh` to reading a tool from its pin alone, and holds
+that its callers do not read a fallback with the cache empty; its header lists the refusals it drives. It also holds
+the cache at `0700` under the user's own home, and a checkout variable to resolving with a `BYPASS` line. Its control is
 the release `fetch` placed in the invoking user's cache, served to a stubbed download, so the file runs without
 a network. `cli-verbs.sh` is the same shape one layer in: a pure text check that the CLI's four **gating tables** —
 `OPERATOR_VERBS`, `ROOT_ALLOWED_VERBS`, `BOOTSTRAP_EXEMPT_VERBS`, `FOR_ALLOWED_VERBS` — still describe the verbs it
