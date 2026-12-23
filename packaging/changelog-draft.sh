@@ -64,6 +64,10 @@ readonly MAX_ENTRY_LINES=5
 # ── `--check [--all]`: lint the newest block, or every released block ──────────────────────────
 # Default is the newest block, the one being written. `--all` sweeps the history too: a shipped entry is the public
 # record of that release, so what it reports is a reading list rather than a work list.
+#
+# RPM expands macros in the %changelog text, so a bare `%name` prints the expansion of a macro the spec or the build
+# host defines under that name, and `%%name` prints `%name`. An unescaped percent is reported in the newest block alone,
+# since a released block is not edited.
 if [[ "${1:-}" == "--check" ]]; then
     awk -v cats="${CATEGORIES}" -v maxlines="${MAX_ENTRY_LINES}" -v all="${2:-}" '
         /^%changelog/ { in_log = 1; next }
@@ -73,6 +77,7 @@ if [[ "${1:-}" == "--check" ]]; then
             seen_header = 1; header = $0; next
         }
         !seen_header { next }
+        blocks == 0 { check_percents() }
         /^- / {
             if (entry != "") check()
             entry = $0; lines = 1
@@ -94,10 +99,22 @@ if [[ "${1:-}" == "--check" ]]; then
                 long++
             }
         }
+        # A run of percents of odd length ends on one RPM expands with what follows it.
+        function check_percents(   rest, run, macro) {
+            rest = $0
+            while (match(rest, /%+/)) {
+                run = RLENGTH; rest = substr(rest, RSTART + RLENGTH)
+                if (run % 2 == 0 || rest !~ /^[A-Za-z{?]/) continue
+                match(rest, /^([{][^}]*[}]?|[?]?[A-Za-z0-9_]*)/); macro = substr(rest, 1, RLENGTH)
+                printf "  line %d: %%%s is expanded as a macro, write %%%%%s: %s\n", FNR, macro, macro, snippet($0) > "/dev/stderr"
+                percents++
+            }
+        }
         function snippet(s) { return substr(s, 1, 72) (length(s) > 72 ? "..." : "") }
         function report(   tag) {
             tag = header; sub(/^\* [^ ]+ [^ ]+ [^ ]+ [^ ]+ /, "", tag)
-            printf "%-28s %3d entries, %d uncategorized, %d over %d lines\n", tag, n, bad+0, long+0, maxlines > "/dev/stderr"
+            printf "%-28s %3d entries, %d uncategorized, %d over %d lines%s\n", tag, n, bad+0, long+0, maxlines, \
+                (blocks == 0 ? ", " percents+0 " unescaped %" : "") > "/dev/stderr"
             tot_n += n; tot_bad += bad; tot_long += long; blocks++
             n = 0; bad = 0; long = 0
         }

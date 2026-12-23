@@ -518,34 +518,36 @@ would run the paths together. Each skips outside a git checkout. `check-version.
 the other way: it runs a `TESTDIR` copy of `packaging/check-version.sh` (a repo release-gate script, not a deployed
 artifact) against fixture `VERSION`/spec files, pinning the tag grammar — final `vX.Y.Z` requires the three-way match,
 `vX.Y.Z-rc.N` compares its base and relaxes only the `%changelog` match, any other dashed tag is refused, a missing
-`%changelog` entry is fatal for every form. The formatter tests drive the `formatters/` of the pinned
-`ai-tools-assets-tools` release and the checker of the pinned `core` release, resolved through `tools/lib/assets.sh`,
-and skip naming the fetch command where the pins are not in the cache; they stay in base until that release's suite
-carries their cases. `fill-comments.sh` drives `formatters/fill-comments.sh`, the Emacs-driven formatter for the comment
-wrap rule, over one fixture carrying every shape the tool must fill or leave alone. Filled: a long paragraph inside
-the column with no line ending on a tie word (the checker's `--wrap` mode is the oracle), one indented inside a function
-body, and a sentence pair the join gives one space. Left as written: an aligned table, a doc comment's contract line,
-a config header's `Values:` and `Default:` field lines (with the description before them filled and ending there),
-a column of three or more spaces, a table drawn with vertical rules, a heredoc body, the commands a header shows
-in a fenced block, a CDATA section, a `<pre>` block, a linter directive, a commented default, a shebang and a code line.
-Each of those is a way a formatter silently rewrites what a file emits or what a reader reads as a column, and none is
-visible in review. It also holds the filler's own output to the rule no checker reads — a code span is never split —
-and asserts a second run leaves the file as the first left it, that `--lines` fills the paragraph it names alone,
-and that two ranges in one run are both filled, since the first fill moves every line the later range names. Refused
-before Emacs sees it, through the reader every formatter shares (`formatters/text_file.py`): a file holding an escape
-sequence, and a symlink, each reported with its reason and left as it was while the clean file beside it is filled. Two
-more pin the Emacs side: a file named like one of its options (`-Q`) is filled rather than obeyed, since the files are
-handed over after `--`, and a file-local `eval:` form is not run. It closes on the reflow gate over its own output,
-which is where the gate's reading of a source file is pinned: a comment marker is a line prefix there, as a blockquote's
-`>` is on a page, so a marker the fill moved onto another line is not a difference and a marker it dropped is one.
-The gate's own fixture is a page, which reaches none of that, so the classes injected here are the ones only a source
-file carries: a dropped marker, a merged pair of comment paragraphs, a changed code line. Skipped without Emacs.
-`format.sh` pins this repository's front door (`tools/format.sh`) over the pinned formatter: every file in a fixture
-repository goes to the filler for the kind the checker names, at the column it names — a page at 79, a router at 120,
-a source comment at 120, a header under `src/etc/` at 72 — while a generated page (one carrying the ignore-file marker)
-is reported as skipped with its kind and left as it was, since the failure it exists to prevent is the comment filler
-pointed at a page. What may be formatted at all is the explicit scope `tools/lib/format-scope.sh` declares for the front
-door: a unit file, a log and a Makefile in the fixture are outside it, so `--all` counts and leaves them, a man page
+`%changelog` entry is fatal for every form. `changelog-draft.sh` runs the drafter's `--check` the same way
+over a fixture spec: each unescaped percent of the newest block reported with its line and its escaped form,
+and a released block left out. The formatter tests drive the `formatters/` of the pinned `ai-tools-assets-tools` release
+and the checker of the pinned `core` release, resolved through `tools/lib/assets.sh`, and skip naming the fetch command
+where the pins are not in the cache; they stay in base until that release's suite carries their cases.
+`fill-comments.sh` drives `formatters/fill-comments.sh`, the Emacs-driven formatter for the comment wrap rule, over one
+fixture carrying every shape the tool must fill or leave alone. Filled: a long paragraph inside the column with no line
+ending on a tie word (the checker's `--wrap` mode is the oracle), one indented inside a function body, and a sentence
+pair the join gives one space. Left as written: an aligned table, a doc comment's contract line, a config header's
+`Values:` and `Default:` field lines (with the description before them filled and ending there), a column of three
+or more spaces, a table drawn with vertical rules, a heredoc body, the commands a header shows in a fenced block,
+a CDATA section, a `<pre>` block, a linter directive, a commented default, a shebang and a code line. Each of those is
+a way a formatter silently rewrites what a file emits or what a reader reads as a column, and none is visible in review.
+It also holds the filler's own output to the rule no checker reads — a code span is never split — and asserts a second
+run leaves the file as the first left it, that `--lines` fills the paragraph it names alone, and that two ranges in one
+run are both filled, since the first fill moves every line the later range names. Refused before Emacs sees it,
+through the reader every formatter shares (`formatters/text_file.py`): a file holding an escape sequence, and a symlink,
+each reported with its reason and left as it was while the clean file beside it is filled. Two more pin the Emacs side:
+a file named like one of its options (`-Q`) is filled rather than obeyed, since the files are handed over after `--`,
+and a file-local `eval:` form is not run. It closes on the reflow gate over its own output, which is where the gate's
+reading of a source file is pinned: a comment marker is a line prefix there, as a blockquote's `>` is on a page,
+so a marker the fill moved onto another line is not a difference and a marker it dropped is one. The gate's own fixture
+is a page, which reaches none of that, so the classes injected here are the ones only a source file carries: a dropped
+marker, a merged pair of comment paragraphs, a changed code line. Skipped without Emacs. `format.sh` pins this
+repository's front door (`tools/format.sh`) over the pinned formatter: every file in a fixture repository goes
+to the filler for the kind the checker names, at the column it names — a page at 79, a router at 120, a source comment
+at 120, a header under `src/etc/` at 72 — while a generated page (one carrying the ignore-file marker) is reported
+as skipped with its kind and left as it was, since the failure it exists to prevent is the comment filler pointed
+at a page. What may be formatted at all is the explicit scope `tools/lib/format-scope.sh` declares for the front door:
+a unit file, a log and a Makefile in the fixture are outside it, so `--all` counts and leaves them, a man page
 and a binary never reach the checker, and a file named on the command line is reported and skipped, as is a path outside
 the repository, while a named path is read from the directory the command was run in. The scope rule is pinned from both
 sides: with no file named, only the paragraph a diff touched is filled and an over-width paragraph the commit already
