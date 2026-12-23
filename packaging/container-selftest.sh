@@ -351,6 +351,56 @@ banner "Remove the selftest set's binding and entries"
 ai-tools-admin assets disable acme/skills/acme-pdf acme/skills/acme-extra >/dev/null || :
 rm -f "${ASSET_BINDING}" "${ASSET_KEYRING}"; rm -rf "${ASSET_STAGE}"
 
+# ── the upgrade note and the seeder's lines across one transaction ──────────
+# Base's transaction file trigger prints one line for every package's kept files, and base's %post and the typesafe
+# package's each seed the same shared roots, so what one transaction over several packages prints is read here and not
+# from any scriptlet alone. The image installed the stack before this runs, so the state is built: the control is
+# the same transaction on the host as the earlier phases left it, which prints neither line, and prints the check's own
+# rows where it does.
+UPGRADE_LOG=/tmp/ai-tools-selftest-upgrade.log
+UPGRADE_NOTE='^ai-tools: (left to review after this transaction|could not check|the post-upgrade check did not complete)'
+UPGRADE_ASSET='^ai-tools: (skills|subagents|orientation)/'
+# reinstall_stack : reinstall base, the typesafe integration and the claude-code agent in one transaction, its output
+# in UPGRADE_LOG. Without rpm's progress bars, which share a line with a scriptlet's first one.
+reinstall_stack() {
+    local install_status=0
+    rpm -Uv --replacepkgs /tmp/ai-repo/ai-tools-base-[0-9]*.rpm /tmp/ai-repo/ai-tools-integration-typesafe-[0-9]*.rpm \
+        /tmp/ai-repo/ai-tools-agents-claude-code-restricted-[0-9]*.rpm > "${UPGRADE_LOG}" 2>&1 || install_status=$?
+    cat "${UPGRADE_LOG}"
+    return "${install_status}"
+}
+transaction_prints_no_note_on_a_clean_host() {
+    reinstall_stack || return 1
+    if grep -qE "${UPGRADE_NOTE}|${UPGRADE_ASSET}" "${UPGRADE_LOG}"; then
+        note "a clean host's transaction printed a note or an asset line; what the check reads there:"
+        ai-tools-admin system post-upgrade --check
+        return 1
+    fi
+}
+# A copy that documents an option operator.conf does not mention stays a finding, since scriptlets do not edit the file,
+# and a live skill at an earlier version is a write base's %post makes and the typesafe package's then finds done.
+transaction_prints_each_line_once() {
+    local skill=/opt/ai-tools/skills/ai-tools-typesafe-filter/SKILL.md
+    local expected_note='ai-tools: left to review after this transaction: /etc/ai-tools/operator.conf -- run: atr admin system post-upgrade'
+    { cat /etc/ai-tools/operator.conf; printf '#AI_TOOLS_SELFTEST_OPTION=value\n'; } > /etc/ai-tools/operator.conf.rpmnew
+    chmod 0644 /etc/ai-tools/operator.conf.rpmnew
+    sed -i 's/^x-ai-tools-version:.*/x-ai-tools-version: 0/' "${skill}"
+    grep -qx 'x-ai-tools-version: 0' "${skill}" || { note "the live skill was not set to an earlier version"; return 1; }
+    reinstall_stack || return 1
+    if [[ "$(grep -cE "${UPGRADE_NOTE}" "${UPGRADE_LOG}")" != 1 ]] || ! grep -qxF "${expected_note}" "${UPGRADE_LOG}"; then
+        note "expected exactly one note: ${expected_note}"; return 1
+    fi
+    if [[ "$(grep -cE "${UPGRADE_ASSET}" "${UPGRADE_LOG}")" != 1 ]] \
+            || ! grep -qE '^ai-tools: skills/ai-tools-typesafe-filter updated \(v0 -> v[0-9]+\)$' "${UPGRADE_LOG}"; then
+        note "expected exactly one asset line, the skill's update"; return 1
+    fi
+}
+phase "upgrade note: one transaction over base, an integration and an agent prints no note and no asset line on a clean host (control)" \
+    transaction_prints_no_note_on_a_clean_host
+phase "upgrade note: with a kept file to review and an older skill, the same transaction prints one note and one asset line" \
+    transaction_prints_each_line_once
+rm -f /etc/ai-tools/operator.conf.rpmnew "${UPGRADE_LOG}"
+
 # ── reachability diagnostic (why can / can't the agent reach the project) ─────
 # ai-tools-run checks `[[ -d AI_TOOLS_PROJECT_DIR ]]` AS the agent, so the agent must traverse every ancestor. Dump each
 # ancestor's perms + ACL and whether the agent can stat the project, so a traverse-grant gap is visible rather than only
