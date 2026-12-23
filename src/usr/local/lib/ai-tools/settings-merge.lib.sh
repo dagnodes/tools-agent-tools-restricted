@@ -169,9 +169,9 @@ _ai_tools_settings_merge__append_value() {
 # ai_tools_settings_merge__merge_hook_declarations <deployed> <shipped> : merge the shipped hook declarations
 #   into <deployed>.
 #     returns 0  merged      ai_tools_settings_merge__added holds "<event>: <command>" per addition, for display,
-#                            and ai_tools_settings_merge__added_events and ai_tools_settings_merge__added_commands
+#                            and AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS and AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS
 #                            the event and the command of each as two values; ai_tools_settings_merge__removed,
-#                            ai_tools_settings_merge__removed_events and ai_tools_settings_merge__removed_commands
+#                            AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS and AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS
 #                            the same per duplicate removed;
 #                            ai_tools_settings_merge__backup the copy of what the operator had
 #     returns 1  no change   the file declares everything shipped, each once; no write happens
@@ -187,10 +187,10 @@ ai_tools_settings_merge__merge_hook_declarations() {
     local -a missing_events=() missing_commands=() duplicate_events=() duplicate_commands=()
     ai_tools_settings_merge__added=()
     ai_tools_settings_merge__removed=()
-    ai_tools_settings_merge__added_events=()
-    ai_tools_settings_merge__added_commands=()
-    ai_tools_settings_merge__removed_events=()
-    ai_tools_settings_merge__removed_commands=()
+    AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS=()
+    AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS=()
+    AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS=()
+    AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS=()
     ai_tools_settings_merge__backup=""
     ai_tools_settings_merge__reference=""
     AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS=0
@@ -240,13 +240,13 @@ ai_tools_settings_merge__merge_hook_declarations() {
         ai_tools_settings_merge__removed+=("${duplicate_events[index]}: ${duplicate_commands[index]}")
     done
     # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
-    ai_tools_settings_merge__added_events=("${missing_events[@]+"${missing_events[@]}"}")
+    AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS=("${missing_events[@]+"${missing_events[@]}"}")
     # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
-    ai_tools_settings_merge__added_commands=("${missing_commands[@]+"${missing_commands[@]}"}")
+    AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS=("${missing_commands[@]+"${missing_commands[@]}"}")
     # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
-    ai_tools_settings_merge__removed_events=("${duplicate_events[@]+"${duplicate_events[@]}"}")
+    AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS=("${duplicate_events[@]+"${duplicate_events[@]}"}")
     # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
-    ai_tools_settings_merge__removed_commands=("${duplicate_commands[@]+"${duplicate_commands[@]}"}")
+    AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS=("${duplicate_commands[@]+"${duplicate_commands[@]}"}")
     return 0
 }
 

@@ -361,20 +361,20 @@ tab_hooks() {
 tab_shipped="${TESTDIR}/tab-shipped.json"; tab_live="${TESTDIR}/tab-live.json"
 tab_hooks $'example\tfirst' $'example\nsecond' > "${tab_shipped}"; printf '{}\n' > "${tab_live}"
 status=0; ai_tools_settings_merge__merge_hook_declarations "${tab_live}" "${tab_shipped}" >/dev/null 2>&1 || status=$?
-if (( status == 0 )) && [[ "${ai_tools_settings_merge__added_events[*]}" == "PostToolUse PostToolUse" \
-        && "${ai_tools_settings_merge__added_commands[0]}" == $'example\tfirst' \
-        && "${ai_tools_settings_merge__added_commands[1]}" == $'example\nsecond' ]]; then
+if (( status == 0 )) && [[ "${AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS[*]}" == "PostToolUse PostToolUse" \
+        && "${AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS[0]}" == $'example\tfirst' \
+        && "${AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS[1]}" == $'example\nsecond' ]]; then
     pass "the merge names each added hook's event and command as two values, a tab and a line feed kept"
 else
-    fail "the added hooks' values (status ${status}): $(printf '%q ' "${ai_tools_settings_merge__added_commands[@]-}")"
+    fail "the added hooks' values (status ${status}): $(printf '%q ' "${AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS[@]-}")"
 fi
 tab_hooks example example example > "${tab_live}"; tab_hooks example > "${tab_shipped}"
 status=0; ai_tools_settings_merge__merge_hook_declarations "${tab_live}" "${tab_shipped}" >/dev/null 2>&1 || status=$?
-if (( status == 0 )) && [[ "${#ai_tools_settings_merge__removed_commands[@]}" == 2 \
-        && "${ai_tools_settings_merge__removed_commands[*]}" == "example example" ]]; then
+if (( status == 0 )) && [[ "${#AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS[@]}" == 2 \
+        && "${AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS[*]}" == "example example" ]]; then
     pass "a command declared three times under one matcher is two removed repeats"
 else
-    fail "the removed repeats (status ${status}): ${ai_tools_settings_merge__removed_commands[*]-}"
+    fail "the removed repeats (status ${status}): ${AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS[*]-}"
 fi
 jq '.hooks.PostToolUse[0].hooks[] |= . + {timeout: 5}' <(tab_hooks $'example\tfirst' $'example\tsecond') > "${tab_shipped}"
 tab_hooks $'example\tfirst' $'example\tsecond' > "${tab_live}"

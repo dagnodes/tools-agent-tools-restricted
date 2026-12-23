@@ -558,11 +558,11 @@ reconcile_hook_declarations() {
     # changed -- so every addition is named.
     ok "${deployed}: reconciled the hook declarations with the ones this version ships"
     local index
-    for index in "${!ai_tools_settings_merge__added_events[@]}"; do
-        log "  + ${ai_tools_settings_merge__added_events[index]}: ${ai_tools_settings_merge__added_commands[index]}"
+    for index in "${!AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS[@]}"; do
+        log "  + ${AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS[index]}: ${AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS[index]}"
     done
-    for index in "${!ai_tools_settings_merge__removed_events[@]}"; do
-        log "  - ${ai_tools_settings_merge__removed_events[index]}: ${ai_tools_settings_merge__removed_commands[index]} (a repeat of an earlier declaration)"
+    for index in "${!AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS[@]}"; do
+        log "  - ${AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS[index]}: ${AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS[index]} (a repeat of an earlier declaration)"
     done
     [[ -n "${ai_tools_settings_merge__backup}" ]] && log "  previous file saved as ${ai_tools_settings_merge__backup}"
     return 0

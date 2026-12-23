@@ -3251,10 +3251,10 @@ _ai_tools_admin__write_settings_findings() {
     ai_tools_settings_merge__merge_hook_declarations "${scratch}/probe" "${copy}" >/dev/null 2>&1 || status=$?
     rm -rf "${scratch}"
     case "${status}" in
-        0)  _ai_tools_admin__write_hook_findings hook-missing "${file}" ai_tools_settings_merge__added_events \
-                ai_tools_settings_merge__added_commands
-            _ai_tools_admin__write_hook_findings hook-repeated "${file}" ai_tools_settings_merge__removed_events \
-                ai_tools_settings_merge__removed_commands ;;
+        0)  _ai_tools_admin__write_hook_findings hook-missing "${file}" AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS \
+                AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS
+            _ai_tools_admin__write_hook_findings hook-repeated "${file}" AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS \
+                AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS ;;
         1)  ;;
         *)  _pu_write_finding error file "${file}" "${ai_tools_settings_merge__reason:-merge probe failed}" hook-merge
             return 0 ;;
