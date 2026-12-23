@@ -606,15 +606,15 @@ not settled for, with the step that ends it: a guard line still naming the forme
 not read, and a write that failed each take `operators add`; an init file that is a symbolic link takes an edit of its
 target, since the repoint does not write through a link and `operators add` leaves one as it is where the other init
 file is wired. A link is read as the account it belongs to and is named only where its target needs that edit or could
-not be read. A write that stopped part-way can leave a file that reads as settled, so that operator is named
-from the repoint's own outcome. A host where every line is settled prints none of this. No answer is asked
-for on that path: the edit is the same one-line replacement wherever it runs, so an upgrade completes it without
-the operator present.
+not be read. An operator with a failed write is named from the repoint's own outcome, with every file it failed on.
+A host where every line is settled prints none of this. No answer is asked for on that path: the edit is the same
+one-line replacement wherever it runs, so an upgrade completes it without the operator present.
 
 That is the one edit this project makes to an operator's shell init without asking, and what bounds it is one line:
 the guard line as `operators add` wrote it under the former name, matched whole, becomes the line it writes today. It
-does not add a line or remove one, every other byte is written back as it was read, a mention of the former path
-elsewhere in the file and a missing final newline included, and it rewrites through the existing inode so the file keeps
-the owner and mode its account gave it. It does not write a sidecar: the fragment ships root-owned and the package
-replaces it, and the deduplication and ordering it performs are unchanged, so the repointed line behaves as the old one
-did.
+does not add a line or remove one. The two names are of one length, so the line is written over itself in place:
+the file is not truncated, no other byte is written, a write that fails leaves the file at its length, and the inode
+stays with the owner, mode, ACL and links its account gave it. A later rename to a name of another length needs another
+write, which `tests/unit/path-order.sh` fails on until it has one. It does not write a sidecar: the fragment ships
+root-owned and the package replaces it, and the deduplication and ordering it performs are unchanged, so the repointed
+line behaves as the old one did.

@@ -938,8 +938,8 @@ if [ -n "$(getent group ai-ops 2>/dev/null | cut -d: -f4)" ] \
 fi
 # Repoint each enrolled operator's guard line where it still names the fragment's former path, then
 # name the operators the ordering is not settled for, each with the step that ends it. The repoint and
-# the reading run in one process: a write that stopped part-way can leave a file the reading finds
-# settled, so that operator is named from the repoint's own outcome. The bound on the edit, and the
+# the reading run in one process: an operator with a failed write is named from the repoint's own
+# outcome, with every file it failed on, and not a second time by the reading. The bound on the edit, and the
 # states the reading tells apart, are the headers of ai_tools_path_order__repoint
 # and ai_tools_path_order__find_stale_operators. A file behind a symbolic link takes a manual step,
 # since `operators add` leaves it as it is where the account's other init file is already wired.
@@ -957,11 +957,11 @@ for op in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do
     while IFS=$'"'"'\t'"'"' read -r outcome path; do
         case "${outcome}" in
             repointed) printf "repointed   %%s\n" "${path}" ;;
-            failed)    failed="${path}" ;;
+            failed)    failed="${failed:+${failed} and }${path}" ;;
         esac
     done < <(ai_tools_path_order__repoint_user "${op}")
     if [ -n "${failed}" ]; then
-        printf "step   atr admin operators add %%s # writing %%s failed -- the file may be incomplete, review it first\n" "${op}" "${failed}"
+        printf "step   atr admin operators add %%s # writing %%s failed -- its PATH ordering line was not updated, fix the cause first\n" "${op}" "${failed}"
     else
         unread+=("${op}")
     fi

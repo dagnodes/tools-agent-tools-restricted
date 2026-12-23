@@ -334,7 +334,7 @@ else
     # shellcheck disable=SC2016
     printf '%s\n' "source '${ROOT}/src/usr/local/lib/ai-tools/path-order.lib.sh'" \
         'ai_tools_path_order__repoint_user() {' \
-        '    case "$1" in moved) printf "repointed\t/home/moved/.bashrc\n" ;; short) printf "failed\t/home/short/.bashrc\n" ;; esac; }' \
+        '    case "$1" in moved) printf "repointed\t/home/moved/.bashrc\n" ;; short) printf "failed\t/home/short/%s\n" .bashrc .bash_profile ;; esac; }' \
         'ai_tools_path_order__find_stale_operators() { local user; for user in "$@"; do case "${user}" in' \
         '    former|unreadable|former-link|unreadable-link|short) printf "%s\t%s\t/home/%s/.bashrc\n" "${user}" "${user}" "${user}" ;; esac; done; }' \
         > "${TESTDIR}/init-lib/path-order.lib.sh"
@@ -349,7 +349,7 @@ else
         init_expected="ai-tools-base: the PATH ordering line now sources /usr/local/lib/ai-tools/path-order.sh in:
   /home/moved/.bashrc
 ai-tools-base: steps this host still needs:
-  atr admin operators add short # writing /home/short/.bashrc failed -- the file may be incomplete, review it first
+  atr admin operators add short # writing /home/short/.bashrc and /home/short/.bash_profile failed -- its PATH ordering line was not updated, fix the cause first
   atr admin operators add former # its PATH ordering line still names the previous fragment
   atr admin operators add unreadable # /home/unreadable/.bashrc could not be read -- its PATH ordering line was not checked
   edit the target of /home/former-link/.bashrc # a symbolic link -- in its PATH ordering line, replace path-dedup.sh with path-order.sh

@@ -220,17 +220,25 @@ else
     fail "a file holding a NUL byte was rewritten"
 fi
 
-# A write that stops part-way leaves a short file, which a later read cannot tell from one that never held the line,
-# so the outcome comes from the repoint. A soft file-size limit stops the write after its first block; the same file
+# The write in place rests on the two names being of one length.
+if [[ "${#AI_TOOLS_PATH_ORDER__FRAGMENT}" == "${#AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER}" ]]; then
+    pass "the former and the current fragment names are of one length, which the write in place needs"
+else
+    fail "the former fragment name is of another length than the current one, so the repoint does not rewrite a file"
+fi
+
+# A write that fails leaves every byte of the file: the guard line is written over itself and the file is not truncated
+# first. A soft file-size limit refuses a write past the first block, where this file's guard line sits; the same file
 # without the limit is the control.
-{ printf '%s\n' "${former_guard}"; head -c 4000 /dev/zero | tr '\0' '#'; printf '\n'; } > "${TESTDIR}/long"
-cp "${TESTDIR}/long" "${TESTDIR}/long.control"
+{ head -c 4000 /dev/zero | tr '\0' '#'; printf '\n%s\na last line\n' "${former_guard}"; } > "${TESTDIR}/long"
+cp "${TESTDIR}/long" "${TESTDIR}/long.control"; cp "${TESTDIR}/long" "${TESTDIR}/long.before"
 row="$( trap '' XFSZ; ulimit -S -f 1 && ai_tools_path_order__repoint "${TESTDIR}/long" )" || true
 control_row="$(ai_tools_path_order__repoint "${TESTDIR}/long.control")"
-if [[ "${row}" == $'failed\t'"${TESTDIR}/long" && "${control_row}" == $'repointed\t'"${TESTDIR}/long.control" ]]; then
-    pass "a write that stops part-way is a failed row naming the file, now $(stat -c %s "${TESTDIR}/long") bytes, and the control is repointed"
+if [[ "${row}" == $'failed\t'"${TESTDIR}/long" && "${control_row}" == $'repointed\t'"${TESTDIR}/long.control" ]] \
+        && cmp -s "${TESTDIR}/long" "${TESTDIR}/long.before"; then
+    pass "a write that fails is a failed row naming the file, which keeps every byte, and the control is repointed"
 else
-    fail "a stopped write: row '${row}', control '${control_row}', $(stat -c %s "${TESTDIR}/long") bytes"
+    fail "a failed write: row '${row}', control '${control_row}', $(stat -c %s "${TESTDIR}/long") bytes"
 fi
 
 # ── (C3) The accounts a repoint leaves without the ordering ────────────────────────────────────
@@ -250,7 +258,7 @@ for home in missing former mention both link link-current link-dangling director
 printf '%s\n' "${former_guard}" > "${TESTDIR}/homes/former/.bash_profile"
 printf 'source %s\n' "${former_path}" > "${TESTDIR}/homes/mention/.bashrc"
 printf '%s\n' "${former_guard}" "${AI_TOOLS_PATH_ORDER__GUARD}" > "${TESTDIR}/homes/both/.bashrc"
-printf '%s\n' "${former_guard}" > "${TESTDIR}/homes/link/dots/bashrc"
+printf '%s\n' "# moved to ${AI_TOOLS_PATH_ORDER__FRAGMENT}" "${former_guard}" > "${TESTDIR}/homes/link/dots/bashrc"
 printf '%s\n' "${AI_TOOLS_PATH_ORDER__GUARD}" > "${TESTDIR}/homes/link-current/dots/bashrc"
 for home in link link-current link-dangling; do ln -s dots/bashrc "${TESTDIR}/homes/${home}/.bashrc"; done
 mkdir "${TESTDIR}/homes/directory/.bashrc"
@@ -258,8 +266,8 @@ chmod -R a+rX "${TESTDIR}/homes"
 expect_stale "a home with no init file is not named" missing
 expect_stale "a guard line still naming the former fragment is named, whichever of the two files holds it" former former .bash_profile
 expect_stale "a mention outside the guard line does not name the account" mention
-expect_stale "a file that also names the current fragment is not named: the ordering applies" both
-expect_stale "a link whose target still names the former fragment is named as a link" link former-link .bashrc
+expect_stale "a file that also holds the current guard line is not named: the ordering applies" both
+expect_stale "a link whose target still holds the former guard line is named, a comment naming the current path beside it" link former-link .bashrc
 expect_stale "a link whose target is current is not named: a link is no finding by itself" link-current
 expect_stale "a link whose target cannot be read is named as that" link-dangling unreadable-link .bashrc
 expect_stale "an init file that cannot be read is named" directory unreadable .bashrc

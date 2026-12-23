@@ -732,11 +732,12 @@ wire_dedup() {
     while IFS=$'\t' read -r outcome init_file; do
         case "${outcome}" in
             repointed) log "repointed the PATH ordering line in ${init_file} to ${AI_TOOLS_PATH_ORDER__FRAGMENT}" ;;
-            failed)    warn "writing ${init_file} failed -- the file may be incomplete, review it, then run: atr admin operators add ${user}"
+            failed)    warn "writing ${init_file} failed -- its PATH ordering line was not updated"
+                       warn "    fix the cause, then run: atr admin operators add ${user}"
                        write_failed=1 ;;
         esac
     done < <(ai_tools_path_order__repoint_user "${user}")
-    # A file that may be short is the account's to review before another line is appended to it.
+    # The appended line would meet the same failure, on a file this command has just been unable to write.
     (( ! write_failed )) || return 0
 
     ai_tools_path_order__read_user "${user}" || true

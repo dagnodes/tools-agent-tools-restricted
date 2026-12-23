@@ -2281,7 +2281,7 @@ do_install() {
     while IFS=$'\t' read -r outcome init_file; do
         case "${outcome}" in
             repointed) log "repointed the PATH ordering line in ${init_file}" ;;
-            failed)    warn "writing ${init_file} failed -- the file may be incomplete, review it" ;;
+            failed)    warn "writing ${init_file} failed -- its PATH ordering line was not updated; fix the cause, then run: atr admin operators add <user>" ;;
         esac
     done < <(
         # shellcheck source=SCRIPTDIR/src/usr/local/lib/ai-tools/conf.lib.sh

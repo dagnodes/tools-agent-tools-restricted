@@ -235,47 +235,53 @@ _ai_tools_path_order__read_init_file() {
 }
 
 # _ai_tools_path_order__is_ordering_lost <content> Succeed when an init file's content holds the guard line naming
-# the FORMER fragment and does not name the current one: the line succeeds, and the ordering is not applied.
+# the FORMER fragment and does not hold the current one: the line succeeds, and the ordering is not applied. Each is
+# matched as a whole line, so a comment that mentions either path does not decide it.
 _ai_tools_path_order__is_ordering_lost() {
-    [[ $'\n'"$1"$'\n' == *$'\n'"${_AI_TOOLS_PATH_ORDER__GUARD_FORMER}"$'\n'* && "$1" != *"${AI_TOOLS_PATH_ORDER__FRAGMENT}"* ]]
+    local lines=$'\n'"$1"$'\n'
+    [[ "${lines}" == *$'\n'"${_AI_TOOLS_PATH_ORDER__GUARD_FORMER}"$'\n'* && "${lines}" != *$'\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'* ]]
 }
 
 # ai_tools_path_order__repoint <file>... Point a guard line that names the FORMER fragment at the current one, in place,
-# and print `repointed<TAB><file>` for each file rewritten and `failed<TAB><file>` for one whose write failed, which can
-# have stopped part-way and left the file short. Returns 0 whichever it printed. A file that is missing, a symbolic
-# link, not readable or not writable is left as it is without a row; ai_tools_path_order__find_stale_operators names
-# the account where that leaves the ordering lost.
+# and print `repointed<TAB><file>` for each file rewritten and `failed<TAB><file>` for one a write failed on. Returns 0
+# whichever it printed. A file that is missing, a symbolic link, not readable or not writable is left as it is without
+# a row; ai_tools_path_order__find_stale_operators names the account where that leaves the ordering lost.
 #
 # This is the one edit this project makes to an operator's shell init without asking, and the bound on it is one line:
 # the guard line as `atr admin operators add` wrote it under the former name, matched whole, becomes the guard line it
-# writes today. Every other byte is written back as it was read, a mention of the former path in another line,
-# the trailing blank lines and a missing final newline included. Leaving the guard line as it stands would instead stop
-# the ordering applying at an upgrade, where no terminal exists to ask at.
+# writes today. The two names are of one length, so the line is written over itself at its offset and the file is not
+# truncated: no other byte is written, and a write that fails leaves the file at its length with every other line as it
+# was. The inode stays, and with it the owner, the mode, an ACL and a second hard link. Leaving the guard line as it
+# stands would instead stop the ordering applying at an upgrade, where no terminal exists to ask at.
 #
 # It does not write a sidecar. The fragment ships root-owned and the package replaces it, and the deduplication
 # and ordering it performs are unchanged, so the repointed line behaves as the old one did and a backup would preserve
 # a path resolving to a file that is gone.
 ai_tools_path_order__repoint() {
-    local LC_ALL=C   # a length counts bytes, which is what stat(1) reports
-    local f content former=$'\n'"${_AI_TOOLS_PATH_ORDER__GUARD_FORMER}"$'\n' current=$'\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'
+    local LC_ALL=C   # lengths and offsets count bytes, as stat(1) and dd(1) do
+    local f content before outcome
+    local former=$'\n'"${_AI_TOOLS_PATH_ORDER__GUARD_FORMER}"$'\n' current=$'\n'"${AI_TOOLS_PATH_ORDER__GUARD}"$'\n'
+    # A former name of another length would shift every byte after the line, which an overwrite in place cannot do.
+    (( ${#former} == ${#current} )) || return 0
     for f in "$@"; do
         [[ -f "${f}" && -r "${f}" && -w "${f}" && ! -L "${f}" ]] || continue
-        # A NUL byte does not survive a shell variable, so a file that holds one reads short and is left as it is.
+        # A NUL byte does not survive a shell variable, so a file that holds one reads short, its offsets are not
+        # the file's, and it is left as it is.
         _ai_tools_path_order__read_init_file content "${f}" 2>/dev/null || continue
         [[ "${#content}" == "$(stat -c %s -- "${f}" 2>/dev/null)" ]] || continue
         content=$'\n'"${content}"$'\n'
-        [[ "${content}" == *"${former}"* ]] || continue
+        outcome=""
         while [[ "${content}" == *"${former}"* ]]; do
-            content="${content%%"${former}"*}${current}${content#*"${former}"}"
+            before="${content%%"${former}"*}"
+            # The line feed ahead of the content and the one that opens the match cancel out, so the text
+            # before the match is as long as the line's offset in the file.
+            printf '%s' "${AI_TOOLS_PATH_ORDER__GUARD}" \
+                | dd of="${f}" oflag=seek_bytes seek="${#before}" conv=notrunc status=none 2>/dev/null \
+                || { outcome=failed; break; }
+            outcome=repointed
+            content="${before}${current}${content#*"${former}"}"
         done
-        content="${content#$'\n'}"
-        # Written through the existing inode, so the file keeps the owner, group and mode the account gave it -- this
-        # runs as root, and a fresh file would land root-owned.
-        if printf '%s' "${content%$'\n'}" > "${f}" 2>/dev/null; then
-            printf 'repointed\t%s\n' "${f}"
-        else
-            printf 'failed\t%s\n' "${f}"
-        fi
+        [[ -z "${outcome}" ]] || printf '%s\t%s\n' "${outcome}" "${f}"
     done
 }
 
@@ -315,8 +321,8 @@ ai_tools_path_order__find_shadowed_operators() {
 #   unreadable        <path>, an init file or the home directory, could not be read
 #   unreadable-link   <path> is a symbolic link whose target could not be read
 # An account in any other state does not print a row: a missing init file, a mention of the former path outside
-# the guard line, a file that names the current fragment beside the former guard line, and an account the database does
-# not hold. A link is read as the account it belongs to, and is not a finding by itself.
+# the guard line, a file that holds the current guard line beside the former one, and an account the database does not
+# hold. A link is read as the account it belongs to, and is not a finding by itself.
 #
 # A READ: the base package's %post repoints first and calls this after. It does not start a login shell: the accurate
 # reading executes the account's own init, which is a person's command to give rather than a transaction's.
