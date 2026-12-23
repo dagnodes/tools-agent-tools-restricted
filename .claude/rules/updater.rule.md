@@ -1118,13 +1118,15 @@ What it gives up is a vendor **republishing or withdrawing** a release it alread
 something else changes. What it keeps is everything that makes the pin a tamper gate: a modified entrypoint changes its
 checksum and a rotated key or repointed manifest changes the digest, and either takes the full path.
 
-`AI_TOOLS_ENTRYPOINT_PIN_REUSE=1` selects it, and the two unattended callers set it — the `ai-tools-relabel.service`
-unit and the agent package's `%post`. **`atr admin system entrypoints relabel` never does**, and by construction rather
-than by convention: the command clears the variable before it execs the helper, so the on-demand route re-checks
-the vendor's signature however it was invoked — the behaviour it documents and the one an administrator runs it for.
-(`sudo` scrubbing the environment says the same thing for the usual invocation; the unset is what carries the guarantee
-when root runs the command directly.) `ai-tools-bootstrap` leaves it unset too, so a fresh provision always verifies
-in full.
+`AI_TOOLS_ENTRYPOINT_PIN_REUSE=1` selects it, and each caller that runs without an administrator asking for a check sets
+it — the `ai-tools-relabel.service` unit, the `%post` of each agent package and of `ai-tools-selinux`,
+and `system post-upgrade` once it rewrote a provider list. A run reconciles every enabled agent, so an agent package
+whose own manifest does not declare a `release_manifest_url` sets it for the agents that do.
+**`atr admin system entrypoints relabel` never does**, and by construction rather than by convention: the command clears
+the variable before it execs the helper, so the on-demand route re-checks the vendor's signature however it was invoked
+— the behaviour it documents and the one an administrator runs it for. (`sudo` scrubbing the environment says the same
+thing for the usual invocation; the unset is what carries the guarantee when root runs the command directly.)
+`ai-tools-bootstrap` leaves it unset too, so a fresh provision always verifies in full.
 
 ### Three outcomes, and only one of them is tamper <a id="ref-section-b8h3"></a>
 

@@ -396,7 +396,7 @@ Three paths provision, all root, and each resolves its destinations
 through `ai_tools_control_plane__list_agent_config_dirs` (`control-plane.lib.sh`): `install.sh` (stages the datadir,
 seeds each kind into its shared root, then runs the assets reconcile) and `ai-tools-bootstrap`
 (`seed_managed_assets_step`, gated on the control plane being present) reuse the lib directly and offer the interactive
-version update; in the RPM **base**'s `%post` seeds each shared root and then reconciles, and the **agent package**'s
+version update; in the RPM **base**'s `%post` seeds each shared root and then reconciles, and each **agent package**'s
 `%post` reconciles, which links the shared roots into the directories each enabled agent reads. The scriptlets reuse
 the same lib under an explicit `bash` (a scriptlet is `/bin/sh`) and, being non-interactive, take the update confirm's
 default: a scriptlet run places an absent asset, replaces a managed copy older than the shipped version whole, without

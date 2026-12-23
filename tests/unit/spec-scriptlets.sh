@@ -326,12 +326,69 @@ else
     fi
 fi
 
+section "each agent package's %post holds one contract with the relabel helper (unit)"
+
+if [[ -z "${parsed:-}" ]]; then
+    note "the agents' %post" "rpmspec is absent on this host; the scriptlets were not run"
+else
+    mktestdir
+    # Each body runs as RPM ships it, with the host's trees moved into the testdir, the libraries at a directory
+    # that does not exist, so the asset links stay out of the case, and the two helpers stubs run through bash, since
+    # the testdir may sit on a noexec mount.
+    AGENT_CALLS="${TESTDIR}/agent-calls" AGENT_TREE="${TESTDIR}/agent-tree"
+    # shellcheck disable=SC2016  # the stubs' own expansions
+    printf '%s\n' 'echo "relabel reuse=${AI_TOOLS_ENTRYPOINT_PIN_REUSE:-unset}" >> "${AGENT_CALLS}"; exit "${RELABEL_STATUS}"' \
+        > "${TESTDIR}/relabel-stub.sh"
+    # shellcheck disable=SC2016
+    printf '%s\n' 'echo "admin $*" >> "${AGENT_CALLS}"; exit "${RECONCILE_STATUS}"' > "${TESTDIR}/agent-admin-stub.sh"
+    # run_agent_post <package> <relabel status> <reconcile status>: run the package's %post, its output in agent_out,
+    # its exit in agent_status and the helpers it called in agent_calls. Fails without a run on a leftover host path.
+    run_agent_post() {
+        local body leftover
+        body="$(awk -v header="%post -n $1" '$0 == header {open=1; next} /^%[a-z]/{open=0} open' <<< "${parsed}")"
+        body="${body//"-x /usr/local/libexec/ai-tools/ai-tools-relabel-agent"/"-r ${TESTDIR}/relabel-stub.sh"}"
+        body="${body//"/usr/local/libexec/ai-tools/ai-tools-relabel-agent"/"bash ${TESTDIR}/relabel-stub.sh"}"
+        body="${body//"/usr/local/libexec/ai-tools/ai-tools-admin"/"bash ${TESTDIR}/agent-admin-stub.sh"}"
+        body="${body//"/usr/local/lib/ai-tools"/"${TESTDIR}/absent-library"}"
+        body="${body//"/opt/ai-tools"/"${AGENT_TREE}"}"
+        body="${body//"/etc/codex"/"${AGENT_TREE}/etc-codex"}"
+        body="${body//"/usr/share/ai-tools"/"${AGENT_TREE}/share"}"
+        leftover="$(grep -vE '^[[:space:]]*#' <<< "${body}" | sed "s#${TESTDIR}##g" | grep -E '/(usr/local|opt|etc)/' || true)"
+        [[ -n "${body}" && -z "${leftover}" ]] || { agent_out="not run: ${leftover:-no %post}" agent_status=-1 agent_calls=""; return; }
+        rm -rf "${AGENT_TREE}"; mkdir -p "${AGENT_TREE}/.codex" "${AGENT_TREE}/.claude"; : > "${AGENT_CALLS}"
+        agent_status=0
+        agent_out="$(RELABEL_STATUS="$2" RECONCILE_STATUS="$3" AGENT_CALLS="${AGENT_CALLS}" sh -c "${body}" 2>&1)" || agent_status=$?
+        agent_calls="$(cat "${AGENT_CALLS}")"
+    }
+    for package in ai-tools-agents-claude-code-restricted ai-tools-agents-codex-restricted; do
+        run_agent_post "${package}" 0 0
+        if [[ "${agent_status}" == 0 && -z "${agent_out}" && "${agent_calls}" == $'relabel reuse=1\nadmin assets reconcile' ]]; then
+            pass "${package}: asks for the pin reuse, runs the assets reconcile after the relabel, and exits 0 without a line"
+        else
+            fail "${package}: exit ${agent_status}, calls [${agent_calls//$'\n'/; }], printed [${agent_out//$'\n'/ | }]"
+        fi
+        run_agent_post "${package}" 1 0
+        expected="${package}: could not verify or label the agent executable -- see: journalctl -t ai-tools-relabel-agent"
+        expected+=$'\n'"${package}: fix the reported problem, then run: atr admin system entrypoints relabel"
+        if [[ "${agent_status}" == 1 && "${agent_out}" == "${expected}" && "${agent_calls}" == *"admin assets reconcile" ]]; then
+            pass "${package}: a failed relabel prints the shared wording, the reconcile still runs, and the exit is the relabel's"
+        else
+            fail "${package}: a failed relabel exits ${agent_status}, calls [${agent_calls//$'\n'/; }], printed [${agent_out//$'\n'/ | }]"
+        fi
+        run_agent_post "${package}" 0 5
+        if [[ "${agent_status}" == 0 && "${agent_calls}" == *"admin assets reconcile" ]]; then
+            pass "${package}: a reconcile that fails leaves the exit at the relabel's 0"
+        else
+            fail "${package}: a failed reconcile exits ${agent_status}, calls [${agent_calls//$'\n'/; }]"
+        fi
+    done
+fi
+
 section "the transaction file trigger of ai-tools-base prints one upgrade note (unit)"
 
 if [[ -z "${parsed:-}" ]]; then
     note "the upgrade note" "rpmspec is absent on this host; the trigger was not run"
 else
-    mktestdir
     # The trigger's body as RPM ships it. It names two host paths, the helper and the library directory: the helper
     # becomes a stub run through bash, since the testdir may sit on a noexec mount, and the directory the checkout's.
     # A body that still names a path under /usr/local after that is not run, since it would reach the host's own files.

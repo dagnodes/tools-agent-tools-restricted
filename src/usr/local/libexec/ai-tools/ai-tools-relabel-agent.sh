@@ -303,8 +303,8 @@ observe_agent_entrypoint() {
 #
 #   AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 lets a run answer from the existing pin when no input that
 #   decides the verdict has changed, skipping two network fetches and a gpgv per agent. It is
-#   OPT-IN, and the two unattended callers are what it is for: the ai-tools-relabel.path watcher,
-#   which an upgrade can fire several times for one change, and the agent package's %post.
+#   OPT-IN, and the unattended callers are what it is for: the ai-tools-relabel.path watcher,
+#   which an upgrade can fire several times for one change, and the package scriptlets.
 #   `atr admin system entrypoints relabel` clears the variable before it execs this helper, so
 #   the on-demand command re-checks the vendor's signature every time -- the behaviour it
 #   documents. What reuse gives up, and what it keeps, are in updater.rule.md.

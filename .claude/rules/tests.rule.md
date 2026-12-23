@@ -1061,7 +1061,9 @@ and the escaping rule the spec's preamble states, held against the parsed text w
 From that parsed text it also runs the `ai-tools-base` transaction file trigger, over a stub of the helper and streams
 the checkout's own record writer prints: the one line at each exit of the check, the did-not-complete line for every
 stream that does not read whole, and a planted name that stays on that line; and it holds every package's scriptlets
-to not reading a kept file's state themselves. `spec-atr-names.sh` runs the `ai-tools-base` `%pre` the same way
+to not reading a kept file's state themselves. It runs each agent package's `%post` the same way over stubs
+of the helpers: the pin reuse asked for, the assets reconcile run whatever the relabel returned, one failure wording,
+and the relabel's status as the scriptlet's. `spec-atr-names.sh` runs the `ai-tools-base` `%pre` the same way
 over a fixture tree of the names `atr` takes: each of this project's forms passes, the stub in each compression `man`
 reads among them, each foreign entry exits 1 ahead of the account creation, a page that adds lines after the stub's
 request, the compressed stubs failing their tool's `-t` and a page past the stub's size, compressed or decompressed,

@@ -1580,8 +1580,8 @@ relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
     AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
         relabel_rc=$?
-        echo "ai-tools-agents-claude-code-restricted: entrypoint labelling failed; see 'journalctl -t ai-tools-relabel-agent'" >&2
-        echo "ai-tools-agents-claude-code-restricted: fix the cause and re-run: atr admin system entrypoints relabel" >&2
+        echo "ai-tools-agents-claude-code-restricted: could not verify or label the agent executable -- see: journalctl -t ai-tools-relabel-agent" >&2
+        echo "ai-tools-agents-claude-code-restricted: fix the reported problem, then run: atr admin system entrypoints relabel" >&2
     }
 fi
 # Link the shared assets into the directories each enabled agent reads them from: skills into
@@ -1626,15 +1626,17 @@ fi
 # binary the launcher is re-linked at. Offline and idempotent; no-ops while the toolchain is not
 # provisioned. Not swallowed: a mislabelled entrypoint refuses every launch, so the remedy is
 # reported and the scriptlet exits non-zero -- at its END, so the steps after it still run: a
-# session open at upgrade time makes the helper exit non-zero for a config directory it left. No
-# release-signing key ships for codex, so the pin reuse the claude scriptlet asks for has no pin
-# to reuse and is not requested.
+# session open at upgrade time makes the helper exit non-zero for a config directory it left.
+# PIN_REUSE as in the claude-code scriptlet: the helper reconciles every enabled agent, so without it
+# this run would fetch another agent's release manifest again. Codex's own manifest does not declare
+# a release_manifest_url, so its entrypoint takes the observed pin and the helper does not read the
+# variable for it.
 relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
-    %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
+    AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
         relabel_rc=$?
-        echo "ai-tools-agents-codex-restricted: entrypoint labelling failed; see 'journalctl -t ai-tools-relabel-agent'" >&2
-        echo "ai-tools-agents-codex-restricted: fix the cause and re-run: atr admin system entrypoints relabel" >&2
+        echo "ai-tools-agents-codex-restricted: could not verify or label the agent executable -- see: journalctl -t ai-tools-relabel-agent" >&2
+        echo "ai-tools-agents-codex-restricted: fix the reported problem, then run: atr admin system entrypoints relabel" >&2
     }
 fi
 # The base pins the 3770 setgid+sticky mode of an ENABLED agent's config directory only, and this
@@ -1655,6 +1657,9 @@ fi
 if [ -f /opt/ai-tools/orientation/AGENTS.md ] && command -v bash >/dev/null 2>&1; then
     bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__link_agent_memory >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__link_agent_memory /opt/ai-tools/orientation/AGENTS.md /opt/ai-tools/.codex AGENTS.md ai-tools" >/dev/null 2>&1 || :
 fi
+# The assets reconcile owns every enabled agent's links and reads the skills path linked in this scriptlet,
+# so this package ends on it as every provisioning path does. Best-effort and idempotent.
+%{ai_libexecdir}/ai-tools-admin assets reconcile >/dev/null 2>&1 || :
 exit "${relabel_rc}"
 
 %posttrans -n ai-tools-agents-codex-restricted
