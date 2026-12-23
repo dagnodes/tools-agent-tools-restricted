@@ -454,15 +454,16 @@ something the file lacks. A copy is spent only where every option is mentioned, 
 equals the file, so host-set values alone differ, and an inline comment or the spacing around `=` on the copy's line is
 a difference; one question per run then offers it for removal with the older copies it supersedes. One gate,
 `_ai_tools_admin__can_act_on_copies`, decides each removal of a copy, each removal printed for one and each prune
-of a merge copy rendered from one: discovery completed, the run took the file to a verdict, and the file and its copies
-read as that verdict read them, so a file the clock check stopped, one the live test refused and one whose comparison
-did not complete keep their copies with no removal printed. A copy whose comments are re-wrapped, whose lines are
-reordered or whose commented default changed is kept with its removal printed, since an automatic removal takes stronger
-evidence than a layout difference gives. A copy dated before the installation is named as an earlier version's template.
-The same treatment reaches a kept `*.conf` another package ships under `/etc/ai-tools`, which the command finds by its
-directory rather than by name. An additive merge could append an option block the file lacks, but it could never correct
-the prose of one already there, so `ai-tools-operator.conf(5)` is the single current statement of what an option means
-and the file points at the man page rather than restating it.
+of a merge copy rendered from one: discovery completed, the order of the file's copies read each time the run asked
+for it, the run took the file to a verdict, and the file and its copies read as that verdict read them, so a file
+the clock check stopped, one the live test refused and one whose comparison did not complete keep their copies with no
+removal printed. A copy whose comments are re-wrapped, whose lines are reordered or whose commented default changed is
+kept with its removal printed, since an automatic removal takes stronger evidence than a layout difference gives. A copy
+dated before the installation is named as an earlier version's template. The same treatment reaches a kept `*.conf`
+another package ships under `/etc/ai-tools`, which the command finds by its directory rather than by name. An additive
+merge could append an option block the file lacks, but it could never correct the prose of one already there,
+so `ai-tools-operator.conf(5)` is the single current statement of what an option means and the file points at the man
+page rather than restating it.
 
 **It makes two rewrites, and both are spelling.** The first is the kind prefix. A provider list an earlier release wrote
 with bare names is invalid under [the kind prefix](#the-shared-config-grammar-conflibsh), so every session start refuses

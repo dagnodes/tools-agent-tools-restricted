@@ -1340,7 +1340,7 @@ _ai_tools_admin__close_copy_block() {
     (( status == 2 )) || _ai_tools_admin__record_assessment "${file}" "${_AI_TOOLS_ADMIN__BLOCK_COPY_STATE}"
     case "${status}" in
         0)  if ! _ai_tools_admin__can_act_on_copies "${file}"; then
-                _pu_say info "$(_ai_tools_admin__format_copy_gate_refusal)"
+                _ai_tools_admin__report_copy_gate_refusal
                 return 0
             fi
             _ai_tools_admin__record_spent_copy "${file}" "${kind}" "${copy}"
@@ -1351,7 +1351,7 @@ _ai_tools_admin__close_copy_block() {
     esac
     (( ! _AI_TOOLS_ADMIN__BLOCK_HAS_PENDING_MERGE )) || _ai_tools_admin__record_left_item merge
     if ! _ai_tools_admin__can_act_on_copies "${file}"; then
-        _pu_say info "$(_ai_tools_admin__format_copy_gate_refusal)"
+        _ai_tools_admin__report_copy_gate_refusal
         return 0
     fi
     _ai_tools_admin__read_removal_candidates copies "${file}" "${copy}" || return 0
@@ -2054,9 +2054,11 @@ _ai_tools_admin__collect_baseline_copies() {
     done
 }
 
-# _ai_tools_admin__collect_merge_copies <root>: list each root-owned <copy>-merge under the scanned locations
-# into _AI_TOOLS_ADMIN__MERGE_COPIES, with the identity read for it in _AI_TOOLS_ADMIN__MERGE_COPY_IDENTITIES, the names
-# _pu_prune_merge_copies takes. A walk that did not complete is recorded and leaves discovery incomplete.
+# _ai_tools_admin__collect_merge_copies <root>: list each root-owned <copy>-merge under the scanned locations, <copy>
+# a baseline copy's name (ai_tools_conf__parse_baseline_copy_name), into _AI_TOOLS_ADMIN__MERGE_COPIES,
+# with the identity read for it in _AI_TOOLS_ADMIN__MERGE_COPY_IDENTITIES, the names _pu_prune_merge_copies takes;
+# another file whose name ends in -merge is not this command's and is left as it is. A walk that did not complete is
+# recorded and leaves discovery incomplete.
 _ai_tools_admin__collect_merge_copies() {
     local root="$1" dir list status copy
     local -a found=()
@@ -2072,6 +2074,7 @@ _ai_tools_admin__collect_merge_copies() {
         mapfile -d '' -t -O "${#found[@]}" found < "${list}"
     done
     for copy in "${found[@]+"${found[@]}"}"; do
+        ai_tools_conf__parse_baseline_copy_name "${copy%-merge}" || continue
         _AI_TOOLS_ADMIN__MERGE_COPIES+=("${copy}"); _AI_TOOLS_ADMIN__MERGE_COPY_IDENTITIES+=("$(_ai_tools_admin__read_copy_identity "${copy}")")
     done
 }
@@ -2236,11 +2239,13 @@ _ai_tools_admin__record_assessment() { _AI_TOOLS_ADMIN__ASSESSED_COPY_STATES["$1
 # in _AI_TOOLS_ADMIN__COPY_STATE_* for the caller. Otherwise returns 1 with _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL
 # `incomplete`, `unassessed` or `changed`: a file the clock check stopped, one whose live test refused it and one
 # whose comparison did not complete are each unassessed, and an order that does not read is recorded
-# (_ai_tools_admin__record_order_failure) and incomplete.
+# (_ai_tools_admin__record_order_failure) and incomplete, here and at every later call for <file> in the run.
 _ai_tools_admin__can_act_on_copies() {
     local file="$1" state_status=0
     _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=""
-    if ! _ai_tools_admin__is_discovery_complete; then _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=incomplete; return 1; fi
+    if ! _ai_tools_admin__is_discovery_complete || [[ -n "${_AI_TOOLS_ADMIN__ORDER_FAILED_FILES[${file}]+set}" ]]; then
+        _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=incomplete; return 1
+    fi
     if [[ -z "${_AI_TOOLS_ADMIN__ASSESSED_COPY_STATES[${file}]+set}" ]]; then
         _AI_TOOLS_ADMIN__COPY_GATE_REFUSAL=unassessed; return 1
     fi
@@ -2262,6 +2267,13 @@ _ai_tools_admin__format_copy_gate_refusal() {
         unassessed) printf 'copies kept -- the file was not compared, so removal may be unsafe' ;;
         *)          printf 'copies kept -- the file or its copies changed during this run, so removal may be unsafe' ;;
     esac
+}
+
+# _ai_tools_admin__report_copy_gate_refusal: print the gate's refusal at a block's close, and leave a warning where it
+# is a change, since a second run compares the file again; an incomplete check is counted where it was read.
+_ai_tools_admin__report_copy_gate_refusal() {
+    _pu_say info "$(_ai_tools_admin__format_copy_gate_refusal)"
+    [[ "${_AI_TOOLS_ADMIN__COPY_GATE_REFUSAL}" != changed ]] || _ai_tools_admin__record_left_item warning
 }
 
 # _ai_tools_admin__is_copy_list_current <file> <copy>... -- <identity>...: succeed where the accepted copies of <file>,

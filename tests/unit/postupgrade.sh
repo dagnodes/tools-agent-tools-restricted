@@ -2205,6 +2205,64 @@ else
     fail "the prune over a gone, an unplaced and a placed merge copy (exit ${pu_rc}): ${out}"
 fi
 
+# A name that ends in -merge after text no baseline copy's name has is not a merge copy: the run leaves the file, beside
+# a merge copy without its baseline copy, whose removal shows the prune ran.
+reset_root
+printf 'A=1\n' > "${KV_FILE}"
+printf 'mine\n' > "${KV_FILE}.misc.shipped-merge"; printf 'stale\n' > "${KV_FILE}.rpmnew-merge"
+chmod 600 "${KV_FILE}.misc.shipped-merge" "${KV_FILE}.rpmnew-merge"
+run_pu_rc
+if [[ "${pu_rc}" == 0 && "$(cat "${KV_FILE}.misc.shipped-merge" 2>/dev/null)" == mine && ! -e "${KV_FILE}.rpmnew-merge" ]]; then
+    pass "the prune leaves a root file whose name is not a merge copy's, and removes a merge copy without its baseline copy"
+else
+    fail "a name ending in -merge that no baseline copy has (exit ${pu_rc}): ${out}"
+fi
+
+# An order that stops ending at the copy discovery chose holds back the file's merge copies for the rest of the run,
+# as it does its copies: a newer copy placed after discovery leaves each one. The same group left alone is the control,
+# whose older copy's merge copy is removed.
+order_group() {
+    kv_group 2024-01-01
+    printf 'A=1\n#OTHER=1\n' > "${KV_FILE}.rpmnew"; touch -d 2024-02-01 "${KV_FILE}.rpmnew"
+}
+order_group
+pu_sourced "eval \"real_\$(declare -f _ai_tools_admin__print_walk_failures)\"
+    _ai_tools_admin__print_walk_failures() { touch -d 2024-03-01 $(printf '%q' "${KV_COPY}"); real__ai_tools_admin__print_walk_failures; }"
+if [[ "${check_rc}" == 5 && -f "${KV_FILE}.rpmnew" && -f "${KV_COPY}" && "$(cat "${KV_COPY}-merge" 2>/dev/null)" == stale \
+      && "${out}" != *"• removed"* ]]; then
+    assert_msg MSG-V3X2 "${out}" "an order that changed after discovery is named"
+    pass "an order that changed after discovery leaves the file's merge copies with its copies, at exit 5"
+else
+    fail "an order that changed after discovery (exit ${check_rc}): ${out}"
+fi
+order_group
+run_pu_rc
+if [[ "${pu_rc}" == 4 && ! -e "${KV_COPY}-merge" && -f "${KV_FILE}.rpmnew-merge" ]]; then
+    pass "control: with the order unchanged the older copy's merge copy is removed and the newest copy's is placed"
+else
+    fail "control: the same group with its order unchanged (exit ${pu_rc}): ${out}"
+fi
+
+# A file edited between its comparison and its block's close keeps its copy and leaves a warning at exit 4, so the run
+# does not close as complete over a copy it kept; the unedited pair is the control, removed at exit 0.
+reset_root
+printf 'A=1\n' > "${KV_FILE}"; printf 'A=2\n' > "${KV_FILE}.rpmnew"
+pu_sourced "eval \"real_\$(declare -f _ai_tools_admin__close_copy_block)\"
+    _ai_tools_admin__close_copy_block() { printf 'A=1\nB=3\n' > $(printf '%q' "${KV_FILE}"); real__ai_tools_admin__close_copy_block \"\$@\"; }"
+if [[ "${check_rc}" == 4 && -f "${KV_FILE}.rpmnew" && "${out}" == *"copies kept -- the file or its copies changed during this run"* \
+      && "${out}" == *"Post-upgrade complete -- 1 warning"* ]]; then
+    pass "a file edited before its block closes keeps its copy and is a warning left at exit 4"
+else
+    fail "a file edited before its block closes (exit ${check_rc}): ${out}"
+fi
+printf 'A=1\n' > "${KV_FILE}"
+run_pu_rc
+if [[ "${pu_rc}" == 0 && ! -e "${KV_FILE}.rpmnew" ]]; then
+    pass "control: the unedited pair's copy is removed at exit 0"
+else
+    fail "control: the unedited pair (exit ${pu_rc}): ${out}"
+fi
+
 # A comparison that cannot complete keeps the copy and names the failure, at exit 5, and is not read as current.
 # The caller's handling of find_new_keys' status 2 is driven with the function replaced; the read failure itself,
 # with the key reader failing over the copy alone, so the real find_new_keys returns that status.
