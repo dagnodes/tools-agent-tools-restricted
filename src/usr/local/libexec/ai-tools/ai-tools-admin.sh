@@ -1535,9 +1535,18 @@ _ai_tools_admin__record_incomplete_comparison() {
     _ai_tools_admin__record_incomplete_reading
 }
 
+# _ai_tools_admin__record_unread_comparison <what> <file> <copy> <unread>: the comparison of <what> in <file> and <copy>
+# did not complete because <unread> could not be read -- a path, sanitized, or `a file` where the reader does not say
+# which -- so the copy is kept and the reading is incomplete.
+_ai_tools_admin__record_unread_comparison() {
+    warn MSG-X6N4 "could not compare the $1 in $(_ai_tools_admin__sanitize "$2") and $(_ai_tools_admin__sanitize "$3") because $4 could not be read -- the copy is kept"
+    _ai_tools_admin__record_incomplete_reading
+}
+
 # _pu_prose <file>: the file's comment prose as one word stream -- comment lines with their `#` removed, the commented
 # defaults (`#KEY=value`, `# KEY=value`) left out as settings, and whitespace collapsed -- so a comment that was only
-# re-wrapped reads as unchanged and a reworded one does not.
+# re-wrapped reads as unchanged and a reworded one does not. Returns non-zero where <file> did not read, which each
+# caller reads as a comparison that did not complete.
 _pu_prose() {
     sed -n '/^[[:space:]]*#/{/^[[:space:]]*#[[:space:]]\{0,1\}[A-Za-z_][A-Za-z0-9_]*=/d;s/^[[:space:]]*#//;p;}' "$1" \
         2>/dev/null | tr -s '[:space:]' ' '
@@ -1730,7 +1739,7 @@ _pu_prune_merge_copies() {
 # since automatic removal wants stronger evidence than a re-wrapped comment gives. One rendering of the merge copy,
 # in the run's scratch, decides both what the block says and that verdict, which the block's close takes.
 _pu_keyval() {
-    local deployed="$1" baseline_copy="$2" key page status=0 prose_same=1 rendering verdict=1
+    local deployed="$1" baseline_copy="$2" key page status=0 prose_same=1 rendering verdict=1 file_prose copy_prose
     local -a new_keys=() own_keys=()
     ai_tools_conf__find_new_keys new_keys "${deployed}" "${baseline_copy}" || status=$?
     case "${status}" in
@@ -1738,14 +1747,21 @@ _pu_keyval() {
             for key in "${new_keys[@]}"; do _pu_say act "  ${key}"; done
             _pu_say info "each is optional, and an unmentioned key keeps its default -- copy the blocks you want" ;;
         1)  _pu_say ok "every option this version documents is mentioned" ;;
-        *)  _ai_tools_admin__record_incomplete_comparison "${deployed}" "${baseline_copy}" "the options were not compared: a file could not be read"
+        *)  _ai_tools_admin__record_unread_comparison options "${deployed}" "${baseline_copy}" "a file"
             return 0 ;;
     esac
     _pu_own_keys own_keys "${deployed}" "${baseline_copy}"
     (( ${#own_keys[@]} == 0 )) || _pu_say ok "set on this host, and kept as set: ${own_keys[*]}"
 
     page="ai-tools-${deployed##*/}"
-    if [[ "$(_pu_prose "${deployed}")" != "$(_pu_prose "${baseline_copy}")" ]]; then
+    if ! file_prose="$(_pu_prose "${deployed}")"; then
+        _ai_tools_admin__record_unread_comparison comments "${deployed}" "${baseline_copy}" "$(_ai_tools_admin__sanitize "${deployed}")"
+        return 0
+    elif ! copy_prose="$(_pu_prose "${baseline_copy}")"; then
+        _ai_tools_admin__record_unread_comparison comments "${deployed}" "${baseline_copy}" "$(_ai_tools_admin__sanitize "${baseline_copy}")"
+        return 0
+    fi
+    if [[ "${file_prose}" != "${copy_prose}" ]]; then
         prose_same=0
         if [[ -r "/usr/local/share/man/man5/${page}.5" ]]; then
             _pu_say act "the comments differ from this version's -- the current wording is in ${page}(5)"
@@ -1898,6 +1914,8 @@ _AI_TOOLS_ADMIN__MERGE_COPIES=()
 _AI_TOOLS_ADMIN__MERGE_COPY_IDENTITIES=()
 _AI_TOOLS_ADMIN__MANAGED_PAIR_LINES=()
 _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS=0
+_AI_TOOLS_ADMIN__MANAGED_PAIRS_DETAIL=""
+_AI_TOOLS_ADMIN__MANAGED_PAIRS_REFUSALS=()
 _AI_TOOLS_ADMIN__ASSET_LINES=()
 _AI_TOOLS_ADMIN__ASSETS_STATUS=0
 _AI_TOOLS_ADMIN__FAILED_WALK_DIRS=()
@@ -1942,7 +1960,7 @@ _ai_tools_admin__record_order_failure() {
 # file keeps its treatment and label; any other takes `keyval` for a `*.conf` and `show` otherwise.
 _ai_tools_admin__collect_baseline_copies() {
     local root="$1" entry file kind label dir list status candidate line
-    local -a found=() candidates=() copies=()
+    local -a found=() candidates=() copies=() pair_collector_lines=()
     local -A discovered=() has_copy=() registry_kind=() registry_label=() untrusted_seen=()
     for entry in "${POSTUPGRADE_FILES[@]}"; do
         IFS='|' read -r file kind label <<< "${entry}"
@@ -1994,8 +2012,22 @@ _ai_tools_admin__collect_baseline_copies() {
     done
     _ai_tools_admin__collect_merge_copies "${root}"
     _ai_tools_admin__read_kept_copies _AI_TOOLS_ADMIN__KEPT_COPIES "${root}" || _ai_tools_admin__record_walk_failure "${root:-/}" 1 kept-copies
-    ai_tools_records_base__read_collector _AI_TOOLS_ADMIN__MANAGED_PAIR_LINES _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS _pu_managed_pairs "${root}"
-    (( _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS == 0 )) || _AI_TOOLS_ADMIN__DISCOVERY_FAILURE_COUNT=$(( _AI_TOOLS_ADMIN__DISCOVERY_FAILURE_COUNT + 1 ))
+    # The managed-pairs collector ends on a reader's failure with an `error` line naming it, which is its detail and not
+    # a pair.
+    ai_tools_records_base__read_collector pair_collector_lines _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS _pu_managed_pairs "${root}"
+    for line in "${pair_collector_lines[@]+"${pair_collector_lines[@]}"}"; do
+        case "${line}" in
+            error$'\t'refusal$'\t'*) _AI_TOOLS_ADMIN__MANAGED_PAIRS_REFUSALS+=("${line#error$'\t'refusal$'\t'}") ;;
+            error$'\t'*)            _AI_TOOLS_ADMIN__MANAGED_PAIRS_DETAIL="${line#error$'\t'}"
+                                     _AI_TOOLS_ADMIN__MANAGED_PAIRS_DETAIL="${_AI_TOOLS_ADMIN__MANAGED_PAIRS_DETAIL#status$'\t'}" ;;
+            *)                       _AI_TOOLS_ADMIN__MANAGED_PAIR_LINES+=("${line}") ;;
+        esac
+    done
+    if (( _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS != 0 )) || [[ -n "${_AI_TOOLS_ADMIN__MANAGED_PAIRS_DETAIL}" ]] \
+            || (( ${#_AI_TOOLS_ADMIN__MANAGED_PAIRS_REFUSALS[@]} > 0 )); then
+        (( _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS != 0 )) || _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS=1
+        _AI_TOOLS_ADMIN__DISCOVERY_FAILURE_COUNT=$(( _AI_TOOLS_ADMIN__DISCOVERY_FAILURE_COUNT + 1 ))
+    fi
     # The asset collector's agent resolver reads operator.conf's agent list, so an operator.conf that fails the live
     # test holds the collector back, interactively and under `--check`; the file's own refusal is its one reading.
     status=0; _ai_tools_admin__check_live_file "$(_ai_tools_admin__get_registry_operator_conf_path "${root}")" || status=$?
@@ -2108,7 +2140,7 @@ _ai_tools_admin__evaluate_settings_copy() {
 # into the run's private scratch (_ai_tools_admin__render_scratch_merge_copy), since it carries the live values.
 # The block's verdict is _pu_keyval's own rendering; this one is the reading again that precedes a removal.
 _ai_tools_admin__evaluate_kv_copy() {
-    local file="$1" copy="$2" status=0 rendering result=1
+    local file="$1" copy="$2" status=0 rendering result=1 file_prose copy_prose
     local -a new_keys=()
     ai_tools_conf__find_new_keys new_keys "${file}" "${copy}" || status=$?
     case "${status}" in
@@ -2116,7 +2148,10 @@ _ai_tools_admin__evaluate_kv_copy() {
         1) ;;
         *) _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE="the options were not compared: a file could not be read"; return 2 ;;
     esac
-    [[ "$(_pu_prose "${file}")" == "$(_pu_prose "${copy}")" ]] || return 1
+    if ! file_prose="$(_pu_prose "${file}")" || ! copy_prose="$(_pu_prose "${copy}")"; then
+        _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE="the comments were not compared: a file could not be read"; return 2
+    fi
+    [[ "${file_prose}" == "${copy_prose}" ]] || return 1
     if ! _ai_tools_admin__render_scratch_merge_copy rendering "${file}" "${copy}"; then
         _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE="the merge copy could not be rendered"; return 2
     fi
@@ -2503,13 +2538,41 @@ _ai_tools_admin__print_walk_failures() {
     local i
     for i in "${!_AI_TOOLS_ADMIN__FAILED_WALK_DIRS[@]}"; do _ai_tools_admin__report_walk_failure "${_AI_TOOLS_ADMIN__FAILED_WALK_DIRS[i]}" "${_AI_TOOLS_ADMIN__FAILED_WALK_STATUSES[i]}"; done
     if (( _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS != 0 )); then
-        warn MSG-G4B7 "Could not list the managed files declared in the agent manifests (exit status ${_AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS}). All baseline copies were kept. Run atr admin system post-upgrade again."
+        _ai_tools_admin__report_managed_pairs_failure
         _ai_tools_admin__record_incomplete_reading
     fi
     if (( _AI_TOOLS_ADMIN__ASSETS_STATUS != 0 )); then
         warn MSG-Q9B5 "Could not check the shared assets (exit status ${_AI_TOOLS_ADMIN__ASSETS_STATUS}). All baseline copies were kept. Run atr admin system post-upgrade again."
         _ai_tools_admin__record_incomplete_reading
     fi
+}
+
+# _ai_tools_admin__report_managed_pairs_failure: MSG-G4B7 for a managed-pairs listing that did not complete -- each
+# refusal a provider reader wrote on a line of its own, with its code, or the reader and its status -- and the remedy:
+# the manifest to correct where a reader refused an entry, a second run otherwise.
+_ai_tools_admin__report_managed_pairs_failure() {
+    local refusal detail="${_AI_TOOLS_ADMIN__MANAGED_PAIRS_DETAIL:-the managed-pairs collector exited with status ${_AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS}}"
+    warn MSG-G4B7 "Could not list all managed files declared in the agent manifests."
+    if (( ${#_AI_TOOLS_ADMIN__MANAGED_PAIRS_REFUSALS[@]} > 0 )); then
+        for refusal in "${_AI_TOOLS_ADMIN__MANAGED_PAIRS_REFUSALS[@]}"; do
+            printf '    %s\n' "$(_ai_tools_admin__sanitize "${refusal}")" >&2
+        done
+        printf '  All baseline copies were kept. Correct the manifest entry, then run atr admin system post-upgrade again.\n' >&2
+        return 0
+    fi
+    printf '  %s.\n' "$(_ai_tools_admin__sanitize "${detail^}")" >&2
+    printf '  All baseline copies were kept. Run atr admin system post-upgrade again.\n' >&2
+}
+
+# _ai_tools_admin__format_managed_pairs_failure: the detail of the managed-pairs `error` row -- each refusal
+# and the reader's status, joined by "; ".
+_ai_tools_admin__format_managed_pairs_failure() {
+    local detail="" refusal
+    for refusal in "${_AI_TOOLS_ADMIN__MANAGED_PAIRS_REFUSALS[@]+"${_AI_TOOLS_ADMIN__MANAGED_PAIRS_REFUSALS[@]}"}"; do
+        detail+="${detail:+; }${refusal}"
+    done
+    [[ -z "${_AI_TOOLS_ADMIN__MANAGED_PAIRS_DETAIL}" ]] || detail+="${detail:+; }${_AI_TOOLS_ADMIN__MANAGED_PAIRS_DETAIL}"
+    printf '%s' "${detail:-the managed-pairs collector exited with status ${_AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS}}"
 }
 
 # _ai_tools_admin__report_walk_failure <dir> <status>: one walk under <dir> that did not complete, named and counted
@@ -2551,35 +2614,56 @@ _pu_ask_gaps() {
 
 # _pu_managed_pairs <root>: "<live>\t<reference>" per managed file an installed agent's manifest declares
 # (ai_tools_providers__list_agent_managed_files), both paths under <root>. The manifests are read under <root> as well,
-# so the unit suite drives the check against fixture manifests. Each reader is read with its exit status
-# (ai_tools_records_base__read_collector), and a reader that fails is this collector's failure: it returns that status
-# after the pairs it read, and 1, printing nothing, when the provider library did not load.
+# so the unit suite drives the check against fixture manifests. Each provider reader is read with its exit status
+# (ai_tools_records_base__read_collector) and its stderr apart (_ai_tools_admin__run_capturing_stderr): a reader
+# that exits non-zero or writes a refusal is this collector's failure, which prints the pairs it read and then its
+# `error` lines (_ai_tools_admin__end_on_reader_failure), and returns 1, printing nothing, when the provider library did
+# not load.
 _pu_managed_pairs() {
-    local root="$1" agent_line agent pair_line live reference agents_status=0 pairs_status=0
+    local root="$1" agent_line agent pair_line live reference agents_status=0 pairs_status=0 refusals
     local -a agent_lines=() pair_lines=()
     declare -F ai_tools_providers__list_agent_managed_files >/dev/null 2>&1 || return 1
     # shellcheck disable=SC2034  # read by the provider functions this one calls, which see it through dynamic scope
     local AI_TOOLS_AGENTS_DIR="${root}${AI_TOOLS_AGENTS_DIR}"
-    ai_tools_records_base__read_collector agent_lines agents_status _ai_tools_admin__run_quietly \
+    refusals="${_AI_TOOLS_ADMIN__POST_UPGRADE_SCRATCH}/managed-pairs.stderr"
+    ai_tools_records_base__read_collector agent_lines agents_status _ai_tools_admin__run_capturing_stderr "${refusals}" \
         ai_tools_providers__list_installed_agents
-    (( agents_status == 0 )) || return "${agents_status}"
+    _ai_tools_admin__end_on_reader_failure "${agents_status}" "${refusals}" "the installed-agent reader" || return $?
     for agent_line in "${agent_lines[@]+"${agent_lines[@]}"}"; do
         IFS=$'\t' read -r agent _ _ <<< "${agent_line}"
         [[ -n "${agent}" ]] || continue
-        ai_tools_records_base__read_collector pair_lines pairs_status _ai_tools_admin__run_quietly \
+        ai_tools_records_base__read_collector pair_lines pairs_status _ai_tools_admin__run_capturing_stderr "${refusals}" \
             ai_tools_providers__list_agent_managed_files "${agent}"
         for pair_line in "${pair_lines[@]+"${pair_lines[@]}"}"; do
             IFS=$'\t' read -r live reference <<< "${pair_line}"
             printf '%s\t%s\n' "${root}${live}" "${root}${reference}"
         done
-        (( pairs_status == 0 )) || return "${pairs_status}"
+        _ai_tools_admin__end_on_reader_failure "${pairs_status}" "${refusals}" "the managed-file reader for ${agent}" \
+            || return $?
     done
 }
 
-# _ai_tools_admin__run_quietly <command> [<arg>...]: run <command> with its stderr discarded, the reader a collector's
-# own readers run through: a provider resolver reports a refusal on stderr, which the report names from the collector's
-# status.
-_ai_tools_admin__run_quietly() { "$@" 2>/dev/null; }
+# _ai_tools_admin__run_capturing_stderr <file> <command> [<arg>...]: run <command> with its stderr written to <file>,
+# the reader a collector's own readers run through: a provider resolver reports a refusal on stderr, which the collector
+# names (_ai_tools_admin__end_on_reader_failure).
+_ai_tools_admin__run_capturing_stderr() { local stderr_file="$1"; shift; "$@" 2>"${stderr_file}"; }
+
+# _ai_tools_admin__end_on_reader_failure <status> <stderr-file> <reader>: succeed where the reader exited 0 and left
+# <stderr-file> empty. Otherwise print an `error\trefusal\t<text>` line per refusal the reader wrote, its text and its
+# code, and an `error\tstatus\t<detail>` line naming <reader> and a status other than 0, and return <status>, or 1
+# for a refusal at status 0.
+_ai_tools_admin__end_on_reader_failure() {
+    local status="$1" stderr_file="$2" reader="$3" line code="" refusal_written=0
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        if [[ "${line}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then code="${line}"; continue; fi
+        [[ -n "${line}" ]] || continue
+        printf 'error\trefusal\t%s%s\n' "${line#ai-tools: }" "${code:+ (${code})}"; code=""; refusal_written=1
+    done 2>/dev/null < "${stderr_file}"
+    (( status != 0 || refusal_written )) || return 0
+    (( status == 0 )) || printf 'error\tstatus\t%s exited with status %s\n' "${reader}" "${status}"
+    (( status != 0 )) || status=1
+    return "${status}"
+}
 
 # _pu_merge_command <file> <copy>: the command that merges a file with its package copy side by side, the file
 # on the left. sudoedit reads each as root into a temporary copy the invoking user owns, runs the merge tool
@@ -2708,10 +2792,11 @@ _pu_asset_report() {
 # so a name holding a line feed is one entry. A .shipped is listed only where its name parses as a baseline copy's
 # and the copy test accepts it: an entry the test refuses is an untrusted copy, reported as that, and a name outside
 # the grammar is not a copy this stack wrote. A .bak set aside keeps its owner, which may be the sandbox account's,
-# and no command reads one. Returns 1 when a directory walk failed, with the entries it did list.
+# and no command reads one. Returns 1 when a directory walk failed, with the entries it did list, and when the sort did
+# not complete or did not give back every entry, with none.
 _ai_tools_admin__read_kept_copies() {
     local -n _pu_kept_out="$1"
-    local root="$2" dir list status failed=0 path base day number quoted index
+    local root="$2" dir list status failed=0 path base day number quoted index sorted
     local -a found=() keys=()
     _pu_kept_out=()
     list="${_AI_TOOLS_ADMIN__POST_UPGRADE_SCRATCH}/kept-copies"
@@ -2750,11 +2835,14 @@ _ai_tools_admin__read_kept_copies() {
         printf -v base '%s\t%s\t%s\t%s' "${quoted}" "${day}" "${number}" "${index}"
         keys+=("${base}")
     done
-    if (( ${#keys[@]} > 0 )); then
-        while IFS=$'\t' read -r _ _ _ index; do
-            _pu_kept_out+=("${found[index]}")
-        done < <(printf '%s\n' "${keys[@]}" | LC_ALL=C sort -t $'\t' -k1,1 -k2,2n -k3,3n -k4,4n)
+    (( ${#keys[@]} > 0 )) || return "${failed}"
+    if ! sorted="$(printf '%s\n' "${keys[@]}" | LC_ALL=C sort -t $'\t' -k1,1 -k2,2n -k3,3n -k4,4n)"; then
+        _pu_kept_out=(); return 1
     fi
+    while IFS=$'\t' read -r _ _ _ index; do
+        _pu_kept_out+=("${found[index]}")
+    done <<< "${sorted}"
+    if (( ${#_pu_kept_out[@]} != ${#keys[@]} )); then _pu_kept_out=(); return 1; fi
     return "${failed}"
 }
 
@@ -2977,6 +3065,7 @@ _pu_read_collector() {
 # predicate the report does. The caller reads the outcome off the report state, ai_tools_records_base__get_exit_status.
 _pu_run_check() {
     local root="$1" file kind copy index status key line state stype path detail live reference collector_line
+    local file_prose copy_prose
     local -a new_keys=() entries=() clock_paths=() copies=() clock_whens=() clock_ahead=()
     ai_tools_records_base__begin_report
     _pu_kind_findings "${root}"
@@ -2984,7 +3073,7 @@ _pu_run_check() {
     _ai_tools_admin__collect_baseline_copies "${root}"
     for index in "${!_AI_TOOLS_ADMIN__FAILED_WALK_DIRS[@]}"; do
         case "${_AI_TOOLS_ADMIN__FAILED_WALK_ITEMS[index]}" in
-            kept-copies)  detail="the walk for the kept copies did not complete" ;;
+            kept-copies)  detail="could not list all kept copies" ;;
             merge-copies) detail="the walk for the merge copies under ${_AI_TOOLS_ADMIN__FAILED_WALK_DIRS[index]} exited ${_AI_TOOLS_ADMIN__FAILED_WALK_STATUSES[index]}" ;;
             *)            detail="the walk under ${_AI_TOOLS_ADMIN__FAILED_WALK_DIRS[index]} exited ${_AI_TOOLS_ADMIN__FAILED_WALK_STATUSES[index]}" ;;
         esac
@@ -3023,8 +3112,13 @@ _pu_run_check() {
                 1) ;;
                 *) _pu_write_finding error file "${file}" "options not compared: ${file} or ${copy} could not be read" options ;;
             esac
-            [[ "$(_pu_prose "${file}")" == "$(_pu_prose "${copy}")" ]] \
-                || _pu_write_finding rpmnew-differs file "${file}" "comments" ;;
+            if ! file_prose="$(_pu_prose "${file}")"; then
+                _pu_write_finding error file "${file}" "comments not compared: ${file} could not be read" comments
+            elif ! copy_prose="$(_pu_prose "${copy}")"; then
+                _pu_write_finding error file "${file}" "comments not compared: ${copy} could not be read" comments
+            elif [[ "${file_prose}" != "${copy_prose}" ]]; then
+                _pu_write_finding rpmnew-differs file "${file}" "comments"
+            fi ;;
         review)
             _pu_write_finding rpmnew-review file "${file}" "sudoers grant" ;;
         *)
@@ -3050,7 +3144,7 @@ _pu_run_check() {
 
     if declare -F ai_tools_providers__find_managed_file_missing_keys >/dev/null 2>&1; then
         (( _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS == 0 )) || _pu_write_finding error directory "${root}/etc" \
-            "the managed-pairs collector exited ${_AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS}" managed-pairs
+            "$(_ai_tools_admin__format_managed_pairs_failure)" managed-pairs
         for collector_line in "${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]+"${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]}"}"; do
             IFS=$'\t' read -r live reference <<< "${collector_line}"
             _ai_tools_admin__check_live_file "${live}" || continue
@@ -3231,21 +3325,28 @@ _pu_kind_findings() {
 # database, so the suite prefixes both. Nothing is listed where that file does not pass the live test, so no registry is
 # reported or migrated from an OPERATORS list another account could have written; the callers take the test in the main
 # shell first (_ai_tools_admin__get_registry_operator_conf_path), so this reader, run in a subshell, reads the verdict
-# already made.
+# already made. An absent OPERATORS does not list an operator, and an account the database does not hold (getent exit 2)
+# is passed over; an OPERATORS read that did not complete, an account database read that failed otherwise,
+# and a registry whose state did not read end the collector at a non-zero status after the lines it printed, which each
+# caller reads.
 _ai_tools_admin__get_registry_operator_conf_path() {
     if [[ -n "$1" ]]; then printf '%s' "$1/etc/ai-tools/operator.conf"; else printf '%s' "${AI_TOOLS_OPERATOR_CONF:-${OPERATOR_CONF}}"; fi
 }
 _pu_registry_list() {
-    local root="$1" user home uid state path conf
+    local root="$1" user home uid state path conf read_status=0 account account_status
     local -a operators=()
     conf="$(_ai_tools_admin__get_registry_operator_conf_path "${root}")"
     _ai_tools_admin__check_live_file "${conf}" || return 0
-    ai_tools_conf__read_list operators "${conf}" OPERATORS 2>/dev/null || return 0
-    for user in "${operators[@]}"; do
-        home="$(getent passwd "${user}" 2>/dev/null | cut -d: -f6)" || home=""
-        uid="$(id -u "${user}" 2>/dev/null)" || continue
+    ai_tools_conf__read_list operators "${conf}" OPERATORS 2>/dev/null || read_status=$?
+    (( read_status != 1 )) || return 0
+    (( read_status == 0 )) || return "${read_status}"
+    for user in "${operators[@]+"${operators[@]}"}"; do
+        account_status=0; account="$(getent passwd "${user}" 2>/dev/null)" || account_status=$?
+        (( account_status != 2 )) || continue
+        (( account_status == 0 )) || return "${account_status}"
+        IFS=: read -r _ _ uid _ _ home _ <<< "${account}"
         [[ -n "${home}" ]] || continue
-        IFS=$'\t' read -r state path < <(ai_tools_conf__resolve_registry "${root}${home}/.config/ai-tools")
+        IFS=$'\t' read -r state path < <(ai_tools_conf__resolve_registry "${root}${home}/.config/ai-tools") || return 1
         printf '%s\t%s\t%s\t%s\n' "${user}" "${uid}" "${state}" "${path}"
     done
 }
@@ -3438,8 +3539,13 @@ _pu_kind_noun() {
 # the host's SELinux policy to test a helper. The relabel helper exits 0 for a reused pin and for a verification it
 # could not make alike, so the line on exit 0 says the reconciliation completed and names the report of each pin
 # and label. The file is read only past the live test, so a file another account could write is not rewritten.
+# The rewrite runs once, its lines and its status read whole from one command substitution: a status its contract does
+# not give, or 1 without a key left as written, is a rewrite that did not complete, a failed change.
 _pu_kind_migrate() {
-    local file="$1/etc/ai-tools/operator.conf" line verdict key old new opened=0 agents_rewritten=0
+    local file="$1/etc/ai-tools/operator.conf" line verdict key old new agents_rewritten=0 lines status=0
+    local left_as_written=0
+    # shellcheck disable=SC2034  # set through its name by _ai_tools_admin__open_kind_block
+    local opened=0
     _ai_tools_admin__check_live_file "${file}" || return 0
     if ! declare -F ai_tools_providers__migrate_kinds >/dev/null 2>&1; then
         declare -F ai_tools_conf__find_unmigrated_items >/dev/null 2>&1 && [[ -n "$(ai_tools_conf__find_unmigrated_items "${file}")" ]] \
@@ -3450,24 +3556,26 @@ _pu_kind_migrate() {
         _ai_tools_admin__record_failed_change
         return 0
     fi
+    lines="$(ai_tools_providers__migrate_kinds "${file}")" || status=$?
     while IFS= read -r line; do
+        [[ -n "${line}" ]] || continue
         IFS=$'\t' read -r verdict key old new <<< "${line}"
-        if (( ! opened )); then
-            opened=1
-            _PU_NAME="${file##*/}"
-            ai_tools_msg__headline "${_PU_NAME} -- provider names" 1 "${file}" \
-                "each provider list item names its kind: agent-<name>, integration-<name>, filter-<name>"
-        fi
+        _ai_tools_admin__open_kind_block opened "${file}"
         case "${verdict}" in
             backup)    _pu_say info "the file as it was is saved as ${key}" ;;
             rewritten) _pu_say ok "${key}: [${old// /, }] -> [${new// /, }]"
                        [[ "${key}" == AI_TOOLS_AGENTS ]] && agents_rewritten=1 ;;
             blocked)   _pu_say act "${key} holds ${old}, which names no installed $(_pu_kind_noun "${key}") -- the line is left as written and enables nothing; edit it by hand"
-                       _ai_tools_admin__record_left_item warning ;;
+                       _ai_tools_admin__record_left_item warning; left_as_written=1 ;;
             failed)    _pu_say err "${key} was not rewritten: ${new} -- the line is left as written"
-                       _ai_tools_admin__record_failed_change ;;
+                       _ai_tools_admin__record_failed_change; left_as_written=1 ;;
         esac
-    done < <(ai_tools_providers__migrate_kinds "${file}")
+    done <<< "${lines}"
+    if (( status > 1 )) || (( status == 1 && ! left_as_written )); then
+        _ai_tools_admin__open_kind_block opened "${file}"
+        _pu_say err "the provider name rewrite did not complete (exit status ${status}) -- run atr admin system post-upgrade again"
+        _ai_tools_admin__record_failed_change
+    fi
     (( agents_rewritten )) && [[ -z "${AI_TOOLS_POSTUPGRADE_ROOT:-}" ]] || return 0
     if [[ ! -x "${RELABEL_ENTRYPOINT_BIN}" ]]; then
         _pu_say info "the entrypoints were not reconciled: ${RELABEL_ENTRYPOINT_BIN} is not installed"
@@ -3477,6 +3585,16 @@ _pu_kind_migrate() {
         _pu_say err "the entrypoint reconciliation reported a problem above -- re-run it: atr admin system entrypoints relabel"
         _ai_tools_admin__record_failed_change
     fi
+}
+
+# _ai_tools_admin__open_kind_block <opened-var> <file>: open the provider-names block once, setting <opened-var> to 1.
+_ai_tools_admin__open_kind_block() {
+    local -n _kind_block_opened="$1"
+    (( ! _kind_block_opened )) || return 0
+    _kind_block_opened=1
+    _PU_NAME="${2##*/}"
+    ai_tools_msg__headline "${_PU_NAME} -- provider names" 1 "$2" \
+        "each provider list item names its kind: agent-<name>, integration-<name>, filter-<name>"
 }
 
 # _pu_registry_migrate <root>: migrate every enrolled operator's `~/.config/ai-tools/allowed-projects`
@@ -3489,9 +3607,13 @@ _pu_kind_migrate() {
 # accepts, and a source the migration refuses for what it is or holds, is a finding left for the operator, as `--check`
 # writes registry-invalid; a migration whose write failed is a failed change.
 _pu_registry_migrate() {
-    local root="$1" user uid state path verdict number raw hint sidecar rc scratch notes registry
+    local root="$1" user uid state path verdict number raw hint sidecar rc scratch notes registry registry_line
+    local registry_status=0
+    local -a registry_lines=()
     _ai_tools_admin__check_live_file "$(_ai_tools_admin__get_registry_operator_conf_path "${root}")" || return 0
-    while IFS=$'\t' read -r user uid state path; do
+    ai_tools_records_base__read_collector registry_lines registry_status _pu_registry_list "${root}"
+    for registry_line in "${registry_lines[@]+"${registry_lines[@]}"}"; do
+        IFS=$'\t' read -r user uid state path <<< "${registry_line}"
         case "${state}" in
             current)
                 ai_tools_conf__check_registry "${path}" 2>/dev/null && continue
@@ -3543,7 +3665,11 @@ _pu_registry_migrate() {
             _pu_say act "no reader accepts ${registry}, so no session starts under it -- fix the line named above"
             _ai_tools_admin__record_left_item warning
         fi
-    done < <(_pu_registry_list "${root}")
+    done
+    if (( registry_status != 0 )); then
+        warn MSG-S2N6 "Could not list the project registries for all enrolled operators (exit status ${registry_status}). Run atr admin system post-upgrade again."
+        _ai_tools_admin__record_incomplete_reading
+    fi
 }
 
 # _pu_report: the reconciliation itself -- the two migrations, discovery (_ai_tools_admin__collect_baseline_copies),

@@ -1230,6 +1230,7 @@ reader_stubs=(
      ai_tools_control_plane__list_agent_memory_targets() { return 7; }"
 )
 reader_rows=(managed-pairs shared-assets)
+reader_details=("the managed-file reader for acme exited with status 7" "the resolver exited 7")
 for index in "${!reader_stubs[@]}"; do
     reset_root
     printf 'OPERATORS="root"\n' > "${CONF}"; cp "${CONF}" "${CONF}.rpmnew"
@@ -1240,12 +1241,114 @@ for index in "${!reader_stubs[@]}"; do
     check_status="${check_rc}"; check_out="${out}"
     pu_sourced "${reader_stubs[index]}"
     if [[ "${check_status}" == 5 && "$(out="${check_out}"; count_rows error)" -ge 1 && "${check_rc}" == 5 \
-          && -f "${CONF}.rpmnew" && "${out}" != *"Spent and superseded"* && "${check_out}" == *"exited 7"* ]]; then
+          && -f "${CONF}.rpmnew" && "${out}" != *"Spent and superseded"* && "${check_out}" == *"${reader_details[index]}"* ]]; then
         pass "a reader at status 7 inside the ${reader_rows[index]} collector is an error under --check and exit 5 interactively, the copy kept"
     else
         fail "a reader at status 7 inside the ${reader_rows[index]} collector (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
     fi
 done
+# A provider reader's own status and its refusals reach the managed-pairs collector, each beside an unrelated identical
+# pair whose removal shows the cleanup ran: a read of the manifest's managed_files that returns 2, and a managed file
+# named outside /etc/acme, which the reader refuses on stderr, each exit 5 with the pair kept and an `error` row naming
+# the reader or the refusal under `--check`, ahead of the rows of the pairs it did list: none for the read at 2,
+# the key-missing row of /etc/acme/req.toml for the refusal. The control, the manifest read whole, removes the pair
+# and reports the key the managed file lacks. mf_group <managed_files>: the acme agent and its file, and the pair.
+mf_group() {
+    reset_root
+    mkdir -p "${ROOT}/usr/local/lib/ai-tools/agents.d" "${ROOT}/usr/share/ai-tools/acme" "${ROOT}/etc/acme"
+    chmod 0755 "${ROOT}/usr/local/lib/ai-tools/agents.d"
+    printf 'npm_package=@acme/agent\nlauncher=acme\ndefault_enable=no\nmanaged_files=%s\n' "$1" \
+        > "${ROOT}/usr/local/lib/ai-tools/agents.d/acme.conf"
+    chmod 0644 "${ROOT}/usr/local/lib/ai-tools/agents.d/acme.conf"
+    printf 'pin = 1\nadded = 2\n' > "${ROOT}/usr/share/ai-tools/acme/req.toml"; printf 'pin = 1\n' > "${ROOT}/etc/acme/req.toml"
+    printf 'A=1\n' > "${VALUE_FILE}"; cp "${VALUE_FILE}" "${VALUE_FILE}.rpmnew"
+}
+field_stub='eval "real_$(declare -f ai_tools_providers__read_agent_manifest_field)"
+    ai_tools_providers__read_agent_manifest_field() { [[ "$2" == managed_files ]] && return 2; real_ai_tools_providers__read_agent_manifest_field "$@"; }'
+refusal_detail="skipping the managed file /etc/other/x.toml of acme: not a plain filename directly under /etc/acme/ (MSG-N4W6)"
+mf_values=(/etc/acme/req.toml '[/etc/acme/req.toml, /etc/other/x.toml]')
+mf_stubs=("${field_stub}" ':')
+mf_details=("the managed-file reader for acme exited with status 2" "${refusal_detail}")
+mf_lines=("  The managed-file reader for acme exited with status 2." "    ${refusal_detail}")
+mf_remedies=("All baseline copies were kept. Run atr admin system post-upgrade again."
+    "All baseline copies were kept. Correct the manifest entry, then run atr admin system post-upgrade again.")
+mf_labels=("a managed_files read at status 2" "a managed file the reader refuses")
+mf_key_rows=(0 1)
+for index in "${!mf_values[@]}"; do
+    mf_group "${mf_values[index]}"
+    pu_sourced "${mf_stubs[index]}" --check
+    check_status="${check_rc}"; check_out="${out}"
+    pu_sourced "${mf_stubs[index]}"
+    if [[ "${check_status}" == 5 ]] && (out="${check_out}"; has_finding MSG-Y3J5 "${ROOT}/etc" error "${mf_details[index]}" managed-pairs) \
+            && [[ "$(out="${check_out}"; count_rows key-missing)" == "${mf_key_rows[index]}" \
+                  && "${check_rc}" == 5 && -f "${VALUE_FILE}.rpmnew" \
+                  && "$(grep -A3 -xF 'MSG-G4B7' <<< "${out}" || true)" == *$'\n'"${mf_lines[index]}"$'\n'"  ${mf_remedies[index]}" ]]; then
+        assert_msg MSG-G4B7 "${out}" "${mf_labels[index]} is named interactively"
+        pass "${mf_labels[index]} is an error row naming it at exit 5 and keeps the identical pair at exit 5"
+    else
+        fail "${mf_labels[index]} (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
+    fi
+done
+mf_group /etc/acme/req.toml
+run_check
+check_status="${check_rc}"; check_out="${out}"
+run_pu_rc
+if [[ "${check_status}" == 4 ]] && (out="${check_out}"; has_finding MSG-K5H2 "${ROOT}/etc/acme/req.toml" key-missing added added) \
+        && [[ "${pu_rc}" == 4 && ! -e "${VALUE_FILE}.rpmnew" ]]; then
+    pass "control: the manifest read whole reports the missing key and the pair is removed"
+else
+    fail "control: the managed-file reader over a whole manifest (exit ${check_status} and ${pu_rc}): ${check_out} ${out}"
+fi
+# The kept copies' sort is read with its status: the four-key sort at 7 is an error row and exit 5
+# under `--check --all`, with no copy-kept row, and keeps the identical pair interactively at exit 5; with the sort
+# intact the row is back.
+sort_stub='sort() { if [[ " $* " == *" -k4,4n "* && " $* " != *" -k5"* ]]; then return 7; fi; command sort "$@"; }'
+kept_sort_group() {
+    reset_root
+    printf 'A=1\n' > "${VALUE_FILE}"; cp "${VALUE_FILE}" "${VALUE_FILE}.rpmnew"; printf 'A=0\n' > "${VALUE_FILE}.20241105-1.bak"
+}
+kept_sort_group
+pu_sourced "${sort_stub}" --check --all
+check_status="${check_rc}"; check_out="${out}"
+pu_sourced "${sort_stub}"
+if [[ "${check_status}" == 5 ]] && (out="${check_out}"; has_finding MSG-Y3J5 "${ROOT}" error "could not list all kept copies" kept-copies \
+            && ! has_row copy-kept "${VALUE_FILE}.20241105-1.bak") \
+        && [[ "${check_rc}" == 5 && -f "${VALUE_FILE}.rpmnew" ]]; then
+    pass "a kept-copy sort at 7 is an error row without the copy-kept row, and keeps the identical pair, each at exit 5"
+else
+    fail "a kept-copy sort at 7 (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
+fi
+kept_sort_group
+run_check --all
+if [[ "${check_rc}" == 0 ]] && has_row copy-kept "${VALUE_FILE}.20241105-1.bak"; then
+    pass "control: with the sort intact the copy-kept row is back"
+else
+    fail "control: the kept-copy sort intact (exit ${check_rc}): ${out}"
+fi
+# The comment comparison reads each file's prose with its status: prose that does not read is an error row
+# under `--check` and an incomplete comparison interactively, each at exit 5 with the copy kept, where it would read
+# as two equal empty streams; the control writes the rpmnew-differs row for a reworded comment.
+reset_root
+printf '# old wording\nA=1\n' > "${VALUE_FILE}"; printf '# new wording\nA=1\n' > "${VALUE_FILE}.rpmnew"
+pu_sourced '_pu_prose() { return 2; }' --check
+check_status="${check_rc}"; check_out="${out}"
+pu_sourced '_pu_prose() { return 2; }'
+if [[ "${check_status}" == 5 ]] \
+        && (out="${check_out}"; has_finding MSG-Y3J5 "${VALUE_FILE}" error "comments not compared: ${VALUE_FILE} could not be read" comments \
+            && ! has_row rpmnew-differs "${VALUE_FILE}") \
+        && [[ "${check_rc}" == 5 && -f "${VALUE_FILE}.rpmnew" \
+              && "${out}" == *"could not compare the comments in ${VALUE_FILE} and ${VALUE_FILE}.rpmnew because ${VALUE_FILE} could not be read -- the copy is kept"* ]]; then
+    assert_msg MSG-X6N4 "${out}" "comment prose that does not read is named"
+    pass "prose that does not read is an error row under --check and an incomplete comparison interactively, each at exit 5"
+else
+    fail "prose that does not read (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
+fi
+run_check
+if [[ "${check_rc}" == 4 ]] && has_finding MSG-P4Q4 "${VALUE_FILE}" rpmnew-differs comments; then
+    pass "control: a reworded comment is an rpmnew-differs row at exit 4"
+else
+    fail "control: a reworded comment under --check (exit ${check_rc}): ${out}"
+fi
 # A merge copy replaced after discovery listed it -- by another account's file, and by a directory -- is kept and named,
 # and the prune removes the one still at the identity it read.
 for replacement in foreign directory; do
@@ -2082,8 +2185,8 @@ else
 fi
 pu_sourced "${key_read_stub}"
 if [[ "${check_rc}" == 5 && -f "${CONF}.rpmnew" && "${out}" != *"every option this version documents is mentioned"* \
-      && "${out}" == *"the options were not compared: a file could not be read -- the copy is kept"* ]]; then
-    assert_msg MSG-H8Q9 "${out}" "the interactive run names the options comparison that did not complete"
+      && "${out}" == *"could not compare the options in ${CONF} and ${CONF}.rpmnew because a file could not be read -- the copy is kept"* ]]; then
+    assert_msg MSG-X6N4 "${out}" "the interactive run names the options comparison that did not complete"
     pass "the interactive run keeps a copy whose keys do not read, names the comparison, and exits 5"
 else
     fail "a copy whose keys do not read, interactively (exit ${check_rc}): ${out}"
@@ -2139,7 +2242,7 @@ fi
 for relabel in /bin/true /bin/false; do
     # shellcheck disable=SC2016  # the body is the inner shell's
     el_out="$(env -u AI_TOOLS_POSTUPGRADE_ROOT bash -c '
-        eval "$(sed -n "/^_pu_kind_migrate() {/,/^}/p" "$1")"
+        eval "$(sed -n "/^_pu_kind_migrate() {/,/^}/p; /^_ai_tools_admin__open_kind_block() {/,/^}/p" "$1")"
         RELABEL_ENTRYPOINT_BIN="$2"; PROVIDERS_LIB=x
         _ai_tools_admin__check_live_file() { return 0; }; _pu_say() { printf "%s %s\n" "$1" "$2"; }
         _ai_tools_admin__record_failed_change() { echo FAILED; }; _ai_tools_admin__record_left_item() { :; }; ai_tools_msg__headline() { :; }; _pu_kind_noun() { :; }
@@ -2154,6 +2257,25 @@ for relabel in /bin/true /bin/false; do
         [[ "${el_out}" == *"err the entrypoint reconciliation reported a problem"* && "${el_out}" == *FAILED* ]] \
             && pass "the relabel helper at exit 1 is an error line, counted as a failed change" \
             || fail "the entrypoint line at exit 1: ${el_out}"
+    fi
+done
+# The rewrite's status is read whole: a status its contract does not give, and 1 without a key left as written, are
+# a rewrite that did not complete, a failed change at exit 1; the control, 1 with the key it left, is a warning at exit
+# 4.
+kind_stubs=("ai_tools_providers__migrate_kinds() { printf 'backup\t/x.bak\n'; return 3; }"
+    'ai_tools_providers__migrate_kinds() { return 1; }'
+    "ai_tools_providers__migrate_kinds() { printf 'blocked\tAI_TOOLS_AGENTS\tnone\n'; return 1; }")
+kind_statuses=(1 1 4)
+kind_labels=("a rewrite at status 3" "a rewrite at status 1 without a key left as written" "control: a key left as written")
+for index in "${!kind_stubs[@]}"; do
+    reset_root
+    printf 'OPERATORS="root"\n' > "${CONF}"
+    pu_sourced "${kind_stubs[index]}"
+    incomplete_line=0; [[ "${out}" == *"the provider name rewrite did not complete (exit status "* ]] && incomplete_line=1
+    if [[ "${check_rc}" == "${kind_statuses[index]}" ]] && (( incomplete_line == (kind_statuses[index] == 1) )); then
+        pass "${kind_labels[index]} exits ${kind_statuses[index]}"
+    else
+        fail "${kind_labels[index]} (exit ${check_rc}): ${out}"
     fi
 done
 
@@ -2207,6 +2329,22 @@ if [[ "${check_rc}" == 0 ]] && ! grep -qF registry- <<<"${out}"; then
     pass "a migrated registry is not a finding, and a rerun has nothing to migrate"
 else
     fail "--check after the migration (exit ${check_rc}): ${out}"
+fi
+# The registries collector reads OPERATORS with its status: a read that does not complete is an error row
+# under `--check` and, in the interactive run, which reads the collector's status as `--check` does, a line at exit 5
+# with the registry left as written; the control is the first case of this section.
+read_list_stub='eval "real_$(declare -f ai_tools_conf__read_list)"
+    ai_tools_conf__read_list() { [[ "$3" == OPERATORS ]] && return 2; real_ai_tools_conf__read_list "$@"; }'
+reg_reset "/srv/p"
+pu_sourced "${read_list_stub}" --check
+check_status="${check_rc}"; check_out="${out}"
+pu_sourced "${read_list_stub}"
+if [[ "${check_status}" == 5 ]] && (out="${check_out}"; has_finding MSG-Y3J5 "${CONF}" error "the registries collector exited 2" registries) \
+        && [[ "${check_rc}" == 5 && -f "${REG_DIR}/allowed-projects" && ! -e "${REG_DIR}/project-registry" ]]; then
+    assert_msg MSG-S2N6 "${out}" "a registry listing that did not complete is named"
+    pass "an OPERATORS read that does not complete is an error row and a line at exit 5, the registry left as written"
+else
+    fail "an OPERATORS read that does not complete (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
 fi
 # An enrolled name with no account on this host: the registries collector skips it and reads the other operators,
 # so the check and the run end as they do with the projects user alone, with no `registries` error row. The name

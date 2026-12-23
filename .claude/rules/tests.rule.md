@@ -933,13 +933,14 @@ beside the same file at `0644` as the control. Its last section pins the managed
 share: the pure verdict over a byte-identical, an edited, an absent, a symlinked and a directory-shaped file (each way
 the comparison cannot be made reads `unknown`, never either answer), and the manifest reader that turns `managed_files`
 into (live, reference) pairs, refusing an entry that is not a plain name under `/etc/<agent>/` and a name already
-paired, since the reference is composed from that name. The write beside them is driven the same way, and every case
-there is about which file is destroyed: only one proven byte-identical to its reference is removed, an edit
-and an uncomparable file are moved aside under the dated `.retired` name, and a move that cannot be made leaves the file
-where it is — that last case as the **projects user**, since root ignores the directory mode the refusal turns on. Its
-last section drives the kind-prefix migration over a table of lines: a key is rewritten only when every item maps
-onto an installed name, one `.bak` precedes the first write, every other line survives byte for byte, and an untrusted
-file is not touched.
+paired, since the reference is composed from that name, with its status over a manifest without the key (0) and one it
+cannot read as trusted data (2), and the key comparison over a reference whose keys do not read. The write beside them
+is driven the same way, and every case there is about which file is destroyed: only one proven byte-identical to its
+reference is removed, an edit and an uncomparable file are moved aside under the dated `.retired` name, and a move
+that cannot be made leaves the file where it is — that last case as the **projects user**, since root ignores
+the directory mode the refusal turns on. Its last section drives the kind-prefix migration over a table of lines: a key
+is rewritten only when every item maps onto an installed name, one `.bak` precedes the first write, every other line
+survives byte for byte, and an untrusted file is not touched.
 
 `claude-prompt.sh` and `claude-endpoint.sh` are the runtime half of the custom system prompt and custom API endpoint
 (see [launch](launch.rule.md) and [providers](providers.rule.md)). Each drives its resolver over a root-only base-dir
@@ -1134,29 +1135,31 @@ back the asset report, behind a one-link control the resolver's hooks reach, and
 the interactive fold, each row of the removal and the write matrices with its `%q` path, a name holding a line feed
 or a `|` as one path, a copy dated after the clock whose name holds a line feed the clock row's subject whole, a mixed
 copy history cleaned up and a second run that does not report an older baseline, an older copy whose removal fails
-keeping the newest as the reference, a comparison that cannot complete kept and reported as one, a registry no reader
-accepts and a legacy source the migration refuses each a warning at exit 4, its source as written, beside a migration
-whose write fails at exit 1, and the removal question through a pseudo-terminal (`script`) and through a stubbed confirm
-that changes the copies while the question waits (a rewrite within one second, an arrival during the comparison,
-a change after the first removal, a refused newest copy whose content is not read, and an arrival before a No)
-or the live file (after the first removal, and before a Yes and a No), beside the unchanged file as the control; a copy
-whose file the run did not compare — the clock check stopped it, or its live file has two links — listed without
-a removal with its merge copy left, beside the same copy dated in the past as the control, and the prune removing
-a merge copy without its baseline copy and one its compared block did not place; a discovery that did not complete —
-a copy walk, the merge copies' walk, a collector or a reader inside one at status 7, an asset collector's `error` line,
-an order that does not read again — not asking the question, printing a removal or calling the prune, which a recorder
-around it shows, beside a complete discovery as the control, and a merge copy replaced after discovery kept and named;
-each case whose outcome is a copy left in place runs beside a spent copy whose removal shows the cleanup ran, a planted
-copy carries a rule of its own so a read of it would show, a cleanup's removals are read in their order, an install's
-copies are placed through `ensure_reference` itself, a placement held tied records each re-stamp, and the question's
-arrival lands once the prompt is on the terminal, every file compared after it; the entrypoint line runs
-`_pu_kind_migrate` read out of the installed helper as text, since the fixture root returns ahead of the relabel helper.
-Every run is under `setsid`, so each prompt takes its own default: that is the unattended behaviour and what makes
-an interactive command reproducible, and the file pins `umask 022`, since the command reads a copy only while no group
-or other account can write it. The boundary half is deployed: `boundary/access.sh` covers `settings.json`, the helper
-directory, and the sticky `.claude` and `.codex` in which the agent neither unlinks nor renames a file it does not own,
-`boundary/providers.sh` and `boundary/filters.sh` cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no
-input this command reads is agent-writable.
+keeping the newest as the reference, a comparison that cannot complete kept and reported as one, comment prose that does
+not read among them, a registry no reader accepts and a legacy source the migration refuses each a warning at exit 4,
+its source as written, beside a migration whose write fails at exit 1, an `OPERATORS` read that does not complete
+an `error` row and exit 5 in both runs, a provider-name rewrite at a status its contract does not give a failed change,
+and the removal question through a pseudo-terminal (`script`) and through a stubbed confirm that changes the copies
+while the question waits (a rewrite within one second, an arrival during the comparison, a change after the first
+removal, a refused newest copy whose content is not read, and an arrival before a No) or the live file (after the first
+removal, and before a Yes and a No), beside the unchanged file as the control; a copy whose file the run did not compare
+— the clock check stopped it, or its live file has two links — listed without a removal with its merge copy left, beside
+the same copy dated in the past as the control, and the prune removing a merge copy without its baseline copy and one
+its compared block did not place; a discovery that did not complete — a copy walk, the merge copies' walk, a collector
+or a reader inside one at status 7, a `managed_files` read at 2, a managed file its reader refuses on stderr, the kept
+copies' sort at 7, an asset collector's `error` line, an order that does not read again — not asking the question,
+printing a removal or calling the prune, which a recorder around it shows, beside a complete discovery as the control,
+and a merge copy replaced after discovery kept and named; each case whose outcome is a copy left in place runs beside
+a spent copy whose removal shows the cleanup ran, a planted copy carries a rule of its own so a read of it would show,
+a cleanup's removals are read in their order, an install's copies are placed through `ensure_reference` itself,
+a placement held tied records each re-stamp, and the question's arrival lands once the prompt is on the terminal, every
+file compared after it; the entrypoint line runs `_pu_kind_migrate` read out of the installed helper as text, since
+the fixture root returns ahead of the relabel helper. Every run is under `setsid`, so each prompt takes its own default:
+that is the unattended behaviour and what makes an interactive command reproducible, and the file pins `umask 022`,
+since the command reads a copy only while no group or other account can write it. The boundary half is deployed:
+`boundary/access.sh` covers `settings.json`, the helper directory, and the sticky `.claude` and `.codex`
+in which the agent neither unlinks nor renames a file it does not own, `boundary/providers.sh` and `boundary/filters.sh`
+cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no input this command reads is agent-writable.
 
 `admin-commands.sh` pins the seam that lets a provider package add a domain to `ai-tools-admin` (see
 [providers](providers.rule.md)). What it drives is a dispatch that **execs a file as root**, so every assertion targets

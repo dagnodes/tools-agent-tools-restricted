@@ -751,7 +751,7 @@ proceeding without the relabel lock: ${AI_TOOLS_RELABEL__LOCK_NOTE}
 .TP
 .B MSG-G4B7
 WARNING.
-Could not list the managed files declared in the agent manifests (exit status ${_AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS}). All baseline copies were kept. Run atr admin system post\-upgrade again.
+Could not list all managed files declared in the agent manifests.
 .TP
 .B MSG-G4R6
 WARNING.
@@ -997,6 +997,10 @@ system layout: ${1}
 ERROR.
 the layout table did not validate: ${AI_TOOLS_LAYOUT__DECLARATION_ERROR} \-\- reinstall ai\-tools\-base
 .TP
+.B MSG-S2N6
+WARNING.
+Could not list the project registries for all enrolled operators (exit status ${registry_status}). Run atr admin system post\-upgrade again.
+.TP
 .B MSG-S3D8
 WARNING.
 list\-unmigratable
@@ -1140,6 +1144,10 @@ hook\-differs
 .B MSG-X6H5
 WARNING.
 asset\-missing
+.TP
+.B MSG-X6N4
+WARNING.
+could not compare the $1 in $(_ai_tools_admin__sanitize "$2") and $(_ai_tools_admin__sanitize "$3") because $4 could not be read \-\- the copy is kept
 .TP
 .B MSG-X8K6
 ERROR.

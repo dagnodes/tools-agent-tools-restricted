@@ -726,22 +726,25 @@ the shim from inside such a namespace.
   composed rather than declared, the live path is held to the one directory that composition describes — an entry
   that is relative, nested, a traversal, or under another package's directory is refused on stderr, and so is a second
   entry repeating a name already paired, which would set two live paths against one reference copy. What root `cmp`s is
-  then that agent's own configuration rather than a path of the manifest's choosing.
-  `ai_tools_providers__evaluate_managed_file <live> <reference>` is the pure verdict beside it — `shipped`, `edited`,
-  `missing`, or `unknown` wherever the comparison cannot be made (an unreadable reference, a symlink or a directory
-  on either side), so a report never guesses "shipped" over a file it could not read, nor `edited` over a path that does
-  not hold any content. `ai_tools_providers__find_managed_file_missing_keys <live> <reference>` names the dotted keys
-  the reference sets and the live file does not, which `system post-upgrade` reports as `key-missing` with the merge
-  command: a key a release adds to a kept file is not read until the operator carries it over, and the file itself is
-  left as written. It reads the shape the shipped files take — table keys and top-level keys, not entries in an array
-  of tables — and returns non-zero where either file cannot be read, which the report treats as a check that did not
-  run. `ai_tools_providers__retire_managed_file <live> <reference>` is the write beside them, the step a from-source
-  uninstall takes over each pair: a file still byte-identical to its reference is removed, and every other state —
-  an edit, or a comparison that cannot be made — is moved aside as `<live>.<YYYYMMDD>-<N>.retired` and reported,
-  so the only copy of what a host configured survives the uninstall that no longer ships it. That is `rpm -e`'s
-  treatment of an edited `%config(noreplace)` file, and moving rather than leaving is what keeps a live managed file
-  from naming hook scripts the same uninstall removed. `tests/unit/providers.sh` drives the verdict, the reader
-  and the write.
+  then that agent's own configuration rather than a path of the manifest's choosing. The reader returns 0 for a manifest
+  without the key and 2 for one the field reader does not take as trusted data, and does not list a pair for either,
+  which `system post-upgrade` reads as a discovery that did not complete, as it reads a refusal this reader writes
+  on stderr. `ai_tools_providers__evaluate_managed_file <live> <reference>` is the pure verdict beside it — `shipped`,
+  `edited`, `missing`, or `unknown` wherever the comparison cannot be made (an unreadable reference, a symlink
+  or a directory on either side), so a report never guesses "shipped" over a file it could not read, nor `edited`
+  over a path that does not hold any content. `ai_tools_providers__find_managed_file_missing_keys <live> <reference>`
+  names the dotted keys the reference sets and the live file does not, each file's keys read with their status so a list
+  that did not read is status 1 and not an empty one, which `system post-upgrade` reports as `key-missing`
+  with the merge command: a key a release adds to a kept file is not read until the operator carries it
+  over, and the file itself is left as written. It reads the shape the shipped files take — table keys and top-level
+  keys, not entries in an array of tables — and returns non-zero where either file cannot be read, which the report
+  treats as a check that did not run. `ai_tools_providers__retire_managed_file <live> <reference>` is the write beside
+  them, the step a from-source uninstall takes over each pair: a file still byte-identical to its reference is removed,
+  and every other state — an edit, or a comparison that cannot be made — is moved aside
+  as `<live>.<YYYYMMDD>-<N>.retired` and reported, so the only copy of what a host configured survives the uninstall
+  that no longer ships it. That is `rpm -e`'s treatment of an edited `%config(noreplace)` file, and moving rather than
+  leaving is what keeps a live managed file from naming hook scripts the same uninstall removed.
+  `tests/unit/providers.sh` drives the verdict, the reader and the write.
 - `ai_tools_providers__read_gate <conf-key>` — how a kind's enabled set is being decided (`allowlist` / `baseline` /
   `untrusted` / `unreadable`), read-only and side-effect free. The resolvers read it, and so does `atr providers` (see
   [cli](cli.rule.md)), so an operator asking what is enabled and a session being launched consult one implementation.
