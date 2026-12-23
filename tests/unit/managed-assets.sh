@@ -135,7 +135,7 @@ else
 fi
 # Property 4: the seed report must name 7, the asset's own version -- not 2, the one the update immediately before it
 # read.
-if grep -q 'ai-tools-zzz-seeded seeded (v7)' <<<"${out}"; then
+if grep -q 'ai-tools-zzz-seeded installed (v7)' <<<"${out}"; then
     pass "a seeded asset reports its OWN version, not the previous iteration's"
 else
     fail "the seed report carried the wrong version (expected v7): ${out}"
@@ -181,7 +181,7 @@ write_skill "${SHIPPED}" ai-tools-aaa-updated 6
 mkdir -p "${LIVE}/skills/ai-tools-aaa-updated"
 out="$(AI_TOOLS_ASSUME_YES=1 seed 2>&1)" || true
 if [[ "$(asset_version "${LIVE}/skills/ai-tools-aaa-updated/SKILL.md")" == "6" ]] \
-   && grep -q 'ai-tools-aaa-updated seeded (v6) into an empty directory' <<<"${out}"; then
+   && grep -q 'ai-tools-aaa-updated installed (v6) into an empty directory' <<<"${out}"; then
     pass "an empty live directory at a skill's name is seeded into and reported as such"
 else
     fail "an empty live skill directory was not seeded: ${out}"
@@ -460,7 +460,7 @@ else
 
     chmod 664 "${INTEGRATIONS}/acme.conf"
     out="$(seed_bound 2>&1)" || true
-    if [[ ! -e "${LIVE}/skills/ai-tools-bound" ]] && grep -q "ai-tools-bound withdrawn (integration acme not installed)" <<<"${out}"; then
+    if [[ ! -e "${LIVE}/skills/ai-tools-bound" ]] && grep -q "ai-tools-bound retired (integration acme not installed) -- saved as retired/" <<<"${out}"; then
         pass "a group-writable manifest reads as not installed, and the live copy is moved aside with the reason"
     else
         fail "an untrusted manifest kept the bound asset live: ${out}"
@@ -476,7 +476,7 @@ else
     out="$(seed_bound 2>&1)" || true
     rm -f "${INTEGRATIONS}/acme.conf"
     out="$(seed_bound 2>&1)" || true
-    if [[ ! -e "${LIVE}/skills/ai-tools-bound" ]] && grep -q "ai-tools-bound withdrawn (integration acme not installed)" <<<"${out}"; then
+    if [[ ! -e "${LIVE}/skills/ai-tools-bound" ]] && grep -q "ai-tools-bound retired (integration acme not installed) -- saved as retired/" <<<"${out}"; then
         pass "a live copy is moved aside once the manifest is removed, so an erased integration takes its skill with it"
     else
         fail "the live copy outlived its integration's manifest: ${out}"
@@ -526,13 +526,13 @@ else
     else
         fail "a kept asset's ownership was not restored: $(stat -c '%a %U:%G' "${LIVE}/orientation/AGENTS.md") / $(stat -c '%a %U:%G' "${LIVE}/skills/ai-tools-owned/SKILL.md") / $(stat -c '%a' "${LIVE}/skills/ai-tools-owned/references") (${out})"
     fi
-    if [[ "$(grep -c 'ownership and modes restored' <<<"${out}")" -eq 2 ]]; then
+    if [[ "$(grep -c 'ownership and permissions restored' <<<"${out}")" -eq 2 ]]; then
         pass "each asset brought back is reported, and one already right is not"
     else
         fail "the restore report: ${out}"
     fi
     out="$(AI_TOOLS_ASSUME_YES=1 ai_tools_managed_assets__seed_assets_locked "${SHIPPED}" "${LIVE}" root skills orientation 2>&1)" || true
-    if ! grep -q 'ownership and modes restored' <<<"${out}"; then
+    if ! grep -q 'ownership and permissions restored' <<<"${out}"; then
         pass "a second run over assets already at their ownership reports no restore"
     else
         fail "a clean run reported a restore: ${out}"
@@ -709,7 +709,7 @@ else
     out="$(remove_retired skills subagents 2>&1)" || true
     # The skills call moves the first entry with a successor, so its line follows that call's per-asset lines.
     if [[ "$(grep -cF "${closing}" <<<"${out}")" == 1 ]] \
-       && [[ "$(grep -A1 'ai-tools-technical-docs withdrawn' <<<"${out}" | tail -n 1)" == *"${closing}" ]]; then
+       && [[ "$(grep -A1 'ai-tools-technical-docs retired (' <<<"${out}" | tail -n 1)" == *"${closing}" ]]; then
         pass "the pass closes with the successor set's command once, though the caller runs it once per kind"
     else
         fail "the closing line is absent, repeated or out of place: ${out}"

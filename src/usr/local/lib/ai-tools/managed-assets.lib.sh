@@ -397,7 +397,7 @@ ai_tools_managed_assets__seed_assets_locked() {
             if [[ -d "${src}" && -d "${dst}" && ! -L "${dst}" ]] \
                     && [[ -z "$(find "${dst}" -mindepth 1 -print -quit 2>/dev/null)" ]]; then
                 if _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
-                    _ai_tools_managed_assets__say "${name} seeded (v${new:-?}) into an empty directory"
+                    _ai_tools_managed_assets__say "${name} installed (v${new:-?}) into an empty directory"
                 else
                     _ai_tools_managed_assets__report_unplaced_asset "${name}" "${new}"; failed=1
                 fi
@@ -427,15 +427,15 @@ ai_tools_managed_assets__seed_assets_locked() {
                 own_status=0
                 _ai_tools_managed_assets__own_asset "${dst}" "${group}" || own_status=$?
                 if (( own_status == 0 )); then
-                    _ai_tools_managed_assets__say "${name} ownership and modes restored (root:${group}, 640/750)"
+                    _ai_tools_managed_assets__say "${name} ownership and permissions restored (root:${group}, 640/750)"
                 elif (( own_status > 1 )) && [[ -n "${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE}" ]]; then
-                    _ai_tools_managed_assets__say "${name} ownership and modes left as they are (${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE} has a second hard link)"
+                    _ai_tools_managed_assets__say "${name} ownership and permissions left as they are (${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE} has a second hard link)"
                 elif (( own_status > 1 )); then
                     _ai_tools_managed_assets__say "${name} could not restore ownership and permissions -- fix the error above, then run: atr admin system bootstrap"
                     failed=1
                 fi
             elif _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
-                _ai_tools_managed_assets__say "${name} seeded (v${new:-?})"
+                _ai_tools_managed_assets__say "${name} installed (v${new:-?})"
             else
                 _ai_tools_managed_assets__report_unplaced_asset "${name}" "${new}"; failed=1
             fi
@@ -564,7 +564,7 @@ ai_tools_managed_assets__withdraw_asset_locked() {
         _ai_tools_managed_assets__say "${name} kept (${reason}, and could not be moved aside)"
         return 0
     fi
-    _ai_tools_managed_assets__say "${name} withdrawn (${reason}); kept as retired/${target##*/}"
+    _ai_tools_managed_assets__say "${name} retired (${reason}) -- saved as retired/${target##*/}"
 }
 
 # ai_tools_managed_assets__is_stale_copy <shared> <live> : true when <live> is a copy this project placed
