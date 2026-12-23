@@ -57,12 +57,12 @@ else
     fail "under --all (exit ${status}): ${out}"
 fi
 
-write_changelog '- FIX: a value read through %(hostname -f) at build time.'
+write_changelog '- FIX: read %(hostname -f), %_prefix and %[1+2].' '  A figure of 5%-10% of the hosts.'
 run_check
-if [[ "${out}" == *'line 4: %(hostname -f) is expanded as a macro, write %%(hostname -f):'*", 1 unescaped %" ]]; then
-    pass "a percent ahead of a parenthesis, whose command RPM runs while it parses the spec, is reported"
+if [[ "${out}" == *'line 4: %(hostname -f) is expanded as a macro, write %%(hostname -f):'*'%_prefix is'*'%[1+2] is'*'line 5: %-10 is'*", 4 unescaped %" ]]; then
+    pass "a command RPM runs while it parses the spec, a name opening with an underscore, an expression and a range of percentages are reported"
 else
-    fail "a command form: ${out}"
+    fail "the other forms RPM expands: ${out}"
 fi
 
 write_changelog '- FIX: the %%post of one package.' '  A continuation line names %%{ai_bindir} at 100% of the hosts.'
@@ -81,6 +81,28 @@ if command -v rpmspec >/dev/null 2>&1; then
         pass "RPM prints a macro's value for the bare name and the name for the escaped one"
     else
         fail "RPM's own expansion: '${expanded}'"
+    fi
+    # Every character RPM does not leave as written after a percent is one the lint reports, read over the printable
+    # characters: a letter or an underscore through a macro defined here, every other one as it stands.
+    missed="" expanded_characters=""
+    for code in {33..126}; do
+        printf -v character "\\$(printf '%03o' "${code}")"
+        definition=()
+        case "${character}" in
+            %)         continue ;;
+            [A-Za-z_]) probe="${character}lintprobe"; definition=(--define "${probe} value") ;;
+            *)         probe="${character}1]2)3}" ;;
+        esac
+        read_back="$(rpmspec "${definition[@]}" --eval "a %${probe} z" 2>/dev/null || true)"
+        [[ "${read_back}" != "a %${probe} z" ]] || continue
+        expanded_characters+="${character}"
+        write_changelog "- FIX: a %${probe} z"; run_check
+        [[ "${out}" == *", 1 unescaped %" ]] || missed+="${character}"
+    done
+    if [[ -z "${missed}" && "${expanded_characters}" == *'('*'?'*A*'['*_*a* ]]; then
+        pass "each character RPM expands after a percent is one the lint reports: ${expanded_characters}"
+    else
+        fail "RPM expands after a percent and the lint does not report: '${missed}' (of '${expanded_characters}')"
     fi
 else
     note "RPM's expansion" "rpmspec is absent on this host; the two forms were not read through it"

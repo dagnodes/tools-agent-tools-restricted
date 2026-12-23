@@ -99,13 +99,14 @@ if [[ "${1:-}" == "--check" ]]; then
                 long++
             }
         }
-        # A run of percents of odd length ends on one RPM expands with what follows it.
+        # A run of percents of odd length ends on one RPM expands with what follows it: a name, a braced, conditional
+        # or bracketed expression, a command, and a flag, so `5%-10%` loses its second figure.
         function check_percents(   rest, run, macro) {
             rest = $0
             while (match(rest, /%+/)) {
                 run = RLENGTH; rest = substr(rest, RSTART + RLENGTH)
-                if (run % 2 == 0 || rest !~ /^[A-Za-z{?(]/) continue
-                match(rest, /^([{][^}]*[}]?|[(][^)]*[)]?|[?]?[A-Za-z0-9_]*)/); macro = substr(rest, 1, RLENGTH)
+                if (run % 2 == 0 || rest !~ /^[A-Za-z_{?!([-]/) continue
+                match(rest, /^([{][^}]*[}]?|[(][^)]*[)]?|\[[^]]*\]?|[?!-]*[A-Za-z0-9_]*)/); macro = substr(rest, 1, RLENGTH)
                 printf "  line %d: %%%s is expanded as a macro, write %%%%%s: %s\n", FNR, macro, macro, snippet($0) > "/dev/stderr"
                 percents++
             }
