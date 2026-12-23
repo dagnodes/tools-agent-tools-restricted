@@ -1466,7 +1466,7 @@ _pu_json() {
 # a comparison that did not complete keeps the copy and is named. With none left, the copy does not carry anything
 # the file lacks.
 _pu_settings_rest() {
-    local deployed="$1" baseline_copy="$2" gaps kind list rule detail scratch pending=0 index
+    local deployed="$1" baseline_copy="$2" gaps kind list rule detail scratch pending=0 index comparison_status=0
     local -a missing=() extra=() differing=() hook_events=() hook_commands=() hook_details=()
     if ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${deployed}" "${baseline_copy}")"; then
         _ai_tools_admin__record_incomplete_comparison "${deployed}" "${baseline_copy}" \
@@ -1513,7 +1513,13 @@ _pu_settings_rest() {
             "the other settings were not compared (jq is missing or a file is not valid JSON)"
         return 0
     fi
-    if ! cmp -s "${scratch}/file" "${scratch}/copy"; then
+    cmp -s "${scratch}/file" "${scratch}/copy" || comparison_status=$?
+    if (( comparison_status > 1 )); then
+        rm -rf "${scratch}"
+        _ai_tools_admin__record_incomplete_comparison "${deployed}" "${baseline_copy}" \
+            "cmp failed while comparing the other settings (exit status ${comparison_status})"
+        return 0
+    elif (( comparison_status == 1 )); then
         _pu_say act "other settings differ (key order ignored):"
         _pu_diff "${scratch}/file" "${scratch}/copy" "$(_ai_tools_admin__sanitize "${deployed}")" "$(_ai_tools_admin__sanitize "${baseline_copy}")"
         pending=1
@@ -2102,15 +2108,19 @@ _ai_tools_admin__read_removal_candidates() {
 # on positive evidence alone. Returns 0 (spent) for a byte-identical copy of any kind, and for a settings.json
 # or KEY=value copy whose every comparison completed and found no difference past the values the host set; 1 (kept)
 # for any difference; and 2, with _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE naming the comparison, where one did not
-# complete. Silent, so the block and the re-reading before a removal take one verdict.
+# complete, a cmp that exits above 1 among them: a file of another kind has no further comparison to decide it. Silent,
+# so the block and the re-reading before a removal take one verdict.
 _ai_tools_admin__evaluate_baseline_copy() {
-    local file="$1" kind="$2" copy="$3"
+    local file="$1" kind="$2" copy="$3" comparison_status=0
     _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE=""
-    cmp -s -- "${file}" "${copy}" && return 0
+    cmp -s -- "${file}" "${copy}" || comparison_status=$?
+    (( comparison_status != 0 )) || return 0
     case "${kind}" in
         json)   _ai_tools_admin__evaluate_settings_copy "${file}" "${copy}" ;;
         keyval) _ai_tools_admin__evaluate_kv_copy "${file}" "${copy}" ;;
-        *)      return 1 ;;
+        *)      (( comparison_status > 1 )) || return 1
+                _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE="cmp failed (exit status ${comparison_status})"
+                return 2 ;;
     esac
 }
 
@@ -2118,7 +2128,7 @@ _ai_tools_admin__evaluate_baseline_copy() {
 # with no declaration to add or remove, no shipped hook declaration is held otherwise, the permission comparison does
 # not find a rule the copy carries that the file lacks, and the other settings compare equal.
 _ai_tools_admin__evaluate_settings_copy() {
-    local file="$1" copy="$2" scratch status=0 gaps result=0
+    local file="$1" copy="$2" scratch status=0 gaps result=0 comparison_status=0
     local -a hook_events=() hook_commands=() hook_details=()
     ai_tools_settings_merge__require_jq 2>/dev/null || { _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE="jq is missing"; return 2; }
     scratch="$(mktemp -d)" || { _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE="no temporary directory for the comparison"; return 2; }
@@ -2144,8 +2154,13 @@ _ai_tools_admin__evaluate_settings_copy() {
         elif ! ai_tools_settings_merge__read_settings_rest "${file}" > "${scratch}/file" \
                 || ! ai_tools_settings_merge__read_settings_rest "${copy}" > "${scratch}/copy"; then
             _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE="the other settings were not compared"; result=2
-        elif ! cmp -s "${scratch}/file" "${scratch}/copy"; then
-            result=1
+        else
+            cmp -s "${scratch}/file" "${scratch}/copy" || comparison_status=$?
+            if (( comparison_status > 1 )); then
+                _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE="cmp failed while comparing the other settings (exit status ${comparison_status})"; result=2
+            elif (( comparison_status == 1 )); then
+                result=1
+            fi
         fi
     fi
     rm -rf "${scratch}"
@@ -3092,7 +3107,7 @@ _pu_read_collector() {
 # predicate the report does. The caller reads the outcome off the report state, ai_tools_records_base__get_exit_status.
 _pu_run_check() {
     local root="$1" file kind copy index status key line state stype path detail live reference collector_line
-    local file_prose copy_prose
+    local file_prose copy_prose comparison_status=0
     local -a new_keys=() entries=() clock_paths=() copies=() clock_whens=() clock_ahead=()
     ai_tools_records_base__begin_report
     _pu_kind_findings "${root}"
@@ -3129,7 +3144,13 @@ _pu_run_check() {
         (( compare )) || break
         file="${_AI_TOOLS_ADMIN__COPY_ENTRY_FILES[index]}"; kind="${_AI_TOOLS_ADMIN__COPY_ENTRY_KINDS[index]}"; copy="${_AI_TOOLS_ADMIN__COPY_ENTRY_NEWEST_COPIES[index]}"
         [[ -z "${_AI_TOOLS_ADMIN__ORDER_FAILED_FILES[${file}]+set}" ]] || continue
-        if cmp -s "${file}" "${copy}"; then _pu_write_finding rpmnew-residual file "${copy}" ""; continue; fi
+        comparison_status=0; cmp -s "${file}" "${copy}" || comparison_status=$?
+        if (( comparison_status == 0 )); then _pu_write_finding rpmnew-residual file "${copy}" ""; continue; fi
+        # The settings and KEY=value kinds decide by comparisons of their own; every other kind has this one alone.
+        if (( comparison_status > 1 )) && [[ "${kind}" != json && "${kind}" != keyval ]]; then
+            _pu_write_finding error file "${file}" "contents not compared: cmp failed (exit status ${comparison_status})" contents
+            continue
+        fi
         case "${kind}" in
         json)    _ai_tools_admin__write_settings_findings "${file}" "${copy}" ;;
         keyval)
@@ -3288,7 +3309,7 @@ _ai_tools_admin__write_settings_findings() {
 # -- a rule the copy carries that the file does not, and any other setting that differs -- through the same readers.
 # A temporary directory or a read that failed is an `error` row, not a match.
 _pu_settings_findings() {
-    local file="$1" copy="$2" gaps kind list rule scratch
+    local file="$1" copy="$2" gaps kind list rule scratch comparison_status=0
     if ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${file}" "${copy}")"; then
         _pu_write_finding error file "${file}" "permission rules not compared: jq is missing or a file is not valid JSON" \
             permission-rules
@@ -3305,8 +3326,14 @@ _pu_settings_findings() {
             || ! ai_tools_settings_merge__read_settings_rest "${copy}" > "${scratch}/copy"; then
         _pu_write_finding error file "${file}" "other settings not compared: jq is missing or a file is not valid JSON" \
             settings
-    elif ! cmp -s "${scratch}/file" "${scratch}/copy"; then
-        _pu_write_finding rpmnew-differs file "${file}" "settings"
+    else
+        cmp -s "${scratch}/file" "${scratch}/copy" || comparison_status=$?
+        if (( comparison_status > 1 )); then
+            _pu_write_finding error file "${file}" "other settings not compared: cmp failed (exit status ${comparison_status})" \
+                settings
+        elif (( comparison_status == 1 )); then
+            _pu_write_finding rpmnew-differs file "${file}" "settings"
+        fi
     fi
     rm -rf "${scratch}"
 }

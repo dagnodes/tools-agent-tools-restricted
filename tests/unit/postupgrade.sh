@@ -2263,6 +2263,44 @@ else
     fail "control: the unedited pair (exit ${pu_rc}): ${out}"
 fi
 
+# A cmp that does not compare -- a read that failed at 2, a missing tool at 127 -- is a comparison that did not complete
+# and not a difference: a file of a kind this command only shows, and a settings.json whose layout alone differs, each
+# keep the copy with no removal printed, at exit 5 interactively and an `error` row under `--check`. The intact cmp is
+# the control: a removal printed for the first, the second spent.
+cmp_group() {
+    reset_root
+    printf 'a\n' > "${SHOWN}"; printf 'b\n' > "${SHOWN}.rpmnew"
+    printf 'stale\n' > "${SHOWN}.rpmnew-merge"; chmod 600 "${SHOWN}.rpmnew-merge"
+    printf '{"a":1}\n' > "${SETTINGS}"; printf '{"a": 1}\n' > "${SETTINGS}.rpmnew"
+}
+for comparison_status in 2 127; do
+    cmp_group
+    pu_sourced "cmp() { return ${comparison_status}; }"
+    if [[ "${check_rc}" == 5 && -f "${SHOWN}.rpmnew" && -f "${SHOWN}.rpmnew-merge" && -f "${SETTINGS}.rpmnew" && "${out}" != *"sudo rm"* \
+          && "${out}" == *"the file ${SHOWN} was not compared with ${SHOWN}.rpmnew: cmp failed (exit status ${comparison_status}) -- the copy is kept"* \
+          && "${out}" == *"the file ${SETTINGS} was not compared with ${SETTINGS}.rpmnew: cmp failed while comparing the other settings (exit status ${comparison_status}) -- the copy is kept"* ]]; then
+        pass "a cmp at ${comparison_status} keeps each copy with no removal printed, at exit 5"
+    else
+        fail "a cmp at ${comparison_status} (exit ${check_rc}): ${out}"
+    fi
+    pu_sourced "cmp() { return ${comparison_status}; }" --check
+    if [[ "${check_rc}" == 5 ]] \
+            && has_finding MSG-Y3J5 "${SHOWN}" error "contents not compared: cmp failed (exit status ${comparison_status})" contents \
+            && has_finding MSG-Y3J5 "${SETTINGS}" error "other settings not compared: cmp failed (exit status ${comparison_status})" settings \
+            && ! has_row rpmnew-differs "${SHOWN}" && ! has_row rpmnew-differs "${SETTINGS}"; then
+        pass "a cmp at ${comparison_status} is an error row for each file under --check, at exit 5"
+    else
+        fail "a cmp at ${comparison_status} under --check (exit ${check_rc}): ${out}"
+    fi
+done
+cmp_group
+run_pu_rc
+if [[ "${pu_rc}" == 4 && "${out}" == *"sudo rm -f -- ${SHOWN}.rpmnew"* && ! -e "${SHOWN}.rpmnew-merge" && ! -e "${SETTINGS}.rpmnew" ]]; then
+    pass "control: with cmp intact the shown file's removal is printed and the settings copy is spent"
+else
+    fail "control: the same files with cmp intact (exit ${pu_rc}): ${out}"
+fi
+
 # A comparison that cannot complete keeps the copy and names the failure, at exit 5, and is not read as current.
 # The caller's handling of find_new_keys' status 2 is driven with the function replaced; the read failure itself,
 # with the key reader failing over the copy alone, so the real find_new_keys returns that status.
