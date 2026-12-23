@@ -386,6 +386,13 @@ marker already carries the new version and every later run would read it as curr
 again, and `system post-upgrade` reports it as `asset-missing` until then. The seeder goes on to the next asset
 and returns 1, which ends `install.sh` and `ai-tools-bootstrap` at that step.
 
+**A package scriptlet reports changes alone.** `install.sh` and `ai-tools-bootstrap` print a heading per kind and a line
+per asset under it. Base's `%post` and the typesafe package's each seed the whole pristine root in one transaction,
+so each calls `ai_tools_managed_assets__report_changes_only` first, as the typesafe `%postun` does before it withdraws:
+a line for each asset written or not writable, naming the project and the kind, and none for one left as it is.
+The second pass finds what the first wrote current, so a write prints once, while an asset neither could write is
+reported by each.
+
 Base's `%post` pre-answers the update confirm with `AI_TOOLS_ASSUME_YES=1` rather than letting it fall through to its
 default. The outcome is identical, but the prompt is written to `/dev/tty`, which *succeeds* when `dnf` runs
 on a terminal — so without it the operator is shown a question no one can answer and which is then decided without them.

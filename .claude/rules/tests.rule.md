@@ -1063,22 +1063,22 @@ the checkout's own record writer prints: the one line at each exit of the check,
 stream that does not read whole, and a planted name that stays on that line; and it holds every package's scriptlets
 to not reading a kept file's state themselves. It runs each agent package's `%post` the same way over stubs
 of the helpers: the pin reuse asked for, the assets reconcile run whatever the relabel returned, one failure wording,
-and the relabel's status as the scriptlet's. `spec-atr-names.sh` runs the `ai-tools-base` `%pre` the same way
-over a fixture tree of the names `atr` takes: each of this project's forms passes, the stub in each compression `man`
-reads among them, each foreign entry exits 1 ahead of the account creation, a page that adds lines after the stub's
-request, the compressed stubs failing their tool's `-t` and a page past the stub's size, compressed or decompressed,
-among them, and the refusal does not call `systemctl` and names the check of the relabel watcher and the start
-of the watcher and the relabel run to run once the transaction ends, since a start inside it would let a run fire while
-rpm places the packages ordered after base. On a host whose rpm creates the account from the `sysusers.d` file itself
-(Fedora 42 and later), the sysusers macro expands to an empty line, so the file notes that the body has no account step
-and does not read the order against one there. A stub is a shell function, which a command named by its path bypasses,
-so the body is read first for a command run from a system directory by its path, beside a control, and is not run
-where one is found. The command directories the shadowing loop reads are held to `install.sh`'s `ATR_COMMAND_DIRS`
-where the tree carries it, which an image's installed source tree does not, and are pointed at the fixture,
-where another executable named `atr` in each of them refuses under `MSG-E7B3` and this project's own entries pass.
-A compressed stub read without its tool on `PATH` is refused under `MSG-V2H5`, naming the tool, beside a plain stub
-that passes with none, and the file holds the package to the `Requires(pre)` lines that place the gzip reader's tools
-ahead of it.
+and the relabel's status as the scriptlet's. A scriptlet that seeds or withdraws an asset is held to asking
+for the changes-only report first. `spec-atr-names.sh` runs the `ai-tools-base` `%pre` the same way over a fixture tree
+of the names `atr` takes: each of this project's forms passes, the stub in each compression `man` reads among them, each
+foreign entry exits 1 ahead of the account creation, a page that adds lines after the stub's request, the compressed
+stubs failing their tool's `-t` and a page past the stub's size, compressed or decompressed, among them, and the refusal
+does not call `systemctl` and names the check of the relabel watcher and the start of the watcher and the relabel run
+to run once the transaction ends, since a start inside it would let a run fire while rpm places the packages ordered
+after base. On a host whose rpm creates the account from the `sysusers.d` file itself (Fedora 42 and later),
+the sysusers macro expands to an empty line, so the file notes that the body has no account step and does not read
+the order against one there. A stub is a shell function, which a command named by its path bypasses, so the body is read
+first for a command run from a system directory by its path, beside a control, and is not run where one is found.
+The command directories the shadowing loop reads are held to `install.sh`'s `ATR_COMMAND_DIRS` where the tree carries
+it, which an image's installed source tree does not, and are pointed at the fixture, where another executable named
+`atr` in each of them refuses under `MSG-E7B3` and this project's own entries pass. A compressed stub read without its
+tool on `PATH` is refused under `MSG-V2H5`, naming the tool, beside a plain stub that passes with none, and the file
+holds the package to the `Requires(pre)` lines that place the gzip reader's tools ahead of it.
 
 `claim-notice.sh` reads `require_open_project_root` out of the checkout's `ai-tools.sh` as text and drives
 the owner-only refusal over a table of root modes: each mode without a group or other bit refused under the code

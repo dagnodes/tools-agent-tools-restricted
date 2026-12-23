@@ -57,8 +57,7 @@ mapfile -d $'\f' -t sections < <(
     ' "${SPEC}"
 )
 
-# The control that the reader keeps a scriptlet whole: base's %post, which opens with a systemd macro, is read to the block
-# that closes it.
+# The control: base's %post opens with a systemd macro, and the reader keeps it to the block that closes it.
 base_post_read=0
 for sec in "${sections[@]}"; do
     [[ "${sec%%$'\n'*}" == "%post -n ai-tools-base" && "${sec}" == *"steps this host still needs"* ]] && base_post_read=1
@@ -397,6 +396,24 @@ else
             fail "${package}: a failed reconcile exits ${agent_status}, calls [${agent_calls//$'\n'/; }]"
         fi
     done
+fi
+
+section "a scriptlet that seeds or withdraws an asset asks for the changes-only report first (unit)"
+
+# Base's %post and the typesafe package's seed one pristine root in one transaction (shipped-assets.rule.md). The seeder
+# and the withdrawal are read off each section's command lines, and the report has to be asked for ahead of the call.
+reporting=0 verbose=""
+for sec in "${sections[@]}"; do
+    while IFS= read -r line; do
+        [[ "${line}" == *'seed_assets_locked "$'* || "${line}" == *'withdraw_asset_locked /'* ]] || continue
+        if [[ "${line}" == *'; ai_tools_managed_assets__report_changes_only; '*'_locked '* ]]; then reporting=$(( reporting + 1 ))
+        else verbose+="${sec%%$'\n'*}; "; fi
+    done < <(grep -vE '^[[:space:]]*#' <<< "${sec}" || true)
+done
+if (( reporting > 0 )) && [[ -z "${verbose}" ]]; then
+    pass "every scriptlet that seeds or withdraws an asset (${reporting}) reports the changes alone"
+else
+    fail "scriptlets that seed or withdraw an asset without the changes-only report: ${verbose:-none was found, so the parser or the spec changed shape}"
 fi
 
 section "the transaction file trigger of ai-tools-base prints one upgrade note (unit)"

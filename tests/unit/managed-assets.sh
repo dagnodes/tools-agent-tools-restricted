@@ -33,6 +33,8 @@
 #  10. A FAILED STEP IS NOT A SUCCESS. A copy that stopped part-way already carries the new version's marker,
 #      so left in place it reads as up to date on every later run, and reported as seeded it hides the
 #      cause. Driven with cp, install and chown failing.
+#  11. A SCRIPTLET SPEAKS OF CHANGES. Two packages seed the same root in one transaction, so a line for each asset
+#      left as it is would print twice and hide the one that changed.
 #
 # Drives the INSTALLED library against fixtures in its own /tmp testdir: every root is an argument, so no case reads
 # or writes /usr/share/ai-tools, /opt/ai-tools, or any live asset. Needs root -- the seeder chowns what it places
@@ -322,6 +324,62 @@ if (( rc == 1 )) && ! grep -q 'restored (' <<<"${out}" \
 else
     fail "a failed chown (rc=${rc}): ${out}"
 fi
+
+# ── What a package scriptlet prints ─────────────────────────────────────────────
+# Property 11. Base's %post and the typesafe package's each seed the whole datadir in one transaction, so the report
+# a scriptlet asks for holds a line for a write or a failure and none for an asset left as it is. Each state is driven
+# in one run, beside the same run without the report as the control that every asset takes a line there.
+# seed_changes_only -- the seeder under the changes-only report, in a shell of its own, since the report lasts
+# for the shell that asks for it. The integrations directory it reads does not exist, so a bound asset is retired.
+seed_changes_only() ( ai_tools_managed_assets__report_changes_only
+    AI_TOOLS_INTEGRATIONS_DIR="${TESTDIR}/no-integrations" seed_with_failures )
+# build_scriptlet_fixture -- one asset per state, and a manifest-bound one whose live copy the pass retires.
+build_scriptlet_fixture() {
+    local name
+    reset_roots
+    write_skill "${SHIPPED}" ai-tools-absent 1
+    write_skill "${SHIPPED}" ai-tools-breaks 5
+    write_skill "${SHIPPED}" ai-tools-own 9;  write_skill "${LIVE}" ai-tools-own 1 notmanaged
+    write_skill "${SHIPPED}" ai-tools-old 2;  write_skill "${LIVE}" ai-tools-old 1
+    write_subagent "${SHIPPED}" ai-tools-drifted 4
+    for name in current twolinks linked-drift retired-one; do
+        write_skill "${SHIPPED}" "ai-tools-${name}" 3; write_skill "${LIVE}" "ai-tools-${name}" 3
+        _ai_tools_managed_assets__own_asset "${LIVE}/skills/ai-tools-${name}" root || true
+    done
+    write_subagent "${LIVE}" ai-tools-drifted 4
+    sed -i 's/^x-ai-tools-version/x-ai-tools-integration: acme\nx-ai-tools-version/' "${SHIPPED}/skills/ai-tools-retired-one/SKILL.md"
+    rm -f "${TESTDIR}"/second-*
+    ln "${LIVE}/skills/ai-tools-twolinks/SKILL.md" "${TESTDIR}/second-a"
+    ln "${LIVE}/skills/ai-tools-linked-drift/SKILL.md" "${TESTDIR}/second-b"; chmod 0600 "${TESTDIR}/second-b"
+}
+build_scriptlet_fixture
+rc=0; out="$(seed_changes_only 2>/dev/null)" || rc=$?
+expected="ai-tools: skills/ai-tools-absent installed (v1)
+ai-tools: skills/ai-tools-breaks could not be installed or updated (v5) -- fix the error above, then run: atr admin system bootstrap
+ai-tools: skills/ai-tools-linked-drift ownership and permissions left as they are (${LIVE}/skills/ai-tools-linked-drift/SKILL.md has a second hard link)
+ai-tools: skills/ai-tools-old updated (v1 -> v2)
+ai-tools: skills/ai-tools-retired-one retired (integration acme not installed) -- saved as retired/ai-tools-retired-one.$(date +%Y%m%d)-1.retired
+ai-tools: subagents/ai-tools-drifted.md ownership and permissions restored (root:root, 640/750)"
+if (( rc == 1 )) && [[ "${out}" == "${expected}" ]]; then
+    pass "a scriptlet's report holds each write and each failure, and no line for a current copy, an operator's own, or a second hard link alone"
+else
+    fail "a scriptlet's report (rc=${rc}): ${out}"
+fi
+rc=0; out="$(seed_changes_only 2>/dev/null)" || rc=$?
+if (( rc == 1 )) && [[ "$(grep -c . <<<"${out}")" == 2 && "${out}" == *"ai-tools-breaks could not"*"ai-tools-linked-drift ownership"* ]]; then
+    pass "a second pass prints no line for what the first wrote, and repeats what is still failing"
+else
+    fail "a second scriptlet pass (rc=${rc}): ${out}"
+fi
+build_scriptlet_fixture
+out="$( ( AI_TOOLS_INTEGRATIONS_DIR="${TESTDIR}/no-integrations" seed_with_failures ) 2>/dev/null)" || true
+if grep -q '^      ai-tools-current up to date (v3)$' <<<"${out}" && grep -q "^      ai-tools-own kept (operator's own" <<<"${out}" \
+        && ! grep -q '^ai-tools: ' <<<"${out}"; then
+    pass "control: without the report, install.sh and the bootstrap keep a line per asset, indented under their heading"
+else
+    fail "the seeder's default report: ${out}"
+fi
+rm -f "${TESTDIR}"/second-*
 
 # ── A withdrawn name is never seeded ─────────────────────────────────────────────
 # Property 3, in the state that occurs: the source root STILL CARRIES the withdrawn asset, because rpm has not

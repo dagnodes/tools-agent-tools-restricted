@@ -144,8 +144,29 @@ ai_tools_managed_assets__unlock() {
 # One plain progress line (captured into the install log / bootstrap output); the box is reserved for attention
 # messages, so routine seed progress stays unframed. Per-asset status, printed under the directory heading its caller
 # emitted: indented one level further and naming the asset alone, so the listing reads as entries of that directory
-# rather than as a flat list that repeats the directory on every line.
-_ai_tools_managed_assets__say() { printf '      %s\n' "$*"; }
+# rather than as a flat list that repeats the directory on every line. A package scriptlet does not print a heading,
+# so after ai_tools_managed_assets__report_changes_only each line names the project and the asset's kind instead.
+_AI_TOOLS_MANAGED_ASSETS__CHANGES_ONLY=0
+_ai_tools_managed_assets__say() {
+    if (( _AI_TOOLS_MANAGED_ASSETS__CHANGES_ONLY )); then printf 'ai-tools: %s\n' "$*"; else printf '      %s\n' "$*"; fi
+}
+
+# ai_tools_managed_assets__report_changes_only : for the rest of the calling shell, print a line for each asset
+# the seeder or a withdrawal wrote or could not write, and none for one left as it is. For a package scriptlet: base's
+# and the typesafe package's each seed the whole pristine root in one transaction, so the second finds what the first
+# wrote current and stays silent about it.
+ai_tools_managed_assets__report_changes_only() { _AI_TOOLS_MANAGED_ASSETS__CHANGES_ONLY=1; }
+
+# _ai_tools_managed_assets__say_asset <kind> <name> <text> : the line for an asset a step wrote or could not write.
+_ai_tools_managed_assets__say_asset() {
+    if (( _AI_TOOLS_MANAGED_ASSETS__CHANGES_ONLY )); then set -- "$1" "$1/$2" "$3"; fi
+    _ai_tools_managed_assets__say "$2 $3"
+}
+
+# _ai_tools_managed_assets__say_unchanged_asset <kind> <name> <text> : the line for an asset left as it is.
+_ai_tools_managed_assets__say_unchanged_asset() {
+    (( _AI_TOOLS_MANAGED_ASSETS__CHANGES_ONLY )) || _ai_tools_managed_assets__say_asset "$@"
+}
 
 # The asset kinds this project ships: one directory of that name under the pristine root (/usr/share/ai-tools/<kind>)
 # and under the live root (/opt/ai-tools/<kind>). This list is the single declaration of the set. The seeder
@@ -284,12 +305,12 @@ _ai_tools_managed_assets__is_integration_installed() {
 _AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE=""
 _ai_tools_managed_assets__own_asset() {
     local dst="$1" group="$2" drift
-    # chown and chmod act on an inode, which a second name reaches from outside the copy.
     _AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE=""
-    _AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE="$(find "${dst}" -type f -links +1 -print -quit)" || return 2
-    [[ -z "${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE}" ]] || return 2
     drift="$(find "${dst}" \( ! -user root -o ! -group "${group}" -o \( -type d ! -perm 750 \) -o \( -type f ! -perm 640 \) \) -print -quit)" || return 2
     [[ -n "${drift}" ]] || return 1
+    # chown and chmod act on an inode, which a second name reaches from outside the copy.
+    _AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE="$(find "${dst}" -type f -links +1 -print -quit)" || return 2
+    [[ -z "${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE}" ]] || return 2
     chown -R "root:${group}" "${dst}" || return 2
     find "${dst}" -type d -exec chmod 00750 {} + || return 2
     find "${dst}" -type f -exec chmod 00640 {} + || return 2
@@ -314,10 +335,10 @@ _ai_tools_managed_assets__place_asset() {
     restorecon -R "${dst}" >/dev/null 2>&1 || :
 }
 
-# _ai_tools_managed_assets__report_unplaced_asset <name> <version>: the line for an asset
+# _ai_tools_managed_assets__report_unplaced_asset <kind> <name> <version>: the line for an asset
 # _ai_tools_managed_assets__place_asset could not write.
 _ai_tools_managed_assets__report_unplaced_asset() {
-    _ai_tools_managed_assets__say "$1 could not be installed or updated (v${2:-?}) -- fix the error above, then run: atr admin system bootstrap"
+    _ai_tools_managed_assets__say_asset "$1" "$2" "could not be installed or updated (v${3:-?}) -- fix the error above, then run: atr admin system bootstrap"
 }
 
 # Seed every managed asset of the named kinds from a pristine source root into a live root. The source root holds one
@@ -368,14 +389,14 @@ ai_tools_managed_assets__seed_assets_locked() {
             # marker file carries the frontmatter: the agent file itself, or a skill's SKILL.md
             if [[ -d "${src}" ]]; then marker="${src%/}/SKILL.md"; else marker="${src}"; fi
             if ! ai_tools_managed_assets__is_managed "${marker}"; then
-                _ai_tools_managed_assets__say "${name} skipped (source not ai-tools-managed)"
+                _ai_tools_managed_assets__say_unchanged_asset "${kind}" "${name}" "skipped (source not ai-tools-managed)"
                 continue
             fi
             # An asset bound to an integration follows its manifest, whatever the pristine root holds
             # (shipped-assets.rule.md).
             integration="$(ai_tools_managed_assets__read_asset_integration "${marker}")"
             if [[ -n "${integration}" ]] && ! _ai_tools_managed_assets__is_integration_installed "${integration}"; then
-                _ai_tools_managed_assets__say "${name} skipped (integration ${integration} not installed)"
+                _ai_tools_managed_assets__say_unchanged_asset "${kind}" "${name}" "skipped (integration ${integration} not installed)"
                 ai_tools_managed_assets__withdraw_asset_locked "${live_root}" "${kind}" "${name}" "integration ${integration} not installed"
                 continue
             fi
@@ -383,7 +404,7 @@ ai_tools_managed_assets__seed_assets_locked() {
             # A link at the name is the assets resolver's (a set's copy of the asset, linked into the view)
             # or the host's, never a seeded copy: its marker is not read through it, and the copy is not placed over it.
             if [[ -L "${dst}" ]]; then
-                _ai_tools_managed_assets__say "${name} skipped (a link stands at the name; the assets reconcile owns it)"
+                _ai_tools_managed_assets__say_unchanged_asset "${kind}" "${name}" "skipped (a link stands at the name; the assets reconcile owns it)"
                 continue
             fi
             if [[ -d "${src}" ]]; then dst_marker="${dst}/SKILL.md"; else dst_marker="${dst}"; fi
@@ -397,47 +418,47 @@ ai_tools_managed_assets__seed_assets_locked() {
             if [[ -d "${src}" && -d "${dst}" && ! -L "${dst}" ]] \
                     && [[ -z "$(find "${dst}" -mindepth 1 -print -quit 2>/dev/null)" ]]; then
                 if _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
-                    _ai_tools_managed_assets__say "${name} installed (v${new:-?}) into an empty directory"
+                    _ai_tools_managed_assets__say_asset "${kind}" "${name}" "installed (v${new:-?}) into an empty directory"
                 else
-                    _ai_tools_managed_assets__report_unplaced_asset "${name}" "${new}"; failed=1
+                    _ai_tools_managed_assets__report_unplaced_asset "${kind}" "${name}" "${new}"; failed=1
                 fi
                 continue
             fi
             if [[ -e "${dst}" ]]; then
                 if ! ai_tools_managed_assets__is_managed "${dst_marker}"; then
-                    _ai_tools_managed_assets__say "${name} kept (operator's own, not ai-tools-managed)"
+                    _ai_tools_managed_assets__say_unchanged_asset "${kind}" "${name}" "kept (operator's own, not ai-tools-managed)"
                     continue
                 fi
                 cur="$(ai_tools_managed_assets__read_asset_version "${dst_marker}")"
                 if [[ -n "${new}" && -n "${cur}" && "${new}" -gt "${cur}" ]]; then
                     if ai_tools_msg__confirm "Update ${name} (v${cur} -> v${new})?" y; then
                         if _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
-                            _ai_tools_managed_assets__say "${name} updated (v${cur} -> v${new})"
+                            _ai_tools_managed_assets__say_asset "${kind}" "${name}" "updated (v${cur} -> v${new})"
                         else
-                            _ai_tools_managed_assets__report_unplaced_asset "${name}" "${new}"; failed=1
+                            _ai_tools_managed_assets__report_unplaced_asset "${kind}" "${name}" "${new}"; failed=1
                         fi
                         continue
                     fi
-                    _ai_tools_managed_assets__say "${name} kept (v${cur}; v${new} available)"
+                    _ai_tools_managed_assets__say_unchanged_asset "${kind}" "${name}" "kept (v${cur}; v${new} available)"
                 else
-                    _ai_tools_managed_assets__say "${name} up to date (v${cur})"
+                    _ai_tools_managed_assets__say_unchanged_asset "${kind}" "${name}" "up to date (v${cur})"
                 fi
                 # A managed asset that stays is still this library's to own: a copy of the tree, or an edit made
                 # as root, leaves it at an owner or mode that refuses the group read every session makes.
                 own_status=0
                 _ai_tools_managed_assets__own_asset "${dst}" "${group}" || own_status=$?
                 if (( own_status == 0 )); then
-                    _ai_tools_managed_assets__say "${name} ownership and permissions restored (root:${group}, 640/750)"
+                    _ai_tools_managed_assets__say_asset "${kind}" "${name}" "ownership and permissions restored (root:${group}, 640/750)"
                 elif (( own_status > 1 )) && [[ -n "${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE}" ]]; then
-                    _ai_tools_managed_assets__say "${name} ownership and permissions left as they are (${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE} has a second hard link)"
+                    _ai_tools_managed_assets__say_asset "${kind}" "${name}" "ownership and permissions left as they are (${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE} has a second hard link)"
                 elif (( own_status > 1 )); then
-                    _ai_tools_managed_assets__say "${name} could not restore ownership and permissions -- fix the error above, then run: atr admin system bootstrap"
+                    _ai_tools_managed_assets__say_asset "${kind}" "${name}" "could not restore ownership and permissions -- fix the error above, then run: atr admin system bootstrap"
                     failed=1
                 fi
             elif _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
-                _ai_tools_managed_assets__say "${name} installed (v${new:-?})"
+                _ai_tools_managed_assets__say_asset "${kind}" "${name}" "installed (v${new:-?})"
             else
-                _ai_tools_managed_assets__report_unplaced_asset "${name}" "${new}"; failed=1
+                _ai_tools_managed_assets__report_unplaced_asset "${kind}" "${name}" "${new}"; failed=1
             fi
         done
     done
@@ -552,7 +573,7 @@ ai_tools_managed_assets__withdraw_asset_locked() {
     [[ -e "${path}" && ! -L "${path}" ]] || return 0
     marker="${path}"; [[ -d "${path}" ]] && marker="${path}/SKILL.md"
     if ! ai_tools_managed_assets__is_managed "${marker}"; then
-        _ai_tools_managed_assets__say "${name} kept (operator's own, not ai-tools-managed)"
+        _ai_tools_managed_assets__say_unchanged_asset "${kind}" "${name}" "kept (operator's own, not ai-tools-managed)"
         return 0
     fi
     retired_dir="${live_root}/retired"
@@ -561,10 +582,10 @@ ai_tools_managed_assets__withdraw_asset_locked() {
        || ! chmod g-s "${retired_dir}" 2>/dev/null \
        || ! target="$(ai_tools_conf__find_sidecar_path "${retired_dir}/${name}" retired)" \
        || ! mv "${path}" "${target}" 2>/dev/null; then
-        _ai_tools_managed_assets__say "${name} kept (${reason}, and could not be moved aside)"
+        _ai_tools_managed_assets__say_asset "${kind}" "${name}" "kept (${reason}, and could not be moved aside)"
         return 0
     fi
-    _ai_tools_managed_assets__say "${name} retired (${reason}) -- saved as retired/${target##*/}"
+    _ai_tools_managed_assets__say_asset "${kind}" "${name}" "retired (${reason}) -- saved as retired/${target##*/}"
 }
 
 # ai_tools_managed_assets__is_stale_copy <shared> <live> : true when <live> is a copy this project placed
