@@ -2205,8 +2205,8 @@ else
     fail "the prune over a gone, an unplaced and a placed merge copy (exit ${pu_rc}): ${out}"
 fi
 
-# A name that ends in -merge after text no baseline copy's name has is not a merge copy: the run leaves the file, beside
-# a merge copy without its baseline copy, whose removal shows the prune ran.
+# The run leaves a root file named `x.conf.misc.shipped-merge`, a name it does not give a merge copy, and removes
+# a merge copy without its baseline copy in the same run, which shows the prune ran.
 reset_root
 printf 'A=1\n' > "${KV_FILE}"
 printf 'mine\n' > "${KV_FILE}.misc.shipped-merge"; printf 'stale\n' > "${KV_FILE}.rpmnew-merge"
