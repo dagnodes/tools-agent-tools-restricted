@@ -429,7 +429,7 @@ else
             fail "${package}: exit ${agent_status}, calls [${agent_calls//$'\n'/; }], printed [${agent_out//$'\n'/ | }]"
         fi
         run_agent_post "${package}" 1 0
-        expected="${package}: could not verify or label the agent executable -- see: journalctl -t ai-tools-relabel-agent"
+        expected="${package}: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent"
         expected+=$'\n'"${package}: fix the reported problem, then run: atr admin system entrypoints relabel"
         if [[ "${agent_status}" == 1 && "${agent_out}" == "${expected}" && "${agent_calls}" == *"admin assets reconcile" ]]; then
             pass "${package}: a failed relabel prints the shared wording, the reconcile still runs, and the exit is the relabel's"

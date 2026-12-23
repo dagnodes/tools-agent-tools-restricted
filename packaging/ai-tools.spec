@@ -1608,7 +1608,7 @@ relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
     AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
         relabel_rc=$?
-        echo "ai-tools-agents-claude-code-restricted: could not verify or label the agent executable -- see: journalctl -t ai-tools-relabel-agent" >&2
+        echo "ai-tools-agents-claude-code-restricted: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent" >&2
         echo "ai-tools-agents-claude-code-restricted: fix the reported problem, then run: atr admin system entrypoints relabel" >&2
     }
 fi
@@ -1663,7 +1663,7 @@ relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
     AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
         relabel_rc=$?
-        echo "ai-tools-agents-codex-restricted: could not verify or label the agent executable -- see: journalctl -t ai-tools-relabel-agent" >&2
+        echo "ai-tools-agents-codex-restricted: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent" >&2
         echo "ai-tools-agents-codex-restricted: fix the reported problem, then run: atr admin system entrypoints relabel" >&2
     }
 fi
