@@ -1372,6 +1372,47 @@ for replacement in foreign directory; do
         fail "a merge copy replaced after discovery by a ${replacement} (exit ${check_rc}): ${out}"
     fi
 done
+# The prune reads each removal's status: whichever of two removals fails, the first or the second, that merge copy
+# stays, is named with its removal and fails the run at exit 1, and the other is removed; the control removes both
+# at exit 0. The stub counts the removals of a merge copy, so the case does not depend on the order the walk listed
+# them.
+prune_pair() {
+    reset_root
+    printf 'x\n' > "${ROOT}/etc/ai-tools/x.conf.rpmnew-merge"; printf 'x\n' > "${ROOT}/etc/ai-tools/y.conf.20240101-1.shipped-merge"
+    chmod 600 "${ROOT}/etc/ai-tools/x.conf.rpmnew-merge" "${ROOT}/etc/ai-tools/y.conf.20240101-1.shipped-merge"
+}
+q_count="$(printf '%q' "${TESTDIR}/rm.count")"
+for failing in 1 2; do
+    prune_pair; rm -f "${TESTDIR}/rm.count"
+    pu_sourced "rm() {
+        local a n
+        for a in \"\$@\"; do
+            [[ \"\${a}\" == *-merge ]] || continue
+            n=\$(( \$(cat ${q_count} 2>/dev/null || printf 0) + 1 )); printf '%s' \"\${n}\" > ${q_count}
+            (( n != ${failing} )) || return 1
+        done
+        command rm \"\$@\"; }"
+    left=()
+    for merge in x.conf.rpmnew-merge y.conf.20240101-1.shipped-merge; do
+        [[ -e "${ROOT}/etc/ai-tools/${merge}" ]] && left+=("${ROOT}/etc/ai-tools/${merge}")
+    done
+    if [[ "${check_rc}" == 1 && "${#left[@]}" == 1 \
+          && "${out}" == *"could not remove ${left[0]} -- no merge is pending for it; remove it with:"* \
+          && "${out}" == *"sudo rm -f -- ${left[0]}"* && "$(grep -c -- '• removed .*-merge -- no merge is pending' <<< "${out}")" == 1 ]]; then
+        assert_msg MSG-X8S2 "${out}" "a merge copy the prune could not remove is named"
+        pass "removal ${failing} of two failing leaves that merge copy named with its removal, the other removed, at exit 1"
+    else
+        fail "removal ${failing} of two failing (exit ${check_rc}, left ${left[*]-}): ${out}"
+    fi
+done
+rm -f "${TESTDIR}/rm.count"
+prune_pair
+run_pu_rc
+if [[ "${pu_rc}" == 0 && ! -e "${ROOT}/etc/ai-tools/x.conf.rpmnew-merge" && ! -e "${ROOT}/etc/ai-tools/y.conf.20240101-1.shipped-merge" ]]; then
+    pass "control: both merge copies are removed at exit 0"
+else
+    fail "control: the prune over two merge copies (exit ${pu_rc}): ${out}"
+fi
 # The failed reading of a copy order holds back that file's removals. A failed directory walk does not print a removal
 # for the pair the registry's names find; an order that does not read again at the block's close does not print one
 # and exits 5; and an older copy replaced by a link while the question waits, then No, does not print a removal

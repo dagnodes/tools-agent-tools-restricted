@@ -1149,7 +1149,8 @@ its compared block did not place; a discovery that did not complete — a copy w
 or a reader inside one at status 7, a `managed_files` read at 2, a managed file its reader refuses on stderr, the kept
 copies' sort at 7, an asset collector's `error` line, an order that does not read again — not asking the question,
 printing a removal or calling the prune, which a recorder around it shows, beside a complete discovery as the control,
-and a merge copy replaced after discovery kept and named; each case whose outcome is a copy left in place runs beside
+a merge copy replaced after discovery kept and named, and a merge copy the prune could not remove, the first
+or the second of two, named with its removal at exit 1; each case whose outcome is a copy left in place runs beside
 a spent copy whose removal shows the cleanup ran, a planted copy carries a rule of its own so a read of it would show,
 a cleanup's removals are read in their order, an install's copies are placed through `ensure_reference` itself,
 a placement held tied records each re-stamp, and the question's arrival lands once the prompt is on the terminal, every
