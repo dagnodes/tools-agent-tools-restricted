@@ -57,6 +57,14 @@ else
     fail "under --all (exit ${status}): ${out}"
 fi
 
+write_changelog '- FIX: a value read through %(hostname -f) at build time.'
+run_check
+if [[ "${out}" == *'line 4: %(hostname -f) is expanded as a macro, write %%(hostname -f):'*", 1 unescaped %" ]]; then
+    pass "a percent ahead of a parenthesis, whose command RPM runs while it parses the spec, is reported"
+else
+    fail "a command form: ${out}"
+fi
+
 write_changelog '- FIX: the %%post of one package.' '  A continuation line names %%{ai_bindir} at 100% of the hosts.'
 run_check
 if [[ "${out}" != *"is expanded as a macro"* && "${out}" == *", 0 unescaped %" && "${status}" == 0 ]]; then

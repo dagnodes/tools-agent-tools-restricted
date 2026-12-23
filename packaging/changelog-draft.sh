@@ -66,8 +66,8 @@ readonly MAX_ENTRY_LINES=5
 # record of that release, so what it reports is a reading list rather than a work list.
 #
 # RPM expands macros in the %changelog text, so a bare `%name` prints the expansion of a macro the spec or the build
-# host defines under that name, and `%%name` prints `%name`. An unescaped percent is reported in the newest block alone,
-# since a released block is not edited.
+# host defines under that name, `%(command)` runs the command whenever the spec is parsed, and `%%name` prints `%name`.
+# An unescaped percent is reported in the newest block alone, since a released block is not edited.
 if [[ "${1:-}" == "--check" ]]; then
     awk -v cats="${CATEGORIES}" -v maxlines="${MAX_ENTRY_LINES}" -v all="${2:-}" '
         /^%changelog/ { in_log = 1; next }
@@ -104,8 +104,8 @@ if [[ "${1:-}" == "--check" ]]; then
             rest = $0
             while (match(rest, /%+/)) {
                 run = RLENGTH; rest = substr(rest, RSTART + RLENGTH)
-                if (run % 2 == 0 || rest !~ /^[A-Za-z{?]/) continue
-                match(rest, /^([{][^}]*[}]?|[?]?[A-Za-z0-9_]*)/); macro = substr(rest, 1, RLENGTH)
+                if (run % 2 == 0 || rest !~ /^[A-Za-z{?(]/) continue
+                match(rest, /^([{][^}]*[}]?|[(][^)]*[)]?|[?]?[A-Za-z0-9_]*)/); macro = substr(rest, 1, RLENGTH)
                 printf "  line %d: %%%s is expanded as a macro, write %%%%%s: %s\n", FNR, macro, macro, snippet($0) > "/dev/stderr"
                 percents++
             }
