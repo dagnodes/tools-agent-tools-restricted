@@ -379,6 +379,13 @@ agent/skill is never claimed or overwritten:
 - **a withdrawn name** → skipped outright, before any of the other cases (see [Withdrawing
   an asset](#withdrawing-an-asset)).
 
+**A step that failed is reported as one, and does not read as a copy left as it is.** The placing step returns
+the failure of its `rm`, `cp` or `install`, and the ownership step tells a copy it changed from one already right
+and from one it could not change or left for a second hard link. A copy that stopped part-way is removed, since its
+marker already carries the new version and every later run would read it as current; the next run places the asset
+again, and `system post-upgrade` reports it as `asset-missing` until then. The seeder goes on to the next asset
+and returns 1, which ends `install.sh` and `ai-tools-bootstrap` at that step.
+
 Base's `%post` pre-answers the update confirm with `AI_TOOLS_ASSUME_YES=1` rather than letting it fall through to its
 default. The outcome is identical, but the prompt is written to `/dev/tty`, which *succeeds* when `dnf` runs
 on a terminal — so without it the operator is shown a question no one can answer and which is then decided without them.

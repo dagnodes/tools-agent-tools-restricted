@@ -276,39 +276,48 @@ _ai_tools_managed_assets__is_integration_installed() {
 
 # _ai_tools_managed_assets__own_asset <dst> <group>: bring a live asset to the ownership and modes a seeded copy has --
 # root:<group>, files 640, directories 750 (the five-digit chmod clears a setgid a directory inherited or a copy
-# carried) -- and succeed; fail, without a write, when every entry already holds them, or when a file in the copy has
-# a second hard link, which is reported. A managed asset's ownership is this library's, whatever a copy of the tree gave
-# it, so the seeder applies this to every managed asset it meets and reports the ones it changed.
+# carried). Returns 0 when it changed an entry, 1 without a write when every entry already holds them, and 2
+# when the asset does not hold them after the call: a file in the copy has a second hard link,
+# which _AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE then names and the copy is left as it is, or a read or a write failed,
+# whose error the tool printed and which leaves that name empty. A managed asset's ownership is this library's, whatever
+# a copy of the tree gave it, so the seeder applies this to every managed asset it meets.
+_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE=""
 _ai_tools_managed_assets__own_asset() {
-    local dst="$1" group="$2" drift hardlinked
-    # chown and chmod act on an inode, which a second name reaches from outside the copy, so a copy holding a file
-    # with a second link is reported and left as it is.
-    hardlinked="$(find "${dst}" -type f -links +1 -print -quit 2>/dev/null)"
-    if [[ -n "${hardlinked}" ]]; then
-        _ai_tools_managed_assets__say "${dst##*/} ownership and modes left as they are (${hardlinked} has a second hard link)"
-        return 1
-    fi
-    drift="$(find "${dst}" \( ! -user root -o ! -group "${group}" -o \( -type d ! -perm 750 \) -o \( -type f ! -perm 640 \) \) -print -quit 2>/dev/null)"
+    local dst="$1" group="$2" drift
+    # chown and chmod act on an inode, which a second name reaches from outside the copy.
+    _AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE=""
+    _AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE="$(find "${dst}" -type f -links +1 -print -quit)" || return 2
+    [[ -z "${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE}" ]] || return 2
+    drift="$(find "${dst}" \( ! -user root -o ! -group "${group}" -o \( -type d ! -perm 750 \) -o \( -type f ! -perm 640 \) \) -print -quit)" || return 2
     [[ -n "${drift}" ]] || return 1
-    chown -R "root:${group}" "${dst}"
-    find "${dst}" -type d -exec chmod 00750 {} +
-    find "${dst}" -type f -exec chmod 00640 {} +
+    chown -R "root:${group}" "${dst}" || return 2
+    find "${dst}" -type d -exec chmod 00750 {} + || return 2
+    find "${dst}" -type f -exec chmod 00640 {} + || return 2
     restorecon -R "${dst}" >/dev/null 2>&1 || :
 }
 
-# Copy one asset from source to live, owned root:<group>, files 640 / dirs 750. A file (agent) installs directly;
-# a directory (skill) is replaced whole so a removed source file cannot linger.
-# $1 src (file|dir)  $2 dst (file|dir)  $3 group
+# _ai_tools_managed_assets__place_asset <src> <dst> <group>: copy one asset from source to live, owned root:<group>,
+# files 640 and directories 750. A file (subagent) installs directly; a directory (skill) is replaced whole,
+# so a removed source file cannot linger. Returns 1 when a step failed, whose error the tool printed. A copy
+# that stopped part-way is removed: its marker can already carry the new version, which every later run would read
+# as up to date.
 _ai_tools_managed_assets__place_asset() {
-    local src="$1" dst="$2" group="$3"
+    local src="$1" dst="$2" group="$3" own_status=0
     if [[ -d "${src}" ]]; then
-        rm -rf "${dst}"
-        cp -rT "${src}" "${dst}"
-        _ai_tools_managed_assets__own_asset "${dst}" "${group}" || :
+        rm -rf "${dst}" || return 1
+        cp -rT "${src}" "${dst}" || { rm -rf "${dst}"; return 1; }
+        _ai_tools_managed_assets__own_asset "${dst}" "${group}" || own_status=$?
+        (( own_status < 2 )) || return 1
     else
-        install -o root -g "${group}" -m 640 "${src}" "${dst}"
+        install -o root -g "${group}" -m 640 "${src}" "${dst}" || { rm -f "${dst}"; return 1; }
     fi
     restorecon -R "${dst}" >/dev/null 2>&1 || :
+}
+
+# _ai_tools_managed_assets__report_unplaced_asset <name> <version>: the line for an asset
+# _ai_tools_managed_assets__place_asset could not write.
+_ai_tools_managed_assets__report_unplaced_asset() {
+    _ai_tools_managed_assets__say "$1 could not be installed or updated (v${2:-?}) -- fix the error above, then run: atr admin system bootstrap"
 }
 
 # Seed every managed asset of the named kinds from a pristine source root into a live root. The source root holds one
@@ -322,14 +331,15 @@ _ai_tools_managed_assets__place_asset() {
 # where they drifted, as on a kept older version. An asset bound to an integration whose manifest is not installed ->
 # skipped, and a live managed copy withdrawn (ai_tools_managed_assets__withdraw_asset_locked). A WITHDRAWN name ->
 # skipped outright, whatever the source root holds; ai_tools_managed_assets__remove_retired_assets_locked is the only
-# pass that acts on one. The caller holds the assets lock (ai_tools_managed_assets__lock).
+# pass that acts on one. An asset that could not be written, or brought to its ownership, is reported and the pass goes
+# on to the next; the function then returns 1. The caller holds the assets lock (ai_tools_managed_assets__lock).
 # $1 src_root  $2 live_root (resolved by the caller)  $3 group  $4.. kinds, each one of
 # AI_TOOLS_MANAGED_ASSETS__KINDS; an empty list or an unknown kind is refused with a reason.
 ai_tools_managed_assets__seed_assets_locked() {
     local src_root="$1" live_root="$2" group="$3"; shift 3
     _ai_tools_managed_assets__require_kinds ai_tools_managed_assets__seed_assets_locked "$@" || return 1
     local -a kinds=( "$@" )
-    local kind src_glob src marker name dst dst_marker cur new integration
+    local kind src_glob src marker name dst dst_marker cur new integration own_status failed=0
     for kind in "${kinds[@]}"; do
         [[ -d "${src_root}/${kind}" ]] || continue
         install -d -o root -g "${group}" -m 750 "${live_root}/${kind}"
@@ -386,8 +396,11 @@ ai_tools_managed_assets__seed_assets_locked() {
             # nothing else ever fills it; a directory holding any entry is still theirs.
             if [[ -d "${src}" && -d "${dst}" && ! -L "${dst}" ]] \
                     && [[ -z "$(find "${dst}" -mindepth 1 -print -quit 2>/dev/null)" ]]; then
-                _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"
-                _ai_tools_managed_assets__say "${name} seeded (v${new:-?}) into an empty directory"
+                if _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
+                    _ai_tools_managed_assets__say "${name} seeded (v${new:-?}) into an empty directory"
+                else
+                    _ai_tools_managed_assets__report_unplaced_asset "${name}" "${new}"; failed=1
+                fi
                 continue
             fi
             if [[ -e "${dst}" ]]; then
@@ -398,8 +411,11 @@ ai_tools_managed_assets__seed_assets_locked() {
                 cur="$(ai_tools_managed_assets__read_asset_version "${dst_marker}")"
                 if [[ -n "${new}" && -n "${cur}" && "${new}" -gt "${cur}" ]]; then
                     if ai_tools_msg__confirm "Update ${name} (v${cur} -> v${new})?" y; then
-                        _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"
-                        _ai_tools_managed_assets__say "${name} updated (v${cur} -> v${new})"
+                        if _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
+                            _ai_tools_managed_assets__say "${name} updated (v${cur} -> v${new})"
+                        else
+                            _ai_tools_managed_assets__report_unplaced_asset "${name}" "${new}"; failed=1
+                        fi
                         continue
                     fi
                     _ai_tools_managed_assets__say "${name} kept (v${cur}; v${new} available)"
@@ -408,15 +424,24 @@ ai_tools_managed_assets__seed_assets_locked() {
                 fi
                 # A managed asset that stays is still this library's to own: a copy of the tree, or an edit made
                 # as root, leaves it at an owner or mode that refuses the group read every session makes.
-                if _ai_tools_managed_assets__own_asset "${dst}" "${group}"; then
+                own_status=0
+                _ai_tools_managed_assets__own_asset "${dst}" "${group}" || own_status=$?
+                if (( own_status == 0 )); then
                     _ai_tools_managed_assets__say "${name} ownership and modes restored (root:${group}, 640/750)"
+                elif (( own_status > 1 )) && [[ -n "${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE}" ]]; then
+                    _ai_tools_managed_assets__say "${name} ownership and modes left as they are (${_AI_TOOLS_MANAGED_ASSETS__HARDLINKED_FILE} has a second hard link)"
+                elif (( own_status > 1 )); then
+                    _ai_tools_managed_assets__say "${name} could not restore ownership and permissions -- fix the error above, then run: atr admin system bootstrap"
+                    failed=1
                 fi
-            else
-                _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"
+            elif _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
                 _ai_tools_managed_assets__say "${name} seeded (v${new:-?})"
+            else
+                _ai_tools_managed_assets__report_unplaced_asset "${name}" "${new}"; failed=1
             fi
         done
     done
+    return "${failed}"
 }
 
 # ai_tools_managed_assets__remove_retired_assets_locked <live_root> [kinds...] Withdraw the assets
