@@ -178,7 +178,8 @@ _ai_tools_settings_merge__append_value() {
 #     returns 2  refused     the file is byte-identical and ai_tools_settings_merge__reference holds
 #                            the baseline dropped for a hand merge (empty if even that failed), with
 #                            AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS the status
-#                            ai_tools_conf__ensure_reference returned (2: the clock is behind, no write);
+#                            ai_tools_conf__ensure_reference returned (2: the clock is behind, no write), and
+#                            AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS other than 0 where the backup was not written;
 #                            ai_tools_settings_merge__reason says which check refused
 #   The deployed file is never opened for writing: the merge is built in a temporary file and
 #   validated as JSON before an atomic rename, so a failure at any point leaves the original.
@@ -194,6 +195,7 @@ ai_tools_settings_merge__merge_hook_declarations() {
     ai_tools_settings_merge__backup=""
     ai_tools_settings_merge__reference=""
     AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS=0
+    AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS=0
     ai_tools_settings_merge__reason=""
 
     _refuse() {
@@ -227,9 +229,15 @@ ai_tools_settings_merge__merge_hook_declarations() {
     fi
 
     # Keep what the operator had before replacing it: this is the only copy that restores host tuning if a merge is
-    # valid JSON yet wrong, which the JSON check cannot catch.
+    # valid JSON yet wrong, which the JSON check cannot catch, so a merge whose backup was not written does not run.
     # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
-    ai_tools_settings_merge__backup="$(ai_tools_conf__write_backup "${deployed}")" || true
+    ai_tools_settings_merge__backup="$(ai_tools_conf__write_backup "${deployed}")" \
+        || AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS=$?
+    if (( AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS != 0 )); then
+        rm -f "${tmp}"
+        _refuse "no backup of the file could be written"
+        return 2
+    fi
     ai_tools_conf__match_permissions "${tmp}" "${deployed}"
     mv -f "${tmp}" "${deployed}" || { rm -f "${tmp}"; _refuse "the merged file could not be moved into place"; return 2; }
 

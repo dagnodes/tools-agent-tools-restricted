@@ -604,12 +604,13 @@ ai_tools_conf__match_permissions() {
 
 # ai_tools_conf__write_backup <file> : copy <file> to a fresh dated .bak and print that path. `cp -p` keeps mode,
 #   ownership and timestamps, so the copy is a faithful restore point rather than a file the operator has
-#   to re-permission. Returns 1 without printing a path when no copy was made.
+#   to re-permission. Returns 1 without printing a path when no copy was made, and removes one cp left incomplete,
+#   which a reader would take for that restore point.
 ai_tools_conf__write_backup() {
     local file="$1" target
     [[ -f "${file}" ]] || return 1
     target="$(ai_tools_conf__find_sidecar_path "${file}" bak)" || return 1
-    cp -p "${file}" "${target}" 2>/dev/null || return 1
+    cp -p "${file}" "${target}" 2>/dev/null || { rm -f -- "${target}" 2>/dev/null || true; return 1; }
     printf '%s' "${target}"
 }
 

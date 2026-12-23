@@ -1439,7 +1439,11 @@ _pu_json() {
     status=0
     ai_tools_settings_merge__merge_hook_declarations "${deployed}" "${baseline_copy}" || status=$?
     if (( status >= 2 )); then
-        warn MSG-X9F8 "the merge failed: ${ai_tools_settings_merge__reason} -- $(_ai_tools_admin__sanitize "${deployed}") is unchanged"
+        if (( AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS != 0 )); then
+            emit_coded warn "MSG-X9F8"$'\n'"Could not back up $(_ai_tools_admin__sanitize "${deployed}"). The file is unchanged. Check available disk space and write access to the directory, then run atr admin system post-upgrade again."
+        else
+            warn MSG-X9F8 "the merge failed: ${ai_tools_settings_merge__reason} -- $(_ai_tools_admin__sanitize "${deployed}") is unchanged"
+        fi
         _ai_tools_admin__record_failed_change
         _ai_tools_admin__record_assessment "${deployed}" "${_AI_TOOLS_ADMIN__BLOCK_COPY_STATE}"
         return 0

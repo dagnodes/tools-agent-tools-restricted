@@ -226,6 +226,16 @@ else
     fail "the backup is not date-stamped: ${backup_path}"
 fi
 
+# Without that copy the merge does not run: the file keeps its bytes and the refusal names the step.
+unsaved="${TESTDIR}/unsaved.json"; mk_stale "${unsaved}"; original="$(cat "${unsaved}")"
+report="$(ai_tools_conf__write_backup() { return 1; }; merge_report "${unsaved}" "${SHIPPED}"
+    printf 'backup status: %s\n' "${AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS}")"
+if [[ "${report}" == "refused: no backup of the file could be written"*"backup status: 1" && "$(cat "${unsaved}")" == "${original}" ]]; then
+    pass "a merge whose backup could not be written is refused, the file as it was"
+else
+    fail "a merge without its backup: ${report}"
+fi
+
 # A no-op must not litter: a backup beside an unchanged file would imply an edit that never was.
 noop="${TESTDIR}/noop.json"; cp "${SHIPPED}" "${noop}"
 merge_report "${noop}" "${SHIPPED}" >/dev/null 2>&1

@@ -1053,6 +1053,16 @@ else
 fi
 rm -rf -- "${od}" "${baseline}"
 
+# A copy that fails partway is removed: a truncated .bak reads as the restore point it is not.
+partial_status=0
+partial="$(cp() { printf 'x' > "${*: -1}"; return 1; }; ai_tools_conf__write_backup "${cfg}")" || partial_status=$?
+shopt -s nullglob; partial_left=("${cfg}".*.bak); shopt -u nullglob
+if [[ "${partial_status}" == 1 && -z "${partial}" ]] && ! grep -qx x "${partial_left[@]}" /dev/null; then
+    pass "a backup cp left incomplete is removed, and no path is printed"
+else
+    fail "an incomplete backup (status ${partial_status}, '${partial}'): ${partial_left[*]-none}"
+fi
+
 # Absent inputs produce no copy and no path -- a caller must never act on a name that was not made.
 if ! ai_tools_conf__write_backup "${TESTDIR}/absent" >/dev/null 2>&1; then
     pass "no backup is invented for a file that is not there"
