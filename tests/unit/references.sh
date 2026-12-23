@@ -130,9 +130,11 @@ emit_codes() {
     git -C "${dir}" add -A
 }
 GENERATE_RC=0 GENERATE_OUT=""
-run_generate() {  # run_generate <dir>: run the fixture's own wrapper, its output in GENERATE_OUT, its status in GENERATE_RC
+# run_generate <dir>: run the fixture's own wrapper, its output in GENERATE_OUT and its status in GENERATE_RC. git words
+# its diagnostics in the invoker's language, and the refusals assert them, so the run takes the C locale.
+run_generate() {
     GENERATE_RC=0
-    GENERATE_OUT="$(bash "$1/tools/generators/ref-index.sh" generate 2>&1)" || GENERATE_RC=$?
+    GENERATE_OUT="$(LC_ALL=C bash "$1/tools/generators/ref-index.sh" generate 2>&1)" || GENERATE_RC=$?
 }
 make_history() {  # make_history <dir>: the repository this section's header states, `topic` checked out
     local dir="$1"
@@ -173,7 +175,7 @@ if ! make_history "${HISTORY}"; then
     fail "TEST-RI-20-baseline: the fixture's history could not be made; ${GENERATE_OUT}"
 else
     cp -a "${HISTORY}" "${TESTDIR}/history-develop"
-    for copy in no-ref unrelated no-index origin-ref; do cp -a "${HISTORY}" "${TESTDIR}/history-${copy}"; done
+    for copy in no-ref unrelated no-index origin-ref both-refs; do cp -a "${HISTORY}" "${TESTDIR}/history-${copy}"; done
 
     emit_codes "${HISTORY}" MSG-N7P3
     run_generate "${HISTORY}"
@@ -218,6 +220,32 @@ else
         fail "TEST-RI-20-baseline-origin: rc ${GENERATE_RC}; ${GENERATE_OUT}"
     fi
 
+    # With both refs in the clone the nearer one decides, whichever is behind: a branch cut from the newer commit drops
+    # a code that commit's index added, and the code is on the main line.
+    BOTH_REFS="${TESTDIR}/history-both-refs"
+    fixture_git "${BOTH_REFS}" switch -q -c newer develop
+    emit_codes "${BOTH_REFS}" MSG-J2K4 MSG-N7P3 MSG-Q8R2
+    run_generate "${BOTH_REFS}"
+    fixture_git "${BOTH_REFS}" add -A && fixture_git "${BOTH_REFS}" commit -qm newer
+    fixture_git "${BOTH_REFS}" switch -q -c cut-from-newer
+    for behind in local origin; do
+        dir="${TESTDIR}/history-behind-${behind}"
+        cp -a "${BOTH_REFS}" "${dir}"
+        if [[ "${behind}" == local ]]; then
+            fixture_git "${dir}" update-ref refs/remotes/origin/develop refs/heads/newer
+        else
+            fixture_git "${dir}" update-ref refs/remotes/origin/develop refs/heads/develop
+            fixture_git "${dir}" update-ref refs/heads/develop refs/heads/newer
+        fi
+        emit_codes "${dir}" MSG-J2K4 MSG-N7P3
+        run_generate "${dir}"
+        if [[ "${GENERATE_RC}" -eq 0 ]] && is_retired "${dir}" MSG-Q8R2; then
+            pass "TEST-RI-20-baseline-behind-${behind}: with the ${behind} develop behind, a code of the newer one is retired"
+        else
+            fail "TEST-RI-20-baseline-behind-${behind}: rc ${GENERATE_RC}; ${GENERATE_OUT}"
+        fi
+    done
+
     # Each state in which git does not give the baseline. A run without one would retire MSG-L5M7, so each refuses.
     NO_REF="${TESTDIR}/history-no-ref"
     fixture_git "${NO_REF}" branch -q -D develop
@@ -241,6 +269,21 @@ else
         "a merge base without an index refuses with git's diagnostic, both files as they were"
 fi
 
+# A repository git named to the caller is not the one a fixture command reaches: the harness clears the variables. Read
+# alone, without a write, and beside a child that did not source the harness, which is what they do to `git -C`.
+CALLER="${TESTDIR}/caller"
+git -c init.defaultBranch=develop init -q "${CALLER}"
+git -c init.defaultBranch=develop init -q "${TESTDIR}/fixture-repository"
+read_git_dir() {  # read_git_dir <bash text>: the git directory a child holding the caller's GIT_DIR resolves after <bash text>
+    GIT_DIR="${CALLER}/.git" bash -c "$1"$'\ngit -C "$2" rev-parse --absolute-git-dir' "${BASH_SOURCE[0]}" \
+        "${ROOT}/tests/lib/harness.sh" "${TESTDIR}/fixture-repository" 2>/dev/null
+}
+if [[ "$(read_git_dir ':')" == "${CALLER}/.git" && "$(read_git_dir 'source "$1"')" == "${TESTDIR}/fixture-repository/.git" ]]; then
+    pass "TEST-RI-24-caller-repository: a fixture command reaches the fixture's repository under the caller's GIT_DIR"
+else
+    fail "TEST-RI-24-caller-repository: without the harness '$(read_git_dir ':')', with it '$(read_git_dir 'source "$1"')'"
+fi
+
 # The one state without a baseline: before the first commit each code the tree dropped is retired.
 UNBORN="${TESTDIR}/unborn"
 make_checkout "${UNBORN}"
@@ -259,12 +302,13 @@ fi
 
 # A file deleted without `git rm` is still listed by git, and the tool cannot read it. The control is the same tree once
 # the deletion is staged.
+DELETED_REMEDY=$'Restore each one (git restore) or stage its deletion (git rm), then run: bash tools/generators/ref-index.sh generate\n'
 printf '%s\n' '#!/usr/bin/env bash' 'die MSG-S4T6 "the message of the deleted file"' > "${UNBORN}/src/deleted.sh"
 git -C "${UNBORN}" add -A
 run_generate "${UNBORN}"
 rm -- "${UNBORN}/src/deleted.sh"
-refuses_generate "${UNBORN}" TEST-RI-23-deleted "git rm -- src/deleted.sh" \
-    "a tracked file deleted without git rm is named with the command, both files as they were"
+refuses_generate "${UNBORN}" TEST-RI-23-deleted "${DELETED_REMEDY}  src/deleted.sh" \
+    "a tracked file deleted without git rm is named, both files as they were"
 git -C "${UNBORN}" rm -q -- src/deleted.sh
 run_generate "${UNBORN}"
 if [[ "${GENERATE_RC}" -eq 0 ]] && is_retired "${UNBORN}" MSG-S4T6; then
@@ -272,6 +316,11 @@ if [[ "${GENERATE_RC}" -eq 0 ]] && is_retired "${UNBORN}" MSG-S4T6; then
 else
     fail "TEST-RI-23-deleted-staged: rc ${GENERATE_RC}; ${GENERATE_OUT}"
 fi
+# The retired file is outside what files() lists, and a run without it would write it anew with this run's row alone.
+emit_codes "${UNBORN}"
+rm -- "${UNBORN}/.claude/.referenced.md"
+refuses_generate "${UNBORN}" TEST-RI-23-deleted-retired-file "${DELETED_REMEDY}  .claude/.referenced.md" \
+    "a deleted retired file is named and not written anew"
 
 # ── messages: the link shapes a runtime message may not carry ─────────────────────────────────
 # This one finding belongs to the repository wrapper. A message string is not prose, so the checker that skips a quoted
