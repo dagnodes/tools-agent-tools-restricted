@@ -1390,7 +1390,9 @@ _pu_provenance() {
 # _pu_json <deployed> <rpmnew>: merge the hook declarations the deployed file does not carry. The addition list comes
 # from running the merge on a THROWAWAY COPY first, so what the operator confirms is the exact set the real merge adds
 # rather than a promise of one, and a merge that would fail says so before the real file is touched. A throwaway copy
-# that could not be made is a comparison that did not complete, told from the probe's "already current".
+# that could not be made is a comparison that did not complete, told from the probe's "already current". The question
+# can wait for minutes, so the copy state is read again after a Yes, and a file or a copy that is not as the block read
+# it ends the merge as a failed change (MSG-T5E7): the real merge would add a set the operator was not shown.
 _pu_json() {
     local deployed="$1" baseline_copy="$2" scratch status=0
     if ! ai_tools_settings_merge__require_jq; then
@@ -1436,6 +1438,13 @@ _pu_json() {
         return 0
     fi
 
+    _ai_tools_admin__read_copy_state "${deployed}" || true
+    if [[ -z "${_AI_TOOLS_ADMIN__COPY_STATE}" || "${_AI_TOOLS_ADMIN__COPY_STATE}" != "${_AI_TOOLS_ADMIN__BLOCK_COPY_STATE}" ]]; then
+        warn MSG-T5E7 "The file $(_ai_tools_admin__sanitize "${deployed}") or its baseline copies changed while atr waited for your answer. No hook declarations were merged. Run atr admin system post-upgrade again."
+        _ai_tools_admin__record_failed_change
+        _ai_tools_admin__record_assessment "${deployed}" "${_AI_TOOLS_ADMIN__BLOCK_COPY_STATE}"
+        return 0
+    fi
     status=0
     ai_tools_settings_merge__merge_hook_declarations "${deployed}" "${baseline_copy}" || status=$?
     if (( status >= 2 )); then
@@ -1705,6 +1714,14 @@ _ai_tools_admin__place_merge_copy() {
 _PU_MERGE_WRITTEN=()
 _AI_TOOLS_ADMIN__PLACEMENT_FAILURE=""
 
+# _ai_tools_admin__report_changed_entry <path>: name an entry that is no longer what discovery read it as, kept,
+# and leave a warning, since a second run reads it again; one that is gone is passed over.
+_ai_tools_admin__report_changed_entry() {
+    [[ -e "$1" || -L "$1" ]] || return 0
+    printf '%s• kept %s -- the file changed during this run%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "$1")" "${_PU_RST}"
+    _ai_tools_admin__record_left_item warning
+}
+
 # _pu_prune_merge_copies: remove each merge copy discovery listed (_AI_TOOLS_ADMIN__MERGE_COPIES) that this run did not
 # write, naming it. A merge copy carries the live file's values, so it exists only while the report asks for a merge: it
 # is removed where no accepted baseline copy stands at the name it was rendered from, or where that copy's file was
@@ -1729,8 +1746,7 @@ _pu_prune_merge_copies() {
                 || [[ "${type}" != 'regular file' && "${type}" != 'regular empty file' ]] \
                 || [[ "${owner_uid}" != 0 || "${links}" != 1 ]] \
                 || [[ "$(_ai_tools_admin__read_copy_identity "${copy}")" != "${_AI_TOOLS_ADMIN__MERGE_COPY_IDENTITIES[copy_index]}" ]]; then
-            printf '%s• kept %s -- the file changed during this run%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "${copy}")" "${_PU_RST}"
-            _ai_tools_admin__record_left_item warning
+            _ai_tools_admin__report_changed_entry "${copy}"
             continue
         fi
         baseline_copy="${copy%-merge}"
@@ -2558,10 +2574,15 @@ _ai_tools_admin__can_offer_write_command() {
 
 # _ai_tools_admin__print_untrusted_copies: a block per entry under a copy's name the test refused, with its removal
 # where the matrix gives one and discovery completed, and a review otherwise. The entry is not read, merged, compared
-# or ordered.
+# or ordered. The test is made again here, after the merge question may have waited: an entry it accepts, a copy
+# a package placed meanwhile, or one that is gone does not take a block (_ai_tools_admin__report_changed_entry).
 _ai_tools_admin__print_untrusted_copies() {
     local path
     for path in "${_AI_TOOLS_ADMIN__UNTRUSTED_COPIES[@]+"${_AI_TOOLS_ADMIN__UNTRUSTED_COPIES[@]}"}"; do
+        if [[ ! -e "${path}" && ! -L "${path}" ]] || ai_tools_conf__is_root_held_file "${path}"; then
+            _ai_tools_admin__report_changed_entry "${path}"
+            continue
+        fi
         _PU_NAME="$(_ai_tools_admin__sanitize "${path##*/}")"
         ai_tools_msg__headline "${_PU_NAME} -- untrusted baseline copy" 1 "$(_ai_tools_admin__sanitize "${path}")"
         _pu_say act "$(_ai_tools_admin__format_entry_refusal "${path}" copy)"
@@ -2781,10 +2802,15 @@ _pu_key_gaps() {
 
 # _pu_orphan_report: a block per accepted package copy whose file has no entry, naming the two ways to settle it, each
 # through its matrix: the restore where no other account can create the name first, the removal where the name cannot be
-# swapped.
+# swapped. The merge question may have waited since discovery, so a file that is back at its name, or a copy the test no
+# longer accepts, does not take a block (_ai_tools_admin__report_changed_entry): the restore would overwrite the file.
 _pu_orphan_report() {
     local path
     for path in "${_AI_TOOLS_ADMIN__ORPHAN_COPIES[@]+"${_AI_TOOLS_ADMIN__ORPHAN_COPIES[@]}"}"; do
+        if [[ -e "${path%.rpmnew}" || -L "${path%.rpmnew}" ]] || ! ai_tools_conf__is_root_held_file "${path}"; then
+            _ai_tools_admin__report_changed_entry "${path}"
+            continue
+        fi
         _PU_NAME="$(_ai_tools_admin__sanitize "${path##*/}")"
         ai_tools_msg__headline "${_PU_NAME} -- a package copy without its file" 1 "$(_ai_tools_admin__sanitize "${path}")"
         _pu_say act "the file this copy belongs to is gone -- restore it from the copy, or remove the copy:"

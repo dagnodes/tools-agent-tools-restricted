@@ -347,7 +347,7 @@ Two sidecar files serve two different recoveries, and neither substitutes for th
 | file | written when | answers |
 |---|---|---|
 | `settings.json.<YYYYMMDD>-<N>.bak` | a merge is about to replace the file, an install sets aside a file not at its row, and the layout reconcile's remedy moves aside a file whose name the sandbox account can replace ([layout](layout.rule.md)) | "what did I have?" — the only copy that can restore host tuning if a merge produces valid JSON that is nonetheless wrong, the one failure a parse check cannot catch. A copy set aside keeps the owner it had, so one the sandbox account owned stays that account's to change, and is reviewed as untrusted before any of it is applied |
-| `settings.json.<YYYYMMDD>-<N>.shipped` | a kept file differs from the shipped copy (a hook declared otherwise, a rule it lacks, another setting), a comparison of the two did not complete, and a merge could **not** run — absent `jq`, malformed JSON, a result that does not parse | "what was I supposed to get?" — the baseline to merge from by hand, and the copy `system post-upgrade` compares the file with on a host no rpm parks a `.rpmnew` on |
+| `settings.json.<YYYYMMDD>-<N>.shipped` | a kept file differs from the shipped copy (a hook declared otherwise, a rule it lacks, another setting), a comparison of the two did not complete, and a merge could **not** run — absent `jq`, malformed JSON, a result that does not parse, a `.bak` that could not be written | "what was I supposed to get?" — the baseline to merge from by hand, and the copy `system post-upgrade` compares the file with on a host no rpm parks a `.rpmnew` on |
 
 Each failure direction leaves the deployed file byte-identical and warns, naming which check refused. Both sidecars are
 date-stamped and neither overwrites an earlier copy, and a no-op run writes neither. They differ in what a repeat run
@@ -392,12 +392,13 @@ therefore runs on request — **`atr admin system post-upgrade`**, through the s
 and the agent package's `%post` prints that pointer whenever a `.rpmnew` is present. No scriptlet edits a config file.
 
 The command runs the merge on a throwaway copy first, so the list it shows is the exact set of declarations the real
-merge adds rather than a promise of one. It then confirms, writes the dated `.bak`, and names that backup. **The
-reference copy stays on disk while it holds something the file lacks**: the merge adds a missing command and removes
-a repeat, and does not write a matcher or an attribute into a declaration the file holds, so what is left — a hook
-declared otherwise, the permission rules, which are the host's — is the operator's own edit, made from that copy.
-What is left is compared as data, not as text: a shipped hook declaration against every declaration of its command
-under the event (`ai_tools_settings_merge__find_hook_differences`), the permission rule lists as sets
+merge adds rather than a promise of one. It then confirms, writes the dated `.bak`, and names that backup. A file
+or a copy that changed while the question waited, and a `.bak` that could not be written, each leave the file as it is
+and fail the run at exit 1. **The reference copy stays on disk while it holds something the file lacks**: the merge adds
+a missing command and removes a repeat, and does not write a matcher or an attribute into a declaration the file holds,
+so what is left — a hook declared otherwise, the permission rules, which are the host's — is the operator's own edit,
+made from that copy. What is left is compared as data, not as text: a shipped hook declaration against every declaration
+of its command under the event (`ai_tools_settings_merge__find_hook_differences`), the permission rule lists as sets
 (`ai_tools_settings_merge__find_permission_gaps`) and every other setting with its keys sorted
 (`ai_tools_settings_merge__read_settings_rest`), so a list's order, a key's place in the object, and how the file groups
 equivalent hooks are not reported. A hook the copy declares under a matcher, or with an attribute value, the file does

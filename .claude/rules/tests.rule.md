@@ -966,13 +966,14 @@ its absent command alone, and a repeat an earlier merge left is repaired), what 
 declaration, the permission arrays, a relaxed deny entry, an operator's own hook, repeated or not), and what must be
 **said** (the report names every addition and every removal, since the operator reviews the install log rather than
 the JSON) — plus the two sidecars, which answer different questions and do not substitute for each other: `.bak` is
-what the operator had, `.shipped` is what they were meant to get, written only when the merge could not run. The ask
-check beside the merge is held to being read-only and to the shipped file carrying every entry it requires, so a fresh
-install does not report a gap the package left. Each hook it adds, removes or reads as declared otherwise reaches its
-caller as an event and a command apart, a command holding a tab or a line feed whole, and a comparison over a file
-that is not JSON fails with each array empty. It drives the deployed `settings-merge.lib.sh` directly, like the other
-library unit tests: the decision lives there rather than in `install.sh` precisely so it can be exercised without stubs
-or text extraction, and the installer keeps only the rendering.
+what the operator had, and a merge that cannot write it is refused, `.shipped` is what they were meant to get, written
+only when the merge could not run. The ask check beside the merge is held to being read-only and to the shipped file
+carrying every entry it requires, so a fresh install does not report a gap the package left. Each hook it adds, removes
+or reads as declared otherwise reaches its caller as an event and a command apart, a command holding a tab or a line
+feed whole, and a comparison over a file that is not JSON fails with each array empty. It drives the deployed
+`settings-merge.lib.sh` directly, like the other library unit tests: the decision lives there rather than
+in `install.sh` precisely so it can be exercised without stubs or text extraction, and the installer keeps only
+the rendering.
 
 `install-guards.sh` is an `install.sh` unit test too, and it covers the decision that sits before the dispatch:
 which account the install enrols. Every refusal is driven through `--operator`, the one route by which a name reaches
@@ -1147,23 +1148,25 @@ removal, and before a Yes and a No), beside the unchanged file as the control; a
 the same copy dated in the past as the control, and the prune removing a merge copy without its baseline copy and one
 its compared block did not place, leaving a root file whose name no merge copy has and the merge copies of a file
 whose copy order changed after discovery; a file edited before its block closes a warning at exit 4; a `cmp` at 2
-and at 127 a comparison that did not complete in both runs, beside the intact one; a discovery that did not complete —
-a copy walk, the merge copies' walk, a collector or a reader inside one at status 7, a `managed_files` read at 2,
-a managed file its reader refuses on stderr, the kept copies' sort at 7, an asset collector's `error` line, an order
-that does not read again — not asking the question, printing a removal or calling the prune, which a recorder around it
-shows, beside a complete discovery as the control, a merge copy replaced after discovery kept and named, and a merge
-copy the prune could not remove, the first or the second of two, named with its removal at exit 1; each case
-whose outcome is a copy left in place runs beside a spent copy whose removal shows the cleanup ran, a planted copy
-carries a rule of its own so a read of it would show, a cleanup's removals are read in their order, an install's copies
-are placed through `ensure_reference` itself, a placement held tied records each re-stamp, and the question's arrival
-lands once the prompt is on the terminal, every file compared after it; the entrypoint line runs `_pu_kind_migrate` read
-out of the installed helper as text, since the fixture root returns ahead of the relabel helper. Every run is
-under `setsid`, so each prompt takes its own default: that is the unattended behaviour and what makes an interactive
-command reproducible, and the file pins `umask 022`, since the command reads a copy only while no group or other account
-can write it. The boundary half is deployed: `boundary/access.sh` covers `settings.json`, the helper directory,
-and the sticky `.claude` and `.codex` in which the agent neither unlinks nor renames a file it does not own,
-`boundary/providers.sh` and `boundary/filters.sh` cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no
-input this command reads is agent-writable.
+and at 127 a comparison that did not complete in both runs, beside the intact one; a settings copy or a `settings.json`
+replaced while the merge question waits not merged over at exit 1, a merge whose backup could not be written leaving
+the file as it was, and a file restored or a refused entry replaced during that wait named without a command, each
+beside its unchanged control; a discovery that did not complete — a copy walk, the merge copies' walk, a collector
+or a reader inside one at status 7, a `managed_files` read at 2, a managed file its reader refuses on stderr, the kept
+copies' sort at 7, an asset collector's `error` line, an order that does not read again — not asking the question,
+printing a removal or calling the prune, which a recorder around it shows, beside a complete discovery as the control,
+a merge copy replaced after discovery kept and named, and a merge copy the prune could not remove, the first
+or the second of two, named with its removal at exit 1; each case whose outcome is a copy left in place runs beside
+a spent copy whose removal shows the cleanup ran, a planted copy carries a rule of its own so a read of it would show,
+a cleanup's removals are read in their order, an install's copies are placed through `ensure_reference` itself,
+a placement held tied records each re-stamp, and the question's arrival lands once the prompt is on the terminal, every
+file compared after it; the entrypoint line runs `_pu_kind_migrate` read out of the installed helper as text, since
+the fixture root returns ahead of the relabel helper. Every run is under `setsid`, so each prompt takes its own default:
+that is the unattended behaviour and what makes an interactive command reproducible, and the file pins `umask 022`,
+since the command reads a copy only while no group or other account can write it. The boundary half is deployed:
+`boundary/access.sh` covers `settings.json`, the helper directory, and the sticky `.claude` and `.codex`
+in which the agent neither unlinks nor renames a file it does not own, `boundary/providers.sh` and `boundary/filters.sh`
+cover `operator.conf`, and `boundary/sudo.sh` covers the grant, so no input this command reads is agent-writable.
 
 `admin-commands.sh` pins the seam that lets a provider package add a domain to `ai-tools-admin` (see
 [providers](providers.rule.md)). What it drives is a dispatch that **execs a file as root**, so every assertion targets

@@ -1041,6 +1041,10 @@ assets: AI_TOOLS_ASSETS was added at the end of ${conf}, which predates the key 
 ERROR.
 not enrolled: ${user}'s config in ~/.config/ai\-tools could not be seeded, and without ~/.config/ai\-tools/project\-registry it cannot start a session or claim a project \-\- clear the reason above and re\-run
 .TP
+.B MSG-T5E7
+WARNING.
+The file $(_ai_tools_admin__sanitize "${deployed}") or its baseline copies changed while atr waited for your answer. No hook declarations were merged. Run atr admin system post\-upgrade again.
+.TP
 .B MSG-T6S6
 ERROR.
 status: takes no arguments

@@ -2301,6 +2301,74 @@ else
     fail "control: the same files with cmp intact (exit ${pu_rc}): ${out}"
 fi
 
+# What the run read before the merge question is read again after it, since the question can wait for minutes. A Yes
+# over a settings.json or a copy that changed meanwhile does not merge, at exit 1: the hook the replaced copy declares,
+# which the question did not list, is not installed. The unchanged pair is the control, merged at exit 0.
+hook_copy() { printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"%s"}]}]}}\n' "$1"; }
+merge_group() { reset_root; printf '{}\n' > "${SETTINGS}"; hook_copy shown-hook > "${SETTINGS}.rpmnew"; touch -d 2024-01-01 "${SETTINGS}.rpmnew"; }
+at_merge_question() {   # at_merge_question <command>: the stub that runs <command> at the merge question, then takes the default
+    printf '%s' "ai_tools_msg__confirm() { [[ \"\$1\" != *'Merge these into'* ]] || { $1; }; [[ \"\$2\" == y ]]; }"
+}
+q_settings="$(printf '%q' "${SETTINGS}")"
+hook_copy other-hook > "${TESTDIR}/other-hook.json"; q_other="$(printf '%q' "${TESTDIR}/other-hook.json")"
+for replaced in "${SETTINGS}.rpmnew" "${SETTINGS}"; do
+    merge_group
+    pu_sourced "$(at_merge_question "cp ${q_other} $(printf '%q' "${replaced}")")"
+    if [[ "${check_rc}" == 1 && "${out}" == *"+ Stop: shown-hook"* && -f "${SETTINGS}.rpmnew" && "$(sidecars "${SETTINGS}")" == 0 ]] \
+            && ! grep -q shown-hook "${SETTINGS}" \
+            && { [[ "${replaced}" == "${SETTINGS}" ]] || ! grep -q other-hook "${SETTINGS}"; }; then
+        assert_msg MSG-T5E7 "${out}" "a merge whose input changed while the question waited is named"
+        pass "${replaced##*/} replaced while the merge question waits: a Yes does not merge, at exit 1"
+    else
+        fail "${replaced##*/} replaced while the merge question waits (exit ${check_rc}): $(cat "${SETTINGS}") ${out}"
+    fi
+done
+merge_group
+pu_sourced "$(at_merge_question :)"
+if [[ "${check_rc}" == 0 ]] && grep -q shown-hook "${SETTINGS}"; then
+    pass "control: with neither replaced, a Yes merges the hook the question listed, at exit 0"
+else
+    fail "control: the unchanged pair at the merge question (exit ${check_rc}): ${out}"
+fi
+
+# A merge whose backup was not written does not run: the file stays as it was, and the run names the step at exit 1.
+merge_group
+pu_sourced "eval \"real_\$(declare -f ai_tools_conf__write_backup)\"
+    ai_tools_conf__write_backup() { [[ \"\$1\" != ${q_settings} ]] || return 1; real_ai_tools_conf__write_backup \"\$@\"; }"
+if [[ "${check_rc}" == 1 && "$(cat "${SETTINGS}")" == '{}' && "${out}" != *"previous file is saved as"* \
+      && "${out}" == *"Could not back up ${SETTINGS}. The file is unchanged. Check available disk space and write access to the directory, then run atr admin system post-upgrade again."* ]]; then
+    assert_msg MSG-X9F8 "${out}" "a merge without its backup is named as failed"
+    pass "a merge whose backup could not be written leaves the file as it was, at exit 1"
+else
+    fail "a merge whose backup could not be written (exit ${check_rc}): $(cat "${SETTINGS}") ${out}"
+fi
+
+# The reports after the merge question read their entries again: a file restored meanwhile does not take the command
+# that would write the copy over it, and a refused entry a package replaced with root's own copy does not take
+# a removal. Each is one line and a warning at exit 4. The entries left alone are the control, each with its block.
+GONE="${ROOT}/etc/ai-tools/gone.conf"
+question_group() {
+    merge_group
+    printf 'A=1\n' > "${GONE}.rpmnew"
+    printf 'A=1\n' > "${KV_FILE}"; printf 'A=0\n' > "${KV_FILE}.rpmnew"; chmod 666 "${KV_FILE}.rpmnew"
+}
+question_group
+pu_sourced "$(at_merge_question "printf 'A=9\n' > $(printf '%q' "${GONE}"); chmod 644 $(printf '%q' "${KV_FILE}.rpmnew")")"
+if [[ "${check_rc}" == 4 && "$(cat "${GONE}")" == 'A=9' && "${out}" != *"sudo cp -p"* && "${out}" != *"sudo rm"* \
+      && "${out}" == *"• kept ${GONE}.rpmnew -- the file changed during this run"* \
+      && "${out}" == *"• kept ${KV_FILE}.rpmnew -- the file changed during this run"* ]]; then
+    pass "a file restored and a refused entry replaced while the merge question waits each take one line and no command"
+else
+    fail "the reports over entries that changed while the merge question waited (exit ${check_rc}): ${out}"
+fi
+question_group
+run_pu_rc
+if [[ "${pu_rc}" == 4 && "${out}" == *"sudo cp -p -- ${GONE}.rpmnew ${GONE}"* && "${out}" == *"sudo rm -f -- ${KV_FILE}.rpmnew"* ]]; then
+    pass "control: the same entries left alone take their blocks and commands"
+else
+    fail "control: the orphan and the refused entry left alone (exit ${pu_rc}): ${out}"
+fi
+
 # A comparison that cannot complete keeps the copy and names the failure, at exit 5, and is not read as current.
 # The caller's handling of find_new_keys' status 2 is driven with the function replaced; the read failure itself,
 # with the key reader failing over the copy alone, so the real find_new_keys returns that status.

@@ -519,6 +519,8 @@ not compare your file; a merge copy another account owns is left as it is.
 Where writing the merge copy at that name fails, the merge opens the
 package copy as shipped and the report names why.
 The merge confirms and writes a dated backup before changing anything.
+It leaves the file as it is and fails at exit 1 where the file or a copy
+changed while the question waited, or the backup could not be written.
 A copy is spent where it does not add an option, a comment or a setting to your
 file: one identical to the file,
 one that differs only in your values, quoted or not, and a
