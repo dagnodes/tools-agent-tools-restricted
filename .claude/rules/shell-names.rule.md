@@ -105,7 +105,7 @@ Reserve `_locked` for a function that requires the caller to hold a lock; docume
 its own lock keeps the operation name and documents its locking behaviour.
 
 Spell words in full. Keep these established short terms: `acl`, `dir`, `fcontext`, `fd`, `id`, `jq`, `kv`, `npm`, `nvm`,
-`sha256`, `toml`, `tsv`, `tty`, `uid`.
+`sha256`, `stderr`, `toml`, `tsv`, `tty`, `uid`.
 
 ## Exceptions
 

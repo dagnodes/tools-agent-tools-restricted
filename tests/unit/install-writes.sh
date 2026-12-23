@@ -36,6 +36,9 @@
 # of that write and the flag cleared ahead of the closing section. require_enrolable_groups is driven
 # over the checkout's operator.lib.sh with `id` a shell function, each shared group refused under its code beside
 # a control, and do_install's text is read for the call ahead of the first write and operator_refusal's for none.
+# report_settings_gaps and the merge's refusal are run as root over a kept settings.json: a hook differing in its
+# timeout or its matcher, and a file that is not JSON, each leave the dated .shipped baseline and the line naming system
+# post-upgrade, and a copy dated after the clock leaves none and names the clock.
 #
 # No install and no command of install.sh's but the extracted functions. Skips outside a checkout.
 
@@ -1139,5 +1142,85 @@ for registry_function in do_install do_uninstall; do
         fail "${registry_function} composes the registry path, or uses it ahead of the resolver"
     fi
 done
+
+section "install.sh: a kept settings.json leaves the baseline a later post-upgrade compares with (unit)"
+# report_settings_gaps reads the hook comparison beside the permission and rest comparisons, so a kept file whose hook
+# differs takes the dated .shipped copy and the line naming system post-upgrade, and a comparison that did not complete
+# leaves the copy too and names the failure. The copy is root's in a directory root holds, the state the readers
+# accept, so this half runs as root. The functions are read out of install.sh and run over the checkout's libraries.
+# settings_report <deployed> <shipped>: run report_settings_gaps, after the merge's refusal where the second argument is
+# `merged`, in a shell of its own, and print what it said.
+settings_report() {
+    local deployed="$1" shipped="$2" with_merge="${3:-}"
+    (
+        # shellcheck disable=SC2034  # read by the extracted emitters
+        C_YEL="" C_RST="" C_GRN="" C_DIM="" C_RED=""
+        # shellcheck source=/dev/null
+        source "${ROOT}/src/usr/local/lib/ai-tools/settings-merge.lib.sh" || exit 3
+        eval "$(grep -E '^(ok|log)\(\)[[:space:]]+\{.*\}$' "${INSTALLER}")"
+        local name
+        for name in warn _ai_tools_install__report_files_ahead_of_clock reconcile_hook_declarations report_settings_gaps; do
+            eval "$(extract_function "${INSTALLER}" "${name}")"
+        done
+        [[ -z "${with_merge}" ]] || reconcile_hook_declarations "${deployed}" "${shipped}"
+        report_settings_gaps "${deployed}" "${shipped}"
+    ) 2>&1
+}
+# has_code <code> <output>: <output> carries <code> on a line of its own, where install.sh's warn puts it.
+has_code() { grep -qxF -- "$1" <<<"$2"; }
+SHIPPED_SETTINGS="${ROOT}/src/opt/ai-tools/agents/claude-code/settings.json"
+if [[ "${EUID}" -ne 0 ]]; then
+    skip "the kept settings.json baseline" "the copies the readers accept are root's: run as root"
+elif ! command -v jq >/dev/null 2>&1 || [[ ! -r "${SHIPPED_SETTINGS}" ]]; then
+    skip "the kept settings.json baseline" "needs jq and the checkout's settings.json"
+else
+    sg_dir="${TESTDIR}/settings-gaps"; mkdir -p "${sg_dir}"; chmod 755 "${sg_dir}"
+    sg_shipped="${sg_dir}/shipped.json"; sg_live="${sg_dir}/settings.json"
+    # The shipped fixture declares a timeout on the handback hook; a kept file without one, or with the hook under
+    # another matcher, holds the declaration otherwise.
+    jq '.hooks.PostToolUse[0].hooks[0].timeout = 600' "${SHIPPED_SETTINGS}" > "${sg_shipped}"
+    for variant in timeout matcher; do
+        rm -f -- "${sg_live}" "${sg_live}".*
+        if [[ "${variant}" == timeout ]]; then
+            jq '.' "${SHIPPED_SETTINGS}" > "${sg_live}"
+        else
+            jq '.hooks.PostToolUse[0].matcher = "Write"' "${sg_shipped}" > "${sg_live}"
+        fi
+        chmod 640 "${sg_live}"
+        out="$(settings_report "${sg_live}" "${sg_shipped}")"
+        shopt -s nullglob; sg_copies=("${sg_live}".*.shipped); shopt -u nullglob
+        if has_code MSG-J8F2 "${out}" \
+                && [[ "${out}" == *"differing attributes: ${variant}"* && "${out}" == *"atr admin system post-upgrade"* ]] \
+                && (( ${#sg_copies[@]} == 1 )) && cmp -s "${sg_copies[0]}" "${sg_shipped}"; then
+            pass "a kept file whose hook differs in its ${variant} takes the baseline copy and the post-upgrade line"
+        else
+            fail "a hook differing in its ${variant}: copies ${sg_copies[*]-none}: $(_san "${out}")"
+        fi
+    done
+    rm -f -- "${sg_live}" "${sg_live}".*
+    printf '{\n' > "${sg_live}"; chmod 640 "${sg_live}"
+    out="$(settings_report "${sg_live}" "${sg_shipped}")"
+    shopt -s nullglob; sg_copies=("${sg_live}".*.shipped); shopt -u nullglob
+    if has_code MSG-A4T5 "${out}" \
+            && [[ "${out}" == *"not valid JSON"* ]] && (( ${#sg_copies[@]} == 1 )); then
+        pass "a kept file that is not JSON takes the baseline copy and names the comparison that did not complete"
+    else
+        fail "a kept file that is not JSON: copies ${sg_copies[*]-none}: $(_san "${out}")"
+    fi
+    # A copy dated after the clock holds back every baseline, the merge's refusal included, which writes one ahead
+    # of report_settings_gaps.
+    rm -f -- "${sg_live}".*
+    printf 'RPM\n' > "${sg_live}.rpmnew"; chmod 640 "${sg_live}.rpmnew"; touch -d '+2 days' "${sg_live}.rpmnew"
+    out="$(settings_report "${sg_live}" "${sg_shipped}" merged)"
+    shopt -s nullglob; sg_copies=("${sg_live}".*.shipped); shopt -u nullglob
+    if has_code MSG-B5V5 "${out}" \
+            && has_code MSG-V7M6 "${out}" && (( ${#sg_copies[@]} == 0 )) \
+            && [[ "${out}" == *"${sg_live}.rpmnew"* ]]; then
+        pass "a copy dated after the clock leaves no baseline from the merge's refusal or the report, and names the clock"
+    else
+        fail "a copy dated after the clock: copies ${sg_copies[*]-none}: $(_san "${out}")"
+    fi
+    rm -rf -- "${sg_dir}"
+fi
 
 finish

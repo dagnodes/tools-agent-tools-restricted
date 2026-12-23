@@ -442,16 +442,26 @@ whenever one is present, and `atr admin system post-upgrade` — which reads the
 `.rpmnew` or the `.shipped` a from-source install leaves ([claude-settings](claude-settings.rule.md) holds the rule) —
 names the options the new version documents that the file does not mention, the keys the host sets for itself,
 and whether the comment prose differs, and gives the `sudoedit` merge that opens the two side by side, the package copy
-on the right with every value the file sets carried in: `<copy>-merge`, written `0600` root beside the `.rpmnew`
-or `.shipped` copy and removed by a run that does not find a merge pending for it, so the comparison shows
-what the version changed rather than every value the host sets, `OPERATORS` among them. A copy that differs only
-in those values is offered for removal without a merge. It prints neither file: a kept `KEY=value` file may hold
-a credential. It leaves this file's prose and options as written and the copy in place as the baseline the operator
-edits from, and prints the command that removes the copy only when every option is mentioned and the prose is the same,
-since otherwise the copy still holds something the file lacks. A copy dated before the installation is named
-as an earlier version's template. The same treatment reaches a kept `*.conf` another package ships
-under `/etc/ai-tools`, which the command finds by its directory rather than by name. An additive merge could append
-an option block the file lacks, but it could never correct the prose of one already there,
+on the right with every value the file sets carried into the copy's own line for that key, the rest of that line
+as the copy wrote it: `<copy>-merge`, written `0600` root beside the `.rpmnew` or `.shipped` copy and removed by a run
+that compared the file and does not find a merge pending for it, so the comparison shows what the version changed rather
+than every value the host sets, `OPERATORS` among them. One rendering of that copy, made in the run's private scratch,
+decides both what the block says and whether the copy is spent; it is placed at its name by a rename that refuses
+a directory there and is read back as root's `0600` regular file, and where that fails the merge opens the copy
+as shipped and the block names why. It prints neither file: a kept `KEY=value` file may hold a credential. It leaves
+this file's prose and options as written and keeps the copy as the baseline the operator edits from while the copy holds
+something the file lacks. A copy is spent only where every option is mentioned, the prose is the same and the merge copy
+equals the file, so host-set values alone differ, and an inline comment or the spacing around `=` on the copy's line is
+a difference; one question per run then offers it for removal with the older copies it supersedes. One gate,
+`_ai_tools_admin__can_act_on_copies`, decides each removal of a copy, each removal printed for one and each prune
+of a merge copy rendered from one: discovery completed, the order of the file's copies read each time the run asked
+for it, the run took the file to a verdict, and the file and its copies read as that verdict read them, so a file
+the clock check stopped, one the live test refused and one whose comparison did not complete keep their copies with no
+removal printed. A copy whose comments are re-wrapped, whose lines are reordered or whose commented default changed is
+kept with its removal printed, since an automatic removal takes stronger evidence than a layout difference gives. A copy
+dated before the installation is named as an earlier version's template. The same treatment reaches a kept `*.conf`
+another package ships under `/etc/ai-tools`, which the command finds by its directory rather than by name. An additive
+merge could append an option block the file lacks, but it could never correct the prose of one already there,
 so `ai-tools-operator.conf(5)` is the single current statement of what an option means and the file points at the man
 page rather than restating it.
 
@@ -482,20 +492,29 @@ a link the gate refuses migrates and is named too. `--check` writes `registry-un
 does not seed the new file beside a legacy one (`MSG-A2P2`), and the base `%post` and `install.sh` name this command
 while one remains.
 
-The same command answers unattended. It exits 4 while anything it reports needs the operator, 1 when a merge it was
-asked to make did not happen, and 0 otherwise, and `--check` writes the findings as the record stream
-`ai-tools-records(5)` states ([records](records.rule.md)): a header row, then one row per finding carrying its message
-code, its severity, the file or directory it is about, the item inside it the collector's own granularity gives (a
-hook's event and command, a permission list and rule, a key), and its detail, with no output on a host with no finding,
-since `cron` mails whatever a job prints. It reads every predicate the report reads and writes nothing, so a merge
-the interactive run would offer is reported as pending. Its exit is the stream's: 4 with a finding that needs attention,
-5 when a check could not run or a collector exited non-zero — each an `error` row naming the check — and 0 with neither.
-The findings that need no action — an identical copy, a kept `.bak`, `.shipped` or `.retired`, an outdated or overridden
-skill — are written under `--all` alone, at severity `info`, and do not change the exit status. Each finding is one
-situation and carries one code, tied to it with its severity in `_pu_write_finding`; `ai-tools-admin(8)` lists them.
-The check reaches past the `.rpmnew` files to what provisioning places on an upgrade: a shipped skill, subagent
-or orientation text not seeded, or an enabled agent without its link to one, needs attention, because a session is not
-offered that asset.
+The same command answers unattended. It folds its outcome as `ai-tools-records(5)` states for a command that changes
+the host: 1 where a merge, a migration or a removal it made failed, 5 where a reading did not complete, 4 while anything
+it reports needs the operator, and 0 otherwise. An `operator.conf` that is not root's regular file under directories
+root holds is not read: the run reports it once, does not rewrite a provider name, read `OPERATORS` or report the shared
+assets, whose agent resolver reads its agent list, and leaves every registry as written. `--check` writes the findings
+as the record stream `ai-tools-records(5)` states ([records](records.rule.md)): a header row, then one row per finding
+carrying its message code, its severity, the file or directory it is about, the item inside it the collector's own
+granularity gives (a hook's event and command, a permission list and rule, a key), and its detail, with no output
+on a host with no finding, since `cron` mails whatever a job prints. It reads every predicate the report reads
+and writes nothing, so a merge the interactive run would offer is reported as pending. Its exit is the stream's: 4
+with a finding that needs attention, 5 when a check could not run or a collector exited non-zero — each an `error` row
+naming the check — and 0 with neither. The findings that need no action — an identical copy, a kept `.bak`, `.shipped`
+or `.retired`, an outdated or overridden skill — are written under `--all` alone, at severity `info`, and do not change
+the exit status. Each finding is one situation and carries one code, tied to it with its severity
+in `_pu_write_finding`; `ai-tools-admin(8)` lists them. The check reaches past the `.rpmnew` files to what provisioning
+places on an upgrade: a shipped skill, subagent or orientation text not seeded, or an enabled agent without its link
+to one, needs attention, because a session is not offered that asset. An entry under a copy's name that the copy test
+refuses is `copy-untrusted`, at `attention`, and is not read. Every command either run prints for a path follows one
+of two matrices: a removal only where no account but the one the command runs as can swap the name
+(`_ai_tools_admin__can_offer_removal_command`), and a write only where the destination passes the copy test, or is
+absent under a parent no other account can create a name in (`_ai_tools_admin__can_offer_write_command`); every other
+entry is named for review with its type, its owner and the reason the matrix read, a removal list ending at it,
+and every path is `printf %q`-quoted.
 
 ### A config file's header is a pointer
 
@@ -708,22 +727,25 @@ the shim from inside such a namespace.
   composed rather than declared, the live path is held to the one directory that composition describes — an entry
   that is relative, nested, a traversal, or under another package's directory is refused on stderr, and so is a second
   entry repeating a name already paired, which would set two live paths against one reference copy. What root `cmp`s is
-  then that agent's own configuration rather than a path of the manifest's choosing.
-  `ai_tools_providers__evaluate_managed_file <live> <reference>` is the pure verdict beside it — `shipped`, `edited`,
-  `missing`, or `unknown` wherever the comparison cannot be made (an unreadable reference, a symlink or a directory
-  on either side), so a report never guesses "shipped" over a file it could not read, nor `edited` over a path that does
-  not hold any content. `ai_tools_providers__find_managed_file_missing_keys <live> <reference>` names the dotted keys
-  the reference sets and the live file does not, which `system post-upgrade` reports as `key-missing` with the merge
-  command: a key a release adds to a kept file is not read until the operator carries it over, and the file itself is
-  left as written. It reads the shape the shipped files take — table keys and top-level keys, not entries in an array
-  of tables — and returns non-zero where either file cannot be read, which the report treats as a check that did not
-  run. `ai_tools_providers__retire_managed_file <live> <reference>` is the write beside them, the step a from-source
-  uninstall takes over each pair: a file still byte-identical to its reference is removed, and every other state —
-  an edit, or a comparison that cannot be made — is moved aside as `<live>.<YYYYMMDD>-<N>.retired` and reported,
-  so the only copy of what a host configured survives the uninstall that no longer ships it. That is `rpm -e`'s
-  treatment of an edited `%config(noreplace)` file, and moving rather than leaving is what keeps a live managed file
-  from naming hook scripts the same uninstall removed. `tests/unit/providers.sh` drives the verdict, the reader
-  and the write.
+  then that agent's own configuration rather than a path of the manifest's choosing. The reader returns 0 for a manifest
+  without the key and 2 for one the field reader does not take as trusted data, and does not list a pair for either,
+  which `system post-upgrade` reads as a discovery that did not complete, as it reads a refusal this reader writes
+  on stderr. `ai_tools_providers__evaluate_managed_file <live> <reference>` is the pure verdict beside it — `shipped`,
+  `edited`, `missing`, or `unknown` wherever the comparison cannot be made (an unreadable reference, a symlink
+  or a directory on either side), so a report never guesses "shipped" over a file it could not read, nor `edited`
+  over a path that does not hold any content. `ai_tools_providers__find_managed_file_missing_keys <live> <reference>`
+  names the dotted keys the reference sets and the live file does not, each file's keys read with their status so a list
+  that did not read is status 1 and not an empty one, which `system post-upgrade` reports as `key-missing`
+  with the merge command: a key a release adds to a kept file is not read until the operator carries it
+  over, and the file itself is left as written. It reads the shape the shipped files take — table keys and top-level
+  keys, not entries in an array of tables — and returns non-zero where either file cannot be read, which the report
+  treats as a check that did not run. `ai_tools_providers__retire_managed_file <live> <reference>` is the write beside
+  them, the step a from-source uninstall takes over each pair: a file still byte-identical to its reference is removed,
+  and every other state — an edit, or a comparison that cannot be made — is moved aside
+  as `<live>.<YYYYMMDD>-<N>.retired` and reported, so the only copy of what a host configured survives the uninstall
+  that no longer ships it. That is `rpm -e`'s treatment of an edited `%config(noreplace)` file, and moving rather than
+  leaving is what keeps a live managed file from naming hook scripts the same uninstall removed.
+  `tests/unit/providers.sh` drives the verdict, the reader and the write.
 - `ai_tools_providers__read_gate <conf-key>` — how a kind's enabled set is being decided (`allowlist` / `baseline` /
   `untrusted` / `unreadable`), read-only and side-effect free. The resolvers read it, and so does `atr providers` (see
   [cli](cli.rule.md)), so an operator asking what is enabled and a session being launched consult one implementation.

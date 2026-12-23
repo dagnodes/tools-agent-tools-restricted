@@ -59,9 +59,11 @@ ai_tools_settings_merge__require_jq() {
 # how it went, so the same decision can be rendered by an installer, a test, or a future agent's tooling without
 # the wording living here.
 
-# The shipped hook commands a deployed file does not declare, as "<event>: <command>". The command binds to $command
-# before the membership test: inside index(), `.` is that function's own input -- the $have array -- so an unbound form
-# asks whether the array contains itself and does not report a gap wherever the event already declares a hook.
+# The shipped hook commands a deployed file does not declare, as "<event>\0<command>\0" per shipped declaration
+# (_ai_tools_settings_merge__read_hook_fields reads them), so a command holding a tab or a line feed is one value.
+# The command binds to $command before the membership test: inside index(), `.` is that function's own input --
+# the $have array -- so an unbound form asks whether the array contains itself and does not report a gap wherever
+# the event already declares a hook.
 # shellcheck disable=SC2016  # jq variables, bound by `--slurpfile` and jq's own `as`
 readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_MISSING_FILTER='
     . as $cur
@@ -69,7 +71,7 @@ readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_MISSING_FILTER='
     | ([ (($cur.hooks // {})[$event.key] // [])[] | (.hooks // [])[] | .command ]) as $have
     | $event.value[] | (.hooks // [])[] | .command as $command
     | select(($have | index($command)) == null)
-    | "\($event.key): \($command)"'
+    | "\($event.key)\u0000\($command)\u0000"'
 
 # dedupe_event($cmds): one event's matcher groups with every repeat of a command in $cmds under the same matcher
 # dropped, the first occurrence in file order kept, and a group the drop empties removed; {groups, removed}
@@ -94,15 +96,16 @@ readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_DEDUPE_DEFINITION='
                   else .groups += [$group + {hooks: $walk.keep}] end
               end);'
 
-# The shipped hook commands a deployed file declares more than once under one event and matcher, as "<event>: <command>"
-# per repeat the merge removes.
+# The shipped hook commands a deployed file declares more than once under one event and matcher,
+# as "<event>\0<command>\0" per repeat the merge removes, so a command declared three times under one matcher is two
+# entries.
 # shellcheck disable=SC2016  # jq variables, bound by `--slurpfile` and jq's own `as`
 readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_DUPLICATE_FILTER="${_AI_TOOLS_SETTINGS_MERGE__HOOKS_DEDUPE_DEFINITION}"'
     . as $cur
     | ($shipped[0].hooks // {}) | to_entries[] as $event
     | [ $event.value[] | (.hooks // [])[] | .command ] as $cmds
     | ((($cur.hooks // {})[$event.key] // []) | dedupe_event($cmds)).removed[]
-    | "\($event.key): \(.)"'
+    | "\($event.key)\u0000\(.)\u0000"'
 
 # Append, under each shipped group's matcher, only that group's commands the event does not declare, so a command
 # already declared elsewhere in the event is not declared again; then drop the repeats dedupe_event finds.
@@ -124,29 +127,82 @@ readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_MERGE_FILTER="${_AI_TOOLS_SETTINGS_MERG
           else .hooks[$event.key] = (.hooks[$event.key] | dedupe_event($cmds)).groups end
       )'
 
+# _ai_tools_settings_merge__read_hook_fields <width> <filter> <deployed> <shipped> <array-name>... : run <filter>
+#   over <deployed> with <shipped> bound, read its NUL-terminated fields <width> at a time into the <width> named
+#   arrays, one value per declaration in each, and return 0; return 1, each array empty, where jq failed or printed
+#   a field count that is not a multiple of <width>. jq's own status is read as the last field, so a failed run is not
+#   read as an empty one.
+_ai_tools_settings_merge__read_hook_fields() {
+    local _hook_fields_width="$1" _hook_fields_filter="$2" _hook_fields_deployed="$3" _hook_fields_shipped="$4"
+    local _hook_fields_index _hook_fields_position _hook_fields_name _hook_fields_status
+    shift 4
+    local -a _hook_fields_values=()
+    for _hook_fields_name in "$@"; do _ai_tools_settings_merge__set_values "${_hook_fields_name}"; done
+    # The status is printed from the `if`, which a caller's errexit does not end the substitution at.
+    mapfile -d '' -t _hook_fields_values < <(
+        if jq -j --slurpfile shipped "${_hook_fields_shipped}" "${_hook_fields_filter}" "${_hook_fields_deployed}" 2>/dev/null
+        then printf '0\0'; else printf '%s\0' "$?"; fi)
+    (( ${#_hook_fields_values[@]} > 0 )) || return 1
+    _hook_fields_status="${_hook_fields_values[-1]}"
+    unset '_hook_fields_values[-1]'
+    [[ "${_hook_fields_status}" == 0 ]] || return 1
+    (( ${#_hook_fields_values[@]} % _hook_fields_width == 0 )) || return 1
+    for (( _hook_fields_index = 0; _hook_fields_index < ${#_hook_fields_values[@]}; _hook_fields_index++ )); do
+        _hook_fields_position=$(( _hook_fields_index % _hook_fields_width + 1 ))
+        _ai_tools_settings_merge__append_value "${!_hook_fields_position}" "${_hook_fields_values[_hook_fields_index]}"
+    done
+}
+
+# _ai_tools_settings_merge__set_values <array-name> [<value>...] : set the named array to the values.
+_ai_tools_settings_merge__set_values() {
+    local -n _set_values_out="$1"
+    shift
+    _set_values_out=("$@")
+}
+
+# _ai_tools_settings_merge__append_value <array-name> <value> : append <value> to the named array.
+_ai_tools_settings_merge__append_value() {
+    local -n _append_value_out="$1"
+    _append_value_out+=("$2")
+}
+
 # ai_tools_settings_merge__merge_hook_declarations <deployed> <shipped> : merge the shipped hook declarations
 #   into <deployed>.
-#     returns 0  merged      ai_tools_settings_merge__added holds "<event>: <command>" per addition,
-#                            ai_tools_settings_merge__removed the same per duplicate removed,
+#     returns 0  merged      ai_tools_settings_merge__added holds "<event>: <command>" per addition, for display,
+#                            and AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS and AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS
+#                            the event and the command of each as two values; ai_tools_settings_merge__removed,
+#                            AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS and AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS
+#                            the same per duplicate removed;
 #                            ai_tools_settings_merge__backup the copy of what the operator had
 #     returns 1  no change   the file declares everything shipped, each once; no write happens
 #     returns 2  refused     the file is byte-identical and ai_tools_settings_merge__reference holds
-#                            the baseline dropped for a hand merge (empty if even that failed);
+#                            the baseline dropped for a hand merge (empty if even that failed), with
+#                            AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS the status
+#                            ai_tools_conf__ensure_reference returned (2: the clock is behind, no write), and
+#                            AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS other than 0 where the backup was not written;
 #                            ai_tools_settings_merge__reason says which check refused
 #   The deployed file is never opened for writing: the merge is built in a temporary file and
 #   validated as JSON before an atomic rename, so a failure at any point leaves the original.
 ai_tools_settings_merge__merge_hook_declarations() {
-    local deployed="$1" shipped="$2" missing="" duplicates="" tmp=""
+    local deployed="$1" shipped="$2" tmp="" index
+    local -a missing_events=() missing_commands=() duplicate_events=() duplicate_commands=()
     ai_tools_settings_merge__added=()
     ai_tools_settings_merge__removed=()
+    AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS=()
+    AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS=()
+    AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS=()
+    AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS=()
     ai_tools_settings_merge__backup=""
     ai_tools_settings_merge__reference=""
+    AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS=0
+    AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS=0
     ai_tools_settings_merge__reason=""
 
     _refuse() {
         ai_tools_settings_merge__reason="$1"
         # shellcheck disable=SC2034  # read by install.sh
-        ai_tools_settings_merge__reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" || true
+        ai_tools_settings_merge__reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" \
+            || AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS=$?
         return 2
     }
 
@@ -155,13 +211,13 @@ ai_tools_settings_merge__merge_hook_declarations() {
     ai_tools_settings_merge__require_jq || { _refuse "jq is not installed"; return 2; }
     jq -e . "${deployed}" >/dev/null 2>&1 || { _refuse "the deployed file is not valid JSON"; return 2; }
 
-    missing="$(jq -r --slurpfile shipped "${shipped}" \
-        "${_AI_TOOLS_SETTINGS_MERGE__HOOKS_MISSING_FILTER}" "${deployed}" 2>/dev/null)" \
+    _ai_tools_settings_merge__read_hook_fields 2 "${_AI_TOOLS_SETTINGS_MERGE__HOOKS_MISSING_FILTER}" "${deployed}" \
+        "${shipped}" missing_events missing_commands \
         || { _refuse "the deployed file's hook declarations could not be read"; return 2; }
-    duplicates="$(jq -r --slurpfile shipped "${shipped}" \
-        "${_AI_TOOLS_SETTINGS_MERGE__HOOKS_DUPLICATE_FILTER}" "${deployed}" 2>/dev/null)" \
+    _ai_tools_settings_merge__read_hook_fields 2 "${_AI_TOOLS_SETTINGS_MERGE__HOOKS_DUPLICATE_FILTER}" "${deployed}" \
+        "${shipped}" duplicate_events duplicate_commands \
         || { _refuse "the deployed file's hook declarations could not be read"; return 2; }
-    [[ -n "${missing}" || -n "${duplicates}" ]] || return 1
+    (( ${#missing_events[@]} > 0 || ${#duplicate_events[@]} > 0 )) || return 1
 
     tmp="$(mktemp "${deployed}.XXXXXX" 2>/dev/null)" || { _refuse "no temporary file could be created"; return 2; }
     if ! jq --slurpfile shipped "${shipped}" \
@@ -173,20 +229,77 @@ ai_tools_settings_merge__merge_hook_declarations() {
     fi
 
     # Keep what the operator had before replacing it: this is the only copy that restores host tuning if a merge is
-    # valid JSON yet wrong, which the JSON check cannot catch.
+    # valid JSON yet wrong, which the JSON check cannot catch, so a merge whose backup was not written does not run.
     # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
-    ai_tools_settings_merge__backup="$(ai_tools_conf__write_backup "${deployed}")" || true
+    ai_tools_settings_merge__backup="$(ai_tools_conf__write_backup "${deployed}")" \
+        || AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS=$?
+    if (( AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS != 0 )); then
+        rm -f "${tmp}"
+        _refuse "no backup of the file could be written"
+        return 2
+    fi
     ai_tools_conf__match_permissions "${tmp}" "${deployed}"
     mv -f "${tmp}" "${deployed}" || { rm -f "${tmp}"; _refuse "the merged file could not be moved into place"; return 2; }
 
-    local line
-    while IFS= read -r line; do
-        [[ -n "${line}" ]] && ai_tools_settings_merge__added+=("${line}")
-    done <<< "${missing}"
-    while IFS= read -r line; do
-        [[ -n "${line}" ]] && ai_tools_settings_merge__removed+=("${line}")
-    done <<< "${duplicates}"
+    for index in "${!missing_events[@]}"; do
+        ai_tools_settings_merge__added+=("${missing_events[index]}: ${missing_commands[index]}")
+    done
+    for index in "${!duplicate_events[@]}"; do
+        ai_tools_settings_merge__removed+=("${duplicate_events[index]}: ${duplicate_commands[index]}")
+    done
+    # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
+    AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS=("${missing_events[@]+"${missing_events[@]}"}")
+    # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
+    AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS=("${missing_commands[@]+"${missing_commands[@]}"}")
+    # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
+    AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS=("${duplicate_events[@]+"${duplicate_events[@]}"}")
+    # shellcheck disable=SC2034  # read by install.sh and ai-tools-admin.sh
+    AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS=("${duplicate_commands[@]+"${duplicate_commands[@]}"}")
     return 0
+}
+
+# A shipped hook declaration the deployed file holds otherwise, as "<event>\0<command>\0<detail>\0" per event
+# and command: the file declares the command under the event, and no declaration of it there carries the shipped matcher
+# and every attribute the shipped hook carries at the shipped value. The detail names each shipped declaration that does
+# not match, by its matcher, with the attributes that differ -- `matcher` among them where the file holds the command
+# under no declaration of that matcher, compared then with the file's first declaration of it. A hook is compared
+# across every group of the event, so how the file groups equivalent declarations is not a difference; an absent matcher
+# equals an empty one, as dedupe_event reads it; an attribute the file's hook carries that the shipped one does not is
+# the host's; and a command the file does not declare under the event is the missing filter's.
+# shellcheck disable=SC2016  # jq variables, bound by `--slurpfile` and jq's own `as`
+readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_DIFFERENCE_FILTER='
+    def declarations: [ .[] | ((.matcher // "") | tostring) as $matcher | (.hooks // [])[]
+                        | {matcher: $matcher, hook: .} ];
+    def differing($file_hook): [ .hook | to_entries[] | select(.value != $file_hook[.key]) | .key ];
+    if type != "object" or ($shipped[0] | type) != "object" then error else . end
+    | . as $cur
+    | ($shipped[0].hooks // {}) | to_entries[] as $event
+    | ((($cur.hooks // {})[$event.key] // []) | declarations) as $have
+    | ($event.value | declarations) as $ship
+    | ([ $ship[].hook.command | select(. != null) ] | unique)[] as $command
+    | [ $have[] | select(.hook.command == $command) ] as $held
+    | select(($held | length) > 0)
+    | [ $ship[] | select(.hook.command == $command)
+        | . as $declaration
+        | [ $held[] | select(.matcher == $declaration.matcher) ] as $same
+        | select([ $same[] | .hook as $file_hook | ($declaration | differing($file_hook)) | length == 0 ] | any | not)
+        | (if ($same | length) > 0 then ($declaration | differing($same[0].hook))
+           else ["matcher"] + ($declaration | differing($held[0].hook)) end) as $attributes
+        | "shipped matcher \"\($declaration.matcher)\" -- differing attributes: \($attributes | join(", "))" ]
+    | select(length > 0)
+    | "\($event.key)\u0000\($command)\u0000\(join("; "))\u0000"'
+
+# ai_tools_settings_merge__find_hook_differences <events-array> <commands-array> <details-array> <deployed> <shipped> :
+#   set the three named arrays to the event, the command and the detail of each shipped hook command <deployed> declares
+#   under the same event otherwise, one entry per event and command, as the comment on
+#   _AI_TOOLS_SETTINGS_MERGE__HOOKS_DIFFERENCE_FILTER states, each a value of its own, so a command holding a tab or a
+#   line feed stays whole. Read-only: the merge adds a missing command and removes a repeat, and does not write a
+#   matcher or an attribute into a declaration the file holds. Returns 1, the arrays empty, when jq is missing or either
+#   file is not a JSON object whose hook declarations read.
+ai_tools_settings_merge__find_hook_differences() {
+    ai_tools_settings_merge__require_jq || return 1
+    _ai_tools_settings_merge__read_hook_fields 3 "${_AI_TOOLS_SETTINGS_MERGE__HOOKS_DIFFERENCE_FILTER}" "$4" "$5" \
+        "$1" "$2" "$3"
 }
 
 # ── JSON ask entries ─────────────────────────────────────────────────────────────────────────

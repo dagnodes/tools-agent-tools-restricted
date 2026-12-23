@@ -554,6 +554,37 @@ else
         || fail "claude-code's fixture manifest yielded managed files"
     rm -f "${agents_dir}/managed.conf"
 
+    # The reader's status tells a manifest without the key (0) from one it cannot take as trusted data (2), each with no
+    # line, so a caller does not read a failed read as an agent declaring none.
+    printf 'npm_package=@acme/plain\nlauncher=plain\n' > "${agents_dir}/plain.conf"
+    printf 'npm_package=@acme/loose\nlauncher=loose\nmanaged_files=/etc/loose/a.toml\n' > "${agents_dir}/loose.conf"
+    chmod 0666 "${agents_dir}/loose.conf"
+    for mf_case in plain:0 loose:2; do
+        mf_status=0; mf_out="$(ai_tools_providers__list_agent_managed_files "${mf_case%%:*}" 2>/dev/null)" || mf_status=$?
+        if [[ "${mf_status}" == "${mf_case#*:}" && -z "${mf_out}" ]]; then
+            pass "managed files of the ${mf_case%%:*} manifest: status ${mf_case#*:}, no line"
+        else
+            fail "managed files of the ${mf_case%%:*} manifest: status ${mf_status}, output '${mf_out}'"
+        fi
+    done
+    rm -f "${agents_dir}/plain.conf" "${agents_dir}/loose.conf"
+
+    # The key comparison reads each file's keys with their status, so a reference whose keys do not read is status 1
+    # and not an empty list that reads as no key missing; the control lists the key the reference adds.
+    printf 'a = 1\n' > "${mf}/live/keys.toml"; printf 'a = 1\nb = 2\n' > "${mf}/ref/keys.toml"
+    mk_status=0; mk_out="$(ai_tools_providers__find_managed_file_missing_keys "${mf}/live/keys.toml" "${mf}/ref/keys.toml")" \
+        || mk_status=$?
+    # shellcheck disable=SC2016  # the body is the inner shell's
+    mk_failed_status=0; mk_failed_out="$(bash -c 'source "$1"
+        _ai_tools_providers__read_toml_keys() { [[ "$1" == */ref/* ]] && return 2; printf "a\n"; }
+        ai_tools_providers__find_managed_file_missing_keys "$2" "$3"' _ "${LIB}" "${mf}/live/keys.toml" "${mf}/ref/keys.toml")" \
+        || mk_failed_status=$?
+    if [[ "${mk_status}" == 0 && "${mk_out}" == b && "${mk_failed_status}" == 1 && -z "${mk_failed_out}" ]]; then
+        pass "a reference whose keys do not read is status 1 without a key, and the control lists the key it adds"
+    else
+        fail "missing keys: control status ${mk_status} '${mk_out}', failed read status ${mk_failed_status} '${mk_failed_out}'"
+    fi
+
     # Retiring one, the step an uninstall takes over each pair. The live file may be the only copy of what the host
     # configured, so what every case here is about is which file is destroyed: one proven byte-identical to its
     # reference, and no other. Everything else -- an edit, a comparison that cannot be made -- is moved aside

@@ -343,6 +343,30 @@ if [[ -e "${_decoy}" ]]; then
         fi
     fi
 fi
+# system post-upgrade reads a baseline copy in an agent's config directory only while it is root's in directories root
+# holds, and that rests on the sticky bit there: the agent does not unlink or rename a file it does not own. codex's
+# directory holds the same rule as .claude's; the agent renaming its own file there is the control.
+if [[ -d /opt/ai-tools/.codex ]]; then
+    _codex_decoy=""; mk_fixture_file _codex_decoy /opt/ai-tools/.codex sticky
+    chown root:root "${_codex_decoy}"; chmod 640 "${_codex_decoy}"
+    _codex_inode="$(stat -c '%i' -- "${_codex_decoy}")"
+    _codex_own="/opt/ai-tools/.codex/$(ai_test_name stickyown)"
+    _cleanup+=("${_codex_own}" "${_codex_own}.renamed" "${_codex_decoy}.moved")
+    runuser -u "${SANDBOX_USER}" -- touch "${_codex_own}" 2>/dev/null || true
+    runuser -u "${SANDBOX_USER}" -- mv -T -- "${_codex_own}" "${_codex_own}.renamed" 2>/dev/null || true
+    if [[ ! -e "${_codex_own}.renamed" ]]; then
+        fail "setup: the agent could not create and rename its own file in /opt/ai-tools/.codex"
+    else
+        runuser -u "${SANDBOX_USER}" -- rm -f -- "${_codex_decoy}" 2>/dev/null || true
+        runuser -u "${SANDBOX_USER}" -- mv -T -- "${_codex_decoy}" "${_codex_decoy}.moved" 2>/dev/null || true
+        runuser -u "${SANDBOX_USER}" -- mv -fT -- "${_codex_own}.renamed" "${_codex_decoy}" 2>/dev/null || true
+        if [[ "$(stat -c '%i' -- "${_codex_decoy}" 2>/dev/null)" == "${_codex_inode}" && ! -e "${_codex_decoy}.moved" ]]; then
+            pass "sticky .codex: agent cannot unlink a root-owned file, rename it away, or rename its own over it"
+        else
+            fail "sticky .codex FAILED: agent removed or replaced the name of a root-owned file -- a baseline copy there could be replaced"
+        fi
+    fi
+fi
 
 # Custom system prompt / custom endpoint: the agent-side half of "the sandbox cannot widen its own surface" (the runtime
 # refusal is unit/claude-prompt.sh + unit/claude-endpoint.sh). The enforced property is PERSISTENCE, not a running

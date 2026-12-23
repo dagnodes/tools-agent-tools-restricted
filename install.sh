@@ -480,21 +480,20 @@ seed_result() {
     log "${path} ${verb}${detail:+ (${detail})}"
 }
 
-# clock_allows_baseline <deployed> <shipped> -- succeed when the system clock is not behind the deployed file,
-# the shipped copy, or a copy already beside the deployed file (ai_tools_conf__find_paths_ahead_of_clock), and warn
-# and fail otherwise. A baseline copy is stamped with today's date and ordered against the others by date, so one
-# written under a clock that is behind would sort before the copies it supersedes and send the next post-upgrade
-# to the wrong one: the caller then names the gaps and does not leave a copy, and the clock is named as the first thing
+# _ai_tools_install__report_files_ahead_of_clock <deployed> <shipped> -- warn that the system clock is behind a file
+# this install orders by date, naming each: <deployed>, the shipped copy, or an accepted baseline copy beside <deployed>
+# (ai_tools_conf__find_paths_ahead_of_clock). The report a caller prints where ai_tools_conf__ensure_reference returned
+# 2, which is that decision: a copy stamped under a clock that is behind would sort before the copies it supersedes
+# and send the next post-upgrade to the wrong one, so the call wrote no copy, and the clock is named as the first thing
 # to correct.
-clock_allows_baseline() {
-    local deployed="$1" shipped="$2" behind
-    if behind="$(ai_tools_conf__find_paths_ahead_of_clock "${deployed}" "${shipped}" "${deployed}".*.shipped "${deployed}.rpmnew")"; then
-        return 0
-    fi
+_ai_tools_install__report_files_ahead_of_clock() {
+    local deployed="$1" shipped="$2" behind="" line
+    local -a copies=()
+    ai_tools_conf__read_baseline_copies copies "${deployed}" || true
+    behind="$(ai_tools_conf__find_paths_ahead_of_clock "${deployed}" "${shipped}" "${copies[@]+"${copies[@]}"}")" || true
     warn MSG-B5V5 "the system clock reads $(date '+%Y-%m-%d %H:%M:%S'), earlier than a file this install compares by date -- set the clock first (timedatectl set-time, or chronyc makestep once a time source is reachable), then re-run; no baseline copy is written beside ${deployed} this run:"
-    local line
     while IFS= read -r line; do [[ -n "${line}" ]] && warn "    ${line//$'\t'/  }"; done <<< "${behind}"
-    return 1
+    return 0
 }
 
 # Announce the options a kept KEY=value config does not mention yet, and leave the shipped baseline beside it to copy
@@ -504,17 +503,23 @@ clock_allows_baseline() {
 # that carries the operator list.
 # $1 deployed config   $2 shipped config
 report_new_conf_keys() {
-    local deployed="$1" shipped="$2" reference=""
+    local deployed="$1" shipped="$2" reference="" status=0 reference_status=0
     local -a new_keys=()
-    ai_tools_conf__find_new_keys new_keys "${deployed}" "${shipped}" || return 0
+    ai_tools_conf__find_new_keys new_keys "${deployed}" "${shipped}" || status=$?
+    case "${status}" in
+        0) ;;
+        1) return 0 ;;
+        *) warn MSG-R5V2 "the options in the kept ${deployed} were not compared with this version's: a file could not be read"
+           return 0 ;;
+    esac
 
     warn MSG-W9Z9 "the kept ${deployed} does not mention this version's new options:"
     local key
     for key in "${new_keys[@]}"; do
         warn "  ${key}"
     done
-    clock_allows_baseline "${deployed}" "${shipped}" \
-        && { reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" || true; }
+    reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" || reference_status=$?
+    (( reference_status != 2 )) || _ai_tools_install__report_files_ahead_of_clock "${deployed}" "${shipped}"
     if [[ -n "${reference}" ]]; then
         warn "  documented in ${reference} -- copy the blocks you want;"
         warn "  each is optional and an unmentioned key keeps its default"
@@ -540,6 +545,7 @@ reconcile_hook_declarations() {
     1)  return 0 ;;                     # already current: nothing done, nothing to say
     2)  warn MSG-V7M6 "hook declarations not merged into ${deployed}: ${ai_tools_settings_merge__reason}"
         warn "  the file is unchanged; the hooks it does not declare do not run"
+        (( AI_TOOLS_SETTINGS_MERGE__REFERENCE_STATUS != 2 )) || _ai_tools_install__report_files_ahead_of_clock "${deployed}" "${shipped}"
         if [[ -n "${ai_tools_settings_merge__reference}" ]]; then
             warn "  shipped baseline written to ${ai_tools_settings_merge__reference} -- merge its"
             warn "  \"hooks\" block by hand, then re-run tests/integration/hooks.sh"
@@ -551,45 +557,77 @@ reconcile_hook_declarations() {
     # an operator to skim past the ones that matter. It is still not routine -- an operator-owned control-plane file
     # changed -- so every addition is named.
     ok "${deployed}: reconciled the hook declarations with the ones this version ships"
-    local line
-    for line in "${ai_tools_settings_merge__added[@]}"; do
-        log "  + ${line}"
+    local index
+    for index in "${!AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS[@]}"; do
+        log "  + ${AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS[index]}: ${AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS[index]}"
     done
-    for line in "${ai_tools_settings_merge__removed[@]}"; do
-        log "  - ${line} (a repeat of an earlier declaration)"
+    for index in "${!AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS[@]}"; do
+        log "  - ${AI_TOOLS_SETTINGS_MERGE__REMOVED_EVENTS[index]}: ${AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS[index]} (a repeat of an earlier declaration)"
     done
     [[ -n "${ai_tools_settings_merge__backup}" ]] && log "  previous file saved as ${ai_tools_settings_merge__backup}"
     return 0
 }
 
 # Report what a kept settings.json differs in from this version's once its hook declarations are current -- the rules
-# the shipped copy carries that the file does not, and any other setting -- through the two readers
-# `system post-upgrade` reports with (settings-merge.lib.sh), and leave the shipped copy beside the file as the dated
-# .shipped baseline (ai_tools_conf__ensure_reference), which is what that command compares the file with on a host no
-# rpm parks a .rpmnew on. The permission arrays are the host's, so this names and does not write; a file that differs
-# in order alone does not leave a copy, since a baseline identical in content would only be listed for removal.
+# the shipped copy carries that the file does not, a shipped hook declaration the file holds otherwise
+# (ai_tools_settings_merge__find_hook_differences, which the merge does not change), and any other setting -- through
+# the readers `system post-upgrade` reports with (settings-merge.lib.sh), and leave the shipped copy beside the file
+# as the dated .shipped baseline (ai_tools_conf__ensure_reference), which is what that command compares the file with
+# on a host no rpm parks a .rpmnew on. A comparison that did not complete leaves the copy too and names the failure.
+# The permission arrays are the host's, so this names and does not write; a file that differs in order alone does not
+# leave a copy, since a baseline identical in content would only be listed for removal.
 # $1 deployed settings.json   $2 shipped settings.json
 report_settings_gaps() {
-    local deployed="$1" shipped="$2" gaps kind list rule reference="" scratch differs=0
-    local -a missing_rules=()
-    gaps="$(ai_tools_settings_merge__find_permission_gaps "${deployed}" "${shipped}")" || return 0
-    while IFS=$'\t' read -r kind list rule; do
-        [[ "${kind}" == missing ]] && missing_rules+=("${list}: ${rule}")
-    done <<< "${gaps}"
-    scratch="$(mktemp -d)" || scratch=""
-    if [[ -n "${scratch}" ]] && ai_tools_settings_merge__read_settings_rest "${deployed}" > "${scratch}/file" \
-            && ai_tools_settings_merge__read_settings_rest "${shipped}" > "${scratch}/copy" \
-            && ! cmp -s "${scratch}/file" "${scratch}/copy"; then
-        differs=1
+    local deployed="$1" shipped="$2" gaps kind list rule reference="" reference_status=0 scratch differs=0 failure=""
+    local index
+    local -a missing_rules=() hook_differences=() hook_events=() hook_commands=() hook_details=()
+    if ! gaps="$(ai_tools_settings_merge__find_permission_gaps "${deployed}" "${shipped}")"; then
+        failure="the permission rules were not compared: jq is missing or a file is not valid JSON"
+    else
+        while IFS=$'\t' read -r kind list rule; do
+            [[ "${kind}" == missing ]] && missing_rules+=("${list}: ${rule}")
+        done <<< "${gaps}"
     fi
-    [[ -n "${scratch}" ]] && rm -rf "${scratch}"
-    (( ${#missing_rules[@]} > 0 || differs )) || return 0
-    clock_allows_baseline "${deployed}" "${shipped}" \
-        && { reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" || true; }
-    warn MSG-J8F2 "the kept ${deployed} differs from this version's beyond its hooks:"
+    if [[ -z "${failure}" ]]; then
+        if ! ai_tools_settings_merge__find_hook_differences hook_events hook_commands hook_details "${deployed}" \
+                "${shipped}"; then
+            failure="the hook declarations were not compared: jq is missing or a file is not valid JSON"
+        else
+            for index in "${!hook_events[@]}"; do
+                hook_differences+=("${hook_events[index]}: ${hook_commands[index]} -- ${hook_details[index]}")
+            done
+        fi
+    fi
+    if [[ -z "${failure}" ]]; then
+        if ! scratch="$(mktemp -d)"; then
+            failure="the other settings were not compared: no temporary directory could be created"
+        elif ai_tools_settings_merge__read_settings_rest "${deployed}" > "${scratch}/file" \
+                && ai_tools_settings_merge__read_settings_rest "${shipped}" > "${scratch}/copy"; then
+            cmp -s "${scratch}/file" "${scratch}/copy" || differs=1
+        else
+            failure="the other settings were not compared: jq is missing or a file is not valid JSON"
+        fi
+        [[ -z "${scratch:-}" ]] || rm -rf "${scratch}"
+    fi
+    [[ -n "${failure}" ]] || (( ${#missing_rules[@]} > 0 || ${#hook_differences[@]} > 0 || differs )) || return 0
+    reference="$(ai_tools_conf__ensure_reference "${deployed}" "${shipped}")" || reference_status=$?
+    (( reference_status != 2 )) || _ai_tools_install__report_files_ahead_of_clock "${deployed}" "${shipped}"
+    if [[ -n "${failure}" ]]; then
+        if [[ -n "${reference}" ]]; then
+            warn MSG-A4T5 "the kept ${deployed} was not compared with this version's: ${failure} -- this version's copy is kept as ${reference}; compare and merge with: atr admin system post-upgrade"
+        else
+            warn MSG-F5S6 "Could not compare ${deployed} with this version's settings (${failure}). The installer could not retain a usable baseline copy."
+        fi
+        return 0
+    fi
+    warn MSG-J8F2 "the kept ${deployed} differs from this version's:"
     if (( ${#missing_rules[@]} > 0 )); then
         warn "  rules this version ships that the file does not carry -- add them unless you removed them on purpose:"
         for rule in "${missing_rules[@]}"; do warn "    ${rule}"; done
+    fi
+    if (( ${#hook_differences[@]} > 0 )); then
+        warn "  Shipped hook declarations that differ from this file. The merge leaves existing declarations unchanged."
+        for detail in "${hook_differences[@]}"; do warn "    ${detail}"; done
     fi
     (( differs )) && warn "  other settings differ as well"
     if [[ -n "${reference}" ]]; then

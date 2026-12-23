@@ -528,12 +528,13 @@ ai_tools_providers__retire_managed_file() {
 #   manifest names in managed_files -- the live path directly under /etc/<agent>/, the reference the pristine copy
 #   at AI_TOOLS_MANAGED_REFERENCE_DIR/<agent>/ under the same name, so the two differ only in their root. An entry
 #   naming anything else, and a second entry repeating a name already paired, is skipped with a refusal on stderr; empty
-#   output for an agent declaring
-#   none.
+#   output for an agent declaring none. Returns 2 without output where the manifest does not read as trusted data
+#   (_ai_tools_providers__read_manifest_field), so a caller tells a failed read from an agent without managed files.
 ai_tools_providers__list_agent_managed_files() {
-    local agent="$1" value path base root reason seen=" "
+    local agent="$1" value path base root reason seen=" " read_status=0
     local -a paths=()
-    value="$(ai_tools_providers__read_agent_manifest_field "${agent}" managed_files 2>/dev/null || true)"
+    value="$(ai_tools_providers__read_agent_manifest_field "${agent}" managed_files 2>/dev/null)" || read_status=$?
+    (( read_status != 2 )) || return 2
     [[ -n "${value}" ]] || return 0
     root="/etc/${agent}"
     ai_tools_conf__split_list_value paths "${value}" 0 "managed_files in the ${agent} manifest"
@@ -600,14 +601,18 @@ _ai_tools_providers__read_toml_keys() {
 # ai_tools_providers__find_managed_file_missing_keys <live> <reference> : print each dotted key <reference> sets
 #   that <live> does not, one per line in byte order -- a key a release added to a managed file the host kept,
 #   which codex does not read until it is carried over. Returns 1, printing nothing, when either path is not a readable
-#   regular
-#   file.
+#   regular file or either file's keys did not read: each list is read with its status before the comparison, so a key
+#   list that did not read is not compared as an empty one.
 ai_tools_providers__find_managed_file_missing_keys() {
-    local live="$1" reference="$2"
+    local live="$1" reference="$2" live_keys reference_keys
     [[ -f "${live}" && -r "${live}" && ! -L "${live}" && -f "${reference}" && -r "${reference}" \
         && ! -L "${reference}" ]] || return 1
-    LC_ALL=C comm -13 <(_ai_tools_providers__read_toml_keys "${live}" | LC_ALL=C sort -u) \
-        <(_ai_tools_providers__read_toml_keys "${reference}" | LC_ALL=C sort -u)
+    live_keys="$(_ai_tools_providers__read_toml_keys "${live}")" || return 1
+    reference_keys="$(_ai_tools_providers__read_toml_keys "${reference}")" || return 1
+    live_keys="$(printf '%s' "${live_keys:+${live_keys}$'\n'}" | LC_ALL=C sort -u)" || return 1
+    reference_keys="$(printf '%s' "${reference_keys:+${reference_keys}$'\n'}" | LC_ALL=C sort -u)" || return 1
+    LC_ALL=C comm -13 <(printf '%s' "${live_keys:+${live_keys}$'\n'}") \
+        <(printf '%s' "${reference_keys:+${reference_keys}$'\n'}")
 }
 
 # ai_tools_providers__list_enabled_integrations : print one enabled AND installed integration name per line,
