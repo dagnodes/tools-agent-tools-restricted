@@ -131,10 +131,12 @@ unit_working_directory() {
 #
 # The payload places itself, with its own pid, before it does anything else, so no pid read earlier is ever moved,
 # and one the kernel refuses a place exits. It waits for its release file for a minute at most, so a test that ends
-# early does not leave it behind.
+# early does not leave it behind. The release file must not exist yet: a payload released at once can move on to another
+# cgroup before this function has seen it in the one it was given.
 PAYLOAD_PID=""
 start_payload() {
     local cgroup_directory="$1" release="$2" body="$3" listed
+    if [[ -e "${release}" ]]; then fail "the release file ${release##*/} exists ahead of its payload"; finish || true; exit 1; fi
     bash -c "printf '%s\n' \"\$\$\" 2>/dev/null > '${cgroup_directory}/cgroup.procs' || exit 1
              for (( waited = 0; waited < 1200; waited++ )); do [[ -e '${release}' ]] && break; sleep 0.05; done
              [[ -e '${release}' ]] || exit 1
@@ -417,9 +419,10 @@ if printf 'threaded' 2>/dev/null > "${threaded_unit}/workers/cgroup.type"; then
         '    open(ready, "w").write(str(threading.get_native_id()))' '    time.sleep(300)' \
         'open(unit + "/cgroup.procs", "w").write(str(os.getpid()))' \
         'threading.Thread(target=work, daemon=True).start()' 'time.sleep(300)' > "${TESTDIR}/threads.py"
-    start_payload "${FIXTURE_PARKING}" "${TESTDIR}/threads.py" \
+    start_payload "${FIXTURE_PARKING}" "${TESTDIR}/release-the-threads" \
         "exec /usr/bin/python3 -I '${TESTDIR}/threads.py' '${threaded_unit}' '${TESTDIR}/thread-ready'"
     threaded_pid="${PAYLOAD_PID}"
+    touch "${TESTDIR}/release-the-threads"
     threaded_state="the kernel refused the process or its thread a place in the threaded subtree"
     if wait_for "${TESTDIR}/thread-ready"; then
         moved_thread=""; read -r moved_thread 2>/dev/null < "${threaded_unit}/workers/cgroup.threads" || true
