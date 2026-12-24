@@ -337,7 +337,7 @@ else
         record="$(command stat "$@")" || return
         case "${STAT_REWRITE:-}" in
             group) [[ "$*" == *'%G'* ]] && record="${record%$'\n'*}"$'\n''domain users' ;;
-            links) [[ "$*" != *'-L'* ]] && record="${record/ 1 / 2 }" ;;
+            links) [[ " $* " != *' -L '* ]] && record="${record/ 1 / 2 }" ;;
         esac
         printf '%s\n' "${record}"
     }
