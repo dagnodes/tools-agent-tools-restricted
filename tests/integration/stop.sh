@@ -53,6 +53,9 @@ mktestdir
 # Named by the harness's fixture rule, so the pre-run residue sweep recognises a slice an aborted run left at the cgroup
 # root; stop_fixture_cleanup owns it during the run.
 FIXTURE_SLICE="${CGROUP2_ROOT}/$(ai_test_name stop).slice"
+# Where a process waits that joins the slice later. It is outside the slice the helper walks, and the teardown owns it
+# the same way, so no process of this file is ended by a pid read earlier, which another process can hold by then.
+FIXTURE_PARKING="${CGROUP2_ROOT}/$(ai_test_name parking).slice"
 GO="${TESTDIR}/release-the-payloads"
 
 # Teardown owns the fixture unconditionally: a payload that ignores SIGTERM, a run that aborts mid-assertion,
@@ -60,23 +63,25 @@ GO="${TESTDIR}/release-the-payloads"
 # the whole subtree in one write; rmdir then succeeds once the kernel has reaped. Registered before the first cgroup is
 # created.
 stop_fixture_cleanup() {
-    local dir
+    local dir root
     local _attempt
-    [[ -d "${FIXTURE_SLICE}" ]] || return 0
-    while IFS= read -r dir; do
-        [[ -e "${dir}/cgroup.kill" ]] && printf '1' > "${dir}/cgroup.kill" 2>/dev/null
-    done < <(find "${FIXTURE_SLICE}" -type d 2>/dev/null)
-    for _attempt in 1 2 3 4 5 6 7 8 9 10; do
-        find "${FIXTURE_SLICE}" -depth -type d -exec rmdir {} + 2>/dev/null
-        [[ -d "${FIXTURE_SLICE}" ]] || return 0
-        sleep 0.5
+    for root in "${FIXTURE_SLICE}" "${FIXTURE_PARKING}"; do
+        [[ -d "${root}" ]] || continue
+        while IFS= read -r dir; do
+            [[ -e "${dir}/cgroup.kill" ]] && printf '1' > "${dir}/cgroup.kill" 2>/dev/null
+        done < <(find "${root}" -type d 2>/dev/null)
+        for _attempt in 1 2 3 4 5 6 7 8 9 10; do
+            find "${root}" -depth -type d -exec rmdir {} + 2>/dev/null
+            [[ -d "${root}" ]] || break
+            sleep 0.5
+        done
     done
     return 0
 }
 on_teardown stop_fixture_cleanup
 
 if ! mkdir -p "${FIXTURE_SLICE}/sess-a.service" "${FIXTURE_SLICE}/sess-b.service" \
-              "${FIXTURE_SLICE}/sess-c.service" 2>/dev/null; then
+              "${FIXTURE_SLICE}/sess-c.service" "${FIXTURE_PARKING}" 2>/dev/null; then
     skip "session stop" "cannot create a cgroup under ${CGROUP2_ROOT}"
     finish; exit
 fi
@@ -103,7 +108,10 @@ CALLER="${PROJECTS_USER}"
 SANDBOX_UID=4242
 FORCE_KILL=false
 mkdir -p "${TESTDIR}/project"
-unit_working_directory() { printf '%s' "${TESTDIR}/project"; }
+# A path of its own for each class, so a handback line for a unit that is not a session would show as that path.
+unit_working_directory() {
+    if session_is_agent "$1"; then printf '%s' "${TESTDIR}/project"; else printf '%s' "${TESTDIR}/plumbing"; fi
+}
 
 # start_payload <cgroup-dir> <release-file> <bash-body> -- start a process, place it in the cgroup, and publish its pid
 # in PAYLOAD_PID. Each payload blocks until its release file appears, so it is moved into the fixture BEFORE it forks
@@ -248,14 +256,17 @@ fi
 
 # ── The whole command, end to end ─────────────────────────────────────────────────────────────
 # main() against the fixture slice: selection, confirmation, the kill, the verification sweep, the exit status
-# and the trail -- the same code path an operator runs, over processes this test owns.
-mkdir -p "${FIXTURE_SLICE}/sess-d.service"
+# and the trail -- the same code path an operator runs, over processes this test owns. One unit is named as ai-tools-run
+# names a session's, since only that class has a handback line; the other is plumbing.
+SESSION_UNIT="${FIXTURE_SLICE}/${SANDBOX_USER}-fixture-4001.service"
+mkdir -p "${SESSION_UNIT}" "${FIXTURE_SLICE}/sess-p.service"
 GO_D="${TESTDIR}/release-the-payloads-2"
-start_payload "${FIXTURE_SLICE}/sess-d.service" "${GO_D}" 'sleep 300 & sleep 300'
+start_payload "${SESSION_UNIT}" "${GO_D}" 'sleep 300 & sleep 300'
 d_pid="${PAYLOAD_PID}"
+start_payload "${FIXTURE_SLICE}/sess-p.service" "${GO_D}" 'sleep 300'
 touch "${GO_D}"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-    (( $(live_count "${FIXTURE_SLICE}/sess-d.service") >= 2 )) && break
+    (( $(live_count "${SESSION_UNIT}") >= 2 )) && break
     sleep 0.5
 done
 
@@ -300,13 +311,13 @@ if (( MAIN_STATUS == 0 )); then
 else
     fail "stop: expected exit 0, got ${MAIN_STATUS}: ${MAIN_OUTPUT}"
 fi
-if [[ ! -d "/proc/${d_pid}" ]] && [[ "$(live_count "${FIXTURE_SLICE}/sess-d.service")" == "0" ]]; then
+if [[ ! -d "/proc/${d_pid}" ]] && [[ "$(live_count "${SESSION_UNIT}")" == "0" ]]; then
     pass "the reported success is true: the session and its children are gone from /proc"
 else
     fail "a success was reported while tasks remained"
 fi
-if grep -q "${TESTDIR}/project" <<< "${MAIN_OUTPUT}"; then
-    pass "the run names the project to reclaim, since a stop cannot run the session-end handback"
+if [[ "$(grep -F 'atr projects handback' <<< "${MAIN_OUTPUT}")" == "      atr projects handback ${TESTDIR}/project" ]]; then
+    pass "the run prints the handback command for the session's project, and none for the unit that is not a session"
 else
     fail "no reclaim guidance for the stopped project: ${MAIN_OUTPUT}"
 fi
@@ -344,27 +355,29 @@ fi
 mkdir -p "${FIXTURE_SLICE}/sess-e.service" "${FIXTURE_SLICE}/sess-late.service"
 GO_E="${TESTDIR}/release-the-payloads-3"
 start_payload "${FIXTURE_SLICE}/sess-e.service" "${GO_E}" 'sleep 300'
-bash -c 'trap "" TERM; while :; do sleep 1; done' >/dev/null 2>&1 &
-late_pid=$!
-disown "${late_pid}" 2>/dev/null || true
-stop_late_payload() { [[ -d "/proc/${late_pid}" ]] && kill -KILL "${late_pid}" 2>/dev/null; return 0; }
-on_teardown stop_late_payload
+start_payload "${FIXTURE_PARKING}" "${GO_E}" 'trap "" TERM; while :; do sleep 1; done'
+late_pid="${PAYLOAD_PID}"
 touch "${GO_E}"
 READ_CALLS="${TESTDIR}/live-reads"; : > "${READ_CALLS}"
-eval "helper_list_live_cgroups() $(declare -f _ai_tools_stop__list_live_cgroups | tail -n +2)"
-_ai_tools_stop__list_live_cgroups() {
+eval "helper_read_live_cgroups() $(declare -f _ai_tools_stop__read_live_cgroups | tail -n +2)"
+_ai_tools_stop__read_live_cgroups() {
     printf 'read\n' >> "${READ_CALLS}"
     if [[ "$(grep -c read "${READ_CALLS}")" == 2 ]]; then
-        printf '%s\n' "${late_pid}" 2>/dev/null > "${FIXTURE_SLICE}/sess-late.service/cgroup.procs" \
-            && printf 'joined\n' >> "${READ_CALLS}"
+        if printf '%s\n' "${late_pid}" 2>/dev/null > "${FIXTURE_SLICE}/sess-late.service/cgroup.procs"; then
+            printf 'joined\n' >> "${READ_CALLS}"
+        else
+            printf 'refused\n' >> "${READ_CALLS}"
+        fi
     fi
-    helper_list_live_cgroups
+    helper_read_live_cgroups
 }
 run_main false
-eval "_ai_tools_stop__list_live_cgroups() $(declare -f helper_list_live_cgroups | tail -n +2)"
-if ! grep -q joined "${READ_CALLS}"; then
-    skip "a process that joins the slice after round 1" "not exercised: the process could not be moved into the fixture"
-elif (( MAIN_STATUS == 0 )) && [[ ! -d "/proc/${late_pid}" ]] \
+eval "_ai_tools_stop__read_live_cgroups() $(declare -f helper_read_live_cgroups | tail -n +2)"
+if grep -q refused "${READ_CALLS}"; then
+    skip "a process that joins the slice after round 1" "not exercised: the kernel refused the move into the fixture"
+elif ! grep -q joined "${READ_CALLS}"; then
+    fail "the slice was not read again after round 1: $(tr '\n' ' ' < "${READ_CALLS}"), output: ${MAIN_OUTPUT}"
+elif (( MAIN_STATUS == 0 )) && [[ "$(live_count "${FIXTURE_SLICE}/sess-late.service")" == 0 && ! -d "/proc/${late_pid}" ]] \
         && grep -qE '^  KILLED     sess-late\.service .*\(round 2, no grace period\)' <<< "${MAIN_OUTPUT}"; then
     pass "a process that joins the slice after round 1 is ended by round 2, and the run exits 0"
 else
@@ -380,25 +393,28 @@ threaded_unit="${FIXTURE_SLICE}/sess-t.service"
 mkdir -p "${threaded_unit}/workers"
 threaded_state="the kernel did not make the child threaded"
 if printf 'threaded' 2>/dev/null > "${threaded_unit}/workers/cgroup.type"; then
-    /usr/bin/python3 -I -c 'import threading, time
-threading.Thread(target=time.sleep, args=(300,), daemon=True).start()
-time.sleep(300)' >/dev/null 2>&1 &
-    threaded_pid=$!
-    disown "${threaded_pid}" 2>/dev/null || true
-    printf '%s\n' "${threaded_pid}" 2>/dev/null > "${threaded_unit}/cgroup.procs" || true
+    printf '%s\n' 'import threading, time' \
+        'threading.Thread(target=time.sleep, args=(300,), daemon=True).start()' 'time.sleep(300)' > "${TESTDIR}/threads.py"
+    # Parked until the move succeeds, so the teardown ends it whichever step fails.
+    start_payload "${FIXTURE_PARKING}" "${TESTDIR}/threads.py" "exec /usr/bin/python3 -I '${TESTDIR}/threads.py'"
+    threaded_pid="${PAYLOAD_PID}" thread_id=""
     threaded_state="the process did not start a second thread"
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        thread_ids=("/proc/${threaded_pid}/task/"*/)
-        (( ${#thread_ids[@]} >= 2 )) && break
+    for _ in {1..25}; do
+        for thread_directory in "/proc/${threaded_pid}/task/"*/; do
+            thread_directory="${thread_directory%/}"
+            [[ "${thread_directory##*/}" == "${threaded_pid}" ]] || thread_id="${thread_directory##*/}"
+        done
+        [[ -n "${thread_id}" ]] && break
         sleep 0.2
     done
-    if (( ${#thread_ids[@]} >= 2 )); then
-        thread_id="${thread_ids[1]%/}"; thread_id="${thread_id##*/}"
-        threaded_state="the thread could not be moved into the threaded child"
-        printf '%s\n' "${thread_id}" 2>/dev/null > "${threaded_unit}/workers/cgroup.threads" || true
-        moved_thread=""; read -r moved_thread 2>/dev/null < "${threaded_unit}/workers/cgroup.threads" || true
-        listed_process=""; read -r listed_process 2>/dev/null < "${threaded_unit}/workers/cgroup.procs" || true
-        [[ "${moved_thread}" == "${thread_id}" && -z "${listed_process}" ]] && threaded_state=""
+    if [[ -n "${thread_id}" ]]; then
+        threaded_state="the kernel refused the process or its thread a place in the threaded subtree"
+        if printf '%s\n' "${threaded_pid}" 2>/dev/null > "${threaded_unit}/cgroup.procs" \
+                && printf '%s\n' "${thread_id}" 2>/dev/null > "${threaded_unit}/workers/cgroup.threads"; then
+            moved_thread=""; read -r moved_thread 2>/dev/null < "${threaded_unit}/workers/cgroup.threads" || true
+            listed_process=""; read -r listed_process 2>/dev/null < "${threaded_unit}/workers/cgroup.procs" || true
+            [[ "${moved_thread}" == "${thread_id}" && -z "${listed_process}" ]] && threaded_state=""
+        fi
     fi
 fi
 if [[ -n "${threaded_state}" ]]; then
@@ -417,7 +433,7 @@ fi
 # ── The mechanism the guarantee prefers ───────────────────────────────────────────────────────
 # cgroup.kill (5.14+) is what makes the kill atomic against a fork. Its absence is a supported fallback, so this asserts
 # which one this host actually used rather than requiring either.
-if [[ -e "${FIXTURE_SLICE}/sess-d.service/cgroup.kill" ]]; then
+if [[ -e "${SESSION_UNIT}/cgroup.kill" ]]; then
     if grep -q "no cgroup.kill on this kernel" "${stop_log}" 2>/dev/null; then
         fail "cgroup.kill exists on this host but the run reported it absent"
     else
