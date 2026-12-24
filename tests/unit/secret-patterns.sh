@@ -5,9 +5,9 @@
 # that changes a tree sources. Pins the SHIPPED set's behaviour hermetically: it sources the deployed library, forces
 # the shipped set through the loader with an absent file (independent of the operator's live secret-patterns config),
 # then asserts the security-critical properties -- credential names match, matching is case-insensitive,
-# and environment/name-anchored .NET configs match while plain configs and build artifacts the toolchain must read do
-# NOT (a false positive quarantines a build input and breaks the build). It then drives the loader through each file it
-# refuses and the classifier through the '!' exemptions, and holds the installed /usr/share/ai-tools/secret-patterns
+# and environment/name-anchored .NET configs match while plain configs and build artifacts the toolchain must read
+# do NOT (a false positive quarantines a build input and breaks the build). It then drives the loader through each file
+# it refuses and the classifier through the '!' exemptions, and holds the installed /usr/share/ai-tools/secret-patterns
 # to the library's set. Run as root via sudo (the suite contract); does not need privilege of its own.
 
 set -euo pipefail
@@ -26,8 +26,8 @@ if ! source "${CONF_LIB}" || ! source "${LIB}"; then
     skip "secret classifier" "could not source ${CONF_LIB} and ${LIB}"; finish; exit
 fi
 
-# force_shipped_set: load the SHIPPED set through the loader, with the file pointed at a path that does not exist, so no
-# case reads the operator's own secret-patterns.
+# force_shipped_set: load the SHIPPED set through the loader, with the file pointed at a path that does not exist,
+# so no case reads the operator's own secret-patterns.
 force_shipped_set() {
     AI_TOOLS_SECRET_PATTERNS_FILE="/nonexistent/secret-patterns"
     ai_tools_secret_patterns__load
@@ -148,9 +148,9 @@ if declare -F ai_tools_secret_patterns__format_drift >/dev/null 2>&1; then
         fail "a set-identical config reported drift: ${out}"
     fi
 
-    # The real case, driven as ONE pattern in and one out, so both lists are named in full and the assertion does not
-    # depend on where a name falls against the cap. The dropped half is the one an operator acts on: that pattern is
-    # a credential name this host stopped quarantining.
+    # The real case, driven as ONE pattern in and one out, so both lists are named in full and the assertion
+    # does not depend on where a name falls against the cap. The dropped half is the one an operator acts
+    # on: that pattern is a credential name this host stopped quarantining.
     printf '%s\n' "${_AI_TOOLS_SECRET_PATTERNS__DEFAULTS[@]}" | grep -vxF '*.pem' > "${_drift_file}"
     printf '*.asc\n' >> "${_drift_file}"
     _AI_TOOLS_SECRET_PATTERNS__PATTERNS_LOADED=""
@@ -250,8 +250,8 @@ if ai_tools_secret_patterns__load 2>/dev/null && [[ "${AI_TOOLS_SECRET_PATTERNS_
 else
     fail "a readable file: patterns='${AI_TOOLS_SECRET_PATTERNS__PATTERNS[*]}' (want only-this)"
 fi
-# Whether the shipped set is in force decides the remedy ai-tools-secrets prints for a '!' line: over a file without
-# a line of its own, that line alone would replace the whole set, which the loader then refuses.
+# Whether the shipped set is in force decides the remedy ai-tools-secrets prints for a '!' line: over a file
+# without a line of its own, that line alone would replace the whole set, which the loader then refuses.
 if declare -F ai_tools_secret_patterns__is_shipped_set_in_force >/dev/null 2>&1; then
     printf '# a seeded header\n\n' > "${TESTDIR}/patterns-header"
     shipped_readings=""
@@ -372,9 +372,9 @@ else
     fail "a resolved path holding extended pattern syntax: exemptions='${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[*]-}' kinds='${AI_TOOLS_SECRET_PATTERNS__EXEMPTION_KINDS[*]-}'"
 fi
 
-# (10c) Each directory on the way to a link is checked by its whole path: a directory whose name ends in a space does
-# not stand in for another one. The first link sits under a held path that spells, after its space, the absolute path
-# of a group-writable directory holding the second link; that directory is refused. The same directory at 0755 is
+# (10c) Each directory on the way to a link is checked by its whole path: a directory whose name ends in a space
+# does not stand in for another one. The first link sits under a held path that spells, after its space, the absolute
+# path of a group-writable directory holding the second link; that directory is refused. The same directory at 0755 is
 # the control.
 spaced="${TESTDIR}/a ${TESTDIR}/w"; writable="${TESTDIR}/w"
 mkdir -p "${spaced}" "${writable}" "${TESTDIR}/real/vendor"

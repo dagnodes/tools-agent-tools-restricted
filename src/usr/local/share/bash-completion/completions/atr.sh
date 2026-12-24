@@ -172,9 +172,9 @@ _ai_tools_atr__complete_argument() {
 
 # _ai_tools_atr__complete -- the completion function the three commands register. Reads COMP_WORDS and COMP_CWORD, sets
 # COMPREPLY. The words before the current one decide the program (`atr admin` is ai-tools-admin) and the command path,
-# which is the run of words each extending the path before it; an option's value is skipped, and a word that does not
-# extend the path is an argument, after which no command word completes. `--for` is read wherever it stands ahead
-# of `--`, as ai-tools reads it, and a word after `--` completes as the command's argument.
+# which is the run of words each extending the path before it; an option's value is skipped, and a word
+# that does not extend the path is an argument, after which no command word completes. `--for` is read wherever it
+# stands ahead of `--`, as ai-tools reads it, and a word after `--` completes as the command's argument.
 _ai_tools_atr__complete() {
     local IFS=$' \t\n' program="${COMP_WORDS[0]##*/}" _ai_tools_atr__cur="${COMP_WORDS[COMP_CWORD]}"
     local path="" word option="" argument=0 delimited=0 i

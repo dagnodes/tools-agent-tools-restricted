@@ -95,8 +95,8 @@ For one session, `/effort` or `claude --effort <level>` raises or lowers
 the effort level.
 
 The sandbox does not set `autoCompactWindow`, so a session compacts at Claude
-Code's default of 400K tokens, the recommended window. To compact only
-at the full 1M-token window, set the key in managed policy:
+Code's default of 400K tokens, the recommended window. To compact
+only at the full 1M-token window, set the key in managed policy:
 
 ```bash
 sudoedit /etc/claude-code/managed-settings.json
@@ -138,11 +138,11 @@ entries and commands Claude Code classifies as safe reads run without asking.
 ],
 ```
 
-The `Edit`, `NotebookEdit` and `Write` entries are the sandbox's choice, not
-part of Claude Code's auto or accept-edits mode. Remove them, as the example
-does, for fewer interactions in those modes; manual mode asks before each edit
-either way. Keep the `decide` entry: it is the confirmation before a listing
-leaves the host.
+The `Edit`, `NotebookEdit` and `Write` entries are the sandbox's choice,
+not part of Claude Code's auto or accept-edits mode. Remove them,
+as the example does, for fewer interactions in those modes; manual mode asks
+before each edit either way. Keep the `decide` entry: it is the confirmation
+before a listing leaves the host.
 
 The entries cover Claude Code's file tools alone: a file changed by a command,
 such as `sed -i` or a heredoc, does not ask you. A project's own
@@ -190,10 +190,10 @@ background request made without it.
 ## Options an operator MAY add
 
 Set these in a project's `.claude/settings.json` (the `env` block
-for environment variables, top-level for keys) to tune one project without
-altering the shipped control plane. The structural pins the control plane sets
-are the exception — overriding `HOME`/`PATH`/`CLAUDE_CONFIG_DIR` breaks
-the session layout.
+for environment variables, top-level for keys) to tune one project
+without altering the shipped control plane. The structural pins the control
+plane sets are the exception — overriding `HOME`/`PATH`/`CLAUDE_CONFIG_DIR`
+breaks the session layout.
 
 ### Auth and model
 

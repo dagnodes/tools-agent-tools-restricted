@@ -68,8 +68,8 @@ A log line and a one-line notice or warning record an **event**, so they do not 
 clauses where a sentence would take a full stop (`merged -- the previous file is saved as <path>`). A box title
 and a headline are **labels**, and take no stop either. A boxed alert or guidance screen of more than one line is
 **prose**, and keeps sentence punctuation. A trailing `:` reads as a prompt, so a line ends on one only where the next
-line is output it introduces, a diff or a listing. An informational line names the exact path inline, so the reader does
-not need a command on the line after it to find the path.
+line is output it introduces, a diff or a listing. An informational line names the exact path inline, so the reader
+does not need a command on the line after it to find the path.
 
 The suite greps message text as well as codes ([tests](tests.rule.md)), so a reworded message is a code change: grep
 `tests/` for the text before editing it, and a match makes the edit its own commit with a root suite run behind it.
@@ -109,8 +109,8 @@ code is one per screen, in the title; the body stays uncoded.
 A code is a reftag, so it resolves through the reference index; runtime output carries a reftag and never a URL,
 a Markdown link, or an HTML anchor — a link is unresolvable in `journalctl` and ages faster than the code,
 and a document cites it once as a `URI-` reftag instead. `bash tools/generators/ref-index.sh messages` reports a message
-string that carries one, and `check` runs it over the tree, so the rule is held from the repository side rather than
-by review: the shipped prose checker skips a quoted span by design and never reads the string this is about (see
+string that carries one, and `check` runs it over the tree, so the rule is held from the repository side rather
+than by review: the shipped prose checker skips a quoted span by design and never reads the string this is about (see
 [tests](tests.rule.md)). `ai_tools_msg__is_code` is the one predicate a leading code is detected with, so a component's
 local `die()`/`warn()` that routes to the emitters (`launch-wrapper.lib.sh`, `ai-tools.sh`, `ai-tools-run`) recognises
 a code exactly as the library does.
@@ -124,15 +124,15 @@ a `--for` with no operator name ahead of every load, through a `refuse_early` ca
 and `install.sh` refuses a valueless `--operator` and a non-root caller through one of its own. A `${VAR:?message}`
 guard is printed by bash itself, so it does not carry a code and a test keeps its prose grep. One shape everywhere is
 what lets the harness's `assert_msg` read a code with a single whole-line match, and what keeps every prose grep
-on a helper's message intact; `tests/unit/msg.sh` holds each inline copy to the library's constant, so a copy cannot
-drift into printing a code as prose.
+on a helper's message intact; `tests/unit/msg.sh` holds each inline copy to the library's constant, so a copy
+cannot drift into printing a code as prose.
 
 `ai-tools-stop` carries that inline matcher for a third reason: its emitters have **two branches**. `say_error`,
-`say_warn` and `say_notice` hand the code to the library where it loaded and render it themselves where it did not,
-since that one helper does not require any library ([cli](cli.rule.md)) — and the branch running without the renderer is
-the branch a reader most needs a searchable token from. The `ai-tools-stop: ` prefix belongs to those emitters,
-so a message text does not carry one of its own: the code identifies the situation, the prefix names the component
-that raised it, and each is stated once.
+`say_warn` and `say_notice` hand the code to the library where it loaded and render it themselves where it
+did not, since that one helper does not require any library ([cli](cli.rule.md)) — and the branch running
+without the renderer is the branch a reader most needs a searchable token from. The `ai-tools-stop: ` prefix belongs
+to those emitters, so a message text does not carry one of its own: the code identifies the situation, the prefix names
+the component that raised it, and each is stated once.
 
 ### The catalog: `ai-tools-messages(7)`
 
@@ -191,19 +191,20 @@ a multi-word command across lines, so command-bearing prose handed to an emitter
 plain line (the session NOTICE does this: boxed prose, reconcile command printed under the frame).
 
 `ai_tools_msg__headline <title> <fd> <line...>` opens a **self-contained flow block** — the structure the `ai-tools`
-claim/sandbox flows are built from: a wide (80-column) box carrying the block's caller-composed title (verbatim, not
-uppercased: `Claim project (in place)`, `WARNING: interior permission drift`) and its summary prose, with the block's
-details — path lists, per-step results, its confirm prompt — printed **plain and indented under the box** so long paths
-stay copy-pasteable, and a closing `✓` (or a fail-closed error) ending the block. In plain (non-tty) mode the title is
-emitted as a content line — it is block structure, not decoration, so logs and test greps still see which block opened.
+claim/sandbox flows are built from: a wide (80-column) box carrying the block's caller-composed title (verbatim,
+not uppercased: `Claim project (in place)`, `WARNING: interior permission drift`) and its summary prose,
+with the block's details — path lists, per-step results, its confirm prompt — printed **plain and indented
+under the box** so long paths stay copy-pasteable, and a closing `✓` (or a fail-closed error) ending the block. In plain
+(non-tty) mode the title is emitted as a content line — it is block structure, not decoration, so logs and test greps
+still see which block opened.
 
-`ai_tools_msg__block <title> <line...>` is the renderer for a multi-line guidance screen that *contains* commands (the
-launch wrapper's not-yet-claimed screen, in `launch-wrapper.lib.sh`). It frames a titled `#` box but preserves author
-layout: a flush-left line wraps as prose, while an **indented or blank** line is kept **verbatim** — never reflowed —
-so a command stays on one line and the numbering/indentation survives. A verbatim line wider than the box **overflows**
-past the right border intact rather than breaking, so a long, non-separable command is never mangled. Every line still
-begins with `#`, so the block stays a paste-safe comment; a user copying a command selects the command text
-after the `# ` prefix.
+`ai_tools_msg__block <title> <line...>` is the renderer for a multi-line guidance screen that *contains* commands
+(the launch wrapper's not-yet-claimed screen, in `launch-wrapper.lib.sh`). It frames a titled `#` box but preserves
+author layout: a flush-left line wraps as prose, while an **indented or blank** line is kept **verbatim** —
+never reflowed — so a command stays on one line and the numbering/indentation survives. A verbatim line wider
+than the box **overflows** past the right border intact rather than breaking, so a long, non-separable command
+is never mangled. Every line still begins with `#`, so the block stays a paste-safe comment; a user copying a command
+selects the command text after the `# ` prefix.
 
 `ai_tools_msg__pick <default_index|none> <label...>` is the question companion: it draws a numbered menu under a block
 and echoes the chosen 1-based index. It draws on `/dev/tty` and emits only the index on stdout, so the caller reads it
@@ -228,9 +229,9 @@ to its default.
 
 **`none` does not weaken the safe-default rule; it moves where that rule is satisfied.** The guarantee is
 that an unattended run never blocks and never lands on the unsafe side, and a caller using `none` meets it in its own
-`have_tty` branch — `launch-wrapper.lib.sh` decides Cancel there and never reaches the menu, so no terminal means no
-session, decided by the caller rather than by an index. A caller that cannot state that outcome itself has no business
-using `none`.
+`have_tty` branch — `launch-wrapper.lib.sh` decides Cancel there and never reaches the menu, so no terminal means
+no session, decided by the caller rather than by an index. A caller that cannot state that outcome itself
+has no business using `none`.
 
 ## `ai_tools_msg__format_command` — a command the user can type
 
@@ -255,8 +256,8 @@ It draws and reads on `/dev/tty` and returns 0 for yes, 1 for no. Wording rules 
 **positively** (ask about the action, never its negation — a "No" to a negative is a double negative), and give it
 the default that is the **safe** outcome, because Enter *and any run without a terminal* take the default —
 an unattended or piped run never blocks and never lands on the unsafe side. The default is a required, validated
-argument: every call site states which way its question falls, and a missing or invalid value is an error, never
-an assumed answer.
+argument: every call site states which way its question falls, and a missing or invalid value is an error,
+never an assumed answer.
 
 Pre-answering is two distinct mechanisms, by direction:
 
@@ -287,9 +288,9 @@ Because the no-terminal path is legitimate here rather than degraded, that helpe
 
 ## `ai_tools_msg__challenge` — the typed-name challenge
 
-`ai_tools_msg__challenge <question> <expected>` draws the question, reads one line from `/dev/tty`, and returns 0 only
-on an **exact** match with `<expected>`. A mismatch, empty input, closed input (Ctrl-D), and **no terminal** all return
-non-zero.
+`ai_tools_msg__challenge <question> <expected>` draws the question, reads one line from `/dev/tty`, and returns 0
+only on an **exact** match with `<expected>`. A mismatch, empty input, closed input (Ctrl-D), and **no terminal** all
+return non-zero.
 
 **It does not take a default, and that is the mechanism rather than an omission.** A confirm exists so that Enter can
 mean something, which is why it must state which way it falls; a challenge exists so the answer costs something a reflex
@@ -351,9 +352,9 @@ under `set -e`, directly or through `safe-paths.lib.sh`, `ai-tools-stop` excepte
 the installers source it from the source tree and abort if the checkout is broken. Those consumers call the lib's
 functions directly — no `declare -F` probing, no stub branches.
 
-The library carries an **include guard** (`_AI_TOOLS_MSG__LOADED`), so a consumer that sources it directly *and*
-receives it transitively (`safe-paths.lib.sh` requires it too) re-sources a no-op; without the guard the `readonly`
-constants would abort the second source under `set -e`.
+The library carries an **include guard** (`_AI_TOOLS_MSG__LOADED`), so a consumer that sources it directly
+*and* receives it transitively (`safe-paths.lib.sh` requires it too) re-sources a no-op; without the guard
+the `readonly` constants would abort the second source under `set -e`.
 
 The exceptions load it best-effort. `session-sweep.lib.sh`, the body of every agent's `session-hook.sh`, keeps
 a plain-text fallback, because it only *emits* (never prompts) and its sweep is itself the safety action — the handback
@@ -373,11 +374,11 @@ of the operation whose outcome they report.
   through `ai_tools_msg__error`, so every fatal refusal of a launch is framed at one chokepoint (an agent's launch hook
   refuses through that function, and the one refusal ahead of the load, `ai-tools-launch`'s `refuse_early`, prints its
   one fixed code in the plain form). That chokepoint and the wrapper's warning apply the CLI's indented-line rule
-  ([Quirks](#quirks)), printing a command line, its path in `%q`, under the frame. It frames its `safe.directory`
-  NOTICE and **both** guidance screens with `ai_tools_msg__block`. Titles name the action, not the refusal ("Set up
-  this project for the sandboxed agent", "Finish setting up this project for the agent"), and commands print as bare
-  names through `ai_tools_msg__format_command`. Neither screen repeats paths: the claim/clone commands default
-  to the current directory.
+  ([Quirks](#quirks)), printing a command line, its path in `%q`, under the frame. It frames its `safe.directory` NOTICE
+  and **both** guidance screens with `ai_tools_msg__block`. Titles name the action, not the refusal ("Set up this
+  project for the sandboxed agent", "Finish setting up this project for the agent"), and commands print as bare names
+  through `ai_tools_msg__format_command`. Neither screen repeats paths: the claim/clone commands default to the current
+  directory.
 
   The **setup** screen carries one line of prose, and the owner-only lines this paragraph names, and **no commands**;
   its options live in the `ai_tools_msg__pick none` menu under it, each with the consequence that distinguishes it —
@@ -387,8 +388,8 @@ of the operation whose outcome they report.
   mode the menu leaves out *Claim here* and the Cancel path its command, since the claim refuses such a root
   ([launch](launch.rule.md)); the block and the Cancel path then state the mode and that the clone needs a git
   repository with a remote and a checked-out branch, the clone being the screen's one remedy. The **finish-setup**
-  screen keeps its per-gap bullets, its embedded `projects clone` command (its prompt is a yes/no confirm offering only
-  the claim, so the alternative has nowhere else to appear), and its severity-based default.
+  screen keeps its per-gap bullets, its embedded `projects clone` command (its prompt is a yes/no confirm offering
+  only the claim, so the alternative has nowhere else to appear), and its severity-based default.
 - **`ai-tools.sh`** routes `die()` and `warn()` through the error/warning emitters, and builds the `projects claim` /
   `projects clone` flows from `ai_tools_msg__headline` blocks, in the run order
   [ref-list-g6f5](cli.rule.md#ref-list-g6f5) states. The flows carry **no sudo-password notices**: the first sudo prompt
@@ -420,8 +421,8 @@ of the operation whose outcome they report.
 
 `ai_tools_msg__block` doubles as the **prompt-context renderer**: it shows the title *as given* (so an action-named
 title like `Existing file` stays title-case, unlike the uppercased severity emitters) and keeps an indented path line
-verbatim. The per-item selection loop in the SELinux installer (optional policy groups) stays a compact inline list, not
-one box per option.
+verbatim. The per-item selection loop in the SELinux installer (optional policy groups) stays a compact inline list,
+not one box per option.
 
 ## Quirks
 
@@ -430,10 +431,10 @@ one box per option.
   NOTICE's reconcile command). `ai-tools.sh`'s `die`, `die_usage` and `warn` apply this rule themselves (`emit_alert`):
   a line that opens with whitespace is printed under the frame, verbatim, so the CLI's indented command line reads
   the same way to the alert and to `ai_tools_msg__block`, which keeps it verbatim inside its frame. Such a line holds
-  one command or one path, and prose stays flush, one argument per paragraph, so the frame wraps it; plain output
-  prints the flush lines first, so a call puts each indented line after them. A multi-line screen
-  whose commands belong *inside* the frame uses `ai_tools_msg__block` instead, which keeps indented command lines
-  verbatim and overflows the long ones.
+  one command or one path, and prose stays flush, one argument per paragraph, so the frame wraps it; plain output prints
+  the flush lines first, so a call puts each indented line after them. A multi-line screen whose commands belong
+  *inside* the frame uses `ai_tools_msg__block` instead, which keeps indented command lines verbatim and overflows
+  the long ones.
 - **Short prompts stay inline.** Yes/no prompts keep the inline hint form with the cursor on the same line; framing
   a one-line question with the cursor under the box reads worse than it helps. The hint is the standard bracketed
   notation with the Enter outcome spelled out — `[Y/n] (default: Yes):` for a yes default, `[y/N] (default: No):`

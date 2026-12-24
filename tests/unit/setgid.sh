@@ -60,9 +60,9 @@ else
     skip "owner guard" "user 'nobody' not present"
 fi
 
-# (A4) the owner-guard skip is REPORTED, not silent. This is the half that matters to the CLI: a walk that did not
-# normalize any directory must read differently from one that had no work to do, or a claim over a tree owned by a third
-# party closes with a clean check mark.
+# (A4) the owner-guard skip is REPORTED, not silent. This is the half that matters to the CLI: a walk
+# that did not normalize any directory must read differently from one that had no work to do, or a claim over a tree
+# owned by a third party closes with a clean check mark.
 if ${foreign}; then
     guard_err="$(setsid "${HELPER}" "${proj}" < /dev/null 2>&1 >/dev/null || true)"
     # The code separates this report from the project-root one below, which reads alike.
@@ -82,8 +82,8 @@ else
 fi
 
 # ── Owner-only (sealed) paths ────────────────────────────────────────────────
-# A second project, so the earlier cases keep their fixture. These are what make `chmod 700` a boundary rather than
-# a mask: the pass must not pull a sealed dir into the agent's group, and must strip the residue such a dir carries
+# A second project, so the earlier cases keep their fixture. These are what make `chmod 700` a boundary rather
+# than a mask: the pass must not pull a sealed dir into the agent's group, and must strip the residue such a dir carries
 # from having been created inside a claimed tree.
 p2="${TESTDIR}/proj2"
 mkdir -p "${p2}/plain" "${p2}/sealed/inside" "${p2}/inherited"
@@ -420,8 +420,8 @@ if [[ "$(stat -c '%G' "${st}/plain/inside")" == "${SANDBOX_GROUP}" ]]; then
 else
     fail "control: ${st}/plain/inside is $(stat -c '%G' "${st}/plain/inside") -- the refusals above are not evidence"
 fi
-# A start inside a directory whose ACL holds another account's masked entry is refused with that reason, and no
-# directory is normalized; the start at `plain` is the control.
+# A start inside a directory whose ACL holds another account's masked entry is refused with that reason,
+# and no directory is normalized; the start at `plain` is the control.
 mkdir -p "${st}/masked/inside"; chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${st}/masked"
 chmod 0750 "${st}/masked" "${st}/masked/inside"
 setfacl -n -m "user:65533:rwx,mask::r-x" "${st}/masked"

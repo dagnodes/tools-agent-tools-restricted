@@ -77,8 +77,8 @@ readonly CP_TIMER_STAMP_DIR_MODE=0750
 readonly CP_UPDATE_TIMER_STAMP=stamp-nvm-update.timer
 
 # Which agents are installed and enabled, and what each declares, comes from the provider manifests. Loaded best-effort:
-# without it the agent resolvers yield an empty set, so a caller does not assert any agent config directory rather than
-# guessing a path.
+# without it the agent resolvers yield an empty set, so a caller does not assert any agent config directory rather
+# than guessing a path.
 # shellcheck source=SCRIPTDIR/providers.lib.sh
 source "${BASH_SOURCE[0]%/*}/providers.lib.sh" 2>/dev/null || true
 
@@ -116,11 +116,12 @@ _ai_tools_control_plane__is_selinux_in_use() {
 #   the type alone, so either form clears the row). Sound only while no component of <path> is the sandbox account's
 #   to rename: each caller passes a file directly under CP_HOME, whose mode (CP_HOME_MODE) does not carry group write.
 #   `ai-tools-safedir`'s AI_TOOLS_GITCONFIG moves its path outside that condition; the variable is a test hook only root
-#   sets, since sudo's env_reset does not carry it. Where SELinux is not in use the label step is skipped without
-#   a line. Each step that does not take prints a coded warning and is left in AI_TOOLS_CONTROL_PLANE__RESTORE_WARNINGS,
-#   which the call empties first. Returns 1 when a step did not take, 0 otherwise. Best-effort: the content is already
-#   written, so a caller reports and continues. Why a rename needs the restore, and why a file under a directory
-#   the account can write takes the layout reconcile instead, are ownership-and-hooks.rule.md's.
+#   sets, since sudo's env_reset does not carry it. Where SELinux is not in use the label step is skipped
+#   without a line. Each step that does not take prints a coded warning and is left
+#   in AI_TOOLS_CONTROL_PLANE__RESTORE_WARNINGS, which the call empties first. Returns 1 when a step did not take, 0
+#   otherwise. Best-effort: the content is already written, so a caller reports and continues. Why a rename needs
+#   the restore, and why a file under a directory the account can write takes the layout reconcile instead, are
+#   ownership-and-hooks.rule.md's.
 ai_tools_control_plane__restore_file_attributes() {
     local owner="$1" mode="$2" path="$3" status=0 label_status=0 label_reason=""
     AI_TOOLS_CONTROL_PLANE__RESTORE_WARNINGS=()
@@ -151,8 +152,9 @@ ai_tools_control_plane__restore_file_attributes() {
 _ai_tools_control_plane__format_printable() { printf '%s' "$*" | tr -c '[:print:]\t' '?'; }
 
 # ai_tools_control_plane__find_unexpected_unit_search_path_entries <home> : print each entry in the chain's last
-#   directory other than CP_TIMER_STAMP_DIR, one path per line, clamped by _ai_tools_control_plane__format_printable. No
-#   ai-tools step writes one, and `user` among them is a unit search path, so each is a finding the operator inspects.
+#   directory other than CP_TIMER_STAMP_DIR, one path per line, clamped by _ai_tools_control_plane__format_printable.
+#   No ai-tools step writes one, and `user` among them is a unit search path, so each is a finding the operator
+#   inspects.
 ai_tools_control_plane__find_unexpected_unit_search_path_entries() {
     local home="${1:?}" entry
     local data_dir="${home}/${CP_UNIT_SEARCH_PATH_CHAIN[-1]}"

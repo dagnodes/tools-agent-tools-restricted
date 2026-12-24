@@ -21,9 +21,9 @@
 # (execute_no_trans on ai_tools_exec_t by ai_tools_t; the policy source ai_tools.te), so the kernel writes an AVC
 # `granted` record for each one. A session launch enters the domain through a transition, which is a different
 # permission, so a launch is not recorded and does not need telling apart. No process of the sandbox account writes
-# that trail and none can suppress a record in it, so it is evidence of the first kind and answers what neither
-# of the others can -- an agent started from inside a session runs in its parent's unit, so the launch and the handbacks
-# both carry the parent's identity (see launch.rule.md).
+# that trail and none can suppress a record in it, so it is evidence of the first kind and answers
+# what neither of the others can -- an agent started from inside a session runs in its parent's unit, so the launch
+# and the handbacks both carry the parent's identity (see launch.rule.md).
 #
 # WHAT THE CLASSIFICATION IS AND IS NOT. One recorded exec is ordinary: an agent dispatching a tool it bundles
 # through its own binary, told by a bare argv0 (launch.rule.md names the tools the shipped agents reach that way). It is
@@ -97,8 +97,8 @@ readonly MSG_LIB="/usr/local/lib/ai-tools/msg.lib.sh"
 source "${MSG_LIB}"
 
 # The exit statuses this report ends with, and the fold that computes one from the readings it made
-# (ai_tools_records_base__accumulate_severity, ai_tools_records_base__get_exit_status). REQUIRED: a report that could
-# not state its own exit contract would exit 0 over a host it did not read.
+# (ai_tools_records_base__accumulate_severity, ai_tools_records_base__get_exit_status). REQUIRED: a report
+# that could not state its own exit contract would exit 0 over a host it did not read.
 readonly RECORDS_BASE_LIB="/usr/local/lib/ai-tools/records-base.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/records-base.lib.sh
 source "${RECORDS_BASE_LIB}" 2>/dev/null || {
@@ -187,8 +187,8 @@ resolve_window() {
 # ── The authoritative source: the root-only file sink ────────────────────────────────────────
 # collect_file_findings -- fill FILE_FINDINGS with one `<component>|<timestamp>|<level>|<message>` per finding.
 # The directory is checked before it is listed: an unexpanded glob over a directory that is missing or refuses a listing
-# would read as a host with no log file, which is the one misreading this source must not make. An entry other than
-# a readable file is a reading that could not be made, and so is a file grep could not search.
+# would read as a host with no log file, which is the one misreading this source must not make. An entry other
+# than a readable file is a reading that could not be made, and so is a file grep could not search.
 collect_file_findings() {
     FILE_FINDINGS=()
     local log_dir="${AI_TOOLS_LOG_DIR}" log_file
@@ -682,8 +682,8 @@ list_entrypoint_exec_records() {
 # by LC_TIME, and the time on the 24-hour clock, with no AM or PM. It offers no ISO 8601 input and no offset, so this is
 # the one boundary where a date leaves this helper in a shape other than `YYYY-MM-DD`: both words are FORMATTED
 # with the locale's own `%x` and `%X` under the one locale AND time zone the search runs in, C and UTC, where they are
-# `%m/%d/%y` and `%H:%M:%S`, and the two sides agree by construction. The zone is pinned because the words carry no
-# offset: a wall-clock hour the autumn fall-back repeats names two instants an hour apart, and mktime picks one.
+# `%m/%d/%y` and `%H:%M:%S`, and the two sides agree by construction. The zone is pinned because the words carry
+# no offset: a wall-clock hour the autumn fall-back repeats names two instants an hour apart, and mktime picks one.
 # A spelled-out `%m/%d/%Y` is the en_US shape and is refused under C, and the host locale's `%X` carries an AM/PM suffix
 # under en_US. Every stamp the report prints or streams stays ISO 8601: the window headline, the `LAST SEEN` column,
 # the kernel record's `audit_event_timestamp`, and ai-tools-records(5)'s `observed-at`/`occurred-at` in UTC. ausearch is

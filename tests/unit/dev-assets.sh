@@ -173,9 +173,9 @@ else
     fi
     dev verify
     [[ "${RC}" == 0 ]] && pass "control: verify accepts both cached archives" || fail "control verify: rc ${RC}, ${ERR:0:300}"
-    # A tool run or imported from the cache leaves the tree as it was: Python writes a module's byte-code beside it only
-    # where the directory takes a write, which a read-only tree does not. Root writes past a mode, so under a root run
-    # the probes drop the capabilities that do it across the exec and measure what the mode does to an unprivileged
+    # A tool run or imported from the cache leaves the tree as it was: Python writes a module's byte-code beside it
+    # only where the directory takes a write, which a read-only tree does not. Root writes past a mode, so under a root
+    # run the probes drop the capabilities that do it across the exec and measure what the mode does to an unprivileged
     # tool. The cache is 0700 under root's fixture home, which the projects user cannot traverse, so the drop is
     # setpriv's rather than runuser's.
     unprivileged() {

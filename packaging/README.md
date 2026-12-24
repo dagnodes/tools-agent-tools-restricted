@@ -124,8 +124,8 @@ before you tag.
 A container validates packaging and dependency resolution, the install
 scriptlets, the `bootstrap` toolchain, operator enrolment, project claim,
 the test suite's DAC and `systemd` parts, and a DAC-confined launch. Each image
-also compiles the SELinux policy modules against its own policy headers (the
-spec's `%build`) and the selftest asserts the packaged set is the one
+also compiles the SELinux policy modules against its own policy headers
+(the spec's `%build`) and the selftest asserts the packaged set is the one
 `selinux/policy/shipped-modules.sh` derives. It does **not** validate
 SELinux-enforcing confinement: `getenforce` reports `Disabled` in a container,
 so `%post` skips `semodule`, no module is loaded, and the `ai_tools_t` domain
@@ -140,9 +140,8 @@ which the selftest re-checks.
 
 `RpmBase.Containerfile` (shared recipe), `Rocky9.Containerfile` /
 `Rocky10.Containerfile` / `Fedora44.Containerfile` (per-distro pins),
-`container-selftest.sh` (the workflow) and `ai-tools-selftest.service` (the
-boot-time runner).
-The package itself is built by `make rpm` (see the `Makefile`);
-for the security model and the manual install flow read the repository
-[`README.md`](../README.md)
+`container-selftest.sh` (the workflow) and `ai-tools-selftest.service`
+(the boot-time runner). The package itself is built by `make rpm` (see
+the `Makefile`); for the security model and the manual install flow read
+the repository [`README.md`](../README.md)
 and [`docs/rpm-packaging.md`](../docs/rpm-packaging.md).

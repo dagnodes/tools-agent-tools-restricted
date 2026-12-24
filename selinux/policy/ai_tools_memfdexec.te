@@ -23,12 +23,12 @@ policy_module(ai_tools_memfdexec, 1.0.0)
 # domain created and no others -- a memfd received from another domain over SCM_RIGHTS keeps tmpfs_t and stays
 # non-executable here.
 #
-# SECURITY: this permits fileless in-memory execution (memfd + PROT_EXEC, the classic evasion primitive), but it does
-# not grant a new PRIVILEGE. The domain already holds `execmem`, so in-process arbitrary native execution is already
-# possible; this only extends it to a file-backed executable mapping. Code executed this way still runs as ai_tools_t --
-# there is no entrypoint from this domain to a more privileged one -- so an in-memory payload lands back in the same DAC
-# + type confinement, with the handback boundary and no-sudo posture intact. It is off by default because it widens
-# the surface (and detectability) around in-memory execution.
+# SECURITY: this permits fileless in-memory execution (memfd + PROT_EXEC, the classic evasion primitive), but it
+# does not grant a new PRIVILEGE. The domain already holds `execmem`, so in-process arbitrary native execution is
+# already possible; this only extends it to a file-backed executable mapping. Code executed this way still runs
+# as ai_tools_t -- there is no entrypoint from this domain to a more privileged one -- so an in-memory payload lands
+# back in the same DAC + type confinement, with the handback boundary and no-sudo posture intact. It is off by default
+# because it widens the surface (and detectability) around in-memory execution.
 #
 # SCOPE: this grant does NOT touch ai_tools_tmp_t, the on-disk /tmp type. tmpmap adds `map` there and never `execute`;
 # /tmp stays mounted noexec, which no rule here changes. It is NOT `execmod`: .NET's W^X JIT uses two separate mappings

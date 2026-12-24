@@ -68,8 +68,8 @@ legacy="${TESTDIR}/legacy.v1"
 mkdir -p "${libexec}" "${lib}" "${rundir}" "${home}/.nvm" "${clones}" "${project}" "${raw}" "${conf}" "${legacy}"
 
 # The installed agent manifests the revert loops over, and a relabel.lib.sh whose unlabel records each agent it is
-# called for and returns the status a marker names, with the diagnostic a walk would leave. The scriptlet's child
-# bash sources it from the rewritten library path, so the loop and its rendering are the scriptlet's own.
+# called for and returns the status a marker names, with the diagnostic a walk would leave. The scriptlet's child bash
+# sources it from the rewritten library path, so the loop and its rendering are the scriptlet's own.
 mkdir -p "${lib}/agents.d"
 : > "${lib}/agents.d/acme.conf"; : > "${lib}/agents.d/beta.conf"
 cat > "${TESTDIR}/relabel.lib.fixture" <<EOF
@@ -164,8 +164,8 @@ printf '%s\n%s\n' "${stubs}" "${body}" > "${TESTDIR}/run.sh"
 # run_erase <state> [marker...]: run the scriptlet as a final erase under that reading, with each marker file placed
 # for the stubs -- walker_present makes the walker executable; restore_fails=<tree> and walk_fails=<tree> fail
 # that tree's call; unlabel_status=<n> is the status the fixture unlabel returns, and no_unlabel_lib places a library
-# that does not define it -- the recorder holding every store
-# write, walk, restore and unlabel, and out and err the two streams. The fixture relabel.lib.sh is placed for each run.
+# that does not define it -- the recorder holding every store write, walk, restore and unlabel, and out and err the two
+# streams. The fixture relabel.lib.sh is placed for each run.
 run_erase() {
     local state="$1"; shift
     printf '%s\n' "${state}" > "${TESTDIR}/session"

@@ -414,8 +414,8 @@ expect 1 "a removed file replaced by one whose name opens with a tab" ai_tools_a
 write_set; printf 'x\n' > "${SET}/agents/trailing$(printf '\t')"; write_inventory; sign_set signer
 expect 1 "a file name holding a tab" ai_tools_assets_verify__verify_set "${SET}" acme
 
-# A path is read under the portable file-name predicate on both sides: a name outside it is refused whether
-# the inventory lists it (signed, so a mismatch at the listing) or the walk alone finds it.
+# A path is read under the portable file-name predicate on both sides: a name outside it is refused
+# whether the inventory lists it (signed, so a mismatch at the listing) or the walk alone finds it.
 write_set; printf 'x\n' > "${SET}/agents/with space.md"; write_inventory; sign_set signer
 expect 1 "a file name holding a space" ai_tools_assets_verify__verify_set "${SET}" acme
 write_set; printf 'x\n' > "${SET}/agents/r$(printf '\303\251')sum$(printf '\303\251').md"; write_inventory; sign_set signer

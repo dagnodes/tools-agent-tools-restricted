@@ -2,16 +2,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/lib/residue.sh
 # The pre-run residue sweep run.sh runs before dispatching a category: finds what an earlier run left behind and removes
-# it, so a run starts from a host that carries none of this suite's fixtures. Sourced by run.sh as root; it does not
-# source harness.sh (which sets traps and derives a project user) and takes the project user's home as an argument
+# it, so a run starts from a host that carries none of this suite's fixtures. Sourced by run.sh as root; it
+# does not source harness.sh (which sets traps and derives a project user) and takes the project user's home
+# as an argument
 # instead.
 #
 # What it finds is decided by the name rule in harness.sh: every path a test creates outside its testdir is
 # `.ai-tools-test-<group>-<thing>-XXXXXX`, so one pattern over the directories fixtures are born in (the directories
-# ai_test_residue_sites prints, scanned one level deep, never recursively) is the whole search. The paths that cannot
-# carry the rule are listed by name in AI_TEST_RESIDUE_FIXED: ai-tools-run accepts an entrypoint only at a bare semver
-# version directory, so integration/ai-tools-run.sh probes it in `v0.0.1` and integration/symlink-helper.sh in `v0.0.2`,
-# inside the live toolchain tree (versions Node never shipped).
+# ai_test_residue_sites prints, scanned one level deep, never recursively) is the whole search. The paths
+# that cannot carry the rule are listed by name in AI_TEST_RESIDUE_FIXED: ai-tools-run accepts an entrypoint
+# only at a bare semver version directory, so integration/ai-tools-run.sh probes it in `v0.0.1`
+# and integration/symlink-helper.sh in `v0.0.2`, inside the live toolchain tree (versions Node never shipped).
 #
 # Removal is `rm -rf` for a file or directory, and for a fixture cgroup (integration/stop.sh makes one at the cgroup v2
 # root) a cgroup.kill over the subtree and then rmdir, deepest first. A path that survives removal is reported and fails

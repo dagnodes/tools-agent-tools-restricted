@@ -30,11 +30,11 @@ and `ai_tools_log__{debug,info,warn,error}`, writing to two sinks:
   `setfacl.log`, `unclaim.log`, `safedir.log`, `allowlist.log`, `symlink.log`, `lockdown.log`, `secrets.log`,
   `relabel.log`, `dotnet.log`, `assets.log`, `layout.log`, `stop.log`, `handback.log`, and `install.log`. Most are
   written through this library by the root helpers, and three are appended to without it: the socket daemon
-  (`ai-tools-handback`, root, Python) writes `handback.log` directly (not through this library, which it does not
-  source), recording the bridge's own events (rejected peers, malformed/refused requests, helper timeouts, one line
-  per served request) in the same `<ts> <LEVEL> [<pid>] <msg>` format; `install.sh` appends its transcript
-  to `install.log` through `tee`; and `ai-tools-stop` appends to `stop.log` in the same format where the library did not
-  load. The agent-side client does not write a file (DAC), only journald. The directory path defaults
+  (`ai-tools-handback`, root, Python) writes `handback.log` directly (not through this library, which it
+  does not source), recording the bridge's own events (rejected peers, malformed/refused requests, helper timeouts, one
+  line per served request) in the same `<ts> <LEVEL> [<pid>] <msg>` format; `install.sh` appends its transcript
+  to `install.log` through `tee`; and `ai-tools-stop` appends to `stop.log` in the same format where the library
+  did not load. The agent-side client does not write a file (DAC), only journald. The directory path defaults
   to `/var/log/ai-tools` but honors an `AI_TOOLS_LOG_DIR` override — a root-only test hook (sudo strips it, the handback
   daemon execs with its own environment), so the test suite points a run's file logs at a throwaway dir instead
   of the production trail (see [tests](tests.rule.md)); no production principal can redirect it.
@@ -69,8 +69,8 @@ to whoever runs the query.
 
 What is logged is a caller convention, not enforced by the library: the privileged operations the hooks and helpers
 perform, the CLI's workflow milestones (project/sandbox created, pushed, removed, locked down), and the full install
-transcript (`do_install` tees a colour-stripped copy to `install.log`). Routine per-path sweep churn is `DEBUG` only
-and is emitted only when a path changes. A message placed before its operation is present-tense `DEBUG`; one
+transcript (`do_install` tees a colour-stripped copy to `install.log`). Routine per-path sweep churn is `DEBUG`
+only and is emitted only when a path changes. A message placed before its operation is present-tense `DEBUG`; one
 after a completed unit of work is past-tense `INFO`. Both sinks are best-effort — a failed write is swallowed,
 so logging never aborts or alters the exit status of the operation it describes.
 
@@ -171,14 +171,14 @@ sudo journalctl _UID=0 AI_TOOLS_PROJECT=/home/you/project       # everything don
 own state, and journald drops a field a sender sets in that namespace; `ai_tools_log__structured` validates each field
 name against `[A-Z][A-Z0-9_]*`, which refuses a leading underscore before the record is assembled. A field of this
 project's own naming the same thing would be the writer's account of it, so this project does not add a hostname field
-or an id for the writer's own session. `AI_TOOLS_SESSION_UNIT` names another process's unit, which journald has no
-credential of its own to stamp.
+or an id for the writer's own session. `AI_TOOLS_SESSION_UNIT` names another process's unit, which journald
+has no credential of its own to stamp.
 
 **How much a field is worth follows from `_UID`, which names the account that wrote it.** For a root helper (`_UID=0`)
 these fields are written by the same root process journald credits with the record. For `ai-tools-hook`
-and `ai-tools-run` the sandbox account is the legitimate writer, so its fields carry the caveat [A tag is not
-an identity, `_UID` is](#a-tag-is-not-an-identity-_uid-is) states for the message text: the session's account of what it
-did, to reconcile against the root-written file sink rather than to take as proof.
+and `ai-tools-run` the sandbox account is the legitimate writer, so its fields carry the caveat [A tag
+is not an identity, `_UID` is](#a-tag-is-not-an-identity-_uid-is) states for the message text: the session's account
+of what it did, to reconcile against the root-written file sink rather than to take as proof.
 
 ## The tool-call trail
 
@@ -206,8 +206,8 @@ for a machine consumer (`journalctl -o json`, or an ingester such as Seq or Vect
 | `AI_TOOLS_PATH` | the written path (`Write`/`Edit`) |
 
 A `key=value` `MESSAGE` is only *conventionally* structured — every consumer re-parses it, and a value containing
-the delimiter is ambiguous. The native protocol delimits each field itself, so a value does not need escaping and cannot
-forge a sibling. That difference is why the two renderings are reduced differently. Emission goes
+the delimiter is ambiguous. The native protocol delimits each field itself, so a value does not need escaping
+and cannot forge a sibling. That difference is why the two renderings are reduced differently. Emission goes
 through `ai_tools_log__structured`, an **opt-in** extension of this library: a caller passing no fields, or a host
 whose `logger(1)` predates `--journald`, takes the plain path and is byte-identical to before. The fallback is decided
 by attempting the native write and reading its exit status, so no capability verdict can go stale. Field names are
@@ -230,16 +230,16 @@ The `MESSAGE` is then narrowed further, to printable ASCII **minus space, `"` an
 that delimit it. `ai_tools_log__sanitize` is a *display* guard and deliberately permits those three, because in prose
 they are ordinary text; in a `key=value` line they are *structure*, so a leading word of `git" argc=0 cwd=/etc/passwd`
 would otherwise render as `cmd="git" argc=0" argc=8` and hand a reader the planted `argc`. Reducing them to `?` makes
-the line's shape unforgeable while leaving it readable, and the variable-length part is emitted **last**, so no
-agent-controlled value precedes a field a reader trusts.
+the line's shape unforgeable while leaving it readable, and the variable-length part is emitted **last**,
+so no agent-controlled value precedes a field a reader trusts.
 
 The **structured fields need none of that narrowing** — the protocol delimits them — so they keep what the `MESSAGE`
 reduces: a path containing a space stays a path containing a space, where the `MESSAGE` shows `?`. The `MESSAGE` is
 the lossy human view; the fields are the faithful machine one, and a consumer that needs the exact bytes reads
 the field.
 
-The **length cap is the one reduction both renderings take**, because it bounds a pathological word rather than
-the record's shape: `AI_TOOLS_CMD` is capped like the `MESSAGE`'s copy of it, while `AI_TOOLS_PATH` is not capped
+The **length cap is the one reduction both renderings take**, because it bounds a pathological word rather
+than the record's shape: `AI_TOOLS_CMD` is capped like the `MESSAGE`'s copy of it, while `AI_TOOLS_PATH` is not capped
 at all, a file path being bounded by `PATH_MAX` already. The cap is deliberately generous — a path is the common second
 word, and one truncated mid-directory loses exactly what identifies it — since the record is already bounded
 structurally by first-line-two-words, and the cap only has to be finite. The shared display allowlist applies to both
@@ -256,10 +256,10 @@ host's log volume is unchanged — only its level rises.
 transient user service — at the upstream default of 10000 messages per 30s, orders of magnitude higher than any
 tool-call rate, so an `INFO` per call does not need a drop-in or a lowered level.
 
-**Concurrent sessions separate without trusting the agent.** All sessions run as one account, so the uid does not
-distinguish them, and the harness's session id is agent-supplied and therefore not recorded. `_SYSTEMD_USER_UNIT` does
-distinguish them: journald stamps it from the sender's cgroup, and each session is its own transient unit
-(`journalctl -t ai-tools-hook _UID=<sandbox uid> _SYSTEMD_USER_UNIT=<unit>`).
+**Concurrent sessions separate without trusting the agent.** All sessions run as one account, so the uid
+does not distinguish them, and the harness's session id is agent-supplied and therefore not recorded.
+`_SYSTEMD_USER_UNIT` does distinguish them: journald stamps it from the sender's cgroup, and each session is its own
+transient unit (`journalctl -t ai-tools-hook _UID=<sandbox uid> _SYSTEMD_USER_UNIT=<unit>`).
 
 **This trail is the agent's own account of what it did, not proof of it.** The sandbox account is `ai-tools-hook`'s
 legitimate writer, so — as with every line a session writes — a forged line under that tag is indistinguishable

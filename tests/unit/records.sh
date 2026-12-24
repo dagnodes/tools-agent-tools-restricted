@@ -31,8 +31,8 @@
 # It loads the CHECKOUT's libraries by path, not the installed copies, and prints the two paths as its first output:
 # after an install the installed copy would otherwise pass while the checkout's code changes. The installed copy is
 # covered by tests/integration/perms.sh and by the consumer suites. groff, python3 and sha256sum are dependencies:
-# a missing one fails rather than skips, so the page's decoder is checked on every platform the suite runs on (the
-# container selftest images install groff-base for it). Runs unprivileged.
+# a missing one fails rather than skips, so the page's decoder is checked on every platform the suite runs
+# on (the container selftest images install groff-base for it). Runs unprivileged.
 
 # shellcheck disable=SC2154  # every output variable in this file is assigned by a library's `printf -v`
 # shellcheck disable=SC2015  # `check && pass || fail`: pass returns 0, so fail runs only on a failed check
@@ -479,8 +479,9 @@ result="$(bash -c 'set -uo pipefail; source "$1"; trap "" PIPE
 
 # ── A subject's observed type ────────────────────────────────────────────────────────────────────────────────────
 # One lstat: a link reads as a link whatever it points at, `file` is a regular file alone, a confirmed absence (ENOENT,
-# ENOTDIR) returns 2 and every other outcome 1, each without output. /dev/null is the entry of a type the set does not
-# name; a PATH without stat(1) is the read that did not complete, the same outcome as EACCES, which a root run cannot
+# ENOTDIR) returns 2 and every other outcome 1, each without output. /dev/null is the entry of a type the set
+# does not name; a PATH without stat(1) is the read that did not complete, the same outcome as EACCES, which a root run
+# cannot
 # produce.
 section "records: a subject's observed type (unit)"
 types="${TESTDIR}/types"

@@ -11,9 +11,8 @@
 #
 # The shim also answers the two other shapes the CLI sends through sudo: the grant probe
 # `sudo -n -l [-u <user>] <helper>` (answered as "grant present": exit 0, the helper echoed, unless cli_stub_no_grant
-# named the helper), and the run-as-owner form
-# `sudo -u <user> -H -- <cmd>` (logged as `runas <cwd> <user> <cmd...>`, then run directly, as the invoker, unless
-# cli_stub_fail named `runas` or `runas:<the command's basename>`).
+# named the helper), and the run-as-owner form `sudo -u <user> -H -- <cmd>` (logged as `runas <cwd> <user> <cmd...>`,
+# then run directly, as the invoker, unless cli_stub_fail named `runas` or `runas:<the command's basename>`).
 #
 # An `id` shim beside it answers the one group read a `--for` run gates on, `id -nG <user>`: the account's real groups
 # with `ai-ops` removed, and `ai-ops` added for each name cli_stub_ai_ops listed, so the fixture target's membership is

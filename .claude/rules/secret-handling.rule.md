@@ -13,10 +13,10 @@ paths:
 
 # Secret-named file handling
 
-Two consumers classify paths against one shared set and revoke `SANDBOX_USER`'s read: `ai-tools-chown` reactively (per
-agent-written path, see [ownership-and-hooks](ownership-and-hooks.rule.md)) and `ai-tools-lockdown` proactively (over
-a whole project). `ai-tools-secrets` locks and opens the paths an operator names, with the same lock and the same set
-([The lock and unlock of named paths](#the-lock-and-unlock-of-named-paths-ai-tools-secrets)). A path is secret-named
+Two consumers classify paths against one shared set and revoke `SANDBOX_USER`'s read: `ai-tools-chown` reactively
+(per agent-written path, see [ownership-and-hooks](ownership-and-hooks.rule.md)) and `ai-tools-lockdown` proactively
+(over a whole project). `ai-tools-secrets` locks and opens the paths an operator names, with the same lock and the same
+set ([The lock and unlock of named paths](#the-lock-and-unlock-of-named-paths-ai-tools-secrets)). A path is secret-named
 when its basename matches a pattern of the set and no `!` line of the set exempts it ([Shared secret-pattern
 set](#shared-secret-pattern-set-one-source-one-matcher)).
 
@@ -49,8 +49,8 @@ of a directory) and `!`-exclude it — the allowlist is not a read boundary.
 <a id="ref-definition-e3h3"></a>**Owner-only seal**
 
 A path whose mode grants neither group nor other bits (`0600`, `0700`) is the operator's standing seal. The claim-side
-walks (`ai-tools-setfacl`, `ai-tools-setgid`) and the re-claim scans leave such a path as it is — no ACL entry, no
-default ACL, no mask recalculation, mode bits untouched — and a sealed directory takes its subtree with it; the skip
+walks (`ai-tools-setfacl`, `ai-tools-setgid`) and the re-claim scans leave such a path as it is — no ACL entry,
+no default ACL, no mask recalculation, mode bits untouched — and a sealed directory takes its subtree with it; the skip
 count is reported, and a project root at such a mode is refused by the claim before its first write
 ([cli](cli.rule.md)): the claim does not add a grant under the seal, and no session starts in an owner-only directory,
 whichever account owns it. The unclaim walks a sealed path like any other, clearing its ACL, regrouping it and removing
@@ -77,25 +77,26 @@ to copy the baseline from, an example line and `ai-tools-secret-patterns(5)`, th
 upgrade's additions reach that operator until they write a pattern of their own.
 
 **The library.** Every component that classifies a path sources `/usr/local/lib/ai-tools/secret-patterns.lib.sh`
-(`644 root:root`, in a directory `SANDBOX_USER` cannot write) for one loader and one classifier over that file, so no
-two of them drift apart. Its built-in list is the **public baseline** — the credential names software writes in general
-— and ships in the source repo, so read is open: the installed copy holds only what is already published. Root-only
-**write** is the boundary, since an agent that could edit the matcher would decide its own classification;
+(`644 root:root`, in a directory `SANDBOX_USER` cannot write) for one loader and one classifier over that file,
+so no two of them drift apart. Its built-in list is the **public baseline** — the credential names software writes
+in general — and ships in the source repo, so read is open: the installed copy holds only what is already published.
+Root-only **write** is the boundary, since an agent that could edit the matcher would decide its own classification;
 `tests/boundary/access.sh` asserts that as the agent. `ai-tools-chown` reads it from `ai_tools_handback_t` (inherited
 from the handback daemon, no transition), which the policy grants `libs_read_lib_files` for the `lib_t`-labelled
 library. The baseline is incomplete by construction, since it tracks conventions that keep appearing:
 a deployment-specific name belongs in the operator's file, alongside the baseline entries they still want, appended
-from the shipped file, and a general one missing from the baseline goes upstream, since the library is rpm-owned and not
-`%config`, so an edit there is lost on upgrade.
+from the shipped file, and a general one missing from the baseline goes upstream, since the library is rpm-owned
+and not `%config`, so an edit there is lost on upgrade.
 
 **The shipped file.** `/usr/share/ai-tools/secret-patterns` (`644 root:root`, in `ai-tools-base` with the library)
 carries the shipped set in the grammar of the operator's file, one entry to a line under a `#` header that reads
-the same once appended to that file, so an operator keeps the baseline by appending it to their own. The loader does not
-read it, so it is not an input to any classification and does not add a refusal. `tests/unit/secret-patterns.sh` loads
-it as an operator's file and holds the set it publishes equal to the library's array, so a change to the shipped set
-edits both in one commit. A copy holds the entries of the release it was made from, and an entry a later release adds is
-among the lines the drift line counts as dropped. `tests/boundary/access.sh` holds the file and its directory unwritable
-for the sandbox account, since a line placed there would reach the next file an operator writes from it.
+the same once appended to that file, so an operator keeps the baseline by appending it to their own. The loader
+does not read it, so it is not an input to any classification and does not add a refusal.
+`tests/unit/secret-patterns.sh` loads it as an operator's file and holds the set it publishes equal to the library's
+array, so a change to the shipped set edits both in one commit. A copy holds the entries of the release it was made
+from, and an entry a later release adds is among the lines the drift line counts as dropped. `tests/boundary/access.sh`
+holds the file and its directory unwritable for the sandbox account, since a line placed there would reach the next file
+an operator writes from it.
 
 **The grammar.** A line, trimmed, is blank or a whole-line `#` comment, an exemption (it opens with `!`), or a pattern.
 A pattern is taken literally, a basename glob matched case-insensitively. An exemption is read with the project
@@ -162,18 +163,18 @@ point per session where the file is both readable and attributable to a launch, 
 on later, so it goes to the journal and not the terminal. A missing or empty file is the shipped set itself,
 and the wrapper does not write a line for it.
 
-**The patterns are name- or environment-anchored** (`appsettings.*.json`, `web.*.config`, `*.Production.*`, …), **not**
-broad `*.*.json`/`*.*.config` catch-alls: those would also match build artifacts the toolchain must read (`*.deps.json`,
-`*.runtimeconfig.json`, `project.assets.json`, `*.dll.config`), and quarantining them breaks builds. The set uses
-basename-safe globs only, no bare `config`.
+**The patterns are name- or environment-anchored** (`appsettings.*.json`, `web.*.config`, `*.Production.*`, …),
+**not** broad `*.*.json`/`*.*.config` catch-alls: those would also match build artifacts the toolchain must read
+(`*.deps.json`, `*.runtimeconfig.json`, `project.assets.json`, `*.dll.config`), and quarantining them breaks builds.
+The set uses basename-safe globs only, no bare `config`.
 
 ## Quirks
 
 A file the agent writes whose basename matches the secret patterns, outside every `!` line, is quarantined the instant
 it is written — `ai-tools-chown` chowns it to `<you>:<you> 600`, which also catches files merely *named*
 after the topic, not just real secrets: a doc or rule file called `secrets.md` matches `secrets.*` and becomes
-unreadable to the agent. This is why rule files use a non-matching stem (`secret-handling.rule.md`, not
-`secrets.rule.md`; see [authoring](authoring.rule.md)) and docs pages are named for their verb
+unreadable to the agent. This is why rule files use a non-matching stem (`secret-handling.rule.md`,
+not `secrets.rule.md`; see [authoring](authoring.rule.md)) and docs pages are named for their verb
 ([docs-pages](docs-pages.rule.md)).
 
 ## Proactive: `ai-tools-lockdown` <a id="ref-section-g6s6"></a>
@@ -190,8 +191,8 @@ has its sandbox residue stripped. The seal pass that follows covers the owner-on
 the target directory itself as it is, still pruning the subtree of an owner-only root the way the claim walkers do.
 `atr projects clone` creates the clone root owner-only without a default ACL and runs its `git clone` under `umask 077`,
 so a clone reaches the gate owner-only throughout, and the seal pass leaving the target alone keeps the setgid bit
-and the sandbox group the clone area gave the root ([ref-section-u9a9](cli.rule.md#ref-section-u9a9)). It runs only
-when that directory is an enabled project — it refuses under a disabled (`%`) line, as every walking helper does
+and the sandbox group the clone area gave the root ([ref-section-u9a9](cli.rule.md#ref-section-u9a9)). It runs
+only when that directory is an enabled project — it refuses under a disabled (`%`) line, as every walking helper does
 ([cli](cli.rule.md)) — and skips `!`-excluded paths, and applies each change through a pinned fd (re-verifying inode
 and type) so a `SANDBOX_USER` path swap cannot redirect root's chmod/chown. `--yes` skips the TTY confirmation, and is
 refused with exit 2 beside `--dry-run`, which does not ask.
@@ -200,9 +201,9 @@ refused with exit 2 beside `--dry-run`, which does not ask.
 off it. The seal half is the one that acts on paths the operator did not name, so a preview that showed only the secret
 half would understate what an apply does. The preview runs the seal pass itself with the strip in report-only mode
 (`AI_TOOLS_RESIDUE_DRY_RUN`), rather than a read-only re-implementation beside it: "what is sandbox residue" has one
-answer, in `owner-only.lib.sh`, so the preview cannot come to describe a pass other than the one that follows it. Only
-the mutations are skipped — every gate, guard and pinned-fd re-check still runs — and the apply confirm is never
-reached, since a preview must not ask to apply.
+answer, in `owner-only.lib.sh`, so the preview cannot come to describe a pass other than the one that follows it.
+Only the mutations are skipped — every gate, guard and pinned-fd re-check still runs — and the apply confirm
+is never reached, since a preview must not ask to apply.
 
 **The preview states what its scan read.** It does not state what an apply locks or what `unlock` opens: an apply skips
 a hardlinked match and a lock can fail, and `unlock` checks each path again. A secret-matching line ends
@@ -227,10 +228,10 @@ A declined confirmation exits **6**, the code `ai-tools(1)` reserves for an oper
 tells a decline from a lockdown that ran. **`--gate`** is the claim's and the clone's secret gate in one call, which is
 what keeps the gate to one `sudo` on a host whose sudo does not cache a credential: it lists each path relative
 to the project, asks with a default of **yes** (the answer without a terminal, since locking moves to less access
-and a declined gate stops the claim), reports the lock as one summary line with a line per path only for one that did
-not lock, and writes every secret-matching path NUL-terminated to stdout, which under `--gate` does not carry any other
-byte — the list `normalize_clone` prunes. The per-path record stays in the journal and `lockdown.log`. Every way
-the lock can fall short exits non-zero rather than 0, since the gate grants access on 0 alone: a `find` that exits
+and a declined gate stops the claim), reports the lock as one summary line with a line per path only for one
+that did not lock, and writes every secret-matching path NUL-terminated to stdout, which under `--gate` does not carry
+any other byte — the list `normalize_clone` prunes. The per-path record stays in the journal and `lockdown.log`. Every
+way the lock can fall short exits non-zero rather than 0, since the gate grants access on 0 alone: a `find` that exits
 non-zero or writes to stderr is an incomplete scan and refuses the run, each `chown` and `chmod` is checked and read
 back from the pinned inode, and a secret-matching path left unlocked — hardlinked, swapped, or refused a mode — is named
 and fails the run after the seal pass. `--gate` is the CLI's calling contract and is left out of the helper's usage
@@ -242,15 +243,15 @@ and `normalize_clone` opens the tree outright. Under `.git` it prunes `objects`,
 git names itself, an object by its hash and a ref and its reflog by the branch name: no secret-named file lands there
 by an operator's choice, and a ref locked owner-only would refuse git to the agent. `hooks`, `info` and the rest are
 walked, since a template or a resumed clone puts an operator-written file there. The set is fixed in the helper rather
-than read from `skip-dirs.lib.sh`, whose categories an operator edits in `operator.conf`, so a category override cannot
-reopen it.
+than read from `skip-dirs.lib.sh`, whose categories an operator edits in `operator.conf`, so a category override
+cannot reopen it.
 
 It is a user tool: there is **no** sudoers grant letting `SANDBOX_USER` run it, and it refuses to run as `SANDBOX_USER`.
-The `ai-tools` CLI wraps it as `atr projects lockdown [path]` (it `sudo`s the helper with the project after `--`, so
-sudo prompts for the projects user's password and a caller that cannot enter the tree still reaches it; `--dry-run`
-and `-y`/`--yes` pass through). The argument adds a way to name the target and does not widen a predicate: root
-resolves the path, the registry still decides whether it is a project and whose, and the backstop still refuses
-a system directory.
+The `ai-tools` CLI wraps it as `atr projects lockdown [path]` (it `sudo`s the helper with the project after `--`,
+so sudo prompts for the projects user's password and a caller that cannot enter the tree still reaches it; `--dry-run`
+and `-y`/`--yes` pass through). The argument adds a way to name the target and does not widen a predicate: root resolves
+the path, the registry still decides whether it is a project and whose, and the backstop still refuses a system
+directory.
 
 ### Lockdown on claim and clone
 
@@ -288,13 +289,13 @@ access, so it reads the operator-configuration overlap beside the backstop and r
 of the backstop or the overlap exits 3, which the CLI keeps, and every other refusal exits 1.
 
 **`lock`** refuses a path a `!` line of the operator's set covers, naming the line, since the lock would not hold:
-a file saved by rename is created shared, and no scan locks an exempt name again. A directory a `!` line covers only
-inside is locked. A secret-named path and an owner-only one are locked without a question; every other path is listed
-and asked about with a default of no, which `--yes` answers and `AI_TOOLS_ASSUME_YES` does not, and without a terminal
-and without `--yes` the run prints the list and refuses. The lock is the lockdown's, one implementation for both helpers
-(`ai_tools_owner_only__lock_fd`): a file `600`, a directory `700`, owner `<you>:<you>`, the residue stripped,
-and that end state read back from the inode, so a strip that failed fails the lock. It does not write
-the secret-patterns file.
+a file saved by rename is created shared, and no scan locks an exempt name again. A directory a `!` line covers
+only inside is locked. A secret-named path and an owner-only one are locked without a question; every other path is
+listed and asked about with a default of no, which `--yes` answers and `AI_TOOLS_ASSUME_YES`
+does not, and without a terminal and without `--yes` the run prints the list and refuses. The lock is the lockdown's,
+one implementation for both helpers (`ai_tools_owner_only__lock_fd`): a file `600`, a directory `700`, owner
+`<you>:<you>`, the residue stripped, and that end state read back from the inode, so a strip that failed fails the lock.
+It does not write the secret-patterns file.
 
 **`unlock`** reports a path that is not owner-only and leaves it as it is. It refuses a path whose owner bits are empty,
 and a directory whose owner bits lack search, since the grant follows them and would leave the path sealed
@@ -335,9 +336,9 @@ the owner and the link count from the descriptor, and for `unlock` the mode, com
 read, and the ACL conflicts the unlock refuses. `unlock` also reads the directories enclosing the path again before its
 first write: a named directory that did not open and a directory the agent does not enter as read then each skip
 the path, since opening the directory later would expose it without a decision on it. The question leaves a window open
-between the list and the apply, which these reads narrow and do not close, since a change across several inodes is not
-atomic. A path that differs is skipped and named on a `not changed:` line, and the run goes on to a path it does not
-depend on.
+between the list and the apply, which these reads narrow and do not close, since a change across several inodes
+is not atomic. A path that differs is skipped and named on a `not changed:` line, and the run goes on to a path it
+does not depend on.
 
 **A failed unlock is put back.** `_ai_tools_secrets__unlock_fd` writes the inode's ACL to the run's work directory
 before its first write, and a change that does not take is put back through the descriptor to the group, the ACL

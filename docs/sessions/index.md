@@ -48,8 +48,8 @@ at that path wins and is reported rather than replaced.
 **Skills and subagents come from asset sets, in one copy for every agent.**
 A set, such
 as [`core`](https://github.com/dagnodes/ai-tools-assets/tree/develop/sets/core),
-is a signed package; installing it does not change what any session loads until
-you enable its assets, which links each one under `/opt/ai-tools`
+is a signed package; installing it does not change what any session loads
+until you enable its assets, which links each one under `/opt/ai-tools`
 and into every enabled agent:
 
 ```bash
@@ -68,11 +68,11 @@ for every agent -- is in the guide that ships beside the skills,
 reclaims the session's memory before anyone else's, at 8 GB it ends
 the session's largest process, and the session does not swap, so a build
 or a browser that runs away is stopped where it is instead of slowing the whole
-host. A session that hits the cap sees its process killed or a thread it could
-not create; the kernel log names the cgroup. The cap is per session, so a host
-running several at once is bounded by their sum. To raise it for one agent's
-sessions, write a drop-in the sandbox account's systemd reads for every unit
-of that agent:
+host. A session that hits the cap sees its process killed or a thread it
+could not create; the kernel log names the cgroup. The cap is per session,
+so a host running several at once is bounded by their sum. To raise it for one
+agent's sessions, write a drop-in the sandbox account's systemd reads for every
+unit of that agent:
 
 ```bash
 sudo install -D -m 644 /dev/stdin /etc/systemd/user/ai-tools-claude-code-.service.d/limits.conf <<'EOF'
@@ -111,8 +111,8 @@ and the memory files ride in other fields and stay.
 
 A host that configures neither key launches unchanged. A key that is set
 but cannot be honoured — a missing file, one outside the prompts directory, one
-that is not plain text, or an unknown mode — **refuses the launch** rather than
-starting a session without the prompt an operator asked for. Both keys,
+that is not plain text, or an unknown mode — **refuses the launch** rather
+than starting a session without the prompt an operator asked for. Both keys,
 with their defaults, are in `man 5 ai-tools-operator.conf`; how each is
 resolved and what it is checked against are
 in [agent-claude-code](../../.claude/rules/agent-claude-code.rule.md).

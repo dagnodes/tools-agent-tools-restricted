@@ -19,8 +19,8 @@
 #
 # run.sh: serial
 #
-# Serial under `run.sh -j`: the walk rows add and delete `semanage fcontext` rules, and each change rebuilds
-# the policy that every other file's label reads see.
+# Serial under `run.sh -j`: the walk rows add and delete `semanage fcontext` rules, and each change rebuilds the policy
+# that every other file's label reads see.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -152,11 +152,11 @@ else
 fi
 
 # (6) The label primitives on a sandbox clone, the branch that does not mutate policy. relabel.lib.sh splits
-# on _ai_tools_relabel__is_under_sandbox_root: a clone is covered by the STATIC ai_tools.fc rule, so the helper does not
-# add a per-path `semanage fcontext` entry and has none to remove. ai_tools_relabel__label_project still verifies
-# the achieved label rather than trusting restorecon's exit status, so a mislabel is a hard failure -- the regression
-# that let a usr_t clone report success. After an unlabel a clone is still labelled, which is what keeps it reachable
-# by the confined agent: the way to un-label a clone is to delete it (ai-tools.projects.remove.clone).
+# on _ai_tools_relabel__is_under_sandbox_root: a clone is covered by the STATIC ai_tools.fc rule, so the helper
+# does not add a per-path `semanage fcontext` entry and has none to remove. ai_tools_relabel__label_project still
+# verifies the achieved label rather than trusting restorecon's exit status, so a mislabel is a hard failure --
+# the regression that let a usr_t clone report success. After an unlabel a clone is still labelled, which is what keeps
+# it reachable by the confined agent: the way to un-label a clone is to delete it (ai-tools.projects.remove.clone).
 #
 # The other branch -- a claimed project, where the helper adds and then removes a per-path fcontext rule -- is
 # deliberately NOT exercised. Driving it would mutate the host's local SELinux policy to test a helper, which no test
@@ -164,8 +164,8 @@ fi
 # ai_tools_relabel__unlabel_project's revert path (the one ai-tools.projects.unclaim drives) uncovered: a known gap,
 # recorded rather than papered over.
 #
-# The label is a recursive walk through the descriptor-pinned tree walker, which does not gate on a live session of
-# the sandbox account (relabel.lib.sh), so the cases run whatever that account is doing.
+# The label is a recursive walk through the descriptor-pinned tree walker, which does not gate on a live session
+# of the sandbox account (relabel.lib.sh), so the cases run whatever that account is doing.
 RELABEL_LIB=/usr/local/lib/ai-tools/relabel.lib.sh
 if [[ ! -d "${SANDBOX_ROOT}" ]]; then
     skip "sandbox clone label" "sandbox area ${SANDBOX_ROOT} not present"
@@ -412,8 +412,8 @@ if ! command -v sesearch >/dev/null 2>&1; then
 else
     cgroup_file_rules="$(sesearch --allow -s ai_tools_t -t cgroup_t -c file -p write,append 2>/dev/null || true)"
     cgroup_dir_rules="$(sesearch --allow -s ai_tools_t -t cgroup_t -c dir -p add_name,create,write 2>/dev/null || true)"
-    # The control: the same query over a type the domain does write returns a rule, so an empty answer for cgroup_t
-    # is a reading of the policy and not a query that read no rule at all.
+    # The control: the same query over a type the domain does write returns a rule, so an empty answer for cgroup_t is
+    # a reading of the policy and not a query that read no rule at all.
     control_rules="$(sesearch --allow -s ai_tools_t -t ai_tools_project_t -c file -p write 2>/dev/null || true)"
     if [[ "$(grep -c '^allow ' <<<"${control_rules}")" -eq 0 ]]; then
         fail "sesearch returns no write rule for ai_tools_t on ai_tools_project_t either -- the query reads nothing on this host"
@@ -489,8 +489,8 @@ tty_xperm_holds() {
     done
     return 1
 }
-# tty_xperm_sets <sesearch-allowxperm-output> <target>: print the ioctl command set of each allowxperm rule
-# on <target>, one per line.
+# tty_xperm_sets <sesearch-allowxperm-output> <target>: print the ioctl command set of each allowxperm rule on <target>,
+# one per line.
 tty_xperm_sets() {
     sed -nE "s/^allowxperm [^ ]+ ${2}:chr_file ioctl (\{ [^}]* \}|0x[0-9a-fA-F-]+);.*/\1/p" <<<"$1"
 }
@@ -641,10 +641,10 @@ else
     fi
 fi
 
-# The exec chain is READ-ONLY to the confined domain, which is what makes a tampered entrypoint unreachable rather than
-# merely detected (see confinement.rule.md). DAC alone permits the write -- the sandbox account owns this whole tree --
-# so the type layout is the only thing refusing it, and it is asserted HERE rather than in tests/boundary, whose probes
-# run as the sandbox *user* but outside ai_tools_t and therefore see DAC only.
+# The exec chain is READ-ONLY to the confined domain, which is what makes a tampered entrypoint unreachable rather
+# than merely detected (see confinement.rule.md). DAC alone permits the write -- the sandbox account owns this whole
+# tree -- so the type layout is the only thing refusing it, and it is asserted HERE rather than in tests/boundary,
+# whose probes run as the sandbox *user* but outside ai_tools_t and therefore see DAC only.
 #
 # Asserted as the layout rather than by driving a denial: querying the allow rules needs setools (not installed
 # on a minimal host) and provoking a real AVC would mean writing into the production toolchain, which this file's header
@@ -846,16 +846,16 @@ fi
 
 # ── The descriptor-pinned walk ───────────────────────────────────────────────────────────────
 # ai-tools-relabel-tree is the recursive relabel of every tree the sandbox account can write (cli.rule.md,
-# ref-section-e6c6). tests/unit/relabel-tree.sh drives it over an injected label store; these rows drive it over
-# the loaded policy: (W1) each entry takes the type its own rule gives, a symlink as itself, and what a link points
+# ref-section-e6c6). tests/unit/relabel-tree.sh drives it over an injected label store; these rows drive it
+# over the loaded policy: (W1) each entry takes the type its own rule gives, a symlink as itself, and what a link points
 # at outside the tree keeps its type; (W2, W3) the host facts the walker's invariant rests on, the kernel's hardlink
 # restriction and the policy's rename and link set; (W4) a walk exits 0 while a process of the sandbox account runs;
 # (W5) a revert leaves a hardlinked file at its type and exits 4; (W6) a name carrying an invalid UTF-8 byte takes its
 # rule's type; (W7) a path a `<<none>>` rule covers keeps the label it had.
 #
-# W1, W4, W6 and W7 share one tmpfs fixture under three per-run `semanage fcontext` rules, W5 a fixture of its own under
-# two, and teardown deletes each rule. Both sit under /tmp, whose base rule is `<<none>>`, so a type an entry carries
-# after a walk is one a per-run rule gave it.
+# W1, W4, W6 and W7 share one tmpfs fixture under three per-run `semanage fcontext` rules, W5 a fixture of its own
+# under two, and teardown deletes each rule. Both sit under /tmp, whose base rule is `<<none>>`, so a type an entry
+# carries after a walk is one a per-run rule gave it.
 section "SELinux: the descriptor-pinned walk"
 readonly WALKER=/usr/local/libexec/ai-tools/ai-tools-relabel-tree
 readonly RELABEL_HELPER=/usr/local/libexec/ai-tools/ai-tools-relabel
@@ -1082,8 +1082,8 @@ if ${walk_ready}; then
     expect_types W7 "${walk_root}/keep/file:user_tmp_t"
 
     # (W4) The overlap is proved by the order of the FIFOs: the sandbox process writes `started` once it runs and reads
-    # `release` before it exits, and the walk runs between the two. Each FIFO open is bounded, so a run that does not
-    # start ends the row.
+    # `release` before it exits, and the walk runs between the two. Each FIFO open is bounded, so a run
+    # that does not start ends the row.
     overlap_dir=""; mk_fixture_dir overlap_dir /tmp walk-overlap
     chmod 0755 "${overlap_dir}"
     mkfifo -m 0666 "${overlap_dir}/started" "${overlap_dir}/release"

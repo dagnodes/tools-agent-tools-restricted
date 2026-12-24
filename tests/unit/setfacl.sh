@@ -111,8 +111,8 @@ else
     fail "700 dir opened: $(perm "${priv}") dir_acl=$(getfacl -p "${priv}" 2>/dev/null | tr '\n' ' ')"
 fi
 
-# (A2c) the skip is REPORTED, not silent: under `--with-git` it means history the operator asked to share was not
-# shared, so a quiet skip would leave them believing the opposite.
+# (A2c) the skip is REPORTED, not silent: under `--with-git` it means history the operator asked to share
+# was not shared, so a quiet skip would leave them believing the opposite.
 sealed_err="$(setsid "${HELPER}" "${proj}" < /dev/null 2>&1 >/dev/null || true)"
 assert_msg MSG-C9Z6 "${sealed_err}" "owner-only skips are reported on stderr"
 
@@ -140,8 +140,8 @@ else
     fail "operator user ACL missing: root_default=$(grep -E '^default:user:' <<<"${droot}" | tr '\n' ' ') file=$(getfacl -p "${proj}/world" 2>/dev/null | grep -E '^user:' | tr '\n' ' ')"
 fi
 
-# (B) secret-named file and secret-dir subtree get NEITHER grant (group or operator), so a secret is exposed to neither
-# the agent group nor a named operator entry.
+# (B) secret-named file and secret-dir subtree get NEITHER grant (group or operator), so a secret is exposed
+# to neither the agent group nor a named operator entry.
 if ! g "${proj}/.env.local" && ! g "${proj}/.env/inside/k" && ! dg "${proj}/.env" \
    && ! u "${proj}/.env.local" && ! du "${proj}/.env"; then
     pass "secret-named file and secret-dir subtree are left untouched (no group or operator ACL)"
@@ -436,9 +436,9 @@ assert_acl_mask_and_entries "a later walk over the chmod g-x script" "${ps}/plai
 
 # ── A declined group repair: `--skip-drifted` ────────────────────────────────
 # A claimed tree holding a file and a directory moved in with the operator's own group and group bits, beside a file
-# already in the sandbox group. Under `--skip-drifted` the walk leaves each drifted path with its group and without
-# an entry, reports how many it left, and still writes the project ACL on the file beside them; the walk without
-# the flag over a copy of the tree is the control that the fixture is drift the walk repairs.
+# already in the sandbox group. Under `--skip-drifted` the walk leaves each drifted path with its group
+# and without an entry, reports how many it left, and still writes the project ACL on the file beside them; the walk
+# without the flag over a copy of the tree is the control that the fixture is drift the walk repairs.
 section "ai-tools-setfacl: --skip-drifted leaves a declined group repair alone"
 skip_tree() {  # skip_tree <dir>: the claimed tree with its two moved-in paths
     mkdir -p "$1/moved-dir"; : > "$1/shared"; : > "$1/moved-in"; : > "$1/moved-dir/inside"
@@ -476,8 +476,8 @@ else fail "the report does not count three paths: $(tr '\n' ' ' <<< "${sd_err}")
 # ── The project's `.git` with the VCS skip list cleared ──────────────────────────────────
 # `SKIP_VCS_DIRS=[]` takes `.git` off the skip list, which leaves the main walk the one thing between it and the project
 # ACL, so the walk prunes it by name: `.git` and the file inside keep their group and carry no entry, while the file
-# beside it takes the ACL (the control that the walk ran) and so does a file in a `.git` nested deeper, which only
-# the cleared list lets the walk reach (the control that the override took effect). `--with-git` is the route
+# beside it takes the ACL (the control that the walk ran) and so does a file in a `.git` nested deeper,
+# which only the cleared list lets the walk reach (the control that the override took effect). `--with-git` is the route
 # that shares the project's `.git`, and the control that the fixture's `.git` is reachable.
 section "ai-tools-setfacl: the project's .git with SKIP_VCS_DIRS cleared"
 vcs="${TESTDIR}/vcs-cleared"
@@ -531,8 +531,8 @@ fi
 # for uid or gid 65533 that the path's mask holds back, beside the controls. A case keeps its owner, its group, its
 # named entries and its mask, and loses its bits for other accounts; a file under a left directory is not written;
 # a control is written as any path is; and `--with-git` leaves such a path under `.git` while it shares the file beside
-# it. The tree is built under a parent without a default ACL, so each ACL holds the entries its case set and no
-# inherited one.
+# it. The tree is built under a parent without a default ACL, so each ACL holds the entries its case set
+# and no inherited one.
 section "ai-tools-setfacl: a path whose ACL holds another account's masked entry"
 me="${TESTDIR}/masked-entry"
 mkdir -p "${me}/.git"

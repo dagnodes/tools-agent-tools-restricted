@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # selinux/avc/avc-testsuite.sh -- exercise the ai_tools_t surface so a PERMISSIVE bring-up logs the full AVC set
-# for audit2allow. RUN AS THE AGENT (claude, the ai-tools UID) from inside an approved project dir -- the kernel only
-# attributes AVCs to ai_tools_t when the calling process is in that domain.
+# for audit2allow. RUN AS THE AGENT (claude, the ai-tools UID) from inside an approved project dir -- the kernel
+# only attributes AVCs to ai_tools_t when the calling process is in that domain.
 #
 # Pairs with selinux/avc/avc-analyze.sh, which you run as root afterwards to turn the logged denials into policy (it
 # reads the start marker this script writes).
@@ -326,11 +326,11 @@ exercise_group podman   podman       "podman info"            podman info
 # then execute it from a second PROT_EXEC mapping. Probed directly rather than through a toolchain, so the section runs
 # on a host carrying no dotnet: python3's os.memfd_create reaches the same kernel path a .NET apphost does. The probe
 # reads the memfd's LIVE type back through /proc/self/fd BEFORE mapping it, which is the one reading that separates
-# a working type_transition from a fallback to the host-shared tmpfs_t -- a fallback the mapping itself would not
-# reveal, since it fails for want of a grant either way. A real executable build and run under the agent (dotnet run,
-# an xunit.v3 or ASP.NET Core project) covers the toolchain's own use of the path more fully. The type read-back is
-# what names which of the two states the host is in, where the section header explains why none of these sections asks
-# the module store.
+# a working type_transition from a fallback to the host-shared tmpfs_t -- a fallback the mapping itself
+# would not reveal, since it fails for want of a grant either way. A real executable build and run under the agent
+# (dotnet run, an xunit.v3 or ASP.NET Core project) covers the toolchain's own use of the path more fully. The type
+# read-back is what names which of the two states the host is in, where the section header explains why none of these
+# sections asks the module store.
 {
     if command -v python3 >/dev/null 2>&1; then
         note "memfdexec: exercising memfd create, type read-back, and a PROT_EXEC mapping"

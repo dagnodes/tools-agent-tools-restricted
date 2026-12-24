@@ -13,9 +13,9 @@
 # ShellCheck holds every followed source in memory and two runs at once reach a session's memory limit. Every tree is
 # linted before the exit, so one run lists the findings of all of them.
 #
-# Exit status: 0 with no finding; 1 with a finding in any tree; 2 where ShellCheck is not on PATH or a tree does not
-# hold a `*.sh` file, which is a baseline the run did not read. The scope is the one .claude/rules/shellcheck.rule.md
-# states; a tree joins here and in the rule together.
+# Exit status: 0 with no finding; 1 with a finding in any tree; 2 where ShellCheck is not on PATH or a tree
+# does not hold a `*.sh` file, which is a baseline the run did not read. The scope is the one
+# .claude/rules/shellcheck.rule.md states; a tree joins here and in the rule together.
 set -euo pipefail
 
 AI_TOOLS_SHELLCHECK_BASELINE__ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

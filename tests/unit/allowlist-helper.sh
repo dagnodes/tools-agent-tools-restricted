@@ -223,8 +223,8 @@ refused_registry "--add refuses a registry holding a refused line, naming it" MS
     "${TESTDIR}/invalid/project-registry" --operator "${PROJECTS_USER}" --add "${proj}"
 
 # (11) A '!' line spelled through a link the sandbox account holds. The target's launch gate and every root helper read
-# that registry as refused (MSG-Y5N6), so the helper's own read is the loader's, and `--print` refuses it rather than
-# handing the CLI a snapshot it would classify and act over; the same line written as the real path is the control.
+# that registry as refused (MSG-Y5N6), so the helper's own read is the loader's, and `--print` refuses it rather
+# than handing the CLI a snapshot it would classify and act over; the same line written as the real path is the control.
 mkdir -p "${TESTDIR}/linked/real/private"
 chmod 0755 "${TESTDIR}/linked" "${TESTDIR}/linked/real" "${TESTDIR}/linked/real/private"
 ln -s "${TESTDIR}/linked/real" "${TESTDIR}/linked/link"
@@ -297,8 +297,8 @@ else
     fail "--remove failed on an already-removed project (rc=${rc}): ${out}"
 fi
 
-# A removal and a disable each narrow where a session may start, so neither requires the path to exist: an entry whose
-# directory is gone is the case a removal exists for, and the `--for` listing's removal remedy names this helper.
+# A removal and a disable each narrow where a session may start, so neither requires the path to exist: an entry
+# whose directory is gone is the case a removal exists for, and the `--for` listing's removal remedy names this helper.
 # `--add` keeps its existence gate, the non-existent-path case.
 gone="${TESTDIR}/gone-project"
 saved_registry="$(cat "${ALLOWFILE}")"
@@ -335,9 +335,9 @@ if (( rc == 0 )) && grep -qxF "% ${linked_gone}-disable" "${ALLOWFILE}"; then
 else
     fail "--disable of a gone entry written through a link (rc=${rc}): ${out}"$'\n'"$(cat "${ALLOWFILE}")"
 fi
-# The backstop reads the lexical canonical form, so a `..` through a component that does not exist still lands on
-# the protected directory it names. (A path under a protected directory passes the matcher by design, as a project under
-# an operator's home does.)
+# The backstop reads the lexical canonical form, so a `..` through a component that does not exist still lands
+# on the protected directory it names. (A path under a protected directory passes the matcher by design, as a project
+# under an operator's home does.)
 refuses "--remove through a component that does not exist still meets the backstop" MSG-Q6H3 \
     "${OPERATOR_UID}" --operator "${PROJECTS_USER}" --remove /etc/no-such-dir/..
 printf '%s\n' "${saved_registry}" > "${ALLOWFILE}"
@@ -403,8 +403,8 @@ fi
 refuses "--disable refuses an unlisted path" MSG-H6K3 \
     "${OPERATOR_UID}" --operator "${PROJECTS_USER}" --disable "${TESTDIR}"
 
-# ── A line of the target's file that the writer cannot write back: a path carrying both quote characters, which
-# the grammar reads and the formatter does not render. Every edit rewrites the whole file, so each action refuses
+# ── A line of the target's file that the writer cannot write back: a path carrying both quote characters,
+# which the grammar reads and the formatter does not render. Every edit rewrites the whole file, so each action refuses
 # under one code with the file byte-identical, whatever path it names. The fixture validates first, as the helper's own
 # gate does, so a refusal here is the edit's and not the gate's.
 proj2="${TESTDIR}/proj2"; mkdir -p "${proj2}"

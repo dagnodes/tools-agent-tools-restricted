@@ -5,24 +5,24 @@
 # removal did. Any process of the sandbox account can rename an entry inside its own caches while a removal runs,
 # so the removal walks by directory file descriptors and does not follow a symbolic link: shutil.rmtree in the host's
 # /usr/bin/python3, run only where Python reports shutil.rmtree.avoids_symlink_attacks. A directory swapped for a link
-# mid-walk has the link unlinked or left, and its target is not entered. A group a running session uses is removed only
-# by a session launch that does not find another session through the admission lock or the user manager's listing.
+# mid-walk has the link unlinked or left, and its target is not entered. A group a running session uses is removed
+# only by a session launch that does not find another session through the admission lock or the user manager's listing.
 # The groups, when each is removed, the state file, the callers and the residual are in updater.rule.md; the launch-time
 # step is in launch.rule.md.
 #
 # Sourced, not executed. Deployed 644 root:root: it holds shipped logic and does not read operator data. conf.lib.sh
-# (the trust predicate over the home), sandbox-exec.lib.sh (the identity a removal requires) and services.lib.sh (the
-# defensive field reader the state file is read through) are REQUIRED: a load that fails does not define any function
-# here and returns non-zero, the shape providers.lib.sh takes over conf.lib.sh, so every consumer probes for a function
-# before trusting the source.
+# (the trust predicate over the home), sandbox-exec.lib.sh (the identity a removal requires) and services.lib.sh
+# (the defensive field reader the state file is read through) are REQUIRED: a load that fails does not define any
+# function here and returns non-zero, the shape providers.lib.sh takes over conf.lib.sh, so every consumer probes
+# for a function before trusting the source.
 
 # Include guard, as an if-statement: `[[ ]] && return` returns 1 for an unset guard and trips a sourcing shell's
 # `set -e`.
 if [[ -n "${_AI_TOOLS_CACHE_CLEANUP__LOADED:-}" ]]; then
     return 0
 fi
-# The logger, best-effort: every removal is recorded in journald under the caller's AI_TOOLS_LOG_TAG, and without
-# the library the coded warnings still reach stderr.
+# The logger, best-effort: every removal is recorded in journald under the caller's AI_TOOLS_LOG_TAG,
+# and without the library the coded warnings still reach stderr.
 # shellcheck source=SCRIPTDIR/log.lib.sh
 source "${BASH_SOURCE[0]%/*}/log.lib.sh" 2>/dev/null || true
 # shellcheck source=SCRIPTDIR/conf.lib.sh
@@ -282,8 +282,8 @@ ai_tools_cache_cleanup__is_launch_due() {
 }
 
 # ai_tools_cache_cleanup__evaluate_launch <now-epoch> <cleaned-epoch|-> <other-sessions|unknown> : print the launch
-#   decision for one group -- not-due, run, sessions (another session unit is active), or unknown (the count could not
-#   be read, which skips like a session would).
+#   decision for one group -- not-due, run, sessions (another session unit is active), or unknown (the count
+#   could not be read, which skips like a session would).
 ai_tools_cache_cleanup__evaluate_launch() {
     local other_sessions="${3:-unknown}"
     if ! ai_tools_cache_cleanup__is_launch_due "${1:-}" "${2:--}"; then
@@ -556,8 +556,8 @@ ai_tools_cache_cleanup__get_remedy() {
 # ai_tools_cache_cleanup__get_status_remedy <verdict> <reason> : print the line a status report shows under a verdict
 #   other than ok and unknown: the record's <reason>'s for failed, the verdict's for links, and for overdue the one
 #   the last launch-timed record selects -- the verdict's where launches skipped the group for `sessions`, the reason's
-#   for `unknown` and `timeout`, and `no-record` where the last record is a removal, which does not carry a reason: no
-#   launch has written a record since the group came due, whether no session started or a launch could not take
+#   for `unknown` and `timeout`, and `no-record` where the last record is a removal, which does not carry a reason:
+#   no launch has written a record since the group came due, whether no session started or a launch could not take
 #   or rewrite the state file (ai_tools_cache_cleanup__remove_due_groups). Empty for ok and unknown.
 ai_tools_cache_cleanup__get_status_remedy() {
     case "${1:-}:${2:-}" in

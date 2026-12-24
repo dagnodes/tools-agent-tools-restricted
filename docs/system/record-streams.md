@@ -154,8 +154,8 @@ so a consumer that stores or compares paths keeps the `byte[]`.
 ## Order
 
 `atr projects claim` writes its rows in the byte order of `subject`, the same
-order on every filesystem, so the consumer reads them as they arrive and does
-not sort. `StringComparer.Ordinal` over the decoded strings agrees
+order on every filesystem, so the consumer reads them as they arrive
+and does not sort. `StringComparer.Ordinal` over the decoded strings agrees
 with that order for every character in the Basic Multilingual Plane,
 and a comparison over the bytes (`ReadOnlySpan<byte>.SequenceCompareTo`) agrees
 everywhere. The order `Directory.EnumerateFiles` returns and the order

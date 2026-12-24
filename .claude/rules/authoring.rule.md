@@ -33,8 +33,8 @@ from how the code is organised; they are not a fixed taxonomy and not a one-file
   and the integration rules by their bare provider name. The generic seam ([providers](providers.rule.md))
   and the generic launch contract ([launch](launch.rule.md)) hold what is true of *every* provider; a provider rule
   holds only what is true of that one, and each side links the other. A fact that would have to be restated
-  for the second provider belongs in the seam, not in a provider rule. A statement that holds for every agent says "an
-  agent" rather than naming the shipped ones, which it stops describing the day another manifest ships.
+  for the second provider belongs in the seam, not in a provider rule. A statement that holds for every agent says
+  "an agent" rather than naming the shipped ones, which it stops describing the day another manifest ships.
 - **Avoid a stem that matches a secret pattern.** `ai-tools-chown` quarantines secret-named files the agent writes (see
   [secret-handling](secret-handling.rule.md)): a file whose basename matches `~/.config/ai-tools/secret-patterns` is
   chowned to `<you>:<you> 600` and becomes unreadable to the agent — which silently disables the rule. `secrets.rule.md`
@@ -64,9 +64,9 @@ from how the code is organised; they are not a fixed taxonomy and not a one-file
   against the actual code behaviour and make both sides match: do not write a known inconsistency, do not default to one
   side, and do not guess which is current (the stale side is not always the rule). When the correct behaviour is
   genuinely unclear, ask immediately rather than committing a guess.
-- **Keep load-bearing security invariants in the root `CLAUDE.md`, not here.** Path-scoped rules do not load unless
-  a matching file is open and do not survive `/compact`; an invariant that must always hold belongs in the always-loaded
-  root file.
+- **Keep load-bearing security invariants in the root `CLAUDE.md`, not here.** Path-scoped rules do not load
+  unless a matching file is open and do not survive `/compact`; an invariant that must always hold belongs
+  in the always-loaded root file.
 - Cross-link sibling rules as `[topic](topic.rule.md)`, and register each rule in the component map in the root
   `CLAUDE.md`.
 - **A referent another file cites carries a reftag, and the reference is a link whose text is the reftag.** A table,

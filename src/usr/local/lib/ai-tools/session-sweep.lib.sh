@@ -61,12 +61,12 @@
 # Heavy/transient trees are skipped in both sweeping modes (their contents are world-readable anyway, so <you> can
 # already read them) and the scan stays on one filesystem (`-xdev`).
 #
-# Handback socket down: every CHOWN runs over _AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET, so a socket that is not
-# listening fails every hand-back. Each pass checks the socket first and, when it is down, skips its walk and logs
-# that the paths stay @SANDBOX_USER@-owned, naming the reclaim command, rather than tallying failed calls. The work-tree
-# pass leaves the sweep marker where it was, and the session-start pass counts the STRANDED .git paths and emits
-# a distinct NOTICE naming the fix instead of a reassuring "Reclaimed N". Every pass otherwise counts CONFIRMED
-# hand-backs (client exit 0), not attempts, and logs the calls that failed in one warning. The socket is
+# Handback socket down: every CHOWN runs over _AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET, so a socket
+# that is not listening fails every hand-back. Each pass checks the socket first and, when it is down, skips its walk
+# and logs that the paths stay @SANDBOX_USER@-owned, naming the reclaim command, rather than tallying failed calls.
+# The work-tree pass leaves the sweep marker where it was, and the session-start pass counts the STRANDED .git paths
+# and emits a distinct NOTICE naming the fix instead of a reassuring "Reclaimed N". Every pass otherwise counts
+# CONFIRMED hand-backs (client exit 0), not attempts, and logs the calls that failed in one warning. The socket is
 # a data-ownership convenience, not a confinement boundary (the user:<operator> ACL keeps <you> reading agent files
 # regardless), so this warns and proceeds -- it never blocks a session.
 #
@@ -103,9 +103,9 @@ fi
 
 # Shared message formatter -- frames the SessionStart NOTICE in the paste-safe '#' box, wrapped within 80 columns. One
 # of the msg.lib consumers that keep a fallback, which messaging.rule.md names: the remaining consumers that prompt
-# or refuse require the lib (it carries their yes/no decisions and their runs may fail closed), but this library only
-# EMITS, and its sweep is itself the safety action -- the handback must run even on an install broken enough to lose
-# the formatter, so a missing lib degrades the notice to plain text instead of stopping the sweep (see
+# or refuse require the lib (it carries their yes/no decisions and their runs may fail closed), but this library
+# only EMITS, and its sweep is itself the safety action -- the handback must run even on an install broken enough
+# to lose the formatter, so a missing lib degrades the notice to plain text instead of stopping the sweep (see
 # messaging.rule.md).
 # shellcheck source=SCRIPTDIR/msg.lib.sh
 if ! source "${BASH_SOURCE[0]%/*}/msg.lib.sh" 2>/dev/null; then
@@ -243,8 +243,8 @@ _ai_tools_session_sweep__sweep_project() {
 
     # Delegate each path to the root validator. </dev/null keeps ai-tools-chown on its non-interactive branch. The find
     # reads via process substitution (not a pipe) so the count survives the loop; a find non-zero (an owner-only
-    # directory the account cannot enter, which ends every pass over that project at 1) only ends the stream and cannot
-    # trip `set -e` / pipefail or skip the marker update.
+    # directory the account cannot enter, which ends every pass over that project at 1) only ends the stream
+    # and cannot trip `set -e` / pipefail or skip the marker update.
     ai_tools_log__debug "${mode} sweep: handing back agent-owned paths under ${dir}$([[ "${unbounded}" -eq 1 ]] && echo ' (unbounded)' || echo ' (since marker)')"
     if [[ ! -S "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET}" ]]; then
         # Socket down: every CHOWN would fail, so skip the walk and record it once. Counting the failed calls would also
@@ -393,10 +393,10 @@ ai_tools_session_sweep__run() {
     fi
 
     # .git ownership reclaim, run on every unbounded (session-start) pass. Every sweep SKIPS the project's .git,
-    # so ai-tools-owned objects the agent writes there via `git commit` (Bash tool, no path in the event, so no
-    # PostToolUse handback) escape the sweep and leave .git in mixed ownership -- work tree <you>-owned, .git internals
-    # ai-tools-owned -- which makes git report "dubious ownership" and, once <you> is not an ai-tools group member,
-    # blocks reads and repacks. The marker does not gate this reclaim; it only selects the cross-project target
+    # so ai-tools-owned objects the agent writes there via `git commit` (Bash tool, no path in the event,
+    # so no PostToolUse handback) escape the sweep and leave .git in mixed ownership -- work tree <you>-owned, .git
+    # internals ai-tools-owned -- which makes git report "dubious ownership" and, once <you> is not an ai-tools group
+    # member, blocks reads and repacks. The marker does not gate this reclaim; it only selects the cross-project target
     # and the NOTICE wording.
     [[ "${unbounded}" -eq 1 ]] || return 0
     if [[ -S "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET}" ]]; then
@@ -410,8 +410,8 @@ ai_tools_session_sweep__run() {
             prev_found="$(_ai_tools_session_sweep__reclaim_git_tree "${prev_cwd}")"
         fi
 
-        # Report the reclaim. Every reclaim is logged to journald (the audit trail of what was handed back). Only
-        # the INTERRUPTED case is ALSO surfaced as SessionStart additionalContext, because only it is actionable:
+        # Report the reclaim. Every reclaim is logged to journald (the audit trail of what was handed back).
+        # Only the INTERRUPTED case is ALSO surfaced as SessionStart additionalContext, because only it is actionable:
         # a killed prior session can leave cross-project mixed ownership the agent should relay, with the manual
         # reconcile for stragglers the helper could not reach (excluded or quarantined paths). The routine
         # post-git-activity reclaim has already repaired ownership, so its notice would carry a line the user cannot act

@@ -6,15 +6,15 @@
 # and verifies its repairs with the checks, so the verifier tests the entries the helper writes rather than a copy
 # of them. It also holds the calculation of whether a mask a writer would write gives another account's named entry
 # a permission (ai_tools_project_permissions__find_entry_gaining_permissions), which each writer of a project path's
-# mask and each reader predicting one decides from, passing the masks the write proposes, so two components cannot
-# decide one ACL two ways.
+# mask and each reader predicting one decides from, passing the masks the write proposes, so two components
+# cannot decide one ACL two ways.
 #
 # Sourcing the library defines functions and does not touch the filesystem or resolve a name. The specification is
 # a pure function over the identities its caller passes: the helper passes names, the checks pass numeric ids, which is
-# the form `getfacl --numeric` prints them in. The checks read -- `restorecon -n`, `getfacl`, `stat`, `lstat` -- and do
-# not write anything but the caller's own work directory. Each resolves an output it cannot read to `unknown`, never
-# to `match`, and runs its tools under LC_ALL=C, since a translated message or file type would not parse. Its domain
-# rule is cli.rule.md.
+# the form `getfacl --numeric` prints them in. The checks read -- `restorecon -n`, `getfacl`, `stat`, `lstat` --
+# and do not write anything but the caller's own work directory. Each resolves an output it cannot read to `unknown`,
+# never to `match`, and runs its tools under LC_ALL=C, since a translated message or file type would not parse. Its
+# domain rule is cli.rule.md.
 
 if [[ -n "${_AI_TOOLS_PROJECT_PERMISSIONS__LOADED:-}" ]]; then
     return 0
@@ -84,8 +84,8 @@ ai_tools_project_permissions__build_acl_specification() {
 # owner's permissions in <octal-mode> as a three-character string (`rwx`, `rw-`, `r--`, `r-x`, ...), the mask a claim
 # gives the path. The owner's bits are read because on a path carrying an ACL the group bits of the mode are the mask,
 # and git records the owner's execute bit; a mask copying them does not give the group class a permission the owner
-# lacks, so a read-only file stays read-only to the agent. Returns 1 with the variable empty when <octal-mode> is not
-# an octal number of at most four digits; returns 2 on an invalid variable name.
+# lacks, so a read-only file stays read-only to the agent. Returns 1 with the variable empty when <octal-mode>
+# is not an octal number of at most four digits; returns 2 on an invalid variable name.
 ai_tools_project_permissions__get_owner_permissions() {
     local _output="$1" _mode="$2" _letters=rwx _result="" _bits _index
     [[ "${_output}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 2
@@ -107,10 +107,10 @@ ai_tools_project_permissions__get_owner_permissions() {
 # and the access ACL's mask, a default entry with <default-mask> and the default ACL's mask. An empty <default-mask> is
 # a caller that does not write a default, distinct from `---`, and no default entry is named for it. The owning group's
 # entry, `group::`, is not read: a caller writing a mask on a path whose group is not the sandbox group reads it itself.
-# Returns 1 with the variable empty when no entry gains a bit, and 2 with the variable empty when <acl-text> does not
-# parse as `getfacl --omit-header --numeric --no-effective` writes it (_ai_tools_project_permissions__parse_acl_text,
-# before any entry is read), a mask is not an `rwx` triple, an id holds a character other than a digit,
-# or <output-variable> does not name a shell variable. Pure: it reads its arguments
+# Returns 1 with the variable empty when no entry gains a bit, and 2 with the variable empty when <acl-text>
+# does not parse as `getfacl --omit-header --numeric --no-effective` writes it
+# (_ai_tools_project_permissions__parse_acl_text, before any entry is read), a mask is not an `rwx` triple, an id holds
+# a character other than a digit, or <output-variable> does not name a shell variable. Pure: it reads its arguments
 # alone.
 ai_tools_project_permissions__find_entry_gaining_permissions() {
     local _output="$1" _text="$2" _access_mask="$3" _default_mask="$4" _operator_uid="$5" _sandbox_uid="$6"
@@ -301,8 +301,8 @@ ai_tools_project_permissions__check_label_batch() {
 # from an ancestor without search permission for the caller, ELOOP, EIO). A dangling symlink exists. The paths stay
 # bytes from the file to os.lstat, so a name that is not UTF-8 is looked up as it is. python3 failing, a list whose last
 # path does not end in a NUL, a token outside those three, or a count differing from the list's makes every entry
-# `unknown`, since a list cut inside a path names a path that was not listed; a list the redirect fails to open
-# returns 1 with the array empty. `-I` keeps the interpreter from importing a module out of the caller's working
+# `unknown`, since a list cut inside a path names a path that was not listed; a list the redirect fails to open returns
+# 1 with the array empty. `-I` keeps the interpreter from importing a module out of the caller's working
 # directory.
 ai_tools_project_permissions__read_lstat_outcomes() {
     local _list="$1" _work="$2"
@@ -353,8 +353,8 @@ for path in paths:
 # or a set that is incomplete.
 ai_tools_project_permissions__parse_acl() {
     local _capture_text=""
-    # A capture that did not read parses as the empty text, which clears both maps and returns 1: an empty set has no
-    # `user::` entry.
+    # A capture that did not read parses as the empty text, which clears both maps and returns 1: an empty set
+    # has no `user::` entry.
     _ai_tools_project_permissions__read_capture "$1" _capture_text || _capture_text=""
     _ai_tools_project_permissions__parse_acl_text "${_capture_text}" "$2" "$3"
 }
@@ -478,8 +478,8 @@ _ai_tools_project_permissions__read_pinned() {
 # the owner, group, mode and ACL from one pinned object (_ai_tools_project_permissions__read_pinned) and deciding them
 # with _ai_tools_project_permissions__evaluate_group. <outcome-var> gets `match` when every one holds, `drift`
 # with <detail-var> naming the first that does not, or `unknown` with <detail-var> naming what could not be read;
-# a symlink, FIFO, device or socket is `unknown`, since the repair does not apply to it, and so is an object other than
-# the one the path names. <exempt-gid> is the group the walk passes over on <path>
+# a symlink, FIFO, device or socket is `unknown`, since the repair does not apply to it, and so is an object other
+# than the one the path names. <exempt-gid> is the group the walk passes over on <path>
 # (ai_tools_project_permissions__get_exempt_group_id), the empty string where it passes over none; it is required,
 # so a caller cannot leave it out and read an entry the walk passes over.
 ai_tools_project_permissions__check_group() {
@@ -1037,9 +1037,9 @@ _ai_tools_project_permissions__read_terminated_fields() {
 # _ai_tools_project_permissions__read_record_capture <capture-file> <listed-count> <records-array> <detail-var>  -- fill
 # <records-array> with the six-field records the ACL records reader wrote to <capture-file>, without its `end` record,
 # and return 0 when the stream is whole: every record complete, and the last one the `end` record counting the records
-# before it and <listed-count> paths. Returns 1 with <detail-var> naming what is missing -- a capture that does not
-# read, a record cut short, a field cut short among them, an `end` record absent, or one whose counts differ -- and
-# <records-array> holding the complete records ahead of the cut.
+# before it and <listed-count> paths. Returns 1 with <detail-var> naming what is missing -- a capture
+# that does not read, a record cut short, a field cut short among them, an `end` record absent, or one whose counts
+# differ -- and <records-array> holding the complete records ahead of the cut.
 _ai_tools_project_permissions__read_record_capture() {
     local _file="$1" _listed_count="$2" _count _last _counted_records _counted_paths
     local -n _capture_records="$3" _capture_detail_out="$4"

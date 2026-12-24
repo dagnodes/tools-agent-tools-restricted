@@ -6,9 +6,9 @@
 # and ai_tools_providers__list_enabled_integrations over /tmp fixture manifest dirs + operator.conf via the root-only
 # AI_TOOLS_{AGENTS,INTEGRATIONS}_DIR / AI_TOOLS_OPERATOR_CONF hooks (the same hermetic-override pattern skip-dirs.lib.sh
 # uses). This is the FAIL-CLOSED enablement contract the toolchain layer (ai-tools-bootstrap, nvm-update)
-# and the launcher (ai-tools-run) provision from, so a regression -- a surface-widening provider enabled without
-# an explicit opt-in, an absent/unreadable config read as "enable all", a requested-but-uninstalled name silently
-# guessed instead of skipped -- fails
+# and the launcher (ai-tools-run) provision from, so a regression -- a surface-widening provider enabled
+# without an explicit opt-in, an absent/unreadable config read as "enable all", a requested-but-uninstalled name
+# silently guessed instead of skipped -- fails
 # here.
 #
 # Two properties get their own sections because a break in either is silent in production:
@@ -213,8 +213,8 @@ rmdir "${agents_dir}/dir-agent.conf"
 section "providers: resolution is independent of the caller's IFS"
 printf 'AI_TOOLS_AGENTS="agent-claude-code agent-experimental"\n' > "${conf}"
 # A SUBSHELL with IFS=$'\n\t' -- exactly what nvm-update.sh sets -- so the assertion cannot be masked by this file's own
-# IFS. Without a locally-pinned IFS in the splitter the whole value reads as one name and BOTH agents drop out with only
-# a stderr warning.
+# IFS. Without a locally-pinned IFS in the splitter the whole value reads as one name and BOTH agents drop
+# out with only a stderr warning.
 ifs_names="$( IFS=$'\n\t'; AI_TOOLS_OPERATOR_CONF="${conf}" ai_tools_providers__list_enabled_agents 2>/dev/null \
               | cut -f1 | sort | tr '\n' ' ' )"
 if [[ "${ifs_names}" == "claude-code experimental " ]]; then
@@ -319,10 +319,10 @@ chmod 0644 "${conf}"
 # An operator.conf the trust predicate accepts and the reader cannot read is its own gate state: the predicate reads
 # the file with stat, so 0600 root:root passes it, while the sandbox account's read of the content fails. The declared
 # set is then unknown, so the gate reads `unreadable`, the read is reported under its code, the enabled set is
-# the baseline, and the empty-set verdict is a fault. Root passes `test -r` on any file, so the state exists only
-# for another account: each case runs the library as the sandbox account (as_sandbox), with the fixture's paths passed
-# as the two hooks the library honours for any caller. The same file at 0644 is the control, and the setup is asserted
-# before the verdict is read: the account's own `test -r` fails at 0600 and passes at 0644.
+# the baseline, and the empty-set verdict is a fault. Root passes `test -r` on any file, so the state exists
+# only for another account: each case runs the library as the sandbox account (as_sandbox), with the fixture's paths
+# passed as the two hooks the library honours for any caller. The same file at 0644 is the control, and the setup is
+# asserted before the verdict is read: the account's own `test -r` fails at 0600 and passes at 0644.
 section "providers: an operator.conf the reader cannot read"
 sandbox_err="${TESTDIR}/sandbox-err"
 # as_sandbox_providers <function> [arg...] : stdout of one providers.lib.sh call made as the sandbox account
@@ -474,8 +474,8 @@ else
 fi
 
 # The read across both manifest kinds answers with the statuses of the kind that holds the name: an integration manifest
-# read whole without the key is status 1, the absent key ai-tools-run reads as no session_env declaration, and not
-# the agents directory's status 2 for an agent manifest that does not exist. An agent's key is read
+# read whole without the key is status 1, the absent key ai-tools-run reads as no session_env declaration,
+# and not the agents directory's status 2 for an agent manifest that does not exist. An agent's key is read
 # through the integrations' absent manifest, and a name neither kind holds stays status 2.
 section "providers: the read across both manifest kinds"
 printf 'default_enable=no\nsession_env=yes\n' > "${integrations_dir}/widget.conf"
@@ -496,8 +496,8 @@ rm -f "${integrations_dir}/widget.conf" "${agents_dir}/acme.conf"
 
 # --- Managed files: the state of a kept-across-upgrade file against its shipped copy ---------------------------------
 # The status reports say when an agent's managed file (codex's /etc/codex/*.toml) is not the shipped one. The verdict is
-# pure -- two paths in, one token out -- and every way the comparison cannot be made reads as `unknown` rather than
-# as either answer, since a report that guessed "shipped" over a file it could not read would hide the one edit it
+# pure -- two paths in, one token out -- and every way the comparison cannot be made reads as `unknown` rather
+# than as either answer, since a report that guessed "shipped" over a file it could not read would hide the one edit it
 # exists to surface. The manifest reader beside it turns the declared list into (live, reference) pairs and refuses
 # a path that is not absolute, because the reference is composed from the basename and a relative or dotted path could
 # name a file outside the package's datadir.
@@ -554,8 +554,8 @@ else
         || fail "claude-code's fixture manifest yielded managed files"
     rm -f "${agents_dir}/managed.conf"
 
-    # The reader's status tells a manifest without the key (0) from one it cannot take as trusted data (2), each with no
-    # line, so a caller does not read a failed read as an agent declaring none.
+    # The reader's status tells a manifest without the key (0) from one it cannot take as trusted data (2), each
+    # with no line, so a caller does not read a failed read as an agent declaring none.
     printf 'npm_package=@acme/plain\nlauncher=plain\n' > "${agents_dir}/plain.conf"
     printf 'npm_package=@acme/loose\nlauncher=loose\nmanaged_files=/etc/loose/a.toml\n' > "${agents_dir}/loose.conf"
     chmod 0666 "${agents_dir}/loose.conf"

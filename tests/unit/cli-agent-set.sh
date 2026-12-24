@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/cli-agent-set.sh
 # Unit test for the ai-tools CLI's provisioning gate and the report beside it (require_bootstrap, status_provisioning).
-# Both read the ENABLED agents through providers.lib.sh and key on each agent's stable launcher symlink, so the CLI does
-# not name an agent of its own. Each read is asserted in its fail direction: any enabled agent's link passes the gate;
-# an enabled set with no link refuses, naming the bootstrap command; an empty enabled set refuses with the resolver's
-# reason -- a configuration asking for no agent, an allowlisted name with no manifest, an input the trust predicate
-# refused -- with a link present, since the gate reads the set before the link; the report says per agent what the gate
-# decided; and a link left for an agent that is installed and not enabled is reported as residue and counted, being
-# the state every launch is refused in.
+# Both read the ENABLED agents through providers.lib.sh and key on each agent's stable launcher symlink, so the CLI
+# does not name an agent of its own. Each read is asserted in its fail direction: any enabled agent's link passes
+# the gate; an enabled set with no link refuses, naming the bootstrap command; an empty enabled set refuses
+# with the resolver's reason -- a configuration asking for no agent, an allowlisted name with no manifest, an input
+# the trust predicate refused -- with a link present, since the gate reads the set before the link; the report says
+# per agent what the gate decided; and a link left for an agent that is installed and not enabled is reported as residue
+# and counted, being the state every launch is refused in.
 #
 # Its last section drives the entrypoint half of the same report, where the failure is silent in the other direction:
 # a reconciliation that REFUSED to re-record a pin leaves that pin exactly as it was, so it reads on its own
@@ -23,8 +23,8 @@
 # the pattern unit/providers.sh uses), AI_TOOLS_LAUNCHER_DIR (the link directory, the hook relabel.lib.sh reads
 # for the same directory), and the three record directories the entrypoint report reads -- the pin, the stale mark
 # and the label record -- so no case reads or writes the host's own records. Fixtures are root-owned, 0644 and 0755 --
-# anything else the trust predicate refuses, which one case drives on purpose. Run as root via sudo (suite contract); no
-# agent package needs to be installed.
+# anything else the trust predicate refuses, which one case drives on purpose. Run as root via sudo (suite contract);
+# no agent package needs to be installed.
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 require_root
@@ -112,8 +112,8 @@ fi
 
 # ── (3) An empty enabled set refuses with the resolver's reason, a link present notwithstanding ──
 
-# The allowlist is exact: the gate reads the enabled set before any link, so a link for an agent the operator did not
-# enable does not pass it.
+# The allowlist is exact: the gate reads the enabled set before any link, so a link for an agent the operator
+# did not enable does not pass it.
 reset_fixtures; manifest alpha la yes; link la; operator_conf 'AI_TOOLS_AGENTS='
 rc=0; out="$(call require_bootstrap)" || rc=$?
 refused "an empty AI_TOOLS_AGENTS refuses with a link present" MSG-K7A6 "${rc}" "${out}"
@@ -327,8 +327,8 @@ pin_record alpha 1.2.3 observed
 # The call sources entrypoint-verify.lib.sh after the CLI, as status_entrypoint_pins does before it calls the label
 # line: the CLI loads that library inside status_entrypoint_pins alone, and status_entrypoint_label reports its
 # unreadable status where the library's record-path reader is not defined (5c). The control ahead of the cases asserts
-# the reader is defined in the same inner shell, so a library that does not load fails once, naming that, rather than
-# as three wrong readings.
+# the reader is defined in the same inner shell, so a library that does not load fails once, naming that, rather
+# than as three wrong readings.
 label_record() {
     printf '# fixture label record\nAGENT=%s\nRESULT=%s\nLABELLED=%s\nREASON=%s\n' \
         "$1" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$3" > "${LABELS}/$1"
@@ -399,8 +399,8 @@ else
     fail "control: the entrypoint section with its readers loaded (rc ${rc}): $(tail -c 400 <<<"${out}" | tr '\n' '|')"
 fi
 # Every reader an agent's lines call is checked at the section's head, so each one missing is reported under the head's
-# code before any agent line renders: the pin reader, the stale-mark reader (without which a refused pin read as no
-# mark), the pin-kind reader (without which an observed pin read as VERIFIED), and the label-record reader.
+# code before any agent line renders: the pin reader, the stale-mark reader (without which a refused pin read
+# as no mark), the pin-kind reader (without which an observed pin read as VERIFIED), and the label-record reader.
 for reader in ai_tools_entrypoint_verify__get_pin_path ai_tools_entrypoint_verify__get_stale_path \
               ai_tools_entrypoint_verify__read_pin_kind ai_tools_entrypoint_verify__get_label_path; do
     rc=0; out="$(call_status_entrypoints "unset -f ${reader}")" || rc=$?
@@ -412,8 +412,8 @@ for reader in ai_tools_entrypoint_verify__get_pin_path ai_tools_entrypoint_verif
     fi
 done
 # An enabled agent with no release_manifest_url and no pin reads its label record and no tier line, so the label reader
-# is reached at the head alone. The same run with the reader in place and no record is the control: it exits 0 and does
-# not print the agent.
+# is reached at the head alone. The same run with the reader in place and no record is the control: it exits 0
+# and does not print the agent.
 rm -f "${PINS}"/* "${LABELS}"/*
 rc=0; out="$(call_status_entrypoints ':')" || rc=$?
 if [[ "${rc}" -eq 0 ]] && ! grep -qx MSG-E5C3 <<<"${out}" && ! grep -qF 'no pin recorded' <<<"${out}"; then
@@ -440,8 +440,8 @@ else
 fi
 rm -f "${LABELS}"/*
 # Where the operator required verification, the same agent's launch is refused until a reconcile records its pin, so it
-# is reported as unverified and counted, with no label record and with an applied one. The same agent's runs without
-# the requirement are the control.
+# is reported as unverified and counted, with no label record and with an applied one. The same agent's runs
+# without the requirement are the control.
 operator_conf "AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes"
 for label_case in none ok; do
     [[ "${label_case}" == none ]] || label_record alpha ok ""
@@ -506,8 +506,8 @@ else
 fi
 operator_conf; manifest alpha la yes
 # status_entrypoint_label keeps its own guard: called directly without its reader, it returns the unreadable status
-# under MSG-K8K4.
-# call_label_unloaded : the label line for alpha with the record-path reader removed after the library loaded.
+# under MSG-K8K4. call_label_unloaded : the label line for alpha with the record-path reader removed after the library
+# loaded.
 # shellcheck disable=SC2016  # the $1/$2 are for the inner `bash -c`, not this shell -- do not expand here
 call_label_unloaded() {
     runuser -u "${PROJECTS_USER}" -- env AI_TOOLS_ENTRYPOINT_LABEL_DIR="${LABELS}" AI_TOOLS_MSG_PLAIN=1 \

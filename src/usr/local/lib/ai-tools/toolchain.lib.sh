@@ -13,9 +13,10 @@
 # in updater.rule.md; the launch refusal is in launch.rule.md.
 #
 # An ENABLED agent's package that does not hold the entrypoint its manifest declares is INCOMPLETE
-# (ai_tools_toolchain__find_incomplete_agents): the package directory is installed and the executable is not, so no
-# launch of that agent starts. The reader answers on that absence alone. How a package reaches that state, what each
-# provisioner does about it, and why the absence is the condition rather than any cause are in updater.rule.md.
+# (ai_tools_toolchain__find_incomplete_agents): the package directory is installed and the executable
+# is not, so no launch of that agent starts. The reader answers on that absence alone. How a package reaches that state,
+# what each provisioner does about it, and why the absence is the condition rather than any cause are
+# in updater.rule.md.
 #
 # Two residue readers, one per principal, since the tree is 0750 and only the sandbox account traverses it:
 # the operator's wrapper and `atr status` read the stable launcher link as the proxy for a provisioned package
@@ -140,8 +141,8 @@ ai_tools_toolchain__read_nvm_default_version() {
     printf '%s' "${best}"
 }
 
-# The provider resolver: the installed and enabled sets, and each manifest's fields. REQUIRED, and probed rather than
-# assumed, since providers.lib.sh returns non-zero without defining a resolver when conf.lib.sh is missing.
+# The provider resolver: the installed and enabled sets, and each manifest's fields. REQUIRED, and probed rather
+# than assumed, since providers.lib.sh returns non-zero without defining a resolver when conf.lib.sh is missing.
 # shellcheck source=SCRIPTDIR/providers.lib.sh
 if ! source "${BASH_SOURCE[0]%/*}/providers.lib.sh" 2>/dev/null \
         || ! declare -F ai_tools_providers__list_installed_agents >/dev/null 2>&1 \
@@ -213,8 +214,8 @@ ai_tools_toolchain__find_agent_residue() {
     return 0
 }
 
-# ai_tools_toolchain__find_agent_residue_links <launcher-dir> : print "name<TAB>launcher" for every installed, not
-#   enabled agent whose stable launcher symlink exists in <launcher-dir>. The operator-side twin
+# ai_tools_toolchain__find_agent_residue_links <launcher-dir> : print "name<TAB>launcher" for every installed,
+#   not enabled agent whose stable launcher symlink exists in <launcher-dir>. The operator-side twin
 #   of ai_tools_toolchain__find_agent_residue: the link is written last by every provisioning of a package and removed
 #   with it, so its presence is what an account that cannot traverse the toolchain reads as "the package is still
 #   there". `-L`, not `-e`: `-e` follows the link into the 0750 tree.
@@ -314,8 +315,8 @@ ai_tools_toolchain__find_incomplete_agents() {
 #   that is a regular file other than `node`. npm's global layout keeps a symlink into lib/node_modules there for every
 #   command a package installs, so a regular file in its place is a copy a transfer of the tree left where the link was
 #   -- the state that stops npm (its entry script requires relative to its own directory) and leaves an agent's launcher
-#   on an unlabelled file. A stat per entry, so a root caller reads it as data. A name outside the launcher charset is
-#   not printed, since the directory is the sandbox account's; it is counted on stderr instead.
+#   on an unlabelled file. A stat per entry, so a root caller reads it as data. A name outside the launcher charset
+#   is not printed, since the directory is the sandbox account's; it is counted on stderr instead.
 ai_tools_toolchain__find_bin_copies() {
     local version_dir="${1:-}" entry name invalid_name_count=0
     [[ -d "${version_dir}/bin" ]] || return 0
@@ -534,9 +535,9 @@ ai_tools_toolchain__remove_agent_package() {
 # ai_tools_toolchain__erase_agent_package <nvm-dir> <agent> : remove <agent>'s package from every version directory
 #   of <nvm-dir>, enabled or not -- the erase-time form, for an agent package's %preun and `install.sh uninstall`, run
 #   while the manifest that names the package is still on disk. Prints "version-dir<TAB>outcome" per version directory
-#   holding the package (the writer's words), and returns non-zero when any removal failed, or when the caller is not
-#   the sandbox account (MSG-P6P2). Prints nothing for an agent whose manifest does not name a package, or whose package
-#   no version directory holds.
+#   holding the package (the writer's words), and returns non-zero when any removal failed, or when the caller
+#   is not the sandbox account (MSG-P6P2). Prints nothing for an agent whose manifest does not name a package,
+#   or whose package no version directory holds.
 ai_tools_toolchain__erase_agent_package() {
     local nvm_dir="${1:-}" agent="${2:-}" npm_package version_dir outcome rc=0
     _ai_tools_toolchain__require_sandbox ai_tools_toolchain__erase_agent_package || return 1

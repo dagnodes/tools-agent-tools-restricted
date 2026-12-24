@@ -126,10 +126,10 @@ ai_tools_relabel__lock() {
         return 0
     fi
     # Two bash properties decide the shape of this line. The file is created by a SIMPLE command first, because a failed
-    # redirection on a command-less `exec` exits a non-interactive shell outright -- turning "cannot serialize" into "no
-    # relabel at all". And stderr is redirected BEFORE the create, because bash reports a failed redirection on whatever
-    # stderr is in force as it processes that redirection, so the `>file 2>/dev/null` order still prints the error
-    # and the note would be a second message for one condition.
+    # redirection on a command-less `exec` exits a non-interactive shell outright -- turning "cannot serialize"
+    # into "no relabel at all". And stderr is redirected BEFORE the create, because bash reports a failed redirection
+    # on whatever stderr is in force as it processes that redirection, so the `>file 2>/dev/null` order still prints
+    # the error and the note would be a second message for one condition.
     if ! : 2>/dev/null >"${AI_TOOLS_RELABEL_LOCK}"; then
         AI_TOOLS_RELABEL__LOCK_NOTE="cannot write ${AI_TOOLS_RELABEL_LOCK}"
         return 0
@@ -318,8 +318,8 @@ ai_tools_relabel__list_local_rules_naming_policy_types() {
 # ai_tools_relabel__label_project <dir>: ensure <dir> and its subtree carry ai_tools_project_t, and its declared
 # build-output directories ai_tools_project_build_t. Adds (or refreshes) the per-project fcontext rules -- skipped
 # for sandbox clones, which the static rules already cover -- then forces the label through the tree walker
-# (ai_tools_relabel__relabel_tree). Returns 2 if SELinux is unavailable, 1 on a hard failure (e.g. a type is not
-# in the loaded policy because the module is not installed, an entry the walk could not label, or a root left
+# (ai_tools_relabel__relabel_tree). Returns 2 if SELinux is unavailable, 1 on a hard failure (e.g. a type
+# is not in the loaded policy because the module is not installed, an entry the walk could not label, or a root left
 # on the wrong type because no fcontext rule matched the path), 6 when the walker could not run, 4 when the walk
 # completed and left hardlinked paths at their type, and 0 on success. Both rules must register: a build rule the store
 # refuses is a policy older than this library, and reporting it as a failed label is what gets the module rebuilt rather
@@ -361,10 +361,10 @@ ai_tools_relabel__label_project() {
         *)   return 1 ;;
     esac
     # Post-condition: verify the achieved label, do not trust the walk's exit code. The walk writes the type the file
-    # contexts give a path, which is the wrong type where no fcontext rule matched it (a rule keyed on a prefix that
-    # libselinux aliases away, e.g. `/var/opt` -> `/opt` via file_contexts.subs_dist, does not match a path and leaves
-    # the tree on its default type). Left unchecked that is a silent mislabel the confined agent cannot use; treat it as
-    # a hard failure the caller reports rather than a false success.
+    # contexts give a path, which is the wrong type where no fcontext rule matched it (a rule keyed on a prefix
+    # that libselinux aliases away, e.g. `/var/opt` -> `/opt` via file_contexts.subs_dist, does not match a path
+    # and leaves the tree on its default type). Left unchecked that is a silent mislabel the confined agent cannot use;
+    # treat it as a hard failure the caller reports rather than a false success.
     if ! ai_tools_relabel__is_project_labelled "${dir}"; then
         AI_TOOLS_RELABEL__TREE_DIAGNOSTICS="the walk completed and ${dir} does not carry ${AI_TOOLS_RELABEL__PROJECT_TYPE}: no file-context rule matches the path"
         return 1
@@ -550,12 +550,13 @@ _ai_tools_relabel__get_agent_config_pattern() {
 }
 
 # _ai_tools_relabel__is_walk_root_absent <root> : succeed when <root> is confirmed not there, which is stat reporting
-#   that the path or a component of it does not exist. Fails for every other reading: a root that is there and is not
-#   a directory, a symbolic link at the root, and a root whose state could not be read -- a directory on the way
-#   that cannot be searched, a refused or failed read -- so a caller does not take a root it could not read for an empty
-#   one. A link at the root is refused and not followed: find does not descend a link it is started at, so the walk
-#   would end with no match, and the sandbox account owns the directory the root sits in, so a walk that followed
-#   the link would hand root's restorecon paths under a target that account chose. stat reads the link itself, which is
+#   that the path or a component of it does not exist. Fails for every other reading: a root that is there
+#   and is not a directory, a symbolic link at the root, and a root whose state could not be read -- a directory
+#   on the way that cannot be searched, a refused or failed read -- so a caller does not take a root it could not read
+#   for an empty one. A link at the root is refused and not followed: find does not descend a link it is started
+#   at, so the walk would end with no match, and the sandbox account owns the directory the root sits in, so a walk
+#   that followed the link would hand root's restorecon paths under a target that account chose. stat reads the link
+#   itself, which is
 #   there.
 _ai_tools_relabel__is_walk_root_absent() {
     local report
@@ -733,9 +734,9 @@ _ai_tools_relabel__read_live_type() {
 }
 
 # _ai_tools_relabel__verify_label <path> <wanted-type> : restore the label on <path> with a per-path `restorecon -F`
-#   and report the outcome as one status line (see ai_tools_relabel__label_agent_paths). For an entrypoint alone:
-#   a root write by a path that does not walk, under no component the sandbox account can rename. Returns non-zero when
-#   the path did not take the type.
+#   and report the outcome as one status line (see ai_tools_relabel__label_agent_paths). For an entrypoint alone: a root
+#   write by a path that does not walk, under no component the sandbox account can rename. Returns non-zero
+#   when the path did not take the type.
 _ai_tools_relabel__verify_label() {
     restorecon -F "$1" 2>/dev/null || true
     _ai_tools_relabel__report_current_label "$1" "$2"
@@ -989,8 +990,8 @@ ai_tools_relabel__label_agent_paths() {
         entrypoint_rc=0; config_rc=0
         _ai_tools_relabel__label_agent_entrypoint "${agent}" || entrypoint_rc=$?
         _ai_tools_relabel__label_agent_config_dir  "${agent}" || config_rc=$?
-        # Only 1 is a failure. 3 says the path is not installed yet, which is the ordinary pre-bootstrap state and must
-        # not fail a relabel that did everything it could.
+        # Only 1 is a failure. 3 says the path is not installed yet, which is the ordinary pre-bootstrap state
+        # and must not fail a relabel that did everything it could.
         if [[ "${entrypoint_rc}" -eq 1 || "${config_rc}" -eq 1 ]]; then
             agent_status=failed; status=1
         elif [[ "${entrypoint_rc}" -eq 3 && "${config_rc}" -eq 3 ]]; then

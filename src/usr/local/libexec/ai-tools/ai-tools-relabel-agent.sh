@@ -45,10 +45,10 @@
 # Runs as root (a domain that holds relabel), never the sandbox account. Its callers drive the default form:
 # ai-tools-bootstrap at provision time; after an upgrade the ai-tools-relabel.path watcher's service, each agent
 # package's %post, the ai-tools-selinux %post and `atr admin system post-upgrade` once it rewrites AI_TOOLS_AGENTS;
-# and `atr admin system entrypoints relabel` on demand. Every one of them is already root, so this helper carries no
-# %ai-ops sudoers rule and its 750 root:root mode is the whole gate. The domain story -- the watcher, the ai-tools-run
-# fail-closed backstop, and why the relabel privilege stays off the agent-reachable handback domain -- is
-# in .claude/rules/updater.rule.md.
+# and `atr admin system entrypoints relabel` on demand. Every one of them is already root, so this helper carries
+# no %ai-ops sudoers rule and its 750 root:root mode is the whole gate. The domain story -- the watcher,
+# the ai-tools-run fail-closed backstop, and why the relabel privilege stays off the agent-reachable handback domain --
+# is in .claude/rules/updater.rule.md.
 #
 # No-ops when SELinux is off or the ai_tools module is not installed: there is no ai_tools_exec_t to assign, which is
 # a supported (DAC-only) deployment, not a failure.
@@ -139,8 +139,8 @@ report_agent_unlabel_outcome() {
         # The rules are dropped and the walk could not start.
         6) warn MSG-M5X4 "dropped the file-context rules for ${agent} and left the labels on its config directory as they were: the tree walker /usr/local/libexec/ai-tools/ai-tools-relabel-tree could not run -- ${AI_TOOLS_RELABEL__TREE_DIAGNOSTICS:-no detail}; reinstall ai-tools-base, or install libselinux where the line names libselinux.so.1, then run: sudo /usr/local/libexec/ai-tools/ai-tools-relabel-tree -- ${agent_config_dir}"
            ai_tools_log__warn "dropped the file-context rules for ${agent}; the tree walker could not run" ;;
-        # The rules are dropped and a path they covered keeps its type: an entrypoint after its per-path revert, or
-        # an entry the walk over the config directory could not label. The diagnostic names which, and the walk is
+        # The rules are dropped and a path they covered keeps its type: an entrypoint after its per-path revert,
+        # or an entry the walk over the config directory could not label. The diagnostic names which, and the walk is
         # the remedy for the second alone.
         5) warn MSG-V4H3 "dropped the file-context rules for ${agent}; a path they covered keeps its type -- ${AI_TOOLS_RELABEL__TREE_DIAGNOSTICS}; where the line names an entry of its config directory, re-run the walk: sudo /usr/local/libexec/ai-tools/ai-tools-relabel-tree -- ${agent_config_dir}"
            ai_tools_log__warn "dropped the file-context rules for ${agent}; a path they covered keeps its type" ;;
@@ -178,20 +178,20 @@ for entrypoint_verify_function in calculate_inputs_digest calculate_sha256 clear
 done
 
 # reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed binary, one per line,
-#   and the provisioning command alone where the package directory cannot be derived. `system bootstrap` alone does NOT
-#   do it -- its npm step is a no-op at an already-installed version, so the modified file survives the reprovision
-#   and the host keeps refusing every launch with no explanation. Removing the package directory is what makes
-#   the reinstall fetch it again, and the removal runs as the sandbox account, for the reason updater.rule.md gives
-#   with the remedy. Every session ends first, since a session executing from the package loses it when the directory
-#   goes; the operator lets each finish or stops them all, since a session started before the change keeps running until
-#   it ends.
+#   and the provisioning command alone where the package directory cannot be derived. `system bootstrap` alone
+#   does NOT do it -- its npm step is a no-op at an already-installed version, so the modified file survives
+#   the reprovision and the host keeps refusing every launch with no explanation. Removing the package directory is
+#   what makes the reinstall fetch it again, and the removal runs as the sandbox account, for the reason updater.rule.md
+#   gives with the remedy. Every session ends first, since a session executing from the package loses it
+#   when the directory goes; the operator lets each finish or stops them all, since a session started before the change
+#   keeps running until it ends.
 reinstall_remedy() {
     local agent="$1" entrypoint="$2" package package_dir
     package="$(ai_tools_providers__read_agent_manifest_field "${agent}" npm_package || true)"
     package_dir="$(ai_tools_entrypoint_verify__find_package_dir "${entrypoint}" "${package}" 2>/dev/null || true)"
-    # Where the library does not compose the package directory -- the entrypoint does not sit inside one, or the path is
-    # not one shell word -- the provisioning command alone, as the launch's refusal names it: a guessed path is not one
-    # the remedy removes.
+    # Where the library does not compose the package directory -- the entrypoint does not sit inside one, or the path
+    # is not one shell word -- the provisioning command alone, as the launch's refusal names it: a guessed path
+    # is not one the remedy removes.
     if [[ -z "${package_dir}" ]]; then
         printf '  atr admin system bootstrap'
         return 0
@@ -203,8 +203,8 @@ reinstall_remedy() {
 
 # _ai_tools_relabel_agent__record_stale_mark <agent> <version> <reason-token> [sha256] : file the stale mark the two
 #   status reports and the launch's refusal read. The pin is left standing on purpose -- that is what makes the next
-#   launch refuse -- so without a record beside it both reports render the stale pin green and the cause reaches only
-#   whoever ran this helper. Best-effort, and it never changes the outcome of the reconciliation it describes.
+#   launch refuse -- so without a record beside it both reports render the stale pin green and the cause reaches
+#   only whoever ran this helper. Best-effort, and it never changes the outcome of the reconciliation it describes.
 _ai_tools_relabel_agent__record_stale_mark() {
     local agent="$1" version="$2" reason="$3" sha256="${4:-}"
     ai_tools_entrypoint_verify__write_stale "${agent}" "${version}" "${reason}" "${sha256}" \
@@ -235,8 +235,8 @@ _ai_tools_relabel_agent__print_reinstall_remedy() {
 }
 
 # _ai_tools_relabel_agent__report_changed_under_same_version <agent> <version> <entrypoint> : report an entrypoint
-#   whose bytes differ from its pin under the pinned version, the change no update explains, for either tier: the pin
-#   is left as it is, the mark is filed and the remedy printed.
+#   whose bytes differ from its pin under the pinned version, the change no update explains, for either tier: the pin is
+#   left as it is, the mark is filed and the remedy printed.
 _ai_tools_relabel_agent__report_changed_under_same_version() {
     local agent="$1" version="$2" entrypoint="$3"
     warn MSG-U6H8 "the ${agent} entrypoint changed under an unchanged version ${version} -- leaving the pin as it is, so the next session refuses to start"
@@ -244,16 +244,16 @@ _ai_tools_relabel_agent__report_changed_under_same_version() {
     report_entrypoint_refusal "${agent}" "${version}" "changed-under-same-version" "${entrypoint}"
 }
 
-# _ai_tools_relabel_agent__report_standing_stale_mark <agent> <version> <stale-reason> : name the mark of an earlier
-#   run that this run's reading does not resolve and leaves standing.
+# _ai_tools_relabel_agent__report_standing_stale_mark <agent> <version> <stale-reason> : name the mark of an earlier run
+#   that this run's reading does not resolve and leaves standing.
 _ai_tools_relabel_agent__report_standing_stale_mark() {
     local agent="$1" version="$2" stale_reason="$3"
     warn MSG-E9Y2 "the mark of an earlier run for ${agent} (${stale_reason}) stands until a run verifies release ${version} -- check that this host reaches the vendor's release manifest, then run: atr admin system entrypoints relabel"
     ai_tools_log__warn "${agent}: the stale mark (${stale_reason}) stands; release ${version} unverified"
 }
 
-# observe_agent_entrypoint <agent> : record the checksum of the installed entrypoint for an agent that declares no
-#   signed release manifest, so the launch gate has a value to compare against. Returns 1 when the same version now
+# observe_agent_entrypoint <agent> : record the checksum of the installed entrypoint for an agent that declares
+#   no signed release manifest, so the launch gate has a value to compare against. Returns 1 when the same version now
 #   hashes differently -- the one state an update does not explain, where the pin is deliberately left stale so the next
 #   launch refuses. ai_tools_entrypoint_verify__evaluate_observed_pin holds that rule and is unit-tested over its table.
 observe_agent_entrypoint() {
@@ -274,8 +274,8 @@ observe_agent_entrypoint() {
     pinned_sha="$(ai_tools_entrypoint_verify__read_pin "${agent}" 2>/dev/null || true)"
     decision="$(ai_tools_entrypoint_verify__evaluate_observed_pin \
                     "${pinned_version}" "${pinned_sha}" "${version}" "${observed}" || true)"
-    # Root reads a pin the launch cannot, so a pin kept by its content is rewritten where the sandbox account could not
-    # read it: the launch refuses that pin, and this run is the remedy its refusal names.
+    # Root reads a pin the launch cannot, so a pin kept by its content is rewritten where the sandbox account
+    # could not read it: the launch refuses that pin, and this run is the remedy its refusal names.
     if [[ "${decision}" == keep ]] && ! ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit "${agent}"; then
         decision=pin
     fi
@@ -370,8 +370,8 @@ pin_agent_entrypoint() {
 
 # _ai_tools_relabel_agent__record_unverified_release_stale_mark <agent> <version> <entrypoint> : after a reconcile
 #   that could not verify <version>, read the pin, the installed bytes and the stale mark, act on the outcome
-#   ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark returns -- file, keep or clear the mark -- and
-#   print the line that says what the next launch reads. Returns 0 for every outcome, a changed binary included;
+#   ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark returns -- file, keep or clear the mark --
+#   and print the line that says what the next launch reads. Returns 0 for every outcome, a changed binary included;
 #   updater.rule.md (ref-section-b3k5) states why.
 _ai_tools_relabel_agent__record_unverified_release_stale_mark() {
     local agent="$1" version="$2" entrypoint="$3" pinned_sha256 pinned_version installed_sha256 stale_reason
@@ -536,9 +536,9 @@ render_label_report() {
                    ai_tools_log__warn "${subject}: ${detail} hardlinked path(s) in its config directory not relabelled" ;;
             none)  say "${subject}: ${detail} is not installed -- nothing to label"
                    ai_tools_log__info "${subject}: ${detail} absent, nothing to label" ;;
-            # A walk over the config directory that could not start, and a lookup of the entrypoint's mapping that could
-            # not be made, are each filed apart from a rule that did not register: the first's remedy is the walker's,
-            # and the second comes after the rules are registered.
+            # A walk over the config directory that could not start, and a lookup of the entrypoint's mapping
+            # that could not be made, are each filed apart from a rule that did not register: the first's remedy is
+            # the walker's, and the second comes after the rules are registered.
             skip)  if [[ "${detail} ${wanted}" == "could not walk its config directory --"* ]]; then
                        agent_label_reason["${subject}"]="walker-unavailable"
                    elif [[ "${detail} ${wanted}" == "could not read what the file-context database maps its entrypoint "* ]]; then
@@ -564,8 +564,8 @@ record_label_outcomes() {
     for label_agent in "${!agent_label_outcome[@]}"; do
         case "${agent_label_outcome[${label_agent}]}" in
             ok)     record_label_outcome "${label_agent}" ok "${agent_label_names_reason[${label_agent}]:-}" ;;
-            # Nothing installed to label: the ordinary state before ai-tools-bootstrap provisions the toolchain, and not
-            # a fault -- so it is filed the same way an inactive SELinux layer is.
+            # Nothing installed to label: the ordinary state before ai-tools-bootstrap provisions the toolchain,
+            # and not a fault -- so it is filed the same way an inactive SELinux layer is.
             none)   record_label_outcome "${label_agent}" skipped not-provisioned ;;
             failed) record_label_outcome "${label_agent}" failed \
                         "${agent_label_reason[${label_agent}]:-did-not-take-its-type}" ;;
@@ -577,12 +577,12 @@ render_label_report "${report}"
 record_label_outcomes
 
 # A divergence between what a manifest declares and what is installed is reported FIRST, because it is the more specific
-# cause and the only one here this helper cannot clear: the entrypoint is installed somewhere the declared rule does not
-# reach, so every relabel -- this one included -- leaves it unlabelled and every launch fail-closes. Naming the module
-# or a rerun as the remedy would send the operator around a loop that cannot end. The fix is upstream of this helper,
-# and WHICH upstream is what the two causes differ in: an incomplete package is repaired by the run that installs
-# the toolchain, a stale manifest by a newer agent package. Reporting either one under the other's remedy is a loop
-# of its own -- an RPM update does not install an npm package's missing dependency.
+# cause and the only one here this helper cannot clear: the entrypoint is installed somewhere the declared rule
+# does not reach, so every relabel -- this one included -- leaves it unlabelled and every launch fail-closes. Naming
+# the module or a rerun as the remedy would send the operator around a loop that cannot end. The fix is upstream of this
+# helper, and WHICH upstream is what the two causes differ in: an incomplete package is repaired by the run
+# that installs the toolchain, a stale manifest by a newer agent package. Reporting either one under the other's remedy
+# is a loop of its own -- an RPM update does not install an npm package's missing dependency.
 labelling_failed=0
 if (( copied > 0 )); then
     labelling_failed=1

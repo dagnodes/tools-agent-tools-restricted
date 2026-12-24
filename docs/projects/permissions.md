@@ -30,11 +30,11 @@ and write it through your grant before any handback. Handed back after each
 tool call and turn, or by projects handback for the rest, it is owned by you
 with the group ai-tools; a secret-named file is locked to you and your group,
 and the coding agent loses access. After projects unclaim a handed-back file is
-yours with your group, the coding agent has no access, and world access does
-not come back. No step re-owns a file you wrote, an owner-only path or a path
-on a ! line of your project registry; atr projects handback returns files
-a session that ended early left behind, and the files the coding agent writes
-inside .git come back at the start and end of each session."
+yours with your group, the coding agent has no access, and world access
+does not come back. No step re-owns a file you wrote, an owner-only path
+or a path on a ! line of your project registry; atr projects handback returns
+files a session that ended early left behind, and the files the coding agent
+writes inside .git come back at the start and end of each session."
 src="../static/diagrams/ownership-lifecycle-light.svg"> </picture>
 
 ## Files the agent writes come back to you
@@ -99,10 +99,10 @@ most of the files you created. To let a later claim include a path, remove
 or narrow the conflicting entry and claim again; `getfacl -e` shows both.
 A re-claim that runs no ACL walk removes the permissions for others from such
 a path as a step of its own, behind the proceed question. A claim by an earlier
-release had given such entries their full permissions, and this release does
-not narrow them back. The entry for the `ai-ops` group, which every project
-created in the clone area takes from that area, does not conflict on a path
-inside the clone area: its members are the operators.
+release had given such entries their full permissions, and this release
+does not narrow them back. The entry for the `ai-ops` group, which every
+project created in the clone area takes from that area, does not conflict
+on a path inside the clone area: its members are the operators.
 
 **World access is removed at claim time and does not come back.** A claim
 closes other-access on every path it touches, and an unclaim then drops

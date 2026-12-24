@@ -14,8 +14,8 @@
 # form, so the gate shows it reports what it exists to report before its verdict on the tree is read. A checker
 # that could not run -- an exit above 1, or anything on stderr, which is where it reports a path it cannot read -- fails
 # the case, as does a tree git cannot list, so a file the gate did not measure is reported and not passed. The second
-# section measures the tree. Skipped outside a git checkout and, naming the fetch command, where the pin is not
-# in the cache.
+# section measures the tree. Skipped outside a git checkout and, naming the fetch command, where the pin
+# is not in the cache.
 #
 # Hermetic: the fixture repository is written in the test's own /tmp testdir. Pure text analysis, so it does not need
 # privilege of its own.

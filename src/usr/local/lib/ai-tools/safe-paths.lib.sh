@@ -98,11 +98,11 @@ ai_tools_safe_paths__assert_safe_target() {
     return 1
 }
 
-# ai_tools_safe_paths__is_path_absent <path> Return 0 when an lstat(2) of <path> fails with ENOENT or ENOTDIR, no
-# entry at <path>, and 1 when it reads an entry or fails for any other reason (EACCES, an I/O error, no stat(1)).
-# A walk that could not pin a path it listed reads it here: a path gone since the listing is a confirmed absence, which
-# the walk does not count as a write that failed, and every other reading is one. LC_ALL=C pins the two error texts
-# it matches, the ones ai_tools_records_base__read_subject_type matches.
+# ai_tools_safe_paths__is_path_absent <path> Return 0 when an lstat(2) of <path> fails with ENOENT or ENOTDIR, no entry
+# at <path>, and 1 when it reads an entry or fails for any other reason (EACCES, an I/O error, no stat(1)). A walk
+# that could not pin a path it listed reads it here: a path gone since the listing is a confirmed absence,
+# which the walk does not count as a write that failed, and every other reading is one. LC_ALL=C pins the two error
+# texts it matches, the ones ai_tools_records_base__read_subject_type matches.
 ai_tools_safe_paths__is_path_absent() {
     local described
     described="$(LC_ALL=C stat -c %i -- "${1:-}" 2>&1)" && return 1
@@ -144,8 +144,8 @@ ai_tools_safe_paths__is_pinned_fd_at_path() {
 # from it in AI_TOOLS_SAFE_PATHS__PINNED_IDENTITY, _UID, _GROUP_ID, _GROUP (the group's name, read on a line of its own,
 # since a directory service may give it a space), _MODE (octal), _LINK_COUNT and _TYPE (`stat`'s %F: `regular file`,
 # `regular empty file` or `directory`). Returns 2 for a path of another type and 1 for every other refusal: a path
-# whose read or open fails, an identity other than <identity>, two reads that disagree, or a kernel name other than
-# <path>. No descriptor is left open on a non-zero status, and the fields are empty.
+# whose read or open fails, an identity other than <identity>, two reads that disagree, or a kernel name other
+# than <path>. No descriptor is left open on a non-zero status, and the fields are empty.
 # shellcheck disable=SC2034  # the fields are outputs, read by the helpers that change a pinned inode
 ai_tools_safe_paths__open_pinned_path() {
     local path="${1:-}" expected_identity="${2:-}" path_identity path_link_count path_type descriptor_fields

@@ -15,8 +15,8 @@ and a reference decoder — is `ai-tools-records(5)`, `src/usr/local/share/man/m
 written from that page alone. This rule holds what the page does not: how the two libraries divide the work,
 and the rules a report follows when it calls them.
 
-Two shared libraries carry it, both `644 root:root`, sourced by every principal that prints a report, and neither
-sourcing `msg.lib.sh`, so a root helper sources the data layer alone:
+Two shared libraries carry it, both `644 root:root`, sourced by every principal that prints a report,
+and neither sourcing `msg.lib.sh`, so a root helper sources the data layer alone:
 
 - **`records-base.lib.sh`** is the model and the report state: the column registry `AI_TOOLS_RECORDS_BASE__COLUMNS`
   (`name:class` in stream order, the one code-side declaration of the header), the severity and subject-type token sets,
@@ -64,9 +64,9 @@ counts, and which it leaves at 0, are in [cli](cli.rule.md).
 - **A command that changes the host is not run again.** `system layout reconcile` reads `ai_tools_layout__reconcile`
   under a deadline and prints each line as it arrives, so it keeps its own descriptor: the PID is saved on the statement
   that opens the substitution (`exec {fd}< <(reconcile); pid=$!`) and waited for once the lines are read, since a bare
-  `wait $!` after a loop whose body opened another substitution returns that inner one's status. A status bash did not
-  return reads there as a failed run. `tests/unit/pipefail-readers.sh` fails on any other `wait` its scanner ties
-  to a process substitution's PID and whose status is read; the scanner reads source text, and its header states
+  `wait $!` after a loop whose body opened another substitution returns that inner one's status. A status bash
+  did not return reads there as a failed run. `tests/unit/pipefail-readers.sh` fails on any other `wait` its scanner
+  ties to a process substitution's PID and whose status is read; the scanner reads source text, and its header states
   the forms it does not follow ([tests](tests.rule.md)).
 - **Records cross between a collector and its consumer in the internal framing**, which keeps every field exact: each
   field `ENC`-encoded, fields tab-separated, one record per line feed. The consumer decodes each field

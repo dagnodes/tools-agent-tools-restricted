@@ -6,8 +6,8 @@
 # and the updater run after every install and before the stable symlink is repointed.
 #
 # What gives it teeth is where the link ends: the file the chain resolves to is the one execve transitions
-# on, so a re-link that followed a target out of the version directory, onto a file the declared entrypoint pattern does
-# not cover, or onto a file without the executable bit would hand the launch a chain the label preflight refuses --
+# on, so a re-link that followed a target out of the version directory, onto a file the declared entrypoint pattern
+# does not cover, or onto a file without the executable bit would hand the launch a chain the label preflight refuses --
 # or, on a DAC-only host, an executable the manifest never named. Each refusal is therefore driven and asserted to leave
 # npm's own link exactly as it was, printing nothing on stdout and its code on stderr; the accepted case is asserted
 # through the same chain a launch reads (realpath), and a reinstall -- npm rewriting its link -- is asserted to be
@@ -138,9 +138,9 @@ else pass "rejects every pattern under an empty root"; fi
 # The re-link must precede the stable symlink's repoint, in the updater and in the bootstrap alike. The repoint is
 # what fires the relabel watcher, and what the watcher pins is the file the stable link resolves to -- so a repoint made
 # while the versioned launcher still pointed at npm's own entry file would pin the shim, and the next launch would
-# refuse the toolchain the updater had just installed correctly. That ordering belongs to the two SCRIPTS, where no
-# function holds it, so it is read as source order: driving it would take a real npm install of a shim-shaped package
-# and a live handback socket, while each half of what the order protects is already covered on its own
+# refuse the toolchain the updater had just installed correctly. That ordering belongs to the two SCRIPTS,
+# where no function holds it, so it is read as source order: driving it would take a real npm install of a shim-shaped
+# package and a live handback socket, while each half of what the order protects is already covered on its own
 # (integration/symlink-helper.sh for what the repoint accepts, integration/entrypoint-pin.sh for what the pin records).
 # A file whose anchors are not found FAILS rather than skips -- a refactor that moved either call is exactly when this
 # invariant needs asserting again -- and outside a checkout the whole section skips, there being no repository to read
@@ -338,8 +338,9 @@ reset_npm_link
 
 # A bin directory this account has no write permission on refuses at the write, reporting it, with the link as it was.
 # ── A file at the composed temporary name is left as it is ────────────────────────────────────────────────────────
-# `mktemp -u` composes a name without creating it, and `ln -s` is what reserves it, so a file already at that name is
-# not this call's to remove. mktemp is a shell function here, which the library's call resolves to ahead of the binary.
+# `mktemp -u` composes a name without creating it, and `ln -s` is what reserves it, so a file already at that name
+# is not this call's to remove. mktemp is a shell function here, which the library's call resolves to ahead
+# of the binary.
 taken="${VERSION_DIR}/bin/.${LAUNCHER}.taken"
 printf 'placed\n' > "${taken}"
 mktemp() { printf '%s' "${taken}"; }
@@ -382,8 +383,8 @@ else
     # The fixture is built by root, so its directories carry root's umask and `mktemp -d` gives the fixture root 0700 --
     # neither of which the projects user can traverse. Every other case in this file is driven by root, which traverses
     # regardless, so the tree is opened for reading HERE, immediately before the one case that reads it as somebody
-    # else. `a+rX` adds execute on directories alone, so the vendor binary keeps the mode the resolver asks about and no
-    # plain file gains one.
+    # else. `a+rX` adds execute on directories alone, so the vendor binary keeps the mode the resolver asks
+    # about and no plain file gains one.
     chmod -R a+rX "${FIXTURE_ROOT}"
     chmod 0555 "${VERSION_DIR}/bin"
     # The precondition, asserted rather than assumed: the resolver refuses a target it cannot resolve with the SAME code

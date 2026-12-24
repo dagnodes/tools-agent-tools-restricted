@@ -33,8 +33,8 @@ readonly AI_TOOLS_AGENT_INSTALLS__WRAPPER_DIR=/usr/local/bin
 # per distinct executable of that name in <dir>... (default: AI_TOOLS_AGENT_INSTALLS__DIRS), leaving out the wrapper
 # itself. `-ef` is what makes a usr-merged host's /bin/claude and /usr/bin/claude one install rather than two.
 #
-# The launcher name becomes a path, so it is accepted only in a launcher's own charset; a name outside it does not
-# produce any line.
+# The launcher name becomes a path, so it is accepted only in a launcher's own charset; a name outside it
+# does not produce any line.
 ai_tools_agent_installs__find_executables() {
     local launcher="${1:-}"; shift || true
     [[ "${launcher}" =~ ^[A-Za-z0-9._-]+$ ]] || return 0
@@ -61,9 +61,9 @@ ai_tools_agent_installs__find_executables() {
     done
 }
 
-# ai_tools_agent_installs__read_owner <path> Print the name of the package owning <path>; prints nothing where rpm does
-# not own that file, or is not installed. The value is rendered into a `dnf remove` command a person is invited to run,
-# so it is accepted only in a package name's charset.
+# ai_tools_agent_installs__read_owner <path> Print the name of the package owning <path>; prints nothing where rpm
+# does not own that file, or is not installed. The value is rendered into a `dnf remove` command a person is invited
+# to run, so it is accepted only in a package name's charset.
 ai_tools_agent_installs__read_owner() {
     local path="${1:-}" package
     [[ -n "${path}" ]] || return 0

@@ -17,9 +17,9 @@
 # slice is `--all`, which by construction ends every session on the host including the one running the suite: it is
 # proven by hand from a plain root shell, and lives in tests/manual/verify-live-flows.sh.
 #
-# The helper is SOURCED (inert by construction, see its entry point) so the fixture globals can be set. Only
-# unit_working_directory is stubbed: the fixture cgroups are not systemd units, and attribution is best-effort and never
-# decides liveness.
+# The helper is SOURCED (inert by construction, see its entry point) so the fixture globals can be set.
+# Only unit_working_directory is stubbed: the fixture cgroups are not systemd units, and attribution is best-effort
+# and never decides liveness.
 #
 # Needs root (writing cgroup.procs and cgroup.kill) and a cgroup v2 hierarchy; skips without them.
 #
@@ -138,8 +138,8 @@ process_parent() {
 }
 
 # live_count <cgroup> -- how many of the cgroup's tasks are still in /proc. The helper's own verification is
-# cgroup-based; this asks the process table separately, so a "stopped" claim is checked against something other than
-# the mechanism that made it.
+# cgroup-based; this asks the process table separately, so a "stopped" claim is checked against something other
+# than the mechanism that made it.
 live_count() {
     local pid count=0
     while read -r pid; do [[ -d "/proc/${pid}" ]] && count=$(( count + 1 )); done \

@@ -12,16 +12,16 @@ policy_module(ai_tools_podman, 0.1.0)
 # which is why this group is not a partial relaxation of it.
 #
 # Its surface is wide beyond this module's two rules -- overlayfs mounts, user-namespace setup, netns creation,
-# newuidmap/newgidmap -- so a bring-up pass judges each denial a podman run produces on its own merits rather than
-# folding in what audit2allow proposes.
+# newuidmap/newgidmap -- so a bring-up pass judges each denial a podman run produces on its own merits rather
+# than folding in what audit2allow proposes.
 
 require {
     type ai_tools_t;
 }
 
-# Execute podman / buildah without a domain transition -- the runtime stays confined to ai_tools_t rather than
-# transitioning into container_runtime_t. This keeps the container surface under this policy's rules. If a future need
-# arises for full container_runtime_t (e.g. nested container execution), switch to container_runtime_domtrans
+# Execute podman / buildah without a domain transition -- the runtime stays confined to ai_tools_t rather
+# than transitioning into container_runtime_t. This keeps the container surface under this policy's rules. If a future
+# need arises for full container_runtime_t (e.g. nested container execution), switch to container_runtime_domtrans
 # and evaluate the wider capability set it grants.
 container_runtime_exec(ai_tools_t)
 

@@ -12,14 +12,14 @@
 #
 # Two further reads over the erase scriptlets, each a property a package host alone would otherwise show: no agent
 # %preun nulls the relabel helper's stderr, the stream its deferred-cleanup warning is on; and the selinux %postun reads
-# the sandbox account's sessions ahead of its first policy-store write and reverts each agent's declared paths between
-# the two, read as source order over its command lines.
-# Source order does not show that the writes wait on the reading; unit/spec-selinux-erase.sh runs the scriptlet
-# under stubs for that. The selinux %post is read for its walks over the trees the sandbox account writes: each runs
-# ai-tools-relabel-tree at the canonical path with its exit status kept, the section does not take a session reading
-# or run restorecon over those trees, and it runs the agent relabel once its lock is released. The nodejs %posttrans is
-# read for its reload of the sandbox account's user manager: taken only while that manager's user@ unit is active,
-# a failed reload reported under its code, and the section closing on `:` so the transaction completes either way.
+# the sandbox account's sessions ahead of its first policy-store write and reverts each agent's declared paths
+# between the two, read as source order over its command lines. Source order does not show that the writes wait
+# on the reading; unit/spec-selinux-erase.sh runs the scriptlet under stubs for that. The selinux %post is read for its
+# walks over the trees the sandbox account writes: each runs ai-tools-relabel-tree at the canonical path with its exit
+# status kept, the section does not take a session reading or run restorecon over those trees, and it runs the agent
+# relabel once its lock is released. The nodejs %posttrans is read for its reload of the sandbox account's user manager:
+# taken only while that manager's user@ unit is active, a failed reload reported under its code, and the section closing
+# on `:` so the transaction completes either way.
 #
 # Its last section reads the spec through RPM's macro expansion, which every scriptlet body passes
 # through before the shell does (the spec's preamble states the escaping rule): no scriptlet carries a percent run
@@ -28,8 +28,8 @@
 # evaluated from the parsed text.
 #
 # The transaction file trigger of ai-tools-base is run from the parsed text over a stub of the helper it calls,
-# with streams the checkout's own writer prints: what it says at each exit of the check, and that a reading that does
-# not complete is one line. What the line rests on is providers.rule.md's.
+# with streams the checkout's own writer prints: what it says at each exit of the check, and that a reading
+# that does not complete is one line. What the line rests on is providers.rule.md's.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -44,8 +44,9 @@ if [[ ! -r "${SPEC}" ]]; then
 fi
 
 # One record per scriptlet section ahead of the %changelog line: the header line, then the section's text with newlines
-# folded, separated by a form feed. A section runs from a scriptlet header to the next line that opens a section, which
-# a line opening with another macro does not: base's %post opens with %systemd_post and its %pre closes on the sysusers
+# folded, separated by a form feed. A section runs from a scriptlet header to the next line that opens a section,
+# which a line opening with another macro does not: base's %post opens with %systemd_post and its %pre closes
+# on the sysusers
 # macro.
 scriptlet_header='^%(pre|post|preun|postun|pretrans|posttrans|triggerin|triggerun|triggerpostun|transfiletriggerin|transfiletriggerpostun)( |$)'
 section_header='^%(package|description|prep|build|install|check|files|pre|post|preun|postun|pretrans|posttrans|triggerin|triggerun|triggerpostun|transfiletriggerin|transfiletriggerpostun)( |$)'
@@ -135,8 +136,8 @@ else
     else
         fail "the selinux %postun does not read the sessions ahead of its first store write (read: '${read_line}', write: '${write_line}')"
     fi
-    # Each agent's declared paths are reverted while the policy still defines their types: the library's unlabel,
-    # behind its `declare -F` guard, after the reading and ahead of the rule sweep.
+    # Each agent's declared paths are reverted while the policy still defines their types: the library's unlabel, behind
+    # its `declare -F` guard, after the reading and ahead of the rule sweep.
     guard_hits="$(grep -nE 'declare -F ai_tools_relabel__unlabel_agent_paths .*\|\| .*exit 0' <<< "${postun_code}" || true)"
     unlabel_hits="$(grep -nE 'ai_tools_relabel__unlabel_agent_paths "' <<< "${postun_code}" || true)"
     guard_line="${guard_hits%%:*}"; unlabel_line="${unlabel_hits%%:*}"
@@ -205,8 +206,8 @@ section "the nodejs %posttrans reloads the sandbox account's manager and reports
 
 # list_user_reload_findings <section>: print each way the section departs from the reload of the sandbox account's user
 # manager -- no is-active read of that manager's user@ unit ahead of the reload, no reload, a reload whose status `|| :`
-# discards, no MSG-M2U5 report on the reload's failure, and a section that does not close on `:` -- one per line, over
-# its code lines. A printf line is kept, since the report is one, and the reload is matched at the start of a line,
+# discards, no MSG-M2U5 report on the reload's failure, and a section that does not close on `:` -- one per line,
+# over its code lines. A printf line is kept, since the report is one, and the reload is matched at the start of a line,
 # so the command the report names is not read as the reload.
 list_user_reload_findings() {
     local code active_line reload_line report_line last
@@ -321,8 +322,8 @@ else
     fi
     # The %post's PATH-ordering step, from its first line to the block that prints the repointed files, then the closing
     # block, over a library whose two readers answer fixture rows: every state the reading names takes one step
-    # an administrator can end, an account whose write failed is named from the repoint alone, and a host with no
-    # finding prints nothing (the control).
+    # an administrator can end, an account whose write failed is named from the repoint alone, and a host
+    # with no finding prints nothing (the control).
     mktestdir
     init_step="$(awk '/^%post -n ai-tools-base/ { open = 1; next } open && /^%[a-z]/ { exit }
                       open && /^_at_init=""$/ { block = 1 } block && /^# Name an agent of an enabled launcher/ { exit } block { print }' <<< "${parsed}")"

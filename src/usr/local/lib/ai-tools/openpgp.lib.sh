@@ -9,10 +9,10 @@
 # where gpg is not installed.
 #
 # The reader's rows, in their order, are the policy the tools' tools/lib/openpgp.py (ai-tools-assets-tools) takes
-# for check_signature, so a set verify-set accepts carries a signature this host's set verifier accepts. Neither
-# repository runs the other's code, so a change to a row here is made in check_signature too, with its tests. The one
-# input check_signature does not take is the status for a key the keyring holds as expired or revoked, which each
-# verifier here passes (ai_tools_openpgp__evaluate_gpgv_status).
+# for check_signature, so a set verify-set accepts carries a signature this host's set verifier accepts.
+# Neither repository runs the other's code, so a change to a row here is made in check_signature too, with its tests.
+# The one input check_signature does not take is the status for a key the keyring holds as expired or revoked,
+# which each verifier here passes (ai_tools_openpgp__evaluate_gpgv_status).
 
 # Include guard: an if-statement, not `[[ ]] && return`, which returns 1 for an unset guard and trips the sourcing
 # shell's `set -e`.

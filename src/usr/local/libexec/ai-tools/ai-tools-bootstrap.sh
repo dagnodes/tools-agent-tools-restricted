@@ -13,10 +13,10 @@
 # so with that key absent this command ASKS which one installed agent to enable (choose_agents), writes the line,
 # and provisions what it wrote -- ahead of the first network step, so an unattended run that chose none installs Node
 # alone. `--agents NAME[,NAME...]` is the unattended form of the same choice, each NAME written agent-<name> or bare,
-# checked against the installed manifests before anything is written. A present key is the operator's declaration and is
-# not asked about again; one naming more than one agent is answered with a notice, since every agent named shares one
-# sandbox account. With no manifests deployed yet it provisions Node alone; a re-run after an ai-tools-agents-* package
-# is installed asks. An empty set the configuration did not ask for -- an invalid or untrusted line, names none
+# checked against the installed manifests before anything is written. A present key is the operator's declaration
+# and is not asked about again; one naming more than one agent is answered with a notice, since every agent named shares
+# one sandbox account. With no manifests deployed yet it provisions Node alone; a re-run after an ai-tools-agents-*
+# package is installed asks. An empty set the configuration did not ask for -- an invalid or untrusted line, names none
 # of which resolved -- ends the run as a fault before anything is installed or removed (refuse_unresolved_agents).
 # The package of an agent that is installed and NOT in that set is residue: it is removed next, still ahead
 # of the network step, with its launcher link, since every launch refuses while it is in the toolchain (remove_residue).
@@ -134,8 +134,8 @@ require_msg_lib() {
 # configure_git_identity: offer to set the sandbox git identity -- the name/email the agent authors commits with --
 # in the shared control-plane gitconfig. install.sh / the RPM %post seed a safe default (ai-tools@<domain-or-hostname>);
 # this is the one interactive point both install flows share (an RPM %post cannot prompt), so the operator can adopt
-# their own git identity, keep the default, or edit the file by hand. Runs only when the control plane is present (the
-# gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig to configure and skips. Past that gate
+# their own git identity, keep the default, or edit the file by hand. Runs only when the control plane is present
+# (the gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig to configure and skips. Past that gate
 # msg.lib is deployed, so it is REQUIRED like every other prompting consumer (a missing lib is a broken install
 # and dies, not a silent skip); an unattended run keeps the default via msg.lib's no-tty path.
 configure_git_identity() {
@@ -254,13 +254,13 @@ choose_agents() {
 
     if [[ -n "${requested}" ]]; then
         # An argument takes the plain list form alone: the shell has already split `[a, b]` into words, and an unquoted
-        # `[a,` is a glob that can match a file in the current directory, so a bracket is refused by name rather than
-        # read as part of an agent name.
+        # `[a,` is a glob that can match a file in the current directory, so a bracket is refused by name rather
+        # than read as part of an agent name.
         if [[ "${requested}" == *[\[\]]* ]]; then
             die MSG-Y7B6 "--agents takes names separated by commas, without brackets: --agents agent-claude-code,agent-codex -- nothing was written"
         fi
-        # The shared list grammar (commas and whitespace); split inline where the resolver, and so conf.lib.sh, did not
-        # load, since every name is then unknown and the refusal that follows has to name them.
+        # The shared list grammar (commas and whitespace); split inline where the resolver, and so conf.lib.sh,
+        # did not load, since every name is then unknown and the refusal that follows has to name them.
         if declare -F ai_tools_conf__split >/dev/null 2>&1; then
             ai_tools_conf__split requested_names "${requested}"
         else
@@ -334,8 +334,8 @@ choose_agents() {
 
 # migrate_provider_lists -- rewrite the provider list items operator.conf holds in an earlier release's bare form
 # (ai_tools_providers__migrate_kinds, providers.lib.sh -- the rewrite `system post-upgrade` makes), ahead
-# of choose_agents, so the choice reads a migrated line and `--agents` writes into one. A key holding a name no
-# installed manifest or rule set matches stays as written and is named under the code `system post-upgrade --check`
+# of choose_agents, so the choice reads a migrated line and `--agents` writes into one. A key holding a name
+# no installed manifest or rule set matches stays as written and is named under the code `system post-upgrade --check`
 # reports it with; an AI_TOOLS_AGENTS left that way reads as no agent, which refuse_unresolved_agents then ends the run
 # on. Gated on the resolver having loaded.
 migrate_provider_lists() {
@@ -354,8 +354,8 @@ migrate_provider_lists() {
     return 0
 }
 
-# refuse_unresolved_agents -- end the run when the agent set choose_agents left is empty and the configuration did not
-# ask for that: ai_tools_providers__evaluate_empty_agents classifies it, and anything but `none` -- an invalid
+# refuse_unresolved_agents -- end the run when the agent set choose_agents left is empty and the configuration
+# did not ask for that: ai_tools_providers__evaluate_empty_agents classifies it, and anything but `none` -- an invalid
 # AI_TOOLS_AGENTS, an untrusted or unreadable operator.conf, an untrusted manifest, a list none of whose names resolved
 # -- ends the run here, before the residue removal and the network step, the same fault nvm-update ends on. Provisioning
 # Node alone would report a host as provisioned whose agents are neither maintained nor launchable; the residue readers
@@ -531,13 +531,13 @@ seed_managed_assets_step() {
 
 # offer_launch_requirements -- on a host where SELinux is enforcing and the ai_tools module is loaded, offer the one
 # launch requirement operator.conf does not hold in force by default: AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY refuses
-# an agent binary that does not carry a pin. (AI_TOOLS_REQUIRE_SELINUX is in force unless the file sets it to no,
-# confinement.lib.sh, so there is no posture to offer.) The switch moves a launch toward LESS access, so the confirm
-# defaults to yes and a run with no terminal writes it; a declined offer writes `no`, so the answer is recorded once
-# rather than asked on every run. A key operator.conf already carries, either way, is the operator's declaration and is
-# not asked about. The requirement is offered only while every enabled agent carries a pin -- the relabel ahead of this
-# step writes them -- since it would otherwise refuse that agent's next launch. An untrusted operator.conf is neither
-# asked about nor written, as in choose_agents.
+# an agent binary that does not carry a pin. (AI_TOOLS_REQUIRE_SELINUX is in force unless the file sets it
+# to no, confinement.lib.sh, so there is no posture to offer.) The switch moves a launch toward LESS access,
+# so the confirm defaults to yes and a run with no terminal writes it; a declined offer writes `no`, so the answer is
+# recorded once rather than asked on every run. A key operator.conf already carries, either way, is the operator's
+# declaration and is not asked about. The requirement is offered only while every enabled agent carries a pin --
+# the relabel ahead of this step writes them -- since it would otherwise refuse that agent's next launch. An untrusted
+# operator.conf is neither asked about nor written, as in choose_agents.
 offer_launch_requirements() {
     local conf="${AI_TOOLS_OPERATOR_CONF}" modules agent answer
     local key=AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY pin_lib=/usr/local/lib/ai-tools/entrypoint-verify.lib.sh
@@ -733,8 +733,8 @@ fi
 _providers_loaded=1
 
 # The execution boundary (sandbox-exec.lib.sh): ai_tools_sandbox_exec__run_as_sandbox, the one route by which this root
-# helper runs a file the sandbox account can write -- nvm, npm, and what they run -- with no controlling terminal, no
-# inherited descriptor, a clean environment, a bound on its run and its output sanitized; the toolchain library
+# helper runs a file the sandbox account can write -- nvm, npm, and what they run -- with no controlling terminal,
+# no inherited descriptor, a clean environment, a bound on its run and its output sanitized; the toolchain library
 # for the default-alias reader; and the log allowlist every message here passes. REQUIRED: the first is defined whatever
 # the provider requirement inside the toolchain library decides, and without these three a toolchain step would run
 # sandbox code with root's terminal or print its bytes raw, so the run ends.
@@ -812,9 +812,9 @@ reconcile_layout
 sudo -u "${SANDBOX_USER}" touch "${SANDBOX_HOME}/${CP_TIMER_STAMP_DIR}/${CP_UPDATE_TIMER_STAMP}" \
     || die "could not write the nvm-update timer stamp in ${SANDBOX_HOME}/${CP_TIMER_STAMP_DIR} as ${SANDBOX_USER} -- see: atr admin system layout, then re-run atr admin system bootstrap"
 
-# Linger, before the first step that runs as the account: each such step is a scope in user-<uid>.slice, which without
-# linger is stopped when a scope ends, and a scope started during that stop is refused (MSG-Q2K6). Linger also keeps
-# the account's `--user manager`, where step 5 starts the timer, running without a login.
+# Linger, before the first step that runs as the account: each such step is a scope in user-<uid>.slice,
+# which without linger is stopped when a scope ends, and a scope started during that stop is refused (MSG-Q2K6). Linger
+# also keeps the account's `--user manager`, where step 5 starts the timer, running without a login.
 _uid="$(id -u "${SANDBOX_USER}")"
 if command -v loginctl >/dev/null 2>&1; then
     _linger_out="$(loginctl enable-linger "${SANDBOX_USER}" 2>&1)" \
@@ -1122,9 +1122,9 @@ ln -sfn /usr/lib/systemd/user/nvm-update.timer \
 sudo -u "${SANDBOX_USER}" touch "${SANDBOX_HOME}/${CP_TIMER_STAMP_DIR}/${CP_UPDATE_TIMER_STAMP}"
 
 # Start the timer now: the manager is running, and the wants symlink alone starts it only when the manager next reaches
-# timers.target. Root drives that manager over the machine transport (`-M <account>@.host`), the route
-# the system bus authorizes for root; `sudo -u` to the account and its own bus is refused there even while the manager
-# is healthy. Capture the output so the warn on a failed start carries systemctl's own error text.
+# timers.target. Root drives that manager over the machine transport (`-M <account>@.host`), the route the system bus
+# authorizes for root; `sudo -u` to the account and its own bus is refused there even while the manager is healthy.
+# Capture the output so the warn on a failed start carries systemctl's own error text.
 if _start_out="$(systemctl --user -M "${SANDBOX_USER}@.host" daemon-reload 2>&1 \
         && systemctl --user -M "${SANDBOX_USER}@.host" start nvm-update.timer 2>&1)"; then
     log "started nvm-update.timer in ${SANDBOX_USER}'s --user instance"

@@ -30,9 +30,9 @@
 # which group relationships between an account and the sandbox account refuse it.
 #
 # The per-path helpers source this lib best-effort and, when it is absent, define a fail-closed
-# ai_tools_operator__resolve_owner stub that leaves the owner unresolved -- so a missing lib skips the operation (the
-# path stays as found) instead of acting on the wrong identity. Each calls resolve_owner on the path it acts on, then
-# acts as that owner; a path no operator's registry covers is left untouched.
+# ai_tools_operator__resolve_owner stub that leaves the owner unresolved -- so a missing lib skips the operation
+# (the path stays as found) instead of acting on the wrong identity. Each calls resolve_owner on the path it acts
+# on, then acts as that owner; a path no operator's registry covers is left untouched.
 
 # Sourced more than once in a single shell: this library's readonly constants would abort under `set -e` on the second
 # pass. Return early (an if-statement, not `[[ ]] && return`, which returns 1 for an unset guard and trips the sourcing
@@ -69,15 +69,15 @@ ai_tools_operator__load_operators() {
 
 _ai_tools_operator__print_refusal() { printf '%s\n%s\n' "$1" "$2"; }
 
-# ai_tools_operator__read_enrolment_group_refusal <user> <sandbox-user> <sandbox-group>: print why the groups
-# of <user> and <sandbox-user> refuse enrolling <user>, as two lines (the message code, then the text), and return 1;
-# print nothing and return 0 when they do not. The operator stays out of the sandbox's group (CLAUDE.md), and the claim
+# ai_tools_operator__read_enrolment_group_refusal <user> <sandbox-user> <sandbox-group>: print why the groups of <user>
+# and <sandbox-user> refuse enrolling <user>, as two lines (the message code, then the text), and return 1; print
+# nothing and return 0 when they do not. The operator stays out of the sandbox's group (CLAUDE.md), and the claim
 # and create rely on it: a path in either group is readable by the agent through its group bits, a `.git` the operator
-# withheld among them.
-# Refused: <user> in <sandbox-group>, as its primary group or a supplementary one, and <sandbox-user> in <user>'s
-# primary group, as its own primary group or a supplementary one; each case names the command that changes it.
-# A supplementary group both accounts hold is the host's. A group list that cannot be read refuses as well, and a host
-# without <sandbox-user> skips the second check. `ai-tools-admin operators add` and install.sh's enrolment both call it.
+# withheld among them. Refused: <user> in <sandbox-group>, as its primary group or a supplementary one,
+# and <sandbox-user> in <user>'s primary group, as its own primary group or a supplementary one; each case names
+# the command that changes it. A supplementary group both accounts hold is the host's. A group list that cannot be read
+# refuses as well, and a host without <sandbox-user> skips the second check. `ai-tools-admin operators add`
+# and install.sh's enrolment both call it.
 ai_tools_operator__read_enrolment_group_refusal() {
     local user="$1" sandbox_user="$2" sandbox_group="$3" user_groups primary sandbox_groups sandbox_primary
     if ! user_groups="$(id -nG "${user}" 2>/dev/null)" || ! primary="$(id -gn "${user}" 2>/dev/null)"; then
@@ -110,9 +110,9 @@ ai_tools_operator__read_enrolment_group_refusal() {
 }
 
 # ai_tools_operator__load_operator: resolve the PRIMARY operator (the first in the list) into the globals PROJECTS_USER,
-# PROJECTS_HOME, PROJECTS_GROUP, and the derived PROJECTS_UID (numeric, -1 when unresolved so an owner-guard compare can
-# never match). The single-operator identity contract the components that need "an operator" rely on (the launch path,
-# the CLI, the symlink/relabel helpers); the per-path owner of a multi-operator host is resolved separately. Home
+# PROJECTS_HOME, PROJECTS_GROUP, and the derived PROJECTS_UID (numeric, -1 when unresolved so an owner-guard compare
+# can never match). The single-operator identity contract the components that need "an operator" rely on (the launch
+# path, the CLI, the symlink/relabel helpers); the per-path owner of a multi-operator host is resolved separately. Home
 # and group are derived from the name via getent/id. Returns 0 when an operator is configured, 1 when unenrolled.
 # Idempotent.
 ai_tools_operator__load_operator() {
@@ -132,16 +132,16 @@ ai_tools_operator__load_operator() {
 # ai_tools_conf__resolve_registry picks in that operator's ~/.config/ai-tools -- `~/.config/ai-tools/allowed-projects`
 # until it is migrated, `~/.config/ai-tools/project-registry` after. AI_TOOLS_ALLOWLIST overrides the PRIMARY operator's
 # path -- the single-registry test hook (a multi-operator host has one registry per operator home, which a single
-# override cannot model), carrying the same root-only-injection rationale as the other AI_TOOLS_* hooks. Without
-# the library the path is `~/.config/ai-tools/project-registry`, which the loader then cannot read either.
+# override cannot model), carrying the same root-only-injection rationale as the other AI_TOOLS_* hooks.
+# Without the library the path is `~/.config/ai-tools/project-registry`, which the loader then cannot read either.
 ai_tools_operator__get_allowlist_path() {
     local config_dir home path
     if [[ -n "${AI_TOOLS_ALLOWLIST:-}" && "$2" == primary ]]; then
         printf '%s' "${AI_TOOLS_ALLOWLIST}"
         return 0
     fi
-    # An enrolled name with no account resolves to a path under `/` that no loader reads; the pipeline's status
-    # would otherwise end a strict caller here (see shellcheck.rule.md, ref-section-c3u9).
+    # An enrolled name with no account resolves to a path under `/` that no loader reads; the pipeline's status would
+    # otherwise end a strict caller here (see shellcheck.rule.md, ref-section-c3u9).
     home="$(getent passwd "$1" 2>/dev/null | cut -d: -f6)" || home=""
     config_dir="${home}/.config/ai-tools"
     if ! declare -F ai_tools_conf__resolve_registry >/dev/null 2>&1; then
@@ -154,8 +154,8 @@ ai_tools_operator__get_allowlist_path() {
 
 # ai_tools_operator__list_unmigrated_registries: print `<operator>\t<path>` for each enrolled operator whose registry is
 # still the `~/.config/ai-tools/allowed-projects` an earlier release wrote -- the file ai_tools_conf__resolve_registry
-# picks while it exists -- so install.sh names `atr admin system post-upgrade` while one remains. A host with no
-# operator, or without the library, prints nothing. Read as root: each config directory is the operator's
+# picks while it exists -- so install.sh names `atr admin system post-upgrade` while one remains. A host
+# with no operator, or without the library, prints nothing. Read as root: each config directory is the operator's
 # 0700.
 ai_tools_operator__list_unmigrated_registries() {
     local user home state path
@@ -174,17 +174,17 @@ ai_tools_operator__list_unmigrated_registries() {
 # the path and no '!' exclusion overrides it. The file is read and the exclusions matched by the one loader and matcher
 # every reader shares (ai_tools_conf__load_allowlist / ai_tools_conf__is_path_excluded, conf.lib.sh), so a line denotes
 # the same paths here as in the launch gate and in the helpers' own walks; without the library no path is covered,
-# and a read the loader refuses covers none either. Exclusions are checked first and win, and a match the library does
-# not make (MSG-V9S2, the finder's own status) leaves the path uncovered too; a plain (non-glob) allow path also covers
-# its contents.
+# and a read the loader refuses covers none either. Exclusions are checked first and win, and a match the library
+# does not make (MSG-V9S2, the finder's own status) leaves the path uncovered too; a plain (non-glob) allow path also
+# covers its contents.
 ai_tools_operator__is_covered_by_allowlist() {
     local file="$1" path="$2" dir
     declare -F ai_tools_conf__load_allowlist >/dev/null 2>&1 || return 1
     # shellcheck disable=SC2034  # exclusion_patterns is filled and read through its name by the conf.lib.sh loader and matcher
     local -a allowed_directories=() exclusion_patterns=()
     ai_tools_conf__load_allowlist "${file}" allowed_directories exclusion_patterns || return 1
-    # Covered only when the matcher answered "not excluded" (1): an excluded path (0) and a match the library could
-    # not make (any other status, MSG-V9S2) each leave the path uncovered.
+    # Covered only when the matcher answered "not excluded" (1): an excluded path (0) and a match the library
+    # could not make (any other status, MSG-V9S2) each leave the path uncovered.
     local -i excluded_rc=0
     ai_tools_conf__is_path_excluded "${path}" exclusion_patterns || excluded_rc=$?
     (( excluded_rc == 1 )) || return 1

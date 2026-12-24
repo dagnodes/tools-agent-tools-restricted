@@ -2,9 +2,9 @@
 
 [About](index.md) · **Scope** — [all docs](../index.md)
 
-Where the enforced boundary sits, why the project registry is not
-that boundary, what the confinement stops covering, and the three cases this
-project leaves out.
+Where the enforced boundary sits, why the project registry
+is not that boundary, what the confinement stops covering, and the three cases
+this project leaves out.
 
 The enforced isolation boundary is ordinary file permissions plus
 the `ai_tools_t` SELinux type. Once a session runs as `ai-tools`, those decide
@@ -40,9 +40,9 @@ a patch from anyone else (or from a particularly persuasive raccoon
 that somehow got root).
 
 Restricting one path does not help here, because the set of files you
-eventually execute is the project itself — so the control is review rather than
-permissions. The trees the sweeps skip (`.git`, `node_modules`, `.venv`) do not
-carry an ownership signal worth trusting either: regenerate them instead
+eventually execute is the project itself — so the control is review rather
+than permissions. The trees the sweeps skip (`.git`, `node_modules`, `.venv`)
+do not carry an ownership signal worth trusting either: regenerate them instead
 of adopting what is there.
 
 ## A session's terminals

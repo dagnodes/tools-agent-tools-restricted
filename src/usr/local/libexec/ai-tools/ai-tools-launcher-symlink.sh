@@ -94,8 +94,8 @@ ai_tools_safe_paths__assert_safe_target "${guarded_path}" "launcher symlink chan
 
 # ...and that name must belong to an ENABLED agent: without this, any binary sitting in a versioned bin/ could be given
 # a stable link in the locked control-plane dir. An unresolvable allowlist REFUSES rather than degrading to "allow
-# anything", so probe the resolver rather than assume the source succeeded (providers.lib.sh returns non-zero without
-# defining a resolver when its dependency is missing).
+# anything", so probe the resolver rather than assume the source succeeded (providers.lib.sh returns non-zero
+# without defining a resolver when its dependency is missing).
 readonly PROVIDERS_LIB="/usr/local/lib/ai-tools/providers.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/providers.lib.sh
 if ! source "${PROVIDERS_LIB}" 2>/dev/null \
@@ -111,13 +111,13 @@ while IFS=$'\t' read -r manifest_agent _ manifest_launcher; do
     [[ "${manifest_launcher}" == "${LAUNCHER}" ]] && agent_name="${manifest_agent}"
 done < <(ai_tools_providers__list_enabled_agents 2>/dev/null)
 
-# The removal form. The link may go only for a launcher an installed manifest claims whose agent the enabled set does
-# not carry: an enabled agent's link is what its every launch resolves through, and a name no manifest claims is not
-# this helper's to reason about. An empty enabled set counts only where the configuration asks for no agent (the `none`
-# verdict): under a fault -- an invalid AI_TOOLS_AGENTS, an untrusted operator.conf -- the declared set is unknown,
-# and reading it as empty would make every installed agent's link removable. The removal is what makes the operator's
-# read (the link) agree with the sandbox's (the tree) once the updater has removed the package; a link already absent is
-# the wanted state, and a path that is not a symlink is not something this helper wrote.
+# The removal form. The link may go only for a launcher an installed manifest claims whose agent the enabled set
+# does not carry: an enabled agent's link is what its every launch resolves through, and a name no manifest claims
+# is not this helper's to reason about. An empty enabled set counts only where the configuration asks for no agent
+# (the `none` verdict): under a fault -- an invalid AI_TOOLS_AGENTS, an untrusted operator.conf -- the declared set is
+# unknown, and reading it as empty would make every installed agent's link removable. The removal is what makes
+# the operator's read (the link) agree with the sandbox's (the tree) once the updater has removed the package; a link
+# already absent is the wanted state, and a path that is not a symlink is not something this helper wrote.
 if [[ "${MODE}" == remove ]]; then
     installed_agent=""
     while IFS=$'\t' read -r manifest_agent _ manifest_launcher; do
@@ -241,9 +241,9 @@ if [[ "$(readlink -- "${LINK}" 2>/dev/null || true)" == "${TARGET}" ]] \
     exit 0
 fi
 
-# Atomic repoint: build the new symlink under a temp name in the same dir, then rename(2) it over the old one -- no
-# window in which the stable link is missing. (The sandbox account cannot race us here: it has no write access to this
-# 0551 dir; only root can write it.)
+# Atomic repoint: build the new symlink under a temp name in the same dir, then rename(2) it over the old one --
+# no window in which the stable link is missing. (The sandbox account cannot race us here: it has no write access
+# to this 0551 dir; only root can write it.)
 tmp="$(mktemp -u "${BIN_DIR}/.${LAUNCHER}.XXXXXX")"
 ln -s "${TARGET}" "${tmp}"
 mv -Tf "${tmp}" "${LINK}"

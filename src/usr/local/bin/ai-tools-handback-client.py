@@ -12,8 +12,8 @@
 # This is how the agent process tree reaches ai-tools-{chown,setgid,launcher-symlink}. A `sudo` call cannot serve there:
 # under NNP (PR_SET_NO_NEW_PRIVS: the session service unit sets NoNewPrivileges=yes, and its RestrictNamespaces=yes
 # implies it in a user manager) sudo loses its SUID bit and keeps running as @SANDBOX_USER@ -- unable to read
-# /etc/sudoers or switch uid -- so the call fails silently.  This client uses no SUID at all: it connects a socket only
-# root and @SANDBOX_GROUP@ members can reach (0660 SocketGroup=@SANDBOX_GROUP@), and the daemon authenticates
+# /etc/sudoers or switch uid -- so the call fails silently. This client uses no SUID at all: it connects a socket
+# only root and @SANDBOX_GROUP@ members can reach (0660 SocketGroup=@SANDBOX_GROUP@), and the daemon authenticates
 # the connection via SO_PEERCRED.
 #
 # Installed 750 root:@SANDBOX_GROUP@ as ai-tools-handback-client, with @SANDBOX_GROUP@ substituted at install: the group
@@ -48,7 +48,7 @@ def main():
                 )
                 sys.exit(1)
             sock.sendall(('%s %s\n' % (verb, arg)).encode('utf-8'))
-            # Read the response line by line.  sock.makefile() wraps the socket in a buffered text reader; closing it
+            # Read the response line by line. sock.makefile() wraps the socket in a buffered text reader; closing it
             # does NOT close the underlying socket (Python documented behaviour), which is then closed
             # by the with block.
             with sock.makefile('r', encoding='utf-8', errors='replace') as sf:

@@ -126,8 +126,8 @@ fi
 
 # A stub is a shell function, which a command named by its absolute path bypasses, reaching the host's own tool as root.
 # find_absolute_commands <script> prints each code line that runs a command from a system directory by its path:
-# at the start of a command, after a separator or a keyword. A path passed as an argument or tested with `[ -x ]` is
-# not a command. The reader runs over a control first, then over the body, which does not run when it finds one.
+# at the start of a command, after a separator or a keyword. A path passed as an argument or tested with `[ -x ]`
+# is not a command. The reader runs over a control first, then over the body, which does not run when it finds one.
 find_absolute_commands() {
     local start='(^|[;&|(`]|\$\(|(then|do|else|elif|if|while|until|!|exec|command)[[:space:]])'
     grep -nE "${start}[[:space:]]*/(usr/)?(s?bin|libexec)/[[:alnum:]]" <<< "$1" \

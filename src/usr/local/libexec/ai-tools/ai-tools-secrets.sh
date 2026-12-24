@@ -18,8 +18,8 @@
 #
 # What each direction does with each kind of path, why a '!' line refuses a lock and an uncovered secret-named path
 # refuses an unlock, and what a lock does not stop, are secret-handling.rule.md's. Run by YOU through sudo,
-# as `atr projects secrets lock|unlock` runs it (_ai_tools_secrets__print_usage states the command line); there is no
-# sudoers rule for it. Installed 750 root:root.
+# as `atr projects secrets lock|unlock` runs it (_ai_tools_secrets__print_usage states the command line); there
+# is no sudoers rule for it. Installed 750 root:root.
 
 set -euo pipefail
 
@@ -342,11 +342,11 @@ _ai_tools_secrets__format_exemption_remedy() {
     fi
 }
 
-# _ai_tools_secrets__decide_unlock: fill _AI_TOOLS_SECRETS__APPLY_INDEXES, list it, and ask. A path that is not
-# owner-only is reported and left as it is. A path whose owner bits are empty is refused, since the grant is the owner's
-# permissions and would leave it sealed. A path whose ACL the unlock would not leave as the operator left it is refused
-# (_ai_tools_secrets__find_unlock_conflict), and the entry stays, as the operator's. A secret-named path that no '!'
-# line covers is refused with the line to add, since the next lockdown or claim would lock it again. A path
+# _ai_tools_secrets__decide_unlock: fill _AI_TOOLS_SECRETS__APPLY_INDEXES, list it, and ask. A path
+# that is not owner-only is reported and left as it is. A path whose owner bits are empty is refused, since the grant is
+# the owner's permissions and would leave it sealed. A path whose ACL the unlock would not leave as the operator left it
+# is refused (_ai_tools_secrets__find_unlock_conflict), and the entry stays, as the operator's. A secret-named path
+# that no '!' line covers is refused with the line to add, since the next lockdown or claim would lock it again. A path
 # under a directory the agent does not enter (_ai_tools_secrets__find_blocking_ancestor) is refused, an owner-only one
 # the run names excepted, since the run opens it first.
 _ai_tools_secrets__decide_unlock() {
@@ -468,11 +468,11 @@ _ai_tools_secrets__find_unlock_conflict() {
     return 1
 }
 
-# _ai_tools_secrets__can_agent_search <directory>: 0 when the sandbox account may search <directory>, 1 when it may not,
-# and 2 when the owner, the group, the mode or the ACL does not read. The decision is the kernel's (acl(5), the access
-# check algorithm): the owner's bits where the account owns it; else an entry naming the account; else the entries
-# of the owning group and of each named group the account is in, under the mask, any one granting search, where one
-# of them matches; else the other bits.
+# _ai_tools_secrets__can_agent_search <directory>: 0 when the sandbox account may search <directory>, 1 when it
+# may not, and 2 when the owner, the group, the mode or the ACL does not read. The decision is the kernel's (acl(5),
+# the access check algorithm): the owner's bits where the account owns it; else an entry naming the account; else
+# the entries of the owning group and of each named group the account is in, under the mask, any one granting search,
+# where one of them matches; else the other bits.
 _ai_tools_secrets__can_agent_search() {
     local mode uid gid acl line tag qualifier permissions group_matched=false group_searches=false group_id
     IFS=' ' read -r mode uid gid < <(stat -c '%a %u %g' -- "$1" 2>/dev/null) || return 2
@@ -514,8 +514,8 @@ _ai_tools_secrets__can_agent_search() {
 }
 
 # _ai_tools_secrets__find_blocking_ancestor <path> <named|any>: print the nearest directory from <path>'s parent
-# up to the project root that the agent does not search (_ai_tools_secrets__can_agent_search), or whose permissions do
-# not read, and return 0; return 1 when it searches each. With `named`, an owner-only directory the run names passes,
+# up to the project root that the agent does not search (_ai_tools_secrets__can_agent_search), or whose permissions
+# do not read, and return 0; return 1 when it searches each. With `named`, an owner-only directory the run names passes,
 # since the run opens it first; with `any`, read at the apply, every directory is read as it is then.
 _ai_tools_secrets__find_blocking_ancestor() {
     local directory="${1%/*}" mode
@@ -694,8 +694,8 @@ _ai_tools_secrets__apply() {
         fi
         fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" file_type="${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}"
         pinned_uid="${AI_TOOLS_SAFE_PATHS__PINNED_UID}"
-        # unlock holds the path to what the checks read: the same mode, owner bits included, and an ACL without
-        # a conflicting entry, which a read that fails does not show.
+        # unlock holds the path to what the checks read: the same mode, owner bits included, and an ACL
+        # without a conflicting entry, which a read that fails does not show.
         changed_since_list=false
         if [[ "${_AI_TOOLS_SECRETS__DIRECTION}" == unlock ]]; then
             acl_conflict_status=0

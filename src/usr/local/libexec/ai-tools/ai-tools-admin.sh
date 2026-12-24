@@ -31,8 +31,8 @@
 # the verb after the noun, `list` as the zero-argument default, and a singular domain (`selinux`, `system`) where one is
 # needed. `--` introduces an option and never a command, which here is `--help`/`-h` and `--version`. The command
 # surface is data in help.lib.sh, which renders the help and reads a command line as a help request ahead of the root
-# check: `-h` or `--help` anywhere, or `help` where a command word goes, prints the help of the path typed and does not
-# run the command, and a bare run prints the whole help.
+# check: `-h` or `--help` anywhere, or `help` where a command word goes, prints the help of the path typed
+# and does not run the command, and a bare run prints the whole help.
 #
 # An operator is a login user (a human or a rootless service account) that drives the sandbox through the shared
 # ai-tools account. `add` is accumulating and idempotent: it seeds the user's config in `~/.config/ai-tools` (asking
@@ -82,21 +82,22 @@
 #
 # `status` reports this host's health as root: the same resource `atr status` reports to an operator, completed
 # with the readings that vantage point prints as `?` -- among them the sandbox account's own `systemd --user units`,
-# whose bus root reaches over the machine transport; the entrypoint pin, in a state directory a non-operator has no
-# traverse bit on; and the SELinux type each agent path carries right now, inside a 0750 toolchain. Every verdict comes
-# from the same services.lib.sh registry both reports and the launch wrapper's pre-launch warning read, so the two
+# whose bus root reaches over the machine transport; the entrypoint pin, in a state directory a non-operator
+# has no traverse bit on; and the SELinux type each agent path carries right now, inside a 0750 toolchain. Every verdict
+# comes from the same services.lib.sh registry both reports and the launch wrapper's pre-launch warning read, so the two
 # commands differ in what each is allowed to see and agree on what they both see.
 #
 # `system post-upgrade` reconciles the `<file>.rpmnew` copies an upgrade leaves beside the %config(noreplace) files this
 # stack owns. rpm keeps what the host edited and parks the new version alongside it; choosing between the two is
-# a judgement about the operator's own configuration, so it happens here, when the operator asks, and never
-# in a scriptlet. Each file gets the treatment its content deserves -- merge, report, or show only, per the post-upgrade
-# registry -- and every treatment shows what it would change, confirms, backs the file up before writing, and names each
-# path it touched. The copy itself is never removed: each block names the one to delete, once the operator has merged
-# what they want from it. The from-source installer reaches the same end through its own keep-or-reset prompts and dated
-# .bak/.shipped sidecars; this is the RPM-side equivalent. The same command migrates each enrolled operator's registry
-# an earlier release wrote (_pu_registry_migrate), and under `--check` writes a `registry-unmigrated` finding per legacy
-# file and `registry-invalid` for one format 1.0 does not carry.
+# a judgement about the operator's own configuration, so it happens here, when the operator asks,
+# and never in a scriptlet. Each file gets the treatment its content deserves -- merge, report, or show
+# only, per the post-upgrade registry -- and every treatment shows what it would change, confirms, backs the file
+# up before writing, and names each path it touched. The copy itself is never removed: each block names the one
+# to delete, once the operator has merged what they want from it. The from-source installer reaches the same end
+# through its own keep-or-reset prompts and dated .bak/.shipped sidecars; this is the RPM-side equivalent. The same
+# command migrates each enrolled operator's registry an earlier release wrote (_pu_registry_migrate),
+# and under `--check` writes a `registry-unmigrated` finding per legacy file and `registry-invalid` for one format 1.0
+# does not carry.
 #
 # Its domain rules are cli.rule.md (what each command does) and cli-grammar.rule.md (how it is spelled).
 
@@ -157,8 +158,8 @@ die() {
     printf 'ai-tools-admin: error: %s\n' "$*" >&2; exit 1
 }
 log()  { printf 'ai-tools-admin: %s\n' "$*"; }
-# warn: a refusal that narrows what this tool will do -- a contributed command skipped, an integration that would not
-# provision. stderr, so the domain list on stdout stays data-only.
+# warn: a refusal that narrows what this tool will do -- a contributed command skipped, an integration
+# that would not provision. stderr, so the domain list on stdout stays data-only.
 warn() {
     local code=""
     if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then code="$1"; shift; printf '%s\n' "${code}" >&2; fi
@@ -363,8 +364,8 @@ admin_command_has_verb() {
 }
 
 # contributed_dispatch <name> [args...]: exec the fragment carrying <name>, with the remaining arguments. An exec rather
-# than a source: the fragment keeps its own `set -euo pipefail`, its own root guard and its own logging, and cannot
-# collide with this tool's function names.
+# than a source: the fragment keeps its own `set -euo pipefail`, its own root guard and its own logging,
+# and cannot collide with this tool's function names.
 #
 # Membership of ADMIN_DOMAINS is the gate, so <name> is never interpolated into a path before it has matched
 # a discovered domain. Reached only from the top-level default arm, which is what makes a base name unreachable here
@@ -409,8 +410,8 @@ contributed_dispatch() {
 source "${PROVIDERS_LIB}" 2>/dev/null || true
 
 # Where an operator's shell finds an agent launcher, and the guard line that settles it. Required, like the operator
-# lib: enrolment asks about that line and then writes it, so a missing library is a broken install rather than
-# a question this tool can ask a different way. It reads the enabled agents through providers.lib.sh, so a host
+# lib: enrolment asks about that line and then writes it, so a missing library is a broken install rather
+# than a question this tool can ask a different way. It reads the enabled agents through providers.lib.sh, so a host
 # that could not load that resolver gets the `unknown` verdict and is asked with the stake unnamed.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/path-order.lib.sh
 . "${PATH_ORDER_LIB}" || die_unsourced "${PATH_ORDER_LIB}"
@@ -566,9 +567,9 @@ ensure_config_home() {
 #
 # Each way it can come up short is reported where it happens and returns non-zero, so `op_add` decides what an enrolment
 # missing its `~/.config/ai-tools/project-registry` becomes. The registry is the file ai_tools_conf__resolve_registry
-# picks: a `~/.config/ai-tools/allowed-projects` an earlier release wrote stays the account's registry until
-# `system post-upgrade` migrates it, so `~/.config/ai-tools/project-registry` is not seeded beside it, and the line
-# names the command.
+# picks: a `~/.config/ai-tools/allowed-projects` an earlier release wrote stays the account's registry
+# until `system post-upgrade` migrates it, so `~/.config/ai-tools/project-registry` is not seeded beside it,
+# and the line names the command.
 seed_operator_config() {
     local user="$1" home group cfg status=0
     home="$(getent passwd "${user}" | cut -d: -f6)"
@@ -635,9 +636,9 @@ label_operator_config() {
 # wire_init_file <file> <user> <group> [login-chain] : add the guard line to one bash init file, creating it owned
 # by the account when it is absent. Idempotent -- a file already naming the fragment is left as it is. `login-chain`
 # seeds a created file with the `. ~/.bashrc` block EL's skel carries, which the caller passes for ~/.bash_profile
-# alone: bash reads that file by itself at login, so one holding only the guard line would leave a login shell without
-# the account's own .bashrc, its nvm init among it. Top-level so tests/unit/admin-operator-add.sh drives it against its
-# own fixture files, apart from the prompt in wire_dedup.
+# alone: bash reads that file by itself at login, so one holding only the guard line would leave a login shell
+# without the account's own .bashrc, its nvm init among it. Top-level so tests/unit/admin-operator-add.sh drives it
+# against its own fixture files, apart from the prompt in wire_dedup.
 wire_init_file() {
     local f="$1" user="$2" group="$3" seed="${4-}"
     if [[ ! -e "${f}" ]]; then
@@ -792,8 +793,8 @@ wire_dedup() {
 # being made rather than where it first fails.
 #
 # This command writes both facts that make an operator (ai-ops membership, a name in OPERATORS) and CANNOT write
-# the third thing a claim needs: a general sudo grant, which the host's own sudoers decides. Group membership cannot
-# imply a sudoers rule, so the only way to know is to ask sudo -- and running as root, it can ask on the enrolled
+# the third thing a claim needs: a general sudo grant, which the host's own sudoers decides. Group membership
+# cannot imply a sudoers rule, so the only way to know is to ask sudo -- and running as root, it can ask on the enrolled
 # account's behalf without a password. The probe names ai-tools-lockdown because the secret gate is a claim's first
 # sudo, so it answers the question the administrator actually has: can this account claim a project?
 #
@@ -801,11 +802,11 @@ wire_dedup() {
 # the `--for` command that claims on the account's behalf.
 #
 # A non-zero answer is a refusal only while sudo is answering at all -- for a command no rule matches, `sudo -l` exits
-# non-zero with EMPTY output, so there is no message separating that from a sudo which failed for its own reasons (an
-# unreachable sudoers backend, a host that refuses `-l`). It is separated by a second probe, the same way the CLI's
+# non-zero with EMPTY output, so there is no message separating that from a sudo which failed for its own reasons
+# (an unreachable sudoers backend, a host that refuses `-l`). It is separated by a second probe, the same way the CLI's
 # sudo_grant_missing does it: listing the account's whole rule set, which succeeds for anyone this command has just
-# enrolled, since the %ai-ops rules apply to the membership written moments earlier (sudo reads the group database, not
-# a cached credential). Only a first probe refused while the second answers is read as "no grant"; anything else is
+# enrolled, since the %ai-ops rules apply to the membership written moments earlier (sudo reads the group database,
+# not a cached credential). Only a first probe refused while the second answers is read as "no grant"; anything else is
 # reported as undetermined, because a wrong verdict here is acted on immediately.
 report_operator_role() {
     local user="$1"
@@ -899,8 +900,8 @@ op_add() {
     log "operator ${user} added"
     report_operator_role "${user}"
     # ai-ops membership applies to NEW login sessions; an already-open shell keeps the credential set it had at login,
-    # and the launch wrapper gates on that live set. Name the activation step so the operator's first claude launch does
-    # not hit the stale-session refusal.
+    # and the launch wrapper gates on that live set. Name the activation step so the operator's first claude launch
+    # does not hit the stale-session refusal.
     log "${user}: start a new login session (or run 'newgrp ${OPERATORS_GROUP}') before launching claude -- ${OPERATORS_GROUP} membership does not apply to already-open shells"
     # Only a reconciling re-run reaches this: a first enrolment already refused. Said last because the reason was
     # reported several steps and one prompt back, and non-zero so an unattended caller reads it without parsing
@@ -1141,8 +1142,8 @@ system_bootstrap() {
     bootstrap_integrations
 }
 
-# bootstrap_integrations: run the `bootstrap` of each ENABLED integration that contributes one. Enablement, not
-# installation, is what "everything this host runs" means, so this reads the enabled set where the dispatch reads
+# bootstrap_integrations: run the `bootstrap` of each ENABLED integration that contributes one. Enablement,
+# not installation, is what "everything this host runs" means, so this reads the enabled set where the dispatch reads
 # the installed one.
 #
 # Every integration is attempted and each failure named before the command exits non-zero: an administrator provisioning
@@ -1554,8 +1555,8 @@ _pu_settings_rest() {
     _ai_tools_admin__close_copy_block "${deployed}" json "${baseline_copy}"
 }
 
-# _ai_tools_admin__record_incomplete_comparison <file> <copy> <reason>: a comparison of <file> with <copy> that did not
-# complete -- the copy is kept, the reading is incomplete, and the block says which comparison it was.
+# _ai_tools_admin__record_incomplete_comparison <file> <copy> <reason>: a comparison of <file> with <copy>
+# that did not complete -- the copy is kept, the reading is incomplete, and the block says which comparison it was.
 _ai_tools_admin__record_incomplete_comparison() {
     warn MSG-H8Q9 "the file $(_ai_tools_admin__sanitize "$1") was not compared with $(_ai_tools_admin__sanitize "$2"): $3 -- the copy is kept"
     _ai_tools_admin__record_incomplete_reading
@@ -1570,9 +1571,9 @@ _ai_tools_admin__record_unread_comparison() {
 }
 
 # _pu_prose <file>: the file's comment prose as one word stream -- comment lines with their `#` removed, the commented
-# defaults (`#KEY=value`, `# KEY=value`) left out as settings, and whitespace collapsed -- so a comment that was only
-# re-wrapped reads as unchanged and a reworded one does not. Returns non-zero where <file> did not read, which each
-# caller reads as a comparison that did not complete.
+# defaults (`#KEY=value`, `# KEY=value`) left out as settings, and whitespace collapsed -- so a comment
+# that was only re-wrapped reads as unchanged and a reworded one does not. Returns non-zero where <file> did not read,
+# which each caller reads as a comparison that did not complete.
 _pu_prose() {
     sed -n '/^[[:space:]]*#/{/^[[:space:]]*#[[:space:]]\{0,1\}[A-Za-z_][A-Za-z0-9_]*=/d;s/^[[:space:]]*#//;p;}' "$1" \
         2>/dev/null | tr -s '[:space:]' ' '
@@ -1692,12 +1693,12 @@ _ai_tools_admin__render_scratch_merge_copy() {
 # _ai_tools_admin__place_merge_copy <rendering> <copy>: place <rendering> at <copy>-merge, beside the package copy it is
 # made from -- an .rpmnew, or the .shipped a from-source install leaves -- and record it in _PU_MERGE_WRITTEN. The bytes
 # go to a temporary file in that directory whose name does not carry the copy's, so a long copy name does not push it
-# past the name limit, and `mv -T` moves it: rename(2) refuses a directory at the name and replaces a link there without
-# following it. The name is then read back by lstat as root's regular file, one link, mode 0600, since it carries
-# the live values and a kept KEY=value file may hold a credential. Its name does not end in .rpmnew or .shipped, so no
-# scan here reads it as a package copy, and it exists only while a merge is pending: a run removes each one discovery
-# listed that it did not write (_pu_prune_merge_copies). Returns 1 with _AI_TOOLS_ADMIN__PLACEMENT_FAILURE naming
-# the step that failed and the temporary file removed.
+# past the name limit, and `mv -T` moves it: rename(2) refuses a directory at the name and replaces a link there
+# without following it. The name is then read back by lstat as root's regular file, one link, mode 0600, since it
+# carries the live values and a kept KEY=value file may hold a credential. Its name does not end in .rpmnew or .shipped,
+# so no scan here reads it as a package copy, and it exists only while a merge is pending: a run removes each one
+# discovery listed that it did not write (_pu_prune_merge_copies). Returns 1 with _AI_TOOLS_ADMIN__PLACEMENT_FAILURE
+# naming the step that failed and the temporary file removed.
 _ai_tools_admin__place_merge_copy() {
     local rendering="$1" target="$2-merge" temporary type owner_uid links mode
     _AI_TOOLS_ADMIN__PLACEMENT_FAILURE=""
@@ -1729,18 +1730,18 @@ _ai_tools_admin__report_changed_entry() {
     _ai_tools_admin__record_left_item warning
 }
 
-# _pu_prune_merge_copies: remove each merge copy discovery listed (_AI_TOOLS_ADMIN__MERGE_COPIES) that this run did not
-# write, naming it. A merge copy carries the live file's values, so it exists only while the report asks for a merge: it
-# is removed where no accepted baseline copy stands at the name it was rendered from, or where that copy's file was
-# assessed in this run (_ai_tools_admin__can_act_on_copies) and its block did not place it. One beside a copy whose file
-# the gate refuses -- not compared, or changed since its verdict -- stays, since its merge may still be pending.
-# Discovery lists root's regular files alone, so a same-named file of another owner -- one the sandbox account placed
-# in its own config directory -- is not this command's to remove and is left as it is. Each name is read again by lstat
-# before it is removed: root's regular file, one link, at the identity discovery read; a name that changed is kept
-# and named, and one that is gone is passed over. Removal unlinks the name and does not follow it, and each one's status
-# is read: a merge copy still at its name is named with its removal or its review (MSG-X8S2) and is a failed change,
-# whatever the removals after it do. The caller runs this only where discovery completed, since a run that could not
-# list every copy does not remove one.
+# _pu_prune_merge_copies: remove each merge copy discovery listed (_AI_TOOLS_ADMIN__MERGE_COPIES) that this run
+# did not write, naming it. A merge copy carries the live file's values, so it exists only while the report asks
+# for a merge: it is removed where no accepted baseline copy stands at the name it was rendered
+# from, or where that copy's file was assessed in this run (_ai_tools_admin__can_act_on_copies) and its block
+# did not place it. One beside a copy whose file the gate refuses -- not compared, or changed since its verdict --
+# stays, since its merge may still be pending. Discovery lists root's regular files alone, so a same-named file
+# of another owner -- one the sandbox account placed in its own config directory -- is not this command's to remove
+# and is left as it is. Each name is read again by lstat before it is removed: root's regular file, one link,
+# at the identity discovery read; a name that changed is kept and named, and one that is gone is passed over. Removal
+# unlinks the name and does not follow it, and each one's status is read: a merge copy still at its name is named
+# with its removal or its review (MSG-X8S2) and is a failed change, whatever the removals after it do. The caller runs
+# this only where discovery completed, since a run that could not list every copy does not remove one.
 _pu_prune_merge_copies() {
     local copy_index copy written type owner_uid links baseline_copy removal_request
     for copy_index in "${!_AI_TOOLS_ADMIN__MERGE_COPIES[@]}"; do
@@ -1888,8 +1889,8 @@ _ai_tools_admin__read_entry_description() {
 
 # _ai_tools_admin__format_entry_refusal <path> <copy|live>: the line naming an entry ai_tools_conf__is_root_held_file
 # refused -- its type and owner, the reason, and what the run does not do with it -- or, where its metadata could not be
-# read, that failure. A copy reads "<type>, owner <user>:<group> -- baseline copy refused (<reason>) -- contents not
-# read"; a live file reads "<type>, owner <user>:<group> -- <reason> -- file not read, merged or migrated. Baseline
+# read, that failure. A copy reads "<type>, owner <user>:<group> -- baseline copy refused (<reason>) -- contents
+# not read"; a live file reads "<type>, owner <user>:<group> -- <reason> -- file not read, merged or migrated. Baseline
 # copies kept."
 _ai_tools_admin__format_entry_refusal() {
     local path="$1" form="$2" status=0 reason
@@ -1948,9 +1949,9 @@ _ai_tools_admin__check_live_file() {
 # newest copy; each entry under a copy's name the test refuses; each accepted .rpmnew whose file has no entry; the dated
 # copies kept as recovery material; the merge copies root wrote, each at the identity read for it; the lines
 # of the managed-pairs and asset collectors with each one's status; and each walk that did not complete, with the item
-# its row carries. A walk or a collector that did not complete, an `error` line a collector wrote, and an order that did
-# not read each leave discovery incomplete (_AI_TOOLS_ADMIN__DISCOVERY_FAILURE_COUNT), after which the run does not ask,
-# prune or print a removal.
+# its row carries. A walk or a collector that did not complete, an `error` line a collector wrote, and an order
+# that did not read each leave discovery incomplete (_AI_TOOLS_ADMIN__DISCOVERY_FAILURE_COUNT), after which the run
+# does not ask, prune or print a removal.
 _AI_TOOLS_ADMIN__COPY_ENTRY_FILES=()
 _AI_TOOLS_ADMIN__COPY_ENTRY_KINDS=()
 _AI_TOOLS_ADMIN__COPY_ENTRY_LABELS=()
@@ -2060,8 +2061,8 @@ _ai_tools_admin__collect_baseline_copies() {
     done
     _ai_tools_admin__collect_merge_copies "${root}"
     _ai_tools_admin__read_kept_copies _AI_TOOLS_ADMIN__KEPT_COPIES "${root}" || _ai_tools_admin__record_walk_failure "${root:-/}" 1 kept-copies
-    # The managed-pairs collector ends on a reader's failure with an `error` line naming it, which is its detail and not
-    # a pair.
+    # The managed-pairs collector ends on a reader's failure with an `error` line naming it, which is its detail
+    # and not a pair.
     ai_tools_records_base__read_collector pair_collector_lines _AI_TOOLS_ADMIN__MANAGED_PAIRS_STATUS _pu_managed_pairs "${root}"
     for line in "${pair_collector_lines[@]+"${pair_collector_lines[@]}"}"; do
         case "${line}" in
@@ -2134,9 +2135,9 @@ _ai_tools_admin__read_removal_candidates() {
 # _ai_tools_admin__evaluate_baseline_copy <file> <kind> <copy>: decide whether <copy> holds anything <file> lacks,
 # on positive evidence alone. Returns 0 (spent) for a byte-identical copy of any kind, and for a settings.json
 # or KEY=value copy whose every comparison completed and found no difference past the values the host set; 1 (kept)
-# for any difference; and 2, with _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE naming the comparison, where one did not
-# complete, a cmp that exits above 1 among them: a file of another kind has no further comparison to decide it. Silent,
-# so the block and the re-reading before a removal take one verdict.
+# for any difference; and 2, with _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE naming the comparison, where one
+# did not complete, a cmp that exits above 1 among them: a file of another kind has no further comparison to decide it.
+# Silent, so the block and the re-reading before a removal take one verdict.
 _ai_tools_admin__evaluate_baseline_copy() {
     local file="$1" kind="$2" copy="$3" comparison_status=0
     _AI_TOOLS_ADMIN__COPY_COMPARISON_FAILURE=""
@@ -2152,8 +2153,8 @@ _ai_tools_admin__evaluate_baseline_copy() {
 }
 
 # _ai_tools_admin__evaluate_settings_copy <file> <copy>: a settings.json copy is spent where the hook probe returns 1,
-# with no declaration to add or remove, no shipped hook declaration is held otherwise, the permission comparison does
-# not find a rule the copy carries that the file lacks, and the other settings compare equal.
+# with no declaration to add or remove, no shipped hook declaration is held otherwise, the permission comparison
+# does not find a rule the copy carries that the file lacks, and the other settings compare equal.
 _ai_tools_admin__evaluate_settings_copy() {
     local file="$1" copy="$2" scratch status=0 gaps result=0 comparison_status=0
     local -a hook_events=() hook_commands=() hook_details=()
@@ -2238,8 +2239,8 @@ _ai_tools_admin__read_copy_identity() { stat -c '%d:%i:%s:%.9Y:%.9Z' -- "$1" 2>/
 # into _AI_TOOLS_ADMIN__COPY_STATE_LIVE_IDENTITY, _AI_TOOLS_ADMIN__COPY_STATE_COPIES
 # and _AI_TOOLS_ADMIN__COPY_STATE_IDENTITIES, and as one string into _AI_TOOLS_ADMIN__COPY_STATE. A comparison
 # that takes a file to a verdict, spent or kept, records the state read before its evidence
-# (_ai_tools_admin__record_assessment), the block's reading in _AI_TOOLS_ADMIN__BLOCK_COPY_STATE; a file without
-# an entry was not assessed in this run.
+# (_ai_tools_admin__record_assessment), the block's reading in _AI_TOOLS_ADMIN__BLOCK_COPY_STATE; a file
+# without an entry was not assessed in this run.
 declare -A _AI_TOOLS_ADMIN__ASSESSED_COPY_STATES=()
 _AI_TOOLS_ADMIN__BLOCK_COPY_STATE=""
 _AI_TOOLS_ADMIN__COPY_STATE=""
@@ -2319,8 +2320,8 @@ _ai_tools_admin__report_copy_gate_refusal() {
 }
 
 # _ai_tools_admin__is_copy_list_current <file> <copy>... -- <identity>...: succeed where the accepted copies of <file>,
-# in their one order, are exactly the <copy> list and each is at the <identity> read for it; an order that does not
-# read, a copy that arrived or went, and an identity that is empty or differs each fail.
+# in their one order, are exactly the <copy> list and each is at the <identity> read for it; an order
+# that does not read, a copy that arrived or went, and an identity that is empty or differs each fail.
 _ai_tools_admin__is_copy_list_current() {
     local file="$1" copy_index
     shift
@@ -2341,10 +2342,10 @@ _ai_tools_admin__is_copy_list_current() {
 # copy it supersedes, default Yes, which AI_TOOLS_ASSUME_YES and a run without a terminal take. Yes removes each file's
 # copies, the superseded first and the newest last (_ai_tools_admin__remove_confirmed_copies). No keeps them and prints
 # each file's removals where the gate holds (_ai_tools_admin__can_act_on_copies) and its copies read again
-# as the question listed them; a file that changed, or whose copies changed, since its block's verdict is named and does
-# not take a removal, since a second run lists its copies as they are. A run whose discovery did not complete does not
-# ask, since a copy it did not see may be newer than the one it would remove, and every file it lists was assessed,
-# so a refusal of the gate here is a change.
+# as the question listed them; a file that changed, or whose copies changed, since its block's verdict is named
+# and does not take a removal, since a second run lists its copies as they are. A run whose discovery did not complete
+# does not ask, since a copy it did not see may be newer than the one it would remove, and every file it lists was
+# assessed, so a refusal of the gate here is a change.
 _ai_tools_admin__confirm_and_remove_spent_copies() {
     local i j listed_index listed_count
     local -a copies=() listed_files=() listed_paths=() listed_identities=() listed_start=() listed_counts=()
@@ -2691,8 +2692,8 @@ _pu_ask_gaps() {
 # so the unit suite drives the check against fixture manifests. Each provider reader is read with its exit status
 # (ai_tools_records_base__read_collector) and its stderr apart (_ai_tools_admin__run_capturing_stderr): a reader
 # that exits non-zero or writes a refusal is this collector's failure, which prints the pairs it read and then its
-# `error` lines (_ai_tools_admin__write_reader_failures), and returns 1, printing nothing, when the provider library did
-# not load.
+# `error` lines (_ai_tools_admin__write_reader_failures), and returns 1, printing nothing, when the provider library
+# did not load.
 _pu_managed_pairs() {
     local root="$1" agent_line agent pair_line live reference agents_status=0 pairs_status=0 refusals
     local -a agent_lines=() pair_lines=()
@@ -2809,8 +2810,9 @@ _pu_key_gaps() {
 
 # _pu_orphan_report: a block per accepted package copy whose file has no entry, naming the two ways to settle it, each
 # through its matrix: the restore where no other account can create the name first, the removal where the name cannot be
-# swapped. The merge question may have waited since discovery, so a file that is back at its name, or a copy the test no
-# longer accepts, does not take a block (_ai_tools_admin__report_changed_entry): the restore would overwrite the file.
+# swapped. The merge question may have waited since discovery, so a file that is back at its name, or a copy the test
+# no longer accepts, does not take a block (_ai_tools_admin__report_changed_entry): the restore would overwrite
+# the file.
 _pu_orphan_report() {
     local path
     for path in "${_AI_TOOLS_ADMIN__ORPHAN_COPIES[@]+"${_AI_TOOLS_ADMIN__ORPHAN_COPIES[@]}"}"; do
@@ -2871,8 +2873,8 @@ _pu_asset_report() {
 # so a name holding a line feed is one entry. A .shipped is listed only where its name parses as a baseline copy's
 # and the copy test accepts it: an entry the test refuses is an untrusted copy, reported as that, and a name outside
 # the grammar is not a copy this stack wrote. A .bak set aside keeps its owner, which may be the sandbox account's,
-# and no command reads one. Returns 1 when a directory walk failed, with the entries it did list, and when the sort did
-# not complete or did not give back every entry, with none.
+# and no command reads one. Returns 1 when a directory walk failed, with the entries it did list, and when the sort
+# did not complete or did not give back every entry, with none.
 _ai_tools_admin__read_kept_copies() {
     local -n _pu_kept_out="$1"
     local root="$2" dir list status failed=0 path base day number quoted index sorted
@@ -2928,11 +2930,11 @@ _ai_tools_admin__read_kept_copies() {
 # _pu_sidecars <root> [<reference>...]: list the dated copies discovery read (_AI_TOOLS_ADMIN__KEPT_COPIES,
 # _ai_tools_admin__read_kept_copies), so an operator learns they exist, each with its removal where the matrix gives one
 # (_ai_tools_admin__can_offer_removal_command), leaving out each <reference> -- a copy _pu_report compared a file
-# with, which has a block of its own -- and every accepted copy of a file the removal question lists. A .bak is the only
-# copy that restores host tuning a merge got wrong. One dated before this command's own file is from an earlier
-# installation, which is said beside it. A run whose discovery did not complete, or in which an order did not read, does
-# not print a removal here either, and a .shipped baseline copy takes its removal only where the gate holds for its file
-# (_ai_tools_admin__can_act_on_copies), the line naming why otherwise.
+# with, which has a block of its own -- and every accepted copy of a file the removal question lists. A .bak is
+# the only copy that restores host tuning a merge got wrong. One dated before this command's own file is from an earlier
+# installation, which is said beside it. A run whose discovery did not complete, or in which an order did not read,
+# does not print a removal here either, and a .shipped baseline copy takes its removal only where the gate holds for its
+# file (_ai_tools_admin__can_act_on_copies), the line naming why otherwise.
 _pu_sidecars() {
     local root="$1" path stamp installed i file
     shift
@@ -3035,11 +3037,11 @@ postupgrade() {
 #
 # The copies and the files beside them come from _ai_tools_admin__collect_baseline_copies, read in the report's own
 # shell, which walks each directory NUL-separated and keeps every path in an array, so a name holding a line feed
-# or a `|` is one row; a walk that did not complete is an `error` row on its directory, so a failed walk is not
-# a shorter set read as complete. Discovery reads the managed-pairs and asset collectors too, through the records reader
-# (records.rule.md), and a status other than 0 is an `error` row on the root the collector read, ahead of the rows
-# for the lines it printed; the remaining collectors feed the check through _pu_read_collector, which does the same.
-# Each of their lines names a path the packages install or a key, which does not hold a line feed.
+# or a `|` is one row; a walk that did not complete is an `error` row on its directory, so a failed walk
+# is not a shorter set read as complete. Discovery reads the managed-pairs and asset collectors too, through the records
+# reader (records.rule.md), and a status other than 0 is an `error` row on the root the collector read, ahead
+# of the rows for the lines it printed; the remaining collectors feed the check through _pu_read_collector, which does
+# the same. Each of their lines names a path the packages install or a key, which does not hold a line feed.
 _PU_ALL=0
 _PU_CODE=""
 _PU_SEVERITY=""
@@ -3052,9 +3054,9 @@ _pu_unreadable() { _PU_CODE="$1"; _PU_SEVERITY=unreadable; }
 _pu_info()       { _PU_CODE="$1"; _PU_SEVERITY=info; }
 
 # _pu_write_finding <finding> <subject-type> <subject> <detail> [<component>...]: write one record, or none
-# for an `info` finding without `--all`. ai-tools-admin(8) lists what each finding means. A token this table does not
-# carry, and an empty item component, are defects of this file: each is written as an `error` row, so the run reads
-# AI_TOOLS_RECORDS_BASE__EXIT_UNREADABLE rather than silently short.
+# for an `info` finding without `--all`. ai-tools-admin(8) lists what each finding means. A token this table
+# does not carry, and an empty item component, are defects of this file: each is written as an `error` row, so the run
+# reads AI_TOOLS_RECORDS_BASE__EXIT_UNREADABLE rather than silently short.
 _pu_write_finding() {
     local finding="$1" subject_type="$2" subject="$3" detail="$4" item
     shift 4
@@ -3378,9 +3380,9 @@ _pu_settings_findings() {
 # _pu_kind_findings <root>: the provider list items operator.conf holds in an earlier release's bare form, read
 # through the plan the rewrite follows (ai_tools_providers__plan_kind_migration, providers.lib.sh): list-unmigrated
 # for a key the run would rewrite, list-unmigratable for an item no run can map, one row per item; then list-invalid
-# for a provider list the grammar refuses (ai_tools_providers__is_list_invalid), one row per key. A detection with no
-# plan to read -- providers.lib.sh did not load -- is a check that could not run. The file is read only past the live
-# test, whose refusal is the file's one row.
+# for a provider list the grammar refuses (ai_tools_providers__is_list_invalid), one row per key. A detection
+# with no plan to read -- providers.lib.sh did not load -- is a check that could not run. The file is read only past
+# the live test, whose refusal is the file's one row.
 _pu_kind_findings() {
     local file="$1/etc/ai-tools/operator.conf" verdict key old new plan_line
     local -a plan_lines=()
@@ -3442,9 +3444,9 @@ _pu_registry_list() {
     done
 }
 
-# _pu_read_registry_refusal <registry-file>: print, on one line, why the launch gate refuses <registry-file> -- the
-# library's refusal and its code, read through ai_tools_conf__check_registry as root, which takes the link rule from the
-# file's own owner -- and return the check's status. Prints nothing and returns 0 for a file the gate reads.
+# _pu_read_registry_refusal <registry-file>: print, on one line, why the launch gate refuses <registry-file> --
+# the library's refusal and its code, read through ai_tools_conf__check_registry as root, which takes the link rule
+# from the file's own owner -- and return the check's status. Prints nothing and returns 0 for a file the gate reads.
 _pu_read_registry_refusal() {
     local out line rc=0 code="" text=""
     out="$(ai_tools_conf__check_registry "$1" 2>&1 >/dev/null)" || rc=$?
@@ -3518,9 +3520,9 @@ _pu_asset_line() {
 # where no entry is there, the kind's type for a live copy -- `directory` for a skill, `file` otherwise -- and `link`
 # for an agent's link, the types provisioning places. A live asset that is absent or an empty directory is missing:
 # a session is not offered it. A real file where an agent's link belongs, or a live asset without the managed marker, is
-# the operator's override and is left to them. A symlink at the live name is the assets resolver's view link and is not
-# compared. Checked only where the pristine assets are installed, under <root>. The agent-directory resolver is read
-# with its status; one that fails ends the collector with an `error` line and that status.
+# the operator's override and is left to them. A symlink at the live name is the assets resolver's view link
+# and is not compared. Checked only where the pristine assets are installed, under <root>. The agent-directory resolver
+# is read with its status; one that fails ends the collector with an `error` line and that status.
 _pu_assets() {
     local root="$1" src_root="$1/usr/share/ai-tools" live_root="$1/opt/ai-tools"
     local kind glob src name marker dst dst_marker cur new field agent dir link target kind_type dir_line dirs_status
@@ -3630,8 +3632,8 @@ _pu_kind_noun() {
 # the host's SELinux policy to test a helper. The relabel helper exits 0 for a reused pin and for a verification it
 # could not make alike, so the line on exit 0 says the reconciliation completed and names the report of each pin
 # and label. The file is read only past the live test, so a file another account could write is not rewritten.
-# The rewrite runs once, its lines and its status read whole from one command substitution: a status its contract does
-# not give, or 1 without a key left as written, is a rewrite that did not complete, a failed change.
+# The rewrite runs once, its lines and its status read whole from one command substitution: a status its contract
+# does not give, or 1 without a key left as written, is a rewrite that did not complete, a failed change.
 _pu_kind_migrate() {
     local file="$1/etc/ai-tools/operator.conf" line verdict key old new agents_rewritten=0 lines status=0
     local left_as_written=0
@@ -3764,9 +3766,9 @@ _pu_registry_migrate() {
 }
 
 # _pu_report: the reconciliation itself -- the two migrations, discovery (_ai_tools_admin__collect_baseline_copies),
-# a block per file with an accepted copy waiting, a block per entry the copy test refused, the readers that run whether
-# or not a copy waits, the earlier copies, the one removal question, and the closing line, which names what the run
-# left. Discovery reads every walk and collector with its status before the first copy's block prints,
+# a block per file with an accepted copy waiting, a block per entry the copy test refused, the readers that run
+# whether or not a copy waits, the earlier copies, the one removal question, and the closing line, which names
+# what the run left. Discovery reads every walk and collector with its status before the first copy's block prints,
 # and after the migrations, since the asset collector reads the provider list the first one rewrites.
 _pu_report() {
     local file kind label title copy index
@@ -3959,8 +3961,8 @@ status_services() {
         ai_tools_services__is_attention_needed "${state}" || continue
         STATUS_PROBLEMS=$(( STATUS_PROBLEMS + 1 ))
         detail "$(ai_tools_services__get_field "${rec}" 5)"
-        # A sandbox-user unit's commands name the sandbox ACCOUNT, and services.lib.sh is deployed with no
-        # @SANDBOX_USER@ substitution, so they are composed here -- the same split the CLI makes, and the reason
+        # A sandbox-user unit's commands name the sandbox ACCOUNT, and services.lib.sh is deployed
+        # with no @SANDBOX_USER@ substitution, so they are composed here -- the same split the CLI makes, and the reason
         # the registry's remedy field is empty for those units. The remedy, which names the manager's daemon-reload
         # where the unit's file changed since it was loaded, precedes the restart, and reset-failed precedes
         # that: a unit whose retries spent its start limit refuses a start until its interval passes or it is reset.
@@ -3984,8 +3986,8 @@ status_services() {
 # so the reading is made as that account, through runuser over the root-owned /usr/bin/test, which does not execute
 # a file the account can write. A file that account cannot read leaves nvm-update and ai-tools-run
 # on the default-enabled providers with the declared set unknown (ai_tools_providers__read_gate), so it is counted.
-# A control run of /usr/bin/true first separates "cannot read" from a runuser that did not run, which reads `?` and is
-# not counted. Prints no line for a readable file or a host without the file or the account. <operator-conf> is
+# A control run of /usr/bin/true first separates "cannot read" from a runuser that did not run, which reads `?`
+# and is not counted. Prints no line for a readable file or a host without the file or the account. <operator-conf> is
 # a parameter so a unit test drives it over a fixture.
 status_operator_conf() {
     local operator_conf="${1:-${OPERATOR_CONF}}" meta
@@ -4003,11 +4005,11 @@ status_operator_conf() {
     return 0
 }
 
-# status_registries: every enrolled operator's project registry, read as root through each 0700 config directory and
-# as the launch gate reads it (ai_tools_conf__check_registry): one no reader accepts or that cannot be read,
-# and a `~/.config/ai-tools/allowed-projects` an earlier release wrote, each count, with what clears it,
-# since the projects verbs refuse over both and a refused file stops every launch under it. An operator with no registry
-# is named and not counted, since enrolment seeds one.
+# status_registries: every enrolled operator's project registry, read as root through each 0700 config directory
+# and as the launch gate reads it (ai_tools_conf__check_registry): one no reader accepts or that cannot be read,
+# and a `~/.config/ai-tools/allowed-projects` an earlier release wrote, each count, with what clears it, since
+# the projects verbs refuse over both and a refused file stops every launch under it. An operator with no registry is
+# named and not counted, since enrolment seeds one.
 status_registries() {
     local user uid state path rc
     heading "Project registries"
@@ -4041,9 +4043,9 @@ status_registries() {
 # status_provisioning: per enabled agent, whether its stable launcher link exists -- bootstrap's last artifact
 # for that agent, and the link the CLI's bootstrap gate reads, so the two reports answer alike. The link is tested
 # per launcher, since the launcher directory also holds the base package's own files and is never empty on an installed
-# host. Counted as the CLI counts it (cli.rule.md): an unprovisioned agent and an empty enabled set are reported and not
-# counted, since an unfinished install is what the section exists to say; a resolver that did not load is a reading this
-# section could not make, so the report exits 5.
+# host. Counted as the CLI counts it (cli.rule.md): an unprovisioned agent and an empty enabled set are reported
+# and not counted, since an unfinished install is what the section exists to say; a resolver that did not load is
+# a reading this section could not make, so the report exits 5.
 status_provisioning() {
     heading "Provisioning"
     status_operator_conf "${AI_TOOLS_OPERATOR_CONF:-${OPERATOR_CONF}}"
@@ -4121,8 +4123,8 @@ status_entrypoints() {
     heading "Entrypoints"
     # The provider, entrypoint, relabel and service libraries answer this section between them, and a partial load must
     # report that rather than reach an undefined function -- which under `set -e` would abort the whole report
-    # over the section it could not give. Each ships with base, so a missing one is a reading this section could not
-    # make, not a `?`. Every reader an agent's line calls is checked here, the ones entrypoint_live_verdict
+    # over the section it could not give. Each ships with base, so a missing one is a reading this section
+    # could not make, not a `?`. Every reader an agent's line calls is checked here, the ones entrypoint_live_verdict
     # and entrypoint_stale_mark call included: a reader missing past this point would leave the pin's own fields
     # to render as VERIFIED or UNCHANGED for a binary the report did not hash, and a missing verification-policy reader
     # would render an unpinned agent as not blocked on a host that requires verification. The live labels have a reader
@@ -4243,10 +4245,11 @@ status_entrypoints() {
 # status_agent_versions: one Version line per enabled agent, the version its installed package declares, read as data --
 # ai_tools_entrypoint_verify__read_installed_version over the package.json around the entrypoint the stable launcher
 # resolves to. Root traverses the toolchain the operator cannot, and reads it rather than running the agent's
-# `--version`, which would execute a file the sandbox account can write (updater.rule.md, "Root runs none of the
-# toolchain"). An entrypoint outside its package reads as unknown, with the path, which is itself the finding. A missing
-# enabled-agent resolver does not print a line, since Provisioning and Entrypoints report it; a missing relabel resolver
-# or installed-version reader, each shipped with base, prints one line under MSG-M9D4 and counts in STATUS_UNREADABLE.
+# `--version`, which would execute a file the sandbox account can write (updater.rule.md, "Root runs none
+# of the toolchain"). An entrypoint outside its package reads as unknown, with the path, which is itself the finding.
+# A missing enabled-agent resolver does not print a line, since Provisioning and Entrypoints report it; a missing
+# relabel resolver or installed-version reader, each shipped with base, prints one line under MSG-M9D4 and counts
+# in STATUS_UNREADABLE.
 status_agent_versions() {
     declare -F ai_tools_providers__list_enabled_agents                >/dev/null 2>&1 || return 0
     if ! declare -F ai_tools_relabel__resolve_agent_entrypoint_path >/dev/null 2>&1 \
@@ -4273,9 +4276,9 @@ status_agent_versions() {
 # entrypoint_live_verdict <agent>: print what the agent's installed entrypoint hashes to against its pin RIGHT NOW --
 # `ok`, `mismatch`, `unpinned`, `unreadable` -- or an empty string where the reading cannot be made. The third root-only
 # reading of this report, beside the live SELinux type: the toolchain is 0750 and sandbox-owned, so no operator-side
-# command can hash that file, and a pin records only what the last reconciliation found. Read-only, and it does not
-# reach the network: it is the comparison the launch shim makes on every launch. status_entrypoints checks both readers
-# it calls before the first agent.
+# command can hash that file, and a pin records only what the last reconciliation found. Read-only, and it
+# does not reach the network: it is the comparison the launch shim makes on every launch. status_entrypoints checks both
+# readers it calls before the first agent.
 entrypoint_live_verdict() {
     local agent="$1" entrypoint
     entrypoint="$(ai_tools_relabel__resolve_agent_entrypoint_path "${agent}" 2>/dev/null || true)"
@@ -4286,8 +4289,8 @@ entrypoint_live_verdict() {
 # ai_tools_admin__read_sandbox_file_read_permission <path> : print whether the sandbox account can read <path> -- `yes`,
 #   `no`, `acl-present` where the file carries an ACL entry, `read-failed` where a reading failed, or `not-regular-file`
 #   where <path> is not a regular file. Read as data, with one `getfacl` and one `stat`: a status report does not start
-#   a process of the account. Owner, group and mode decide for a file without an ACL entry, which the toolchain does not
-#   carry, and the owner's bits alone decide where the account owns the file, as the kernel decides.
+#   a process of the account. Owner, group and mode decide for a file without an ACL entry, which the toolchain
+#   does not carry, and the owner's bits alone decide where the account owns the file, as the kernel decides.
 ai_tools_admin__read_sandbox_file_read_permission() {
     local path="${1:-}" acl uid gids owner group mode
     [[ -n "${path}" && -f "${path}" && ! -L "${path}" ]] || { printf 'not-regular-file'; return 0; }
@@ -4310,8 +4313,8 @@ ai_tools_admin__read_sandbox_file_read_permission() {
 
 # entrypoint_stale_mark <agent> <live-verdict> <strict>: report, and return 0, when a reconciliation left a stale mark
 # for this agent; returns non-zero when there is none, the ordinary state. The line states the mark beside
-# <live-verdict>, this report's own reading of the installed entrypoint (entrypoint_live_verdict), so a finding that
-# stands is not reported as a refusal the launch does not make (cli.rule.md). status_entrypoints reports a mismatch
+# <live-verdict>, this report's own reading of the installed entrypoint (entrypoint_live_verdict), so a finding
+# that stands is not reported as a refusal the launch does not make (cli.rule.md). status_entrypoints reports a mismatch
 # ahead of this, and checks the stale-path reader before the first agent.
 entrypoint_stale_mark() {
     local agent="$1" live="${2:-}" strict="${3:-no}" record reason version age found now
@@ -4347,8 +4350,9 @@ entrypoint_stale_mark() {
 # which that function's header specifies. It closes status_entrypoints rather than opening a section of its own, so each
 # agent's pin and its labels read together.
 status_labels() {
-    # Base ships this library beside this tool, so a missing report means a broken or half-upgraded install rather than
-    # an optional piece -- a reading that could not be made, counted as such, since that is what it is from the reader's
+    # Base ships this library beside this tool, so a missing report means a broken or half-upgraded install rather
+    # than an optional piece -- a reading that could not be made, counted as such, since that is what it is
+    # from the reader's
     # side.
     if ! declare -F ai_tools_relabel__list_agent_labels >/dev/null 2>&1; then
         st UNREADABLE "live labels: ${RELABEL_LIB} did not load its report -- reinstall ai-tools-base"
@@ -4450,9 +4454,9 @@ status_unit_search_path() {
 # status_caches [home] [state-file]: per cache group, what its last cleanup did and when, read from the state file
 # through cache-cleanup.lib.sh, whose verdicts and remedies atr status renders too, and beside it the size the cache
 # holds now, which only root reads in the 0750 tree (`du -sxP`, as data, bounded to ten seconds). A group that failed,
-# or that holds links its producer does not write, is counted in STATUS_PROBLEMS; an overdue one is shown and not
-# counted, and an empty file reads `?` and is not counted. <home> and <state-file> are parameters so a unit test drives
-# the section over fixtures; the report passes AI_TOOLS_CACHE_CLEANUP_STATE, a root-only override.
+# or that holds links its producer does not write, is counted in STATUS_PROBLEMS; an overdue one is shown
+# and not counted, and an empty file reads `?` and is not counted. <home> and <state-file> are parameters so a unit test
+# drives the section over fixtures; the report passes AI_TOOLS_CACHE_CLEANUP_STATE, a root-only override.
 status_caches() {
     local home="${1:-${CP_HOME:-/opt/ai-tools}}"
     local state="${2:-${AI_TOOLS_CACHE_CLEANUP_STATE:-/var/opt/ai-tools/state/cache-cleanup.status}}"
@@ -4763,10 +4767,10 @@ status_assets_report_row() {
 # absent from operator.conf, the one input that records the operator's decision. One [ATTENTION] successor-unenabled
 # line per successor set, naming the withdrawn entries (ai_tools_managed_assets__list_withdrawn_successors)
 # and the commands that end it: the set's package install where the set is not on the host
-# (ai_tools_assets__is_set_installed), its enable, and AI_TOOLS_ASSETS=[] to keep it off. A retired directory that could
-# not be listed, and a seeder library that did not load, are each one [UNREADABLE] line. A host without a retired copy
-# of a withdrawn entry with a successor, a fresh install among them, does not print a line. Runs as root without
-# the lock.
+# (ai_tools_assets__is_set_installed), its enable, and AI_TOOLS_ASSETS=[] to keep it off. A retired directory
+# that could not be listed, and a seeder library that did not load, are each one [UNREADABLE] line. A host
+# without a retired copy of a withdrawn entry with a successor, a fresh install among them, does not print a line. Runs
+# as root without the lock.
 status_assets_successors() {
     local listing entry successor successor_set install
     local -a sets=()
@@ -5466,8 +5470,8 @@ layout_list() {
 # whose malformed value takes the default). The lock bounds how long a run waits for another; the deadline bounds
 # the run holding it, which an open blocked on a FIFO at a row's path would otherwise hold until the host is restarted.
 # Past it the collector and its direct children take SIGTERM, then SIGKILL a second later, which ends the lock's
-# holders, and the command reports MSG-H8U2 at exit 1: the run did not complete its table, so it is a failure and not
-# a cap.
+# holders, and the command reports MSG-H8U2 at exit 1: the run did not complete its table, so it is a failure
+# and not a cap.
 layout_reconcile() {
     local without_rpm=0 refusal="" collector_fd collector_pid reconcile_status=0 layout_line line_tag entry_path
     local finding_field changed_count=0 refused_count=0 error_count=0
@@ -5537,8 +5541,8 @@ layout_reconcile() {
 }
 
 system_layout_dispatch() {
-    # `list` is the zero-argument default, and an option after `layout` is the list's. A bare `system layout` has no
-    # word to shift, and a failed `shift` ends the command silently under `set -e`.
+    # `list` is the zero-argument default, and an option after `layout` is the list's. A bare `system layout`
+    # has no word to shift, and a failed `shift` ends the command silently under `set -e`.
     local verb="${1:-list}"
     case "${verb}" in
         list)      [[ $# -eq 0 ]] || shift; layout_list "$@" ;;

@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/services.lib.sh
 # Single source of the systemd units the stack relies on, their purpose, and how to bring each back. Shared
-# by `atr status` (the full report) and the launch wrapper's pre-launch health warning (critical system units only),
-# so the detection and the canonical purpose/remedy text live here ONCE and each consumer only formats -- no duplicated
-# service knowledge.
+# by `atr status` (the full report) and the launch wrapper's pre-launch health warning (critical system units
+# only), so the detection and the canonical purpose/remedy text live here ONCE and each consumer only formats --
+# no duplicated service knowledge.
 #
 # Pure data + detection: this library does not render output (no msg.lib dependency). A consumer sources it, scans,
 # and formats the result however it likes (a framed warn at launch, a plain table in `status`).
@@ -13,8 +13,8 @@
 # except a Type=oneshot service, judged by the result of its last run (_ai_tools_services__read_live_state). A unit
 # in the sandbox account's own `systemd --user manager` is not reachable from the operator's session at all --
 # the machine transport needs root and no NOPASSWD rule grants it -- so its state comes from a LAST-RUN STAMP the unit
-# writes to a path the operator can read (/var/opt/ai-tools/state), and from the one live fact that IS readable: whether
-# its unit file is installed. Both scopes therefore distinguish a unit that is absent from one that is present
+# writes to a path the operator can read (/var/opt/ai-tools/state), and from the one live fact that IS readable:
+# whether its unit file is installed. Both scopes therefore distinguish a unit that is absent from one that is present
 # and in some state, so a unit an optional package never installed is reported as such rather than as something this
 # host merely cannot see.
 #
@@ -112,9 +112,9 @@ ai_tools_services__read_stamp_field() {
 }
 
 # ai_tools_services__is_stamp_unwritten <stamp-path>  -- succeed when the stamp is a readable regular file (not
-# a symlink) that is EMPTY: the state the package seeds it in and the unit's first run replaces, so a reader tells "no
-# run has happened yet" from "the record cannot be read". Absent, a symlink, unreadable, or holding any content fails,
-# so a corrupt stamp keeps reading as unknown. No output.
+# a symlink) that is EMPTY: the state the package seeds it in and the unit's first run replaces, so a reader tells
+# "no run has happened yet" from "the record cannot be read". Absent, a symlink, unreadable, or holding any content
+# fails, so a corrupt stamp keeps reading as unknown. No output.
 ai_tools_services__is_stamp_unwritten() {
     local stamp="${1:-}"
     [[ -n "${stamp}" && ! -L "${stamp}" && -f "${stamp}" && -r "${stamp}" && ! -s "${stamp}" ]]
@@ -127,9 +127,10 @@ ai_tools_services__is_stamp_unwritten() {
 _AI_TOOLS_SERVICES__SANDBOX_ACCOUNT=""
 # How long a live probe of that manager may take. It crosses the system bus into another account's manager, so a manager
 # that is wedged rather than merely down must cost a bounded wait and then the answer this library gave before there was
-# a transport at all -- never a status report that hangs. Overridable so a test can drive the timeout path without
-# waiting on it. A value outside ^[1-9][0-9]*$ refuses the probe, so the stamp answers: timeout(1) reads `0` as no bound
-# at all, and a value it rejects as an interval ends the probe as a failure the reader would take for the manager's.
+# a transport at all -- never a status report that hangs. Overridable so a test can drive the timeout path
+# without waiting on it. A value outside ^[1-9][0-9]*$ refuses the probe, so the stamp answers: timeout(1) reads `0`
+# as no bound at all, and a value it rejects as an interval ends the probe as a failure the reader would take
+# for the manager's.
 : "${AI_TOOLS_SERVICE_LIVE_TIMEOUT:=5}"
 
 # ai_tools_services__set_sandbox_account <name>  -- name the sandbox account, which is what offers the live probe
@@ -204,10 +205,11 @@ ai_tools_services__is_oneshot_unrun() {
 # in <scope>'s manager, or 'unknown' where _ai_tools_services__run_systemctl refuses that scope. ALWAYS returns 0. It
 # reports what is running now; the stamp and the freshness window are read by ai_tools_services__evaluate_stamp.
 #
-# A Type=oneshot service is 'inactive' whenever it is HEALTHY -- it runs, does its work and exits -- so is-active cannot
-# judge it and would read every successful run as 'down'. Its verdict is the result of its last run instead, which is
-# also the only way a run that failed hours ago is still visible. Read from the unit's own type, so a oneshot added
-# later does not need a registry field: the property is what makes is-active meaningless, not this unit's identity.
+# A Type=oneshot service is 'inactive' whenever it is HEALTHY -- it runs, does its work and exits -- so is-active
+# cannot judge it and would read every successful run as 'down'. Its verdict is the result of its last run instead,
+# which is also the only way a run that failed hours ago is still visible. Read from the unit's own type, so a oneshot
+# added later does not need a registry field: the property is what makes is-active meaningless, not this unit's
+# identity.
 #
 # Each property is read through _ai_tools_services__read_unit_property_checked, and a read that did not complete prints
 # 'unknown': a failed Type read would otherwise judge a oneshot by is-active, and a failed Result read would report
@@ -331,9 +333,9 @@ _ai_tools_services__is_user_unit_installed() {
 #
 # <live> is what the unit's own manager says right now, or `unknown` where it could not be reached -- which is every
 # unprivileged caller. It is authoritative for `down`, and for `failed` with one exception: those are facts
-# about the manager now, which a stamp -- a record of a run that has already ended -- does not revise. `active` is NOT
-# authoritative, because for a timer it says the schedule is loaded rather than that runs are happening; it becomes
-# the answer only where the stamp declines to give one, and it never overrides staleness.
+# about the manager now, which a stamp -- a record of a run that has already ended -- does not revise. `active`
+# is NOT authoritative, because for a timer it says the schedule is loaded rather than that runs are happening; it
+# becomes the answer only where the stamp declines to give one, and it never overrides staleness.
 #
 # The exception is a run the stamp classifies as `skipped` in 'result' mode, where <live_exit> (the manager's
 # ExecMainStatus) and <stamp_exit> (the stamp's EXIT_CODE) are both non-empty and equal. nvm-update.sh exits 3
@@ -418,8 +420,8 @@ ai_tools_services__parse_timespan_seconds() {
 
 # ai_tools_services__evaluate_timer_stamp <state> <skew> <allowance>  -- the pure decision about a `Persistent=` TIMER
 # STAMP: PRINT one of ok|future|absent|unreadable from readings already taken. No I/O, ALWAYS returns 0, so it is driven
-# over its truth table (tests/unit/services.sh). systemd compares the stamp's mtime at timer start to decide whether
-# a window was missed.
+# over its truth table (tests/unit/services.sh). systemd compares the stamp's mtime at timer start to decide
+# whether a window was missed.
 #
 #   <state>      ok | absent | unreadable, from the caller's stat of the file.
 #   <skew>       seconds the mtime is dated ahead of now, 0 when it is not, empty when it could not be computed.
@@ -441,8 +443,8 @@ ai_tools_services__evaluate_timer_stamp() {
 }
 
 # ai_tools_services__read_state <unit> <scope> [stamp] [stamp_mode] [max_age]  -- PRINT one of
-# active|skipped|down|failed|stale|absent|unknown; the state is the stdout value and the function ALWAYS returns 0 (so
-# a `state="$(...)"` capture is safe under `set -e` -- no consumer reads the exit status).
+# active|skipped|down|failed|stale|absent|unknown; the state is the stdout value and the function ALWAYS returns 0
+# (so a `state="$(...)"` capture is safe under `set -e` -- no consumer reads the exit status).
 # ai_tools_services__read_record_state takes a whole record and is what consumers call.
 #   active  -- the unit is running (is-active), or its stamp records a recent healthy run.
 #   skipped -- the last run ended in a transient condition it did not cause and could not fix
@@ -469,11 +471,11 @@ ai_tools_services__read_state() {
     # 'unknown' rather than guessed. Every input is gathered here and the verdict is decided by the pure verdict
     # function, so the policy is unit-testable without a manager to query or a privilege to hold.
     if [[ "${scope}" != system ]]; then
-        # Installed at all? A unit shipped by an OPTIONAL package is legitimately absent (the nvm-update pair without
-        # the nodejs integration), and "this host cannot query it" is the wrong thing to say about a unit that is not
-        # there -- it invites the operator to chase a unit no package installed. The unit FILE is readable even though
-        # the manager is not, so this one question is answerable from here; asked first, so it beats any stale stamp
-        # an uninstall left behind.
+        # Installed at all? A unit shipped by an OPTIONAL package is legitimately absent (the nvm-update pair
+        # without the nodejs integration), and "this host cannot query it" is the wrong thing to say about a unit
+        # that is not there -- it invites the operator to chase a unit no package installed. The unit FILE is readable
+        # even though the manager is not, so this one question is answerable from here; asked first, so it beats any
+        # stale stamp an uninstall left behind.
         if ! _ai_tools_services__is_user_unit_installed "${unit}"; then printf 'absent'; return 0; fi
         ai_tools_services__evaluate_stamp \
             "$(_ai_tools_services__read_live_state "${unit}" "${scope}")" \
@@ -489,8 +491,8 @@ ai_tools_services__read_state() {
     if ! command -v systemctl >/dev/null 2>&1; then
         printf 'unknown'; return 0
     fi
-    # Installed at all? Asked before the live reading, so a unit that no package installed reports 'absent' rather than
-    # taking the live reading's verdict on a unit that is not there.
+    # Installed at all? Asked before the live reading, so a unit that no package installed reports 'absent' rather
+    # than taking the live reading's verdict on a unit that is not there.
     if ! systemctl cat -- "${unit}" >/dev/null 2>&1; then
         printf 'absent'; return 0
     fi
@@ -511,9 +513,9 @@ ai_tools_services__read_record_state() {
 # manager where that manager reports the unit's file changed since it loaded it (NeedDaemonReload=yes): a start
 # before the reload runs the definition the manager holds, not the file the last install wrote. The reload is
 # `sudo systemctl daemon-reload` for a system unit, and for a sandbox-user unit
-# `sudo systemctl --user -M <account>@.host daemon-reload`, read only where the live reading of that manager can be
-# made (a root caller that named the account); a sandbox-user record carries no remedy of its own, so the reload
-# prints alone there. A record with neither prints nothing. ALWAYS returns 0.
+# `sudo systemctl --user -M <account>@.host daemon-reload`, read only where the live reading of that manager can be made
+# (a root caller that named the account); a sandbox-user record carries no remedy of its own, so the reload prints alone
+# there. A record with neither prints nothing. ALWAYS returns 0.
 ai_tools_services__read_remedy() {
     local remedy unit scope reload=""
     remedy="$(ai_tools_services__get_field "$1" 6)"

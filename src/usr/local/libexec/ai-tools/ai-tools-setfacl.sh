@@ -14,12 +14,12 @@
 # `_safe_setfacl` returns 2 on ai_tools_owner_only__is_owner_only): it strips the sandbox residue such a path carries
 # instead, and a skipped directory takes its subtree with it, no grant inside being reachable through it. What the seal
 # is, what the strip removes and why `setfacl -m` on a sealed path would grant are owner-only.lib.sh's. A path whose ACL
-# holds an entry for another account or group that the mask this walk writes would bring into effect, or whose ACL did
-# not read, is left as it is but for its bits for other accounts, which come off; a directory takes its subtree with it,
-# and a project root left so takes the `--with-git` pass with it and exits 4 for an entry and 5 for an ACL that did not
-# read (ownership-and-hooks.rule.md, ref-section-y9z4). Every skip is counted and reported: on the project ROOT it means
-# the sandbox account has no way into the tree, and under `--with-git` it means the history the operator asked to share
-# was not shared.
+# holds an entry for another account or group that the mask this walk writes would bring into effect, or whose ACL
+# did not read, is left as it is but for its bits for other accounts, which come off; a directory takes its subtree
+# with it, and a project root left so takes the `--with-git` pass with it and exits 4 for an entry and 5 for an ACL
+# that did not read (ownership-and-hooks.rule.md, ref-section-y9z4). Every skip is counted and reported: on the project
+# ROOT it means the sandbox account has no way into the tree, and under `--with-git` it means the history the operator
+# asked to share was not shared.
 #
 # Under `--remove-other-bits` the walk makes the same reading on every path it reaches and writes one thing: it takes
 # the permissions for others (o=) off each path it leaves for another account's entry or for an ACL that did not read.
@@ -289,8 +289,8 @@ _is_allowed  "${canonical}" || exit 0
 # through /proc/self/fd, re-checking it is still the same inode, at <path> (ai_tools_safe_paths__is_pinned_fd_at_path,
 # safe-paths.lib.sh). Directories get the access AND default ACL; regular files the access ACL only. Mirrors
 # ai-tools-setgid's pinned-fd apply. Returns 0 on apply; 9 for a path gone at the pin, a confirmed absence
-# (ai_tools_safe_paths__is_path_absent); and 1 for a pin that failed for any other reason and for a write that did not
-# take, with the operation in _AI_TOOLS_SETFACL__FAILED_OPERATION. A write that did not take ends the call,
+# (ai_tools_safe_paths__is_path_absent); and 1 for a pin that failed for any other reason and for a write
+# that did not take, with the operation in _AI_TOOLS_SETFACL__FAILED_OPERATION. A write that did not take ends the call,
 # so after a failed regroup the path does not take a mask, an entry or a default ACL. Under `gitfile` (the project's
 # `.git` entry, which the main walk hands over by name) the pinned object takes the ACL only as a regular file,
 # the pointer a worktree or a submodule carries, and returns 5 as anything else: a `.git` directory is the `--with-git`
@@ -298,9 +298,10 @@ _is_allowed  "${canonical}" || exit 0
 # the directory treated as the pointer. Returns 2 for an owner-only path, with _AI_TOOLS_SETFACL__STRIP_FAILED true
 # where a removal of its sandbox residue did not take. Returns 6 for a path left for another account's entry,
 # with the entry in _AI_TOOLS_SETFACL__LEFT_ENTRY, and 7 for one whose ACL did not read; either way
-# _AI_TOOLS_SETFACL__OTHER_BITS_KEPT says whether the bits for other accounts stayed on it after a removal that did not
-# take, and _AI_TOOLS_SETFACL__OTHER_BITS_REMOVED whether this call took them off. Under `--remove-other-bits`
-# an owner-only path keeps its residue, and a path the reading does not leave returns 8 without a write.
+# _AI_TOOLS_SETFACL__OTHER_BITS_KEPT says whether the bits for other accounts stayed on it after a removal
+# that did not take, and _AI_TOOLS_SETFACL__OTHER_BITS_REMOVED whether this call took them off.
+# Under `--remove-other-bits` an owner-only path keeps its residue, and a path the reading does not leave returns 8
+# without a write.
 _AI_TOOLS_SETFACL__LEFT_ENTRY="" _AI_TOOLS_SETFACL__OTHER_BITS_KEPT=false _AI_TOOLS_SETFACL__OTHER_BITS_REMOVED=false
 _AI_TOOLS_SETFACL__FAILED_OPERATION="" _AI_TOOLS_SETFACL__STRIP_FAILED=false
 _safe_setfacl() {
@@ -346,8 +347,8 @@ _safe_setfacl() {
     # raises its mask from --- to rw- and hands the agent EFFECTIVE read/write while `ls -l` still
     # shows `-rw-------` and only the trailing `+` hints anything changed. Strip the residue the path carries instead
     # (owner-only.lib.sh), and report it: an owner-only .git under `--with-git` is a deliberate no-op the operator has
-    # to be told about, not a share that quietly skipped. A removal of the residue that did not take is a write that
-    # failed, and the strip names it apart from a path without residue.
+    # to be told about, not a share that quietly skipped. A removal of the residue that did not take is a write
+    # that failed, and the strip names it apart from a path without residue.
     if ai_tools_owner_only__is_owner_only "${got_mode}"; then
         if ! ${REMOVE_OTHER_BITS}; then
             ai_tools_owner_only__strip_sandbox_residue "${fd}" "${got_ftype}" "${got_grp}" "${got_mode}" \
@@ -489,10 +490,10 @@ _ai_tools_setfacl__record_failed_path() {
         "AI_TOOLS_PATH=$1" "AI_TOOLS_RESULT=failed"
 }
 
-# _ai_tools_setfacl__report_walk_failures <scope> <failed-paths> <listing-status> <listing-error> -- warn, and log, how
-# many paths a walk could not write, and that its listing did not complete where find's status, carried by the listing's
-# end record, is not 0, with the first line find wrote to stderr where log.lib.sh's sanitizer loaded to print it.
-# <scope> is empty for the main walk and ` under .git` for that pass.
+# _ai_tools_setfacl__report_walk_failures <scope> <failed-paths> <listing-status> <listing-error> -- warn, and log,
+# how many paths a walk could not write, and that its listing did not complete where find's status, carried
+# by the listing's end record, is not 0, with the first line find wrote to stderr where log.lib.sh's sanitizer loaded
+# to print it. <scope> is empty for the main walk and ` under .git` for that pass.
 _ai_tools_setfacl__report_walk_failures() {
     local scope="$1" listing_status="$3" listing_error="$4" paths scanned="the project"
     local -i failed="$2"
@@ -518,9 +519,9 @@ _ai_tools_setfacl__report_walk_failures() {
     fi
 }
 
-# _ai_tools_setfacl__log_left_path <path> <kind> -- log a path the walk left, for another account's entry (`entry`) or
-# for an ACL that did not read (`unread`), with what became of its permissions for others: removed, kept after
-# a removal that did not take, or none to remove.
+# _ai_tools_setfacl__log_left_path <path> <kind> -- log a path the walk left, for another account's entry (`entry`)
+# or for an ACL that did not read (`unread`), with what became of its permissions for others: removed, kept
+# after a removal that did not take, or none to remove.
 _ai_tools_setfacl__log_left_path() {
     local other_bits="none to remove"
     ! ${_AI_TOOLS_SETFACL__OTHER_BITS_REMOVED} || other_bits="removed"
@@ -537,10 +538,11 @@ _ai_tools_setfacl__log_left_path() {
 # Walk the project's directories and files (skipping heavy trees, one filesystem) and ACL each. find emits a dir
 # before its contents (pre-order), so when a dir is '!'-excluded or secret-named we record it as a skip-prefix and skip
 # its whole subtree; an excluded/secret regular file is skipped on its own. The listing closes its stream with an end
-# record carrying find's status and the first line it wrote to stderr, so the walk reads the listing's status apart from
-# its own: `-ignore_readdir_race` keeps a path removed between the directory read and its stat from failing the listing,
-# and any other non-zero status is a listing that did not complete. find's stdout goes to the walk through descriptor 3
-# while its stderr is captured. Every path is absolute, so the first field that is not one is the record.
+# record carrying find's status and the first line it wrote to stderr, so the walk reads the listing's status apart
+# from its own: `-ignore_readdir_race` keeps a path removed between the directory read and its stat from failing
+# the listing, and any other non-zero status is a listing that did not complete. find's stdout goes to the walk
+# through descriptor 3 while its stderr is captured. Every path is absolute, so the first field that is not one is
+# the record.
 ai_tools_skip_dirs__build_find_expression setfacl '' "${canonical}"
 declare -a expr=( "${canonical}" -ignore_readdir_race -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" \
                   '(' -type d -o -type f ')' -print0 )
@@ -579,8 +581,8 @@ declare -i applied=0 walk_status=0
                 0) applied=$(( applied + 1 )) ;;
                 1) failed=$(( failed + 1 )); _ai_tools_setfacl__record_failed_path "${p}" ;;
                 2) # A skipped DIRECTORY keeps its whole subtree out of the walk: an unreachable directory's contents
-                   # cannot be granted through it, and descending would grant paths the operator sealed off
-                   # at the parent. A strip that did not take is a write that failed, the path counted once.
+                   # cannot be granted through it, and descending would grant paths the operator sealed
+                   # off at the parent. A strip that did not take is a write that failed, the path counted once.
                    if ${_AI_TOOLS_SETFACL__STRIP_FAILED}; then
                        failed=$(( failed + 1 )); _ai_tools_setfacl__record_failed_path "${p}"
                    else
@@ -613,8 +615,8 @@ declare -i applied=0 walk_status=0
                     fi ;;
             esac
         done
-        # The counts are local to this subshell (pipe); log them here. A project root the walk left is a walk that did
-        # not apply, logged as failed like a write that did not take.
+        # The counts are local to this subshell (pipe); log them here. A project root the walk left is a walk
+        # that did not apply, logged as failed like a write that did not take.
         walk_result=ok
         (( failed == 0 && root_left_status == 0 )) && [[ "${listing_end}" == 0 ]] || walk_result=failed
         if ${REMOVE_OTHER_BITS}; then
@@ -650,8 +652,8 @@ declare -i applied=0 walk_status=0
         _ai_tools_setfacl__report_left_paths "" "${left_entry}" "${left_unread}" "${kept_entry}" "${kept_unread}"
         _ai_tools_setfacl__report_walk_failures "" "${failed}" "${listing_end}" "${listing_error}"
         # The counts are this subshell's, so a project root the walk left, and a walk that did not complete, reach
-        # the rest of the run as the status: 10 for a root left for an entry, 12 for one whose ACL did not read,
-        # ahead of 13 for a path the walk could not write or a listing that did not complete.
+        # the rest of the run as the status: 10 for a root left for an entry, 12 for one whose ACL did not read, ahead
+        # of 13 for a path the walk could not write or a listing that did not complete.
         if (( root_left_status == 6 )); then exit 10; fi
         if (( root_left_status == 7 )); then exit 12; fi
         if [[ "${walk_result}" != ok ]]; then exit 13; fi
@@ -673,9 +675,9 @@ fi
 # .git normalization (opt-in via `--with-git`): the main walk skips .git, but when the operator intends the agent
 # to share git history, normalize it here in one pass -- group GROUP + setgid on its dirs and the same default+access
 # group ACL, so commits the operator makes stay agent-accessible. Secret-named and '!'-excluded entries are still
-# skipped (a stray credential committed into .git stays private). A `.git` FILE (submodule/worktree pointer) is not
-# a tree to normalize, so the `-d` guard skips it. Idempotent. The loop runs in this shell (process substitution, not
-# a pipe), so the counter survives, and its listing closes with the end record the main walk's does. A project root
+# skipped (a stray credential committed into .git stays private). A `.git` FILE (submodule/worktree pointer)
+# is not a tree to normalize, so the `-d` guard skips it. Idempotent. The loop runs in this shell (process substitution,
+# not a pipe), so the counter survives, and its listing closes with the end record the main walk's does. A project root
 # the main walk left for another account's entry, or for an ACL that did not read, takes `.git` with it: the pass keeps
 # a skip list of its own, and `.git` sits under the root the walk left.
 gitdir="${canonical}/.git"

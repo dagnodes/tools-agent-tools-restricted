@@ -5,9 +5,9 @@
 # `ai-tools-admin operators add` asks with, ai-tools.status re-checks with, and `ai-tools-admin system bootstrap`
 # reports from.
 #
-# What makes it worth pinning is the direction each answer sends an operator. A launcher resolving to a file other than
-# the wrapper means typing its name starts an UNCONFINED agent, so a verdict that read that state as fine would turn
-# the one question standing between an operator and an unsandboxed session into a formality -- while a verdict
+# What makes it worth pinning is the direction each answer sends an operator. A launcher resolving to a file other
+# than the wrapper means typing its name starts an UNCONFINED agent, so a verdict that read that state as fine would
+# turn the one question standing between an operator and an unsandboxed session into a formality -- while a verdict
 # that cried shadow on an unreadable probe would teach them to ignore it. So the truth table is driven whole, in both
 # directions, and the two inputs that reach a shell or a terminal -- the launcher name interpolated into a command run
 # as another account, and the path that command prints back -- are driven through the shapes they must refuse.

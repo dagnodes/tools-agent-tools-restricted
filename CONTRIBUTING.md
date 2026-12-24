@@ -5,11 +5,11 @@ Issues](https://github.com/dagnodes/tools-agent-tools-restricted/issues);
 a minimal reproduction and redacted logs help. Report a suspected vulnerability
 privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-The project does not accept external source contributions at this time: no
-code, tests, documentation or other files, whether in a pull request, an issue
-or an email. Pull requests are open to repository collaborators only. You may
-fork, modify and share the project under its [license](#license); a fork's
-changes do not reach this repository.
+The project does not accept external source contributions at this time:
+no code, tests, documentation or other files, whether in a pull request,
+an issue or an email. Pull requests are open to repository collaborators only.
+You may fork, modify and share the project under its [license](#license);
+a fork's changes do not reach this repository.
 
 The rest of this page covers setting up a checkout, running the checks a pull
 request is expected to pass, and the conventions for commits, documentation,
@@ -65,8 +65,8 @@ in [`docs/tests/index.md`](docs/tests/index.md); how a test is written is
 in `.claude/rules/tests.rule.md`.
 
 For a full package-build, install, and confined-launch smoke test
-in a throwaway container: `make -C packaging rpmtest-rocky9` (or
-`rpmtest-rocky10`, `rpmtest-fedora44`).
+in a throwaway container: `make -C packaging rpmtest-rocky9`
+(or `rpmtest-rocky10`, `rpmtest-fedora44`).
 
 ## Linting
 
@@ -87,8 +87,8 @@ which events run the container smoke test is in `docs/development/release.md`.
 ## Commit style
 
 Commit messages follow `type(scope): summary` (`feat`, `fix`, `docs`, `test`,
-`chore`, `refactor`) — check `git log` for examples. Keep the "why"
-in the body, not the title.
+`chore`, `refactor`) — check `git log` for examples. Keep
+the "why" in the body, not the title.
 
 ### AI-assisted commits
 

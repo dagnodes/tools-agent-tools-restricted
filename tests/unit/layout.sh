@@ -260,8 +260,8 @@ expect_read "an absent optional row"             "$(entry "${FX}/none" file "${m
 expect_read "a directory where a file belongs"   "$(entry "${FX}/dir" file "${me}" 0644 - ai-tools-base files)" "directory type-mismatch"
 expect_read "a dangling link"                    "$(entry "${FX}/dangling" link "${me}" 0777 - ai-tools-base files)" "link missing"
 expect_read "a link whose target exists"         "$(entry "${FX}/goodlink" link "${me}" 0777 - ai-tools-base files)" "link"
-# A stat that exits 0 with a fourth line, as an account name holding a line feed would print: the one read gave no
-# value, so the row is the type's unreadable with its detail, and no owner or mode finding follows.
+# A stat that exits 0 with a fourth line, as an account name holding a line feed would print: the one read gave
+# no value, so the row is the type's unreadable with its detail, and no owner or mode finding follows.
 at_file="$(entry "${FX}/file" file nobody:nobody 0600 - ai-tools-base -)"
 got="$(stat() { printf 'regular file\nsplit\nname:group\n644\n'; }
        declare -A rd_state=(); declare -a rd_findings=()
@@ -472,9 +472,9 @@ if (( EUID == 0 )); then
     else
         fail "the registry row: without a legacy file '${row_current}', beside one '${row_legacy}'"
     fi
-    # Each dynamic row passes the validator before it is listed. An operator whose name carries a dot has its rows;
-    # one whose primary group carries a space has none, and each of its rows is an `error` line naming the path and
-    # the owner (getent and id stubbed for those names alone, the homes real directories under the testdir).
+    # Each dynamic row passes the validator before it is listed. An operator whose name carries a dot has its rows; one
+    # whose primary group carries a space has none, and each of its rows is an `error` line naming the path
+    # and the owner (getent and id stubbed for those names alone, the homes real directories under the testdir).
     dyn_dot_home="${TESTDIR}/home/null.pointer" dyn_space_home="${TESTDIR}/home/spaced"
     mkdir -p "${dyn_dot_home}" "${dyn_space_home}"
     printf 'OPERATORS="%s,null.pointer,spaced"\n' "${PROJECTS_USER}" > "${OPERATOR_CONF}"
@@ -1419,8 +1419,8 @@ fi
 
 section "layout: the command's option grammar"
 # The admin helper is sourced rather than run (it stops before its dispatch), each case in a fresh shell since
-# the helper and the harness both declare SANDBOX_USER readonly, so the grammar is driven without root and without
-# an installed library: every refusal here is answered before the library loads.
+# the helper and the harness both declare SANDBOX_USER readonly, so the grammar is driven without root
+# and without an installed library: every refusal here is answered before the library loads.
 ADMIN="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-admin.sh"
 # admin_layout <argument>... : dispatch `system layout` with the arguments in a fresh shell; prints both streams
 # and `rc=<status>` last.
@@ -1473,8 +1473,8 @@ fi
 section "layout: the boundary pair"
 # Every boundary row names the gate that refuses its reader and the two test files that drive the pair: the runtime file
 # drives the gate (on the deployed path, or on a fixture the literal names) and the boundary file probes the path
-# as the sandbox account. A file cited here holds the literal, so the map and the files stay in lockstep; a row without
-# a runtime file is a gap the planner's table holds, recorded as a note.
+# as the sandbox account. A file cited here holds the literal, so the map and the files stay in lockstep; a row
+# without a runtime file is a gap the planner's table holds, recorded as a note.
 declare -A boundary_map=(
     [/usr/local/lib/ai-tools/keys/dagnodes-package-signing.asc]="mode|0644 root:root|unit/assets-verify.sh:dagnodes-package-signing|boundary/assets.sh:dagnodes-package-signing.asc"
     [/usr/local/lib/ai-tools/keys/dagnodes-package-signing.gpg]="predicate|ai_tools_assets_verify__read_binding|unit/assets-verify.sh:read_binding|boundary/assets.sh:dagnodes-package-signing.gpg"

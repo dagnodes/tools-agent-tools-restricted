@@ -40,8 +40,8 @@ readonly _AI_TOOLS_SECRET_PATTERNS__LOADED=1
 # to a name (appsettings/web/connectionstrings/…) or an environment segment rather than to an extension --
 # secret-handling.rule.md states what a broad '*.*.json' catch-all would quarantine. The two '!' lines exempt
 # the package trees a registry publishes, whose files carry names the patterns match, wherever their globs match.
-# /usr/share/ai-tools/secret-patterns carries the same set as a file an operator appends from, which this loader does
-# not read; tests/unit/secret-patterns.sh holds the two equal, so a change to the set edits both in one commit.
+# /usr/share/ai-tools/secret-patterns carries the same set as a file an operator appends from, which this loader
+# does not read; tests/unit/secret-patterns.sh holds the two equal, so a change to the set edits both in one commit.
 readonly -a _AI_TOOLS_SECRET_PATTERNS__DEFAULTS=(
     '.env' '.env.*' '*.env' 'env' '.envrc' '.environment' '.environment.*' 'environment'
     'secret' 'secrets' 'usersecrets' 'private' 'secret.*' 'secrets.*' '*.secret'
@@ -281,10 +281,10 @@ _ai_tools_secret_patterns__format_list() {
 # ai_tools_secret_patterns__is_exempt_path <path>: return 0 when a loaded exemption covers <path> or an ancestor of it,
 # with AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION holding the first that does, as the set in force holds it: a `glob`
 # exemption as written, a `path` exemption as its real path. Return 1, with the variable empty, when none covers it; 3
-# while the loaded file is refused; and the finder's own status, neither 0 nor 1, for a match the library could not
-# make, with the variable empty on each. Reads the exemptions alone, so it answers for a path whose name no pattern
-# matches as for one whose name does. A `glob` exemption covers through ai_tools_conf__find_covering_path; a `path`
-# exemption covers itself and the paths under it by string comparison, so no character of a real path is read
+# while the loaded file is refused; and the finder's own status, neither 0 nor 1, for a match the library
+# could not make, with the variable empty on each. Reads the exemptions alone, so it answers for a path whose name
+# no pattern matches as for one whose name does. A `glob` exemption covers through ai_tools_conf__find_covering_path;
+# a `path` exemption covers itself and the paths under it by string comparison, so no character of a real path is read
 # as a pattern, bash's extended patterns among them, which `[[ == ]]` matches whatever extglob is set to. Each kind
 # matches case-sensitively, and the caller's nocasematch setting is restored. <path> is the canonical absolute path
 # the caller holds: a glob-free exemption is matched by its real path alone. Loads the set on first call.

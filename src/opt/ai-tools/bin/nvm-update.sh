@@ -100,18 +100,18 @@ skip() {
 # either. Best-effort by construction: it must never turn a successful update into a failed unit, so every step
 # tolerates failure and the function always returns 0.
 #
-# TRIGGER says whether SYSTEMD started this run, which is what makes the run evidence about the TIMER rather than only
-# about the update: no state nvm-update.timer publishes is reachable from an operator session, so `atr status` infers
-# its health from a run having happened -- and a run this script did by hand is no evidence about a schedule. systemd
-# sets INVOCATION_ID for every unit it starts, so its presence separates the two. A run started by hand
+# TRIGGER says whether SYSTEMD started this run, which is what makes the run evidence about the TIMER rather
+# than only about the update: no state nvm-update.timer publishes is reachable from an operator session, so `atr status`
+# infers its health from a run having happened -- and a run this script did by hand is no evidence about a schedule.
+# systemd sets INVOCATION_ID for every unit it starts, so its presence separates the two. A run started by hand
 # THROUGH the manager (`systemctl --user start nvm-update.service`) is indistinguishable from a triggered one and counts
 # as `unit`; the inference is bounded to systemd-started runs, not to scheduled ones.
 #
-# It REWRITES the existing file rather than creating one: the stamp is owned by this account inside a directory that is
-# not, which is what confines the added surface to one inode (see the constant it names) -- but it also means the file
-# must already exist, so an absent one is a broken/partial install and is reported as such rather than silently skipped.
-# A single write of the whole text keeps the window in which a reader sees a partial stamp negligible; should one land
-# there anyway, the reader sees an unparseable RESULT and reports the unit unknown, never a wrong verdict.
+# It REWRITES the existing file rather than creating one: the stamp is owned by this account inside a directory
+# that is not, which is what confines the added surface to one inode (see the constant it names) -- but it also means
+# the file must already exist, so an absent one is a broken/partial install and is reported as such rather than silently
+# skipped. A single write of the whole text keeps the window in which a reader sees a partial stamp negligible; should
+# one land there anyway, the reader sees an unparseable RESULT and reports the unit unknown, never a wrong verdict.
 write_stamp() {
     local rc="$1" result=failed node_version=unknown trigger=manual reason="" text
     # The reports word a skip by its reason, so an exit 3 skip() did not set a reason for reads as a failure.
@@ -216,8 +216,9 @@ npm_output() {
 }
 
 # The two verifiers the run gates activation on: the npm registry signatures (npm-verify.lib.sh) and each agent's
-# entrypoint against its vendor's signed release (entrypoint-verify.lib.sh). Each is root-owned, so one that does not
-# load is a broken install a retry reads the same way: the run ends as a fault here, before its first install.
+# entrypoint against its vendor's signed release (entrypoint-verify.lib.sh). Each is root-owned, so one
+# that does not load is a broken install a retry reads the same way: the run ends as a fault here, before its first
+# install.
 readonly NPM_VERIFY_LIB="/usr/local/lib/ai-tools/npm-verify.lib.sh"
 readonly ENTRYPOINT_VERIFY_LIB="/usr/local/lib/ai-tools/entrypoint-verify.lib.sh"
 # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/npm-verify.lib.sh
@@ -262,8 +263,8 @@ readonly CACHE_CLEANUP_LIB="/usr/local/lib/ai-tools/cache-cleanup.lib.sh"
 # shellcheck source=SCRIPTDIR/../../../usr/local/lib/ai-tools/cache-cleanup.lib.sh
 source "${CACHE_CLEANUP_LIB}" 2>/dev/null || true
 
-# entrypoint_blocked[<launcher>] : set where a declared release manifest exists but the freshly installed entrypoint did
-# not verify against it AND the operator required verification. The repoint loop skips those launchers. Populated
+# entrypoint_blocked[<launcher>] : set where a declared release manifest exists but the freshly installed entrypoint
+# did not verify against it AND the operator required verification. The repoint loop skips those launchers. Populated
 # by verify_agent_entrypoints.
 declare -A entrypoint_blocked=()
 entrypoint_unverified=0
@@ -372,8 +373,8 @@ relink_agent_launchers() {
 }
 
 # agent_package_version <entrypoint>: print the MAJOR.MINOR.PATCH the package beside the entrypoint declares, walking
-# up to the nearest package.json. Bounded read; anything not semver yields an empty string, so a crafted value cannot
-# become part of a URL.
+# up to the nearest package.json. Bounded read; anything not semver yields an empty string, so a crafted value
+# cannot become part of a URL.
 agent_package_version() {
     local dir="${1%/*}" declared
     for _ in 1 2 3; do
@@ -562,12 +563,12 @@ prune_npm_cache() {
 }
 
 # main: resolve the latest LTS in the vMAJOR series (or take it from $1), remove a disabled agent's package left
-# in the toolchain, audit the registry signatures of the tree in use, install the target under /opt/ai-tools if not
-# already active, refresh the sandbox global tools -- reinstalling rather than updating an enabled agent's package
-# that does not hold the entrypoint its manifest declares -- with every install script held back, verify the installed
-# tree's registry signatures, run the scripts, re-link each versioned launcher at the target its manifest declares,
-# repoint each enabled agent's stable /opt/ai-tools/bin/<launcher> symlink at the versioned binary, prune superseded
-# versions, and empty npm's content cache.
+# in the toolchain, audit the registry signatures of the tree in use, install the target under /opt/ai-tools
+# if not already active, refresh the sandbox global tools -- reinstalling rather than updating an enabled agent's
+# package that does not hold the entrypoint its manifest declares -- with every install script held back, verify
+# the installed tree's registry signatures, run the scripts, re-link each versioned launcher at the target its manifest
+# declares, repoint each enabled agent's stable /opt/ai-tools/bin/<launcher> symlink at the versioned binary, prune
+# superseded versions, and empty npm's content cache.
 # args:  optional target Node version override (e.g. v22.15.0)
 main() {
     local target_version="${1:-}"
@@ -655,9 +656,10 @@ main() {
     if [[ -z "${target_version}" ]]; then
         command -v curl >/dev/null 2>&1 || die "curl required to resolve the latest version"
         # The `|| true` is load-bearing, the same way the emitters' is. A BARE assignment takes the exit status of its
-        # command substitution, so under `set -e -o pipefail` a registry this host cannot reach (or a grep with no
-        # match) aborts the updater ON THIS LINE -- silently, since nvm's own error is discarded and the die never runs.
-        # Absorbing the status here is what lets the emptiness be REPORTED, by the check that was always meant to.
+        # command substitution, so under `set -e -o pipefail` a registry this host cannot reach (or a grep
+        # with no match) aborts the updater ON THIS LINE -- silently, since nvm's own error is discarded and the die
+        # never runs. Absorbing the status here is what lets the emptiness be REPORTED, by the check that was always
+        # meant to.
         target_version="$(
             nvm ls-remote --lts "v${major}" 2>/dev/null \
                 | grep -oP 'v[0-9]+\.[0-9]+\.[0-9]+' \
@@ -717,9 +719,10 @@ main() {
     fi
     # Which of them are installed without the entrypoint their manifest declares (toolchain.lib.sh), read
     # from the version directory this run installs into, which is what makes the read cover a hole
-    # `nvm reinstall-packages` copied there moments ago as well as one an earlier run left. A library that would not
-    # load leaves the set empty and every package takes the branch it took before -- the state this repairs, not a new
-    # one. What the branch then does, and why the read is keyed on the entrypoint's absence, are in updater.rule.md.
+    # `nvm reinstall-packages` copied there moments ago as well as one an earlier run left. A library
+    # that would not load leaves the set empty and every package takes the branch it took before -- the state this
+    # repairs, not a new one. What the branch then does, and why the read is keyed on the entrypoint's absence, are
+    # in updater.rule.md.
     local version_dir="${nvm_dir}/versions/node/${target_version}"
     local -a repair=()
     if declare -F ai_tools_toolchain__find_incomplete_agents >/dev/null 2>&1; then
@@ -745,10 +748,10 @@ main() {
     unset npm_config_ignore_scripts
     run_install_scripts "${version_dir}" "${tools[@]}"
 
-    # The same read again, now that npm has run and the scripts with it: what it names is a package the install did not
-    # complete, which npm itself reports as a success (updater.rule.md). Each is reported here with the line of npm's
-    # output that names the cause and counted; the run ends as a fault once every complete agent is repointed (the end
-    # of main), so the stamp names the agent no session can start rather than reporting the run as ok.
+    # The same read again, now that npm has run and the scripts with it: what it names is a package the install
+    # did not complete, which npm itself reports as a success (updater.rule.md). Each is reported here with the line
+    # of npm's output that names the cause and counted; the run ends as a fault once every complete agent is repointed
+    # (the end of main), so the stamp names the agent no session can start rather than reporting the run as ok.
     local incomplete_after=0 npm_reason=""
     if declare -F ai_tools_toolchain__find_incomplete_agents >/dev/null 2>&1; then
         local left_agent left_package
@@ -811,9 +814,10 @@ main() {
 
     # Both verdicts are reported LAST, after every agent that is complete and did verify has been repointed, so one
     # agent's state never strands another's update, and each goes through the stamp because that is the only channel
-    # an operator session can read at all -- see the stamp's own section in this file's header. A package still without
-    # its declared entrypoint is a FAULT: the same install on the same host leaves it incomplete until what npm's line
-    # names is fixed, so it is decided ahead of the transient verdict, which a reader takes as a retry.
+    # an operator session can read at all -- see the stamp's own section in this file's header. A package still
+    # without its declared entrypoint is a FAULT: the same install on the same host leaves it incomplete
+    # until what npm's line names is fixed, so it is decided ahead of the transient verdict, which a reader takes
+    # as a retry.
     (( incomplete_after == 0 )) \
         || die MSG-U5N2 "the install left ${incomplete_after} enabled agent(s) without the entrypoint their manifest declares (above, with npm's reason) -- every launch of them is refused until that executable is installed; fix what npm names, then run: atr admin system bootstrap"
     # TRANSIENT rather than failed: no component is broken and that agent is left as it was.

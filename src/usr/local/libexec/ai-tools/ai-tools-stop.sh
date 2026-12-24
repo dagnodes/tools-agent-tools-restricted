@@ -7,8 +7,8 @@
 #
 # THE PROPERTY THIS FILE EXISTS TO HOLD: a stop that is asked for and reported as done HAS HAPPENED. The design
 # that follows from it -- why sessions are found by CGROUP rather than by process tree, why it does not take a target,
-# where containment ends, and the residual failure modes -- is documented once, in stop.rule.md. This header states only
-# what a reader of THIS FILE needs; each function carries its own local mechanism.
+# where containment ends, and the residual failure modes -- is documented once, in stop.rule.md. This header states
+# only what a reader of THIS FILE needs; each function carries its own local mechanism.
 #
 # ── Two inverted conventions, stated here so they are not "fixed" back ───────────────────────
 # For every other component in this project the safe direction is DON'T ACT. For this one it is ACT, and two
@@ -326,8 +326,8 @@ record_incomplete_run() {
 
 # ── Locating the sandbox account's cgroups ───────────────────────────────────────────────────
 # cgroup2_mount -- PRINT the cgroup v2 hierarchy's mount point. Unified hosts mount it at /sys/fs/cgroup; a hybrid host
-# puts v1 controllers there and v2 at /sys/fs/cgroup/unified. Read from /proc/mounts rather than assumed, and with no
-# external command.
+# puts v1 controllers there and v2 at /sys/fs/cgroup/unified. Read from /proc/mounts rather than assumed,
+# and with no external command.
 cgroup2_mount() {
     local mount_point fstype
     while read -r _ mount_point fstype _; do
@@ -360,15 +360,15 @@ resolve_cgroup_layout() {
     # It stays scoped to the ACCOUNT's slice rather than widening to uid alone, which is what keeps the scan off this
     # helper's own `sudo -u` children: those share the account's uid but live in the INVOKING user's slice.
     readonly SANDBOX_SLICE="${CGROUP2_MOUNT}/user.slice/user-${SANDBOX_UID}.slice"
-    # The manager unit, named exactly rather than by basename. It is descended into, and emitted as a session only
-    # where has_own_tasks holds for it; every cgroup in the slice is swept. See find_session_cgroups.
+    # The manager unit, named exactly rather than by basename. It is descended into, and emitted as a session
+    # only where has_own_tasks holds for it; every cgroup in the slice is swept. See find_session_cgroups.
     readonly MANAGER_SERVICE="${SANDBOX_SLICE}/user@${SANDBOX_UID}.service"
 }
 
 # find_session_cgroups -- PRINT one absolute cgroup directory per live session, deepest first. Every directory
 # under the account's manager slice is a candidate, init.scope included, which holds `systemd --user` and its (sd-pam)
-# helper. Recursion is a bash glob walk, so no `find` is needed and a sandbox that forbids external binaries cannot
-# disarm this.
+# helper. Recursion is a bash glob walk, so no `find` is needed and a sandbox that forbids external binaries
+# cannot disarm this.
 find_session_cgroups() {
     [[ -d "${SANDBOX_SLICE}" ]] || return 0
     local -a stack=("${SANDBOX_SLICE}")
@@ -392,8 +392,9 @@ find_session_cgroups() {
             # appears in this file, so there is no name here to differ between EL9, EL10 and Fedora.
             #
             # `init.scope` is therefore enumerated and stopped like anything else, the account's own `systemd --user`
-            # and its (sd-pam) helper included. What that would otherwise break -- the next launch finding no
-            # `--user instance` -- is repaired afterwards by restore_user_manager rather than bought with an exemption.
+            # and its (sd-pam) helper included. What that would otherwise break -- the next launch finding
+            # no `--user instance` -- is repaired afterwards by restore_user_manager rather than bought
+            # with an exemption.
             #
             # ONE cgroup is still special-cased, and it is not an exemption:
             #   user@<uid>.service -- the manager unit. DESCENDED INTO, because its name ends
@@ -490,8 +491,8 @@ session_is_agent() {
 # cgroup_is_step <cgroup-dir> -- succeed for a scope directly under the account's slice, outside its user manager:
 # where logind places a login session scope (`session-cN.scope`: a `sudo -u`, `runuser` or `systemctl --user -M`
 # that crossed pam_systemd) and where sandbox-exec.lib.sh places a root caller's run as the account
-# (`ai-tools-sandbox-exec-*.scope`, a bootstrap's npm step among them). The policy unload's refusal calls either one "a
-# step run as the sandbox account", and the table uses those words. Decided by place, so no unit name appears here.
+# (`ai-tools-sandbox-exec-*.scope`, a bootstrap's npm step among them). The policy unload's refusal calls either one
+# "a step run as the sandbox account", and the table uses those words. Decided by place, so no unit name appears here.
 cgroup_is_step() {
     [[ "${1%/*}" == "${SANDBOX_SLICE}" && "${1##*/}" == *.scope ]]
 }
@@ -520,10 +521,10 @@ proc_status_value() {
 # scope_launcher_uid <cgroup-dir> -- PRINT the real uid of the process that started the scope, or an empty string
 # where it cannot be read. The scope's entry process is the listed pid whose parent is outside the scope -- the launch
 # wrapper's `sudo`, which the launcher's own process exec'd -- and its parent is what ran the launcher: the operator's
-# shell for a launch, whoever typed `sudo -u` or `runuser` for a step. Its real uid is the kernel's credential and not
-# the account's word, which makes the BY column the one attribution here the sandbox account cannot write. A parent
-# that is pid 1 means the starter has exited and the entry process was re-parented, so the function prints an empty
-# string rather than init's uid.
+# shell for a launch, whoever typed `sudo -u` or `runuser` for a step. Its real uid is the kernel's credential
+# and not the account's word, which makes the BY column the one attribution here the sandbox account cannot write.
+# A parent that is pid 1 means the starter has exited and the entry process was re-parented, so the function prints
+# an empty string rather than init's uid.
 scope_launcher_uid() {
     local pid ppid
     local -A in_scope=()
@@ -627,9 +628,9 @@ cgroup_pids() {
 # found, so it is cheaper than collecting every pid to ask a yes/no question.
 #
 # `cgroup.events` is consulted FIRST, because it is the kernel's own answer to exactly this question: its `populated`
-# field is 1 while the cgroup OR ANY DESCENDANT holds a live process, so one read replaces the whole walk and cannot
-# disagree with the kernel's view. It is absent on the root cgroup only, and every target here is a non-root cgroup.
-# The walk remains as the fallback for a kernel or layout that does not present it.
+# field is 1 while the cgroup OR ANY DESCENDANT holds a live process, so one read replaces the whole walk
+# and cannot disagree with the kernel's view. It is absent on the root cgroup only, and every target here is a non-root
+# cgroup. The walk remains as the fallback for a kernel or layout that does not present it.
 #
 # Both paths fail closed: an unreadable or unparseable answer reports LIVE. A cgroup directory that no longer exists is
 # the one failure that reports empty, because that is what a completed kill looks like.
@@ -769,8 +770,8 @@ kill_outright() {
     ! cgroup_is_live "${cgroup_directory}"
 }
 
-# end_session <cgroup-dir> -- PRINT which pass ended it: `terminated`, `killed`, or `alive`. The kill pass runs whether
-# or not the graceful pass reported success, because its own verification is the only thing trusted.
+# end_session <cgroup-dir> -- PRINT which pass ended it: `terminated`, `killed`, or `alive`. The kill pass runs
+# whether or not the graceful pass reported success, because its own verification is the only thing trusted.
 end_session() {
     local cgroup_directory="$1"
     if ! ${FORCE_KILL}; then
@@ -789,9 +790,9 @@ end_session() {
 # BOUNDED IN TIME, because "the user manager is wedged" is not a hypothetical here -- it is one of the states
 # an operator reaches for this command IN. A d-bus call to a hung manager blocks indefinitely, and a stop that hangs
 # while attributing sessions is a stop that did not happen, which is the one outcome this file exists to prevent. Every
-# session is attributed before the first one is ended, so both calls run under a short `timeout`, and every way that
-# can fail -- the manager not answering, `timeout` itself absent -- returns an empty WorkingDirectory. That session
-# reads as `unknown` in the table, without a `projects handback` line, and is stopped like any other.
+# session is attributed before the first one is ended, so both calls run under a short `timeout`, and every way that can
+# fail -- the manager not answering, `timeout` itself absent -- returns an empty WorkingDirectory. That session reads
+# as `unknown` in the table, without a `projects handback` line, and is stopped like any other.
 unit_working_directory() {
     local raw
     raw="$(timeout 5 systemctl --user -M "${SANDBOX_USER}@.host" show --property=WorkingDirectory "$1" 2>/dev/null)"
@@ -834,8 +835,8 @@ unit_working_directory() {
 # warns, names the command, and leaves the exit status alone.
 restore_user_manager() {
     local unit="user@${SANDBOX_UID}.service"
-    # reset-failed first: the manager was SIGKILLed, so the unit is in `failed`, and `start` on a failed unit is not
-    # uniformly a reset-and-start across systemd versions.
+    # reset-failed first: the manager was SIGKILLed, so the unit is in `failed`, and `start` on a failed unit
+    # is not uniformly a reset-and-start across systemd versions.
     timeout 10 systemctl reset-failed "${unit}" >/dev/null 2>&1
     if timeout 30 systemctl start "${unit}" >/dev/null 2>&1; then
         log_event notice "restarted ${unit} after the stop -- the next launch has a --user instance" \
@@ -851,8 +852,8 @@ restore_user_manager() {
 
 # ── Confirmation ─────────────────────────────────────────────────────────────────────────────
 # confirm_stop <agent-count> <step-count> -- succeed unless the operator deliberately declines. Inverted convention 2
-# in the header: the default is YES, so no terminal, no msg.lib.sh, a pipe, or a bare Enter all proceed, and only
-# an explicit `n` stops the stop.
+# in the header: the default is YES, so no terminal, no msg.lib.sh, a pipe, or a bare Enter all proceed,
+# and only an explicit `n` stops the stop.
 #
 # THE QUESTION NAMES THE WHOLE SLICE, since that is what the sweep reaches: consent given to "4 sessions" when the stop
 # also ends the account's plumbing and every step run as it was not informed consent about what was stopped.
@@ -871,8 +872,8 @@ restore_user_manager() {
 confirm_stop() {
     local agent_count="${1:-0}" step_count="${2:-0}"
     # The question names the blast radius, every process in the account's slice, which is what the sweep reaches, led
-    # by the agent sessions or, where none is listed, the steps run as the account. main() reaches this only
-    # with at least one cgroup selected.
+    # by the agent sessions or, where none is listed, the steps run as the account. main() reaches this
+    # only with at least one cgroup selected.
     local question lead=""
     if (( agent_count )); then
         lead="the ${agent_count} agent session(s) and "
@@ -908,8 +909,8 @@ confirm_stop() {
 # print_session_table -- the detail the confirmation is answered against, without a verb column, since the headline's
 # title states whether the run stops or previews. An operator agreeing to stop "3 sessions" without seeing
 # which projects they are in is not consenting to anything, so an agent row carries its project's full path:
-# a directory's name alone does not say which checkout of `api` the stop reaches, since the other checkouts
-# of that name are not in the table.
+# a directory's name alone does not say which checkout of `api` the stop reaches, since the other checkouts of that name
+# are not in the table.
 #
 # Reads the parallel selection arrays directly rather than taking packed records. Nothing in this file joins fields
 # into a delimited string any more: a WorkingDirectory is an arbitrary pathname and may contain the delimiter,
@@ -963,8 +964,8 @@ print_session_table() {
 }
 
 # print_session_row <index> <prefix> [<project>] -- one table row, the session name after <prefix>: ` \_ ` places
-# a launch scope under the session it belongs to, drawn as `ps --forest` draws a child. The link is the unit's name, not
-# process parentage: the user manager starts the session unit, and the launch only asks it to. <project> is an agent
+# a launch scope under the session it belongs to, drawn as `ps --forest` draws a child. The link is the unit's name,
+# not process parentage: the user manager starts the session unit, and the launch only asks it to. <project> is an agent
 # session's label, its project's full path; a launch row reads `(launch)`, since the session row it sits under names
 # the unit, and a step or a unit of plumbing reads `-` and its note, since it has no project (the dbus broker's working
 # directory is the control plane). The result lines keep the full note, since they print without the table beside them.
@@ -1213,8 +1214,8 @@ main() {
     done < <(find_session_cgroups)
     # The sweep's verdict is SET-BASED, not a count comparison. `survivors` counts SESSIONS that reported alive;
     # `remaining` counts LIVE CGROUPS afterwards. Those are different units -- one session cgroup holds many tasks,
-    # and a cgroup that appeared after the loop was never in `survivors` at all -- so comparing the two numbers does not
-    # detect any case reliably: it misses a new cgroup whenever `survivors` was already non-zero, and can fire
+    # and a cgroup that appeared after the loop was never in `survivors` at all -- so comparing the two numbers
+    # does not detect any case reliably: it misses a new cgroup whenever `survivors` was already non-zero, and can fire
     # on a healthy host.
     #
     # So: ANY live cgroup after a run is a failure, full stop. And separately, a live cgroup that is not one the loop

@@ -33,8 +33,8 @@ Each agent's `session-hook.sh` is a stub over one base library, `/usr/local/lib/
 sources the library at its installed path and calls `ai_tools_session_sweep__run` with its mode and its own directory,
 so the `Stop`, `SessionStart` and `SessionEnd` passes this rule states run the same code for every agent. A library
 that does not load is reported under `MSG-N6U2` and the hook exits 0 without handing any path to anyone; the tree keeps
-the owners it has until the library is restored (or, for an agent declaring `handback` other than `hooks`, until
-`ai-tools-run`'s session-end sweep).
+the owners it has until the library is restored (or, for an agent declaring `handback` other than `hooks`,
+until `ai-tools-run`'s session-end sweep).
 
 ## `ai-tools-chown` acts only on agent-written paths
 
@@ -69,8 +69,8 @@ to restore `<you>:SANDBOX_GROUP` and strip world bits, inside allowlisted paths 
 also walks the written file's parent directories and hands each back (world bits stripped, group `rwx` kept so the agent
 keeps writing into a dir it made, unless raising the mask would widen another account's entry, where the mask stays) —
 but **only** for directories the agent created (currently `SANDBOX_USER`-owned): the walk stops at the first
-pre-existing user-owned dir, and `ai-tools-chown` independently refuses any non-`SANDBOX_USER` directory, so it never
-grants the agent group access to a dir it did not already own.
+pre-existing user-owned dir, and `ai-tools-chown` independently refuses any non-`SANDBOX_USER` directory, so it
+never grants the agent group access to a dir it did not already own.
 
 Claude Code does not pass a hook's stderr to the model at exit 0, so the hook keeps what the client relays
 from the helper and, when a relayed line is a message code, replies with those lines as `additionalContext` beside
@@ -94,19 +94,19 @@ cannot break an in-progress in-place Bash edit.
 
 On an ordinary file `ai-tools-chown` strips the world bits and, keyed on the *owner*-execute bit (the only exec bit git
 records), a stray group/mask **execute** that Claude Code's Write tool leaves on a data file — a data file drops
-to group `rw` (`-rw-rw----+`), a genuine script (owner `rwx`) keeps group `r-x` (`750`). It removes execute only, not
-read or write, so on an ACL'd file the mask stays `rw` and the agent can still edit the file the next turn. Left
-unstripped, that mask-execute becomes a real group-execute bit when the tree is archived (`tar`/`zip` store `st_mode`,
-whose group bits are the mask) and extracted without ACLs — which is why unclaim strips it the same way (see
+to group `rw` (`-rw-rw----+`), a genuine script (owner `rwx`) keeps group `r-x` (`750`). It removes execute
+only, not read or write, so on an ACL'd file the mask stays `rw` and the agent can still edit the file the next turn.
+Left unstripped, that mask-execute becomes a real group-execute bit when the tree is archived (`tar`/`zip` store
+`st_mode`, whose group bits are the mask) and extracted without ACLs — which is why unclaim strips it the same way (see
 [cli](cli.rule.md)).
 
 ### Listing the agent's session footprint
 
 A useful side effect falls out of the born-`SANDBOX_USER`-owned + handback model: the `SessionStart` pass restores every
-non-skipped project file to the operator, and thereafter each file the agent writes is born `SANDBOX_USER`-owned until
-a sweep hands it back. So among the non-skipped files, *owned by `SANDBOX_USER`* means *touched since the last handback*
-— the agent's current, not-yet-reconciled footprint. Reusing the same skip set keeps the heavy trees (agent-owned
-from before) out of the result:
+non-skipped project file to the operator, and thereafter each file the agent writes is born `SANDBOX_USER`-owned
+until a sweep hands it back. So among the non-skipped files, *owned by `SANDBOX_USER`* means *touched since the last
+handback* — the agent's current, not-yet-reconciled footprint. Reusing the same skip set keeps the heavy trees
+(agent-owned from before) out of the result:
 
 ```
 find <project> <skip-expr> -prune -o -user SANDBOX_USER -print
@@ -131,9 +131,9 @@ against the allowlist, so it reclaims agent files to `<you>:SANDBOX_GROUP` and n
 ### `.git` reclaim
 
 Every hook sweep skips the project's own `.git` directory, by its path whatever the skip list holds,
-so `SANDBOX_USER`-owned objects the agent writes there via `git commit` (a `Bash`-tool action with no `file_path`, so no
-`PostToolUse` handback) stay agent-owned; a worktree's or a submodule's `.git` pointer file is swept like any other
-file. `ai-tools-run`'s session-end sweep, which runs from the shim's `EXIT` trap outside the session,
+so `SANDBOX_USER`-owned objects the agent writes there via `git commit` (a `Bash`-tool action with no `file_path`,
+so no `PostToolUse` handback) stay agent-owned; a worktree's or a submodule's `.git` pointer file is swept like any
+other file. `ai-tools-run`'s session-end sweep, which runs from the shim's `EXIT` trap outside the session,
 and `atr projects handback` walk it. **Access** to those objects is carried by the `user:<operator>` ACL
 (`ai-tools-setfacl --with-git`): a `<you>` out of `SANDBOX_GROUP` reads and repacks those objects through the named
 entry regardless of who owns them, timing-independently. The reclaim is the **ownership** companion to that ACL: it
@@ -167,9 +167,9 @@ without printing that path, since under one shared config directory the project 
 an operator needs is in journald already. The path it does carry — this session's own project, from the hook payload —
 goes through `ai_tools_log__sanitize`, so a crafted directory name cannot put an escape sequence into the model's
 context or onto the terminal. A gracefully-exited session clears its marker and reclaims its `.git` at `session-end`;
-the cross-project pointer is needed only for a kill. Every reclaim is logged to journald (the audit trail), but only
-the **interrupted** case is also surfaced as a `SessionStart` `additionalContext` NOTICE — the only actionable one,
-since a killed prior session can leave cross-project mixed ownership the agent should relay,
+the cross-project pointer is needed only for a kill. Every reclaim is logged to journald (the audit trail),
+but only the **interrupted** case is also surfaced as a `SessionStart` `additionalContext` NOTICE — the only actionable
+one, since a killed prior session can leave cross-project mixed ownership the agent should relay,
 with `atr projects handback <project>` as the manual reconcile ([cli](cli.rule.md)), which resolves the owner per path.
 The command sits on its own line, outside the frame, with the path in bash's `%q` encoding, so it pastes as the same
 path. The encoding runs under the C locale, so the line is printable ASCII whatever locale the session inherited,
@@ -201,14 +201,14 @@ The same `SessionStart` pass normalizes the project's setgid bit via the root he
 the operator creates there is born in group `SANDBOX_GROUP` and the agent can read/write it — **without the operator
 being a member of `SANDBOX_GROUP`**. That keeps the operator out of `SANDBOX_GROUP` entirely (defense in depth: home-dir
 configs stay unreachable from `SANDBOX_GROUP`) while project-file collaboration works. Like the claim-side ACL
-and unclaim helpers, it resolves the project's owning operator (`ai_tools_operator__resolve_owner`) and acts **only**
-on dirs that operator or the sandbox account holds — a dir held by any third party (root, another developer) is left
-untouched, so normalization never pulls a foreign-held dir into the agent's group.
+and unclaim helpers, it resolves the project's owning operator (`ai_tools_operator__resolve_owner`) and acts
+**only** on dirs that operator or the sandbox account holds — a dir held by any third party (root, another developer) is
+left untouched, so normalization never pulls a foreign-held dir into the agent's group.
 
-**That skip is counted and reported, never silent.** It is the one skip that can leave a claim granting the agent *no
-access at all* while every other step succeeds, so each walk (`ai-tools-setgid`, `ai-tools-setfacl`) counts the paths
-its owner guard declined and closes with the count on stderr, the **project root** called out on its own — every
-directory under an unreachable root inherits neither the group nor the ACL, so that case is the whole outcome
+**That skip is counted and reported, never silent.** It is the one skip that can leave a claim granting the agent
+*no access at all* while every other step succeeds, so each walk (`ai-tools-setgid`, `ai-tools-setfacl`) counts
+the paths its owner guard declined and closes with the count on stderr, the **project root** called out on its own —
+every directory under an unreachable root inherits neither the group nor the ACL, so that case is the whole outcome
 of the claim rather than one skipped path. The CLI's front line for the same condition is `require_claimable_owner`,
 which refuses such a claim before its first registry write (see [cli](cli.rule.md)).
 
@@ -220,8 +220,8 @@ residue such a directory carries rather than normalizing it, since the mode mask
 are skipped, and the project's own `.git` directory is pruned by name besides, whatever the list holds, since sharing it
 is `ai-tools-setfacl --with-git`'s alone, while a worktree's or a submodule's `.git` pointer file takes the project ACL
 like any other file; that skip list is shared with the sweep (`ai-tools-lockdown` does not read it, since it covers
-what a claim exposes, [secrets](secret-handling.rule.md)), via `/usr/local/lib/ai-tools/skip-dirs.lib.sh` (the
-authoritative reference), which groups the names into categories (VCS, package, artifact, cache) an operator can
+what a claim exposes, [secrets](secret-handling.rule.md)), via `/usr/local/lib/ai-tools/skip-dirs.lib.sh`
+(the authoritative reference), which groups the names into categories (VCS, package, artifact, cache) an operator can
 override per category in `operator.conf` — read through the shared `KEY=value` grammar in `conf.lib.sh`, so a category
 list separates on commas or whitespace with optional quotes, and a **present** key replaces that category's default
 while an absent one leaves it standing (see [providers](providers.rule.md)) — and combines per consumer. The artifact
@@ -232,8 +232,8 @@ from the walk, not hidden from the agent — a skipped tree's files stay agent-o
 an unusually large batch logs a journald hint naming the artifact opt-in.
 
 The session chooses where the walk starts (the handback socket's `SETGID` verb), and the walk makes the project `.git`
-prune, the secret-name skip, the owner-only seal and the reading of another account's entry only
-at and under that start, so a start that is, or sits inside, a directory one of them leaves alone is refused
+prune, the secret-name skip, the owner-only seal and the reading of another account's entry
+only at and under that start, so a start that is, or sits inside, a directory one of them leaves alone is refused
 (`MSG-J8R9`, naming the reason) before the first change, with exit 3, or 4 and 5 where the start is itself the directory
 the reading leaves for an entry or an ACL that did not read. The check reads each component from the allowed root
 down by path, so it holds while the components stay as it read them; the walk's pinned read covers the start and what is
@@ -364,10 +364,11 @@ loses history access along with the rest of the tree (see [cli](cli.rule.md)).
 ## Control-plane file integrity (the agent config dirs, `bin/`)
 
 The files that drive the sandbox's own enforcement — `settings.json` (declares the hooks), `post-tool-hook.sh`,
-`session-hook.sh` and `filter-hook.sh` (the hook bodies), `bin/nvm-update.sh` (the updater), and `bin/ai-tools-run` (the
-service shim) — are not writable by the agent, so it cannot disable its own handback, secret-quarantine, or confinement
-guardrails. They are owned `root:SANDBOX_GROUP` (group read/exec, no group write), **not** `SANDBOX_USER:SANDBOX_GROUP`
-— and not any operator, so no single operator can rewrite a guardrail either; only root owns the control plane.
+`session-hook.sh` and `filter-hook.sh` (the hook bodies), `bin/nvm-update.sh` (the updater), and `bin/ai-tools-run`
+(the service shim) — are not writable by the agent, so it cannot disable its own handback, secret-quarantine,
+or confinement guardrails. They are owned `root:SANDBOX_GROUP` (group read/exec, no group write),
+**not** `SANDBOX_USER:SANDBOX_GROUP` — and not any operator, so no single operator can rewrite a guardrail either;
+only root owns the control plane.
 
 Ownership alone is insufficient: an agent's config directory is group-writable by `SANDBOX_GROUP` (claude writes
 `sessions/`, `history.jsonl`, etc. there), and a group-writer can `unlink`+recreate any file in a dir it can write,
@@ -402,8 +403,8 @@ the callers and the pinned apply). An unexpected entry under `.local/share/syste
 `ai-tools-admin status` names it and leaves it in place for the operator ([cli](cli.rule.md)).
 
 A root writer that replaces a control-plane file by rename — `git config --file` writes `<path>.lock` and renames it
-over the path — leaves a new inode born with root's group and umask and the type of its parent directory rather than
-the one the policy's file context gives the path, which the installed layout reports as label drift until the next
+over the path — leaves a new inode born with root's group and umask and the type of its parent directory rather
+than the one the policy's file context gives the path, which the installed layout reports as label drift until the next
 reconcile. `ai_tools_control_plane__restore_file_attributes` restores the owner, mode and label after such a write,
 by path, which is sound only while no component of the path is the sandbox account's to rename: a file directly
 under `/opt/ai-tools`, whose mode does not carry group write. A file under a directory the account can write takes
@@ -411,9 +412,9 @@ the layout reconcile's pinned apply instead ([layout](layout.rule.md)).
 
 The control-plane modes are single-sourced as constants in `/usr/local/lib/ai-tools/control-plane.lib.sh`
 (`CP_HOME_MODE`, `CP_DIR_MODES` for the base-owned `bin`, and `CP_AGENT_CONFIG_MODE` for every agent's config
-directory), which `install.sh`, the RPM `%files` and the layout table's rows all apply; cite the constants rather than
-re-stating the octal so the modes stay defined in one place. The layout reconcile restores a control-plane file to its
-row ([layout](layout.rule.md)).
+directory), which `install.sh`, the RPM `%files` and the layout table's rows all apply; cite the constants rather
+than re-stating the octal so the modes stay defined in one place. The layout reconcile restores a control-plane file
+to its row ([layout](layout.rule.md)).
 
 **Which directory that is belongs to the agent, not the base.** Its name comes from the agent manifest's `config_dir`,
 its files (`settings.json`, the hooks) are shipped by that agent's package, and its SELinux label is applied

@@ -24,9 +24,9 @@
 #
 # Everything is a fixture: the manifest directory, the operator config, the launcher directory, and all three record
 # directories are redirected through the root-only test hooks, so the host's own pins are never read or written --
-# which matters more here than in most files, since corrupting a real pin refuses every launch on this host until
-# the next reconcile. The SELinux half is switched off at the probe the labelling library reads (a `getenforce` stub
-# answering `Disabled`), so the labelling this helper would otherwise perform cannot reach the policy store;
+# which matters more here than in most files, since corrupting a real pin refuses every launch on this host
+# until the next reconcile. The SELinux half is switched off at the probe the labelling library reads (a `getenforce`
+# stub answering `Disabled`), so the labelling this helper would otherwise perform cannot reach the policy store;
 # the semanage stub beside it is the assertion that it did not. The stubs need a directory where a 0755 file is VISIBLE
 # as executable: bash's PATH search asks access(2), which a noexec mount answers false, so a stub under such a /tmp is
 # passed over and the real command runs in its place -- a fixture rule in the host's policy store. The testdir is used
@@ -54,8 +54,8 @@ fi
 mktestdir
 
 # ── The fixture host ─────────────────────────────────────────────────────────────────────────
-# Every input the resolver reads must be root-owned and not group- or other-writable, or it refuses it and does not
-# resolve any agent at all -- so the modes here are part of the fixture rather than housekeeping.
+# Every input the resolver reads must be root-owned and not group- or other-writable, or it refuses it
+# and does not resolve any agent at all -- so the modes here are part of the fixture rather than housekeeping.
 agents_dir="${TESTDIR}/agents.d"
 launcher_dir="${TESTDIR}/bin"
 pin_dir="${TESTDIR}/pins"
@@ -254,10 +254,10 @@ else
 fi
 
 # ── (4) The verified tier, a release that cannot be verified ─────────────────────────────────
-# The fixture agent declares a release manifest at an address that refuses the connection, so every run here that does
-# not reuse its pin reaches the unable-to-verify branch. Each case sets the pin and the mark, and asserts the outcome
-# the decision's table gives (entrypoint-verify.lib.sh) on disk and in the run's output; the reuse control in (4g) is
-# the one run that answers from the pin instead.
+# The fixture agent declares a release manifest at an address that refuses the connection, so every run here
+# that does not reuse its pin reaches the unable-to-verify branch. Each case sets the pin and the mark, and asserts
+# the outcome the decision's table gives (entrypoint-verify.lib.sh) on disk and in the run's output; the reuse control
+# in (4g) is the one run that answers from the pin instead.
 if ! declare -F ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark >/dev/null 2>&1; then
     skip "unverified release" "the installed ${VERIFY_LIB} carries no unverified-release decision -- reinstall to cover it"
 else
@@ -404,8 +404,8 @@ EOF
     assert_msg MSG-E9Y2 "${out}" "the run names the finding that stands with no pin"
 
     # (4g) Pin reuse, the unattended callers' path: a reusable pin with a mark beside it takes the full verification,
-    # and the mark stays. The control is the same pin with no mark, which must take the reuse path, so a run that never
-    # reached it cannot pass as the refusal to reuse.
+    # and the mark stays. The control is the same pin with no mark, which must take the reuse path, so a run
+    # that never reached it cannot pass as the refusal to reuse.
     reuse_inputs="$(ai_tools_entrypoint_verify__calculate_inputs_digest 'https://127.0.0.1:9/{version}/manifest.json' \
                         "${TESTDIR}/release-key.asc" 0123456789ABCDEF0123456789ABCDEF01234567 2>/dev/null || true)"
     printf 'AGENT=pinprobe\nVERSION=1.2.4\nSHA256=%s\nKIND=verified\nVERIFIED=1970-01-01T00:00:00Z\nINPUTS=%s\n' \

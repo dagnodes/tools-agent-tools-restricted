@@ -119,9 +119,10 @@ _ai_tools_ref_index__refuse_deleted_files() {
 # _ai_tools_ref_index__write_baseline : write the index, as the merge base of HEAD with `develop` holds it,
 # into a temporary file, and set _AI_TOOLS_REF_INDEX__BASELINE_PATH to its path. `develop` is the local branch
 # and origin's, whichever the clone holds: git reads two of them as one history, so one that is behind does not make
-# the baseline older than the commit the branch was cut from. The path stays empty in one state, a HEAD that does not
-# resolve, which is a repository before its first commit. In every other state a run without a baseline would retire
-# each code the branch added and dropped, so where git does not give the commit or its index, return 1 after git's
+# the baseline older than the commit the branch was cut from. The path stays empty in one state, a HEAD
+# that does not resolve, which is a repository before its first commit. In every other state a run without a baseline
+# would retire each code the branch added and dropped, so where git does not give the commit or its index, return 1
+# after git's
 # diagnostic.
 _ai_tools_ref_index__write_baseline() {
     local ref commit head_status=0

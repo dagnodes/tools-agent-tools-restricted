@@ -245,8 +245,8 @@ fi
 
 # ── (C2) settings.json: the rules and settings left once the hooks are current, compared as sets ─────────────
 # The shape an upgraded host shows: two deny rules the package added, one rule of the host's own, the ask list moved
-# ahead of allow, and the two Bash PostToolUse commands split into two groups, as the hook merge leaves them. Only
-# the two missing rules are the operator's to act on; order and grouping are not differences.
+# ahead of allow, and the two Bash PostToolUse commands split into two groups, as the hook merge leaves them.
+# Only the two missing rules are the operator's to act on; order and grouping are not differences.
 reset_root
 jq '.permissions.deny -= ["Bash(gpg)", "Bash(gpg *)"] | .permissions.deny += ["Bash(hosttuned:*)"]
     | .permissions = ({ask: .permissions.ask} + .permissions)
@@ -422,8 +422,8 @@ else
 fi
 
 # ── (E2) operator.conf: the removal is offered only when the file covers every option and the prose ─────
-# Every option mentioned and the same comment prose, only re-wrapped: the copy is kept, since a re-wrapped comment is
-# not the evidence an automatic removal takes, and its removal is printed for the operator; `--check` does not write
+# Every option mentioned and the same comment prose, only re-wrapped: the copy is kept, since a re-wrapped comment
+# is not the evidence an automatic removal takes, and its removal is printed for the operator; `--check` does not write
 # a row.
 reset_root
 printf '# The accounts enrolled as operators, managed by\n# the admin command.\nOPERATORS="root"\n' > "${CONF}"
@@ -490,8 +490,8 @@ fi
 # The host's settings differ from the template by design, so a merge against the raw copy shows each of them
 # as a difference the operator has to review and leave. The right-hand pane is therefore <file>.rpmnew-merge, the copy
 # with every value the file sets carried in -- a set key and a commented default alike -- so what differs is
-# what the version changed. It is written root-only, since a kept KEY=value file may hold a credential, and does not
-# outlive the .rpmnew it is made from.
+# what the version changed. It is written root-only, since a kept KEY=value file may hold a credential,
+# and does not outlive the .rpmnew it is made from.
 reset_root
 printf '# Host options.\nOPERATORS="alice"\nAI_TOOLS_AGENTS=[agent-acme]\n' > "${CONF}"
 printf '# Host options.\nOPERATORS=[]\n#AI_TOOLS_AGENTS=[]\n\n# The option this version introduces.\n#NEW_OPTION="b"\n' \
@@ -524,8 +524,9 @@ if cmp -s "${CONF}" "${TESTDIR}/pre.conf" && cmp -s "${CONF}.rpmnew" "${TESTDIR}
 else
     fail "the file or its .rpmnew changed"
 fi
-# A copy that differs only in the values the host sets does not add an option or prose, so it is spent and removed, no
-# merge is offered, and the merge copy the previous run wrote is removed rather than left with the host's values in it.
+# A copy that differs only in the values the host sets does not add an option or prose, so it is spent and removed,
+# no merge is offered, and the merge copy the previous run wrote is removed rather than left with the host's values
+# in it.
 printf '# Host options.\nOPERATORS=[]\n#AI_TOOLS_AGENTS=[]\n' > "${CONF}.rpmnew"
 out="$(run_pu)"
 if [[ "${out}" == *"only in the values set here"* && "${out}" != *"sudoedit ${CONF} "* \
@@ -779,8 +780,8 @@ else
 fi
 
 # ── (E8) An ask entry the kept file lacks: reported with or without a copy, and never written ────────
-# rpm parks a copy only on the upgrade that changed the shipped file, so the run checks the kept settings.json with no
-# .rpmnew waiting. The command is a stub under the prefix root, the only thing the check reads it for.
+# rpm parks a copy only on the upgrade that changed the shipped file, so the run checks the kept settings.json
+# with no .rpmnew waiting. The command is a stub under the prefix root, the only thing the check reads it for.
 reset_root
 mkdir -p "${ROOT}/usr/local/lib/ai-tools/typesafe"
 : > "${ROOT}/usr/local/lib/ai-tools/typesafe/decide.mjs"
@@ -1577,8 +1578,8 @@ fi
 note "a live file lstat cannot read for another reason" \
     "not exercised: root reads every name a fixture can hold, and a loop on the path also hides the copy beside it"
 
-# An operator.conf that fails the test stops what depends on it: the provider names are not rewritten, OPERATORS is not
-# read, and the enrolled operator's earlier registry is neither reported nor migrated.
+# An operator.conf that fails the test stops what depends on it: the provider names are not rewritten, OPERATORS
+# is not read, and the enrolled operator's earlier registry is neither reported nor migrated.
 reset_root
 REG_DIR_J="${ROOT}${PROJECTS_HOME}/.config/ai-tools"
 printf 'OPERATORS="%s"\nAI_TOOLS_AGENTS=[acme]\n' "${PROJECTS_USER}" > "${CONF}"; chmod 664 "${CONF}"
@@ -2189,8 +2190,8 @@ else
     fail "a copy beside a live file with two links (exit ${pu_rc}): ${out}"
 fi
 
-# The prune removes a merge copy whose baseline copy is gone, and one beside a copy its file's block compared without
-# placing it; one its block placed stays.
+# The prune removes a merge copy whose baseline copy is gone, and one beside a copy its file's block compared
+# without placing it; one its block placed stays.
 kv_group 2024-01-01
 printf 'B=1\n' > "${OTHER_CONF}"; printf 'stale\n' > "${OTHER_CONF}.rpmnew-merge"; chmod 600 "${OTHER_CONF}.rpmnew-merge"
 SHOWN="${ROOT}/etc/ai-tools/x.json"
@@ -2552,9 +2553,9 @@ else
     fail "an OPERATORS read that does not complete (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
 fi
 # An enrolled name with no account on this host: the registries collector skips it and reads the other operators,
-# so the check and the run end as they do with the projects user alone, with no `registries` error row. The name
-# exists on no host; a row that enrols a real example account reads differently on a host that has it and in
-# a container that does not, which is how this one was found.
+# so the check and the run end as they do with the projects user alone, with no `registries` error row. The name exists
+# on no host; a row that enrols a real example account reads differently on a host that has it and in a container
+# that does not, which is how this one was found.
 reg_reset "/srv/p"
 printf 'OPERATORS=[%s, absent.op]\n' "${PROJECTS_USER}" > "${CONF}"
 run_check

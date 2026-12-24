@@ -17,12 +17,12 @@
 # locally, since ai-tools runs under IFS=$'\n\t'.
 #
 # conf.lib.sh is REQUIRED (ai_tools_conf__is_trusted decides which contributed domain is listed and dispatched,
-# and ai_tools_conf__read_untrusted_reason states what a refusal read), so a failed load returns non-zero with no
-# function defined, the posture providers.lib.sh takes. providers.lib.sh is optional: it supplies each domain's
+# and ai_tools_conf__read_untrusted_reason states what a refusal read), so a failed load returns non-zero
+# with no function defined, the posture providers.lib.sh takes. providers.lib.sh is optional: it supplies each domain's
 # admin_summary, and without it a domain is listed without its summary.
 
-# Include guard: the rows are readonly, so a second source would abort under `set -e`. An if-statement, not
-# `[[ ]] && return`, which returns 1 for an unset guard.
+# Include guard: the rows are readonly, so a second source would abort under `set -e`. An if-statement,
+# not `[[ ]] && return`, which returns 1 for an unset guard.
 if [[ -n "${_AI_TOOLS_HELP__LOADED:-}" ]]; then
     return 0
 fi
@@ -396,8 +396,8 @@ ai_tools_help__render_hint() {
             ai-tools)       title="${_AI_TOOLS_HELP__TITLE_AI_TOOLS}" ;;
             ai-tools-admin) title="${_AI_TOOLS_HELP__TITLE_AI_TOOLS_ADMIN}" ;;
         esac
-        # A collection whose bare form lists (its own `[list]` row) takes the command as optional; a namespace with no
-        # listing of its own requires one.
+        # A collection whose bare form lists (its own `[list]` row) takes the command as optional; a namespace
+        # with no listing of its own requires one.
         local command_word=COMMAND
         if _ai_tools_help__find_row "${program}" "${path}" && [[ "${_AI_TOOLS_HELP__ARGUMENT}" == "[list]" ]]; then
             command_word="[COMMAND]"

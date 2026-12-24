@@ -31,8 +31,8 @@ mktestdir
 export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns"
 proj="${TESTDIR}/proj"
 mkdir -p "${proj}/d" "${proj}/.env" "${proj}/.git/objects" "${proj}/vendor"
-# vendor is excluded by a '!' line carrying an end-of-line comment, which the shared allowlist grammar accepts:
-# the walk must skip it exactly as it skips a plain '!' line.
+# vendor is excluded by a '!' line carrying an end-of-line comment, which the shared allowlist grammar accepts: the walk
+# must skip it exactly as it skips a plain '!' line.
 mk_allowlist "@ ${proj}" "! ${proj}/vendor   # excluded"
 
 if ! setfacl -m g:"${SANDBOX_GROUP}":rwX "${proj}" 2>/dev/null; then
@@ -174,9 +174,9 @@ else
 fi
 
 # ── `--unlisted`: the residue gate replaces the allowlist gate ─────────────────────────────
-# The mode exists for a claimed project copied or moved out of the allowlist. What makes it safe on a mistyped path is
-# not caution about which bits it writes -- those are identical to a listed unclaim -- but that it writes them ONLY
-# to a path still carrying the ai-tools fingerprint. Every assertion here is a form of that one property.
+# The mode exists for a claimed project copied or moved out of the allowlist. What makes it safe on a mistyped path
+# is not caution about which bits it writes -- those are identical to a listed unclaim -- but that it writes them
+# ONLY to a path still carrying the ai-tools fingerprint. Every assertion here is a form of that one property.
 
 # The mode resolves its owner from the invoking operator, so it needs one configured.
 operator_conf="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}"

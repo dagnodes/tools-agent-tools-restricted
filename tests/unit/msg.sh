@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/msg.sh
 # Hermetic unit tests for the shared message formatter (msg.lib.sh): the box never exceeds 80 columns, every framed line
-# is a '#' comment (paste-safe), the wrap never ends a line on a tie-word (preposition/article/conjunction) and never
-# splits a single token (paths survive), and plain mode keeps a phrase on one line so the test suite's substring greps
-# still match. The two question renderers carry decisions rather than formatting, so each is driven to its answer-less
-# end: a menu with no default must yield NOTHING on stdout and a non-zero status on every path that fails to get
-# an index (no terminal, closed input, three unanswered attempts), or a caller would read an unanswered menu as a chosen
-# option. Pure formatting -- no root, no install dependency: the library does not carry a token substitution,
-# so the repo source IS the deployed artifact. The test validates the source of truth directly (so it never reports
-# a false failure against a not-yet-redeployed installed copy), falling back to the installed path outside a checkout.
+# is a '#' comment (paste-safe), the wrap never ends a line on a tie-word (preposition/article/conjunction)
+# and never splits a single token (paths survive), and plain mode keeps a phrase on one line so the test suite's
+# substring greps still match. The two question renderers carry decisions rather than formatting, so each is driven
+# to its answer-less end: a menu with no default must yield NOTHING on stdout and a non-zero status on every path
+# that fails to get an index (no terminal, closed input, three unanswered attempts), or a caller would read
+# an unanswered menu as a chosen option. Pure formatting -- no root, no install dependency: the library does not carry
+# a token substitution, so the repo source IS the deployed artifact. The test validates the source of truth directly
+# (so it never reports a false failure against a not-yet-redeployed installed copy), falling back to the installed path
+# outside a checkout.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -138,8 +139,8 @@ else
     fail "over-wide command not kept whole on its own line: '${over_line}'"
 fi
 
-# (11) Orphan control: a final single-word widow is pulled up. At width 74 the sample wraps to a "does." widow without
-# it; with it, the tie-glued tail ("for what each does.") drops to the last line and the first line ends
+# (11) Orphan control: a final single-word widow is pulled up. At width 74 the sample wraps to a "does." widow
+# without it; with it, the tie-glued tail ("for what each does.") drops to the last line and the first line ends
 # on a substantial word, not a little function word.
 mapfile -t wl < <(ai_tools_msg__wrap 74 \
     "Both default to the current directory. See 'ai-tools --help' for what each does.")
@@ -149,8 +150,8 @@ else
     fail "orphan control wrong: $(printf '[%s]' "${wl[@]}")"
 fi
 
-# (12) ai_tools_msg__pick returns the default with no terminal (setsid detaches /dev/tty), so an unattended run never
-# blocks on input and takes the safe default.
+# (12) ai_tools_msg__pick returns the default with no terminal (setsid detaches /dev/tty), so an unattended run
+# never blocks on input and takes the safe default.
 sel="$(setsid bash -c 'source "'"${LIB}"'"; ai_tools_msg__pick 3 a b c' </dev/null 2>/dev/null || true)"
 if [[ "${sel}" == "3" ]]; then
     pass "ai_tools_msg__pick yields the default when no terminal is present"
@@ -184,8 +185,8 @@ fi
 
 # (12d) With a terminal: empty input RE-ASKS and, after three attempts, gives up -- while a valid index is echoed. Both
 # need a real controlling terminal (the menu is drawn on /dev/tty), so they run under a `script` pty; the probe writes
-# its result to a file, since everything the pty carries is one stream. A host with no pty available skips rather than
-# misreports. Each run is bounded by `timeout`, so a regression that blocks on the read fails the check instead
+# its result to a file, since everything the pty carries is one stream. A host with no pty available skips rather
+# than misreports. Each run is bounded by `timeout`, so a regression that blocks on the read fails the check instead
 # of hanging the suite.
 mktestdir
 probe="${TESTDIR}/pick-probe.sh"
@@ -386,8 +387,8 @@ else
             fail "challenge rejected the exact expected value (rc=${match_rc})"
         fi
 
-        # A near miss is still a miss: the point of the challenge is that only the exact name counts, so a prefix must
-        # not pass.
+        # A near miss is still a miss: the point of the challenge is that only the exact name counts, so a prefix
+        # must not pass.
         near_rc="$(challenge_probe 'mypro\n')"
         if [[ "${near_rc}" != 0 ]]; then
             pass "challenge rejects a near miss (rc=${near_rc})"

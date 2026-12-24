@@ -77,8 +77,8 @@ so the executable ships in a nested package
 (`install.cjs`) hardlinks the one for this host to `bin/claude.exe`. The consequences:
 
 - The declared `entrypoint_fcontext` matches only because that hardlink exists. It names the arch-independent
-  `bin/claude.exe`, so it is not itself arch-specific — but it describes a *convenience name* the package creates, not
-  where the payload ships.
+  `bin/claude.exe`, so it is not itself arch-specific — but it describes a *convenience name* the package creates,
+  not where the payload ships.
 - The package gives one inode **two names**, so the manifest declares the nested one too (`entrypoint_link_fcontext`).
   Why each name of an entrypoint takes a rule of its own is [updater](updater.rule.md)'s.
 - The nested name spans the platform variants, so its pattern carries a class over the vendor's Linux platform names
@@ -112,8 +112,8 @@ ways:
 - **`ai-tools-relabel-agent` pattern-matches it.** It registers each entrypoint pattern the manifest declares as a local
   `semanage fcontext` rule and relabels the files a `find -regex` over that pattern returns (`relabel.lib.sh`).
 
-The two strategies agree only while the pattern describes where the package puts its executable. The guarantee that does
-**not** depend on that agreement is the important one: a label the transition would not honour is caught
+The two strategies agree only while the pattern describes where the package puts its executable. The guarantee
+that does **not** depend on that agreement is the important one: a label the transition would not honour is caught
 by the preflight on the resolved inode, so the failure is a refused launch, never an unconfined session.
 
 ### The relabel reconciles the two, and fails when they disagree
@@ -164,15 +164,15 @@ guidance) or `--system-prompt-file <path>` (mode `replace`).
   from the prompts base down to it as `CLAUDE_SYSTEM_PROMPT_FILE` names it, read before `realpath` so a symlink
   among them refuses (`ai_tools_conf__find_untrusted_directory`, which the endpoint resolver shares),
   and `operator.conf` each pass `ai_tools_conf__is_trusted`, and the file must be a regular file holding plain text.
-  The launch hook's checks are all `stat`s: it runs as the operator, who by design is not in `SANDBOX_GROUP` and cannot
-  read the `0640` file (an operator holds `sudo` for editing it). The text check (`ai_tools_conf__is_text_file`,
-  a shared predicate) therefore runs in the claude-code session-env fragment as the sandbox account, before the unit
-  exists, and a file that is not plain text refuses the launch there — whether or not the launch overrides the prompt
-  with a flag, which the fragment cannot see.
+  The launch hook's checks are all `stat`s: it runs as the operator, who by design is not in `SANDBOX_GROUP`
+  and cannot read the `0640` file (an operator holds `sudo` for editing it). The text check
+  (`ai_tools_conf__is_text_file`, a shared predicate) therefore runs in the claude-code session-env fragment
+  as the sandbox account, before the unit exists, and a file that is not plain text refuses the launch there —
+  whether or not the launch overrides the prompt with a flag, which the fragment cannot see.
 - Claude Code reads the file **verbatim** — not processed, not comment-stripped — so it holds prompt text only.
-  The shipped default is therefore **empty**, `0640 root:SANDBOX_GROUP` (a custom prompt may be proprietary, so not
-  world-readable; the launch hook only `stat`s it as the operator, and the confined binary reads it as the sandbox
-  account). Uncommenting the pointer alone leaves the launch unchanged.
+  The shipped default is therefore **empty**, `0640 root:SANDBOX_GROUP` (a custom prompt may be proprietary,
+  so not world-readable; the launch hook only `stat`s it as the operator, and the confined binary reads it
+  as the sandbox account). Uncommenting the pointer alone leaves the launch unchanged.
 - **`replace` sets the request's `system` field, not the whole model context.** It does not remove the tool definitions
   or the `CLAUDE.md` context Claude Code injects as `<system-reminder>` blocks; those ride in separate request fields.
   "Only the file reaches the model" is not reachable through this flag — shape the final request at the proxy instead.
@@ -214,10 +214,10 @@ is never read, so the file cannot inject unrecognised environment.
 
 **Boundary — this is operator configuration, not an agent-confinement control.** The enforced property is
 that the root-owned inputs are not agent-writable, so the sandbox cannot change what any session launches with, plant
-a file the resolver would honour, or swap the token other sessions use. It is not a claim that a running session cannot
-alter its own environment: a session may set `ANTHROPIC_BASE_URL` for itself or a child, but that does not repoint
-the already-started client (which reads the variable at startup, and a Bash-tool child's `export` never reaches
-the parent). Outbound traffic is governed by network policy, not this variable.
+a file the resolver would honour, or swap the token other sessions use. It is not a claim that a running session
+cannot alter its own environment: a session may set `ANTHROPIC_BASE_URL` for itself or a child,
+but that does not repoint the already-started client (which reads the variable at startup, and a Bash-tool child's
+`export` never reaches the parent). Outbound traffic is governed by network policy, not this variable.
 
 ## Session environment pins
 
@@ -251,12 +251,12 @@ Two properties of the current channel shape the design:
   symlinks and executed directly; the session does not run it through `node`. The same binary is what every distribution
   channel delivers, so the channel decides provenance, placement, and update cadence, not what runs.
 - **The sandbox account owns its own entrypoint.** The nvm tree is `SANDBOX_USER`-owned, so unlike every other
-  control-plane file the agent binary is agent-writable. That is bounded rather than open: `ai-tools-run` accepts only
-  a manifest-claimed launcher at a semver path and refuses an entrypoint whose checksum differs from the root-written
-  pin, the updater verifies npm registry signatures and the vendor's signed release manifest before activating a tree
-  ([updater](updater.rule.md)), and the SELinux preflight fails closed on a label the agent cannot grant itself.
-  A root-owned, agent-read-only exec root would remove the bound rather than tighten it, which is the direction
-  the native-packaging plan takes.
+  control-plane file the agent binary is agent-writable. That is bounded rather than open: `ai-tools-run` accepts
+  only a manifest-claimed launcher at a semver path and refuses an entrypoint whose checksum differs
+  from the root-written pin, the updater verifies npm registry signatures and the vendor's signed release manifest
+  before activating a tree ([updater](updater.rule.md)), and the SELinux preflight fails closed on a label the agent
+  cannot grant itself. A root-owned, agent-read-only exec root would remove the bound rather than tighten it, which is
+  the direction the native-packaging plan takes.
 
 ## Quirks
 

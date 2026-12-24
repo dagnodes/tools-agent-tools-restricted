@@ -225,8 +225,8 @@ _is_allowed  "${canonical}" || exit 0
 # skips, read from each allowed root covering the start down to the start, and return 1 where none is. <kind> is `entry`
 # for another account's entry and `unread` for an ACL that did not read, the two reasons the walk itself leaves
 # a directory for, and `other` for every other. A mode that does not read counts as a skip, since the seal it would show
-# is not ruled out, and so does an ACL that does not read, since the entry it would show for another account is not
-# ruled out either.
+# is not ruled out, and so does an ACL that does not read, since the entry it would show for another account
+# is not ruled out either.
 _ai_tools_setgid__find_skipped_start_component() {
     local root component rest segment mode acl_text entry owner_mask exempt_operators_group_id
     local -i secret_rc entry_search_status
@@ -411,8 +411,8 @@ _ai_tools_setgid__record_failed_directory() {
 # subtree -- never flipping the group anywhere under a private/secret dir. The listing closes its stream with an end
 # record carrying find's status and the first line it wrote to stderr, as ai-tools-setfacl's does:
 # `-ignore_readdir_race` keeps a directory removed between the directory read and its stat from failing the listing,
-# and any other non-zero status is a listing that did not complete. Every path is absolute, so the first field that is
-# not one is the record.
+# and any other non-zero status is a listing that did not complete. Every path is absolute, so the first field
+# that is not one is the record.
 ai_tools_skip_dirs__build_find_expression setgid '' "${canonical}"
 declare -a expr=( "${canonical}" -ignore_readdir_race -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" -type d -print0 )
 declare -i walk_status=0

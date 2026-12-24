@@ -48,8 +48,8 @@ readonly AI_TOOLS_PATH_ORDER__GUARD='[[ -f /usr/local/lib/ai-tools/path-order.sh
 # The same line as a release that shipped the former name wrote it, the one line a repoint rewrites.
 readonly _AI_TOOLS_PATH_ORDER__GUARD_FORMER="[[ -f ${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER} ]] && source ${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER} || true"
 
-# ai_tools_path_order__evaluate <wired> <winner>... Echo a verdict token and return 0 (the ordering is right), 1 (a
-# launcher is shadowed) or 2 (the reading could not be taken) from the account's wiring and one winner per launcher:
+# ai_tools_path_order__evaluate <wired> <winner>... Echo a verdict token and return 0 (the ordering is right), 1
+# (a launcher is shadowed) or 2 (the reading could not be taken) from the account's wiring and one winner per launcher:
 #   wired   "yes" when an init file already sources the fragment, else "no"
 #   winner  "<launcher>=<path>" -- where that launcher resolves for the account. The path is empty when this host
 #           does not install a wrapper of that name, and "?" when the reading could not be taken.
@@ -63,8 +63,8 @@ readonly _AI_TOOLS_PATH_ORDER__GUARD_FORMER="[[ -f ${AI_TOOLS_PATH_ORDER__FRAGME
 #
 # `shadowed` outranks `unknown`, since one launcher read as shadowed states what that account gets whatever another
 # launcher's probe did. An empty winner leaves the verdict alone: this host does not install a wrapper of that name,
-# so the PATH has no ordering to get wrong there. A call that passes an empty winner list reads `unknown` rather than
-# as a clean bill, which is what an unloaded provider resolver produces.
+# so the PATH has no ordering to get wrong there. A call that passes an empty winner list reads `unknown` rather
+# than as a clean bill, which is what an unloaded provider resolver produces.
 #
 # `wired` and `clear` differ in whether the reading survives the next change to PATH: each reaches the wrapper today,
 # and an unwired account loses that as soon as anything prepends to its PATH.
@@ -162,8 +162,8 @@ ai_tools_path_order__read_winner_for_user() {
 
 # ai_tools_path_order__list_launchers
 # One launcher name per line, for the agents operator.conf enables -- the wrappers whose ordering matters on this host.
-# Prints no line when the provider resolver is not loaded, which the verdict reads as `unknown`: a set this host could
-# not resolve is reported apart from one that resolved to no agent.
+# Prints no line when the provider resolver is not loaded, which the verdict reads as `unknown`: a set this host
+# could not resolve is reported apart from one that resolved to no agent.
 ai_tools_path_order__list_launchers() {
     declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 || return 0
     local launcher
@@ -244,15 +244,15 @@ _ai_tools_path_order__is_ordering_lost() {
 
 # ai_tools_path_order__repoint <file>... Point a guard line that names the FORMER fragment at the current one, in place,
 # and print `repointed<TAB><file>` for each file rewritten and `failed<TAB><file>` for one a write failed on. Returns 0
-# whichever it printed. A file that is missing, a symbolic link, not readable or not writable is left as it is without
-# a row; ai_tools_path_order__find_stale_operators names the account where that leaves the ordering lost.
+# whichever it printed. A file that is missing, a symbolic link, not readable or not writable is left as it is
+# without a row; ai_tools_path_order__find_stale_operators names the account where that leaves the ordering lost.
 #
 # This is the one edit this project makes to an operator's shell init without asking, and the bound on it is one line:
 # the guard line as `atr admin operators add` wrote it under the former name, matched whole, becomes the guard line it
-# writes today. The two names are of one length, so the line is written over itself at its offset and the file is not
-# truncated: no other byte is written, and a write that fails leaves the file at its length with every other line as it
-# was. The inode stays, and with it the owner, the mode, an ACL and a second hard link. Leaving the guard line as it
-# stands would instead stop the ordering applying at an upgrade, where no terminal exists to ask at.
+# writes today. The two names are of one length, so the line is written over itself at its offset and the file
+# is not truncated: no other byte is written, and a write that fails leaves the file at its length with every other line
+# as it was. The inode stays, and with it the owner, the mode, an ACL and a second hard link. Leaving the guard line
+# as it stands would instead stop the ordering applying at an upgrade, where no terminal exists to ask at.
 #
 # It does not write a sidecar. The fragment ships root-owned and the package replaces it, and the deduplication
 # and ordering it performs are unchanged, so the repointed line behaves as the old one did and a backup would preserve
@@ -265,8 +265,8 @@ ai_tools_path_order__repoint() {
     (( ${#former} == ${#current} )) || return 0
     for f in "$@"; do
         [[ -f "${f}" && -r "${f}" && -w "${f}" && ! -L "${f}" ]] || continue
-        # A NUL byte does not survive a shell variable, so a file that holds one reads short, its offsets are not
-        # the file's, and it is left as it is.
+        # A NUL byte does not survive a shell variable, so a file that holds one reads short, its offsets
+        # are not the file's, and it is left as it is.
         _ai_tools_path_order__read_init_file content "${f}" 2>/dev/null || continue
         [[ "${#content}" == "$(stat -c %s -- "${f}" 2>/dev/null)" ]] || continue
         content=$'\n'"${content}"$'\n'
@@ -294,8 +294,8 @@ ai_tools_path_order__repoint_user() {
 }
 
 # ai_tools_path_order__find_shadowed_operators <user>... Print "<user><TAB><launcher><TAB><winner>" for each named
-# account whose shell reaches an agent other than the wrapper, and no line for an account in any other state. Root only,
-# since each reading is taken from a login shell of the account.
+# account whose shell reaches an agent other than the wrapper, and no line for an account in any other state. Root
+# only, since each reading is taken from a login shell of the account.
 #
 # It exists for `atr admin system bootstrap`, which reports what a freshly provisioned host still owes and does not hold
 # a loop of its own. An account this reading could not be taken for is left unnamed, because a report that guessed would
@@ -321,8 +321,8 @@ ai_tools_path_order__find_shadowed_operators() {
 #   unreadable        <path>, an init file or the home directory, could not be read
 #   unreadable-link   <path> is a symbolic link whose target could not be read
 # An account in any other state does not print a row: a missing init file, a mention of the former path outside
-# the guard line, a file that holds the current guard line beside the former one, and an account the database does not
-# hold. A link is read as the account it belongs to, and is not a finding by itself.
+# the guard line, a file that holds the current guard line beside the former one, and an account the database
+# does not hold. A link is read as the account it belongs to, and is not a finding by itself.
 #
 # A READ: the base package's %post repoints first and calls this after. It does not start a login shell: the accurate
 # reading executes the account's own init, which is a person's command to give rather than a transaction's.

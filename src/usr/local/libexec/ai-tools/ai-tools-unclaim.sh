@@ -34,8 +34,8 @@
 #                into the skip-listed heavy trees, where residue survives a copy as it does elsewhere.
 #
 # Owner guard: only the projects user's and the sandbox account's own files are touched, the rule the claim walks hold.
-# Under `--unlisted` the "projects user" is the operator who invoked sudo, validated against OPERATORS, since no
-# registry entry names the owner of an unlisted tree.
+# Under `--unlisted` the "projects user" is the operator who invoked sudo, validated against OPERATORS, since
+# no registry entry names the owner of an unlisted tree.
 #
 # Hardlink guard: a regular file with more than one name is refused in BOTH modes, the boundary ai-tools-chown holds too
 # -- chgrp and chmod act on the inode, which a second name reaches from outside the tree, so acting would change a path
@@ -97,9 +97,9 @@ TARGET="${1:?${USAGE}}"
 TARGET_GROUP="${2:?${USAGE}}"
 shift 2
 
-# `--unlisted`: act on a tree that is NOT in any project registry (a claimed project copied or moved elsewhere and never
-# unclaimed). It swaps one gate for another rather than removing one: the allowlist-membership check is skipped,
-# and every path must instead carry the ai-tools residue fingerprint (_is_residue) to be touched at all.
+# `--unlisted`: act on a tree that is NOT in any project registry (a claimed project copied or moved elsewhere
+# and never unclaimed). It swaps one gate for another rather than removing one: the allowlist-membership check is
+# skipped, and every path must instead carry the ai-tools residue fingerprint (_is_residue) to be touched at all.
 # The protected-paths backstop, the owner guard, the hardlink guard, and the secret/'!' skips all still apply,
 # so the mode is strictly NARROWER per path than a listed unclaim and identical in what it does to a path it accepts.
 # `--full` additionally walks the skip-listed heavy trees (node_modules, .venv, caches), where residue would otherwise
@@ -190,8 +190,8 @@ if ${UNLISTED}; then
     ${_is_operator} \
         || die MSG-H9D4 "--unlisted: ${caller} is not a configured operator -- nothing changed"
     PROJECTS_UID="${caller_uid}"
-    # The caller is the one operator identity in play, so the secret matcher reads the caller's own pattern file (the
-    # loader builds its path from PROJECTS_HOME), as it reads the resolved owner's on the registered path.
+    # The caller is the one operator identity in play, so the secret matcher reads the caller's own pattern file
+    # (the loader builds its path from PROJECTS_HOME), as it reads the resolved owner's on the registered path.
     PROJECTS_HOME="$(getent passwd "${caller}" 2>/dev/null | cut -d: -f6)"
     # The caller's own allowlist is still read, for its '!' exclusions and for the "already registered" refusal: a glob
     # rule the operator wrote to keep a path out of reach keeps it out of reach here too. Resolved
@@ -272,8 +272,8 @@ _is_allowed() {
     return 1
 }
 
-# Refuse a '!'-excluded target outright, and in the default mode a target outside every registered project: unclaim must
-# never modify permissions outside the project registry. Same gate as `ai-tools-{setgid,setfacl}` (a silent no-op
+# Refuse a '!'-excluded target outright, and in the default mode a target outside every registered project: unclaim
+# must never modify permissions outside the project registry. Same gate as `ai-tools-{setgid,setfacl}` (a silent no-op
 # on a foreign target). The management CLI runs the hand-back BEFORE it drops the allowlist entry, so a legitimate
 # unclaim still resolves its owner and stays listed here. `--unlisted` swaps this whole-tree gate for the per-path
 # residue gate in _safe_unclaim; it never runs with neither.
@@ -292,8 +292,8 @@ fi
 
 # _is_residue <fd> <uid> <gid>: 0 when the pinned inode still carries the ai-tools fingerprint -- owned by the sandbox
 # account, grouped to it, or carrying a named ACL entry for it. The UNION of the three is what makes the gate safe
-# to run outside the allowlist: a partially handed-back tree can retain any one of them alone, and testing only
-# the group would leave an ai-tools-OWNED file untouched, where the agent keeps access through the user bits. Read
+# to run outside the allowlist: a partially handed-back tree can retain any one of them alone, and testing
+# only the group would leave an ai-tools-OWNED file untouched, where the agent keeps access through the user bits. Read
 # from the pinned fd, so it describes the same inode the mutation acts on. The uid and gid checks read values the caller
 # already holds; the ACL read (`getfacl`) runs only when both miss.
 _is_residue() {
@@ -425,13 +425,13 @@ find "${expr[@]}" 2>/dev/null \
         fi
       } || true
 
-# .git reversal: the main walk skips .git (the shared heavy-tree list), but a claim grouped it to @SANDBOX_GROUP@ (the
-# recursive chgrp) and may have normalized it (ai-tools-setfacl `--with-git`: setgid + ACL), so a full unclaim must
+# .git reversal: the main walk skips .git (the shared heavy-tree list), but a claim grouped it to @SANDBOX_GROUP@
+# (the recursive chgrp) and may have normalized it (ai-tools-setfacl `--with-git`: setgid + ACL), so a full unclaim must
 # revert .git too -- otherwise the agent keeps git-history access through the group owner and the named ACL entry.
 # Revert it here in one pass with the same per-entry reversal (clear ACL, regroup to <target-group>, drop group write,
-# clear dir setgid) and the same secret/exclusion skips. Unconditional: it reverses the base claim's chgrp whether
-# or not `--with-git` ran, and no-ops on an already- reverted tree. The loop runs in this shell (process substitution),
-# so the counter survives.
+# clear dir setgid) and the same secret/exclusion skips. Unconditional: it reverses the base claim's chgrp
+# whether or not `--with-git` ran, and no-ops on an already- reverted tree. The loop runs in this shell (process
+# substitution), so the counter survives.
 gitdir="${canonical}/.git"
 if [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
     declare -i git_changed=0 git_hardlinked=0 grc=0
@@ -475,8 +475,8 @@ fi
 # reads back. A walk that left hardlinked paths at the project type is warned under MSG-B7A8 naming each, with the find
 # that lists the tree's hardlinked files, since a path left on a type the agent reads and writes is more access --
 # the shape this helper's hand-back pass takes for a hardlink; any other non-zero exit is warned under MSG-T4S2
-# with the walker's line and the walk to re-run. Best-effort: a label left behind is a defence-in-depth gap, not
-# an access grant -- the DAC reversal has already removed the agent's reach.
+# with the walker's line and the walk to re-run. Best-effort: a label left behind is a defence-in-depth gap,
+# not an access grant -- the DAC reversal has already removed the agent's reach.
 reset_unlisted_label() {
     local lines rc=0 kept
     [[ "$(stat -c '%C' "${canonical}" 2>/dev/null)" == *:ai_tools_project_t:* ]] || return 0

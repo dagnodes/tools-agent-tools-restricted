@@ -540,8 +540,8 @@ else
     fi
 
     # Root, unconfined here: a component readlink reports absent is taken as written with the rest, a link is followed,
-    # and a component under a regular file is a reading that is not known. In the handback domain a link the policy does
-    # not let it read is not known too, which an unconfined run does not reach.
+    # and a component under a regular file is a reading that is not known. In the handback domain a link the policy
+    # does not let it read is not known too, which an unconfined run does not reach.
     if (( EUID == 0 )); then
         mkdir -p "${TESTDIR}/absent-home"
         file_home="${TESTDIR}/file-home"; mkdir -p "${file_home}"; : > "${file_home}/.config"

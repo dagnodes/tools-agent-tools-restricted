@@ -105,9 +105,9 @@ lowercased; every other reference to it — a PR body, a commit trailer, a wip
 filename — keeps the canonical form. `<name>` is a short kebab-case summary,
 so `feat/atr-260729-selinux-optional-groups`. Use a maximum of 60 characters
 for the whole branch name, type and separators included. PRs target `develop`,
-and the operator merges them manually. A change of one or two commits with no
-`BREAKING CHANGE` footer lands straight on `develop`; a branch and a PR are
-for work large enough that the review round trip pays for itself.
+and the operator merges them manually. A change of one or two commits
+with no `BREAKING CHANGE` footer lands straight on `develop`; a branch and a PR
+are for work large enough that the review round trip pays for itself.
 
 ```bash
 git commit -a --fixup=<commit>
@@ -163,8 +163,8 @@ against the branch head.
 A pull request that does not change any file the selftest image is built from —
 one under `tools/` or `.claude/` alone, for instance — skips the selftest
 and reports success. Each run of the selftest uploads snapshot RPMs as workflow
-artifacts, so a proposed change is inspectable without cutting a release. Do
-not push `v*` tags — a tag ruleset restricts tag creation to maintainers,
+artifacts, so a proposed change is inspectable without cutting a release.
+Do not push `v*` tags — a tag ruleset restricts tag creation to maintainers,
 because under [The one rule that decides everything
 else](#the-one-rule-that-decides-everything-else) a tag *is* a release
 decision.
@@ -221,8 +221,8 @@ An RC carries the *next* version (SemVer: `0.6.3-rc.1` sorts after the released
 `0.6.2` and before the eventual `0.6.3`). `check-version.sh` verifies the tag's
 base `X.Y.Z` against `packaging/VERSION` but relaxes the `%changelog` match —
 RC notes aren't finalized. The release job builds `0.6.3-0.rc1`, signs
-and verifies it, and publishes a GitHub **prerelease**; the stable repo never
-sees it. Install an RC by downloading the prerelease zip. Fixes land
+and verifies it, and publishes a GitHub **prerelease**; the stable repo
+never sees it. Install an RC by downloading the prerelease zip. Fixes land
 on `develop` as normal commits, followed by `rc.2`, `rc.3`, … — no `main`
 merges, no re-tags.
 
@@ -304,15 +304,15 @@ Three rules decide whether that costs one patch or two.
 suite green and its own CI run — its pull request into `main` runs the full
 `rpm-selftest` matrix — and, where the fix is about the state of an installed
 host, an install on a real one. A branch merged unproven costs a second branch
-to finish the job, and leaves `main` carrying half a fix in between. Tag only
-once `main` is what you mean to ship: the tag is what publishes, so a tag
+to finish the job, and leaves `main` carrying half a fix in between. Tag
+only once `main` is what you mean to ship: the tag is what publishes, so a tag
 that has to move afterwards is the outcome this ordering exists to avoid.
 
 **The `%changelog` commit is the last one on the branch**, as it is for a final
 tag in [2. Finalize](#2-finalize-the-one-merge-to-main). It records
 what the release contains, which is not known until the fix is complete;
-written first, it is rewritten after every commit that follows it (a
-`git commit --fixup` folded in by `git rebase --autosquash`), and the entry
+written first, it is rewritten after every commit that follows it
+(a `git commit --fixup` folded in by `git rebase --autosquash`), and the entry
 the tag carries is whatever the last rewrite left. Put the `VERSION` bump
 in that same commit, so one commit carries the whole release identity.
 
@@ -327,8 +327,8 @@ rewritten around, and the two collide in that file's comment header — keep
 
 The job is fail-closed and idempotent: signing or verification failure stops it
 before anything is public, and re-running the workflow refreshes release assets
-(`gh release upload --clobber`) and re-fires the notify rather than
-duplicating. A tag/`VERSION`/`%changelog` mismatch is fixed by committing
+(`gh release upload --clobber`) and re-fires the notify rather
+than duplicating. A tag/`VERSION`/`%changelog` mismatch is fixed by committing
 the correction and re-tagging; a pipeline defect is fixed on `develop`
 and proven by the next `rc.N` — never by iterating merges to `main`.
 
@@ -363,18 +363,18 @@ One-time setup (repo admin), in GitHub Settings:
 - **Environments → `release`** — deployment branches and tags: *Selected*, tag
   pattern `v*.*.*`, no required reviewers. Its secrets are `GPG_SIGNING_KEY`
   (the signing-subkey export), `GPG_SIGNING_PASSPHRASE`
-  and `RPM_REPO_DISPATCH_TOKEN`; the release job declares the environment. No
-  organization secret of those names exists.
+  and `RPM_REPO_DISPATCH_TOKEN`; the release job declares the environment.
+  No organization secret of those names exists.
 - **Actions → General** — default workflow permissions *Read repository
   contents* (the release job requests `contents: write` explicitly); leave
   "Allow GitHub Actions to create and approve pull requests" off; require
   approval for workflow runs from all outside collaborators. Actions
-  permissions: *Allow dagnodes, and select non-dagnodes, actions* with only
-  *Allow actions created by GitHub* checked (every action used is `actions/*`),
-  and *Require actions to be pinned to a full-length commit SHA* on — set
-  org-wide so every dagnodes repo inherits both. In the org's *Fork pull
-  request workflows in private and internal repositories* block, disable *Run
-  workflows from fork pull requests* — the org has no private repos taking fork
-  contributions, and disabling the parent pins the write-token and secrets
+  permissions: *Allow dagnodes, and select non-dagnodes, actions*
+  with only *Allow actions created by GitHub* checked (every action used is
+  `actions/*`), and *Require actions to be pinned to a full-length commit SHA*
+  on — set org-wide so every dagnodes repo inherits both. In the org's *Fork
+  pull request workflows in private and internal repositories* block, disable
+  *Run workflows from fork pull requests* — the org has no private repos taking
+  fork contributions, and disabling the parent pins the write-token and secrets
   sub-options off for every repo admin.
 - **Advanced Security** — enable secret scanning and push protection.

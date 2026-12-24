@@ -130,8 +130,8 @@ declare -a expr=( "${canonical}" -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]
                   '(' -type f -o -type d ')' -user "${SANDBOX_USER}" -print0 )
 
 # Two-phase: collect first, so a run with no path to hand back says so and stops before any change, and a run with work
-# confirms ONCE for the whole set -- ai-tools-chown --yes then applies each path without re-asking (one question, not
-# one per .git object). The sample carries owner/group/mode columns so what is about to change is visible up front.
+# confirms ONCE for the whole set -- ai-tools-chown --yes then applies each path without re-asking (one question,
+# not one per .git object). The sample carries owner/group/mode columns so what is about to change is visible up front.
 declare -a paths=()
 while IFS= read -r -d '' path; do
     paths+=("${path}")
@@ -173,8 +173,8 @@ if ! ai_tools_msg__confirm "${hand_back_question}" y; then
     exit 0
 fi
 
-# The children's messages, folded across the run: the number of children that wrote each one, and the order each
-# was first written in. Storage grows with the number of distinct messages, not with the number of paths.
+# The children's messages, folded across the run: the number of children that wrote each one, and the order each was
+# first written in. Storage grows with the number of distinct messages, not with the number of paths.
 declare -A CHILD_MESSAGE_COUNT=()
 declare -a CHILD_MESSAGES_IN_ORDER=()
 
@@ -204,8 +204,8 @@ _fold_child_messages() {
     done
 }
 
-# _print_folded_child_messages : print to stderr each folded message once, in the order first written, with
-#   ` (N paths)` after one that N children wrote, N > 1.
+# _print_folded_child_messages : print to stderr each folded message once, in the order first written, with ` (N paths)`
+#   after one that N children wrote, N > 1.
 _print_folded_child_messages() {
     local message count
     for message in "${CHILD_MESSAGES_IN_ORDER[@]}"; do
@@ -215,8 +215,8 @@ _print_folded_child_messages() {
     done
 }
 
-# _stop_on_signal <status> : a run interrupted part-way still reports what it did: the messages folded so far, and
-#   the number of paths handed back before the signal, then exits <status>. Called where the loop reads stop_status,
+# _stop_on_signal <status> : a run interrupted part-way still reports what it did: the messages folded so far,
+#   and the number of paths handed back before the signal, then exits <status>. Called where the loop reads stop_status,
 #   never from a trap: bash runs a trap once the command in flight completes, which for a child is between its
 #   assignment and its count.
 _stop_on_signal() {
@@ -232,15 +232,15 @@ _stop_on_signal() {
 # Count CONFIRMED handbacks (ai-tools-chown exit 0), not attempts: a path that stopped being @SANDBOX_USER@-owned
 # between the collect and apply phases is a legitimate skip, and reporting it as handed back would overstate
 # what changed. A non-zero tally is surfaced, not hidden. Each child's stderr is captured on its own, its stdout left
-# on the terminal, and folded (_fold_child_messages) into what is printed ahead of the tally. A signal traps into
-# stop_status alone, and the loop reads it ahead of each child. Bash runs a trap between two commands, so a signal
+# on the terminal, and folded (_fold_child_messages) into what is printed ahead of the tally. A signal traps
+# into stop_status alone, and the loop reads it ahead of each child. Bash runs a trap between two commands, so a signal
 # recorded ahead of the read stops the run before the next child, and one recorded after the read -- in the command
 # that starts the child, or while the child runs -- stops the run once that child is counted and its stderr folded.
 # The read and the start are two commands, so a signal can land between them and the stop then follows one more child
 # than the signal preceded; the tally the stop prints includes every child that ran. The run waits for the child
-# in flight, one ai-tools-chown of one path.
-# The traps come off ahead of the last read, since bash runs a trap pending at `trap -` before removing it: a signal
-# recorded up to that point is read, and one after it ends the run by its default disposition.
+# in flight, one ai-tools-chown of one path. The traps come off ahead of the last read, since bash runs a trap pending
+# at `trap -` before removing it: a signal recorded up to that point is read, and one after it ends the run by its
+# default disposition.
 declare -i confirmed=0 failed=0 stop_status=0
 trap 'stop_status=130' INT
 trap 'stop_status=143' TERM

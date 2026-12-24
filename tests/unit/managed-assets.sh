@@ -3,8 +3,8 @@
 # tests/unit/managed-assets.sh
 # Unit test for the shipped-asset seeder and the withdrawal pass (managed-assets.lib.sh), which decide what skills
 # and subagents every session on the host reads. Each runs unattended in a package scriptlet with its output scrolling
-# past in a dnf transaction, so every way either can go wrong is quiet, and each property is one an operator would only
-# discover much later:
+# past in a dnf transaction, so every way either can go wrong is quiet, and each property is one an operator
+# would only discover much later:
 #
 #   1. THE MARKER IS THE CLAIM. An asset without `x-ai-tools-managed: true` is the operator's own
 #      and is never overwritten by the seeder nor moved by the withdrawal. This is the whole of
@@ -400,8 +400,8 @@ fi
 rm -f "${TESTDIR}"/second-*
 
 # ── A withdrawn name is never seeded ─────────────────────────────────────────────
-# Property 3, in the state that occurs: the source root STILL CARRIES the withdrawn asset, because rpm has not
-# yet removed the previous package's files. Both directions are driven -- the live root missing it (which is
+# Property 3, in the state that occurs: the source root STILL CARRIES the withdrawn asset, because rpm
+# has not yet removed the previous package's files. Both directions are driven -- the live root missing it (which is
 # where seeding it would be a real regression) and holding it (where reporting on it is the misleading half).
 reset_roots
 write_skill "${SHIPPED}" "${WITHDRAWN_SKILL}" 1
@@ -622,8 +622,8 @@ else
     AGENT_DIR="${TESTDIR}/agent"; rm -rf "${AGENT_DIR}"; mkdir -p "${AGENT_DIR}"
     SHARED_FILE="${LIVE}/orientation/AGENTS.md"
 
-    # The link's name comes from the agent's manifest, not from the source file, which is the whole reason this is not
-    # one of the per-asset links: Claude Code reads CLAUDE.md and no other file at user scope, so a link named
+    # The link's name comes from the agent's manifest, not from the source file, which is the whole reason this
+    # is not one of the per-asset links: Claude Code reads CLAUDE.md and no other file at user scope, so a link named
     # for the source would never be loaded.
     out="$(ai_tools_managed_assets__link_agent_memory "${SHARED_FILE}" "${AGENT_DIR}" CLAUDE.md root 2>&1)" || true
     if [[ -L "${AGENT_DIR}/CLAUDE.md" ]] \

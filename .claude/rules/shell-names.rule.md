@@ -62,8 +62,8 @@ derived name would match a library it sources, choose a different module name be
   Tests may.
 - Any name accessed by another production file must use the public form. The defining library assigns each global
   before any read on every code path, so an inherited environment value is never used.
-- A library loads another library by sourcing it or by testing for the public function it calls (`declare -F`). Do not
-  read another library's load guard.
+- A library loads another library by sourcing it or by testing for the public function it calls (`declare -F`).
+  Do not read another library's load guard.
 - External interfaces keep their existing names (operator files, man pages, journal fields).
 
 ## Member naming

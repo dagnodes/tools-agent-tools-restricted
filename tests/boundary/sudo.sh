@@ -3,11 +3,11 @@
 # tests/boundary/sudo.sh
 # Boundary: the sandbox account does not hold any sudo rights -- the first security-model invariant in CLAUDE.md. Both
 # NOPASSWD rules in sudoers.d/ai-tools are `%ai-ops` GROUP rules, held by the operators -- one dropping privilege
-# to the sandbox account, one running a fixed-path helper as root -- and the agent runs AS the sandbox account, which is
-# not in that group, so it can invoke neither. Asserts that at runtime (`sudo -l` for the sandbox account reports it is
-# not allowed to run sudo at all) and statically (no grant line names the sandbox account as principal). Also pins
-# the account hygiene the invariant depends on -- nologin shell, locked password, and non-membership in ai-ops. Run
-# as root via sudo.
+# to the sandbox account, one running a fixed-path helper as root -- and the agent runs AS the sandbox account,
+# which is not in that group, so it can invoke neither. Asserts that at runtime (`sudo -l` for the sandbox account
+# reports it is not allowed to run sudo at all) and statically (no grant line names the sandbox account as principal).
+# Also pins the account hygiene the invariant depends on -- nologin shell, locked password, and non-membership
+# in ai-ops. Run as root via sudo.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -38,8 +38,8 @@ else
 fi
 
 # (3) Static: the privilege-lowering grant uses the operators group (%ai-ops) as principal and drops to the sandbox
-# account. Exactly one such drop rule exists (ai-tools-run); the other rule targets root (the relabel helper), not
-# the sandbox account. Confirms the rule lowers privilege (never raises the agent's), so even invoked it hands
+# account. Exactly one such drop rule exists (ai-tools-run); the other rule targets root (the relabel helper),
+# not the sandbox account. Confirms the rule lowers privilege (never raises the agent's), so even invoked it hands
 # the caller no capability it does not already have.
 if [[ -r "${SUDOERS}" ]]; then
     n="$(grep -cE "^[[:space:]]*%ai-ops[[:space:]]+ALL=\(${SANDBOX_USER}:" "${SUDOERS}" || true)"

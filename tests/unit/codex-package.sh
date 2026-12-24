@@ -109,8 +109,8 @@ done
 [[ "$(field memory_file)" == "AGENTS.md" ]] || fail "memory_file is '$(field memory_file)', expected AGENTS.md (codex's global scope)"
 
 # Codex reads skills from its admin scope (/etc/codex/skills) and has no subagent directory of claude's shape,
-# so neither asset-directory key is declared; a value here would make the seeder place links in .codex that codex does
-# not read.
+# so neither asset-directory key is declared; a value here would make the seeder place links in .codex that codex
+# does not read.
 for key in skills_dir subagents_dir release_manifest_url release_key release_fingerprint; do
     if ai_tools_conf__read "${MANIFEST}" "${key}"; then
         fail "${key} is set (${ai_tools_conf__value}); the codex manifest declares no ${key}"
@@ -596,11 +596,11 @@ else
     fail "post-tool-hook.sh with no event on stdin did not exit 0"
 fi
 
-# A hook runs on every tool call, so what it must never do is END one. Two inputs the parser rejects: a stdin that is
-# not JSON at all, and an event whose command is larger than any record could carry. Each must exit 0 -- a non-zero
-# PostToolUse is a failed tool call in the session -- and the unparsable one must SAY so, since an empty trail is
-# indistinguishable from a session that made no calls (logging.rule.md). The gap each records goes to journald rather
-# than to this stream (the hook runs as the agent and does not reach the file sink), so what is asserted here is
+# A hook runs on every tool call, so what it must never do is END one. Two inputs the parser rejects: a stdin
+# that is not JSON at all, and an event whose command is larger than any record could carry. Each must exit 0 --
+# a non-zero PostToolUse is a failed tool call in the session -- and the unparsable one must SAY so, since an empty
+# trail is indistinguishable from a session that made no calls (logging.rule.md). The gap each records goes to journald
+# rather than to this stream (the hook runs as the agent and does not reach the file sink), so what is asserted here is
 # the exit status; that the gap IS recorded is logging.rule.md's contract and the journal's to show.
 out="$(printf 'not json' | bash "${HOOKS}/post-tool-hook.sh" 2>&1)" && rc=0 || rc=$?
 if (( rc == 0 )); then
@@ -621,8 +621,8 @@ fi
 rm -f "${TESTDIR}/big-event.json"
 
 # The session hook, in the modes that touch no root helper: a Stop sweep over an operator-owned tree does not find
-# a path to hand back and advances its marker; session-end clears the clean-exit marker; a session-start whose source is
-# not a fresh process exits before writing anything.
+# a path to hand back and advances its marker; session-end clears the clean-exit marker; a session-start whose source
+# is not a fresh process exits before writing anything.
 stop_event='{"cwd":"'"${PROJECT}"'","hook_event_name":"Stop","last_assistant_message":"done","model":"gpt-5","permission_mode":"bypassPermissions","session_id":"s1","stop_hook_active":false,"transcript_path":"/x","turn_id":"u1"}'
 if bash "${HOOKS}/session-hook.sh" <<<"${stop_event}" >/dev/null 2>&1 && [[ -f "${HOOKS}/.sweep-marker" ]]; then
     pass "session-hook.sh stop: exits 0 and advances .sweep-marker beside itself"

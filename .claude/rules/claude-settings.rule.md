@@ -145,10 +145,10 @@ branch overwritten for everyone else holding it, uncommitted or untracked work d
 
 The criterion is **destruction with no undo**, so the refusal holds regardless of target: a scratch branch and `main`
 are denied alike, because a deny rule matches a command string and cannot tell them apart. Merely unlisted, these would
-go to the permission mode (they are mutations, not the auto-approved safe reads of the host-survey group), and neither
-its prompt nor its classifier is the right gate for them — each approves a command string, while what the operator has
-to weigh is what is about to be lost. Denied, the agent raises the operation in conversation, and the operator runs it
-where the consequence lands.
+go to the permission mode (they are mutations, not the auto-approved safe reads of the host-survey group),
+and neither its prompt nor its classifier is the right gate for them — each approves a command string, while
+what the operator has to weigh is what is about to be lost. Denied, the agent raises the operation in conversation,
+and the operator runs it where the consequence lands.
 
 The group is deliberately narrow, and it is a gate rather than a boundary: the same destruction is still reachable
 through a spelling the pattern does not match (`--force` placed after the refspec, `git push origin +branch`,
@@ -366,8 +366,8 @@ other setting differs (`ai_tools_settings_merge__find_permission_gaps`,
 copy beside it as the dated `.shipped` baseline where it found a difference or a comparison did not complete, naming
 the failure. `system post-upgrade` then compares the file with **the newest copy beside it** of either kind,
 the package's `.rpmnew` or the installer's `.shipped` (`ai_tools_conf__find_latest_copy`, by modification time,
-a `.shipped` ahead of the `.rpmnew` at one time, so the package copy wins a tie). It reads a copy, and the file, only
-where each is root's regular file with one link under directories root holds (`ai_tools_conf__is_root_held_file`):
+a `.shipped` ahead of the `.rpmnew` at one time, so the package copy wins a tie). It reads a copy, and the file,
+only where each is root's regular file with one link under directories root holds (`ai_tools_conf__is_root_held_file`):
 `.claude` is sticky and sandbox-group-writable, so the sandbox account can create an entry under a copy's name there,
 which is reported as `copy-untrusted` and is not read, merged or ordered, and a file that fails the test is an `error`
 with every copy beside it kept. So a host whose install routes alternated — an rpm upgrade over a from-source install,
@@ -389,8 +389,8 @@ No rpm directive resolves the split on its own, because rpm has no vocabulary fo
 `%config` would install the shipped file and move the host's aside to `.rpmsave`, reverting the permission rules
 the file was kept for, while `%config(noreplace)` alone leaves a newly shipped hook declared nowhere. The merge
 therefore runs on request — **`atr admin system post-upgrade`**, through the same `settings-merge.lib.sh` entry point —
-and the upgrade note a transaction prints names the file while the merge is owed ([providers](providers.rule.md)). No
-scriptlet edits a config file.
+and the upgrade note a transaction prints names the file while the merge is owed ([providers](providers.rule.md)).
+No scriptlet edits a config file.
 
 The command runs the merge on a throwaway copy first, so the list it shows is the exact set of declarations the real
 merge adds rather than a promise of one. It then confirms, writes the dated `.bak`, and names that backup. A file
@@ -402,18 +402,18 @@ made from that copy. What is left is compared as data, not as text: a shipped ho
 of its command under the event (`ai_tools_settings_merge__find_hook_differences`), the permission rule lists as sets
 (`ai_tools_settings_merge__find_permission_gaps`) and every other setting with its keys sorted
 (`ai_tools_settings_merge__read_settings_rest`), so a list's order, a key's place in the object, and how the file groups
-equivalent hooks are not reported. A hook the copy declares under a matcher, or with an attribute value, the file does
-not hold is reported by `--check` as `hook-differs`, one row per event and command naming each declaration that does not
-match; an attribute only the file's hook carries and a hook the host wrote are the host's. A declaration the merge would
-add, and a repeat it would remove, are `hook-missing` and `hook-repeated` rows on the same terms, one per event
-and command, the second counting the repeats; each row carries the event and the command as two item components,
-so a command holding a tab or a line feed is one. A rule the copy carries and the file does not — a deny rule a release
-added — is named for the operator to add and reported as `rule-missing`; a rule only the file carries is listed
-as the host's and not counted. The block closes with the `sudoedit` merge, the live file on the left, and the copy's
-removal for when the merge is done. A copy is spent where the hook probe does not find a declaration to add or remove
-and every comparison completed without a difference past the host's own rules: one question per run lists it
-with the older copies it supersedes and removes them, default Yes. A comparison that did not complete keeps the copy
-and is reported, at exit 5. A refusal on this path does not need a `.shipped` sidecar — the reference copy is
+equivalent hooks are not reported. A hook the copy declares under a matcher, or with an attribute value, the file
+does not hold is reported by `--check` as `hook-differs`, one row per event and command naming each declaration
+that does not match; an attribute only the file's hook carries and a hook the host wrote are the host's. A declaration
+the merge would add, and a repeat it would remove, are `hook-missing` and `hook-repeated` rows on the same terms, one
+per event and command, the second counting the repeats; each row carries the event and the command as two item
+components, so a command holding a tab or a line feed is one. A rule the copy carries and the file does not — a deny
+rule a release added — is named for the operator to add and reported as `rule-missing`; a rule only the file carries is
+listed as the host's and not counted. The block closes with the `sudoedit` merge, the live file on the left,
+and the copy's removal for when the merge is done. A copy is spent where the hook probe does not find a declaration
+to add or remove and every comparison completed without a difference past the host's own rules: one question per run
+lists it with the older copies it supersedes and removes them, default Yes. A comparison that did not complete keeps
+the copy and is reported, at exit 5. A refusal on this path does not need a `.shipped` sidecar — the reference copy is
 that baseline, and the throwaway copy is where the refused merge's own copy lands and is discarded.
 
 The merge and every hook this agent ships read JSON with `jq`, which the agent package requires

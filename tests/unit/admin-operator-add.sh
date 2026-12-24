@@ -5,10 +5,10 @@
 # shapes the enrolment just produced: one that can claim projects, or one whose projects another operator claims for it.
 #
 # Worth pinning because the verdict is read out of sudo, the class that was already wrong once in this stack: `sudo -l`
-# refuses SILENTLY (non-zero, no output), so a reading of it that matched a refusal MESSAGE matched a message sudo never
-# sends. The property under test here is the other half of that lesson -- a sudo which fails for its OWN reasons must
-# read as undetermined, never as a verdict about the account, because an administrator acts on this line at the moment
-# of the decision and a false "no grant" sends them to a `--for` workflow they do not need.
+# refuses SILENTLY (non-zero, no output), so a reading of it that matched a refusal MESSAGE matched a message sudo
+# never sends. The property under test here is the other half of that lesson -- a sudo which fails for its OWN reasons
+# must read as undetermined, never as a verdict about the account, because an administrator acts on this line
+# at the moment of the decision and a false "no grant" sends them to a `--for` workflow they do not need.
 #
 # Each case runs in its own bash, because the helper and the harness both declare SANDBOX_USER readonly. sudo is stubbed
 # as a shell FUNCTION, which overrides the PATH lookup, so no executable shim is needed (and the test works where /tmp
@@ -159,9 +159,10 @@ else
 fi
 
 # --- ensure_config_home: the config home an operator's allowlist is seeded inside ---
-# `operators add` refuses a first enrolment it cannot seed, so whether this function creates ~/.config decides whether
-# an account with no config home can be enrolled at all. Driven against fixture homes in TESTDIR, owned by the caller,
-# so the chown is unprivileged and no real home is touched. Each case runs its own umask, which is what the mode is read
+# `operators add` refuses a first enrolment it cannot seed, so whether this function creates ~/.config decides
+# whether an account with no config home can be enrolled at all. Driven against fixture homes in TESTDIR, owned
+# by the caller, so the chown is unprivileged and no real home is touched. Each case runs its own umask, which is
+# what the mode is read
 # from.
 section "ai-tools-admin operators add: the operator's config home (unit)"
 
@@ -355,8 +356,8 @@ fi
 # --- seed_operator_config: the registry an enrolment seeds is the one every reader takes ---
 # The seed is written under the name the resolver picks, so the file `operators add` creates is the one the launch gate,
 # the root helpers and the CLI resolve and load: `~/.config/ai-tools/project-registry`, with the marker its grammar
-# requires as line 1. A `~/.config/ai-tools/allowed-projects` an earlier release wrote stays the registry until
-# `system post-upgrade` migrates it, so `~/.config/ai-tools/project-registry` is not seeded beside it. Driven
+# requires as line 1. A `~/.config/ai-tools/allowed-projects` an earlier release wrote stays the registry
+# until `system post-upgrade` migrates it, so `~/.config/ai-tools/project-registry` is not seeded beside it. Driven
 # for the calling account against fixture homes, with getent stubbed to name one, so no real home is touched;
 # the confirm for a missing .config is fast-tracked.
 section "ai-tools-admin operators add: the seeded registry (unit)"

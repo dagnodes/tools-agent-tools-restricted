@@ -3,14 +3,14 @@
 # tests/unit/stop.sh
 # Unit test for the session-stop helper (ai-tools-stop), the incident ladder's stop rung. It pins the two things
 # the whole guarantee rests on -- WHICH cgroups are enumerated as sessions, and whether a cgroup is judged LIVE --
-# against a synthetic cgroup tree built in TESTDIR, so every assertion runs on any host, with no session running, no
-# cgroup privilege, and no host state
+# against a synthetic cgroup tree built in TESTDIR, so every assertion runs on any host, with no session running,
+# no cgroup privilege, and no host state
 # signalled.
 #
 # WHY A FIXTURE AND NOT A LIVE SESSION. /sys/fs/cgroup is unreadable from a confined session and the shapes that matter
-# (a nested init.scope, a slice holding tasks directly, a dot-named cgroup, a cgroup.procs that cannot be read) cannot
-# be manufactured on a live host at all. Reading has repeatedly failed to find defects in this enumeration; a fixture
-# finds them in seconds.
+# (a nested init.scope, a slice holding tasks directly, a dot-named cgroup, a cgroup.procs that cannot be read)
+# cannot be manufactured on a live host at all. Reading has repeatedly failed to find defects in this enumeration;
+# a fixture finds them in seconds.
 #
 # The helper is SOURCED, which is inert by construction (it does not parse an argument and does not resolve host state
 # at file scope), and the three globals the walk is expressed against are then pointed at the fixture. One function is
@@ -44,9 +44,9 @@ if [[ ! -r "${STOP_HELPER}" ]]; then
 fi
 
 mktestdir
-# Fixture project directories only. This helper does not read an allowlist and does not resolve an operator: it does not
-# take a target, so there is no input to authorize. These paths exist purely as the working directories the fixture
-# attribution map hands back for the table.
+# Fixture project directories only. This helper does not read an allowlist and does not resolve an operator: it
+# does not take a target, so there is no input to authorize. These paths exist purely as the working directories
+# the fixture attribution map hands back for the table.
 mkdir -p "${TESTDIR}/proj/alpha" "${TESTDIR}/proj/alpha-extra" "${TESTDIR}/proj/beta"
 
 # The harness and the helper both name the sandbox account SANDBOX_USER and both declare it readonly, and a second
@@ -416,8 +416,8 @@ wait "${victim}" 2>/dev/null || true
 section "selection"
 
 # The one stub: the real form asks the sandbox account's user manager over the machine transport or sudo, which is
-# attribution and never liveness. Here it is a fixture map, so selection is deterministic and no bus, no sudo and no
-# live unit are involved.
+# attribution and never liveness. Here it is a fixture map, so selection is deterministic and no bus, no sudo
+# and no live unit are involved.
 declare -A FIXTURE_WORKING_DIR=()
 unit_working_directory() { printf '%s' "${FIXTURE_WORKING_DIR[$1]:-}"; }
 
@@ -478,8 +478,8 @@ else
 fi
 
 # THE PROPERTY THAT REPLACED SCOPING. Every one of these is selected, including the session whose project merely shares
-# a path prefix with another and the manager's own init.scope. No cgroup here is a target to be matched, so there is no
-# prefix trap and no exemption to get wrong.
+# a path prefix with another and the manager's own init.scope. No cgroup here is a target to be matched, so there
+# is no prefix trap and no exemption to get wrong.
 for expect_unit in ai-tools-claude-code-21.service ai-tools-claude-code-22.service \
                    ai-tools-claude-code-23.service; do
     if grep -q "${expect_unit}" <<< "${MAIN_OUTPUT}"; then
@@ -490,8 +490,8 @@ for expect_unit in ai-tools-claude-code-21.service ai-tools-claude-code-22.servi
 done
 
 # ATTRIBUTION CANNOT COST A SESSION ITS STOP. A unit whose working directory cannot be read is still selected and simply
-# shows as `unknown`; the old behaviour refused the whole run. This is the assertion that a misreporting session does
-# not gain an exemption by lying.
+# shows as `unknown`; the old behaviour refused the whole run. This is the assertion that a misreporting session
+# does not gain an exemption by lying.
 FIXTURE_WORKING_DIR[ai-tools-claude-code-22.service]=""
 run_main true
 if (( MAIN_STATUS == 0 )) \
@@ -503,11 +503,11 @@ else
 fi
 FIXTURE_WORKING_DIR[ai-tools-claude-code-22.service]="${TESTDIR}/proj/alpha/sub/dir"
 
-# AGENT ROWS ARE IN PROJECT ORDER, EACH PROJECT BY ITS FULL PATH. The order compares the paths bytewise,
-# so proj/alpha, proj/alpha-extra and proj/alpha/sub/dir come in that order whatever order the walk found them
-# in, and each row shows the whole path: a directory's name alone does not say which checkout the stop reaches,
-# since the other checkouts of that name are not in the table. Two projects sharing a name in different
-# directories therefore read apart without a rule of their own, and the order stays the paths' order.
+# AGENT ROWS ARE IN PROJECT ORDER, EACH PROJECT BY ITS FULL PATH. The order compares the paths bytewise, so proj/alpha,
+# proj/alpha-extra and proj/alpha/sub/dir come in that order whatever order the walk found them in, and each row shows
+# the whole path: a directory's name alone does not say which checkout the stop reaches, since the other checkouts
+# of that name are not in the table. Two projects sharing a name in different directories therefore read apart
+# without a rule of their own, and the order stays the paths' order.
 run_main true
 agent_rows="$(awk '/^  ai-tools-claude-code-2[123]\.service / { print $1 " " $NF }' <<< "${MAIN_OUTPUT}" | tr '\n' '|')"
 if [[ "${agent_rows}" == "ai-tools-claude-code-21.service ${TESTDIR}/proj/alpha|ai-tools-claude-code-23.service ${TESTDIR}/proj/alpha-extra|ai-tools-claude-code-22.service ${TESTDIR}/proj/alpha/sub/dir|" ]]; then
@@ -642,8 +642,8 @@ else
 fi
 # The program a step's first process runs is the account's data: argv[0] alone, read from /proc as root, reduced
 # to printable ASCII and capped. Real processes stand in: one whose argv[0] carries an escape byte and runs past
-# the cap, and one whose arguments must not be printed, since a command line can carry a credential. A cgroup with no
-# process is the control that reads `unknown`. The stand-in is bash, an ELF binary on every host, so /proc shows
+# the cap, and one whose arguments must not be printed, since a command line can carry a credential. A cgroup
+# with no process is the control that reads `unknown`. The stand-in is bash, an ELF binary on every host, so /proc shows
 # the argv[0] `exec -a` gives it. A coreutils program can be a script whose interpreter replaces argv[0]: the multi-call
 # coreutils of an EL10 container image is one. Bash blocks reading a FIFO it holds open both ways until the timeout.
 step_fifo="${TESTDIR}/step-fifo"; mkfifo "${step_fifo}"
@@ -761,8 +761,8 @@ assert_msg MSG-J3U9 "${MAIN_OUTPUT}" "the decline says nothing was stopped, thro
 unset -f ai_tools_msg__confirm
 
 # Every one of those outcomes is in the trail. An operator ending another operator's work, and a stop that was asked
-# for and did not happen, are both things the record must show -- so the file sink is asserted here rather than only
-# the terminal output. (The suite redirects it away from the production /var/log/ai-tools.)
+# for and did not happen, are both things the record must show -- so the file sink is asserted here rather
+# than only the terminal output. (The suite redirects it away from the production /var/log/ai-tools.)
 stop_log="${AI_TOOLS_LOG_DIR}/stop.log"
 if [[ -s "${stop_log}" ]] \
         && grep -q "requested stop" "${stop_log}" \
@@ -823,9 +823,9 @@ section "usage"
 # to terminate them, defaulting to YES. In a suite that `install.sh` runs as its verification phase, that is an install
 # that hangs on a terminal read and one keystroke away from ending every session on the host.
 #
-# So acceptance is asserted at the PARSER, which is the thing being claimed about: it does not touch host state and does
-# not require privilege. The live command belongs to tests/manual/verify-live-flows.sh, behind its opt-in drill flag,
-# which is the only place a real stop is ever issued.
+# So acceptance is asserted at the PARSER, which is the thing being claimed about: it does not touch host state
+# and does not require privilege. The live command belongs to tests/manual/verify-live-flows.sh, behind its opt-in drill
+# flag, which is the only place a real stop is ever issued.
 #
 # A subshell per call, because parse_command_line exits on a refusal and marks its globals readonly on success.
 parse_status() { ( parse_command_line "$@" ) >/dev/null 2>&1; printf '%s' "$?"; }
@@ -867,8 +867,9 @@ fi
 # reached, so both refusals carry the same token to search for.
 assert_msg MSG-B7K4 "${HELPER_OUTPUT}" "the helper's unknown-option refusal carries the CLI's code"
 # A PATH IS REFUSED, NOT IGNORED. Accepting it and terminating everything anyway would invert what the operator asked
-# for, in the destructive direction; and refusing keeps `stop <path>` free to mean something narrower later without
-# an existing command line silently changing meaning. The refusal has to NAME the alternatives, or it is a dead end
+# for, in the destructive direction; and refusing keeps `stop <path>` free to mean something narrower later
+# without an existing command line silently changing meaning. The refusal has to NAME the alternatives, or it is a dead
+# end
 # mid-incident.
 run_helper /some/project
 if (( HELPER_STATUS == 2 )) && grep -q '/exit' <<< "${HELPER_OUTPUT}"; then
@@ -884,9 +885,9 @@ else
     fail "--all with a path: expected exit 2, got ${HELPER_STATUS}: ${HELPER_OUTPUT}"
 fi
 # The one accepted form driven as a command, and ONLY unprivileged -- that is what makes it safe. Non-root, the helper
-# exits 5 at its root check, which is still before resolve_cgroup_layout and main(), so the real slice is never
-# enumerated. A root run drops to the projects user for this line rather than skipping it. Do not run it as root:
-# as root this exact line reaches main() and prompts to terminate every session on the host.
+# exits 5 at its root check, which is still before resolve_cgroup_layout and main(), so the real slice
+# is never enumerated. A root run drops to the projects user for this line rather than skipping it. Do not run it
+# as root: as root this exact line reaches main() and prompts to terminate every session on the host.
 if [[ "${EUID}" -ne 0 ]]; then
     run_helper --all --dry-run
     if (( HELPER_STATUS == 5 )); then

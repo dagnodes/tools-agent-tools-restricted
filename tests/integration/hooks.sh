@@ -54,10 +54,10 @@ else
     ${hooks_ok} && pass "settings.json declares PostToolUse/Stop/SessionStart/SessionEnd -> installed hook bodies"
 
     # (0a-i) The tool-call record is declared on Bash. It is a SEPARATE matcher group from the Write|Edit handback
-    # rather than a widened matcher, because the settings merge keys on the command string: a widened matcher would
-    # never reach a host whose settings.json is kept across an upgrade, leaving the records emitted on a fresh install
-    # and silently nowhere else (claude-settings.rule.md). Pin the exact command, since that string IS the mechanism
-    # that carries it onto an upgraded host.
+    # rather than a widened matcher, because the settings merge keys on the command string: a widened matcher
+    # would never reach a host whose settings.json is kept across an upgrade, leaving the records emitted on a fresh
+    # install and silently nowhere else (claude-settings.rule.md). Pin the exact command, since that string IS
+    # the mechanism that carries it onto an upgraded host.
     got="$(jq -r '[.hooks.PostToolUse[]?.hooks[]?.command] | join("\n")' "${settings}" 2>/dev/null)"
     if grep -qxF "${hook} record" <<<"${got}"; then
         pass "settings.json declares the Bash tool-call record (${hook} record)"
@@ -65,10 +65,10 @@ else
         fail "settings.json does not declare '${hook} record' -- the agent's Bash calls are unrecorded (merge the shipped hook declarations into the kept settings.json: sudo ai-tools-admin system post-upgrade)"
     fi
 
-    # (0a-ii) The token-saving filter hook is declared on both Bash events. Losing it costs tokens rather than
-    # a guarantee (see filters.rule.md), so it is asserted separately from the handback events -- a failure here means
-    # unfiltered output, not unowned files. Both events must be present: PreToolUse without PostToolUse silently drops
-    # the noise stripping.
+    # (0a-ii) The token-saving filter hook is declared on both Bash events. Losing it costs tokens rather
+    # than a guarantee (see filters.rule.md), so it is asserted separately from the handback events -- a failure here
+    # means unfiltered output, not unowned files. Both events must be present: PreToolUse without PostToolUse silently
+    # drops the noise stripping.
     filter="/opt/ai-tools/.claude/filter-hook.sh"
     declare -A want_filter=(
         [PreToolUse]="${filter} pre-tool-use"
@@ -98,10 +98,10 @@ else
     done
     ${deny_ok} && pass "settings.json denies the categorical dead-ends (sudo/su, manager/audit CLIs, pkg, mount, SELinux mgmt)"
 
-    # (0b-ii) The irreversible-VCS deny group is present. Unlike the categorical group, these commands SUCCEED if
-    # attempted -- the deny is the only thing between the agent and a force-push, a hard reset, or a forced clean, none
-    # of which has an undo. They are pinned strictly (not reported like the host-survey group) because the two paths
-    # that preserve a host's tuning -- install.sh's keep-existing and %config(noreplace) on upgrade -- are also
+    # (0b-ii) The irreversible-VCS deny group is present. Unlike the categorical group, these commands SUCCEED
+    # if attempted -- the deny is the only thing between the agent and a force-push, a hard reset, or a forced clean,
+    # none of which has an undo. They are pinned strictly (not reported like the host-survey group) because the two
+    # paths that preserve a host's tuning -- install.sh's keep-existing and %config(noreplace) on upgrade -- are also
     # how a settings.json that predates the group, or one edited in the permission arrays it invites tuning of, silently
     # loses the gate while every other check stays green.
     vcs_ok=true
@@ -324,8 +324,8 @@ fi
 # ── /tmp isolation (pam_namespace, optional) ─────────────────────────────────────
 # pam_namespace polyinstantiation of /tmp + /var/tmp gives each session a private /tmp instance (a confinement property,
 # and the reason the live hook chain is driven against a fixture under the operator's home rather than /tmp). It is
-# OPTIONAL and outside this project's install, so a host without it is the default state and is not reported: the only
-# line this emits is the PASS where the isolation is present, on a host whose administrator set it up.
+# OPTIONAL and outside this project's install, so a host without it is the default state and is not reported:
+# the only line this emits is the PASS where the isolation is present, on a host whose administrator set it up.
 readonly NSCONF="/etc/security/namespace.conf"
 if [[ -r "${NSCONF}" ]]; then
     has_tmp=false; has_vartmp=false

@@ -44,8 +44,8 @@
 # Reference: launch.rule.md (launch mechanics, the wrapper contract, PATH and env pinning), confinement.rule.md
 # (namespaces, SELinux transition, /tmp), providers.rule.md (manifests, enablement, the session-env seam).
 #
-# Ownership: 0550 root:@SANDBOX_GROUP@ inside the 0551 /opt/ai-tools/bin, so @SANDBOX_USER@ executes it but cannot
-# modify, unlink, or replace it.
+# Ownership: 0550 root:@SANDBOX_GROUP@ inside the 0551 /opt/ai-tools/bin, so @SANDBOX_USER@ executes it
+# but cannot modify, unlink, or replace it.
 
 set -euo pipefail
 
@@ -60,8 +60,8 @@ readonly SESSION_ENV_DIR="${AI_TOOLS_RUN__LIB_DIR}/session-env.d"
 readonly SANDBOX_HOME="/opt/ai-tools"
 
 # Every library this script loads comes from AI_TOOLS_RUN__LIB_DIR while running as @SANDBOX_USER@, so that directory is
-# the root of trust for this script. Verify it before sourcing anything out of it: root-owned, not a symlink, not
-# group/other-writable. ai_tools_conf__is_trusted applies the same test to every later input, but it lives
+# the root of trust for this script. Verify it before sourcing anything out of it: root-owned, not a symlink,
+# not group/other-writable. ai_tools_conf__is_trusted applies the same test to every later input, but it lives
 # in the directory this gate protects. The owner test also refuses a launch from inside an unprivileged user namespace:
 # its map does not carry host root, so this directory reads as owned by the overflow uid 65534 (providers.rule.md,
 # ref-section-x4z9).
@@ -167,10 +167,11 @@ fi
 
 # ── The provider lists this release reads ────────────────────────────────────────────────────
 # A provider list item an earlier release wrote without its kind prefix makes the list read as empty
-# (ai_tools_conf__read_kind_list, conf.lib.sh): an unmigrated AI_TOOLS_AGENTS would reach the agent resolution as "no
-# agent is enabled", the wrong remedy, and an unmigrated AI_TOOLS_INTEGRATIONS or AI_TOOLS_FILTERS would start a session
-# without its integrations or its filters. So every launch refuses until `system post-upgrade` rewrites the lists;
-# the wrapper refused under the same code first, which makes this the boundary and the wrapper the diagnostician.
+# (ai_tools_conf__read_kind_list, conf.lib.sh): an unmigrated AI_TOOLS_AGENTS would reach the agent resolution
+# as "no agent is enabled", the wrong remedy, and an unmigrated AI_TOOLS_INTEGRATIONS or AI_TOOLS_FILTERS would start
+# a session without its integrations or its filters. So every launch refuses until `system post-upgrade` rewrites
+# the lists; the wrapper refused under the same code first, which makes this the boundary and the wrapper
+# the diagnostician.
 unmigrated_items=""
 while IFS=$'\t' read -r unmigrated_key unmigrated_item; do
     [[ -n "${unmigrated_key}" ]] && unmigrated_items+="${unmigrated_items:+, }${unmigrated_key} ${unmigrated_item}"
@@ -205,8 +206,8 @@ fi
 # ── Agent resolution and executable validation ───────────────────────────────────────────────
 # The executable is accepted only when it is the launcher of an ENABLED, installed agent, at a semver-shaped version
 # directory inside the sandbox's own Node toolchain. The launcher set is an allowlist built from root-owned manifests,
-# so an executable no manifest claims cannot launch -- and the agent identity follows from the path rather than
-# from a separate variable crossing sudo.
+# so an executable no manifest claims cannot launch -- and the agent identity follows from the path rather
+# than from a separate variable crossing sudo.
 declare -A agent_name_by_launcher=()
 declare -a enabled_agent_names=()   # manifest order; the session-env pins are sourced in it
 while IFS=$'\t' read -r manifest_agent_name _ manifest_launcher; do
@@ -379,8 +380,9 @@ fi
 entrypoint_path="${session_exec_path}"
 expected_entrypoint_type="" actual_entrypoint_type="" manager_domain="" manager_context="" module_present="" policy_shipped=""
 domain_permissive="" current_boolean_values="" required_boolean_values=""
-# The launch line's two label fields print `unread` until their read completes, so a label the launch did not read does
-# not print as the `none` a read without a type prints; its session context prints `unset` until the kernel answers.
+# The launch line's two label fields print `unread` until their read completes, so a label the launch did not read
+# does not print as the `none` a read without a type prints; its session context prints `unset` until the kernel
+# answers.
 exec_label_log_field=unread expected_label_log_field=unread session_context_log_field=unset
 session_context="" session_context_reason="" session_context_expected=no
 declare -a session_context_property=()
@@ -410,8 +412,9 @@ if [[ -n "${selinux_mode}" || "${require_selinux}" == yes ]]; then
     else
         note_unread_input tool "the file contexts (matchpathcon)"
     fi
-    # Whether the compiled core module is on the host at all, which under the requirement tells a host that never
-    # installed the policy from one whose module is installed and not loaded, so each refusal names its own remedy.
+    # Whether the compiled core module is on the host at all, which under the requirement tells a host
+    # that never installed the policy from one whose module is installed and not loaded, so each refusal names its own
+    # remedy.
     policy_shipped="$(ai_tools_confinement__read_policy_shipped "${AI_TOOLS_CONFINEMENT__CORE_MODULE_FILE}")"
     # The manager is the `systemd --user` process that execs the entrypoint, read as the MainPID PID 1 records
     # for user@<uid>.service, which no process of this account can set. Same uid, so its context is readable. The raw
@@ -569,8 +572,8 @@ if [[ "${confinement_inputs_probed}" == yes ]]; then
             refuse MSG-A3K3 "refusing to launch -- the confinement check did not recognize this host's SELinux state as one that launches, so it cannot show the session would run confined." \
                    "Report it to the ai-tools maintainers with the launch line:  sudo journalctl -t ai-tools-run _UID=${UID} -n 5 --no-pager" ;;
     esac
-    # Reached on `ok` alone. No `-` prefix, so where setting the context fails systemd fails the unit (229) rather than
-    # starting it in the manager's domain.
+    # Reached on `ok` alone. No `-` prefix, so where setting the context fails systemd fails the unit (229) rather
+    # than starting it in the manager's domain.
     if [[ "${session_context_expected}" == yes ]]; then
         session_context_property=( "--property=SELinuxContext=${session_context}" )
     fi
@@ -615,8 +618,8 @@ for forwarded_variable_name in "${FORWARDED_ENVIRONMENT_VARIABLES[@]}"; do
         && session_environment_options+=( "--setenv=${forwarded_variable_name}" )
 done
 
-# HOME and SHELL are pinned rather than inherited, so the session's identity and shell tooling are the sandbox's and not
-# whatever the operator's login carries.
+# HOME and SHELL are pinned rather than inherited, so the session's identity and shell tooling are the sandbox's
+# and not whatever the operator's login carries.
 session_environment_options+=( "--setenv=HOME=${SANDBOX_HOME}" )
 session_environment_options+=( "--setenv=SHELL=/usr/bin/bash" )
 
@@ -651,13 +654,13 @@ declare -a session_path_entries=()
 #
 # Whether a file is missing or not shipped is the provider manifest's to say: session_env=yes declares the fragment,
 # read from either kind, and session_pins=yes an agent's pins, in the grammar launch_hook takes. The declaration is read
-# before the file: a key the manifest does not carry reads as no, and an empty value, a value other than yes or no,
-# and a manifest the reader refuses as trusted data each refuse the launch, as the wrapper's hook loader does. A file
-# declared and missing refuses the launch; a file present without a declaration is sourced, since the directory is
-# root's alone and an administrator's own file named for an enabled provider keeps working.
+# before the file: a key the manifest does not carry reads as no, and an empty value, a value other than yes
+# or no, and a manifest the reader refuses as trusted data each refuse the launch, as the wrapper's hook loader does.
+# A file declared and missing refuses the launch; a file present without a declaration is sourced, since the directory
+# is root's alone and an administrator's own file named for an enabled provider keeps working.
 source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or <provider>.pins.env.sh
-    # A fragment is sourced in this function's scope and may export a variable of any name, so the function does not
-    # hold a local: the checks run in a helper that has returned before the source, and publish their outcome
+    # A fragment is sourced in this function's scope and may export a variable of any name, so the function
+    # does not hold a local: the checks run in a helper that has returned before the source, and publish their outcome
     # in a global.
     _ai_tools_run__prepare_session_env_file "$@"
     [[ "${_AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION}" == skip ]] && return 0
@@ -666,8 +669,8 @@ source_session_env_fragment() {   # <provider> [pins]  -- <provider>.env.sh, or 
 }
 # _ai_tools_run__prepare_session_env_file <provider> [pins] : read the file's declaration and check the file's
 # existence, trust and readability, refuse the launch on every state the section comment names, and set
-# _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION to `source` for a file the checks passed or `skip` for one the manifest does
-# not declare and the directory does not hold.
+# _AI_TOOLS_RUN__SESSION_ENV_FILE_ACTION to `source` for a file the checks passed or `skip` for one the manifest
+# does not declare and the directory does not hold.
 _ai_tools_run__prepare_session_env_file() {
     local file_path="${SESSION_ENV_DIR}/$1${2:+.$2}.env.sh"
     local declaration_key=session_env declaration_value="" declaration_read_status=0
@@ -771,9 +774,9 @@ _ai_tools_run__refuse_untrusted_session_env() {
            'an administrator restores the installed layout with:' \
            '  atr admin system layout reconcile'
 }
-# _ai_tools_run__refuse_unreadable_session_env <path> : the refusal for a session-env directory this account cannot
-# search, or a fragment it cannot read, that the trust predicate accepted: the predicate reads owner and mode alone,
-# so a root-owned 0700 directory passes it, and each fragment in it then reads as an absent file.
+# _ai_tools_run__refuse_unreadable_session_env <path> : the refusal for a session-env directory this account
+# cannot search, or a fragment it cannot read, that the trust predicate accepted: the predicate reads owner and mode
+# alone, so a root-owned 0700 directory passes it, and each fragment in it then reads as an absent file.
 _ai_tools_run__refuse_unreadable_session_env() {
     local unreadable_reason
     unreadable_reason="$(ai_tools_conf__read_unreadable_reason "$1")"
@@ -781,9 +784,9 @@ _ai_tools_run__refuse_unreadable_session_env() {
     refuse MSG-B9Y2 "a session-env input this account cannot read -- refusing to launch" \
            "${1}: ${unreadable_reason}"
 }
-# _ai_tools_run__refuse_missing_session_env_dir <what-was-found> : the refusal for a session-env directory that does not
-# exist or is not a directory. ai-tools-base ships it, so its absence is an install that is not whole, and every
-# provider's file in it would read as absent.
+# _ai_tools_run__refuse_missing_session_env_dir <what-was-found> : the refusal for a session-env directory
+# that does not exist or is not a directory. ai-tools-base ships it, so its absence is an install that is not whole,
+# and every provider's file in it would read as absent.
 _ai_tools_run__refuse_missing_session_env_dir() {
     audit warning "REFUSED: session-env directory ${SESSION_ENV_DIR} ${1}"
     refuse MSG-M8Z9 "the session-env directory is missing -- refusing to launch" \
@@ -791,9 +794,9 @@ _ai_tools_run__refuse_missing_session_env_dir() {
            '  atr admin system layout reconcile' \
            'then a reinstall of each provider package restores the files it ships there'
 }
-# _ai_tools_run__source_session_env : source the session env in the order this section states. A directory that does not
-# exist or is not a directory refuses, and so does one this account cannot search, since every fragment in it would read
-# as absent.
+# _ai_tools_run__source_session_env : source the session env in the order this section states. A directory
+# that does not exist or is not a directory refuses, and so does one this account cannot search, since every fragment
+# in it would read as absent.
 _ai_tools_run__source_session_env() {
     [[ -e "${SESSION_ENV_DIR}" || -L "${SESSION_ENV_DIR}" ]] \
         || _ai_tools_run__refuse_missing_session_env_dir "does not exist"
@@ -947,9 +950,9 @@ declare -a working_directory_option=()
     && working_directory_option=( "--working-directory=${session_working_directory}" )
 
 # Point the operator at the `ai-tools-run` tag rather than at _SYSTEMD_USER_UNIT, which shows "No entries"
-# for the reason the operating notes give. The read needs sudo because the sandbox account is deliberately not
-# in systemd-journal. `-n 50 --no-pager` shows the recent records plainly -- `-e` (jump to end) leaves the pager padding
-# the screen around short output with `~`, which reads as confusing blank lines.
+# for the reason the operating notes give. The read needs sudo because the sandbox account is deliberately
+# not in systemd-journal. `-n 50 --no-pager` shows the recent records plainly -- `-e` (jump to end) leaves the pager
+# padding the screen around short output with `~`, which reads as confusing blank lines.
 if [[ -t 1 ]]; then
     printf 'Running as unit: %s\n' "${session_unit_name}"
     printf '%s  launch log: sudo journalctl -t ai-tools-run _UID=%s -n 50 --no-pager%s\n\n' \
@@ -967,15 +970,15 @@ fi
 # the session-env fragments, the banner -- is time in which a concurrent process running as this same account could swap
 # the file out from under the check. Re-resolve and re-stat here, at the last instruction before the launch,
 # so the window such a process would have to win is the systemd-run round trip rather than the whole preflight. Both
-# the path and the identity are compared, for the reasons entrypoint_identity states. This NARROWS the race rather than
-# closing it, and the deployment it is for is the DAC-only one -- launch.rule.md carries why.
+# the path and the identity are compared, for the reasons entrypoint_identity states. This NARROWS the race rather
+# than closing it, and the deployment it is for is the DAC-only one -- launch.rule.md carries why.
 #
 # The pin is checked in the same breath, this being the one place where hashing the file and starting it are adjacent.
 # Two verdicts start a session: OK, and UNPINNED unless the operator required verification. Every other verdict refuses
-# at every setting -- a MISMATCH, a pin this account could not compare with the binary, and a token this case does not
-# name. Why the outcomes differ, and what each costs, are in updater.rule.md. The verifier ships with ai-tools-base,
-# so a library that does not load is a broken install rather than agent action, and without it no verdict exists
-# that a session could start on: the launch refuses at every setting.
+# at every setting -- a MISMATCH, a pin this account could not compare with the binary, and a token this case
+# does not name. Why the outcomes differ, and what each costs, are in updater.rule.md. The verifier ships
+# with ai-tools-base, so a library that does not load is a broken install rather than agent action, and without it
+# no verdict exists that a session could start on: the launch refuses at every setting.
 if [[ "${entrypoint_verify_loaded}" != yes ]] \
         || ! declare -F ai_tools_entrypoint_verify__check >/dev/null 2>&1 \
         || ! declare -F ai_tools_entrypoint_verify__is_required >/dev/null 2>&1; then
@@ -1170,8 +1173,8 @@ if (( session_exit_status != 0 && SECONDS - session_start_seconds < 5 )); then
     # therefore names each cause and its step. Re-login is agent-driven: a manifest that declares `login_command` treats
     # login as a named command (e.g. Codex, whose login is a subcommand); a manifest that declares none performs login
     # inside a session. On a confined host a third cause is possible: refused access (EACCES) when an optional
-    # group-granted feature is missing -- for example a Claude Code background session's control socket when localipc is
-    # not loaded -- and the agent's start ends on that refusal. A mode or an ACL refuses with the same errno,
+    # group-granted feature is missing -- for example a Claude Code background session's control socket when localipc
+    # is not loaded -- and the agent's start ends on that refusal. A mode or an ACL refuses with the same errno,
     # so the line names both and leaves the reading to the operator.
     agent_login_command="$(ai_tools_providers__read_agent_manifest_field "${agent_name}" login_command 2>/dev/null || true)"
     if [[ -n "${agent_login_command}" ]]; then

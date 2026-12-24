@@ -30,13 +30,13 @@ skill is what tells an agent when the command is worth running and what it does 
 
 The fragment `session-env.d/typesafe.env.sh` self-gates on the credential file's presence and appends two `--setenv=`
 entries, both paths: `AI_TOOLS_TYPESAFE_CONF=/etc/ai-tools/endpoints/typesafe.conf`
-and `AI_TOOLS_TYPESAFE_USAGE_LOG=/opt/ai-tools/integrations/typesafe/usage.log`. It does not add a PATH tail, does not
-export a variable into the launcher's own shell, and does not take either of the seam's fragment exceptions;
+and `AI_TOOLS_TYPESAFE_USAGE_LOG=/opt/ai-tools/integrations/typesafe/usage.log`. It does not add a PATH tail,
+does not export a variable into the launcher's own shell, and does not take either of the seam's fragment exceptions;
 `tests/unit/typesafe.sh` holds it to that shape. The command itself does not read any environment variable: the skill
 passes the two values as `--config` and `--usage-log`, so in a session the integration is not enabled for, `--config` is
 empty and the command exits 3. The credential reaches the process at **call time**: `config.mjs` reads the file
-`--config` names, as the sandbox account, and every option the transport uses is pinned from it, so the key is in no
-session's environment and in no child process's. The read refuses a symlink, a file readable or writable by other,
+`--config` names, as the sandbox account, and every option the transport uses is pinned from it, so the key is
+in no session's environment and in no child process's. The read refuses a symlink, a file readable or writable by other,
 an empty or placeholder key, a base URL other than an https origin, and a base URL whose host differs from the one
 `TYPESAFE_ENDPOINT_HOST` names. Each of the two keys the file omits takes the vendor's host from `defaults.mjs`,
 so the key is sent only to a host the file names twice, or to the vendor's. The group bits are not read: on a file
@@ -50,8 +50,8 @@ that an answer's shape is stable across releases and its probabilities are not; 
 the response names, so the summary line and the usage log carry the version that answered, and a versioned id is
 the operator's choice where a threshold is measured against one release. The keep threshold, the uncertain band
 and the per-attempt timeout ship commented at the client's defaults; they are keys in this file because an operator's
-copy survives an upgrade that replaces the command, and `config.mjs` refuses a value outside its form rather than
-falling back to the default, so a mistyped threshold does not change what is kept without a line saying so.
+copy survives an upgrade that replaces the command, and `config.mjs` refuses a value outside its form rather
+than falling back to the default, so a mistyped threshold does not change what is kept without a line saying so.
 `ai-tools-typesafe.conf(5)` states each option; the template stays a pointer and `tests/unit/man.sh` holds the two
 in lockstep. The model that answered is on every summary line and in the usage log, so a template edit or a model change
 is visible in both.
@@ -122,11 +122,11 @@ contract as TypeScript declarations, and `transport.mts`, `core.mts` and `templa
 through `import type` — the request body to `SystemOneRequestPayload`, the question builders to `NoulQuestion`
 and `ChoiceQuestion`, and a `DriftCheck` tuple to each answer and usage field `contractProblems` validates. A release
 that renames or retypes one of those fails the client's next build, which is what the caret range is for. `import type`
-is erased on emit, so the shipped `.mjs` does not import them: the declarations are a build-time contract rather than
-a runtime dependency.
+is erased on emit, so the shipped `.mjs` does not import them: the declarations are a build-time contract rather
+than a runtime dependency.
 
-The validation is written against the documented shapes rather than the types, so a wire change the declarations do not
-describe is still caught at runtime: a declaration does not check a body.
+The validation is written against the documented shapes rather than the types, so a wire change the declarations
+do not describe is still caught at runtime: a declaration does not check a body.
 
 ## Which release is vendored, and how that is checked
 
@@ -157,10 +157,11 @@ files are on disk on a first install — and its `%postun` on final erase withdr
 with `ai_tools_managed_assets__withdraw_asset_locked` and re-runs the linker, which drops each agent's link to a target
 that is gone.
 
-Its frontmatter carries `x-ai-tools-integration: typesafe`, so every seed path, `install.sh` included, places it only
-where `integrations.d/typesafe.conf` is installed, and a session on a host without the decide command is not offered
-the skill ([ref-section-k4q2](shipped-assets.rule.md#ref-section-k4q2)). `AI_TOOLS_MANAGED_ASSETS__RETIRED`
-(`managed-assets.lib.sh`) names the skill's earlier name, so an upgraded host's live copy under it is moved aside.
+Its frontmatter carries `x-ai-tools-integration: typesafe`, so every seed path, `install.sh` included, places it
+only where `integrations.d/typesafe.conf` is installed, and a session on a host without the decide command
+is not offered the skill ([ref-section-k4q2](shipped-assets.rule.md#ref-section-k4q2)).
+`AI_TOOLS_MANAGED_ASSETS__RETIRED` (`managed-assets.lib.sh`) names the skill's earlier name, so an upgraded host's live
+copy under it is moved aside.
 
 ## Templates, measurement, and what is deferred
 
@@ -179,12 +180,12 @@ other and change with a client release, not with an edit here, which `stale` ref
 per host are the credential file's keys.
 
 Three input formats. `lines` makes an item of each non-empty line, taking a `path:line` prefix as the id
-where that prefix is an id `core.mts` would accept, so a log line carrying a clock time falls back to `L<n>` rather than
-failing the listing. `prose-check` reads the checker's two-line records. `msbuild` is a pre-filter: it keeps a build
-log's diagnostics, collapses the repeat MSBuild prints in its summary, and reports how many lines it set aside --
-a `dotnet build -v n` log carries its compiler invocations in the same stream, and one of those lines alone runs to tens
-of kilobytes. A listing is untrusted input in every format, so `parse` first holds stdin to text within the size bound
-and refuses a stream whose first 65,536 characters carry a NUL or more than one control or undecodable character
+where that prefix is an id `core.mts` would accept, so a log line carrying a clock time falls back to `L<n>` rather
+than failing the listing. `prose-check` reads the checker's two-line records. `msbuild` is a pre-filter: it keeps
+a build log's diagnostics, collapses the repeat MSBuild prints in its summary, and reports how many lines it set aside
+-- a `dotnet build -v n` log carries its compiler invocations in the same stream, and one of those lines alone runs
+to tens of kilobytes. A listing is untrusted input in every format, so `parse` first holds stdin to text within the size
+bound and refuses a stream whose first 65,536 characters carry a NUL or more than one control or undecodable character
 per hundred, which is what keeps a binary file from reaching the provider. An item carrying a Unicode tag character is
 refused, since the model reads it; zero-width characters and bidi controls are counted on the summary line and sent
 unchanged, since they mislead a reader of the output rather than the model.

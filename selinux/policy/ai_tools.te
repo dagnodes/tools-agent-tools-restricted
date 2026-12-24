@@ -94,9 +94,9 @@ attribute ai_tools_operator_domain;
 typeattribute unconfined_t ai_tools_operator_domain;
 
 # The agent's own config/state -- /opt/ai-tools/.claude plus its HOME state trees (.npm, .cache, .local, .config; see
-# ai_tools.fc). A private writable area distinct from the read-only nvm/program tree (usr_t), so the policy need not
-# grant write to usr_t. The <you>-owned control files inside (settings.json, post-tool-hook.sh) stay protected by DAC
-# regardless of label.
+# ai_tools.fc). A private writable area distinct from the read-only nvm/program tree (usr_t), so the policy
+# need not grant write to usr_t. The <you>-owned control files inside (settings.json, post-tool-hook.sh) stay protected
+# by DAC regardless of label.
 type ai_tools_home_t;
 files_type(ai_tools_home_t)
 
@@ -117,12 +117,13 @@ term_pty(ai_tools_devpts_t)
 
 # The user-owned ai-tools config the ROOT helpers must read on the operator's behalf:
 # ~/.config/ai-tools/{project-registry,secret-patterns}. Those paths are normally config_home_t, which the THE BOUNDARY
-# dontaudit block REFUSES to ai_tools_t. The handback daemon runs ai-tools-chown in ai_tools_handback_t, and the
-# helper's first real step is reading the project registry; with no read grant the getattr is denied and the helper
-# fail-closes to a silent exit 0 -- so NO file is ever handed back. A dedicated type labels just this subtree so the
-# helper can read it WITHOUT opening all of ~/.config. Both domains hold the read (the grants on ai_tools_conf_t state
-# why); the DAC 700 on the dir and 600 on its files refuse the non-root session, so only the root helper (DAC-exempt,
-# SELinux-gated) benefits at the shipped modes. <you> (unconfined) reads it regardless of label.
+# dontaudit block REFUSES to ai_tools_t. The handback daemon runs ai-tools-chown in ai_tools_handback_t,
+# and the helper's first real step is reading the project registry; with no read grant the getattr is denied
+# and the helper fail-closes to a silent exit 0 -- so NO file is ever handed back. A dedicated type labels just this
+# subtree so the helper can read it WITHOUT opening all of ~/.config. Both domains hold the read (the grants
+# on ai_tools_conf_t state why); the DAC 700 on the dir and 600 on its files refuse the non-root session,
+# so only the root helper (DAC-exempt, SELinux-gated) benefits at the shipped modes. <you> (unconfined) reads it
+# regardless of label.
 type ai_tools_conf_t;
 files_type(ai_tools_conf_t)
 
@@ -134,13 +135,13 @@ files_type(ai_tools_conf_t)
 type ai_tools_log_t;
 logging_log_file(ai_tools_log_t)
 
-# The AF_UNIX socket and /run/ai-tools runtime directory.  ai_tools_t connects here; the socket file is created
+# The AF_UNIX socket and /run/ai-tools runtime directory. ai_tools_t connects here; the socket file is created
 # by systemd when ai-tools-handback.socket activates.
 type ai_tools_run_t;
 files_type(ai_tools_run_t)
 
-# The handback privilege bridge daemon.  Runs as root (system manager service), accepts one connection per instance,
-# authenticates via SO_PEERCRED, then calls the existing root helpers.  Enforcing: its rule set is the one the bring-up
+# The handback privilege bridge daemon. Runs as root (system manager service), accepts one connection per instance,
+# authenticates via SO_PEERCRED, then calls the existing root helpers. Enforcing: its rule set is the one the bring-up
 # confirmed, and no `permissive ai_tools_handback_t;` line is declared.
 type ai_tools_handback_t;
 type ai_tools_handback_exec_t;
@@ -171,7 +172,7 @@ domtrans_pattern(unconfined_t, ai_tools_exec_t, ai_tools_t)
 # Both transitions happen under NO_NEW_PRIVS: ai-tools-run launches the session with
 # RestrictNamespaces=yes, and systemd can only install that seccomp filter behind
 # PR_SET_NO_NEW_PRIVS (true on `--user` AND `--system` units; NoNewPrivileges=no does not override it -- verified
-# on the live box).  Under NNP the kernel runs check_nnp_nosuid(), which tries process2:nnp_transition between the old
+# on the live box). Under NNP the kernel runs check_nnp_nosuid(), which tries process2:nnp_transition between the old
 # and new contexts where the base policy enables the nnp_nosuid_transition capability, then falls back
 # to security_bounded_transition() -- a typebounds rule, which this module does not declare.
 # What selinux_bprm_creds_for_exec() does when the grant and the fallback both fail depends on where the new context
@@ -187,14 +188,14 @@ domtrans_pattern(unconfined_t, ai_tools_exec_t, ai_tools_t)
 # the exec proceeds in init_t/unconfined_t where that domain may execute the file.  ai-tools-run's label preflight
 # refuses that state before a launch and names the relabel (confinement.rule.md).
 #
-# The capability is a property of the BASE policy, not of this module.  It is turned on by an explicit
+# The capability is a property of the BASE policy, not of this module. It is turned on by an explicit
 # `policycap nnp_nosuid_transition;` statement, which stock EL policy carries -- it is what lets a unit keep
-# NoNewPrivileges AND still transition, the alternative path needing typebounds rules that reference policy does not
-# define.  A 0 therefore indicates an old or custom-built base policy rather than a stricter one.  Read it with:
+# NoNewPrivileges AND still transition, the alternative path needing typebounds rules that reference policy
+# does not define. A 0 therefore indicates an old or custom-built base policy rather than a stricter one. Read it with:
 #     cat /sys/fs/selinux/policy_capabilities/nnp_nosuid_transition   # expect 1
 # Granting nnp_transition (NOT nosuid_transition) lets the transition complete; it does NOT relax NNP -- the agent still
 # runs with NO_NEW_PRIVS set, so SUID stays neutered. Safe because the move is unconfined_t/init_t -> ai_tools_t,
-# a strict privilege REDUCTION onto the single ai_tools_exec_t entrypoint.  (The agent's own onward transitions, e.g.
+# a strict privilege REDUCTION onto the single ai_tools_exec_t entrypoint. (The agent's own onward transitions, e.g.
 # auth_domtrans_chk_passwd -> chkpwd_t, are likewise bounded under NNP and would each need their own nnp_transition
 # grant -- but they sit on the sudo path, which NNP already breaks, so they are intentionally NOT granted here.)
 allow init_t ai_tools_t:process2 nnp_transition;
@@ -267,8 +268,8 @@ allow ai_tools_t user_home_t:dir { getattr search open };
 # traversal instead.
 files_search_var(ai_tools_t)
 
-# Reach + read the ai-tools config subtree (~/.config/ai-tools, ai_tools_conf_t): SEARCH config_home_t (~/.config) only
-# to traverse INTO it -- never list or read its siblings, which the config_home_t:file dontaudit still refuses. Two
+# Reach + read the ai-tools config subtree (~/.config/ai-tools, ai_tools_conf_t): SEARCH config_home_t (~/.config)
+# only to traverse INTO it -- never list or read its siblings, which the config_home_t:file dontaudit still refuses. Two
 # domains hold this, for different reasons, and the narrow type is what keeps either grant off the rest of ~/.config.
 #
 # ai_tools_handback_t (granted further down) is the load-bearing one: the root helpers read the project registry
@@ -280,8 +281,8 @@ files_search_var(ai_tools_t)
 # that an operator who deliberately widens the mode gets the read they intended, rather than an AVC denial they could
 # clear only by editing policy. Opening the project registry lets a session read where it may work instead of being told
 # or probing for refusals; opening secret-patterns tells it which basenames are quarantined, which it can already infer
-# from the NOTICE every quarantine emits. Removing this grant was considered and rejected: it would make policy, not
-# the mode, the binding constraint on a decision that belongs to the operator. The default stays closed.
+# from the NOTICE every quarantine emits. Removing this grant was considered and rejected: it would make policy,
+# not the mode, the binding constraint on a decision that belongs to the operator. The default stays closed.
 #
 # The file permissions are refpolicy's read_file_perms, written out. An ordinary reader asks for all of them: bash
 # probes a descriptor it reads with a terminal ioctl, and these files are read once per operator per path resolved.
@@ -371,8 +372,8 @@ allow ai_tools_t fs_t:filesystem getattr;                  # find -xdev: statfs(
 ########################################
 
 # The controlling pty (user_devpts_t), on the descriptors the unit inherits: the user manager opens the pty
-# `systemd-run --pty` names and hands it to the service as stdin, stdout and stderr, so the domain reads, writes and
-# ioctls it without opening it. The grant does not include open, so a session cannot open a login terminal
+# `systemd-run --pty` names and hands it to the service as stdin, stdout and stderr, so the domain reads, writes
+# and ioctls it without opening it. The grant does not include open, so a session cannot open a login terminal
 # (user_devpts_t, user_tty_device_t) by path, whatever its mode.
 userdom_use_inherited_user_terminals(ai_tools_t)
 # Claude Code reopens its own terminal by path on an interactive start (O_RDONLY|O_NOCTTY|O_NONBLOCK on the session's
@@ -383,8 +384,8 @@ dontaudit ai_tools_t user_devpts_t:chr_file open;
 
 # A pty the session allocates. term_create_pty grants read and write on /dev/ptmx (ptmx_t), the listing of /dev/pts,
 # and the type_transition that gives the slave the session's own type, which the domain then uses. It does not grant any
-# other pty type, so an operator's login pty stays user_devpts_t. term_pty adds the type to ptynode, so a domain that
-# already uses every pty reaches these too.
+# other pty type, so an operator's login pty stays user_devpts_t. term_pty adds the type to ptynode, so a domain
+# that already uses every pty reaches these too.
 term_create_pty(ai_tools_t, ai_tools_devpts_t)
 allow ai_tools_t ai_tools_devpts_t:chr_file rw_term_perms;
 # Every ioctl on those two types except TIOCSTI (0x5412), which pushes a byte into a terminal's input queue as though
@@ -396,8 +397,8 @@ allowxperm ai_tools_t { ai_tools_devpts_t ptmx_t }:chr_file ioctl ~{ 0x5412 0x54
 
 # The same two commands, refused on the terminal the session inherits. Its own terminal is the user_devpts_t pty
 # `systemd-run --pty` hands the unit, which claude and codex hold as their controlling terminal, so a process sharing it
-# could type into the agent's prompt. /dev/tty (devtty_t) reaches the same tty under the label of its own node, which
-# the kernel checks the ioctl against, so it carries the exclusion as well.
+# could type into the agent's prompt. /dev/tty (devtty_t) reaches the same tty under the label of its own node,
+# which the kernel checks the ioctl against, so it carries the exclusion as well.
 allowxperm ai_tools_t { user_devpts_t user_tty_device_t devtty_t }:chr_file ioctl ~{ 0x5412 0x541c };
 
 ########################################
@@ -432,7 +433,7 @@ allow init_t ai_tools_run_t:dir { add_name remove_name rmdir };
 allow init_t ai_tools_run_t:sock_file { create write setattr unlink };
 # connectto is the peer check on the client's connect(): for an Accept=yes templated socket paired
 # with init_daemon_domain, systemd labels the listening socket with the spawned handler's domain, so the check gates
-# access to ai_tools_handback_t -- not init_t, which never appears as the peer.  Re-derive
+# access to ai_tools_handback_t -- not init_t, which never appears as the peer. Re-derive
 # from `ausearch -m avc -c connectto` if this unit's domain pairing changes.
 allow ai_tools_t ai_tools_handback_t:unix_stream_socket connectto;
 
@@ -513,9 +514,9 @@ init_dontaudit_getattr_initctl(ai_tools_t)
 # in the sandbox and must not: X11 has no intra-session isolation (any display client can keylog/screenshot/inject
 # into every window), so opening this path would hand the agent the whole desktop, and reaching the cookie would breach
 # the §2 home boundary. The supported in-sandbox clipboard path is OSC 52 -- a terminal escape on the already- allowed
-# pty -- which requires neither a socket nor a policy grant. So this is silenced, NOT allowed, and is deliberately NOT
-# an optional group: enabling it would buy no capability. (connectto is peer-label-based, so it can only target the peer
-# process type, not the socket path; on a host with a confined X server the peer would be xserver_t.)
+# pty -- which requires neither a socket nor a policy grant. So this is silenced, NOT allowed, and is deliberately
+# NOT an optional group: enabling it would buy no capability. (connectto is peer-label-based, so it can only target
+# the peer process type, not the socket path; on a host with a confined X server the peer would be xserver_t.)
 dontaudit ai_tools_t unconfined_t:unix_stream_socket connectto;
 
 # (6) Extended boundary -- accesses confirmed denied under enforcing by avc-denials.sh sections G-X.
@@ -622,7 +623,7 @@ dontaudit ai_tools_t unconfined_t:unix_stream_socket connectto;
 ########################################
 # ai_tools_handback_t -- the per-connection privilege bridge daemon
 #
-# Runs as root, spawned by init_t (Accept=yes socket activation).  Accepts one request from an @SANDBOX_USER@-peer
+# Runs as root, spawned by init_t (Accept=yes socket activation). Accepts one request from an @SANDBOX_USER@-peer
 # socket, calls the matching root helper script (chown/setgid/launcher-symlink, all bin_t → no type_transition, helpers
 # run in-domain), then exits.
 #
@@ -635,33 +636,33 @@ dontaudit ai_tools_t unconfined_t:unix_stream_socket connectto;
 #   - Read shared libraries (libs_read_lib_files)
 #   - Resolve uid/gid (auth_use_nsswitch)
 #
-# ENFORCING.  The bring-up loop confirmed the rule set on the live box; there is no `permissive ai_tools_handback_t;`
-# line.  The domain transition runs under NNP (see the nnp_transition grant), forced by the unit's SystemCallFilter.
+# ENFORCING. The bring-up loop confirmed the rule set on the live box; there is no `permissive ai_tools_handback_t;`
+# line. The domain transition runs under NNP (see the nnp_transition grant), forced by the unit's SystemCallFilter.
 ########################################
 
 # init_daemon_domain sets up the init_t -> ai_tools_handback_t transition on exec of the ai_tools_handback_exec_t
-# entrypoint.  That transition runs under NO_NEW_PRIVS: ai-tools-handback@.service sets NoNewPrivileges=yes AND
+# entrypoint. That transition runs under NO_NEW_PRIVS: ai-tools-handback@.service sets NoNewPrivileges=yes AND
 # SystemCallFilter=@system-service, and systemd can only install a seccomp syscall
 # filter behind PR_SET_NO_NEW_PRIVS -- so the handler always runs under NNP regardless of the explicit directive.
 # Under NNP the kernel runs check_nnp_nosuid() on the computed transition, as described in the domain-entry block:
 # process2:nnp_transition where the base policy enables the nnp_nosuid_transition capability, then a typebounds fallback
-# this module does not supply.  The unit does not name a context, so where the grant and the fallback both fail
-# the kernel keeps the caller's SID: without this grant the socket-activated handler runs in init_t rather than
-# in ai_tools_handback_t.  This mirrors the ai_tools_t grant in the domain-entry block; it does NOT relax NNP (the
-# daemon still runs with NO_NEW_PRIVS set, so its SUID is neutered and CapabilityBoundingSet still applies), it only
-# lets the init_t -> ai_tools_handback_t reduction complete.
+# this module does not supply. The unit does not name a context, so where the grant and the fallback both fail
+# the kernel keeps the caller's SID: without this grant the socket-activated handler runs in init_t rather
+# than in ai_tools_handback_t. This mirrors the ai_tools_t grant in the domain-entry block; it does NOT relax NNP
+# (the daemon still runs with NO_NEW_PRIVS set, so its SUID is neutered and CapabilityBoundingSet still applies), it
+# only lets the init_t -> ai_tools_handback_t reduction complete.
 allow init_t ai_tools_handback_t:process2 nnp_transition;
 
 # The socket fd (stdin/stdout) is an AF_UNIX stream socket in init_t domain. The daemon reads and writes it via fd 0/1
 # -- inherited, not connected.
 allow ai_tools_handback_t init_t:unix_stream_socket { read write };
 # Accept(2) on the listening socket creates the accepted fd; with Accept=yes in the unit, systemd itself performs
-# the accept() and passes the fd -- so the daemon never calls accept() directly.  But it may call getpeername/getsockopt
+# the accept() and passes the fd -- so the daemon never calls accept() directly. But it may call getpeername/getsockopt
 # (SO_PEERCRED).
 allow ai_tools_handback_t init_t:unix_stream_socket { getattr ioctl };
 
-# Execute the root helper scripts.  They are labelled bin_t (the directory wildcard in ai_tools.fc labels all
-# of /usr/local/libexec/ai-tools(/.*)?  bin_t).  execute_no_trans: no domain transition -- helpers run
+# Execute the root helper scripts. They are labelled bin_t (the directory wildcard in ai_tools.fc labels all
+# of /usr/local/libexec/ai-tools(/.*)? bin_t). execute_no_trans: no domain transition -- helpers run
 # in ai_tools_handback_t, not a separate domain.
 corecmd_exec_bin(ai_tools_handback_t)
 
@@ -675,9 +676,9 @@ allow ai_tools_handback_t self:capability { chown fowner fsetid dac_override };
 # Read the registry and secret-pattern files (ai_tools_conf_t, ~/.config/ai-tools/{project-registry,secret-patterns}).
 # This domain's grant is the load-bearing one: the helpers here re-validate every path against the allowlist as root,
 # and the narrow type keeps the grant off the rest of ~/.config. ai_tools_t holds the same read, which DAC refuses
-# at the shipped modes. SEARCH on config_home_t traverses into the subtree
-# without listing it. The file permissions are read_file_perms, for the reason the ai_tools_t grant on the same type
-# states: the helpers read these files with bash, once per operator per path they resolve.
+# at the shipped modes. SEARCH on config_home_t traverses into the subtree without listing it. The file permissions are
+# read_file_perms, for the reason the ai_tools_t grant on the same type states: the helpers read these files with bash,
+# once per operator per path they resolve.
 allow ai_tools_handback_t config_home_t:dir search;
 allow ai_tools_handback_t ai_tools_conf_t:dir { getattr search open };
 allow ai_tools_handback_t ai_tools_conf_t:file { getattr open read lock ioctl };
@@ -728,10 +729,10 @@ files_read_usr_files(ai_tools_handback_t)
 # getattr finding), and the helper fails closed with "target does not exist" even though the path plainly exists --
 # the SYMLINK verb dies and nvm-update.sh reports "failed to repoint ... via handback SYMLINK" -> "ai-tools update
 # failed". This domain needs ONLY getattr, and the helper is written to need only that: it reads the execute bit
-# off the mode with stat. `-x` is access(2), which the kernel answers with a `file execute` check this domain does not
-# hold, so under enforcing that test read false for a 0755 entrypoint and refused every repoint. It never relabels
-# the entrypoint: this domain does not hold relabelfrom/relabelto on it. Restoring ai_tools_exec_t on a freshly bumped
-# (bin_t) entrypoint needs relabelfrom/relabelto, intentionally NOT granted here -- it is owned
+# off the mode with stat. `-x` is access(2), which the kernel answers with a `file execute` check this domain
+# does not hold, so under enforcing that test read false for a 0755 entrypoint and refused every repoint. It
+# never relabels the entrypoint: this domain does not hold relabelfrom/relabelto on it. Restoring ai_tools_exec_t
+# on a freshly bumped (bin_t) entrypoint needs relabelfrom/relabelto, intentionally NOT granted here -- it is owned
 # by ai-tools-relabel-agent. That helper runs as root from the ai-tools-relabel.path watcher (system instance)
 # after the updater repoints the symlink, and on demand from `atr admin system entrypoints relabel` (the operator,
 # unconfined_t, which holds relabel). A mislabelled entrypoint does NOT run unconfined under enforcing: ai-tools-run's
@@ -765,8 +766,8 @@ logging_log_filetrans(ai_tools_handback_t, ai_tools_log_t, file)
 # of /proc/<peer_pid>/cgroup, of the pid SO_PEERCRED reported. That is a read of process state a root daemon holding
 # CAP_DAC_OVERRIDE can already perform under DAC, and it does not feed any decision -- the SO_PEERCRED uid is
 # what authorizes a request, and this value labels the record afterwards. A peer running outside ai_tools_t --
-# the updater's user-manager unit, which does not exec any entrypoint and so does not compute a transition -- is not
-# covered, and its records keep the field absent.
+# the updater's user-manager unit, which does not exec any entrypoint and so does not compute a transition --
+# is not covered, and its records keep the field absent.
 allow ai_tools_handback_t ai_tools_t:dir search;
 allow ai_tools_handback_t ai_tools_t:file { getattr open read };
 

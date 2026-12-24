@@ -87,10 +87,10 @@ expect_verdict require-unattested 1 Enforcing "" "" lib_t init_t yes
 
 # ── The module-presence probe classifier (ai_tools_confinement__evaluate_module_present) ── ai-tools-run derives
 # the `module-present` verdict input from `matchpathcon` on a CORE-owned path, because it runs as the sandbox account
-# and cannot read the root-only module store (`semodule -l`). A core-owned path resolves to an ai_tools_* type ONLY
-# when the core module's file-contexts are live, so this classifier turns that probed type into the yes/no the verdict
-# consumes. The false "no" this replaces was the fail-open: on the unresolved-label branch it would launch DAC-only
-# where the module is actually loaded.
+# and cannot read the root-only module store (`semodule -l`). A core-owned path resolves to an ai_tools_* type
+# ONLY when the core module's file-contexts are live, so this classifier turns that probed type into the yes/no
+# the verdict consumes. The false "no" this replaces was the fail-open: on the unresolved-label branch it would launch
+# DAC-only where the module is actually loaded.
 expect_module_present() {  # <expected-answer> <probed-type>
     local classified_answer; classified_answer="$(ai_tools_confinement__evaluate_module_present "$2")"
     if [[ "${classified_answer}" == "$1" ]]; then pass "module-present(${2:-∅}) -> ${classified_answer}"
@@ -119,9 +119,9 @@ expect_verdict require-not-enforcing 1 Permissive no  ""              lib_t init
 expect_verdict require-inactive      1 Enforcing  no  ""              lib_t init_t yes no "" "" yes    # installed, not loaded
 expect_verdict require-unattested    1 Enforcing  no  ""              lib_t init_t yes no "" "" ""     # module file unread
 expect_verdict require-unattested    1 Enforcing  no  ""              lib_t init_t yes                 # a 6-argument caller
-# A host without SELinux confinement by its own configuration refuses under require=yes and launches under no:
-# SELinux disabled whatever else was read, or the policy neither live nor on disk, in either mode. The label fault
-# still outranks it.
+# A host without SELinux confinement by its own configuration refuses under require=yes and launches under no: SELinux
+# disabled whatever else was read, or the policy neither live nor on disk, in either mode. The label fault still
+# outranks it.
 expect_verdict require-not-enforcing 1 Disabled   yes ai_tools_exec_t lib_t init_t yes                 # SELinux off
 expect_verdict ok                    0 Disabled   yes ai_tools_exec_t lib_t init_t no
 expect_verdict require-not-enforcing 1 Disabled   ""  ""              ""    ""     yes                 # off, probes empty
@@ -297,9 +297,9 @@ fi
 
 section "confinement: the DAC-only requirement provisioning names (unit)"
 # ai_tools_confinement__read_required_dac_only_state names a host where every launch refuses on the requirement, so it
-# is driven in both directions: each DAC-only state under the requirement, and every reading where a launch does not
-# refuse on it or where an input was not read, which must stay silent. getenforce and matchpathcon are shell functions,
-# and the module file is a fixture path.
+# is driven in both directions: each DAC-only state under the requirement, and every reading where a launch
+# does not refuse on it or where an input was not read, which must stay silent. getenforce and matchpathcon are shell
+# functions, and the module file is a fixture path.
 expect_requirement() {  # <description> <expected|none> <operator-conf> <module-file>
     local state status=0
     state="$(ai_tools_confinement__read_required_dac_only_state "$3" "${AI_TOOLS_CONFINEMENT__MODULE_PROBE_PATH}" "$4" \

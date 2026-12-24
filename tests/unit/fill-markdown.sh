@@ -3,8 +3,8 @@
 # tests/unit/fill-markdown.sh
 # Unit test for the pinned ai-tools-assets-tools release's formatters/fill-markdown.py, the Markdown filler,
 # and formatters/verify-reflow.py, the gate that proves a reflow changed line breaks alone. The filler and the gate are
-# pinned in one file because a defect in either looks the same from outside: a filler that damages a shape the gate does
-# not read passes, and a filler that silently copies a region through leaves a clean gate and an unformatted file.
+# pinned in one file because a defect in either looks the same from outside: a filler that damages a shape the gate
+# does not read passes, and a filler that silently copies a region through leaves a clean gate and an unformatted file.
 # So one fixture carries every shape found by rehearsing the filler on real pages, and each is driven from both ends --
 # the filler must reflow the fixture to a state the gate passes and the checker's `--wrap` finds complete, and each
 # defect class, injected by hand, must be reported by the gate. A second run must leave the file as the first left it,
@@ -51,8 +51,8 @@ mkdir -p "${TESTDIR}/base"
 f="${TESTDIR}/f.md"
 # Every shape the filler must fill or leave alone; each `detects` case names the real page its shape was found on.
 # The URL is the one token wider than the column, so the dash after it lands first on a line unless the filler refuses
-# that break. The span paragraph is measured: at 70 columns a greedy break lands inside each of its three spans (the
-# first opens at column 62, the second is wider than the column, the third follows a tie word), and the two lines
+# that break. The span paragraph is measured: at 70 columns a greedy break lands inside each of its three spans
+# (the first opens at column 62, the second is wider than the column, the third follows a tie word), and the two lines
 # after it close their span on the column and one past it.
 cat > "${TESTDIR}/base/f.md" <<'FIXTURE'
 ---

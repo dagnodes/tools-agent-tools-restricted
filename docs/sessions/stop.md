@@ -48,21 +48,21 @@ Two reasons, and the first is the one that matters:
 
 - *Attribution comes from the account being stopped.* A session is tied
   to a project by reading its `WorkingDirectory` from the sandbox account's own
-  `systemd --user manager`. That is fine for telling you what is running; it is
-  not fine for deciding what a stop reaches, because anything a session reports
-  about itself would then shape what gets terminated. A unit name is no better
-  — on a host without SELinux a session can reach that manager and choose its
-  own. So attribution is **reported, never obeyed**, and the set of things
-  terminated is decided by the one fact a session cannot influence: membership
-  of the account's cgroup slice.
+  `systemd --user manager`. That is fine for telling you what is running; it
+  is not fine for deciding what a stop reaches, because anything a session
+  reports about itself would then shape what gets terminated. A unit name
+  is no better — on a host without SELinux a session can reach that manager
+  and choose its own. So attribution is **reported, never obeyed**, and the set
+  of things terminated is decided by the one fact a session cannot influence:
+  membership of the account's cgroup slice.
 - *It is not a session-lifecycle command.* The routine way to end a session is
   `/exit`. This is the incident rung, and it stops every session at once.
 
-A path is refused with exit 2 rather than accepted-and-ignored, so that if
-targeted stopping is ever built — which needs a session-to-project mapping
-recorded by **root** at launch, not the user manager's word — `stop <path>`
-moves from *error* to *accepted*. Nobody's existing command silently changes
-meaning.
+A path is refused with exit 2 rather than accepted-and-ignored,
+so that if targeted stopping is ever built — which needs a session-to-project
+mapping recorded by **root** at launch, not the user manager's word —
+`stop <path>` moves from *error* to *accepted*. Nobody's existing command
+silently changes meaning.
 
 ## What you get
 
@@ -88,12 +88,11 @@ as the account: each row names the program its first process runs, without its
 arguments. The account's `systemd --user`, its `init.scope` and a dbus broker
 are the account's own plumbing, marked `(account plumbing)`. Only an agent
 session has a project, shown by its full path so you can tell which checkout
-the stop reaches, and the sessions come in project order; every other row
-reads `-` there. The handback lines printed after the stop name each project
-by the same path. All of them are terminated — no cgroup is exempt
-— and they are listed after the agent sessions, steps first. The headline
-counts the agent sessions, and the two lines under the table say what the stop
-does beyond them:
+the stop reaches, and the sessions come in project order; every other row reads
+`-` there. The handback lines printed after the stop name each project
+by the same path. All of them are terminated — no cgroup is exempt — and they
+are listed after the agent sessions, steps first. The headline counts the agent
+sessions, and the two lines under the table say what the stop does beyond them:
 
 ```
 #-- Terminate agent sessions ---------------------------------------------#
@@ -124,8 +123,8 @@ as root.
 
 The split is **advisory, exactly like attribution, and for the same reason**:
 a unit name inside the delegated subtree is the delegatee's to choose,
-so a session can name itself out of the agent class. That gains it no
-exemption: every class is enumerated, listed and killed identically,
+so a session can name itself out of the agent class. That gains it
+no exemption: every class is enumerated, listed and killed identically,
 and the sweep consults neither class to decide what it reaches. What the split
 buys is that the line you read first during an incident does not tell you four
 agents were running when one was.
@@ -188,8 +187,8 @@ enumerated was terminated and verified gone, and a final re-enumeration found
 no process still live. It does **not** mean none can start afterwards —
 the residual failure modes are in [the stop
 rule](../../.claude/rules/stop.rule.md) — and it makes **no claim
-about the user manager**, whose restoration is reported on its own line and is
-not part of this status.
+about the user manager**, whose restoration is reported on its own line
+and is not part of this status.
 
 ## After a stop: reclaim
 
@@ -210,9 +209,9 @@ clean-exit marker, widens its `.git` reclaim and warns you.
 
 Stopping ends the process. It does not roll back what the session already did:
 files it wrote are on disk, commits it made are in the repository, and anything
-it pushed to a remote is gone. This rung is **containment, not reversal**. If
-the concern is what a session may still do rather than what it has done, stop
-first and investigate second — that ordering is the point of the rung.
+it pushed to a remote is gone. This rung is **containment, not reversal**.
+If the concern is what a session may still do rather than what it has done,
+stop first and investigate second — that ordering is the point of the rung.
 
 ## A process survived (exit 1)
 
@@ -247,8 +246,8 @@ and anything that survived. An interrupted run records that too, so silence
 in the trail is never ambiguous.
 
 One operator ending another operator's work is a thing the trail shows. That is
-deliberate: all sessions run as one shared account, so the trail is the only
-place the *human* behind a stop is recorded.
+deliberate: all sessions run as one shared account, so the trail is
+the only place the *human* behind a stop is recorded.
 
 ## The drill
 

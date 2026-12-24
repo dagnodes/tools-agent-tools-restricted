@@ -138,9 +138,10 @@ _ai_tools_layout__populate_static_entries() {
     _ai_tools_layout__append_static_entry "${bash_completions}/atr" file root:root 0644 - "${base}" files
     _ai_tools_layout__append_static_entry "${bash_completions}/ai-tools" link root:root 0777 - "${base}" files
     _ai_tools_layout__append_static_entry "${bash_completions}/ai-tools-admin" link root:root 0777 - "${base}" files
-    # The library directory: world-execute lets an operator outside the sandbox group source a library by path without
-    # listing the directory. Every library is 0644: shipped logic, so read is open and root-only write is the boundary.
-    # Both launch tiers refuse while the directory is not root's alone, ahead of their first source, so it is a boundary
+    # The library directory: world-execute lets an operator outside the sandbox group source a library by path
+    # without listing the directory. Every library is 0644: shipped logic, so read is open and root-only write is
+    # the boundary. Both launch tiers refuse while the directory is not root's alone, ahead of their first source, so it
+    # is a boundary
     # row.
     _ai_tools_layout__append_static_entry "${lib}"                     directory root:"${sandbox_group}" 0751 - \
         "${base}" files,boundary
@@ -401,16 +402,15 @@ _ai_tools_layout__is_permission_within() {
 }
 
 # _ai_tools_layout__is_entry_valid <entry> static|dynamic : pure. 0 when <entry> is a well-formed row
-# of that provenance: seven TAB-separated fields; an absolute normalized path (a static one of printable ASCII without
-# whitespace, `\` or a glob character; a dynamic one carries an operator's home as the account database spells it);
-# a subject-type of file, directory or link; an owner `user:group`, a static row's names in [a-z_][a-z0-9_-]*
-# and a dynamic row's each a name ai_tools_conf__is_portable_name_valid accepts, the grammar enrolment holds
-# an account name to; a four-digit octal mode, 0777 on a link; an ACL
-# of named entries whose bits do not exceed the mode's group bits, at most one named user and one named group per block
-# (so the text compares in getfacl's order), a default block on a directory alone, `-` on a link; a static package
-# with a sentinel, or a comma list of them on a directory alone, and `-` for a dynamic row; flags `-` or a non-empty
-# list from the set, config or ghost beside files alone, compressed on a file alone. Prints the reason on stdout
-# and returns 1 otherwise.
+# of that provenance: seven TAB-separated fields; an absolute normalized path (a static one of printable ASCII
+# without whitespace, `\` or a glob character; a dynamic one carries an operator's home as the account database spells
+# it); a subject-type of file, directory or link; an owner `user:group`, a static row's names in [a-z_][a-z0-9_-]*
+# and a dynamic row's each a name ai_tools_conf__is_portable_name_valid accepts, the grammar enrolment holds an account
+# name to; a four-digit octal mode, 0777 on a link; an ACL of named entries whose bits do not exceed the mode's group
+# bits, at most one named user and one named group per block (so the text compares in getfacl's order), a default block
+# on a directory alone, `-` on a link; a static package with a sentinel, or a comma list of them on a directory alone,
+# and `-` for a dynamic row; flags `-` or a non-empty list from the set, config or ghost beside files alone, compressed
+# on a file alone. Prints the reason on stdout and returns 1 otherwise.
 _ai_tools_layout__is_entry_valid() {
     local entry="$1" provenance="$2" path subject_type owner mode acl packages flags rest acl_entry flag package
     local group_bits perm tag candidate known
@@ -800,8 +800,8 @@ _ai_tools_layout__append_dynamic_entries() {
 
 # ai_tools_layout__list_entries : print every entry that applies on this host, the static and the dynamic rows sorted
 # together by path in the C locale so a parent precedes every path under it, then an `error` line for each input
-# that could not be read. Returns 0 when discovery was complete, 1 when it printed an `error` line, and 2 without
-# printing when the table did not validate.
+# that could not be read. Returns 0 when discovery was complete, 1 when it printed an `error` line, and 2
+# without printing when the table did not validate.
 ai_tools_layout__list_entries() {
     [[ -z "${AI_TOOLS_LAYOUT__DECLARATION_ERROR}" ]] || return 2
     local _layout_list_sorted _layout_list_line
@@ -823,10 +823,11 @@ ai_tools_layout__list_entries() {
 
 # ai_tools_layout__read_entry_lines <array-var> : the entry set into the caller's indexed array, read as a collector
 # (records.rule.md): ai_tools_layout__list_entries run through ai_tools_records_base__read_collector, which returns its
-# lines and its status. A status the lines do not account for appends one `error` line naming it -- status 1 with no
-# `error` line among them, or any status other than 0 and 1 -- so an enumerator that ended on a shell error or a signal
-# reads as an incomplete discovery and never as a complete smaller set. Returns the enumerator's status, and 2 without
-# writing while the table did not validate or when the name is refused as read_entry_state or the reader refuses one.
+# lines and its status. A status the lines do not account for appends one `error` line naming it -- status 1
+# with no `error` line among them, or any status other than 0 and 1 -- so an enumerator that ended on a shell error
+# or a signal reads as an incomplete discovery and never as a complete smaller set. Returns the enumerator's status,
+# and 2 without writing while the table did not validate or when the name is refused as read_entry_state or the reader
+# refuses one.
 ai_tools_layout__read_entry_lines() {
     [[ -z "${AI_TOOLS_LAYOUT__DECLARATION_ERROR}" ]] || return 2
     _ai_tools_layout__is_output_name_valid "$1" list || return 2
@@ -901,10 +902,10 @@ _ai_tools_layout__list_rpm_verify_lines() {
 # on. Prints one line per path, `<flags><TAB><path><TAB><state><TAB><errno text>` with the root prefixed,
 # and `error<TAB><reason>` for a line it does not recognize; exits with rpm's status. <state> is the file state rpm
 # appends to a verbose line, without its parentheses -- `not installed`, `replaced`, `net shared`, `wrong color`,
-# `no state`, `unknown state` -- and <errno text> what it appends to a `missing` line where the lstat failed other than
-# ENOENT; each is empty where the line carries none. rpm's verifyHeader appends the errno text inside the missing branch
-# and the state after it, so a known state is stripped from the end of a line first and a missing line may then carry
-# its errno text; any other suffix is an unrecognized line. Dependencies and %verifyscript are left out: a line
+# `no state`, `unknown state` -- and <errno text> what it appends to a `missing` line where the lstat failed other
+# than ENOENT; each is empty where the line carries none. rpm's verifyHeader appends the errno text inside the missing
+# branch and the state after it, so a known state is stripped from the end of a line first and a missing line may then
+# carry its errno text; any other suffix is an unrecognized line. Dependencies and %verifyscript are left out: a line
 # of theirs would read as an unrecognized one, and the collector does not run package-defined code. Stderr is merged,
 # so an rpm warning is an unrecognized line too. The attribute marker is one lowercase letter: the path begins with `/`
 # and does not hold a space, so the parse stays unambiguous across the marker sets rpm versions document.
@@ -931,14 +932,14 @@ _ai_tools_layout__list_package_verify_results() {
     return "${status}"
 }
 
-# _ai_tools_layout__read_package_verification <package> : run the content collector for one package the pass has no
-# result for, into _AI_TOOLS_LAYOUT__PACKAGE_VERIFICATION_STATES (verified, unverified, error),
+# _ai_tools_layout__read_package_verification <package> : run the content collector for one package the pass
+# has no result for, into _AI_TOOLS_LAYOUT__PACKAGE_VERIFICATION_STATES (verified, unverified, error),
 # _AI_TOOLS_LAYOUT__PACKAGE_VERIFICATION_REASONS, _AI_TOOLS_LAYOUT__FILE_VERIFICATION_FLAGS (the flags rpm printed
 # per path), _AI_TOOLS_LAYOUT__FILE_VERIFICATION_STATES (the file state per path)
 # and _AI_TOOLS_LAYOUT__FILE_VERIFICATION_DETAILS (a missing line's errno text per path). `unverified` where the pass
 # skips rpm, where rpm is not installed, and where rpm reports the package not installed (a source install); `error`
-# where the query failed in another way, where the collector printed a line it did not recognize or one with fewer than
-# four fields, or where it exited 1 (differences found) without a difference line, or with any other status. Runs
+# where the query failed in another way, where the collector printed a line it did not recognize or one with fewer
+# than four fields, or where it exited 1 (differences found) without a difference line, or with any other status. Runs
 # in the caller's shell, so the arrays it fills are the pass's.
 _ai_tools_layout__read_package_verification() {
     local package="$1" line flags rest path status=0 query reason="" differences=0
@@ -996,9 +997,9 @@ _ai_tools_layout__read_package_verification() {
 
 # _ai_tools_layout__evaluate_content_state <package> <path> : print the content state of one package file and its
 # reason, TAB-separated, from what the collector recorded: `verified` for a line whose digest test passed; `drift`
-# for a `5`; `unreadable` for a `?` at the digest position, for a path rpm reported missing (the entry there now is not
-# the one rpm compared; the errno text and the file state rpm appended carried in the reason), for the file states
-# `wrong color`, `no state` and `unknown state`, which do not establish that the bytes are the package's,
+# for a `5`; `unreadable` for a `?` at the digest position, for a path rpm reported missing (the entry there now
+# is not the one rpm compared; the errno text and the file state rpm appended carried in the reason), for the file
+# states `wrong color`, `no state` and `unknown state`, which do not establish that the bytes are the package's,
 # and for a package whose collector failed; `unverified` for a package the pass did not verify, for a path the installed
 # package does not print a line for, and for a file rpm records as `not installed`, `net shared` or `replaced`,
 # whose bytes it did not compare against the package.
@@ -1381,8 +1382,8 @@ _ai_tools_layout__read_acl() {
 # _ai_tools_layout__read_entry_label_types <path> <expected-var> <observed-var> : the type matchpathcon gives the path
 # into <expected-var>[label] and the type the entry carries into <observed-var>[label]. `n/a` for both where SELinux
 # does not apply; no expectation where matchpathcon prints <<none>>; `label_error` on either side where a tool is
-# missing, a lookup fails or a context does not validate. The command owns the type alone, so user, role and range are
-# not read.
+# missing, a lookup fails or a context does not validate. The command owns the type alone, so user, role and range
+# are not read.
 _ai_tools_layout__read_entry_label_types() {
     local -n _layout_label_expected="$2" _layout_label_observed="$3"
     local _layout_label_context _layout_label_type
@@ -1535,8 +1536,9 @@ _ai_tools_layout__write_entry_records() {
 
 # ai_tools_layout__write_check_records <all> : the `system layout --check` stream, written in the caller's shell
 # after its ai_tools_records_base__begin_report: an `error` row and no other where the table did not validate;
-# otherwise, in one pass that reads rpm, every entry's findings and an `error` row for each input the entry set could
-# not read. The caller reads the outcome off the report state. Returns 1 at the first write the shared writer reports
+# otherwise, in one pass that reads rpm, every entry's findings and an `error` row for each input the entry set
+# could not read. The caller reads the outcome off the report state. Returns 1 at the first write the shared writer
+# reports
 # failed.
 ai_tools_layout__write_check_records() {
     # The two arrays are handed to the readers by name, so they carry a name the output-name check accepts.
@@ -1892,13 +1894,13 @@ _ai_tools_layout__find_refusing_ancestor() {
     return 1
 }
 
-# _ai_tools_layout__create_directory <state-var> : create a missing directory row exclusively, owner-only, and only
-# under a parent that exists as a directory (lstat): a missing parent is a refusal naming it, so no intermediate
-# component is created. `mkdir` fails on a name occupied since the read, a symlink included, which is an `error` with no
-# further write; the created directory is the caller's to bring to its row through the pinned apply. `-m 0700` sets
-# the mode at the create and masks every entry a parent's default ACL hands the directory, which a umask does not,
-# so until the apply no account but root can enter the directory. Where that default ACL narrowed the owner bits,
-# coreutils adjusts them on the new directory through fchmod or lchmod, which do not follow a link. Under a setgid
+# _ai_tools_layout__create_directory <state-var> : create a missing directory row exclusively, owner-only,
+# and only under a parent that exists as a directory (lstat): a missing parent is a refusal naming it,
+# so no intermediate component is created. `mkdir` fails on a name occupied since the read, a symlink included, which is
+# an `error` with no further write; the created directory is the caller's to bring to its row through the pinned apply.
+# `-m 0700` sets the mode at the create and masks every entry a parent's default ACL hands the directory, which a umask
+# does not, so until the apply no account but root can enter the directory. Where that default ACL narrowed the owner
+# bits, coreutils adjusts them on the new directory through fchmod or lchmod, which do not follow a link. Under a setgid
 # parent the directory carries that parent's group and bit, which the apply brings to the row. Returns 0
 # when the directory was created, 1 after a refusal or an error.
 _ai_tools_layout__create_directory() {
@@ -2013,12 +2015,12 @@ _ai_tools_layout__apply_entry_fields() {
 
 # _ai_tools_layout__reconcile_entry <encoded-entry> <field>... : one row, given as its line and the eight fields
 # _ai_tools_layout__reconcile_entry_lines decoded from it, through the ancestor rule, the preconditions and the repair,
-# with the lines it earns printed and its state recorded for the rows under it. A row under an ancestor that is not
-# at its row is refused unread. A finding the reader could not complete is an `error` and no write. A missing directory
-# is created under an existing parent; a missing file or link, an entry of another type, and a package file
-# whose content differs are refused with the remedy the finding carries. A drifted package file whose content is
-# unverified is left as it is, each drifted field named. A regular file at another owner, or writable by an account its
-# row does not name, is refused on that field, naming what was observed and the remedy
+# with the lines it earns printed and its state recorded for the rows under it. A row under an ancestor
+# that is not at its row is refused unread. A finding the reader could not complete is an `error` and no write.
+# A missing directory is created under an existing parent; a missing file or link, an entry of another type,
+# and a package file whose content differs are refused with the remedy the finding carries. A drifted package file
+# whose content is unverified is left as it is, each drifted field named. A regular file at another owner, or writable
+# by an account its row does not name, is refused on that field, naming what was observed and the remedy
 # _ai_tools_layout__get_refusal_remedy decides from the rows of the set. Otherwise the drifted fields are written --
 # a link's owner by name, the rest through the pinned descriptor -- and the entry read again as the postcondition:
 # `changed` for each field written whose final value is the row's, and an `error` at the write-failed outcome
@@ -2163,9 +2165,9 @@ _ai_tools_layout__reconcile_entry() {
         _ai_tools_layout__report_error "${path}" entry "the entry could not be read back after the repair"
         _AI_TOOLS_LAYOUT__ANCESTOR_VERDICTS["${path}"]=bad; return 0
     fi
-    # The final read is the postcondition. An entry no longer at its path, or of another type, is a repair that did not
-    # hold, with no `changed` line; a drift on a field the repair wrote did not take, and one on a field it left drifted
-    # during the repair, each a failed repair; an unreadable field is an incomplete observation.
+    # The final read is the postcondition. An entry no longer at its path, or of another type, is a repair
+    # that did not hold, with no `changed` line; a drift on a field the repair wrote did not take, and one on a field it
+    # left drifted during the repair, each a failed repair; an unreadable field is an incomplete observation.
     if [[ "${final_state[type]:-}" != unreadable ]] \
             && { [[ "${final_state[type]:-}" != "${final_state[expected_type]}" ]] \
                  || [[ " ${final_findings[*]%%$'\t'*} " == *" missing "* ]]; }; then
@@ -2228,9 +2230,9 @@ _ai_tools_layout__reconcile_entry_lines() {
 }
 
 # ai_tools_layout__reconcile <without-rpm> : bring every entry that applies on this host to its row, printing the tagged
-# lines the section header states. Returns 2 without output for a caller that is not root and while the table did not
-# validate; 5 after an `error` line for the lock, the safe-paths library or the enumeration, and otherwise the outcome
-# ai-tools-records(5) folds -- 1 where a write failed or the read after a repair found it did not hold, 5
+# lines the section header states. Returns 2 without output for a caller that is not root and while the table
+# did not validate; 5 after an `error` line for the lock, the safe-paths library or the enumeration, and otherwise
+# the outcome ai-tools-records(5) folds -- 1 where a write failed or the read after a repair found it did not hold, 5
 # where an observation was incomplete, 4 where a refusal remains, 0 otherwise. The unattended callers ignore the status.
 ai_tools_layout__reconcile() {
     [[ -z "${AI_TOOLS_LAYOUT__DECLARATION_ERROR}" ]] || return 2

@@ -12,8 +12,8 @@
 # non-zero before any function here is defined, so a caller's `source ... && declare -F ...` guard falls back to its
 # unmerged path rather than merging without a backup.
 
-# Include guard: this file's readonly jq programs would abort a `set -e` shell sourcing it twice. An if-statement, not
-# `[[ ]] && return`, which returns 1 for an unset guard and trips the sourcing shell's `set -e`.
+# Include guard: this file's readonly jq programs would abort a `set -e` shell sourcing it twice. An if-statement,
+# not `[[ ]] && return`, which returns 1 for an unset guard and trips the sourcing shell's `set -e`.
 if [[ -n "${_AI_TOOLS_SETTINGS_MERGE__LOADED:-}" ]]; then
     return 0
 fi
@@ -56,8 +56,8 @@ ai_tools_settings_merge__require_jq() {
 # for, an operator's own hook -- as written. It also removes a SHIPPED command declared more than once under the same
 # event and matcher, keeping the first: Claude Code runs every declaration, so a repeat runs that hook twice per call,
 # and a file carrying one is repaired on its next merge. Reporting is the caller's: this sets what happened and returns
-# how it went, so the same decision can be rendered by an installer, a test, or a future agent's tooling without
-# the wording living here.
+# how it went, so the same decision can be rendered by an installer, a test, or a future agent's tooling
+# without the wording living here.
 
 # The shipped hook commands a deployed file does not declare, as "<event>\0<command>\0" per shipped declaration
 # (_ai_tools_settings_merge__read_hook_fields reads them), so a command holding a tab or a line feed is one value.
@@ -130,8 +130,8 @@ readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_MERGE_FILTER="${_AI_TOOLS_SETTINGS_MERG
 # _ai_tools_settings_merge__read_hook_fields <width> <filter> <deployed> <shipped> <array-name>... : run <filter>
 #   over <deployed> with <shipped> bound, read its NUL-terminated fields <width> at a time into the <width> named
 #   arrays, one value per declaration in each, and return 0; return 1, each array empty, where jq failed or printed
-#   a field count that is not a multiple of <width>. jq's own status is read as the last field, so a failed run is not
-#   read as an empty one.
+#   a field count that is not a multiple of <width>. jq's own status is read as the last field, so a failed run
+#   is not read as an empty one.
 _ai_tools_settings_merge__read_hook_fields() {
     local _hook_fields_width="$1" _hook_fields_filter="$2" _hook_fields_deployed="$3" _hook_fields_shipped="$4"
     local _hook_fields_index _hook_fields_position _hook_fields_name _hook_fields_status
@@ -260,12 +260,12 @@ ai_tools_settings_merge__merge_hook_declarations() {
 
 # A shipped hook declaration the deployed file holds otherwise, as "<event>\0<command>\0<detail>\0" per event
 # and command: the file declares the command under the event, and no declaration of it there carries the shipped matcher
-# and every attribute the shipped hook carries at the shipped value. The detail names each shipped declaration that does
-# not match, by its matcher, with the attributes that differ -- `matcher` among them where the file holds the command
-# under no declaration of that matcher, compared then with the file's first declaration of it. A hook is compared
-# across every group of the event, so how the file groups equivalent declarations is not a difference; an absent matcher
-# equals an empty one, as dedupe_event reads it; an attribute the file's hook carries that the shipped one does not is
-# the host's; and a command the file does not declare under the event is the missing filter's.
+# and every attribute the shipped hook carries at the shipped value. The detail names each shipped declaration
+# that does not match, by its matcher, with the attributes that differ -- `matcher` among them where the file holds
+# the command under no declaration of that matcher, compared then with the file's first declaration of it. A hook is
+# compared across every group of the event, so how the file groups equivalent declarations is not a difference;
+# an absent matcher equals an empty one, as dedupe_event reads it; an attribute the file's hook carries that the shipped
+# one does not is the host's; and a command the file does not declare under the event is the missing filter's.
 # shellcheck disable=SC2016  # jq variables, bound by `--slurpfile` and jq's own `as`
 readonly _AI_TOOLS_SETTINGS_MERGE__HOOKS_DIFFERENCE_FILTER='
     def declarations: [ .[] | ((.matcher // "") | tostring) as $matcher | (.hooks // [])[]

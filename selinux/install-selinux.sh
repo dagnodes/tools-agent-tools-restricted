@@ -49,10 +49,10 @@ readonly DIR
 readonly POLICY_DIR="${DIR}/policy"
 readonly MODULE="ai_tools"
 
-# refuse_early <code> <line>... -- the refusals that answer before the styled emitters are defined: a library that will
-# not load, and the root guard. Renders what plain mode renders -- the code on its own leading line, then each caller
-# line whole -- and exits 1. The matcher is the library's own anchored form (tests/unit/msg.sh holds every inline copy
-# to it).
+# refuse_early <code> <line>... -- the refusals that answer before the styled emitters are defined: a library
+# that will not load, and the root guard. Renders what plain mode renders -- the code on its own leading line, then each
+# caller line whole -- and exits 1. The matcher is the library's own anchored form (tests/unit/msg.sh holds every inline
+# copy to it).
 refuse_early() {
     local code=""
     if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then code="$1"; shift; printf '%s\n' "${code}" >&2; fi
@@ -111,8 +111,8 @@ readonly SANDBOX_PROJECTS="/var/opt/ai-tools/sandbox-projects"
 # helpers -- which run IN ai_tools_handback_t, inherited from the handback daemon -- can read the registry; without it
 # their getattr is denied (config_home_t:file is dontaudit'd) and ownership handback silently no-ops. The narrow type is
 # what keeps that grant off the rest of ~/.config. The confined session is granted the same type, which the 700/600
-# modes then gate -- see the ai_tools_conf_t block in ai_tools.te. Applied via semanage (dynamic home path), not
-# ai_tools.fc (fixed paths).
+# modes then gate -- see the ai_tools_conf_t block in ai_tools.te. Applied via semanage (dynamic home path),
+# not ai_tools.fc (fixed paths).
 #
 # The label belongs to an ACCOUNT, so the sweep covers every operator this host has (_operator_conf_dirs). It repairs
 # an account enrolled while the policy was absent: `ai-tools-admin operators add` registers the rule for each account it
@@ -163,8 +163,8 @@ indented() { sed 's/^/    /'; }
 logx()    { printf '  %s+%s %s\n' "${C_DIM}" "${C_RST}" "$*" >&2; }
 
 # _list <item...>: render a set as [a, b] -- a name list reads as one value that way, where space-separated names blur
-# into the prose around them and hide how many there are. Joined by hand rather than through IFS: "$*" uses only
-# the FIRST character of IFS, so a ", " separator silently loses its space.
+# into the prose around them and hide how many there are. Joined by hand rather than through IFS: "$*" uses
+# only the FIRST character of IFS, so a ", " separator silently loses its space.
 _list() {
     local joined="" item
     for item in "$@"; do joined+="${joined:+, }${item}"; done
@@ -172,10 +172,10 @@ _list() {
 }
 
 # _group_cmd <enable|disable> [name]: the command an operator on THIS host should run to manage a policy group. atr
-# admin is the shipped entry point and is on PATH once the package is installed, so prefer it; a source checkout with no
-# install yet falls back to this script's own path. The two front doors spell the action differently -- the shipped one
-# follows the command grammar (.claude/rules/cli-grammar.rule.md) while this developer-only script keeps its hyphenated
-# verb -- so each branch renders its own spelling from the same action.
+# admin is the shipped entry point and is on PATH once the package is installed, so prefer it; a source checkout
+# with no install yet falls back to this script's own path. The two front doors spell the action differently --
+# the shipped one follows the command grammar (.claude/rules/cli-grammar.rule.md) while this developer-only script keeps
+# its hyphenated verb -- so each branch renders its own spelling from the same action.
 _group_cmd() {
     local verb="$1" name="${2:-<name>}"
     if command -v atr >/dev/null 2>&1; then
@@ -417,7 +417,7 @@ _mode_label() {
 }
 
 # _check_permissive_alignment: after semodule -i, verify that no stale semanage-managed permissive_<domain> module is
-# keeping a domain permissive despite the compiled .te expecting it to be enforcing.  Warns and offers to remove
+# keeping a domain permissive despite the compiled .te expecting it to be enforcing. Warns and offers to remove
 # the stale module interactively; prints the fix command otherwise.
 _check_permissive_alignment() {
     # Domains the compiled .te expects permissive (non-commented permissive lines). A no-match grep exits 1,
@@ -485,8 +485,8 @@ prompt_groups() {
         name="$(ai_tools_selinux_groups__get_name "${entry}")"
         ai_tools_selinux_groups__is_loaded "${name}" && loaded_groups+=("${name}")
     done
-    # Header and explanation FIRST, so the skip gate is a prompt that FOLLOWS what it decides about rather than
-    # preceding it. The groups are a mix of stability -- some stable, some experimental -- so the caveat names
+    # Header and explanation FIRST, so the skip gate is a prompt that FOLLOWS what it decides about rather
+    # than preceding it. The groups are a mix of stability -- some stable, some experimental -- so the caveat names
     # the experimental subset instead of the whole set.
     section "Optional policy groups (all default: disabled)" >&2
     sayx "  Core alone covers project/home/tmp files, git, coreutils, HTTPS to the"
@@ -514,8 +514,8 @@ prompt_groups() {
 
     sayx ""
 
-    # Stable groups are offered first, experimental ones after: the stable set is what an operator enables without
-    # an audit, so it is what the prompt leads with, and the registry's own order (which groups an integration's
+    # Stable groups are offered first, experimental ones after: the stable set is what an operator enables
+    # without an audit, so it is what the prompt leads with, and the registry's own order (which groups an integration's
     # declaration) is kept within each half. A group an installed integration declares (selinux_groups in its manifest)
     # says so on its row, so the reason to enable it is on the line where it is answered.
     local -a ordered=() needed
@@ -594,11 +594,11 @@ _resolve_walk_root() {
     return 1
 }
 
-# _restore_account_tree_labels <dir> [agent-relabel]: the label direction. Walk <dir> where it exists through
-# ai_tools_relabel__relabel_tree (relabel.lib.sh) and report a walk that did not label every entry: hardlinked paths
-# left at their type as a note -- with `agent-relabel`, the toolchain's walk, which adds that an entrypoint among them
-# takes its type from the agent relabel that follows -- a walker that could not run under MSG-G6X4, and any other
-# failure as a warning carrying the walker's line. None of them stops the run.
+# _restore_account_tree_labels <dir> [agent-relabel]: the label direction. Walk <dir> where it exists
+# through ai_tools_relabel__relabel_tree (relabel.lib.sh) and report a walk that did not label every entry: hardlinked
+# paths left at their type as a note -- with `agent-relabel`, the toolchain's walk, which adds that an entrypoint
+# among them takes its type from the agent relabel that follows -- a walker that could not run under MSG-G6X4, and any
+# other failure as a warning carrying the walker's line. None of them stops the run.
 _restore_account_tree_labels() {
     local dir rc=0
     dir="$(_resolve_walk_root "$1")" || return 0
@@ -616,11 +616,11 @@ _warn_walk_incomplete() {
     warn MSG-D6B7 "could not restore every label under $1 -- ${AI_TOOLS_RELABEL__TREE_DIAGNOSTICS}; re-run this command once the entry it names is fixed"
 }
 
-# _revert_account_tree_labels <dir>: the removal direction, the remove action's walk over a tree whose types the
-# unloaded policy no longer defines. A walk that left hardlinked paths at their type is a warning under MSG-Q6V5, since
-# a path left on a type the agent reads and writes is more access, with the find that lists an inode's names from
-# the tree's mount; a walker that could not run and any other failure keep their warnings. Each sets REMOVE_LEFT_PATHS,
-# which the action's close reads to exit non-zero.
+# _revert_account_tree_labels <dir>: the removal direction, the remove action's walk over a tree whose types
+# the unloaded policy no longer defines. A walk that left hardlinked paths at their type is a warning under MSG-Q6V5,
+# since a path left on a type the agent reads and writes is more access, with the find that lists an inode's names
+# from the tree's mount; a walker that could not run and any other failure keep their warnings. Each sets
+# REMOVE_LEFT_PATHS, which the action's close reads to exit non-zero.
 REMOVE_LEFT_PATHS=0
 _revert_account_tree_labels() {
     local dir rc=0 mount
@@ -639,9 +639,9 @@ _revert_account_tree_labels() {
 # _locked <command...>: run one store-writing command under ai_tools_relabel__lock, released when it returns. semanage
 # and semodule report an error to whichever process finds the policy store held, and ai-tools-relabel.path fires
 # ai-tools-relabel.service into this script's run (the install that runs it rewrites /opt/ai-tools/bin), so every
-# semodule load and every fcontext section here takes the lock the root helpers take. Per command rather than
-# for the whole run: the install action prompts between its loads, and a lock held across a prompt makes the watcher's
-# run wait out AI_TOOLS_RELABEL_LOCK_WAIT and then proceed unserialized. An untaken lock is reported once
+# semodule load and every fcontext section here takes the lock the root helpers take. Per command rather
+# than for the whole run: the install action prompts between its loads, and a lock held across a prompt makes
+# the watcher's run wait out AI_TOOLS_RELABEL_LOCK_WAIT and then proceed unserialized. An untaken lock is reported once
 # and the command runs anyway, the library's own fail-soft.
 _locked_note_shown=0
 _locked() {
@@ -798,8 +798,8 @@ verify_agent_labels() {
                       warn "    chase with: sudo restorecon -nv '${subject}'" 
                       warn "            and: sudo semanage fcontext -C -l" ;;
                 # The declared rule does not cover the entrypoint the agent's launcher actually resolves to, so no rule
-                # this sweep applies can label it and the session would be refused. Counted as `bad`: the install must
-                # not report a confined host.
+                # this sweep applies can label it and the session would be refused. Counted as `bad`: the install
+                # must not report a confined host.
                 stale) bad=1
                       warn MSG-R2N4 "stale manifest for ${subject}: its installed entrypoint is"
                       warn "    ${detail}"
@@ -850,14 +850,14 @@ verify_agent_labels() {
             esac
         done <<< "${report}"
     fi
-    # A path that restorecon left mislabelled is an unrecoverable gap (the module is loaded but the transition would not
-    # fire, or the agent cannot write its state), so fail the install here rather than proceed to the optional groups
-    # with a broken core. A missing path (toolchain not provisioned yet) stays a warning -- there is no entrypoint
-    # to label.
+    # A path that restorecon left mislabelled is an unrecoverable gap (the module is loaded but the transition
+    # would not fire, or the agent cannot write its state), so fail the install here rather than proceed to the optional
+    # groups with a broken core. A missing path (toolchain not provisioned yet) stays a warning -- there
+    # is no entrypoint to label.
     [[ "${bad}" -eq 0 ]] \
         || die MSG-U3S8 "an agent path is not correctly labelled (see above) -- the session would be refused, or run UNCONFINED"
-    # Nothing labelled has two very different causes, and the bare message named neither. An EMPTY report means no
-    # enabled agent was iterated at all -- the manifests resolved to no file -- which is a configuration problem:
+    # Nothing labelled has two very different causes, and the bare message named neither. An EMPTY report means
+    # no enabled agent was iterated at all -- the manifests resolved to no file -- which is a configuration problem:
     # the entrypoint keeps whatever type it has, and a launch fail-closes at ai-tools-run's transition preflight.
     # A non-empty report that labelled no file has already printed its own per-path none/skip reason.
     if [[ "${labelled}" -eq 0 ]]; then
@@ -878,10 +878,10 @@ verify_agent_labels() {
 }
 
 # for_each_project <fn>: call <fn> once with each registered project directory -- an `@` or a `%` line, read
-# through the shared grammar (ai_tools_conf__parse_path_entry), since a disabled project keeps its label -- skipping
-# `!` lines and sandbox clones (labelled statically by ai_tools.fc). No-op when the registry is absent,
-# and when no reader accepts it (the library's line on stderr): a label is what a session works under, so a file read
-# as something other than the operator's intent does not decide one.
+# through the shared grammar (ai_tools_conf__parse_path_entry), since a disabled project keeps its label -- skipping `!`
+# lines and sandbox clones (labelled statically by ai_tools.fc). No-op when the registry is absent, and when no reader
+# accepts it (the library's line on stderr): a label is what a session works under, so a file read as something other
+# than the operator's intent does not decide one.
 for_each_project() {
     local fn="$1" entry dir
     [[ -f "${ALLOWLIST}" ]] || return 0
@@ -1102,8 +1102,9 @@ case "${ACTION}" in
 
   install)
     section "Core module"
-    # ensure_pp compiles the core on a fresh checkout and, with the toolchain present, lets make decide whether
-    # an earlier build still matches the source -- so an edited .te/.fc is loaded by a plain re-run, attended or not.
+    # ensure_pp compiles the core on a fresh checkout and, with the toolchain present, lets make decide
+    # whether an earlier build still matches the source -- so an edited .te/.fc is loaded by a plain re-run, attended
+    # or not.
     ensure_pp "${MODULE}.pp"
 
     _mode="$(_mode_label)"
@@ -1301,9 +1302,9 @@ case "${ACTION}" in
     log "loading group: ai_tools_${name}"
     _locked semodule -i "${POLICY_DIR}/ai_tools_${name}.pp"
     ok "group '${name}' enabled"
-    # The labels are re-applied after the load as a provision for a group that ships file contexts of its own, which no
-    # shipped group does (the layout module, ai_tools_dotnet, is what maps a clone's build output): the project sweep
-    # re-asserts each project's rules, and the clone restorecon picks up any static rule the group added.
+    # The labels are re-applied after the load as a provision for a group that ships file contexts of its own,
+    # which no shipped group does (the layout module, ai_tools_dotnet, is what maps a clone's build output): the project
+    # sweep re-asserts each project's rules, and the clone restorecon picks up any static rule the group added.
     log "re-applying labels for the expanded rule set"
     _locked for_each_project _label_project
     _label_sandbox_clones

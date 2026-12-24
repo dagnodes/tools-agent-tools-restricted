@@ -18,8 +18,8 @@
 # and the operator-configuration reading (safe-paths.rule.md); `--remove` takes none of these gates, so an entry is
 # removable whatever the registry holds for the path, before or after its de-list, and it removes the value as git holds
 # it where the argument is that spelling, the canonical path of the directory otherwise. Both are idempotent; the path
-# defaults to cwd. A list git cannot read, and an entry the list still holds after its removal, exit 1, so a caller does
-# not report a trust entry gone that is still there.
+# defaults to cwd. A list git cannot read, and an entry the list still holds after its removal, exit 1, so a caller
+# does not report a trust entry gone that is still there.
 #
 # Usage:  ai-tools-safedir [--remove] [<absolute-project-path>]
 #

@@ -3,14 +3,15 @@
 # tests/unit/claim-notice.sh
 # Hermetic check of what the claim reports ahead of its first write. The owner-only refusal reads the owner-side read's
 # mode of the project root and refuses a mode without a group or other bit, under one code for a root no registry line
-# names and another for a listed one, and the refusal of a root whose ACL holds another account's masked entry, or did
-# not read, takes the same pair of shapes; the root's verdict is read from the root's own record, so a reading without
-# one refuses. The registered projects under a target are read in the claim's own shell, so a registry the readers
-# refuse ends the claim. The traverse grant is not offered on an ancestor inside a registered project where its search
-# bit would come into effect for another account's entry. The refusal of a path under a directory the operator cannot
-# enter names, on a `--for` run, the traverse grant, the command again, the restore of the directory's ACL
-# and the getfacl, the refusal of a path that does not exist names the listing to a verb that acts on a registered
-# project, and a claim or a create overlapping an operator's ai-tools configuration directory is refused.
+# names and another for a listed one, and the refusal of a root whose ACL holds another account's masked entry,
+# or did not read, takes the same pair of shapes; the root's verdict is read from the root's own record, so a reading
+# without one refuses. The registered projects under a target are read in the claim's own shell, so a registry
+# the readers refuse ends the claim. The traverse grant is not offered on an ancestor inside a registered project
+# where its search bit would come into effect for another account's entry. The refusal of a path under a directory
+# the operator cannot enter names, on a `--for` run, the traverse grant, the command again, the restore
+# of the directory's ACL and the getfacl, the refusal of a path that does not exist names the listing to a verb
+# that acts on a registered project, and a claim or a create overlapping an operator's ai-tools configuration directory
+# is refused.
 #
 # Each function is read out of the checkout's ai-tools.sh as text, through extract_function, and run in a fresh shell
 # with die stubbed; a 750 root passing and a run without `--for` are the controls. The printed grant and restore also
@@ -140,10 +141,10 @@ else
 fi
 
 section "ai-tools projects claim: the root's verdict is read from the root's own record (unit)"
-# _ai_tools_ai_tools__read_claim_acl_review over a stubbed reader that returns a whole reading: a reading without
-# a record of the project root leaves the root `unread`, and the masked-entry refusal takes that verdict under MSG-F3Q3;
-# the root's ACL record and its `skip` record each read as `none`, the controls; and a record whose ACL text does not
-# parse reads `unread` and leaves the scan incomplete. The checkout's project-permissions.lib.sh supplies
+# _ai_tools_ai_tools__read_claim_acl_review over a stubbed reader that returns a whole reading: a reading
+# without a record of the project root leaves the root `unread`, and the masked-entry refusal takes that verdict
+# under MSG-F3Q3; the root's ACL record and its `skip` record each read as `none`, the controls; and a record whose ACL
+# text does not parse reads `unread` and leaves the scan incomplete. The checkout's project-permissions.lib.sh supplies
 # the calculation; the walk runs over an empty fixture directory.
 review_text="$(extract_function "${CLI}" _ai_tools_ai_tools__read_claim_acl_review)"
 if [[ -z "${review_text}" || -z "${masked_root_text:-}" ]]; then
@@ -211,9 +212,9 @@ fi
 
 section "ai-tools projects claim: the registered projects under the target are read in the claim's own shell (unit)"
 # _ai_tools_ai_tools__read_nested_registry_entries over fixture registries, read through the checkout's conf.lib.sh:
-# the entries under the target, a disabled one among them, in file order; a target with none; a registry that does not
-# exist; a registry the readers refuse, which ends the claim through die_registry_refused rather than reading as no
-# project; and a count that is not the classifier's, under MSG-Q4V7.
+# the entries under the target, a disabled one among them, in file order; a target with none; a registry
+# that does not exist; a registry the readers refuse, which ends the claim through die_registry_refused rather
+# than reading as no project; and a count that is not the classifier's, under MSG-Q4V7.
 nested_text="$(extract_function "${CLI}" _ai_tools_ai_tools__read_nested_registry_entries)"
 conf_lib="${ROOT}/src/usr/local/lib/ai-tools/conf.lib.sh"
 if [[ -z "${nested_text}" ]]; then
@@ -360,9 +361,9 @@ EOF
     out="$(traverse_run "${tw}/registry" "${tw}/tg/plain" 1 "text=user::rwx,group::---,other::---")"
     [[ "${out}" == "rc=0 project= entry= masks=:" ]] && pass "control: a valid base ACL inside a project is offered" \
         || fail "a valid base ACL: $(_san "${out}")"
-    # apply_run <acl-at-apply> : the review reads tg/plain's real ACL and offers the grant; the apply reads <acl> (with
-    #   `,` between entries) and decides from it. Prints the apply's status, whether a setfacl ran, whether the step
-    #   lacks a command, and the output.
+    # apply_run <acl-at-apply> : the review reads tg/plain's real ACL and offers the grant; the apply reads <acl>
+    #   (with `,` between entries) and decides from it. Prints the apply's status, whether a setfacl ran,
+    #   whether the step lacks a command, and the output.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     apply_run() {
         env SANDBOX_USER="${SANDBOX_USER}" SANDBOX_GROUP="${SANDBOX_GROUP}" "${BASH}" -c '
@@ -446,8 +447,8 @@ section "ai-tools projects: a path under a directory the operator cannot enter n
 # refuse_unreachable_path and the functions it calls, read as text and run with die stubbed to print its arguments one
 # per line, the sanitizer an identity, grantable_ancestor answering the case's status and getfacl printing the case's
 # ACL for the blocked directory, its accounts by id under `-n` and by name otherwise, with id and getent answering
-# for the fixture's accounts. join_words is a one-line definition, which extract_function would read on past, so it
-# is defined here as written.
+# for the fixture's accounts. join_words is a one-line definition, which extract_function would read on past, so it is
+# defined here as written.
 unreachable_text="join_words() { local IFS=' '; printf '%s' \"\$*\"; }"$'\n'
 for fn in _quote_path _ai_tools_ai_tools__format_current_command _ai_tools_ai_tools__read_traverse_grant \
           _ai_tools_ai_tools__plan_traverse_restore refuse_unreachable_path; do

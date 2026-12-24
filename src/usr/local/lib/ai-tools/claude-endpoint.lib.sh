@@ -9,12 +9,12 @@
 #
 # A dedicated file, not operator.conf, because one of the recognised values is a bearer token (ANTHROPIC_AUTH_TOKEN):
 # operator.conf is 644 and must never hold a secret, so the token sits in a 640 root:@SANDBOX_GROUP@ file
-# under /etc/ai-tools/endpoints/ that root and the sandbox account read and the operator (not in @SANDBOX_GROUP@) cannot
-# -- which is why validation happens HERE, sandbox-side, and not in the operator-side wrapper. operator.conf holds only
-# the pointer (CLAUDE_BASE_URL_FILE). Fail closed on a CONFIGURED option that is invalid, and inert on an unconfigured
-# host: the keys the resolver recognises (an arbitrary key never becomes session environment), what makes each invalid,
-# the name-only token import that keeps the value off every command line, and the precedence against a settings `env`
-# block are in agent-claude-code.rule.md.
+# under /etc/ai-tools/endpoints/ that root and the sandbox account read and the operator (not in @SANDBOX_GROUP@)
+# cannot -- which is why validation happens HERE, sandbox-side, and not in the operator-side wrapper. operator.conf
+# holds only the pointer (CLAUDE_BASE_URL_FILE). Fail closed on a CONFIGURED option that is invalid, and inert
+# on an unconfigured host: the keys the resolver recognises (an arbitrary key never becomes session environment),
+# what makes each invalid, the name-only token import that keeps the value off every command line, and the precedence
+# against a settings `env` block are in agent-claude-code.rule.md.
 
 # Include-guarded: the fragment and the unit test may both source this and its dependencies.
 if [[ -n "${_AI_TOOLS_CLAUDE_ENDPOINT__LOADED:-}" ]]; then

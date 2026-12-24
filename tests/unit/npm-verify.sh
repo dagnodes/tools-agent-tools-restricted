@@ -3,11 +3,11 @@
 # tests/unit/npm-verify.sh
 # Unit test for the npm signature verifier (npm-verify.lib.sh). Drives the PURE decision
 # ai_tools_npm_verify__evaluate_audit over a truth table of `npm audit signatures --json` shapes -- the fail-closed
-# contract nvm-update.sh and ai-tools-bootstrap gate the stable-launcher repoint on. The pure verdict touches neither
-# npm nor the filesystem, and does not need privilege, so this runs with no registry, no network, and no root risk:
-# a regression in the verdict (a tamper read as "unable to verify", an inverted gate, a format change read as a false
-# OK) fails here. The report the verdict prints is held too: each package name, and each invalid entry's code, keyid
-# and integrity, reaches stderr through the allowlist, and the detail stops at 20 entries.
+# contract nvm-update.sh and ai-tools-bootstrap gate the stable-launcher repoint on. The pure verdict touches
+# neither npm nor the filesystem, and does not need privilege, so this runs with no registry, no network, and no root
+# risk: a regression in the verdict (a tamper read as "unable to verify", an inverted gate, a format change read
+# as a false OK) fails here. The report the verdict prints is held too: each package name, and each invalid entry's
+# code, keyid and integrity, reaches stderr through the allowlist, and the detail stops at 20 entries.
 #
 # It deliberately does NOT exercise the impure ai_tools_npm_verify__verify_signatures over a real tree: that function
 # operates on the SANDBOX-owned (agent-writable) global npm tree and must run as the sandbox account, never root --
@@ -187,8 +187,8 @@ else
 fi
 
 # An invalid signature is audited once more, and only a second OK clears it. npm is a shell function answering each
-# `audit signatures` call with the next answer given and counting the calls, and `sleep` is a no-op, so the pause does
-# not slow the run. The probe prints the count after the verifier returns.
+# `audit signatures` call with the next answer given and counting the calls, and `sleep` is a no-op, so the pause
+# does not slow the run. The probe prints the count after the verifier returns.
 audit_retry_probe() {
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     bash -c 'first="$2" second="$3"

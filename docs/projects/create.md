@@ -23,30 +23,30 @@ of a command whose subject is a directory that does not exist yet.
 
 The tree is empty when the claim starts, so two of the claim's questions
 about an existing tree are answered by that: there is no pending step
-to confirm with a warning about modifying permissions throughout the tree, and
-no secret-named file to scan a directory the command made a moment ago for.
+to confirm with a warning about modifying permissions throughout the tree,
+and no secret-named file to scan a directory the command made a moment ago for.
 The claim therefore proceeds without the proceed confirm or the secret scan.
 
 ```text
 Normalize .git so the agent can access git history here? [Y/n] (default: Yes):
 ```
 
-The `.git` question is still asked, where `git init` made a repository.
-A new repository has no history, so yes lets the agent read the commits you
-make there from now on. No keeps `.git` out of the agent's reach: the create
-leaves it in the owner's group with no access for other accounts, which suits
+The `.git` question is still asked, where `git init` made a repository. A new
+repository has no history, so yes lets the agent read the commits you make
+there from now on. No keeps `.git` out of the agent's reach: the create leaves
+it in the owner's group with no access for other accounts, which suits
 a service account whose agent works the tree while you commit. If the create
 cannot set those modes, it warns that the agent may be able to read `.git`
-whatever you answer. Enter,
-`AI_TOOLS_ASSUME_YES=1` and a run without a terminal answer yes. A later
-`atr projects claim` offers the share again, and a `chmod` on `.git` withdraws
-it. Where `git init` fails, the create warns and claims the directory without
-a repository, and the question is not asked.
+whatever you answer. Enter, `AI_TOOLS_ASSUME_YES=1` and a run
+without a terminal answer yes. A later `atr projects claim` offers the share
+again, and a `chmod` on `.git` withdraws it. Where `git init` fails, the create
+warns and claims the directory without a repository, and the question
+is not asked.
 
 The traverse grant is the other question, because it is about the project's
 **parents** rather than the tree: where the sandbox account cannot enter
-a directory enclosing the new project, the claim asks (default No) whether
-to let it pass through. What the grant permits, and what it prints
+a directory enclosing the new project, the claim asks (default
+No) whether to let it pass through. What the grant permits, and what it prints
 when declined without a terminal, are under Reachability on [Claim](claim.md).
 
 ## Modes on a restrictive umask
@@ -84,8 +84,8 @@ ai-tools: this path already exists: /home/you/src/newproject
 ```
 
 A path that already exists is refused, naming `atr projects claim` instead:
-claiming grants an agent access to whatever a tree already holds, which is not
-an operation to arrive at by a typo.
+claiming grants an agent access to whatever a tree already holds,
+which is not an operation to arrive at by a typo.
 
 ```text
 ai-tools: cannot create at a symbolic link: /home/you/src/link -- projects create makes a new directory and does not follow a link there
@@ -105,9 +105,9 @@ The new directory was removed.
 A parent directory whose default ACL holds an entry for another account
 or group hands that entry to the new directory. The create reads the new
 directory before it opens it, and where opening the project would give such
-an entry a permission, or the directory's ACL cannot be read, it stops before
-`git init` and removes the empty directory. Review the parent's default ACL
-and remove or narrow the entry, or create the project in another location.
+an entry a permission, or the directory's ACL cannot be read, it stops
+before `git init` and removes the empty directory. Review the parent's default
+ACL and remove or narrow the entry, or create the project in another location.
 Under the clone area the operators group's entry, which that area's own ACL
 holds, does not stop it.
 
@@ -116,10 +116,10 @@ under a directory owned by someone else, or under a system directory — is
 refused before anything exists, and names the clone as the way in.
 
 Every refusal fires before the directory is made, apart from that ACL stop,
-which removes the directory it made. A step that fails after it —
-a root step whose password round did not complete — leaves the directory
-in place, and the run names the directory and the `atr projects claim` that
-finishes the claim, with `--for` where the create carried it.
+which removes the directory it made. A step that fails after it — a root step
+whose password round did not complete — leaves the directory in place,
+and the run names the directory and the `atr projects claim` that finishes
+the claim, with `--for` where the create carried it.
 
 ## For another operator
 
