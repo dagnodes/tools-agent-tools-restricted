@@ -13,14 +13,15 @@
 # a fixture finds them in seconds.
 #
 # The helper is SOURCED, which is inert by construction (it does not parse an argument and does not resolve host state
-# at file scope), and the three globals the walk is expressed against are then pointed at the fixture. One function is
-# stubbed, and no verdict rests on it: unit_working_directory, whose real form would reach the sandbox account's user
-# manager over sudo. Liveness and enumeration are exercised as written.
+# at file scope), and the three globals the walk is expressed against are then pointed at the fixture.
+# unit_working_directory is stubbed throughout, and no verdict rests on it: its real form would reach the sandbox
+# account's user manager over sudo. Liveness and enumeration are exercised as written.
 #
 # NO REAL PROCESS CAN BE SIGNALLED. Every fixture pid is past the host's pid_max, so it has no /proc entry; the helper
 # validates a pid's start time immediately before signalling and skips one it cannot read, which is asserted here rather
-# than assumed. main() is driven only in the dry run, which returns before the kill. The kill primitive itself is
-# exercised against real `sleep` children this test spawns and reaps, and end to end in tests/integration/stop.sh.
+# than assumed. The rounds drive main() past the kill over such a tree, with a stub of `sleep` playing the kernel's side
+# of cgroup.kill and the restore of the user manager stubbed or run over a stubbed systemctl. The kill primitive itself
+# is exercised against real `sleep` children this test spawns and reaps, and end to end in tests/integration/stop.sh.
 #
 # Run as root via sudo with the rest of the suite; does not require privilege of its own, so it also runs directly
 # as an unprivileged user during development. Two assertions hold only unprivileged (an UNREADABLE file, which root
@@ -448,8 +449,8 @@ CALLER="${PROJECTS_USER}"
 SANDBOX_UID=4242
 
 # run_main <dry-run?> -- set the request the way the argument parser would and run main(), capturing its output
-# and status. Only the dry run is used: it returns BEFORE the kill, and the kill primitive itself is exercised
-# against real processes in tests/integration/stop.sh.
+# and status. This file passes true alone: a dry run returns BEFORE the confirmation, which run_main does not answer.
+# run_stop, under the rounds, drives the run past it.
 # shellcheck disable=SC2034  # the request globals are read by the sourced helper's main()
 run_main() {
     DRY_RUN="$1"; ASSUME_YES=false; FORCE_KILL=false
@@ -686,6 +687,279 @@ if (( MAIN_STATUS == 0 )) && grep -qi 'no agent session' <<< "${MAIN_OUTPUT}"; t
 else
     fail "empty slice: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
 fi
+
+# ── One live reading, the rounds over it, and the verdict ─────────────────────────────────────
+section "the live reading"
+
+# A CGROUP THE SWEEP CAN FIND LIVE IS ONE THE TABLE LISTS. A threaded cgroup's cgroup.procs does not read while
+# cgroup.threads lists its tasks, so it is live without a pid to show: the table prints `-` for one, and the run goes
+# on past it. A directory in the file's place fails the read for root as well. The control is the same cgroup with both
+# files empty.
+CG4="${TESTDIR}/cgroup2e/user.slice/user-4242.slice"
+point_at "${CG4}" 4242
+mkcg "${CG4}"
+mkcg "${CG4}/user@4242.service"
+mkcg "${CG4}/user@4242.service/app.slice"
+threaded_unit="${CG4}/user@4242.service/app.slice/ai-tools-claude-code-41.service"
+mkcg "${threaded_unit}"
+rm -f "${threaded_unit}/cgroup.procs"; mkdir "${threaded_unit}/cgroup.procs"
+printf '%s\n' "$(fixture_pid 410)" > "${threaded_unit}/cgroup.threads"
+printf 'populated 1\nfrozen 0\n' > "${threaded_unit}/cgroup.events"
+FIXTURE_WORKING_DIR[ai-tools-claude-code-41.service]="${TESTDIR}/proj/alpha"
+run_main true
+if (( MAIN_STATUS == 0 )) \
+        && grep -qE "^  ai-tools-claude-code-41\.service +- +0 +- +${TESTDIR}/proj/alpha$" <<< "${MAIN_OUTPUT}" \
+        && ! grep -q 'unbound variable' <<< "${MAIN_OUTPUT}"; then
+    pass "a live cgroup whose cgroup.procs does not read is in the table, with - for its pid"
+else
+    fail "a live cgroup without a listed pid: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+rmdir "${threaded_unit}/cgroup.procs"; : > "${threaded_unit}/cgroup.procs"; : > "${threaded_unit}/cgroup.threads"
+printf 'populated 0\nfrozen 0\n' > "${threaded_unit}/cgroup.events"
+run_main true
+if (( MAIN_STATUS == 0 )) && ! grep -q 'ai-tools-claude-code-41' <<< "${MAIN_OUTPUT}"; then
+    pass "control: the same cgroup with both files empty is not in the table"
+else
+    fail "an empty cgroup is in the table: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+
+# THE ACCOUNT CHOOSES A CGROUP'S NAME, and a name read back changed is another path, which reads as removed
+# and so as empty: a cgroup named with a trailing space would leave the table and the verdict together. The other names
+# hold what an array subscript, a glob or a command substitution would act on.
+for hostile_name in 'trailing.scope ' 'br]ack[et.scope' 'star*.scope' '$(touch x).scope' 'back\slash.scope' '"quoted".scope'; do
+    mkcg "${CG4}/user@4242.service/app.slice/${hostile_name}" 420
+done
+sync_events "${TESTDIR}/cgroup2e"
+mapfile -t live_names < <(_ai_tools_stop__list_live_cgroups 2>/dev/null)
+run_main true
+if (( ${#live_names[@]} == 6 && MAIN_STATUS == 0 )) \
+        && [[ "$(grep -cE '\(account plumbing\)$' <<< "${MAIN_OUTPUT}")" == 6 ]]; then
+    pass "a cgroup is read and listed by the name the account gave it, a trailing space included"
+else
+    fail "hostile cgroup names: ${#live_names[@]} of 6 read as live, status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+
+section "the rounds"
+
+# THE FIXTURE'S KERNEL. A fixture pid is not a process, so what a kill does to a cgroup is played by a stub of the sleep
+# each pass of the helper ends on: a cgroup whose cgroup.kill holds the write is emptied, unless its `resists` file
+# still counts passes to survive, and one that is emptied starts the cgroup its `successor` file names, the session
+# launched while the stop runs. Every main() here runs over a fixture slice, with the restore stubbed and recorded
+# in a file, since run_main captures main() in a subshell.
+RESTORE_CALLS="${TESTDIR}/restore-calls" RESTORE_STATUS=0
+helper_restore_user_manager="$(declare -f restore_user_manager)"
+restore_user_manager() { printf 'called\n' >> "${RESTORE_CALLS}"; return "${RESTORE_STATUS}"; }
+GRACE_CALLS="${TESTDIR}/grace-calls" KILL_CALLS="${TESTDIR}/kill-calls"
+eval "helper_terminate_gracefully() $(declare -f terminate_gracefully | tail -n +2)"
+terminate_gracefully() { printf '%s\n' "${1##*/}" >> "${GRACE_CALLS}"; helper_terminate_gracefully "$@"; }
+eval "helper_kill_outright() $(declare -f kill_outright | tail -n +2)"
+kill_outright() { printf '%s\n' "${1##*/}" >> "${KILL_CALLS}"; helper_kill_outright "$@"; }
+# mk_session <dir> <pid> [<resists passes>] [<successor dir>] -- a live unit cgroup the fixture's kernel can end.
+mk_session() {
+    mkcg "$1" "$2"
+    printf 'populated 1\nfrozen 0\n' > "$1/cgroup.events"
+    : > "$1/cgroup.kill"
+    printf '%s\n' "${3:-0}" > "$1/resists"
+    [[ -z "${4:-}" ]] || printf '%s\n' "$4" > "$1/successor"
+}
+sleep() {
+    local dir passes successor
+    for dir in "${SANDBOX_SLICE}"/*/ "${SANDBOX_SLICE}"/*/*/; do
+        dir="${dir%/}"
+        [[ -s "${dir}/cgroup.kill" ]] || continue
+        : > "${dir}/cgroup.kill"
+        passes="$(< "${dir}/resists")"
+        if (( passes )); then printf '%s\n' "$(( passes - 1 ))" > "${dir}/resists"; continue; fi
+        : > "${dir}/cgroup.procs"; printf 'populated 0\nfrozen 0\n' > "${dir}/cgroup.events"
+        if [[ -s "${dir}/successor" ]]; then
+            successor="$(< "${dir}/successor")"; rm -f "${dir}/successor"
+            printf '%s\n' "$(fixture_pid 599)" > "${successor}/cgroup.procs"
+            printf 'populated 1\nfrozen 0\n' > "${successor}/cgroup.events"
+        fi
+    done
+}
+# begin_rounds_case <name> -- an empty fixture slice of its own for the case, the call records cleared.
+begin_rounds_case() {
+    point_at "${TESTDIR}/rounds-$1/user.slice/user-4242.slice" 4242
+    mkcg "${SANDBOX_SLICE}"; mkcg "${SANDBOX_SLICE}/app.slice"
+    rm -f "${RESTORE_CALLS}" "${GRACE_CALLS}" "${KILL_CALLS}"; touch "${GRACE_CALLS}" "${KILL_CALLS}"
+}
+# run_stop -- main() as a run that carried its answer, its output in MAIN_OUTPUT and its status in MAIN_STATUS.
+# shellcheck disable=SC2034  # the request globals are read by the sourced helper's main()
+run_stop() {
+    DRY_RUN=false; ASSUME_YES=true; FORCE_KILL=false
+    set +e
+    MAIN_OUTPUT="$(AI_TOOLS_MSG_PLAIN=1 main 2>&1)"
+    MAIN_STATUS=$?
+    set -e
+    ASSUME_YES=false
+}
+unit_name() { printf 'ai-tools-claude-code-%s.service' "$1"; }
+FIXTURE_WORKING_DIR[$(unit_name 51)]="${TESTDIR}/proj/alpha"
+FIXTURE_WORKING_DIR[$(unit_name 52)]="${TESTDIR}/proj/beta"
+FIXTURE_WORKING_DIR[$(unit_name 53)]="${TESTDIR}/proj/alpha-extra"
+
+begin_rounds_case successor
+second="${SANDBOX_SLICE}/app.slice/$(unit_name 52)"
+mk_session "${second}" 520; : > "${second}/cgroup.procs"; printf 'populated 0\nfrozen 0\n' > "${second}/cgroup.events"
+mk_session "${SANDBOX_SLICE}/app.slice/$(unit_name 51)" 510 0 "${second}"
+run_stop
+if (( MAIN_STATUS == 0 )) \
+        && grep -qE "^  KILLED     $(unit_name 51)  \(${TESTDIR}/proj/alpha\)  did not exit within 10s$" <<< "${MAIN_OUTPUT}" \
+        && grep -qE "^  KILLED     $(unit_name 52)  \(${TESTDIR}/proj/beta\)  \(round 2, no grace period\)$" <<< "${MAIN_OUTPUT}" \
+        && grep -qxF '  All sessions stopped. No live cgroups remained after 2 rounds.' <<< "${MAIN_OUTPUT}"; then
+    pass "a cgroup live at the second read and not at the first is ended in round 2, its line names the round, and the run says how it ended, exit 0"
+else
+    fail "a session launched during the stop: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+if [[ "$(< "${GRACE_CALLS}")" == "$(unit_name 51)" ]]; then
+    pass "round 2 does not give a grace period, and round 1 gave one"
+else
+    fail "the graceful pass ran over: $(tr '\n' ' ' < "${GRACE_CALLS}")"
+fi
+if grep -qxF "      atr projects handback ${TESTDIR}/proj/beta" <<< "${MAIN_OUTPUT}" \
+        && grep -qxF "      atr projects handback ${TESTDIR}/proj/alpha" <<< "${MAIN_OUTPUT}"; then
+    pass "a session ended in round 2 has its projects handback line beside the first round's"
+else
+    fail "the handback lines after round 2: ${MAIN_OUTPUT}"
+fi
+
+begin_rounds_case survivor
+mk_session "${SANDBOX_SLICE}/app.slice/$(unit_name 51)" 510 999
+mk_session "${SANDBOX_SLICE}/app.slice/$(unit_name 52)" 520
+run_stop
+if (( MAIN_STATUS == 1 )) && [[ "$(grep -cxF "$(unit_name 51)" "${KILL_CALLS}")" == 3 ]]; then
+    pass "a cgroup live at every read ends the run at exit 1 after the third round"
+else
+    fail "a survivor: status ${MAIN_STATUS}, kill passes over: $(tr '\n' ' ' < "${KILL_CALLS}")"
+fi
+assert_msg MSG-W7D3 "${MAIN_OUTPUT}" "a cgroup live at every read is named under its code"
+if grep -qF 'After the kill attempt, 1 of 2 cgroups still appeared active.' <<< "${MAIN_OUTPUT}" \
+        && grep -qxF "  STILL UP   ${SANDBOX_SLICE}/app.slice/$(unit_name 51)" <<< "${MAIN_OUTPUT}" \
+        && grep -qE "^  STILL UP   $(unit_name 51)  .*\(round 3\)$" <<< "${MAIN_OUTPUT}" \
+        && ! grep -qE '^MSG-F9U5$|No live cgroups remained' <<< "${MAIN_OUTPUT}"; then
+    pass "the message counts the last read's cgroups, names the one, and is not joined by the reappeared one's"
+else
+    fail "the survivor's message: ${MAIN_OUTPUT}"
+fi
+if grep -qxF "      atr projects handback ${TESTDIR}/proj/beta" <<< "${MAIN_OUTPUT}" \
+        && ! grep -qF "atr projects handback ${TESTDIR}/proj/alpha" <<< "${MAIN_OUTPUT}"; then
+    pass "a stop that exits 1 prints the handback line of the session it ended, and none for the one still live"
+else
+    fail "the handback lines beside a survivor: ${MAIN_OUTPUT}"
+fi
+if [[ "$(grep -c called "${RESTORE_CALLS}" 2>/dev/null)" == 1 ]]; then
+    pass "the user manager is restored once beside a survivor"
+else
+    fail "the restore ran $(grep -c called "${RESTORE_CALLS}" 2>/dev/null || true) time(s) beside a survivor"
+fi
+
+begin_rounds_case slow
+mk_session "${SANDBOX_SLICE}/app.slice/$(unit_name 51)" 510 6
+run_stop
+if (( MAIN_STATUS == 0 )) && grep -qE "^  STILL UP   $(unit_name 51) " <<< "${MAIN_OUTPUT}" \
+        && grep -qxF "      atr projects handback ${TESTDIR}/proj/alpha" <<< "${MAIN_OUTPUT}" \
+        && ! grep -qxE 'MSG-(W7D3|F9U5)' <<< "${MAIN_OUTPUT}"; then
+    pass "a session reported STILL UP in round 1 and gone at the last read leaves exit 0 and has its handback line"
+else
+    fail "a session that outlived round 1: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+
+begin_rounds_case late
+for number in 54 53 52; do
+    next="${SANDBOX_SLICE}/app.slice/$(unit_name "$(( number + 1 ))")"
+    mk_session "${SANDBOX_SLICE}/app.slice/$(unit_name "${number}")" 500 0 "${next}"
+    : > "${SANDBOX_SLICE}/app.slice/$(unit_name "${number}")/cgroup.procs"
+    printf 'populated 0\nfrozen 0\n' > "${SANDBOX_SLICE}/app.slice/$(unit_name "${number}")/cgroup.events"
+done
+mk_session "${SANDBOX_SLICE}/app.slice/$(unit_name 55)" 550
+: > "${SANDBOX_SLICE}/app.slice/$(unit_name 55)/cgroup.procs"
+printf 'populated 0\nfrozen 0\n' > "${SANDBOX_SLICE}/app.slice/$(unit_name 55)/cgroup.events"
+printf '%s\n' "$(fixture_pid 520)" > "${SANDBOX_SLICE}/app.slice/$(unit_name 52)/cgroup.procs"
+printf 'populated 1\nfrozen 0\n' > "${SANDBOX_SLICE}/app.slice/$(unit_name 52)/cgroup.events"
+run_stop
+if (( MAIN_STATUS == 1 )) && grep -qE "$(unit_name 54) .* \(round 3, no grace period\)" <<< "${MAIN_OUTPUT}" \
+        && grep -qxF "  UNEXPECTED ${SANDBOX_SLICE}/app.slice/$(unit_name 55)" <<< "${MAIN_OUTPUT}" \
+        && ! grep -qxF MSG-W7D3 <<< "${MAIN_OUTPUT}"; then
+    pass "a cgroup the last read meets first is reported as unexpected, and the run exits 1"
+else
+    fail "a cgroup met at the last read: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+assert_msg MSG-F9U5 "${MAIN_OUTPUT}" "a cgroup the last read meets first is named under its code"
+
+# A LIVE CGROUP NO PID IS LISTED FOR DOES NOT READ AS ENDED. Neither pass can signal a process in it and the fixture
+# has no cgroup.kill, so what is left is the liveness read, which still holds.
+begin_rounds_case unlisted
+unlisted="${SANDBOX_SLICE}/app.slice/$(unit_name 51)"
+mkcg "${unlisted}"; rm -f "${unlisted}/cgroup.procs"; mkdir "${unlisted}/cgroup.procs"
+printf '%s\n' "$(fixture_pid 510)" > "${unlisted}/cgroup.threads"
+printf 'populated 1\nfrozen 0\n' > "${unlisted}/cgroup.events"
+outcome="$(FORCE_KILL=false; end_session "${unlisted}")"
+if [[ "${outcome}" == alive ]]; then
+    pass "end_session over a live cgroup without a listed pid prints alive"
+else
+    fail "end_session over a live cgroup without a listed pid printed '${outcome}'"
+fi
+
+run_stop
+if (( MAIN_STATUS == 1 )) && ! grep -q 'unbound variable' <<< "${MAIN_OUTPUT}"; then
+    pass "a run over a live cgroup without a listed pid reaches its verdict, exit 1"
+else
+    fail "a run over a live cgroup without a listed pid: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+# An exiting process can leave cgroup.procs before `populated` falls, so an empty list over a live reading takes one
+# more second: the session ended on SIGTERM, and its line does not say it was killed.
+exiting="${SANDBOX_SLICE}/app.slice/$(unit_name 52)"
+mkcg "${exiting}"; printf 'populated 1\nfrozen 0\n' > "${exiting}/cgroup.events"
+outcome="$(sleep() { printf 'populated 0\nfrozen 0\n' > "${exiting}/cgroup.events"; }; FORCE_KILL=false; end_session "${exiting}")"
+if [[ "${outcome}" == terminated ]]; then
+    pass "a cgroup whose last process is exiting is terminated, not killed"
+else
+    fail "end_session over a cgroup whose last process is exiting printed '${outcome}'"
+fi
+
+section "the user manager's restore"
+
+begin_rounds_case empty
+run_stop
+if (( MAIN_STATUS == 0 )) && [[ "$(cat "${RESTORE_CALLS}" 2>/dev/null)" == called ]] \
+        && grep -q '^  started    user@4242\.service ' <<< "${MAIN_OUTPUT}"; then
+    pass "a run over an empty slice starts the user manager once, and says so"
+else
+    fail "an empty slice: status ${MAIN_STATUS}, restore '$(cat "${RESTORE_CALLS}" 2>/dev/null)', output: ${MAIN_OUTPUT}"
+fi
+rm -f "${RESTORE_CALLS}"
+run_main true
+if (( MAIN_STATUS == 0 )) && [[ ! -e "${RESTORE_CALLS}" ]]; then
+    pass "a dry run over the same slice does not start it"
+else
+    fail "a dry run over an empty slice: status ${MAIN_STATUS}, restore called: $([[ -e "${RESTORE_CALLS}" ]] && echo yes || echo no)"
+fi
+# The real restore, over a systemctl that fails: the run stays at 0, the warning names the command, and the text
+# does not say that sessions were stopped, since none was.
+eval "${helper_restore_user_manager}"
+systemctl() { return 1; }
+timeout()   { shift; "$@"; }
+run_stop
+if (( MAIN_STATUS == 0 )) \
+        && grep -qxF '    sudo systemctl reset-failed user@4242.service; sudo systemctl start user@4242.service' <<< "${MAIN_OUTPUT}" \
+        && ! grep -qE 'sessions were stopped|^  started ' <<< "${MAIN_OUTPUT}"; then
+    pass "a restore that fails over an empty slice leaves exit 0 and names the command"
+else
+    fail "a failed restore over an empty slice: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+assert_msg MSG-W8C6 "${MAIN_OUTPUT}" "the manager that did not come back is named under its code"
+# A command stays one line under the frame, which wraps every line handed to it.
+boxed_out="$(AI_TOOLS_MSG_BOX=1 restore_user_manager 2>&1)" || true
+if grep -q '^#.*MSG-W8C6' <<< "${boxed_out}" \
+        && grep -qxF '    sudo systemctl reset-failed user@4242.service; sudo systemctl start user@4242.service' <<< "${boxed_out}"; then
+    pass "the command is on one line of its own where the message is framed"
+else
+    fail "the framed message's command: ${boxed_out}"
+fi
+unset -f systemctl timeout sleep
+# Stubbed again, so no later case of this file reaches the host's service manager.
+restore_user_manager() { printf 'called\n' >> "${RESTORE_CALLS}"; return 0; }
 
 # ── The confirmation, which is inverted on purpose ────────────────────────────────────────────
 section "confirmation"

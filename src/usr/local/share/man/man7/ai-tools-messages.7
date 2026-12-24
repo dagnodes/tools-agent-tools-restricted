@@ -2374,7 +2374,7 @@ kept the setgid bit on ${foreign} owner\-only director(ies) grouped to a third p
 .TP
 .B MSG-F9U5
 ERROR.
-The final sweep found live cgroups that the per\-session checks had verified empty, so a session started while this ran or something re\-entered a cgroup after it was emptied. Re\-running is safe and is the remedy \-\- this command is idempotent. To see what is there first:
+The final check found additional activity in the ${SANDBOX_USER} account's cgroups. A session may have started or a process may have moved during the stop.
 .TP
 .B MSG-J3U9
 NOTICE.
@@ -2390,11 +2390,11 @@ This host cannot resolve the uid of ${SANDBOX_USER}, so no cgroup can be located
 .TP
 .B MSG-W7D3
 ERROR.
-Some cgroups survived SIGKILL: ${survivors} of ${#selected_cgroups[@]}. A task only outlives SIGKILL while blocked in an uninterruptible kernel call: it holds no CPU, runs no code and can start nothing new, but only the I/O completing or a reboot clears it. Inspect it with:
+After the kill attempt, ${still_alive_count} of ${met_count} cgroups still appeared active. A process may be blocked waiting for I/O, or its cgroup's state could not be verified.
 .TP
 .B MSG-W8C6
 WARNING.
-The sessions were stopped, but ${SANDBOX_USER}'s user manager did not come back, so the next launch has no systemd \-\-user instance to start a session in. Restore it with:
+The ${SANDBOX_USER} user manager did not start. New agent sessions cannot start without it. To restore it, run:
 .TP
 .B MSG-Z5W3
 ERROR.

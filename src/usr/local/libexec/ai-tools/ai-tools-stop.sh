@@ -34,12 +34,14 @@
 # Sessions are enumerated by walking the sandbox account's per-user cgroup slice: a cgroup is the one container
 # a spawned process cannot fall out of (inherited across fork(), surviving setsid(2) and the double fork). A systemd
 # UNIT cgroup is the unit of work. The graceful pass is SIGTERM, deepest-first, re-collected each second; the kill pass
-# writes `cgroup.kill` (atomic, 5.14+) with a start-time-validated per-pid loop as the older-kernel fallback. Liveness
-# is read from the kernel -- `cgroup.events`, `cgroup.procs`, /proc -- and never from systemd, which is used for exactly
-# one thing: reading a unit's WorkingDirectory to attribute a session to a project, which is best-effort, is REPORTED
-# rather than acted on, and never decides whether something is running or whether it is stopped. Every liveness read
-# fails CLOSED. Nothing is spared -- the account's own user manager included -- and it is put back afterwards
-# (restore_user_manager) rather than exempted.
+# writes `cgroup.kill` (atomic, 5.14+) with a start-time-validated per-pid loop as the older-kernel fallback. The slice
+# is read again afterwards, and what is still live is ended in a further round without a grace,
+# up to AI_TOOLS_STOP__MAX_ROUNDS; the last read decides the exit status. Liveness is read from the kernel --
+# `cgroup.events`, `cgroup.procs`, /proc -- and never from systemd, which is used for exactly one thing: reading
+# a unit's WorkingDirectory to attribute a session to a project, which is best-effort, is REPORTED rather than acted
+# on, and never decides whether something is running or whether it is stopped. Every liveness read fails CLOSED. Nothing
+# is spared -- the account's own user manager included -- and it is put back afterwards (restore_user_manager) rather
+# than exempted.
 #
 # ── Why root, and what this command accepts ──────────────────────────────────────────────────
 # Signalling the sandbox account's cgroups and writing cgroup.kill is root's to do. The %ai-ops sudoers rule grants this
@@ -61,13 +63,14 @@
 # `--all` is accepted and inert. A PATH is refused (exit 2) rather than ignored -- see
 # refuse_positional_argument.
 #
-# WHAT A SUCCESSFUL EXIT MEANS, stated exactly rather than generously. Exit 0 means: every session that existed
-# at ENUMERATION was stopped, and a final re-enumeration found no process still live. It does NOT mean no session can
-# exist afterwards -- the launch/stop window is a stated residual. It does not describe the user manager,
-# whose restoration is reported separately and never folded into this status.
+# WHAT THE EXIT STATUS MEANS, stated exactly rather than generously. It is the last read's of the account's slice. Exit
+# 0 means that read did not find a live cgroup. It does NOT mean no session can exist afterwards -- the launch/stop
+# window is a stated residual. It does not describe the user manager, whose restoration is reported separately
+# and never folded into this status.
 #
 # Exit:   0 stopped and verified gone (or no session was running)
-#         1 something survived SIGKILL -- the only outcome that is not a stop
+#         1 the final check found a live cgroup or could not verify that every cgroup was empty -- the only
+#           outcome that is not a stop
 #         2 usage (an unknown option, or a path -- this command does not take a target)
 #         5 this helper could not run (no cgroup2 hierarchy, no sandbox uid) -- distinct from 1,
 #           so a caller can tell a broken tool from a surviving process
@@ -100,6 +103,10 @@ readonly GRACE_SECONDS=10
 # How long the kernel gets to reap after SIGKILL before a process is called unkillable. A task only outlives SIGKILL
 # while blocked in an uninterruptible syscall, which resolves well inside this or not at all.
 readonly REAP_SECONDS=5
+# How many rounds a run makes over the slice: the first over the cgroups the operator confirmed, each later one
+# over what the read after the round before it found live. A bound and not a loop to the end, since on a DAC-only host
+# the account can start work as fast as a round ends it; the read after the last round is the verdict's.
+readonly AI_TOOLS_STOP__MAX_ROUNDS=3
 
 STOP_EXIT_REACHED=false
 
@@ -189,6 +196,10 @@ say_notice() {
         printf '%s\n' "$@"
     fi
 }
+# _ai_tools_stop__print_command_line <command> -- the command an alert names, on a line of its own under the frame,
+# on stderr with it: the emitters wrap every line they are given, which would break a command (messaging.rule.md,
+# "Quirks").
+_ai_tools_stop__print_command_line() { printf '    %s\n' "$1" >&2; }
 say_headline() {
     local title="$1"; shift
     if declare -F ai_tools_msg__headline >/dev/null 2>&1; then ai_tools_msg__headline "${title}" 1 "$@"
@@ -365,10 +376,11 @@ resolve_cgroup_layout() {
     readonly MANAGER_SERVICE="${SANDBOX_SLICE}/user@${SANDBOX_UID}.service"
 }
 
-# find_session_cgroups -- PRINT one absolute cgroup directory per live session, deepest first. Every directory
-# under the account's manager slice is a candidate, init.scope included, which holds `systemd --user` and its (sd-pam)
-# helper. Recursion is a bash glob walk, so no `find` is needed and a sandbox that forbids external binaries
-# cannot disarm this.
+# find_session_cgroups -- PRINT the absolute directory of each cgroup in the account's slice that a stop could end:
+# every unit, whether or not a task is live in it, init.scope included, which holds `systemd --user` and its (sd-pam)
+# helper; and the slice, the manager unit and any other cgroup where has_own_tasks holds for it. A cgroup is printed
+# ahead of its descendants, the manager unit among them. Recursion is a bash glob walk, so no `find` is needed
+# and a sandbox that forbids external binaries cannot disarm this.
 find_session_cgroups() {
     [[ -d "${SANDBOX_SLICE}" ]] || return 0
     local -a stack=("${SANDBOX_SLICE}")
@@ -661,6 +673,18 @@ cgroup_is_live() {
     return 1
 }
 
+# _ai_tools_stop__list_live_cgroups -- PRINT each cgroup of the walk that cgroup_is_live reads as live, one per line,
+# in the walk's order. The one live set of a run: the table, each round and the verdict read it here, so a cgroup
+# a later read can find live is one the first read lists. The name is read with an empty IFS, since the account chooses
+# it and a trimmed space names another path.
+_ai_tools_stop__list_live_cgroups() {
+    local cgroup_directory
+    while IFS= read -r cgroup_directory; do
+        [[ -n "${cgroup_directory}" ]] && cgroup_is_live "${cgroup_directory}" && printf '%s\n' "${cgroup_directory}"
+    done < <(find_session_cgroups)
+    return 0
+}
+
 # ── Signalling ───────────────────────────────────────────────────────────────────────────────
 # pid_start_time <pid> -- PRINT /proc/<pid>/stat field 22, the process' start time in clock ticks. It is unique per pid
 # for that process' lifetime, which makes it the portable guard against signalling a RECYCLED pid: capture it
@@ -711,15 +735,22 @@ collect_pids_with_start_time() {
     done < <(cgroup_pids "$1")
 }
 
-# terminate_gracefully <cgroup-dir> -- the SIGTERM pass. Succeeds when the subtree empties within the grace. Re-collects
-# each second so a child forked after the previous pass is signalled too, and cgroup_pids returns deepest-first,
-# so children are reached before their parents.
+# terminate_gracefully <cgroup-dir> -- the SIGTERM pass. Succeeds when cgroup_is_live reads the subtree empty within
+# the grace. Re-collects each second so a child forked after the previous pass is signalled too, and cgroup_pids returns
+# deepest-first, so children are reached before their parents.
+#
+# AN EMPTY PID LIST ENDS THE PASS AND IS NOT ITS RESULT. A list that could not be read is empty too, and a kernel can
+# drop an exiting process from cgroup.procs before `populated` falls. The second it waits is for the latter; either way
+# no process is left that SIGTERM could reach, so the pass does not wait out the grace.
 terminate_gracefully() {
     local cgroup_directory="$1" waited=0
     local -a pids
     while (( waited < GRACE_SECONDS )); do
         mapfile -t pids < <(collect_pids_with_start_time "${cgroup_directory}")
-        (( ${#pids[@]} )) || return 0
+        if (( ${#pids[@]} == 0 )); then
+            cgroup_is_live "${cgroup_directory}" && sleep 1
+            break
+        fi
         signal_pids_validated TERM "${pids[@]}"
         sleep 1
         waited=$(( waited + 1 ))
@@ -771,7 +802,8 @@ kill_outright() {
 }
 
 # end_session <cgroup-dir> -- PRINT which pass ended it: `terminated`, `killed`, or `alive`. The kill pass runs
-# whether or not the graceful pass reported success, because its own verification is the only thing trusted.
+# where the graceful pass left the cgroup live, and alone under `--force`. Each word is cgroup_is_live's reading
+# after the pass it names.
 end_session() {
     local cgroup_directory="$1"
     if ! ${FORCE_KILL}; then
@@ -835,17 +867,18 @@ unit_working_directory() {
 # warns, names the command, and leaves the exit status alone.
 restore_user_manager() {
     local unit="user@${SANDBOX_UID}.service"
-    # reset-failed first: the manager was SIGKILLed, so the unit is in `failed`, and `start` on a failed unit
-    # is not uniformly a reset-and-start across systemd versions.
+    # reset-failed first: a manager that was SIGKILLed leaves the unit in `failed`, and `start` on a failed unit
+    # is not uniformly a reset-and-start across systemd versions. A unit systemd has not loaded has no failed state
+    # to reset, so its status is not read here, and the printed command does not make the start wait on it.
     timeout 10 systemctl reset-failed "${unit}" >/dev/null 2>&1
     if timeout 30 systemctl start "${unit}" >/dev/null 2>&1; then
-        log_event notice "restarted ${unit} after the stop -- the next launch has a --user instance" \
+        log_event notice "started ${unit} -- the next launch has a --user instance" \
             "AI_TOOLS_UNIT=${unit}" "AI_TOOLS_RESULT=manager-restored"
         return 0
     fi
-    say_warn MSG-W8C6 "The sessions were stopped, but ${SANDBOX_USER}'s user manager did not come back, so the next launch has no systemd --user instance to start a session in. Restore it with:" \
-             "sudo systemctl reset-failed ${unit} && sudo systemctl start ${unit}"
-    log_event error "could not restart ${unit} after the stop -- the next launch will have no --user instance" \
+    say_warn MSG-W8C6 "The ${SANDBOX_USER} user manager did not start. New agent sessions cannot start without it. To restore it, run:"
+    _ai_tools_stop__print_command_line "sudo systemctl reset-failed ${unit}; sudo systemctl start ${unit}"
+    log_event error "could not start ${unit} -- the next launch will have no --user instance" \
         "AI_TOOLS_UNIT=${unit}" "AI_TOOLS_RESULT=manager-not-restored"
     return 1
 }
@@ -1033,73 +1066,66 @@ print_reclaim_guidance() {
     done
 }
 
-# ── Run ──────────────────────────────────────────────────────────────────────────────────────
-main() {
-    # There is one scope and no way to ask for another, so it is a constant rather than a decision: every live cgroup
-    # in the account's slice. Kept as a named value because it is what the headline, the trail and the no-sessions
-    # message all read.
-    local scope="every agent session"
+# ── The run's record, its rounds and its verdict ─────────────────────────────────────────────
+# _ai_tools_stop__record_cgroup <cgroup-dir> -- append one live cgroup to the run's record: main()'s parallel selected_*
+# arrays, its index in index_by_cgroup, and the count of its class.
+#
+# NOTHING IS FILTERED. Attribution is read for the table and the reclaim guidance only -- it does not select a target,
+# so a session whose working directory cannot be read is stopped exactly like one whose can, and simply shows
+# as `unknown`. That is what makes the attribution safe to take from the account being stopped: a unit that misreports
+# its project misleads a reader, and cannot buy itself survival.
+#
+# A step scope is not attributed: the account's user manager does not know a system-manager or logind scope, and asking
+# opens a login session of the account, a scope of its own in the slice that a round after this one could then meet.
+_ai_tools_stop__record_cgroup() {
+    local cgroup_directory="$1" unit working_directory="" first_pid launcher_uid=""
+    # Counted in the shell rather than through `wc -l`: the pid list is already being read, so a pipe to an external
+    # command does not buy accuracy and puts one more binary on the path. A live cgroup can list no pid -- its
+    # cgroup.procs does not read -- so neither the count nor the pid is what selects it.
+    local -a listed_pids=()
+    mapfile -t listed_pids < <(cgroup_pids "${cgroup_directory}")
+    unit="$(cgroup_unit_name "${cgroup_directory}")"
+    if cgroup_is_step "${cgroup_directory}"; then
+        launcher_uid="$(scope_launcher_uid "${cgroup_directory}")"
+    elif [[ -n "${unit}" ]]; then
+        working_directory="$(unit_working_directory "${unit}")"
+    fi
+    index_by_cgroup["${cgroup_directory}"]="${#selected_cgroups[@]}"
+    selected_cgroups+=("${cgroup_directory}")
+    selected_units+=("${unit}")
+    selected_dirs+=("${working_directory}")
+    selected_counts+=("${#listed_pids[@]}")
+    selected_outcomes+=("")
+    # The note, the pid and the launcher are read here, once: a step's first process is gone by the time its result line
+    # is printed. The launcher is read for a scope directly under the slice alone; an agent unit takes its launch
+    # scope's in the pairing pass.
+    selected_notes+=("$(session_class_note "${cgroup_directory}" "${unit}")")
+    first_pid="$(cgroup_first_pid "${cgroup_directory}")"
+    selected_pids+=("${first_pid:-${listed_pids[0]:-}}")
+    selected_by+=("${launcher_uid:+$(account_name "${launcher_uid}")}")
+    selected_parents+=("")
+    if session_is_agent "${unit}"; then
+        selected_classes+=(agent); agent_count=$(( agent_count + 1 ))
+    elif cgroup_is_step "${cgroup_directory}"; then
+        selected_classes+=(step); step_count=$(( step_count + 1 ))
+    else
+        selected_classes+=(plumbing); plumbing_count=$(( plumbing_count + 1 ))
+    fi
+}
 
-    # Recorded before anything is selected, so a run interrupted part-way still left a record of what was asked
-    # for and by whom.
-    log_event notice \
-        "${CALLER} requested stop (scope=${scope}, force=${FORCE_KILL}, dry-run=${DRY_RUN})" \
-        "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" \
-        "AI_TOOLS_FORCE=${FORCE_KILL}" "AI_TOOLS_DRYRUN=${DRY_RUN}"
-
-    local -a selected_cgroups=() selected_units=() selected_dirs=() selected_counts=() \
-             selected_is_agent=() selected_classes=() selected_notes=() selected_pids=() selected_by=() \
-             selected_parents=()
-    local agent_count=0 step_count=0 plumbing_count=0
-    local cgroup_directory unit working_directory pid_count first_pid launcher_uid
-    local -a session_pids
-    while read -r cgroup_directory; do
-        [[ -n "${cgroup_directory}" ]] || continue
-        # Counted in the shell rather than through `wc -l`: the pid list is already being read, so a pipe to an external
-        # command does not buy accuracy and puts one more binary on the path.
-        mapfile -t session_pids < <(cgroup_pids "${cgroup_directory}")
-        pid_count=${#session_pids[@]}
-        (( pid_count )) || continue
-        unit="$(cgroup_unit_name "${cgroup_directory}")"
-        working_directory=""
-        [[ -n "${unit}" ]] && working_directory="$(unit_working_directory "${unit}")"
-        # NOTHING IS FILTERED. Attribution is read for the table and the reclaim guidance only -- it does not select
-        # a target, so a session whose working directory cannot be read is stopped exactly like one whose can,
-        # and simply shows as `unknown`. That is what makes the attribution safe to take from the account being stopped:
-        # a unit that misreports its project misleads a reader, and cannot buy itself survival.
-        selected_cgroups+=("${cgroup_directory}")
-        selected_units+=("${unit}")
-        selected_dirs+=("${working_directory}")
-        selected_counts+=("${pid_count}")
-        # The note, the pid and the launcher are read here, once: a step's first process is gone by the time its result
-        # line is printed. The launcher is read for a scope directly under the slice alone; an agent unit takes its
-        # launch scope's in the pairing pass.
-        selected_notes+=("$(session_class_note "${cgroup_directory}" "${unit}")")
-        first_pid="$(cgroup_first_pid "${cgroup_directory}")"
-        selected_pids+=("${first_pid:-${session_pids[0]}}")
-        launcher_uid=""
-        cgroup_is_step "${cgroup_directory}" && launcher_uid="$(scope_launcher_uid "${cgroup_directory}")"
-        selected_by+=("${launcher_uid:+$(account_name "${launcher_uid}")}")
-        selected_parents+=("")
-        if session_is_agent "${unit}"; then
-            selected_is_agent+=(true);  selected_classes+=(agent); agent_count=$(( agent_count + 1 ))
-        elif cgroup_is_step "${cgroup_directory}"; then
-            selected_is_agent+=(false); selected_classes+=(step); step_count=$(( step_count + 1 ))
-        else
-            selected_is_agent+=(false); selected_classes+=(plumbing); plumbing_count=$(( plumbing_count + 1 ))
-        fi
-    done < <(find_session_cgroups)
-
-    # A LAUNCH SCOPE IS ITS SESSION'S, NOT A STEP. The launch wrapper's `sudo -u` crosses pam_systemd, so logind opens
-    # a scope in the account's slice holding sudo and ai-tools-run, which waits on the session unit it starts and names
-    # that unit `<SANDBOX_USER>-<agent>-<its own pid>.service`. A step scope holding a pid that is the complete numeric
-    # suffix of a selected agent unit's name is therefore that session's launch scope: listed after the agent rows,
-    # counted with its session, and not as a step. A scope whose pids name no selected unit stays a step. The unit name
-    # is the account's word, so this pairing is a label like the agent class, and does not decide what is stopped.
-    # The pairing also nests the launch row under its session in the table, sets its PID to the ai-tools-run pid
-    # that named the unit, and gives the session the BY its launch scope read.
+# _ai_tools_stop__pair_launch_scopes -- relabel each step of the run's record that is a session's launch scope.
+#
+# A LAUNCH SCOPE IS ITS SESSION'S, NOT A STEP. The launch wrapper's `sudo -u` crosses pam_systemd, so logind opens
+# a scope in the account's slice holding sudo and ai-tools-run, which waits on the session unit it starts and names
+# that unit `<SANDBOX_USER>-<agent>-<its own pid>.service`. A step scope holding a pid that is the complete numeric
+# suffix of a selected agent unit's name is therefore that session's launch scope: listed after the agent rows, counted
+# with its session, and not as a step. A scope whose pids name no selected unit stays a step. The unit name is
+# the account's word, so this pairing is a label like the agent class, and does not decide what is stopped. The pairing
+# also nests the launch row under its session in the table, sets its PID to the ai-tools-run pid that named the unit,
+# and gives the session the BY its launch scope read.
+_ai_tools_stop__pair_launch_scopes() {
     local -A agent_index_by_pid=()
-    local index unit_pid scope_pid agent_index launch_count=0
+    local index unit_pid scope_pid agent_index
     for index in "${!selected_cgroups[@]}"; do
         [[ "${selected_classes[index]}" == agent ]] || continue
         unit_pid="${selected_units[index]%.service}"
@@ -1120,18 +1146,23 @@ main() {
             break
         done < <(cgroup_pids "${selected_cgroups[index]}")
     done
+}
 
-    if (( ${#selected_cgroups[@]} == 0 )); then
-        say_headline "Stop" "No agent session is running."
-        log_event info "no session matched ${scope} for ${CALLER} -- nothing stopped"
-        return 0
-    fi
+# _ai_tools_stop__format_tally -- PRINT the run's record as one count per class, as its trail lines carry it.
+_ai_tools_stop__format_tally() {
+    printf '%s agent session(s) with %s launch scope(s), %s step(s) run as the account and %s account unit(s)' \
+        "${agent_count}" "${launch_count}" "${step_count}" "${plumbing_count}"
+}
 
-    # The headline says what happens to the agent sessions, and the table lists every cgroup, each class marked.
-    # The steps and the plumbing are counted in the table and named in the closing lines, where the slice-wide scope
-    # of the command sits next to the question it qualifies. A step run as the account leads the headline where no agent
-    # session is listed: the headline does not say that no session is running while one is listed.
-    local headline
+# _ai_tools_stop__print_request -- the headline and the table a preview shows and a confirmation is answered against.
+#
+# The headline says what happens to the agent sessions, and the table lists every cgroup, each class marked. The steps
+# and the plumbing are counted in the table and named in the closing lines, where the slice-wide scope of the command
+# sits next to the question it qualifies. A step run as the account leads the headline where no agent session is listed:
+# the headline does not say that no session is running while one is listed.
+_ai_tools_stop__print_request() {
+    local headline title="Terminate agent sessions"
+    ${DRY_RUN} && title="Stop (dry run)"
     if (( agent_count )) && ${DRY_RUN}; then
         headline="${agent_count} agent session(s) would be terminated. Nothing was changed."
     elif (( agent_count )) && ${FORCE_KILL}; then
@@ -1143,150 +1174,210 @@ main() {
     else
         headline="No agent session is running.$(${DRY_RUN} && printf ' Nothing was changed.')"
     fi
-
-    if ${DRY_RUN}; then
-        say_headline "Stop (dry run)" "${headline}"
-        print_session_table
-        print_stop_consequences "${agent_count}"
-        log_event info "dry run: ${agent_count} agent session(s) with ${launch_count} launch scope(s), ${step_count} step(s) run as the account and ${plumbing_count} account unit(s) would be stopped in ${scope} for ${CALLER}"
-        return 0
-    fi
-
-    say_headline "Terminate agent sessions" "${headline}"
+    say_headline "${title}" "${headline}"
     print_session_table
     print_stop_consequences "${agent_count}"
+}
 
-    if ! confirm_stop "${agent_count}" "${step_count}"; then
-        say_notice MSG-J3U9 "Nothing was stopped"
-        log_event notice \
-            "${CALLER} declined the stop of ${agent_count} agent session(s) with ${launch_count} launch scope(s), ${step_count} step(s) run as the account and ${plumbing_count} account unit(s) in ${scope} -- nothing stopped" \
-            "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" "AI_TOOLS_RESULT=declined"
-        return 6
+# _ai_tools_stop__report_outcome <index> <terminated|killed|alive> <round> -- keep the cgroup's last outcome
+# in the run's record, print its result line and record the event. The class note is on the line and not in the table
+# alone: in a run with several sessions the table has scrolled off by the time the operator reads these.
+#
+# A line of a round after the first names the round and not where the cgroup came from: the run cannot tell a session
+# launched during the stop from a process that moved between cgroups.
+_ai_tools_stop__report_outcome() {
+    local index="$1" outcome="$2" round="$3" reason="" note="" line_end
+    local unit="${selected_units[index]}" working_directory="${selected_dirs[index]}"
+    selected_outcomes[index]="${outcome}"
+    if (( round > 1 )); then
+        reason="round ${round}"
+        [[ "${outcome}" == killed ]] && reason+=", no grace period"
+        note="(${reason})"
+    elif [[ "${outcome}" == killed ]]; then
+        ${FORCE_KILL} && reason="--force: no grace period" || reason="did not exit within ${GRACE_SECONDS}s"
+        note="${reason}"
     fi
+    line_end="$(sanitize "${unit:-unattributed cgroup}")  ($(sanitize "${working_directory:-unknown}"))"
+    line_end+="${note:+  ${note}}${selected_notes[index]:+  ${selected_notes[index]}}"
+    case "${outcome}" in
+        terminated)
+            printf '  stopped    %s\n' "${line_end}"
+            log_event notice \
+                "stopped session ${unit:-<unattributed>} in ${working_directory:-<none>} on SIGTERM for ${CALLER}" \
+                "AI_TOOLS_UNIT=${unit}" "AI_TOOLS_CWD=${working_directory}" \
+                "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_PASS=sigterm" "AI_TOOLS_RESULT=stopped" ;;
+        killed)
+            printf '  KILLED     %s\n' "${line_end}"
+            log_event warning \
+                "killed session ${unit:-<unattributed>} in ${working_directory:-<none>} with SIGKILL for ${CALLER} (${reason}; it flushed nothing)" \
+                "AI_TOOLS_UNIT=${unit}" "AI_TOOLS_CWD=${working_directory}" \
+                "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_PASS=sigkill" "AI_TOOLS_RESULT=killed" ;;
+        *)
+            printf '  STILL UP   %s\n' "${line_end}" >&2
+            log_event error \
+                "session ${unit:-<unattributed>} in ${working_directory:-<none>} still reads as live after SIGKILL in round ${round} for ${CALLER}" \
+                "AI_TOOLS_UNIT=${unit}" "AI_TOOLS_CWD=${working_directory}" \
+                "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_PASS=sigkill" "AI_TOOLS_RESULT=alive" ;;
+    esac
+}
 
-    local index outcome survivors=0 class_note
-    local -a survived_cgroups=()
+# _ai_tools_stop__end_live_cgroups -- end what the operator confirmed, then what each read of the slice still finds
+# live, and leave the last read in main()'s live_cgroups.
+#
+# THE SLICE IS READ AGAIN AFTER EACH ROUND, and not the selection rechecked: a session that started while this ran sits
+# in a cgroup that was never selected, and a process that moved between two cgroups was verified gone from the one it
+# left, so a recheck of the selection would report success over either. Within a DELEGATED subtree the account may make
+# that move (stop.rule.md, "Where containment ends"), so neither is a broken invariant. A session that starts
+# after the last read is outside the run: closing that needs a gate shared with ai-tools-run.
+#
+# A LATER ROUND DOES NOT ASK AND DOES NOT GIVE A GRACE. The consent was for every process in the slice, and the slice
+# had its grace in round 1. Every cgroup of the round is recorded ahead of the first kill, since the directory
+# a handback line needs is read from the user manager, which the round ends as well.
+_ai_tools_stop__end_live_cgroups() {
+    local index cgroup_directory outcome round=1 ended=""
     for index in "${!selected_cgroups[@]}"; do
-        cgroup_directory="${selected_cgroups[index]}"
-        unit="${selected_units[index]}"
-        working_directory="${selected_dirs[index]}"
-        # Carried onto the result lines too, not just the table: in a run with several sessions the table has scrolled
-        # off by the time these appear, and these are what the operator watches.
-        class_note="${selected_notes[index]:+  ${selected_notes[index]}}"
-        outcome="$(end_session "${cgroup_directory}")"
-        case "${outcome}" in
-            terminated)
-                printf '  stopped    %s  (%s)%s\n' \
-                    "$(sanitize "${unit:-unattributed cgroup}")" "$(sanitize "${working_directory:-unknown}")" "${class_note}"
-                log_event notice \
-                    "stopped session ${unit:-<unattributed>} in ${working_directory:-<none>} on SIGTERM for ${CALLER}" \
-                    "AI_TOOLS_UNIT=${unit}" "AI_TOOLS_CWD=${working_directory}" \
-                    "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_PASS=sigterm" "AI_TOOLS_RESULT=stopped" ;;
-            killed)
-                local reason
-                ${FORCE_KILL} && reason="--force: no grace period" \
-                              || reason="did not exit within ${GRACE_SECONDS}s"
-                printf '  KILLED     %s  (%s)  %s%s\n' \
-                    "$(sanitize "${unit:-unattributed cgroup}")" "$(sanitize "${working_directory:-unknown}")" "${reason}" "${class_note}"
-                log_event warning \
-                    "killed session ${unit:-<unattributed>} in ${working_directory:-<none>} with SIGKILL for ${CALLER} (${reason}; it flushed nothing)" \
-                    "AI_TOOLS_UNIT=${unit}" "AI_TOOLS_CWD=${working_directory}" \
-                    "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_PASS=sigkill" "AI_TOOLS_RESULT=killed" ;;
-            *)
-                survivors=$(( survivors + 1 ))
-                survived_cgroups+=("${cgroup_directory}")
-                printf '  STILL UP   %s  (%s)%s\n' \
-                    "$(sanitize "${unit:-unattributed cgroup}")" "$(sanitize "${working_directory:-unknown}")" "${class_note}" >&2
-                log_event error \
-                    "session ${unit:-<unattributed>} in ${working_directory:-<none>} survived SIGKILL for ${CALLER}" \
-                    "AI_TOOLS_UNIT=${unit}" "AI_TOOLS_CWD=${working_directory}" \
-                    "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_PASS=sigkill" "AI_TOOLS_RESULT=alive" ;;
-        esac
+        outcome="$(end_session "${selected_cgroups[index]}")"
+        _ai_tools_stop__report_outcome "${index}" "${outcome}" "${round}"
     done
-
-    # ONE FINAL SWEEP OF THE WHOLE SLICE, after every session has been dealt with individually. Each cgroup was verified
-    # empty on its own, which leaves one theoretical gap: a process that moved between two selected cgroups
-    # during the run would be verified gone from the one it left and never looked for in the one it joined. Migration
-    # needs write access to the destination's cgroup.procs, which the confined session does not have -- so this closes
-    # a gap that should be unreachable, and its value is exactly that: if it ever fires, a confinement invariant has
-    # broken and that is far more important than the stop it just caught.
-    #
-    # RE-ENUMERATED, not merely re-checking what was selected: a session that started while this ran sits in a cgroup
-    # that was never selected, so a selection-only recheck would report success with a live session on the host.
-    # Re-walking catches it. It does not make the command atomic -- a session starting after this sweep is still missed,
-    # and closing that needs a launch/stop gate shared with ai-tools-run -- but it converts a silent miss
-    # into a reported one, which is the honest bound. See the exit contract at the top of this file for what a success
-    # means.
-    #
-    # The assertion is the simple one, because the sweep covers every cgroup: the account's slice does not hold any live
-    # cgroup at all.
-    local -a remaining=()
-    while read -r cgroup_directory; do
-        [[ -n "${cgroup_directory}" ]] && cgroup_is_live "${cgroup_directory}" \
-            && remaining+=("${cgroup_directory}")
-    done < <(find_session_cgroups)
-    # The sweep's verdict is SET-BASED, not a count comparison. `survivors` counts SESSIONS that reported alive;
-    # `remaining` counts LIVE CGROUPS afterwards. Those are different units -- one session cgroup holds many tasks,
-    # and a cgroup that appeared after the loop was never in `survivors` at all -- so comparing the two numbers
-    # does not detect any case reliably: it misses a new cgroup whenever `survivors` was already non-zero, and can fire
-    # on a healthy host.
-    #
-    # So: ANY live cgroup after a run is a failure, full stop. And separately, a live cgroup that is not one the loop
-    # already reported alive is the interesting case -- something appeared in, or moved into, a cgroup after it was
-    # verified empty. Within a DELEGATED subtree that move is permitted (see the header), so this is a reachable event
-    # and not a broken invariant; it is reported because it means a session started while the command was running,
-    # or that something re-entered a cgroup after it was verified empty.
-    local -a unexpected=()
-    local swept known was_known
-    for swept in "${remaining[@]}"; do
-        was_known=false
-        for known in "${survived_cgroups[@]}"; do
-            [[ "${swept}" == "${known}" ]] && { was_known=true; break; }
+    mapfile -t live_cgroups < <(_ai_tools_stop__list_live_cgroups)
+    while (( ${#live_cgroups[@]} && round < AI_TOOLS_STOP__MAX_ROUNDS )); do
+        round=$(( round + 1 ))
+        for cgroup_directory in "${live_cgroups[@]}"; do
+            [[ -n "${index_by_cgroup["${cgroup_directory}"]:-}" ]] || _ai_tools_stop__record_cgroup "${cgroup_directory}"
         done
-        ${was_known} || unexpected+=("${swept}")
+        _ai_tools_stop__pair_launch_scopes
+        for cgroup_directory in "${live_cgroups[@]}"; do
+            outcome=alive
+            kill_outright "${cgroup_directory}" && outcome=killed
+            _ai_tools_stop__report_outcome "${index_by_cgroup["${cgroup_directory}"]}" "${outcome}" "${round}"
+        done
+        mapfile -t live_cgroups < <(_ai_tools_stop__list_live_cgroups)
     done
+    # A STILL UP line of an earlier round stays on the terminal, so a run that took more than one says how it ended.
+    if (( round > 1 && ${#live_cgroups[@]} == 0 )); then
+        (( agent_count )) && ended="All sessions stopped. "
+        printf '\n  %sNo live cgroups remained after %s rounds.\n' "${ended}" "${round}"
+    fi
+}
 
-    if (( ${#unexpected[@]} )); then
+# _ai_tools_stop__report_live_cgroups -- name every cgroup the last read found live, which is what makes a run exit 1.
+# They divide on the run's own record of each: one whose last outcome is `alive` did not end under SIGKILL, and every
+# other one is live although the run emptied it, or was met by that read first. The helper reports what it read:
+# cgroup_is_live also answers live for a cgroup.events it could not read, so a blocked process is a possible cause
+# and not the finding.
+_ai_tools_stop__report_live_cgroups() {
+    local cgroup_directory index still_alive_count met_count
+    local -a still_alive=() reappeared=()
+    for cgroup_directory in "${live_cgroups[@]}"; do
+        index="${index_by_cgroup["${cgroup_directory}"]:-}"
+        if [[ -n "${index}" && "${selected_outcomes[index]}" == alive ]]; then still_alive+=("${cgroup_directory}")
+        else reappeared+=("${cgroup_directory}")
+        fi
+    done
+    log_event error \
+        "stop finished with ${#live_cgroups[@]} live cgroup(s) at the last read of the slice for ${CALLER}" \
+        "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" "AI_TOOLS_RESULT=survived"
+    if (( ${#reappeared[@]} )); then
         log_event error \
-            "final sweep found ${#unexpected[@]} live cgroup(s) that the per-session checks had verified empty -- either a new session started during this run, or a process moved between cgroups inside the delegated subtree to evade the stop" \
+            "the last read found ${#reappeared[@]} live cgroup(s) that this run had emptied or had not met -- either a new session started during this run, or a process moved between cgroups inside the delegated subtree to evade the stop" \
             "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" "AI_TOOLS_RESULT=reappeared"
-        say_error MSG-F9U5 "The final sweep found live cgroups that the per-session checks had verified empty, so a session started while this ran or something re-entered a cgroup after it was emptied. Re-running is safe and is the remedy -- this command is idempotent. To see what is there first:" \
-                  "sudo ps -o pid,stat,cgroup,cmd -u ${SANDBOX_USER}"
-        for swept in "${unexpected[@]}"; do
-            printf '  UNEXPECTED %s\n' "$(sanitize "${swept}")" >&2
-            log_event error "unexpected live cgroup after the stop: ${swept}" \
-                "AI_TOOLS_CGROUP=${swept}" "AI_TOOLS_RESULT=reappeared"
+        say_error MSG-F9U5 "The final check found additional activity in the ${SANDBOX_USER} account's cgroups. A session may have started or a process may have moved during the stop." \
+                  "Run 'atr stop' again. To inspect the running processes first:"
+        _ai_tools_stop__print_command_line "sudo ps -o pid,stat,cgroup,cmd -u ${SANDBOX_USER}"
+        for cgroup_directory in "${reappeared[@]}"; do
+            printf '  UNEXPECTED %s\n' "$(sanitize "${cgroup_directory}")" >&2
+            log_event error "unexpected live cgroup after the stop: ${cgroup_directory}" \
+                "AI_TOOLS_CGROUP=${cgroup_directory}" "AI_TOOLS_RESULT=reappeared"
         done
     fi
-    # Whatever the cause, a non-empty sweep means the stop did not complete. Take the sweep's count as authoritative
-    # over the loop's, since it is the later and broader observation.
-    (( ${#remaining[@]} )) && survivors=${#remaining[@]}
+    if (( ${#still_alive[@]} )); then
+        # The counts are taken into names ahead of the call: the message index reads a message from its first quoted
+        # word up to a `#`, so a text holding `${#...}` would reach the catalog cut short.
+        still_alive_count="${#still_alive[@]}" met_count="${#selected_cgroups[@]}"
+        say_error MSG-W7D3 "After the kill attempt, ${still_alive_count} of ${met_count} cgroups still appeared active. A process may be blocked waiting for I/O, or its cgroup's state could not be verified." \
+                  "Inspect the remaining processes with:"
+        _ai_tools_stop__print_command_line "sudo ps -o pid,stat,wchan:20,cmd -u ${SANDBOX_USER}"
+        for cgroup_directory in "${still_alive[@]}"; do
+            printf '  STILL UP   %s\n' "$(sanitize "${cgroup_directory}")" >&2
+        done
+    fi
+}
 
-    # Unconditional, and deliberately placed after every verification and before the exit-status decision: the manager
-    # has to come back whether or not something survived SIGKILL, and it must not be able to influence what this command
-    # reports about the stop itself.
-    restore_user_manager
+# ── Run ──────────────────────────────────────────────────────────────────────────────────────
+main() {
+    # There is one scope and no way to ask for another, so it is a constant rather than a decision: every live cgroup
+    # in the account's slice. Kept as a named value because it is what the headline, the trail and the no-sessions
+    # message all read.
+    local scope="every agent session"
 
-    if (( survivors )); then
-        log_event error \
-            "stop finished with ${survivors} of ${#selected_cgroups[@]} cgroup(s) still present for ${CALLER}" \
-            "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" "AI_TOOLS_RESULT=survived"
-        # The counts follow the literal rather than opening the line: a coded message is read from its first quoted
-        # word, so one beginning with an expansion carries a code the index cannot resolve to any message.
-        say_error MSG-W7D3 "Some cgroups survived SIGKILL: ${survivors} of ${#selected_cgroups[@]}. A task only outlives SIGKILL while blocked in an uninterruptible kernel call: it holds no CPU, runs no code and can start nothing new, but only the I/O completing or a reboot clears it. Inspect it with:" \
-                  "sudo ps -o pid,stat,wchan:20,cmd -u ${SANDBOX_USER}"
+    # Recorded before anything is selected, so a run interrupted part-way still left a record of what was asked
+    # for and by whom.
+    log_event notice \
+        "${CALLER} requested stop (scope=${scope}, force=${FORCE_KILL}, dry-run=${DRY_RUN})" \
+        "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" \
+        "AI_TOOLS_FORCE=${FORCE_KILL}" "AI_TOOLS_DRYRUN=${DRY_RUN}"
+
+    # The run's record: every cgroup it met, in whichever round, one element per cgroup in each selected_* array.
+    local -a selected_cgroups=() selected_units=() selected_dirs=() selected_counts=() selected_classes=() \
+             selected_notes=() selected_pids=() selected_by=() selected_parents=() selected_outcomes=()
+    local -A index_by_cgroup=()
+    local agent_count=0 step_count=0 plumbing_count=0 launch_count=0
+    # The last read of the slice, which decides the exit status.
+    local -a live_cgroups=()
+    local cgroup_directory index
+    mapfile -t live_cgroups < <(_ai_tools_stop__list_live_cgroups)
+    for cgroup_directory in "${live_cgroups[@]}"; do _ai_tools_stop__record_cgroup "${cgroup_directory}"; done
+    _ai_tools_stop__pair_launch_scopes
+
+    if (( ${#selected_cgroups[@]} == 0 )); then
+        say_headline "Stop" "No agent session is running."
+        log_event info "no session matched ${scope} for ${CALLER} -- nothing stopped"
+        ${DRY_RUN} && return 0
+    else
+        _ai_tools_stop__print_request
+        if ${DRY_RUN}; then
+            log_event info "dry run: $(_ai_tools_stop__format_tally) would be stopped in ${scope} for ${CALLER}"
+            return 0
+        fi
+        if ! confirm_stop "${agent_count}" "${step_count}"; then
+            say_notice MSG-J3U9 "Nothing was stopped"
+            log_event notice "${CALLER} declined the stop of $(_ai_tools_stop__format_tally) in ${scope} -- nothing stopped" \
+                "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" "AI_TOOLS_RESULT=declined"
+            return 6
+        fi
+        _ai_tools_stop__end_live_cgroups
+    fi
+
+    # The restore's one call site, after the verdict's read and ahead of the exit decision: the manager has to come back
+    # whether or not something survived SIGKILL, and it must not be able to influence what this command reports
+    # about the stop itself. A run that found the slice empty takes it too, so a host whose manager stayed failed
+    # after an earlier stop is repaired by the next one.
+    if restore_user_manager && (( ${#selected_cgroups[@]} == 0 )); then
+        printf '  started    user@%s.service  (%s user manager, previously inactive)\n' \
+            "${SANDBOX_UID}" "${SANDBOX_USER}"
+    fi
+
+    # The handback lines, once and at either status: the directory of each agent session the run met that is not live
+    # at the last read, whatever its own result line said. The account's plumbing has no project to reclaim.
+    local -A live_at_last_read=()
+    local -a ended_session_dirs=()
+    for cgroup_directory in "${live_cgroups[@]}"; do live_at_last_read["${cgroup_directory}"]=1; done
+    for index in "${!selected_cgroups[@]}"; do
+        [[ "${selected_classes[index]}" == agent ]] || continue
+        [[ -n "${live_at_last_read["${selected_cgroups[index]}"]:-}" ]] || ended_session_dirs+=("${selected_dirs[index]}")
+    done
+    print_reclaim_guidance "${ended_session_dirs[@]}"
+
+    if (( ${#live_cgroups[@]} )); then
+        _ai_tools_stop__report_live_cgroups
         return 1
     fi
-    log_event notice \
-        "stopped ${agent_count} agent session(s) with ${launch_count} launch scope(s), ${step_count} step(s) run as the account and ${plumbing_count} account unit(s) in ${scope} for ${CALLER}, verified empty via cgroup.procs and a final slice sweep" \
-        "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" \
-        "AI_TOOLS_COUNT=${#selected_cgroups[@]}" "AI_TOOLS_AGENT_COUNT=${agent_count}"
-    # Agent sessions only -- the account's plumbing has no project to reclaim. See the function.
-    local -a agent_dirs=(); local index_reclaim
-    for index_reclaim in "${!selected_cgroups[@]}"; do
-        ${selected_is_agent[index_reclaim]} && agent_dirs+=("${selected_dirs[index_reclaim]}")
-    done
-    (( ${#agent_dirs[@]} )) && print_reclaim_guidance "${agent_dirs[@]}"
+    if (( ${#selected_cgroups[@]} )); then
+        log_event notice \
+            "stopped $(_ai_tools_stop__format_tally) in ${scope} for ${CALLER}, verified empty by the last read of the slice" \
+            "AI_TOOLS_CALLER=${CALLER}" "AI_TOOLS_SCOPE=${scope}" \
+            "AI_TOOLS_COUNT=${#selected_cgroups[@]}" "AI_TOOLS_AGENT_COUNT=${agent_count}"
+    fi
     return 0
 }
 
