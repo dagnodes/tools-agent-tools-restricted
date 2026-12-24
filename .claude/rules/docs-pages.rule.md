@@ -105,8 +105,8 @@ Naming follows the command surface, so a reader who knows `ai-tools projects cla
   instances of one kind. **Singular names a singleton** (`about`, `install`, `system`, `development`),
   where the children are aspects of one topic. `system` takes its name from the CLI's own singleton domain
   (`atr admin system bootstrap`).
-- **A name is a noun or a bare verb, never a gerund**: `install/` rather than `installing/`, `stop.md` rather than
-  `stopping.md`. The path is what a search engine prints.
+- **A name is a noun or a bare verb, never a gerund**: `install/` rather than `installing/`, `stop.md` rather
+  than `stopping.md`. The path is what a search engine prints.
 - **Under `projects/`, a page is named for the command it documents**, so `/docs/projects/remove` maps
   onto `atr projects remove`. A new verb is a new page rather than a new heading in a long one. A page about a property
   several verbs share is named for the property (`permissions.md`).
@@ -171,10 +171,10 @@ bash tools/format.sh docs/<page>.md
 ## Diagrams
 
 A diagram states only what its page states. A Mermaid block follows the prose that states its facts, since a reader
-without a renderer sees the fenced source; an SVG pair's `<img alt>` states its claims in prose, which a reader without
-the image gets in its place. Each label is a claim read against the code, as a sentence is, and a diagram stays
-at the altitude of its page: an overview leaves out a branch its prose leaves out, such as the path a launch takes only
-on a terminal.
+without a renderer sees the fenced source; an SVG pair's `<img alt>` states its claims in prose, which a reader
+without the image gets in its place. Each label is a claim read against the code, as a sentence is, and a diagram stays
+at the altitude of its page: an overview leaves out a branch its prose leaves out, such as the path a launch takes
+only on a terminal.
 
 **A label states an invariant**: a property this project holds for every coding agent and across releases — the account
 a session runs as, which gate decides a launch and which a read, where a written file's ownership returns, the toolchain

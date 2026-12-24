@@ -20,8 +20,8 @@
 # runner answers a non-operator before it reads the allowlist.
 #
 # The library reads the allowlist off ${HOME} and the stable launcher symlink under AI_TOOLS_LAUNCHER_DIR, so each is
-# pointed at the testdir; every run is as the account the case is about, through runuser, and detached with setsid so no
-# /dev/tty prompt can fire -- a menu or a confirm then takes its no-terminal outcome, which is the one under test.
+# pointed at the testdir; every run is as the account the case is about, through runuser, and detached with setsid
+# so no /dev/tty prompt can fire -- a menu or a confirm then takes its no-terminal outcome, which is the one under test.
 # The deployed library is driven, not a copy, except where a case breaks a load path on purpose. Run as root via sudo
 # (suite contract); no agent package needs to be installed.
 set -euo pipefail
@@ -80,8 +80,8 @@ link() { rm -f "${links}/claude"; ln -s "$1" "${links}/claude"; }
 # line; the strict mode and IFS are the wrapper's, so the library runs as it does in one. A case that drives a gate
 # downstream of the CWD gate seeds the project directory that gate would have published through FIXTURE_PROJECT_DIR;
 # the residue cases point the resolver's two hooks at fixture manifests through FIXTURE_AGENTS_DIR
-# and FIXTURE_OPERATOR_CONF (empty, each hook takes its deployed default); a locale case sets FIXTURE_LC_ALL,
-# a case reading where a line lands against the frame sets FIXTURE_MSG_BOX=1, which draws the box with no terminal,
+# and FIXTURE_OPERATOR_CONF (empty, each hook takes its deployed default); a locale case sets FIXTURE_LC_ALL, a case
+# reading where a line lands against the frame sets FIXTURE_MSG_BOX=1, which draws the box with no terminal,
 # and the launch-hook cases drive a copy of the library whose hook directory is repointed at a fixture.
 run() {
     local lib="$1" user="$2" cwd="$3"; shift 3
@@ -141,8 +141,8 @@ sed 's#^readonly SAFE_PATHS_LIB=.*#readonly SAFE_PATHS_LIB="/nonexistent/ai-tool
     "${LIB}" > "${broken_safe}"
 broken_conf="${TESTDIR}/launch-noconf.lib.sh"
 sed 's#^readonly CONF_LIB=.*#readonly CONF_LIB="/nonexistent/ai-tools/conf.lib.sh"#' "${LIB}" > "${broken_conf}"
-# A conf.lib.sh that loads and lacks the exclusion matcher, the one function a gate calls whose absence would read as
-# "no match" -- the shape of a library older than the wrapper.
+# A conf.lib.sh that loads and lacks the exclusion matcher, the one function a gate calls whose absence would read
+# as "no match" -- the shape of a library older than the wrapper.
 partial_conf="${TESTDIR}/conf-nomatcher.lib.sh"
 awk '/^ai_tools_conf__find_covering_path\(\) \{/,/^}/ {next} {print}' /usr/local/lib/ai-tools/conf.lib.sh \
     > "${partial_conf}"
@@ -159,8 +159,8 @@ run "${broken_conf}" "${PROJECTS_USER}" "${approved}" true
 refused "init refuses when conf.lib.sh will not load (fail closed)" MSG-C2M7
 run "${broken_matcher}" "${PROJECTS_USER}" "${approved}" true
 refused "init refuses when conf.lib.sh lacks a function a gate calls (fail closed)" MSG-C2M7
-# A conf.lib.sh with every function the init requires and without the glob predicate the matcher calls, and one whose
-# matcher returns a status that is neither "covers" nor "does not cover": the CWD gate refuses rather than reading
+# A conf.lib.sh with every function the init requires and without the glob predicate the matcher calls, and one
+# whose matcher returns a status that is neither "covers" nor "does not cover": the CWD gate refuses rather than reading
 # either as no match, with the deployed library's approved launch as the control.
 noglob_conf="${TESTDIR}/conf-noglob.lib.sh"
 grep -v '^ai_tools_conf__has_glob_characters()' /usr/local/lib/ai-tools/conf.lib.sh > "${noglob_conf}"

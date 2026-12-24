@@ -5,8 +5,8 @@
 # CLAUDE_SYSTEM_PROMPT_FILE / CLAUDE_SYSTEM_PROMPT_MODE keys. Sourced (never executed) by the claude launch hook
 # (launch.d/claude-code.sh) before the launch execs the session; the pure resolution is split from the wrapper
 # so tests/unit/claude-prompt.sh drives it apart from a real launch. Claude Code-specific (the four
-# --{,append-}system-prompt{,-file} flags are its own), so it ships with the agent wrapper rather than
-# in the agent-agnostic shim, and the keys are prefixed CLAUDE_ for the same
+# --{,append-}system-prompt{,-file} flags are its own), so it ships with the agent wrapper rather
+# than in the agent-agnostic shim, and the keys are prefixed CLAUDE_ for the same
 # reason.
 #
 # Fail closed WHEN CONFIGURED: an unconfigured host launches with Claude Code's default prompt, and a configured prompt
@@ -15,8 +15,8 @@
 # --{,append-}system-prompt{,-file} flag steps the standing default aside with no refusal. What a configured prompt must
 # satisfy, and why the base is /etc/ai-tools/prompts/ (an etc_t directory, which the confined domain reads), are
 # in agent-claude-code.rule.md. The file is resolved here as the operator and read by the confined binary as the sandbox
-# account, so each path component and operator.conf itself pass ai_tools_conf__is_trusted: the sandbox account cannot
-# swap the prompt between resolution and read.
+# account, so each path component and operator.conf itself pass ai_tools_conf__is_trusted: the sandbox account
+# cannot swap the prompt between resolution and read.
 
 # Include-guarded: the launch hook and the unit test may both source this and its dependencies.
 if [[ -n "${_AI_TOOLS_CLAUDE_PROMPT__LOADED:-}" ]]; then
@@ -32,8 +32,8 @@ if ! declare -F ai_tools_conf__read >/dev/null 2>&1 || ! declare -F ai_tools_con
     # shellcheck source=SCRIPTDIR/conf.lib.sh
     source "${BASH_SOURCE[0]%/*}/conf.lib.sh" 2>/dev/null || true
 fi
-# Warnings render through msg.lib (ai_tools_msg__warn), best-effort: a missing formatter drops the warning text, never
-# the refusal it accompanies (the caller acts on the return code, not the text).
+# Warnings render through msg.lib (ai_tools_msg__warn), best-effort: a missing formatter drops the warning text,
+# never the refusal it accompanies (the caller acts on the return code, not the text).
 if ! declare -F ai_tools_msg__warn >/dev/null 2>&1; then
     # shellcheck source=SCRIPTDIR/msg.lib.sh
     source "${BASH_SOURCE[0]%/*}/msg.lib.sh" 2>/dev/null || true
@@ -73,9 +73,9 @@ _ai_tools_claude_prompt__has_prompt_flag() {
 #   the configured prompt as the operator, whose checks are all stats: the shipped prompt is 0640 root:SANDBOX_GROUP
 #   so a sensitive prompt stays unreadable to every other account, the operator's own included (an operator holds sudo
 #   for editing it). This function runs in the claude-code session-env fragment as the sandbox account, which can read
-#   the file: it resolves the configured prompt the same way (no session arguments -- a per-invocation flag override is
-#   not visible here, so a configured prompt must be text whether or not this launch uses it) and succeeds when none is
-#   configured or the file holds text. Fails, with the reason warned, when the configured prompt is not plain text;
+#   the file: it resolves the configured prompt the same way (no session arguments -- a per-invocation flag override
+#   is not visible here, so a configured prompt must be text whether or not this launch uses it) and succeeds when none
+#   is configured or the file holds text. Fails, with the reason warned, when the configured prompt is not plain text;
 #   the caller refuses the launch, since the file's bytes would otherwise go to the model verbatim.
 ai_tools_claude_prompt__is_content_text() {
     local operator_conf="$1"

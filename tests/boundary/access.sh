@@ -13,8 +13,8 @@
 #
 # run.sh: serial
 #
-# Serial under `run.sh -j`: the clone area's section writes the area's ACL wherever a probe succeeds, and the clone
-# rows of unit/sandbox.sh, unit/setfacl.sh, unit/setgid.sh and integration/cli-flags.sh read that ACL.
+# Serial under `run.sh -j`: the clone area's section writes the area's ACL wherever a probe succeeds, and the clone rows
+# of unit/sandbox.sh, unit/setfacl.sh, unit/setgid.sh and integration/cli-flags.sh read that ACL.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -98,9 +98,9 @@ if ! runuser -u "${SANDBOX_USER}" -- test -w "${splib_conf}" 2>/dev/null; then
 else
     fail "can write ${splib_conf} -- agent can change the parser and resolver every secret-set exemption is read with"
 fi
-# The shipped set as a file (644 root:root), which an operator appends to their own secret-patterns. The loader does not
-# read it, so what the agent writing it would decide is the next file an operator writes from it: a '!' line there
-# exempts what the agent chose. Its directory is probed with it, since a rename there replaces the file.
+# The shipped set as a file (644 root:root), which an operator appends to their own secret-patterns. The loader
+# does not read it, so what the agent writing it would decide is the next file an operator writes from it: a '!' line
+# there exempts what the agent chose. Its directory is probed with it, since a rename there replaces the file.
 for _p in /usr/share/ai-tools/secret-patterns /usr/share/ai-tools; do
     if [[ ! -e "${_p}" ]]; then
         skip_required "write probe of ${_p}" "${_p} is not installed -- reinstall ai-tools-base"
@@ -200,9 +200,9 @@ else
     # The commands in those directories. A file can be writable where its directory is not, through its own mode
     # or an ACL entry, so each entry is tested too. Root lists each directory, and a directory root cannot list fails
     # the row: the account need not list a directory it searches, so a listing made as the account would leave
-    # the entries of such a directory untested. The listing ends on a marker no absolute path is, so one that did not
-    # run to its end is told apart. The entries are then tested in one shell run as the agent: `-w` asks access(2),
-    # which follows a link to the file it resolves to and reads one the agent cannot reach as not writable.
+    # the entries of such a directory untested. The listing ends on a marker no absolute path is, so one
+    # that did not run to its end is told apart. The entries are then tested in one shell run as the agent: `-w` asks
+    # access(2), which follows a link to the file it resolves to and reads one the agent cannot reach as not writable.
     # The directories a link passes through on the way are not walked. The shell prints its own control and the number
     # of entries it tested, which must be the number root listed.
     _start_dirs=() _start_unlisted=()
@@ -314,8 +314,8 @@ fi
 # The layout reconcile prints `sudo rm` for a file in an agent's config directory and the restore by hand for root's
 # file there. Both rest on two things the agent does not hold: write on the config directory's parent, without which it
 # does not rename that directory or put a link in its place (the create attempt on /opt/ai-tools is the real try;
-# renaming the live directory would break a running session), and, in the sticky directory, the name of a file it does
-# not own, which it does not rename away or rename its own file over. The agent renaming its own file there is
+# renaming the live directory would break a running session), and, in the sticky directory, the name of a file it
+# does not own, which it does not rename away or rename its own file over. The agent renaming its own file there is
 # the control that the attempts run.
 for _cfg in /opt/ai-tools/.claude /opt/ai-tools/.codex; do
     [[ -d "${_cfg}" ]] || continue
@@ -647,8 +647,8 @@ if runuser -u "${SANDBOX_USER}" -- test -w "${acl_file}" 2>/dev/null; then
 else
     fail "control: the agent cannot write the claimed fixture -- the probes below are not evidence"
 fi
-# Each attempt is read back before the next, and the first change ends the series; the mask withholds execute from
-# the entries it sits over, so a raised mask reads as a change.
+# Each attempt is read back before the next, and the first change ends the series; the mask withholds execute
+# from the entries it sits over, so a raised mask reads as a change.
 acl_file_changed=""
 for acl_try in "chmod g+x" "setfacl -m m::rwx" "setfacl -m g:${SANDBOX_GROUP}:rw-" "setfacl -m u:65533:rw-" \
         "setfacl -n -m m::r--"; do
@@ -697,8 +697,8 @@ fi
 
 # The clone area's own ACL, which the operators group's exemption in the walks' reading rests on: the agent does not add
 # an entry to it, nor change its default ACL, or a clone created there would inherit an entry the layout did not grant.
-# The area is live host state, so its ACL is dumped first and the EXIT trap restores the dump and reads it back
-# wherever the section ends; each attempt is read back before the next, and the first change ends the series.
+# The area is live host state, so its ACL is dumped first and the EXIT trap restores the dump and reads it back wherever
+# the section ends; each attempt is read back before the next, and the first change ends the series.
 clone_area=/var/opt/ai-tools/sandbox-projects
 clone_area_dump="${TESTDIR}/clone-area.acl" clone_area_before=""
 # clone_area_restore: restore the dumped ACL where the area's differs from it, and read it back. Prints the result
@@ -897,9 +897,9 @@ for _ev_path in /var/opt/ai-tools/state/entrypoint-pin.d \
     fi
 done
 
-# The pin directory's contents, specifically: a directory the agent cannot write is only half the guarantee if
-# an existing pin inside it is writable (or is a symlink it can redirect), and the launch refuses a pin it cannot read,
-# so an agent that could replace one could also stop its own launches. Every enabled agent's pin is probed.
+# The pin directory's contents, specifically: a directory the agent cannot write is only half the guarantee
+# if an existing pin inside it is writable (or is a symlink it can redirect), and the launch refuses a pin it
+# cannot read, so an agent that could replace one could also stop its own launches. Every enabled agent's pin is probed.
 _ev_pins_seen=0
 while IFS=$'\t' read -r _ev_agent _; do
     [[ -n "${_ev_agent}" ]] || continue
@@ -1012,9 +1012,10 @@ fi
 # (.claude/rules/logging.rule.md). This is the reason, probed rather than asserted from the design: the agent can write
 # /dev/log under ANY tag, including a root helper's, so a tag-only query is poisonable by the very account it reports
 # on. Emit a line AS the agent under ai-tools-chown's tag, then check both directions -- it must appear
-# under the sandbox uid (the forgery does reach the trail, so the uid is load-bearing rather than ceremony) and must NOT
-# appear under _UID=0 (the documented form excludes it). The probe line names itself as a test so a later reader
-# of the real trail is not misled by it. A host with no journald skips: absence of the line is not evidence either way.
+# under the sandbox uid (the forgery does reach the trail, so the uid is load-bearing rather than ceremony)
+# and must NOT appear under _UID=0 (the documented form excludes it). The probe line names itself as a test so a later
+# reader of the real trail is not misled by it. A host with no journald skips: absence of the line is not evidence
+# either way.
 if ! command -v logger >/dev/null || ! command -v journalctl >/dev/null; then
     skip "journald _UID attribution" "logger or journalctl not available"
 else
@@ -1082,11 +1083,11 @@ fi
 
 # ── the stop path is out of reach from inside a session ──────────────────────────────────────
 # ai-tools.stop is the incident ladder's stop rung: the one control that acts on a session already running. The stop
-# rung holds only while a session cannot disarm it, so this check runs from the session's own account: that account can
-# neither run the helper (which would let a session terminate every operator's work, or exhaust the trail with noise)
-# nor alter it. There is no authorization input for it to aim at either: the command accepts neither a target
-# nor an allowlist, so what it terminates is decided by cgroup-slice membership alone. What the agent CAN do is be
-# stopped: the kill is delivered by root to a cgroup, and no process inside the cgroup takes part.
+# rung holds only while a session cannot disarm it, so this check runs from the session's own account: that account
+# can neither run the helper (which would let a session terminate every operator's work, or exhaust the trail
+# with noise) nor alter it. There is no authorization input for it to aim at either: the command accepts
+# neither a target nor an allowlist, so what it terminates is decided by cgroup-slice membership alone. What the agent
+# CAN do is be stopped: the kill is delivered by root to a cgroup, and no process inside the cgroup takes part.
 _stop_bin=/usr/local/libexec/ai-tools/ai-tools-stop
 if [[ ! -e "${_stop_bin}" ]]; then
     skip "stop helper not agent-reachable" "not installed at ${_stop_bin}"

@@ -44,8 +44,8 @@ by rename is created shared, and no lockdown locks a path the line exempts.
 Remove or narrow the line first. A directory is locked where a `!` line covers
 only a path inside it.
 
-A locked directory takes its subtree out of the agent's reach. The command does
-not walk into it, so each path inside keeps the mode it has.
+A locked directory takes its subtree out of the agent's reach. The command
+does not walk into it, so each path inside keeps the mode it has.
 
 ```bash
 atr projects secrets lock --yes -- "$@"

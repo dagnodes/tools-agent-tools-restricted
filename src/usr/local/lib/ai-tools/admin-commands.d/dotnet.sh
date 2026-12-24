@@ -5,8 +5,8 @@
 # ai-tools-admin-verbs: bootstrap tools status
 # /usr/local/lib/ai-tools/admin-commands.d/dotnet
 # The `dotnet` domain of ai-tools-admin: provision and inspect the dotnet integration. A command fragment, contributed
-# by ai-tools-integration-dotnet and exec'd by ai-tools-admin, so the base package dispatches this domain without
-# knowing the integration exists (providers.rule.md).
+# by ai-tools-integration-dotnet and exec'd by ai-tools-admin, so the base package dispatches this domain
+# without knowing the integration exists (providers.rule.md).
 #
 # The three `ai-tools-admin-*` lines are the seam's interface declaration, read by ai-tools-admin before it runs
 # anything here: the domain this file is installed as, the least interface version it needs from that tool,
@@ -19,8 +19,8 @@
 # (session-env.d/dotnet.env.sh) relies on, /opt/ai-tools/integrations/dotnet with its nuget, cli and tools directories,
 # to its rows through the layout reconcile, which is the one writer under it and applies each row's label, and reads
 # each directory back against its row; the modes are the rows' in layout.lib.sh. It also installs shared global tools
-# an operator wants available to every project. The tools directory is root-owned and read-only to the agent, so only
-# this command changes its content.
+# an operator wants available to every project. The tools directory is root-owned and read-only to the agent,
+# so only this command changes its content.
 #
 #   atr admin dotnet bootstrap             # create and label the state tree (offline, idempotent)
 #   atr admin dotnet tools install <pkg...> # install global tools into the shared dir (network)

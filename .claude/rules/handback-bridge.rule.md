@@ -71,14 +71,15 @@ on `ai_tools_log_t`, so the write succeeds under enforcing), so it is the file's
 cannot write the `700` dir (DAC) and stays journald-only. Recorded events: rejected peers (`SO_PEERCRED` mismatch,
 `WARNING`), malformed or refused requests (`WARNING`), helper timeouts/exec failures (`ERROR`), and one `INFO` line
 per served request (`verb`, peer pid, arg, helper result) — a non-zero helper exit stays `INFO`, since it is often
-a routine skip (a path outside the allowlist). Both sinks are wrapped in `try`/`except OSError`, so a failed write never
-blocks or fails a handback. See [logging](logging.rule.md).
+a routine skip (a path outside the allowlist). Both sinks are wrapped in `try`/`except OSError`, so a failed write
+never blocks or fails a handback. See [logging](logging.rule.md).
 
 ### The session a root operation was performed for
 
 The journald record carries native fields beside its `MESSAGE` — `AI_TOOLS_SESSION_UNIT`, `AI_TOOLS_VERB`,
-`AI_TOOLS_PATH`, `AI_TOOLS_RESULT`. `AI_TOOLS_SESSION_UNIT` is the field only this daemon can supply: a root helper does
-not run in the session's unit, so the daemon's own record is where a `chown` is tied to the session that asked for one.
+`AI_TOOLS_PATH`, `AI_TOOLS_RESULT`. `AI_TOOLS_SESSION_UNIT` is the field only this daemon can supply: a root helper
+does not run in the session's unit, so the daemon's own record is where a `chown` is tied to the session that asked
+for one.
 
 ```bash
 sudo journalctl _SYSTEMD_USER_UNIT=<unit> + AI_TOOLS_SESSION_UNIT=<unit>

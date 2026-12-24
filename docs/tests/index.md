@@ -49,5 +49,6 @@ per file, and `run-info.txt`, which records when and on what host the run ran,
 the commit it ran from and the release installed. The runner refuses a name
 that already exists.
 
-The deployment under test may come from `dnf` — a from-source install is not
-required, and the suite is run on demand rather than by any package scriptlet.
+The deployment under test may come from `dnf` — a from-source install
+is not required, and the suite is run on demand rather than by any package
+scriptlet.

@@ -10,8 +10,8 @@ The target is Enterprise Linux 9 or 10 — RHEL and its rebuilds (Rocky,
 AlmaLinux, Oracle Linux/UEK) — or Fedora 44, with systemd, `sudo`,
 and a filesystem carrying POSIX ACLs on the projects you claim. Each one has
 its own package build (`.el9`, `.el10`, `.fc44`), smoke-tested per commit;
-Fedora takes the release package from the `fedora/` path of the repository (the
-front page carries the line). Other distributions are untested: the design
+Fedora takes the release package from the `fedora/` path of the repository
+(the front page carries the line). Other distributions are untested: the design
 assumes systemd user instances with lingering, `sudo`, and EL filesystem
 conventions. A host runs SELinux in enforcing mode with the targeted policy
 and `ai-tools-selinux`, which puts each session in its own domain; a host
@@ -33,16 +33,16 @@ Two properties hold across every install:
   and `shadow-utils`, all of which ship in EL. The stack is served from its own
   signed repository, every package it depends on comes from the distribution's,
   and the install does not add a `pip` or a host-level `npm` step.
-- **The agent toolchain is installed into the sandbox account, not
-  onto the host.** Node and the agent live under `/opt/ai-tools/.nvm`,
+- **The agent toolchain is installed into the sandbox account,
+  not onto the host.** Node and the agent live under `/opt/ai-tools/.nvm`,
   which your own account cannot traverse, so your `PATH` is unchanged
   and a second Node does not appear for any other user.
 
 Each optional piece is a weak dependency, so a host installs the base and drops
 what it does not want: the agent packages, the integrations, and the SELinux
 policy are all `Recommends`. Naming `ai-tools-selinux` on the `dnf` command
-line is what guarantees confinement on a minimal image, which installs without
-weak dependencies.
+line is what guarantees confinement on a minimal image, which installs
+without weak dependencies.
 
 ## Why the signing key is imported first
 
@@ -72,8 +72,8 @@ an unattended provision passes the choice as `--agents agent-<name>`
 ([Agents](../agents/index.md)). Only then does a project get claimed
 for that operator ([Projects](../projects/index.md)) — `atr projects create`
 for a new tree, which skips the permission review and the secret scan, since
-a tree that did not exist does not hold any file to review, and asks only
-about `.git` and about a parent directory the agent cannot enter,
+a tree that did not exist does not hold any file to review, and asks
+only about `.git` and about a parent directory the agent cannot enter,
 and `atr projects claim` for one you already have, which reviews permissions,
 secrets and history before granting anything. The front page carries both
 commands as a quick start.

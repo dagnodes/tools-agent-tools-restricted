@@ -36,8 +36,8 @@ mktestdir
 
 # ── The mechanism ────────────────────────────────────────────────────────────
 # The pipeline is held as text and run in a shell of its own, so this file does not carry the shape it reports.
-# With SIGPIPE ignored the producer exits on the write error in place of the signal, so the status is asserted
-# non-zero and printed: 141 where the signal is delivered.
+# With SIGPIPE ignored the producer exits on the write error in place of the signal, so the status is asserted non-zero
+# and printed: 141 where the signal is delivered.
 piped='seq 1 200000 | grep -q "^1\$"'
 rc=0; bash -c "set -o pipefail; ${piped}" 2>/dev/null || rc=$?
 if (( rc != 0 )); then
@@ -227,9 +227,9 @@ fi
 # Every shell file and workflow: a `.sh` or `.yml` name, or a first line naming sh or bash. A library does not set
 # pipefail and runs under its caller's, so the options a file sets do not decide whether it is read. packaging/rpmbuild
 # is build output. An image's test tree holds part of these roots, so one that is absent is left out and the controls
-# under the walk still have to hold.
-# list_walked_files <root> : print, NUL-separated, each candidate file under the roots the walk reads, and return find's
-# status: a subtree that could not be listed fails the walk, where a discarded status would leave its files unread.
+# under the walk still have to hold. list_walked_files <root> : print, NUL-separated, each candidate file
+# under the roots the walk reads, and return find's status: a subtree that could not be listed fails the walk,
+# where a discarded status would leave its files unread.
 list_walked_files() {
     local root="$1" name
     local -a roots=()

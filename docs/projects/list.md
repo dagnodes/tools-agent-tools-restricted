@@ -17,27 +17,26 @@ atr projects        # the same command as: atr projects list
 
 Lists every line of the registry by its kind, the word in the first column:
 a project (`@`), `project` when claimed in place and `sandbox` for a sandbox
-clone; a `disabled` project (`%`), with the `atr projects enable` that
-restores it; and an excluded path (`!`), `exclude`. Each project and disabled
-project carries its git `safe.directory` status. A **Suggested cleanup**
-section follows, naming each inconsistent line with the command that
-reconciles it: a path that no longer exists, a project listed but not fully
-claimed, or a `safe.directory` entry for a tree of yours that no line in the
-registry covers. It is read-only: every fix is a command it prints for you to
-run, carrying the full path.
+clone; a `disabled` project (`%`), with the `atr projects enable` that restores
+it; and an excluded path (`!`), `exclude`. Each project and disabled project
+carries its git `safe.directory` status. A **Suggested cleanup** section
+follows, naming each inconsistent line with the command that reconciles it:
+a path that no longer exists, a project listed but not fully claimed,
+or a `safe.directory` entry for a tree of yours that no line in the registry
+covers. It is read-only: every fix is a command it prints for you to run,
+carrying the full path.
 
-Every operator's claims write into one host-wide `safe.directory` list, so
-an entry for a tree you do not own, or under a directory you cannot enter,
+Every operator's claims write into one host-wide `safe.directory` list,
+so an entry for a tree you do not own, or under a directory you cannot enter,
 is counted in one closing line rather than listed: the owner's own
 `atr projects` reports it. An entry for a tree the sandbox account holds is
 named with its removal, to run only if the tree is yours: a claim accepts
-that owner for any operator, so no listing can attribute it. A trust rule,
-`*` or a directory followed by `/*`, is named with no removal, since removing
-it stops git trusting every repository under it. A path git expands from
-a leading `~` or `%(prefix)/`, and any other value that is not an absolute
-path, is named the same way. A registry line under
-a directory you cannot enter is named as one the command cannot read, without
-a removal.
+that owner for any operator, so no listing can attribute it. A trust rule, `*`
+or a directory followed by `/*`, is named with no removal, since removing it
+stops git trusting every repository under it. A path git expands from a leading
+`~` or `%(prefix)/`, and any other value that is not an absolute path, is named
+the same way. A registry line under a directory you cannot enter is named
+as one the command cannot read, without a removal.
 
 A registry the grammar refuses is not listed: the command prints the line
 the grammar refuses and exits 1, as every other `projects` command does

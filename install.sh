@@ -20,8 +20,8 @@
 #                                                  the downgrade or the uncommitted paths that would refuse it;
 #                                                  the host is unchanged
 #
-# Project registration lives in the `ai-tools` CLI (/usr/local/bin/ai-tools), run as the projects user, not
-# in install.sh:
+# Project registration lives in the `ai-tools` CLI (/usr/local/bin/ai-tools), run as the projects user,
+# not in install.sh:
 #   ```bash
 #   atr projects create <dir>         # register a real project
 #   atr projects clone <dir>          # shallow-clone a repo into the sandbox area
@@ -62,8 +62,8 @@ usage() {
 }
 
 # Arguments: an optional action (default install), an optional `--operator`, which names the account to enrol instead
-# of asking for it -- what an unattended install and the guard tests use, and the only route by which a name other than
-# SUDO_USER arrives without a terminal -- `--allow-uncommitted`, which lets an install deploy a checkout carrying
+# of asking for it -- what an unattended install and the guard tests use, and the only route by which a name other
+# than SUDO_USER arrives without a terminal -- `--allow-uncommitted`, which lets an install deploy a checkout carrying
 # uncommitted changes, the developer's own work in progress (the source-tree gate in do_install refuses one without it),
 # and `--allow-downgrade`, which lets a checkout older than the installed version deploy (the version gate refuses one
 # without it). The command line as given, for the re-run a stopped install names (report_install_abort).
@@ -107,8 +107,8 @@ readonly SANDBOX_GROUP="ai-tools"
 
 # coded_refusal <code> <text> -- a refusal as a VALUE: the code on the first line, the text on the second,
 # which emit_coded hands to warn or die and the entry-point validation prints itself. operator_refusal's branches define
-# their codes through it, so each of its situations keeps a code of its own while a site printing the value need not
-# know which branch produced it.
+# their codes through it, so each of its situations keeps a code of its own while a site printing the value
+# need not know which branch produced it.
 coded_refusal() { printf '%s\n' "$1" "$2"; }
 # emit_coded <emitter> <value> -- hand a coded_refusal value to warn or die as the two arguments they read: the code,
 # then the text.
@@ -147,8 +147,9 @@ operator_refusal() {
 
 # operator_create_hint <name> -- print on stderr how to bring <name> into existence as an operator account. Called
 # from the two refusal sites where the name is a usable choice that has simply not been created yet, so the command
-# arrives at the point the reader is blocked rather than in a box every install draws. Emits with printf rather than
-# warn(), which is defined further down: this runs from the entry-point validation as well, before the emitters exist.
+# arrives at the point the reader is blocked rather than in a box every install draws. Emits with printf rather
+# than warn(), which is defined further down: this runs from the entry-point validation as well, before the emitters
+# exist.
 #
 # The two halves are separate decisions. `useradd` creates the normal login account this script enrols.
 # `usermod -aG wheel` is this host's general sudo grant, which install.sh never writes: claim, unclaim, lockdown
@@ -303,26 +304,26 @@ confirm_boxed() {
 # against a fixture checkout and how an operator reads the verdict without installing.
 TREE_LINE=""
 # version_gate -- the version this checkout deploys, against the one installed, ahead of every write. The installed
-# version is read as text off the deployed CLI -- its substituted AI_TOOLS_VERSION line; the CLI refuses root, so it is
-# not executed -- and the two are ordered by `sort -V`. A checkout older than the installation is REFUSED, as dnf
+# version is read as text off the deployed CLI -- its substituted AI_TOOLS_VERSION line; the CLI refuses root, so it
+# is not executed -- and the two are ordered by `sort -V`. A checkout older than the installation is REFUSED, as dnf
 # refuses that direction, and the refusal names the clean path: remove the installed version with the tool
-# that installed it (dnf where ai-tools-base is an rpm, that version's own `install.sh uninstall` otherwise, since only
-# the installed version's uninstaller knows its files), then install this checkout. An in-place downgrade over kept
+# that installed it (dnf where ai-tools-base is an rpm, that version's own `install.sh uninstall` otherwise, since
+# only the installed version's uninstaller knows its files), then install this checkout. An in-place downgrade over kept
 # files is a mixed state -- the hook merge only adds declarations, so a kept settings.json keeps the newer version's
 # hooks, and the older installer removes neither those declarations nor the newer scripts they name -- and the baseline
 # copy it leaves is then the newest one beside the file, which the next `system post-upgrade` compares the file with.
 # `--allow-downgrade` is the developer's way through that state, stated once, per invocation, with a warning saying
-# what it leaves. The same version installs again as it does now. An installation whose version cannot be read -- no
-# deployed CLI, a copy without the substitution, either side reading `dev` -- passes with a line saying so: there is no
-# version to order, and this gate reports rather than deciding any access. `install.sh check-tree` runs it
+# what it leaves. The same version installs again as it does now. An installation whose version cannot be read --
+# no deployed CLI, a copy without the substitution, either side reading `dev` -- passes with a line saying so: there
+# is no version to order, and this gate reports rather than deciding any access. `install.sh check-tree` runs it
 # before the source-tree gate, which is how the unit test drives it, through AI_TOOLS_INSTALLED_CLI -- a root-only test
 # hook (tests.rule.md, ref-section-b4y9): a caller who could set it runs this script as root already.
 INSTALLED_CLI="${AI_TOOLS_INSTALLED_CLI:-/usr/local/bin/ai-tools}"
 
 # report_packaged_host -- warn where rpm reports ai-tools-base installed. Each package file this install replaces keeps
 # its rpm database entry with other bytes under it, so `rpm -V` and the layout table read it as content drift,
-# which the reconcile refuses to repair (layout.rule.md), and the next `dnf upgrade` writes over it. A warning and not
-# a refusal: the operator is installing on purpose, and the review box still asks before the first write.
+# which the reconcile refuses to repair (layout.rule.md), and the next `dnf upgrade` writes over it. A warning
+# and not a refusal: the operator is installing on purpose, and the review box still asks before the first write.
 report_packaged_host() {
     command -v rpm >/dev/null 2>&1 && rpm -q ai-tools-base >/dev/null 2>&1 || return 0
     warn MSG-Q8T8 "installing over the ai-tools packages: each package file this install replaces reads as content drift in rpm -V and in atr admin system layout, whose reconcile does not repair it, and the next dnf upgrade writes over it -- return to the packages with sudo dnf reinstall 'ai-tools-*', build this checkout as packages and upgrade to them (docs/install/from-source.md), or make this a source-only host with sudo dnf remove 'ai-tools-*'"
@@ -424,10 +425,10 @@ keep_existing() {
     return 1
 }
 
-# read_settings_keep_refusal <path> <layout-lib> -- print why <path> may not be kept and return 1, or return 0 without
-# printing when it may. A kept settings.json becomes the control plane as it stands, and its directory is sticky
-# and sandbox-group-writable, so the account can place the name before the file exists; the file is therefore kept only
-# at its layout row: the row's reader in <layout-lib> returns a label finding or none, and the file has one link.
+# read_settings_keep_refusal <path> <layout-lib> -- print why <path> may not be kept and return 1, or return 0
+# without printing when it may. A kept settings.json becomes the control plane as it stands, and its directory is sticky
+# and sandbox-group-writable, so the account can place the name before the file exists; the file is therefore kept
+# only at its layout row: the row's reader in <layout-lib> returns a label finding or none, and the file has one link.
 # A label does not decide who can write a root-owned file the mode and ACL keep to root, and the layout reconcile later
 # in this run restores it. A row the table does not list here, a reader that does not load or complete, and every other
 # finding -- another owner, a mode or an ACL the row does not declare, a link, an entry of another type -- are refusals.
@@ -534,8 +535,8 @@ report_new_conf_keys() {
 # and the baseline copy are the library's; what belongs here is only how the outcome reads in an install log.
 #
 # A kept settings.json is the one control-plane file an upgrade does not overwrite, so without this a newly shipped hook
-# never reaches an existing host: the hook body and its data install, the declaration that invokes them does not,
-# and the feature is silently inert.
+# never reaches an existing host: the hook body and its data install, the declaration that invokes them
+# does not, and the feature is silently inert.
 # $1 deployed settings.json   $2 shipped settings.json
 reconcile_hook_declarations() {
     local deployed="$1" shipped="$2" status=0
@@ -570,12 +571,12 @@ reconcile_hook_declarations() {
 
 # Report what a kept settings.json differs in from this version's once its hook declarations are current -- the rules
 # the shipped copy carries that the file does not, a shipped hook declaration the file holds otherwise
-# (ai_tools_settings_merge__find_hook_differences, which the merge does not change), and any other setting -- through
-# the readers `system post-upgrade` reports with (settings-merge.lib.sh), and leave the shipped copy beside the file
-# as the dated .shipped baseline (ai_tools_conf__ensure_reference), which is what that command compares the file with
-# on a host no rpm parks a .rpmnew on. A comparison that did not complete leaves the copy too and names the failure.
-# The permission arrays are the host's, so this names and does not write; a file that differs in order alone does not
-# leave a copy, since a baseline identical in content would only be listed for removal.
+# (ai_tools_settings_merge__find_hook_differences, which the merge does not change), and any other setting --
+# through the readers `system post-upgrade` reports with (settings-merge.lib.sh), and leave the shipped copy beside
+# the file as the dated .shipped baseline (ai_tools_conf__ensure_reference), which is what that command compares
+# the file with on a host no rpm parks a .rpmnew on. A comparison that did not complete leaves the copy too and names
+# the failure. The permission arrays are the host's, so this names and does not write; a file that differs in order
+# alone does not leave a copy, since a baseline identical in content would only be listed for removal.
 # $1 deployed settings.json   $2 shipped settings.json
 report_settings_gaps() {
     local deployed="$1" shipped="$2" gaps kind list rule reference="" reference_status=0 scratch differs=0 failure=""
@@ -772,8 +773,8 @@ wait_user_manager() {
 # Assert the owner and mode of the sandbox toolchain's top directory, `.nvm`, on every (re)install: a hand-made nvm
 # install runs nvm as the sandbox account, whose umask decides the mode it creates, so this sets 750
 # `<sandbox user>:<sandbox group>` -- owner rwx, no world access. Its parent is the control-plane home root, root-owned
-# at CP_HOME_MODE without group write, so the sandbox account cannot replace the name (boundary/access.sh: "cannot
-# create files in /opt/ai-tools"). The interior of `.nvm` is that account's tree, which root does not set a mode
+# at CP_HOME_MODE without group write, so the sandbox account cannot replace the name (boundary/access.sh:
+# "cannot create files in /opt/ai-tools"). The interior of `.nvm` is that account's tree, which root does not set a mode
 # in: a name there is one the account can replace, and chown and chmod follow a link planted at it (the write-side
 # bullet in CLAUDE.md). Skips when nvm is not yet installed, and WARNS rather than swallowing a chown/chmod failure --
 # a hardening step that fails quietly could leave the tree mis-permissioned with no signal.
@@ -789,8 +790,8 @@ lockdown_nvm_permissions() {
 
 # Point /opt/ai-tools/bin/<launcher> at each enabled agent's versioned binary directly, without running
 # nvm-update.service (which also prunes old Node versions). Which launchers those are comes from the agent manifests,
-# so this installer is agent-agnostic. Emits a warning and returns when the sandbox nvm tree or a launcher is not
-# yet installed.
+# so this installer is agent-agnostic. Emits a warning and returns when the sandbox nvm tree or a launcher
+# is not yet installed.
 bootstrap_launcher_symlinks() {
     local ai_nvm_dir="/opt/ai-tools/.nvm"
     local ai_tools_bin="/opt/ai-tools/bin"
@@ -873,13 +874,13 @@ bootstrap_launcher_symlinks() {
     done
 }
 
-# walk_account_tree <dir>: label <dir> and every entry under it through the installed ai-tools-relabel-tree, at the
-# canonical path realpath resolves: the walker reads its root back through /proc/self/fd and refuses a root whose path
-# is not the one it was given, which a symlinked ancestor (/opt a link) makes of every fixed path here. A path realpath
-# cannot resolve is warned under MSG-S5G6 and not walked. The walker's stderr is its own, every path escaped, and its
-# `summary` line is dropped. A walk that left hardlinked paths at their type is a note naming them; any other non-zero
-# exit warns naming the tree and the command to re-run. Returns 0 either way, since a label left is reported and does
-# not stop the install.
+# walk_account_tree <dir>: label <dir> and every entry under it through the installed ai-tools-relabel-tree,
+# at the canonical path realpath resolves: the walker reads its root back through /proc/self/fd and refuses a root
+# whose path is not the one it was given, which a symlinked ancestor (/opt a link) makes of every fixed path here.
+# A path realpath cannot resolve is warned under MSG-S5G6 and not walked. The walker's stderr is its own, every path
+# escaped, and its `summary` line is dropped. A walk that left hardlinked paths at their type is a note naming them; any
+# other non-zero exit warns naming the tree and the command to re-run. Returns 0 either way, since a label left is
+# reported and does not stop the install.
 walk_account_tree() {
     local dir rc=0 diagnostics line kept=""
     if ! dir="$(realpath -e -- "$1" 2>/dev/null)"; then
@@ -996,9 +997,9 @@ offer_selinux() {
     local mode
     mode="$(getenforce 2>/dev/null || true)"
 
-    # SELinux off (Disabled, or no userspace): the confinement layer cannot load, so skip the section, and say what
-    # the host's AI_TOOLS_REQUIRE_SELINUX declaration makes of a launch. DAC-only is the model for a container, where
-    # the container runtime is the isolation boundary; a host runs the SELinux layer.
+    # SELinux off (Disabled, or no userspace): the confinement layer cannot load, so skip the section, and say
+    # what the host's AI_TOOLS_REQUIRE_SELINUX declaration makes of a launch. DAC-only is the model for a container,
+    # where the container runtime is the isolation boundary; a host runs the SELinux layer.
     if [[ -z "${mode}" || "${mode}" == "Disabled" ]]; then
         local declaration="so under AI_TOOLS_REQUIRE_SELINUX every agent launch refuses here --" detail_line
         local -a detail_lines=( "  on a host, enable SELinux, then: sudo ${selinux_script} install; in a container,"
@@ -1024,8 +1025,8 @@ offer_selinux() {
     # and enforcing from a previous install. Rendered as [a, b]: a name list reads as one value that way,
     # where space-separated names blur into the prose around them and hide how many there are.
     local loaded
-    # `paste -d` takes a LIST of delimiters and cycles through them, so ', ' would alternate comma and space rather than
-    # joining with both; join on the comma, then space it out.
+    # `paste -d` takes a LIST of delimiters and cycles through them, so ', ' would alternate comma and space rather
+    # than joining with both; join on the comma, then space it out.
     loaded="$(semodule -l 2>/dev/null | grep -E '^ai_tools(_|$)' | paste -sd ',' - | sed 's/,/, /g' || true)"
     [[ -n "${loaded}" ]] && loaded="[${loaded}]"
 
@@ -1338,8 +1339,8 @@ report_required_dac_only_state() {
 # for is an error carrying the code `system bootstrap` defines. Neither fails the install -- a host keeping both agents
 # is supported, and what decides which one a name reaches is the ordering.
 #
-# It reads first and reports second, so the findings arrive under one section at the end of the install rather than
-# spread through the step that happened to notice them -- and a host where it finds neither an agent nor a shadowed
+# It reads first and reports second, so the findings arrive under one section at the end of the install rather
+# than spread through the step that happened to notice them -- and a host where it finds neither an agent nor a shadowed
 # operator does not draw the heading.
 #
 # The directory search is agent-installs.lib.sh's, shared with the ai-tools-base %post so a package transaction
@@ -1412,8 +1413,8 @@ probe_shadowing_agents() {
     if (( ${#shadowed[@]} )); then
         for record in "${shadowed[@]}"; do
             IFS=$'\t' read -r user launcher winner <<<"${record}"
-            # Composed first, so this site CITES the code ai-tools-bootstrap defines for the same situation rather than
-            # declaring a second message under it (see messaging.rule.md).
+            # Composed first, so this site CITES the code ai-tools-bootstrap defines for the same situation rather
+            # than declaring a second message under it (see messaging.rule.md).
             shadow_line="operator ${user} who types ${launcher} would run ${winner}, which is an agent outside the sandbox"
             err MSG-K2D4 "${shadow_line}"
             err "  rank the wrapper ahead of it:  atr admin operators add ${user}"
@@ -1505,10 +1506,10 @@ read_atr_page_compressor() {
     esac
 }
 
-# read_atr_stub_page_status <path> : 0 when the page holds the `.so` request naming the page the stub stands for and no
-# other line but roff comments; 1 when it holds anything else; 2 when the page is compressed and its tool is not
-# on PATH; 3 when the page is compressed and fails the tool's `-t`; 4 when the page, or the text a compressed page
-# decompresses to, is larger than ATR_STUB_MAX_BYTES. read_atr_page_compressor names the tool. A compressed page is
+# read_atr_stub_page_status <path> : 0 when the page holds the `.so` request naming the page the stub stands
+# for and no other line but roff comments; 1 when it holds anything else; 2 when the page is compressed and its tool
+# is not on PATH; 3 when the page is compressed and fails the tool's `-t`; 4 when the page, or the text a compressed
+# page decompresses to, is larger than ATR_STUB_MAX_BYTES. read_atr_page_compressor names the tool. A compressed page is
 # tested whole before its text is read, since a stream that fails its check or ends early still decompresses
 # to the prefix it holds, and its text is counted one byte past the bound, since a stream a stub's size can expand
 # to many times it. A page that opens with the request and adds lines after it is another's page built on this one.
@@ -1825,10 +1826,10 @@ do_install() {
         /usr/local/libexec/ai-tools/ai-tools-launcher-symlink
 
     # Shared libraries, sourced by the helpers AND by the operator-run CLI/wrapper. The dir is root-owned, group
-    # SANDBOX_GROUP, 0751: the agent enters via group, and the world-execute bit lets an operator (who is NOT
-    # a SANDBOX_GROUP member under the multi-operator model) TRAVERSE in to source the world-readable 644 libs
-    # (msg/log/safe-paths/skip-dirs) by path, without being able to LIST the dir. Every file here is 644 root:root: each
-    # one carries shipped logic and a general list, so none of them holds host- or operator-specific data. No write
+    # SANDBOX_GROUP, 0751: the agent enters via group, and the world-execute bit lets an operator
+    # (who is NOT a SANDBOX_GROUP member under the multi-operator model) TRAVERSE in to source the world-readable 644
+    # libs (msg/log/safe-paths/skip-dirs) by path, without being able to LIST the dir. Every file here is 644 root:root:
+    # each one carries shipped logic and a general list, so none of them holds host- or operator-specific data. No write
     # for anyone but root, so the rules cannot be altered. Enforce on re-install even when the dir pre-exists.
     log "/usr/local/lib/ai-tools/"
     ensure_dir 751 root "${SANDBOX_GROUP}" /usr/local/lib/ai-tools
@@ -1977,8 +1978,8 @@ do_install() {
 
     # Unreadable ancestor configuration (ancestor-config.lib.sh): 644 root:root like the resolver it reads the two
     # manifest keys through, sourced by the claim CLI and by the launch wrapper, both as the operator. Substituted:
-    # the predicate asks what the sandbox account can read. It reports and does not change any file, so it does not
-    # carry any secrets and does not grant any access.
+    # the predicate asks what the sandbox account can read. It reports and does not change any file, so it
+    # does not carry any secrets and does not grant any access.
     log "/usr/local/lib/ai-tools/ancestor-config.lib.sh"
     install_subst 644 root root \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/ancestor-config.lib.sh" \
@@ -2030,9 +2031,9 @@ do_install() {
     install -o root -g root -m 644 \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/filters.d/base.rules" \
         /usr/local/lib/ai-tools/filters.d/base.rules
-    # A from-source install of an earlier release placed the base's set as core.rules, which this run does not
-    # overwrite; every installed set loads while AI_TOOLS_FILTERS is absent, so the superseded file is removed. (The RPM
-    # drops it on upgrade from its own %files.)
+    # A from-source install of an earlier release placed the base's set as core.rules, which this run
+    # does not overwrite; every installed set loads while AI_TOOLS_FILTERS is absent, so the superseded file is removed.
+    # (The RPM drops it on upgrade from its own %files.)
     if [[ -f /usr/local/lib/ai-tools/filters.d/core.rules ]]; then
         log "removing superseded /usr/local/lib/ai-tools/filters.d/core.rules"
         rm -f /usr/local/lib/ai-tools/filters.d/core.rules
@@ -2096,8 +2097,8 @@ do_install() {
     done
 
     # The codex agent's manifest and session pins, the same shapes for the second agent (the RPM ships them in the codex
-    # subpackage). The manifest carries default_enable=no, so the files are installed and the agent stays off until
-    # operator.conf names it in AI_TOOLS_AGENTS. No secrets.
+    # subpackage). The manifest carries default_enable=no, so the files are installed and the agent stays
+    # off until operator.conf names it in AI_TOOLS_AGENTS. No secrets.
     log "/usr/local/lib/ai-tools/agents.d/codex.conf"
     install -o root -g root -m 644 \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/agents.d/codex.conf" \
@@ -2148,8 +2149,8 @@ do_install() {
     install -o root -g root -m 644 \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/integrations.d/dotnet.conf" \
         /usr/local/lib/ai-tools/integrations.d/dotnet.conf
-    # Its command-filter rules (SDK verbosity), which are .NET knowledge and so ship with the .NET layer rather than
-    # in the base's base.rules.
+    # Its command-filter rules (SDK verbosity), which are .NET knowledge and so ship with the .NET layer rather
+    # than in the base's base.rules.
     log "/usr/local/lib/ai-tools/filters.d/dotnet.rules"
     install -o root -g root -m 644 \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/filters.d/dotnet.rules" \
@@ -2190,8 +2191,8 @@ do_install() {
     stage_selinux_modules
 
     # Logger library: 644 root:root -- world-readable. Sourced by the root helpers, by the hooks (run as ai-tools),
-    # and by the CLI (run as the projects user, NOT in SANDBOX_GROUP), so every principal must read it; it does not
-    # carry any secrets. Carries @AI_TOOLS_VERSION@, which every structured record reports as AI_TOOLS_VERSION.
+    # and by the CLI (run as the projects user, NOT in SANDBOX_GROUP), so every principal must read it; it
+    # does not carry any secrets. Carries @AI_TOOLS_VERSION@, which every structured record reports as AI_TOOLS_VERSION.
     log "/usr/local/lib/ai-tools/log.lib.sh"
     install_subst 644 root root \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/log.lib.sh" \
@@ -2214,8 +2215,8 @@ do_install() {
         /usr/local/lib/ai-tools/operator.lib.sh
 
     # Protected-paths backstop: 644 root:root -- world-readable. Sourced by the operator wrapper and CLI AND the root
-    # helpers, so every principal that resolves a target path reads the same list; it does not carry any secrets. No
-    # tokens to substitute.
+    # helpers, so every principal that resolves a target path reads the same list; it does not carry any secrets.
+    # No tokens to substitute.
     log "/usr/local/lib/ai-tools/safe-paths.lib.sh"
     install -o root -g root -m 644 \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/safe-paths.lib.sh" \
@@ -2257,17 +2258,17 @@ do_install() {
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/agent-installs.lib.sh" \
         /usr/local/lib/ai-tools/agent-installs.lib.sh
 
-    # PATH ordering reader: 644 root:root -- world-readable, like every shared library. Read by ai-tools-admin (which
-    # asks about the guard line and writes it), by `atr status` as the operator, and by the base package's %post. No
-    # secrets, no tokens.
+    # PATH ordering reader: 644 root:root -- world-readable, like every shared library. Read by ai-tools-admin
+    # (which asks about the guard line and writes it), by `atr status` as the operator, and by the base package's %post.
+    # No secrets, no tokens.
     log "/usr/local/lib/ai-tools/path-order.lib.sh"
     install -o root -g root -m 644 \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/path-order.lib.sh" \
         /usr/local/lib/ai-tools/path-order.lib.sh
 
     # PATH ordering shell fragment: 644 root:root -- world-readable. Sourced by operator login shells via the dotfile
-    # lines ai-tools-admin wires (never installed into /etc/profile.d, so unwired accounts keep their stock PATH). No
-    # secrets, no tokens.
+    # lines ai-tools-admin wires (never installed into /etc/profile.d, so unwired accounts keep their stock PATH).
+    # No secrets, no tokens.
     log "/usr/local/lib/ai-tools/path-order.sh"
     install -o root -g root -m 644 \
         "${SCRIPT_DIR}/src/usr/local/lib/ai-tools/path-order.sh" \
@@ -2318,9 +2319,9 @@ do_install() {
         "${SCRIPT_DIR}/src/usr/local/libexec/ai-tools/ai-tools-secrets.sh" \
         /usr/local/libexec/ai-tools/ai-tools-secrets
 
-    # SELinux project-label helper. 750 root:root -- root-owned, root-only-executable: run by the user via sudo (no
-    # SANDBOX_USER grant), never by ai-tools. install_subst substitutes @PROJECTS_HOME@ (the allowlist path it validates
-    # a target against).
+    # SELinux project-label helper. 750 root:root -- root-owned, root-only-executable: run by the user via sudo
+    # (no SANDBOX_USER grant), never by ai-tools. install_subst substitutes @PROJECTS_HOME@ (the allowlist path it
+    # validates a target against).
     log "/usr/local/libexec/ai-tools/ai-tools-relabel"
     install_subst 750 root root \
         "${SCRIPT_DIR}/src/usr/local/libexec/ai-tools/ai-tools-relabel.sh" \
@@ -2367,8 +2368,9 @@ do_install() {
     log "/usr/sbin/ai-tools-admin -> /usr/local/libexec/ai-tools/ai-tools-admin"
     ln -sfnr /usr/local/libexec/ai-tools/ai-tools-admin /usr/sbin/ai-tools-admin
     # The ai-tools CLI gets the same secure_path symlink for the OPPOSITE reason: it must never run under sudo,
-    # and without the symlink `sudo ai-tools` dies with sudo's "command not found" (/usr/local/bin is not
-    # in secure_path) before the CLI's own refusal -- "run as the projects user" -- can explain the right invocation.
+    # and without the symlink `sudo ai-tools` dies with sudo's "command not found" (/usr/local/bin
+    # is not in secure_path) before the CLI's own refusal -- "run as the projects user" -- can explain the right
+    # invocation.
     log "/usr/sbin/ai-tools -> /usr/local/bin/ai-tools"
     ln -sfnr /usr/local/bin/ai-tools /usr/sbin/ai-tools
     # The short command takes the same link, so `sudo atr admin …` resolves through secure_path for a caller whose grant
@@ -2376,24 +2378,24 @@ do_install() {
     log "/usr/sbin/atr -> /usr/local/bin/atr"
     ln -sfnr /usr/local/bin/atr /usr/sbin/atr
 
-    # Handback privilege bridge daemon.  750 root:root -- root-owned and only root-executable: this is the privileged
-    # endpoint; the SANDBOX_USER reaches it via the socket, never by exec'ing it directly.  install_subst substitutes
+    # Handback privilege bridge daemon. 750 root:root -- root-owned and only root-executable: this is the privileged
+    # endpoint; the SANDBOX_USER reaches it via the socket, never by exec'ing it directly. install_subst substitutes
     # @SANDBOX_USER@ in the Python source before deployment.
     log "/usr/local/libexec/ai-tools/ai-tools-handback"
     install_subst 750 root root \
         "${SCRIPT_DIR}/src/usr/local/libexec/ai-tools/ai-tools-handback.py" \
         /usr/local/libexec/ai-tools/ai-tools-handback
 
-    # Handback client.  750 root:SANDBOX_GROUP -- root-owned but group-executable so SANDBOX_USER (a member
-    # of SANDBOX_GROUP) can run it from the hooks and the updater; world cannot.  install_subst substitutes
+    # Handback client. 750 root:SANDBOX_GROUP -- root-owned but group-executable so SANDBOX_USER (a member
+    # of SANDBOX_GROUP) can run it from the hooks and the updater; world cannot. install_subst substitutes
     # @SANDBOX_GROUP@.
     log "/usr/local/bin/ai-tools-handback-client"
     install_subst 750 root "${SANDBOX_GROUP}" \
         "${SCRIPT_DIR}/src/usr/local/bin/ai-tools-handback-client.py" \
         /usr/local/bin/ai-tools-handback-client
 
-    # Systemd socket and service template for the handback bridge.  644 root:root -- systemd reads them as root; no
-    # world write.  install_subst substitutes @SANDBOX_GROUP@ in the socket unit (SocketGroup=).
+    # Systemd socket and service template for the handback bridge. 644 root:root -- systemd reads them as root; no world
+    # write. install_subst substitutes @SANDBOX_GROUP@ in the socket unit (SocketGroup=).
     log "/usr/lib/systemd/system/ai-tools-handback.socket"
     install_subst 644 root root \
         "${SCRIPT_DIR}/src/usr/lib/systemd/system/ai-tools-handback.socket" \
@@ -2444,10 +2446,10 @@ do_install() {
         "${SCRIPT_DIR}/src/usr/lib/systemd/system/ai-tools-relabel.service" \
         /usr/lib/systemd/system/ai-tools-relabel.service
 
-    # Project-lifecycle CLI. Runs AS the projects user (never root, never ai-tools) and does not need privilege: it only
-    # edits the operator's project registry and the git safe.directory list, both writable by the projects user. 755
-    # root:root -- world-executable (the in-script guard refuses to run as root or ai-tools), root-owned so the agent
-    # cannot tamper with it.
+    # Project-lifecycle CLI. Runs AS the projects user (never root, never ai-tools) and does not need privilege: it
+    # only edits the operator's project registry and the git safe.directory list, both writable by the projects user.
+    # 755 root:root -- world-executable (the in-script guard refuses to run as root or ai-tools), root-owned
+    # so the agent cannot tamper with it.
     log "/usr/local/bin/ai-tools"
     install_subst 755 root root \
         "${SCRIPT_DIR}/src/usr/local/bin/ai-tools.sh" \
@@ -2471,8 +2473,8 @@ do_install() {
     install_subst 644 root root \
         "${SCRIPT_DIR}/src/usr/local/share/man/man1/ai-tools.1" \
         /usr/local/share/man/man1/ai-tools.1
-    # The `.so` stubs named for the short command, so `man atr` and `man 8 atr` open the two command pages whether
-    # or not the man index has been rebuilt.
+    # The `.so` stubs named for the short command, so `man atr` and `man 8 atr` open the two command pages
+    # whether or not the man index has been rebuilt.
     log "/usr/local/share/man/man1/atr.1"
     install -o root -g root -m 644 "${SCRIPT_DIR}/src/usr/local/share/man/man1/atr.1" /usr/local/share/man/man1/atr.1
 
@@ -2517,8 +2519,8 @@ do_install() {
         /usr/local/share/man/man5/ai-tools-providers.5
 
     # ai-tools-project-registry(5). The operator's project registry: its grammar, what each line kind means,
-    # and the entry states. The seeded file's header is written once and never rewritten, so it points here rather than
-    # carrying the reference.
+    # and the entry states. The seeded file's header is written once and never rewritten, so it points here rather
+    # than carrying the reference.
     log "/usr/local/share/man/man5/ai-tools-project-registry.5"
     install_subst 644 root root \
         "${SCRIPT_DIR}/src/usr/local/share/man/man5/ai-tools-project-registry.5" \
@@ -2642,9 +2644,9 @@ do_install() {
     setfacl -m g:ai-ops:r-x /var/opt/ai-tools/state
 
     # Operation-log directory for the root helpers. Dir 700 root:root, each file 600 root:root -- the helpers append
-    # as root; ai-tools cannot read or tamper with the trail (secret filenames recorded by ai-tools-chown are not
-    # exposed). journald is the parallel sink for every component (see log.lib.sh). Pre-create each file so the SELinux
-    # relabel can apply ai_tools_log_t and appends are pure appends; never truncate an existing log.
+    # as root; ai-tools cannot read or tamper with the trail (secret filenames recorded by ai-tools-chown
+    # are not exposed). journald is the parallel sink for every component (see log.lib.sh). Pre-create each file
+    # so the SELinux relabel can apply ai_tools_log_t and appends are pure appends; never truncate an existing log.
     log "/var/log/ai-tools/"
     ensure_dir 700 root root /var/log/ai-tools
     chown root:root /var/log/ai-tools
@@ -2673,9 +2675,9 @@ do_install() {
     # of the upgrade; this covers the from-source flow.
     rm -f /etc/sudoers.d/ai-tools-claude
 
-    # Host config. The root helpers and the agent hooks resolve the operators from this file at runtime (via
-    # operator.lib.sh) instead of substituting an identity into each helper, so the helper files are identical on every
-    # host. 644 root:root: world-readable -- both the agent (ai_tools_t hooks) and the root helpers
+    # Host config. The root helpers and the agent hooks resolve the operators from this file at runtime
+    # (via operator.lib.sh) instead of substituting an identity into each helper, so the helper files are identical
+    # on every host. 644 root:root: world-readable -- both the agent (ai_tools_t hooks) and the root helpers
     # (ai_tools_handback_t) read it, and it must not hold no secret -- and root-write-only, so the agent cannot rewrite
     # the identity root hands files back to. Seeded from the src/etc template with the invoking user as the sole
     # operator; an EXISTING file is kept by default (keep_existing prompt; unattended installs always keep) --
@@ -2741,14 +2743,14 @@ do_install() {
     fi
 
     # Codex's two managed files, at the fixed path codex reads them from: requirements.toml pins the session
-    # to the host's confinement (codex does not add a sandbox of its own) and declares the handback hooks as the only
-    # hooks; managed_config.toml carries the defaults reapplied at every start. 644 root:root -- world-readable data,
-    # and no file under /etc/codex holds a guarantee, so a host copy can only reduce what a session does. An EXISTING
-    # copy is kept (the RPM's %config(noreplace)), with owner and mode re-asserted; a kept copy that differs
-    # from the shipped one is said so, because codex reads the live file alone and a key this version adds is not in it.
-    # A live copy byte-identical to the previous release's pristine one was never edited, so it takes this release's
-    # copy without a prompt, as rpm replaces an unmodified %config(noreplace) file; the comparison reads the pristine
-    # copy before this run overwrites it.
+    # to the host's confinement (codex does not add a sandbox of its own) and declares the handback hooks
+    # as the only hooks; managed_config.toml carries the defaults reapplied at every start. 644 root:root --
+    # world-readable data, and no file under /etc/codex holds a guarantee, so a host copy can only reduce what a session
+    # does. An EXISTING copy is kept (the RPM's %config(noreplace)), with owner and mode re-asserted; a kept copy
+    # that differs from the shipped one is said so, because codex reads the live file alone and a key this version adds
+    # is not in it. A live copy byte-identical to the previous release's pristine one was never edited, so it takes this
+    # release's copy without a prompt, as rpm replaces an unmodified %config(noreplace) file; the comparison reads
+    # the pristine copy before this run overwrites it.
     ensure_dir 755 root root /etc/codex
     # A pristine copy of each goes to the datadir as well: the reference `ai-tools status` compares the live file
     # against (the manifest's managed_files key), beside the pristine skills and subagents.
@@ -2867,11 +2869,11 @@ do_install() {
     # is kept (read_settings_keep_refusal); any other is moved aside under a dated .bak name, named, and replaced
     # by the shipped file, and the operator is not asked to keep it. The keep prompt is reached inside the branch
     # the reader passed alone: the sticky directory keeps a root-owned file in place, where the name a set-aside
-    # or an absent file leaves is one the account can fill before the next step, so a file found there later is not
-    # offered to keep. The shipped file is installed with `-T`, which replaces a symlink planted at the name and refuses
-    # a directory there, where a plain install writes into the directory the link names. A kept file additionally has
-    # this version's hook DECLARATIONS reconciled into it, so keeping host tuning never costs a shipped hook
-    # (reconcile_hook_declarations); the permission rules it was kept for are not touched.
+    # or an absent file leaves is one the account can fill before the next step, so a file found there later
+    # is not offered to keep. The shipped file is installed with `-T`, which replaces a symlink planted at the name
+    # and refuses a directory there, where a plain install writes into the directory the link names. A kept file
+    # additionally has this version's hook DECLARATIONS reconciled into it, so keeping host tuning never costs a shipped
+    # hook (reconcile_hook_declarations); the permission rules it was kept for are not touched.
     local settings="${claude_config_dir}/settings.json" settings_existed=0 settings_kept=0 settings_refusal settings_aside
     [[ -e "${settings}" || -L "${settings}" ]] && settings_existed=1
     if (( settings_existed )); then
@@ -3007,8 +3009,8 @@ do_install() {
         find "/usr/share/ai-tools/${_kind}" -type f -exec chmod 644 {} +
     done
 
-    # The example tool-call audit rule: reference material an operator copies into /etc/audit/rules.d by hand. Not
-    # a managed asset (no seeding into the control plane) and not installed into the audit configuration.
+    # The example tool-call audit rule: reference material an operator copies into /etc/audit/rules.d by hand.
+    # Not a managed asset (no seeding into the control plane) and not installed into the audit configuration.
     log "/usr/share/ai-tools/audit (example audit rule, not enabled)"
     install -d -o root -g root -m 755 /usr/share/ai-tools/audit
     install -o root -g root -m 644 "${SCRIPT_DIR}/src/usr/share/ai-tools/audit/ai-tools-cmd.rules.example" \
@@ -3104,8 +3106,8 @@ do_install() {
             "Removes every approved project from the allowlist (the directories are untouched)."; then
         seed_result "${allowlist}" "${allowlist_existed}" 1
     else
-        # The seed is conf.lib.sh's, the same one `atr admin operators add` writes on a packaged host: the format
-        # marker alone, since ai-tools-project-registry(5) is the file's header.
+        # The seed is conf.lib.sh's, the same one `atr admin operators add` writes on a packaged host: the format marker
+        # alone, since ai-tools-project-registry(5) is the file's header.
         ai_tools_conf__get_allowlist_seed > "${allowlist}"
         chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${allowlist}"
         chmod 600 "${allowlist}"
@@ -3597,8 +3599,8 @@ operator_is_enrolled() {
 # So the prompt states what enrolment does not confer: `ai-tools-admin` enrols an account holding no grant later,
 # and a grant-holding operator claims its projects with the CLI's `--for` switch. The prompt names that switch alone,
 # without the claim verb carrying it, so respelling the verb in the resource grammar leaves behind no stale command
-# here, and writes the switch's target as a placeholder -- the account enrolled here runs such a claim more often than
-# it receives one.
+# here, and writes the switch's target as a placeholder -- the account enrolled here runs such a claim more often
+# than it receives one.
 #
 # operator_create_hint prints the useradd command, from the two sites that refuse an unresolvable name, keeping it
 # out of the prompt every install draws.

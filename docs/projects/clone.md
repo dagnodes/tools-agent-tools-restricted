@@ -17,8 +17,8 @@ Shallow-clones the repository at that path into the sandbox area,
 `/var/opt/ai-tools/sandbox-projects/<name>`, creates the branch the agent's
 commits will go to, and registers the clone in your project registry. The exact
 `git branch`, `git push` and `git clone` commands are shown for confirmation
-before any of them runs. The agent does not read the origin's history, no
-directory enclosing the clone needs a grant, and your real checkout is
+before any of them runs. The agent does not read the origin's history,
+no directory enclosing the clone needs a grant, and your real checkout is
 untouched — the reasons to pick this model over a claim in place are
 on [Project lifecycle](index.md).
 
@@ -43,8 +43,8 @@ atr projects clone ~/src/repo --from main --branch hotfix/login --dir repo-hotfi
 - `-y`, `--yes` — skips the final confirmation, `Create the sandbox clone?`,
   which defaults to Yes. The secret lockdown still asks.
 
-A flag left out is prompted for at a terminal and takes its default without
-one, so the command runs from a script. `man ai-tools` has the option
+A flag left out is prompted for at a terminal and takes its default
+without one, so the command runs from a script. `man ai-tools` has the option
 reference.
 
 ## Locked before it is opened <a id="ref-section-u2t8"></a>

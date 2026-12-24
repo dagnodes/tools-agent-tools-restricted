@@ -4,7 +4,7 @@
 # Socket-activated per-connection privilege bridge for the ai-tools sandbox.
 #
 # Spawned once per connection by ai-tools-handback@.service (Accept=yes socket activation) with the accepted AF_UNIX
-# socket as stdin AND stdout.  Serves one request then exits.
+# socket as stdin AND stdout. Serves one request then exits.
 #
 # Protocol (UTF-8, LF-terminated):
 #   request:   VERB SP ARGUMENT LF
@@ -27,7 +27,7 @@
 #     the allowlist, exclusions, and path constraints -- the helpers are the trust
 #     boundary and this handler does NOT duplicate that logic.
 #
-# stderr relay: the root helpers print NOTICE lines to stderr (e.g. when a secret-named file is detected).  This handler
+# stderr relay: the root helpers print NOTICE lines to stderr (e.g. when a secret-named file is detected). This handler
 # captures helper stderr, echoes each line to its own stderr (-> journal via StandardError=journal), and relays each
 # line as a MSG response line so the client can forward it to its own stderr, which the hooks forward to the agent
 # session -- preserving the NOTICE UX.
@@ -38,9 +38,9 @@
 # the root daemon writes the file; the agent-side client cannot (DAC), so it stays journald-only.
 #
 # Each journald record carries native fields beside its MESSAGE (AI_TOOLS_SESSION_UNIT, _VERB, _PATH, _RESULT), written
-# as one datagram to the journal socket.  The session unit is the field only this daemon can supply, since a root helper
+# as one datagram to the journal socket. The session unit is the field only this daemon can supply, since a root helper
 # does not run in the session's unit; the SO_PEERCRED uid authorizes a request and this value labels the record
-# afterwards.  See handback-bridge.rule.md.
+# afterwards. See handback-bridge.rule.md.
 #
 # Installed 750 root:root as ai-tools-handback, with @SANDBOX_USER@ substituted at install. Its domain rule is
 # handback-bridge.rule.md; its interpreter line, and why it does not pass `-I`, are cli.rule.md's (ref-section-g7c8).
@@ -62,8 +62,8 @@ _SANDBOX_USER = '@SANDBOX_USER@'
 # The daemon runs as root, so it can write it; the client runs as the agent and cannot (DAC), so the file trail is
 # the daemon's alone, while the client stays journald-only. _audit records the events a reader
 # of chown.log/setgid.log/symlink.log would NOT otherwise see -- rejected peers, malformed or refused requests, helper
-# timeouts/exec failures -- plus one line per served request, so the bridge's own activity is visible rather than
-# inferred from the helpers' logs.
+# timeouts/exec failures -- plus one line per served request, so the bridge's own activity is visible rather
+# than inferred from the helpers' logs.
 _LOG_FILE = '/var/log/ai-tools/handback.log'
 
 # sd-daemon log-level prefixes: systemd's journal stream parses a leading "<N>" as the syslog priority,
@@ -162,8 +162,8 @@ def _unit_name_or_empty(name, pid):
     # The component as a unit name, or '' where it is not one. Length first, then the character allowlist, so a long
     # crafted component is rejected without scanning it. _sanitize already stops a newline from forging a sibling field
     # in the journald datagram (see _journal_entry); this check sits in front of that one, and decides the difference
-    # between a record the field labels and a record it does not: a value that is not a valid unit name is not
-    # attribution, and an absent field is what this daemon reports when it does not know.
+    # between a record the field labels and a record it does not: a value that is not a valid unit name
+    # is not attribution, and an absent field is what this daemon reports when it does not know.
     #
     # A rejection is RECORDED, at the level malformed peer input takes here (rejected peers and malformed requests are
     # warnings; error is this daemon's own failures). systemd cannot name a unit outside this set, so a host produces
@@ -267,12 +267,12 @@ def _audit(level, msg, verb='', path='', result=''):
 _MAX_LINE = 8192
 
 # Seconds to wait for the client to send a request after the SO_PEERCRED check. A client that connects and then idles
-# would otherwise hold a root process forever.  SIGALRM interrupts the blocked read() at the OS level.
+# would otherwise hold a root process forever. SIGALRM interrupts the blocked read() at the OS level.
 _READ_TIMEOUT = 30
 
-# Wall-clock cap on a single helper invocation.  The SIGALRM only bounds the read phase; without this a helper
+# Wall-clock cap on a single helper invocation. The SIGALRM only bounds the read phase; without this a helper
 # that stalls (a SETGID walk over a huge tree, or realpath on a hung autofs/NFS mount) would hold a root process
-# indefinitely, and up to MaxConnections of them at once.  120s is far longer than any legitimate handback.
+# indefinitely, and up to MaxConnections of them at once. 120s is far longer than any legitimate handback.
 _HELPER_TIMEOUT = 120
 
 # Defensive bound on the argument length.  Every verb takes an absolute filesystem path; PATH_MAX is 4096, so anything
@@ -281,7 +281,7 @@ _HELPER_TIMEOUT = 120
 _MAX_ARG = 4096
 
 # Cap on how many helper-stderr lines are relayed back as MSG lines, so a helper bug that floods stderr cannot turn
-# into an unbounded write loop on the socket.  The current helpers emit at most a few lines.
+# into an unbounded write loop on the socket. The current helpers emit at most a few lines.
 _MAX_MSG_LINES = 50
 
 # Each verb is the argv of the root helper it dispatches to, the request's argument appended last. A helper with two
@@ -307,7 +307,7 @@ def _send(text):
 
 
 def main():
-    # Resolve the expected sandbox UID at startup.  Without the account there is no uid to authenticate a peer
+    # Resolve the expected sandbox UID at startup. Without the account there is no uid to authenticate a peer
     # against, so every request is refused rather than served unchecked.
     try:
         expected_uid = pwd.getpwnam(_SANDBOX_USER).pw_uid
@@ -316,8 +316,8 @@ def main():
         _send('ERR internal: unknown sandbox user %s' % _SANDBOX_USER)
         sys.exit(1)
 
-    # stdin (fd 0) is the accepted AF_UNIX socket.  Duplicate it into a socket object to call getsockopt(SO_PEERCRED),
-    # then close the dup so only fd 0 / sys.stdin remain for I/O.  struct ucred on Linux: { pid_t(i), uid_t(I), gid_t(I)
+    # stdin (fd 0) is the accepted AF_UNIX socket. Duplicate it into a socket object to call getsockopt(SO_PEERCRED),
+    # then close the dup so only fd 0 / sys.stdin remain for I/O. struct ucred on Linux: { pid_t(i), uid_t(I), gid_t(I)
     # }
     try:
         sock = socket.fromfd(sys.stdin.fileno(), socket.AF_UNIX, socket.SOCK_STREAM)
@@ -344,7 +344,7 @@ def main():
     global _session_unit
     _session_unit = _peer_user_unit(peer_pid)
 
-    # Read exactly one request line.  Two independent guards prevent this blocking forever or exhausting memory:
+    # Read exactly one request line. Two independent guards prevent this blocking forever or exhausting memory:
     #
     #   1. SIGALRM fires after _READ_TIMEOUT seconds and exits the process.
     #      The signal interrupts the blocked read() at the OS level (the Python
@@ -403,14 +403,14 @@ def main():
         _send('ERR malformed argument')
         sys.exit(1)
 
-    # Execute the matching root helper.  stdin=/dev/null forces the non-interactive branch (no TTY prompts) -- same
+    # Execute the matching root helper. stdin=/dev/null forces the non-interactive branch (no TTY prompts) -- same
     # as the previous `sudo ... </dev/null`. Capture stderr to relay NOTICE lines back to the client; also echo each
     # to this daemon's stderr so they reach the journal regardless (StandardError=journal in the service template).
     #
     # ValueError is raised when arg contains an embedded null byte: Python refuses to pass it to execve(2) because C
-    # strings are null-terminated.  The pre-filter already rejects NUL; catching it here as well keeps the exec guarded
+    # strings are null-terminated. The pre-filter already rejects NUL; catching it here as well keeps the exec guarded
     # when that filter changes. TimeoutExpired bounds a stalled helper at _HELPER_TIMEOUT; the child is killed
-    # and the request fails cleanly rather than pinning a root process.  stderr captured before the timeout is discarded
+    # and the request fails cleanly rather than pinning a root process. stderr captured before the timeout is discarded
     # with the child.
     try:
         result = subprocess.run(
@@ -435,9 +435,9 @@ def main():
         result.stderr.decode('utf-8', errors='replace') if result.stderr else ''
     )
     for line in stderr_text.splitlines()[:_MAX_MSG_LINES]:
-        # Sanitize before relaying: the helpers already reduce agent-named paths in their NOTICEs, but the daemon does
-        # not trust that -- a relayed line reaches journald AND the agent session's terminal, so it must not carry a raw
-        # control/escape byte here.
+        # Sanitize before relaying: the helpers already reduce agent-named paths in their NOTICEs, but the daemon
+        # does not trust that -- a relayed line reaches journald AND the agent session's terminal, so it must not carry
+        # a raw control/escape byte here.
         msg = _sanitize(line)
         sys.stderr.write(msg + '\n')          # → journal
         safe = msg.strip()[:500]

@@ -3,8 +3,8 @@
 # tests/unit/sweep-bound.sh
 # Unit test for the bound the Stop sweep puts on its walk: the session sweep every agent's hook runs selects the paths
 # whose status changed since the sweep marker (`find -cnewer`), so a file moved into the project -- renamed within one
-# filesystem, or moved from another -- is selected though its mtime is older than the marker. The live chain runs only
-# inside a claimed project (tests/manual/verify-live-flows.sh), so this file drives the bound's find shape
+# filesystem, or moved from another -- is selected though its mtime is older than the marker. The live chain runs
+# only inside a claimed project (tests/manual/verify-live-flows.sh), so this file drives the bound's find shape
 # over a fixture, with `-newer` as the control that misses both moves, and reads the session sweep library's source
 # for the bound it carries.
 #
@@ -586,9 +586,9 @@ fi
 # ── A file written during the sweep ──────────────────────────────────────────────────────────────────────────────────
 # The marker takes the scan's start time so that a file written while the walk runs is offered by the next pass. Pass
 # one's client waits, writes during.txt at its first offer, then waits again, so the walk ends after that write; pass
-# two records its offers. A marker stamped when the walk ended would be newer than during.txt, and pass two would not
-# offer it. The wait before the write clears the kernel's coarse clock, which stamps a ctime up to a tick behind
-# the fine clock `date` reads the scan's start from. during.txt goes into a subdirectory: the write changes
+# two records its offers. A marker stamped when the walk ended would be newer than during.txt, and pass two
+# would not offer it. The wait before the write clears the kernel's coarse clock, which stamps a ctime up to a tick
+# behind the fine clock `date` reads the scan's start from. during.txt goes into a subdirectory: the write changes
 # that directory's ctime, so pass two selects it and walks it again without the bound, as it walks a directory moved in.
 # before.txt, written ahead of pass one at the project's top and untouched since, is then the control pass two must not
 # offer.

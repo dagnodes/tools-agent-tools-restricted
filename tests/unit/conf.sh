@@ -270,11 +270,11 @@ check_split "the argument splitter leaves brackets in the items" "[a|b]|" "[a, b
 
 # --- ai_tools_conf__read_kind_list: a provider list item carries its kind
 #   --------------------------------------------------
-# Each key in the kind table takes items written <prefix><name> and hands its caller the bare names. An item without
-# its key's prefix -- the bare name an earlier release wrote, another kind's prefix, the prefix alone, a traversal after
-# it -- makes the whole list read as empty under MSG-X6F2, the less-access reading; a list the grammar refuses keeps
-# its own code; an absent key returns 1 with the caller's array untouched. Rows: <KEY> <line> <expected>, where
-# the expected value is the items joined by `|`, INVALID:<code>, or ABSENT.
+# Each key in the kind table takes items written <prefix><name> and hands its caller the bare names. An item without its
+# key's prefix -- the bare name an earlier release wrote, another kind's prefix, the prefix alone, a traversal after it
+# -- makes the whole list read as empty under MSG-X6F2, the less-access reading; a list the grammar refuses keeps its
+# own code; an absent key returns 1 with the caller's array untouched. Rows: <KEY> <line> <expected>, where the expected
+# value is the items joined by `|`, INVALID:<code>, or ABSENT.
 kind_conf="${TESTDIR}/kind.conf"
 while IFS=$'\t' read -r key line expected; do
     printf '%s\n' "${line}" > "${kind_conf}"
@@ -618,9 +618,9 @@ check_reason "a missing path is named as the cause"            "does not exist" 
 # The clause is owed exactly when this process's uid map is not the identity over the whole uid space, which the kernel
 # writes as the one line `0 0 4294967295` in the initial namespace (user_namespaces(7)). A rootless container runs
 # the suite under a translated map, so the expectation is read here, apart from the library under test, and the line is
-# matched as a regex so the reading does not depend on the IFS in force. An empty map is a namespace whose map is not
-# written yet, translated like any other. A map that does not read fails the case: every process has one on a kernel
-# with user namespaces, which each supported distribution's is.
+# matched as a regex so the reading does not depend on the IFS in force. An empty map is a namespace whose map
+# is not written yet, translated like any other. A map that does not read fails the case: every process has one
+# on a kernel with user namespaces, which each supported distribution's is.
 uid_map_lines=()
 if ! { mapfile -t uid_map_lines < /proc/self/uid_map; } 2>/dev/null; then
     fail "/proc/self/uid_map did not read, so this run's uid map is unknown and the namespace clause is not checked"
@@ -846,9 +846,9 @@ fi
 rm -f -- "${lf_clock}"
 
 # --- What a reader takes as a baseline copy -----------------------------------------------------
-# A copy is read only where root wrote it and no other account can replace it since: the agent's configuration
-# directory is sticky and sandbox-group-writable, so that account can create an entry under a copy's name there. The
-# directory test is the one the exclusion resolver holds a link's directories to, with the owner as its argument.
+# A copy is read only where root wrote it and no other account can replace it since: the agent's configuration directory
+# is sticky and sandbox-group-writable, so that account can create an entry under a copy's name there. The directory
+# test is the one the exclusion resolver holds a link's directories to, with the owner as its argument.
 held_is() {
     local expected="$1" what="$2" status=0
     shift 2
@@ -1001,10 +1001,10 @@ else
 fi
 rm -f -- "${of}".*
 
-# A fresh copy written in the second a .rpmnew carries ties it, and the package copy wins a tie, so the call stamps
-# its copy again until it is the newest. tied_reference <restamp> runs the call in a subshell whose
-# ai_tools_conf__match_permissions, the step between the copy's write and its link, gives the copy the .rpmnew's time,
-# so the tie holds whichever second the copy is written in; `held` also keeps the re-stamp at that time.
+# A fresh copy written in the second a .rpmnew carries ties it, and the package copy wins a tie, so the call stamps its
+# copy again until it is the newest. tied_reference <restamp> runs the call in a subshell
+# whose ai_tools_conf__match_permissions, the step between the copy's write and its link, gives the copy the .rpmnew's
+# time, so the tie holds whichever second the copy is written in; `held` also keeps the re-stamp at that time.
 tied_reference() (
     local restamp="$1"
     printf 'B\n' > "${of}.rpmnew"; touch -d "@$(date +%s)" "${of}.rpmnew"
@@ -1076,9 +1076,9 @@ else
 fi
 
 # --- New options in a kept KEY=value config ---------------------------------------------------
-# A kept config never gains a key a new version documents, so an install has to SAY which options the operator has not
-# seen. It must not say it twice: a key already set, or deliberately commented out, has been seen, and re-announcing it
-# every upgrade is the noise that makes an operator stop reading the install output.
+# A kept config never gains a key a new version documents, so an install has to SAY which options the operator
+# has not seen. It must not say it twice: a key already set, or deliberately commented out, has been seen,
+# and re-announcing it every upgrade is the noise that makes an operator stop reading the install output.
 shipped_conf="${TESTDIR}/shipped.conf"
 cat > "${shipped_conf}" <<'CONF'
 # A documented option, shipped commented-out as its own default.
@@ -1196,8 +1196,9 @@ fi
 
 # --- The gate's read: ai_tools_conf__load_allowlist + ai_tools_conf__is_path_excluded ---------------
 # The launch wrapper and every walking helper take their two arrays from this loader. Under test is the union rule
-# for an exclusion -- the written form always, the resolved form only through a symlink the sandbox account can neither
-# remove nor replace -- and that any other link refuses the whole read (the section comment in conf.lib.sh states why).
+# for an exclusion -- the written form always, the resolved form only through a symlink the sandbox account
+# can neither remove nor replace -- and that any other link refuses the whole read (the section comment in conf.lib.sh
+# states why).
 ld_root="${TESTDIR}/ld"
 mkdir -p "${ld_root}/proj/sub/deep" "${ld_root}/proj/private" "${ld_root}/proj/stale"
 # The owner's sub-link sits in directories only the owner writes, under a sticky /tmp, which the walk accepts.
@@ -1362,8 +1363,8 @@ else
     fail "an empty exclusion array excluded a path"
 fi
 # The matcher takes the exclusion array by name, so a caller's array named like one of the matcher's own locals would
-# resolve to that local and read as no pattern. The names a caller is likeliest to use, with the ld_excluded rows as
-# the control; each array holds one plain exclusion.
+# resolve to that local and read as no pattern. The names a caller is likeliest to use, with the ld_excluded rows
+# as the control; each array holds one plain exclusion.
 ld_ok=true
 for ld_array_name in entry path; do
     declare -a "${ld_array_name}=(\"\${ld_root}/proj/private\")"
@@ -1374,9 +1375,9 @@ for ld_array_name in entry path; do
     unset "${ld_array_name}"
 done
 ${ld_ok} && pass "an exclusion array named 'entry' or 'path' covers its path and no other"
-# A match the library cannot make is not "not excluded": without the glob predicate the finder returns 2 and the
-# matcher returns the finder's status with its code, where reading the entry as a literal path would cover none of
-# the directories a glob names; a finder returning any status but 0 or 1 propagates the same way. The matcher's 1
+# A match the library cannot make is not "not excluded": without the glob predicate the finder returns 2 and the matcher
+# returns the finder's status with its code, where reading the entry as a literal path would cover none
+# of the directories a glob names; a finder returning any status but 0 or 1 propagates the same way. The matcher's 1
 # for a path no entry covers is the control.
 ld_rc="$( ( unset -f ai_tools_conf__has_glob_characters
             ai_tools_conf__find_covering_path "${ld_root}/proj/private/k" "${ld_root}/proj/private" >/dev/null 2>&1; echo $? ) )"
@@ -1489,8 +1490,8 @@ check_entry "a quoted path may be commented"       '/home/me/a b'           '"/h
 # An interior # with no preceding whitespace is part of the path, matching the KEY=value rule -- a directory literally
 # named proj#2 keeps working unquoted.
 check_entry "an interior # needs no quotes"        '/home/me/proj#2'        '/home/me/proj#2'
-# An unmatched quote is taken verbatim rather than truncating the path at some later character, so a typo cannot
-# silently shorten an allowlist entry into a broader one.
+# An unmatched quote is taken verbatim rather than truncating the path at some later character, so a typo
+# cannot silently shorten an allowlist entry into a broader one.
 check_entry "an unmatched quote is taken as-is"    '/home/me/project'       '"/home/me/project'
 
 # --- The registry grammar: the marker, the resolver, the validator, the loader's kinds ---------
@@ -1643,9 +1644,9 @@ else
     fail "a zero-padded major 01 was refused: $(cat "${TESTDIR}/reg.err")"
 fi
 
-# nul_refused <line-number> <desc> <printf-format> : a file printf writes from <printf-format> (the marker as its %s)
-# is refused with status 3 as control-character at <line-number>. bash's `read` drops a NUL byte, so the line is
-# written through printf's own `\0` escape rather than through refused_line.
+# nul_refused <line-number> <desc> <printf-format> : a file printf writes from <printf-format> (the marker as its %s) is
+# refused with status 3 as control-character at <line-number>. bash's `read` drops a NUL byte, so the line is written
+# through printf's own `\0` escape rather than through refused_line.
 nul_refused() {
     local rc=0 err
     # shellcheck disable=SC2059  # the format is the fixture: it carries the \0 escape
@@ -1712,11 +1713,11 @@ else
     fail "a tr that fails: validator rc ${rc}, loader probe ${scan_rc} (8 = loader not 1, 9 = an array kept entries): $(cat "${TESTDIR}/reg.err")"
 fi
 
-# One open per read: the loader and the membership reader validate and read one inode. A `tr` standing in for the
-# control-byte scan renames a replacement over the registry once the scan has opened the file, so a reader that opens
-# the name again reads the replacement -- one holding /pri<NUL>vate, which `read` takes as /private, and one holding
-# a relative entry naming a directory under the working directory. The pinned reader returns the original's entries
-# and reads neither; the same stub with no replacement waiting is the control.
+# One open per read: the loader and the membership reader validate and read one inode. A `tr` standing
+# in for the control-byte scan renames a replacement over the registry once the scan has opened the file, so a reader
+# that opens the name again reads the replacement -- one holding /pri<NUL>vate, which `read` takes as /private, and one
+# holding a relative entry naming a directory under the working directory. The pinned reader returns the original's
+# entries and reads neither; the same stub with no replacement waiting is the control.
 pin_dir="${TESTDIR}/pin"; mkdir -p "${pin_dir}/proj" "${pin_dir}/private" "${pin_dir}/cwd/rel"
 pin_reg="${pin_dir}/project-registry"
 pin_proj="$(realpath -e "${pin_dir}/proj")"
@@ -2026,8 +2027,8 @@ for kind in '%' '!'; do
 done
 
 # add writes a line the grammar reads back as the path, or does not write: a glob character, a control byte or both
-# quote characters in a directory name would put a line in the file that refuses the whole registry for every reader
-# (4, no write); a space, a ` #` or a `'` is double-quoted and a `"` single-quoted, so the line reads back as the path.
+# quote characters in a directory name would put a line in the file that refuses the whole registry for every reader (4,
+# no write); a space, a ` #` or a `'` is double-quoted and a `"` single-quoted, so the line reads back as the path.
 seed_al "@ ${P2}"
 add_before="$(cat "${AL}")"
 for add_name in 'odd*name' 'a?b' '[x]' "q\"q'q" $'c\x01d'; do
@@ -2090,8 +2091,8 @@ else
     fail "the reader: rc ${unrenderable_rc}, line '${unrenderable_line}'"
 fi
 # Given the path whose entry the caller removes, the reader does not count that entry's own line, since the removal
-# deletes it before it renders the rest; another line the writer cannot write back is still named, and the removal of
-# the line's own entry succeeds and leaves the rest canonical.
+# deletes it before it renders the rest; another line the writer cannot write back is still named, and the removal
+# of the line's own entry succeeds and leaves the rest canonical.
 rc_is 1 "given the path of the one unrenderable line, the reader returns 1" \
     ai_tools_conf__find_unrenderable_registry_line "${AL}" "${TESTDIR}/names/q\"q'q"
 seed_al "@ ${P1}" "@ ${TESTDIR}/names/q\"q'q" "% ${TESTDIR}/names/r\"r'r"
@@ -2103,8 +2104,8 @@ if [[ "${unrenderable_rc}" -eq 0 && "${unrenderable_line}" == "% ${TESTDIR}/name
 else
     fail "the reader given a path: rc ${unrenderable_rc}, line '${unrenderable_line}'"
 fi
-# The reader prints the line raw, an end-of-line comment and its control bytes included; the CLI's report is what
-# replaces them for display.
+# The reader prints the line raw, an end-of-line comment and its control bytes included; the CLI's report is
+# what replaces them for display.
 seed_al "@ ${P1}" "@ ${TESTDIR}/names/q\"q'q # note "$'\e'"[2J"
 unrenderable_line="$(ai_tools_conf__find_unrenderable_registry_line "${AL}")" || true
 if [[ "${unrenderable_line}" == "@ ${TESTDIR}/names/q\"q'q # note "$'\e'"[2J" ]]; then
@@ -2244,9 +2245,9 @@ rc_is 0 "disable disables a project nested in a listed one" ai_tools_conf__allow
 state_is disabled "${SUB}" "the nested project reads as disabled"
 state_is enabled   "${P1}"  "the enclosing project stays enabled"
 
-# Neither verb invents an entry: enabling or disabling a path the file does not name would register a project without
-# claiming it (no secret scan, no ACL, no label). A '!' line excludes its path, never a disabled project, so enable does
-# not lift it and disable does not disable it.
+# Neither verb invents an entry: enabling or disabling a path the file does not name would register a project
+# without claiming it (no secret scan, no ACL, no label). A '!' line excludes its path, never a disabled project,
+# so enable does not lift it and disable does not disable it.
 seed_al "@ ${P2}" "! ${SUB}"
 rc_is 2 "enable refuses an absent path"         ai_tools_conf__allowlist_enable  "${AL}" "${P1}"
 rc_is 2 "disable refuses an absent path"        ai_tools_conf__allowlist_disable "${AL}" "${P1}"
@@ -2332,9 +2333,8 @@ fi
 # --- The migration from allowed-projects ------------------------------------------------------
 # `system post-upgrade` runs it unattended, so every assertion is about a way it could lose or change an entry, or leave
 # the host with no registry a reader trusts: the new file is the canonical form of every entry, kind and written path
-# kept, the old
-# file becomes the dated backup only after the new one reads back, an interrupted run's `projects` is replaced
-# from the source, and a source the grammar or the lstat refuses is left alone with no `projects` written.
+# kept, the old file becomes the dated backup only after the new one reads back, an interrupted run's `projects` is
+# replaced from the source, and a source the grammar or the lstat refuses is left alone with no `projects` written.
 section "conf: the migration from allowed-projects (unit)"
 
 if ! declare -F ai_tools_conf__migrate_registry >/dev/null 2>&1 \
@@ -2343,8 +2343,8 @@ if ! declare -F ai_tools_conf__migrate_registry >/dev/null 2>&1 \
     finish; exit
 fi
 mig="${TESTDIR}/mig"; mkdir -p "${mig}/proj/vendor" "${mig}/disabled"
-# Every line shape a legacy file holds: a comment, a blank, a plain, a commented, an indented and a quoted entry,
-# a '!' line inside a project, a top-level '!' (a project disabled before the upgrade), a glob '!' line, and a last line
+# Every line shape a legacy file holds: a comment, a blank, a plain, a commented, an indented and a quoted entry, a '!'
+# line inside a project, a top-level '!' (a project disabled before the upgrade), a glob '!' line, and a last line
 # without its newline.
 mig_lines=( "# my projects" "" "${mig}/proj" "${mig}/other   # why" "   ${mig}/indented" "\"${mig}/a b\"" \
             "!${mig}/proj/vendor" "!${mig}/disabled" "!${mig}/*/cache" )
@@ -2410,8 +2410,8 @@ else
     fail "the single-quoted legacy line migrated as:"$'\n'"$(cat "${mig}/project-registry" 2>/dev/null)"
 fi
 rm -f "${mig}"/allowed-projects.*.bak "${mig}/project-registry"
-# A top-level '!' line's note names the '%' line the operator types: the written spelling, a link kept as a link,
-# quoted as the formatter quotes it, so the hint parses back as a disabled project naming the source's path.
+# A top-level '!' line's note names the '%' line the operator types: the written spelling, a link kept as a link, quoted
+# as the formatter quotes it, so the hint parses back as a disabled project naming the source's path.
 mkdir -p "${mig}/a # b" "${mig}/q\"x"; ln -sfn "${mig}/disabled" "${mig}/disabled-link"
 printf '%s\n' "!\"${mig}/a # b\"" "!'${mig}/q\"x'" "!${mig}/disabled-link" > "${mig}/allowed-projects"
 chmod 600 "${mig}/allowed-projects"

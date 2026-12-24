@@ -7,8 +7,8 @@
 · [Permissions](permissions.md) — [all docs](../index.md)
 
 How a secret-named file is kept out of the agent's reach, when the scan
-that finds one runs on its own, and what the pattern set can and cannot
-recognize.
+that finds one runs on its own, and what the pattern set can
+and cannot recognize.
 
 ```bash
 atr projects lockdown ~/src/api   # scan for secret-named files and lock what it finds
@@ -18,9 +18,9 @@ Lists every file under the project whose name matches a secret pattern, outside
 the paths you exempt, and once you confirm makes each one yours alone,
 which takes the agent's read away. It runs through `sudo`; its question
 defaults to No, and `-y` answers it. Run it after adding a credential file
-to a claimed tree, or before re-running a claim that stopped. Without
-a directory it acts on the project the current directory is in, named on its
-first line.
+to a claimed tree, or before re-running a claim that stopped.
+Without a directory it acts on the project the current directory is in, named
+on its first line.
 
 ## A secret-named file is locked, not shared
 
@@ -33,8 +33,8 @@ to the shared ownership every other file gets ([Permissions](permissions.md)),
 and the session and the operation log each record that it did.
 
 The same scan runs **before** a claim or a clone grants anything, as the first
-`sudo` prompt of the run, and declining it stops the command, so access is
-never granted over exposed secrets. The gate is
+`sudo` prompt of the run, and declining it stops the command, so access
+is never granted over exposed secrets. The gate is
 [ref-section-u5h3](../../.claude/rules/cli.rule.md#ref-section-u5h3).
 
 ## What the walk covers
@@ -94,9 +94,9 @@ under an owner-only directory, a path an excluded line of your project registry
 covers, and a path the first list names. Where the project directory is itself
 owner-only, a line says so, and the second list is empty.
 
-A sealed path a `!` line covers ends with `(exempt by !` and the line. No
-lockdown opens it, so it stays sealed until `atr projects secrets unlock` opens
-it, which checks each path first
+A sealed path a `!` line covers ends with `(exempt by !` and the line.
+No lockdown opens it, so it stays sealed until `atr projects secrets unlock`
+opens it, which checks each path first
 ([ref-section-g3q3](unlock.md#ref-section-g3q3)).
 
 The preview is text for you to read, and its wording changes between releases;
@@ -229,12 +229,12 @@ neither enters a locked directory nor moves it into another directory, since
 each needs access the directory's mode withholds; it can still rename
 the directory beside itself.
 
-`atr projects secrets unlock` opens what sits at the name you type, and does
-not tell a file moved there from the one you locked: the moved file carries
-the owner and the mode of a file locked in place. Read a file before you unlock
-it, with no session running in the project. A real secret belongs outside every
-claimed project; where one has to sit inside a project, keep it in a directory
-you lock ([Lock](lock.md)).
+`atr projects secrets unlock` opens what sits at the name you type,
+and does not tell a file moved there from the one you locked: the moved file
+carries the owner and the mode of a file locked in place. Read a file
+before you unlock it, with no session running in the project. A real secret
+belongs outside every claimed project; where one has to sit inside a project,
+keep it in a directory you lock ([Lock](lock.md)).
 
 ## A project directory named like a secret <a id="ref-section-m2p8"></a>
 

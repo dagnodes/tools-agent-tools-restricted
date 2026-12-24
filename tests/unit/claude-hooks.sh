@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/claude-hooks.sh
-# Unit test for the reply claude-code's PostToolUse hook gives when the root helper prints a NOTICE. Claude Code does
-# not pass a hook's stderr to the model at exit 0, so a secret-file NOTICE reaches the session only through the hook's
-# JSON reply: the hook keeps what the handback client relays, and when a relayed line is a message code it prints one
-# PostToolUse reply carrying the helper's lines as additionalContext and the first of them as systemMessage.
-# The functions are read out of the checkout's hook as text and driven with the client stubbed as a shell function,
-# so no socket or root helper is reached. Needs jq, which the hook needs too. Runs unprivileged or as root.
+# Unit test for the reply claude-code's PostToolUse hook gives when the root helper prints a NOTICE. Claude Code
+# does not pass a hook's stderr to the model at exit 0, so a secret-file NOTICE reaches the session
+# only through the hook's JSON reply: the hook keeps what the handback client relays, and when a relayed line is
+# a message code it prints one PostToolUse reply carrying the helper's lines as additionalContext and the first of them
+# as systemMessage. The functions are read out of the checkout's hook as text and driven with the client stubbed
+# as a shell function, so no socket or root helper is reached. Needs jq, which the hook needs too. Runs unprivileged
+# or as root.
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 
@@ -25,8 +26,8 @@ functions="${TESTDIR}/functions.sh"
     extract_function "${HOOK}" hand_back_path
     extract_function "${HOOK}" emit_notice_context
 } > "${functions}"
-# A hook without the two functions or the bound is a hook this file's cases cannot drive: say so and stop, rather than
-# let the first case end the file on an undefined function.
+# A hook without the two functions or the bound is a hook this file's cases cannot drive: say so and stop, rather
+# than let the first case end the file on an undefined function.
 if ! grep -q '^hand_back_path() {' "${functions}" || ! grep -q '^emit_notice_context() {' "${functions}" \
         || ! grep -qE '^readonly MAX_NOTICE_CONTEXT_LENGTH=[0-9]+$' "${functions}"; then
     fail "the hook does not define hand_back_path, emit_notice_context and MAX_NOTICE_CONTEXT_LENGTH"

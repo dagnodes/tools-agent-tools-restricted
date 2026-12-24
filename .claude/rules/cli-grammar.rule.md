@@ -20,9 +20,9 @@ packages contribute), the short command `atr` over the two, `ai-tools(1)` and `a
 [confinement](confinement.rule.md) for the SELinux group verbs, [dotnet](dotnet.rule.md) for the .NET integration. This
 rule covers only how a command is spelled and how it projects onto an HTTP surface.
 
-The surface is **resource-oriented and isomorphic to a REST API**, so an HTTP layer can be mapped onto it without
-renaming anything. That constraint is what fixes [the rules](#the-rules); each one is a CLI spelling with an unambiguous
-URI on the other side.
+The surface is **resource-oriented and isomorphic to a REST API**, so an HTTP layer can be mapped onto it
+without renaming anything. That constraint is what fixes [the rules](#the-rules); each one is a CLI spelling
+with an unambiguous URI on the other side.
 
 ## The rules
 
@@ -134,19 +134,19 @@ list, and a place in the packaging `%files` — for a command that is already a 
 ### A provider package owns a domain
 
 `ai-tools-admin` ships in `ai-tools-base`, which is installed without knowing which `ai-tools-agents-*`
-or `ai-tools-integration-*` packages a host will add, so it **MUST discover the domains it dispatches rather than
-enumerate them**. Base owns the first words of the admin command rows in `help.lib.sh` — `operators`, `selinux`,
+or `ai-tools-integration-*` packages a host will add, so it **MUST discover the domains it dispatches rather
+than enumerate them**. Base owns the first words of the admin command rows in `help.lib.sh` — `operators`, `selinux`,
 `system`, `status`, `assets`, `stop` — and reserves `help`, which the help resolution answers ahead of the root check.
 A provider package contributes one domain named for the provider, the same token it takes in `agents.d`/`integrations.d`
 and in `operator.conf`. The dotnet integration owns `dotnet`, so `dotnet bootstrap` and `dotnet tools install <pkg>` are
 `ai-tools-admin` commands on a host that installed it and absent on one that did not.
 
-A contributed command is **root-only** like every other command on this binary, which is why it lives here rather than
-in a binary of its own. A domain is an executable at `/usr/local/lib/ai-tools/admin-commands.d/<name>`, whose basename
-is the token; `ai-tools-admin` **execs** it with the remaining arguments rather than sourcing it, so each fragment keeps
-its own `set -euo pipefail`, root guard and logging and cannot collide with the dispatcher's function names.
-The mechanism — the trust predicate, the manifest key behind each domain's help line, and what a provider package ships
-— is in [providers](providers.rule.md).
+A contributed command is **root-only** like every other command on this binary, which is why it lives here rather
+than in a binary of its own. A domain is an executable at `/usr/local/lib/ai-tools/admin-commands.d/<name>`,
+whose basename is the token; `ai-tools-admin` **execs** it with the remaining arguments rather than sourcing it, so each
+fragment keeps its own `set -euo pipefail`, root guard and logging and cannot collide with the dispatcher's function
+names. The mechanism — the trust predicate, the manifest key behind each domain's help line, and what a provider package
+ships — is in [providers](providers.rule.md).
 
 The rules that bind that surface:
 
@@ -180,8 +180,8 @@ changes a security contract rather than a user surface.
 
 ## When a resource takes the `system` domain
 
-`ai-tools-admin` refuses a non-root caller, which already tells the reader the surface is privileged, so `system` does
-not mark privilege and most resources do without it. A resource takes the prefix when either test holds:
+`ai-tools-admin` refuses a non-root caller, which already tells the reader the surface is privileged, so `system`
+does not mark privilege and most resources do without it. A resource takes the prefix when either test holds:
 
 - its name **collides** with a resource a public API would plausibly expose, or
 - it is **internal plumbing** — labels, cgroup paths, SELinux contexts, entrypoints — rather than something an operator
@@ -196,8 +196,8 @@ by the SELinux domain.
 is what `/admin` carries ([The `/admin` namespace](#the-admin-namespace)); `system` does not mark it.
 
 Depth is the second reason not to over-prefix: Azure caps a URI at collection/item/collection and Zalando limits nesting
-to one level. A custom method does not add a level against that budget, and `/admin` is a surface prefix rather than
-a nesting level, so `selinux groups enable <name>` projects to `/admin/selinux/groups/{name}:enable` — the surface
+to one level. A custom method does not add a level against that budget, and `/admin` is a surface prefix rather
+than a nesting level, so `selinux groups enable <name>` projects to `/admin/selinux/groups/{name}:enable` — the surface
 prefix, a domain prefix, one collection, one item. Adding `system` on top would deepen the **path** for a command
 an operator types to unblock a build. `assets` is the one surface past that budget:
 `/admin/assets/sets/{set}/{kind}/{name}` is the surface prefix, a domain prefix and two collection-item pairs, accepted
@@ -250,8 +250,8 @@ noun, no id. A `status` command therefore projects as `GET /status`, never `:sta
 being an RPC method name rather than a path segment (`:relabel`, `:validateManifest`); the CLI keeps **kebab-case**
 for readability. The admin surface carries `/admin` on both sides, as the word `admin` after `atr` and as the first URI
 segment, and the `system` domain is the one prefix both sides keep for a reason of its own ([When a resource takes
-the `system` domain](#when-a-resource-takes-the-system-domain)). Method names stay concise: `:relabel`, not
-`:performRelabelOnAllEntrypoints`.
+the `system` domain](#when-a-resource-takes-the-system-domain)). Method names stay concise: `:relabel`,
+not `:performRelabelOnAllEntrypoints`.
 
 ## The `/admin` namespace
 
@@ -336,8 +336,8 @@ from the root-owned file or directory that holds them, and each name is held to 
 `compgen -W`, which expands the words it is given. Running either program on each Tab would put its gates
 in an operator's prompt, and sourcing `help.lib.sh` would load the trust libraries into the completing shell.
 
-The completion's `atr` name is one of the names the short command takes, so the installers replace and remove it only
-in this project's form (`install.sh`'s `ATR_NAMES`).
+The completion's `atr` name is one of the names the short command takes, so the installers replace and remove it
+only in this project's form (`install.sh`'s `ATR_NAMES`).
 
 ## Why not
 
@@ -367,8 +367,8 @@ in this project's form (`install.sh`'s `ATR_NAMES`).
 - [AIP-122](https://google.aip.dev/122) — plural collection identifiers.
 - [AIP-136](https://google.aip.dev/136) — custom methods: the `:verb` form, verb-noun method names, camelCase
   after the colon, `POST` unless side-effect free.
-- [AIP-121](https://google.aip.dev/121) — prefer standard methods; custom methods only where a standard one cannot
-  express the intent.
+- [AIP-121](https://google.aip.dev/121) — prefer standard methods; custom methods only where a standard one
+  cannot express the intent.
 - [Azure API design](https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design) and [Zalando
   RESTful API Guidelines](https://opensource.zalando.com/restful-api-guidelines/) — plural collection URIs, nesting
   depth, singular reserved for singletons.

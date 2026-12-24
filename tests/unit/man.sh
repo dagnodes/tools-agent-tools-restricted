@@ -31,8 +31,8 @@
 #
 # ai-tools-admin(8) takes checks (1), (2) and (5).
 #
-# Pure text comparison of the source files and the help library's rows, read in a shell of their own -- no root, no
-# install dependency, and neither command is executed. Validates the repo sources directly, falling back
+# Pure text comparison of the source files and the help library's rows, read in a shell of their own -- no root,
+# no install dependency, and neither command is executed. Validates the repo sources directly, falling back
 # to the installed files outside a checkout (a page may be gzipped there).
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -64,10 +64,11 @@ help_commands() { help_list ai_tools_help__list_commands "$1" | cut -f1 | sort -
 
 # man_commands <page>: the command paths the page's COMMANDS section documents, one per line. A command is the .B line
 # opening each TOP-LEVEL .TP entry, up to its first argument placeholder (`\fR[\fIuser\fR]`), which the same .B line
-# carries so the tag renders as one unit. Three things must not be read as commands: the rest of that opening line (the
-# command's own options), the prose under it (which names other commands), and the nested .TP entries inside an .RS/.RE
-# block, which are that command's per-option reference and are where a per-command option belongs -- under the command
-# it applies to, not in a flat list that separates it from the only command it means anything for. Hence the depth
+# carries so the tag renders as one unit. Three things must not be read as commands: the rest of that opening line
+# (the command's own options), the prose under it (which names other commands), and the nested .TP entries inside
+# an .RS/.RE block, which are that command's per-option reference and are where a per-command option belongs --
+# under the command it applies to, not in a flat list that separates it from the only command it means anything for.
+# Hence the depth
 # counter.
 man_commands() {
     man_section "$1" COMMANDS \
@@ -240,8 +241,8 @@ check_admin_page() {
 check_admin_page
 
 # ── ai-tools-providers(5) ───────────────────────────────────────────────────────
-# The provider manifests carry a pointer to this page and no key documentation of their own, so the page is the only
-# statement of what a key means. Two directions keep it honest: every key a shipped manifest sets is documented
+# The provider manifests carry a pointer to this page and no key documentation of their own, so the page is
+# the only statement of what a key means. Two directions keep it honest: every key a shipped manifest sets is documented
 # under KEYS, and every key documented there is one some shipped manifest sets or some shipped reader reads --
 # a documented key neither uses is a stale entry or a typo, and a used key the page lacks is an operator reading a file
 # the manual does not explain. Keys are read with the same parser the tooling uses (ai_tools_conf__read_keys),
@@ -335,13 +336,13 @@ check_providers_page() {
 check_providers_page
 
 # ── The seeded operator files: ai-tools-project-registry(5), ai-tools-secret-patterns(5) ──────────────────
-# The header each *_seed function in conf.lib.sh prints is written into an operator's file once, at enrolment, and no
-# upgrade rewrites it -- so the reference lives in the page, which the package replaces on every upgrade, and the header
-# stays a pointer. check_seed_header holds that shape for the secret-patterns header: the header is short (the cap is
-# what stops it regrowing into a second reference), it names its page, and it is comment-only, so a seeded file
-# registers no entry. The registry's seed is the format marker alone, and its page is its header.
-# Each page then has its EXAMPLES read through the parser its file is read with, so an example the manual shows is one
-# the file accepts, and its .TH version field checked.
+# The header each *_seed function in conf.lib.sh prints is written into an operator's file once, at enrolment,
+# and no upgrade rewrites it -- so the reference lives in the page, which the package replaces on every upgrade,
+# and the header stays a pointer. check_seed_header holds that shape for the secret-patterns header: the header is short
+# (the cap is what stops it regrowing into a second reference), it names its page, and it is comment-only, so a seeded
+# file registers no entry. The registry's seed is the format marker alone, and its page is its header. Each page then
+# has its EXAMPLES read through the parser its file is read with, so an example the manual shows is one the file
+# accepts, and its .TH version field checked.
 readonly SEED_HEADER_MAX_LINES=15
 
 # man5_path <name>: the repo page, or the installed page (possibly gzipped) outside a checkout.
@@ -394,8 +395,8 @@ check_allowlist_page() {
     if ! source "${CONF_LIB}" 2>/dev/null || ! declare -F ai_tools_conf__parse_path_entry >/dev/null 2>&1; then
         skip "ai-tools-project-registry seed header" "conf.lib.sh not loadable from ${CONF_LIB}"; return
     fi
-    # The registry's seed is the format marker alone: its grammar has no comment line but the marker, so the page is
-    # its header.
+    # The registry's seed is the format marker alone: its grammar has no comment line but the marker, so the page is its
+    # header.
     if [[ "$(ai_tools_conf__get_allowlist_seed)" == "$(ai_tools_conf__get_registry_marker)" ]]; then
         pass "the seeded ai-tools-project-registry file is the format marker alone"
     else
@@ -605,10 +606,10 @@ check_messages_page
 # ── ai-tools-messages(7): the "documented in" pointer renders documents alone ──────────────────
 # The catalog documents what the tree emits and leaves development material out, so a code's pointer names a manual
 # or a document, at the path the package installs it, and never a rule, a test or a source file -- an operator reads
-# about a code in a manual, while the index's cited-by column lists every kind. The case supplies what the tree does not
-# hold: a Markdown file under `tests/`, which is the citation a `*.md` catch-all would render. Driven through `print`,
-# which reads the index named on the command line, so the filter is exercised over a fixture catalog and the committed
-# page is untouched.
+# about a code in a manual, while the index's cited-by column lists every kind. The case supplies what the tree
+# does not hold: a Markdown file under `tests/`, which is the citation a `*.md` catch-all would render. Driven
+# through `print`, which reads the index named on the command line, so the filter is exercised over a fixture catalog
+# and the committed page is untouched.
 section "man page: ai-tools-messages(7) renders a document pointer and drops a rule and a test (unit)"
 check_messages_pointers() {
     if [[ ! -r "${MESSAGES_GEN}" ]]; then
@@ -870,9 +871,10 @@ arg_shape() {
         -e 's/^<?[A-Za-z][A-Za-z0-9_-]*>?(\.\.\.)?$/X\1/'
 }
 
-# check_arg_shapes <program> <page> <SECTION>: every command the page and the help both document must agree on whether
-# its positional argument is optional and whether it repeats. A tag line answers for a command only where the text
-# after the path is not another command word, so `projects` is not paired with the `projects create` tag.
+# check_arg_shapes <program> <page> <SECTION>: every command the page and the help both document must agree
+# on whether its positional argument is optional and whether it repeats. A tag line answers for a command
+# only where the text after the path is not another command word, so `projects` is not paired with the `projects create`
+# tag.
 check_arg_shapes() {
     local program="$1" page="$2" what="$3" cmd args help_shape man_shape mismatch="" pairs=0
     if [[ ! -r "${HELP_LIB}" || ! -r "${page}" ]]; then

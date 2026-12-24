@@ -10,9 +10,9 @@
 # a canary directory outside the fixture home, owned by the account, and asserts it intact: a link as the target, links
 # inside the tree, and the swap race, where a loop running as the account flips a deep directory for a link
 # to the canary while the remover walks. The same loop against a removal that walks by path is run as a control and its
-# outcome recorded with `note`: it shows the race is reachable on this host, and a race that did not fire there does not
-# fail the file. Each refusal is driven -- root and the projects user as the caller, an untrusted home, a symlinked
-# parent, an undeclared group, a non-directory -- and asserted to leave the tree as it was.
+# outcome recorded with `note`: it shows the race is reachable on this host, and a race that did not fire there
+# does not fail the file. Each refusal is driven -- root and the projects user as the caller, an untrusted home,
+# a symlinked parent, an undeclared group, a non-directory -- and asserted to leave the tree as it was.
 #
 # The pure half -- the launch decision, the state round trip through the defensive reader, the status verdict, the size
 # format, and the guard and tool paths read as source -- runs unprivileged. The removals need root, which builds

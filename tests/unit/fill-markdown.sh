@@ -3,20 +3,21 @@
 # tests/unit/fill-markdown.sh
 # Unit test for the pinned ai-tools-assets-tools release's formatters/fill-markdown.py, the Markdown filler,
 # and formatters/verify-reflow.py, the gate that proves a reflow changed line breaks alone. The filler and the gate are
-# pinned in one file because a defect in either looks the same from outside: a filler that damages a shape the gate does
-# not read passes, and a filler that silently copies a region through leaves a clean gate and an unformatted file.
+# pinned in one file because a defect in either looks the same from outside: a filler that damages a shape the gate
+# does not read passes, and a filler that silently copies a region through leaves a clean gate and an unformatted file.
 # So one fixture carries every shape found by rehearsing the filler on real pages, and each is driven from both ends --
-# the filler must reflow the fixture to a state the gate passes and the checker's `--wrap` finds complete, and each
-# defect class, injected by hand, must be reported by the gate. A second run must leave the file as the first left it,
-# and `--lines` must confine a reflow to the blocks it names. The one class the gate cannot see -- a split code span
-# leaves the token stream unchanged -- is asserted on the filler's output instead. The tree's own pages are reflowed
-# into the testdir and held to the same three properties, skipped outside a checkout. The reader every formatter shares
-# (`formatters/text_file.py`) is pinned here: each shape it refuses -- a control or a bidi character, a NUL, a carriage
-# return, a byte that is not UTF-8, a byte-order mark, a symlink, a FIFO -- is reported with its reason and left
-# byte-identical while the clean file beside it is filled; a column or a range that is not one is a usage error;
-# and the gate refuses a base copy that is not text without printing a token of it, and a path resolving outside
-# the tree. A repo dev tool, not a deployed artifact, so it runs from the checkout. The fixture holds a reftag as text,
-# so the tree-wide reference check does not read this file (the marker on the next line).
+# the filler must reflow the fixture to a state the gate passes and the checker's `--wrap` finds complete, with no line
+# over its column and none ending on a tie word, and each defect class, injected by hand, must be reported by the gate.
+# A second run must leave the file as the first left it, and `--lines` must confine a reflow to the blocks it names.
+# The one class the gate cannot see -- a split code span leaves the token stream unchanged -- is asserted
+# on the filler's output instead. The tree's own pages are reflowed into the testdir and held to the same three
+# properties, skipped outside a checkout. The reader every formatter shares (`formatters/text_file.py`) is pinned here:
+# each shape it refuses -- a control or a bidi character, a NUL, a carriage return, a byte that is not UTF-8,
+# a byte-order mark, a symlink, a FIFO -- is reported with its reason and left byte-identical while the clean file
+# beside it is filled; a column or a range that is not one is a usage error; and the gate refuses a base copy
+# that is not text without printing a token of it, and a path resolving outside the tree. A repo dev tool,
+# not a deployed artifact, so it runs from the checkout. The fixture holds a reftag as text, so the tree-wide reference
+# check does not read this file (the marker on the next line).
 # ref-index: ignore-file
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -35,7 +36,10 @@ source "${ROOT}/tools/lib/assets.sh"
 if ! FORMATTERS="$(ai_tools_dev_assets__resolve_tool formatters)" || ! PC="$(ai_tools_dev_assets__resolve_tool prose-check)"; then
     skip "fill-markdown" "the pinned tools are not in the cache; run: ${AI_TOOLS_DEV_ASSETS__FETCH_COMMAND}"; finish; exit
 fi
+# shellcheck source=SCRIPTDIR/../lib/prose-findings.sh
+source "${ROOT}/tests/lib/prose-findings.sh"
 FILLER="${FORMATTERS}/fill-markdown.py"
+TIE_LIST="${FORMATTERS}/emacs/ai-tools-fill.el"
 GATE="${FORMATTERS}/verify-reflow.py"
 
 if [[ ! -r "${FILLER}" || ! -r "${GATE}" ]]; then
@@ -51,8 +55,8 @@ mkdir -p "${TESTDIR}/base"
 f="${TESTDIR}/f.md"
 # Every shape the filler must fill or leave alone; each `detects` case names the real page its shape was found on.
 # The URL is the one token wider than the column, so the dash after it lands first on a line unless the filler refuses
-# that break. The span paragraph is measured: at 70 columns a greedy break lands inside each of its three spans (the
-# first opens at column 62, the second is wider than the column, the third follows a tie word), and the two lines
+# that break. The span paragraph is measured: at 70 columns a greedy break lands inside each of its three spans
+# (the first opens at column 62, the second is wider than the column, the third follows a tie word), and the two lines
 # after it close their span on the column and one past it.
 cat > "${TESTDIR}/base/f.md" <<'FIXTURE'
 ---
@@ -162,12 +166,30 @@ fi
 
 # (2) ...and the checker finds complete: a filler that copies a region through leaves a clean gate and an over-width
 # line, which is how one class hid. The checker is the oracle, so the two tools agree on what is measured.
-left="$(python3 "${PC}" --wrap --width "${WIDTH}" "${f}" 2>&1 | grep -c 'document-width' || true)"
-if [[ "${left}" -eq 0 ]]; then
-    pass "every measured line is within ${WIDTH} columns after the reflow (checker --wrap)"
+if ! read_prose_findings "${PC}" "${TESTDIR}" --wrap --tie-list "${TIE_LIST}" --width "${WIDTH}" -- f.md; then
+    fail "the reflowed fixture was not measured: ${PROSE_FINDINGS}"
+elif [[ -z "${PROSE_FINDINGS}" ]]; then
+    pass "after the reflow no measured line is over ${WIDTH} columns or ends on a tie word (checker --wrap)"
 else
-    fail "${left} line(s) still over ${WIDTH}: $(python3 "${PC}" --wrap --width "${WIDTH}" "${f}" 2>&1 | grep -A1 document-width | awk 'NR <= 4')"
+    fail "the reflow left: $(awk 'NR <= 4' <<<"${PROSE_FINDINGS}")"
 fi
+# The oracle itself: a tie ending is a finding with no line over the column, and a checker that did not check is
+# a failure and not an empty answer.
+printf 'This line is short and ends on the\nword before its noun.\n' > "${TESTDIR}/tie.md"
+if read_prose_findings "${PC}" "${TESTDIR}" --wrap --tie-list "${TIE_LIST}" --width "${WIDTH}" -- tie.md \
+        && grep -q '^tie.md:1: tie-ending \[the\]' <<<"${PROSE_FINDINGS}" && ! grep -q -- '-width \[' <<<"${PROSE_FINDINGS}"; then
+    pass "the oracle reports a line that ends on a tie word"
+else
+    fail "the oracle did not report the tie ending: ${PROSE_FINDINGS}"
+fi
+write_checker_stubs "${TESTDIR}"
+for stub in exit-2 stderr-at-0; do
+    if ! read_prose_findings "${TESTDIR}/${stub}.py" "${TESTDIR}" --wrap --tie-list "${TIE_LIST}" -- f.md; then
+        pass "the oracle fails where its checker did not check (${stub})"
+    else
+        fail "the oracle read a checker that did not check as an answer (${stub}): '${PROSE_FINDINGS}'"
+    fi
+done
 
 # (3) Idempotent.
 cp "${f}" "${TESTDIR}/once.md"
@@ -248,10 +270,10 @@ else
     fail "--lines did not scope the reflow: $(diff "${TESTDIR}/base/f.md" "${f}" | awk 'NR <= 6')"
 fi
 
-# (6) A break never falls inside a code span: the literal a span holds is what `git grep` finds,
-# and only on one line. The gate cannot see this class, so the filler is held to it directly:
-# each span whole on one line, the one wider than the column run over on a line of its own, the
-# one closing on the column left there, and the one closing past it moved down whole.
+# (6) A break never falls inside a code span: the literal a span holds is what `git grep` finds, and only on one line.
+# The gate cannot see this class, so the filler is held to it directly: each span whole on one line, the one wider
+# than the column run over on a line of its own, the one closing on the column left there, and the one closing past it
+# moved down whole.
 reflow
 span_whole() {  # span_whole <literal>: PASS when the reflowed fixture holds the literal on one line
     if [[ "$(grep -c -F -- "$1" "${f}")" -ge 1 ]]; then pass "code span whole on one line: $1"
@@ -308,12 +330,12 @@ else
         else
             fail "${label}: the gate reports a page: $(cd "${work}" && python3 "${GATE}" --against "${base}" "${pages[@]}" 2>&1 | grep FAIL | awk 'NR <= 2')"
         fi
-        local over
-        over="$(cd "${work}" && { python3 "${PC}" --wrap "${pages[@]}" 2>&1 | grep -c 'document-width' || true; })"
-        if [[ "${over}" -eq 0 ]]; then
-            pass "${label}: no measured line is left over its column"
+        if ! read_prose_findings "${PC}" "${work}" --wrap --tie-list "${TIE_LIST}" -- "${pages[@]}"; then
+            fail "${label}: the pages were not measured: ${PROSE_FINDINGS}"
+        elif [[ -z "${PROSE_FINDINGS}" ]]; then
+            pass "${label}: no measured line is left over its column or on a tie word"
         else
-            fail "${label}: ${over} line(s) left over the column: $(cd "${work}" && python3 "${PC}" --wrap "${pages[@]}" 2>&1 | grep -A1 document-width | awk 'NR <= 4')"
+            fail "${label}: the reflow left: $(awk 'NR <= 4' <<<"${PROSE_FINDINGS}")"
         fi
         cp -r "${work}" "${work}.once"
         ( cd "${work}" && python3 "${FILLER}" --checker "${PC}" --width "${width}" "${pages[@]}" >/dev/null )

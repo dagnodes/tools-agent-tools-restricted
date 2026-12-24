@@ -53,14 +53,14 @@ in the privileged scripts that read it:
   that the two status reports compare the live file against — reported, never enforced, since no such file holds
   a guarantee; codex's `/etc/codex` pair is the instance, [agent-codex](agent-codex.rule.md)), `default_enable`, and —
   optionally — the three release-verification fields.
-- integrations: `default_enable`, and optionally the three keys the SELinux layer reads — `build_output_dirs` (the
-  directory names that hold the toolchain's build output, which `relabel.lib.sh` reads from every installed manifest
-  through `ai_tools_providers__list_integrations_declaring` and maps to the build-output type), `selinux_layout_module`
-  (the policy module that types them at creation, loaded with the integration), and `selinux_groups` (the optional
-  groups the toolchain needs, which the status reports name when not loaded) — plus the pair `ancestor-config.lib.sh`
-  reads through that same reader: `project_markers` (the filename globs that mark a directory as this toolchain's
-  project) and `ancestor_config_files` (the configuration filenames its build reads from a project's ancestor
-  directories). What each is for is in [dotnet](dotnet.rule.md).
+- integrations: `default_enable`, and optionally the three keys the SELinux layer reads — `build_output_dirs`
+  (the directory names that hold the toolchain's build output, which `relabel.lib.sh` reads from every installed
+  manifest through `ai_tools_providers__list_integrations_declaring` and maps to the build-output type),
+  `selinux_layout_module` (the policy module that types them at creation, loaded with the integration),
+  and `selinux_groups` (the optional groups the toolchain needs, which the status reports name when not loaded) — plus
+  the pair `ancestor-config.lib.sh` reads through that same reader: `project_markers` (the filename globs that mark
+  a directory as this toolchain's project) and `ancestor_config_files` (the configuration filenames its build reads
+  from a project's ancestor directories). What each is for is in [dotnet](dotnet.rule.md).
 
 `ai-tools-providers(5)` is the operator's statement of every key, and a manifest's own header is a pointer to it:
 a manifest is package data replaced on upgrade, so a description that lives in the file is one an upgrade rewrites
@@ -69,8 +69,8 @@ holds for the config files an operator holds (see [A config file's header is
 a pointer](#a-config-files-header-is-a-pointer)).
 - either kind: `admin_summary`, the one-line description `ai-tools-admin --help` prints for the command domain this
   package contributes (see [The interface a contributed command
-  declares](#the-interface-a-contributed-command-declares)). Optional; a package that does not contribute a domain has
-  no use for it, and a domain whose manifest omits it is still listed.
+  declares](#the-interface-a-contributed-command-declares)). Optional; a package that does not contribute a domain
+  has no use for it, and a domain whose manifest omits it is still listed.
 
 Either kind may also ship `session-env.d/<name>.env.sh`, keyed by the same `<name>` — one flat namespace across both
 kinds, so a provider name is unique host-wide — and an agent ships `session-env.d/<name>.pins.env.sh` beside it.
@@ -82,9 +82,9 @@ seam](#the-session-envd-seam)'s, and `tests/unit/session-env.sh` holds the shipp
 A package with root-only administration of its own additionally ships `admin-commands.d/<name>`, keyed the same way,
 which is the `<name>` domain of `ai-tools-admin`. A package with commands of its own may additionally ship
 `filters.d/<name>.rules`, keyed the same way, carrying the token-saving rules for those commands (see
-[filters](filters.rule.md)). That set is read by an agent's filter hook rather than by `ai-tools-run`, and it is not
-gated on provider enablement — a rule is inert unless the agent runs the command it matches — so it is a rule-set name
-rather than a provider capability.
+[filters](filters.rule.md)). That set is read by an agent's filter hook rather than by `ai-tools-run`, and it
+is not gated on provider enablement — a rule is inert unless the agent runs the command it matches — so it is a rule-set
+name rather than a provider capability.
 
 `ai-tools-base` owns the provider directories (`agents.d`, `integrations.d`, `session-env.d`, `launch.d`,
 `admin-commands.d`), ships `providers.lib.sh`, and owns their readers: the `ai-tools-run` shim, the launch wrapper
@@ -107,8 +107,8 @@ under claude-code, and codex, pinned to the `never` approval policy, does not as
 ## The `handback` capability — which side converges ownership
 
 Files the agent writes are born `SANDBOX_USER`-owned, and the ownership handback returns them to the operator (see
-[ownership-and-hooks](ownership-and-hooks.rule.md)). That handback needs a **driver**, and only the agent knows whether
-it has one, so the manifest declares it:
+[ownership-and-hooks](ownership-and-hooks.rule.md)). That handback needs a **driver**, and only the agent knows
+whether it has one, so the manifest declares it:
 
 - **`handback=hooks`** — the agent runs the hooks itself, per tool call and per turn (Claude Code's
   `PostToolUse`/`Stop`/`SessionStart`/`SessionEnd` entries in `settings.json`). `ai-tools-run` leaves the handback
@@ -118,11 +118,11 @@ it has one, so the manifest declares it:
   skipped, `.git` walked — the `reclaim` selector in `skip-dirs.lib.sh`) is offered to `ai-tools-chown`
   through the handback socket. Convergence is per session rather than per turn; the end state is the same.
 
-`ai_tools_providers__is_exit_sweep_required <declaration>` is the pure verdict, and it is an **allowlist**: only
-the exact literal `hooks` switches the sweep off, so an agent that declares any other value gets the sweep — a redundant
-walk is the recoverable error, an operator tree left sandbox-owned is not. An agent that has hooks and declares `none`
-anyway gets both, the hooks as cadence and the sweep as the guarantee behind them; that is the declaration codex ships
-([agent-codex](agent-codex.rule.md)).
+`ai_tools_providers__is_exit_sweep_required <declaration>` is the pure verdict, and it is an **allowlist**:
+only the exact literal `hooks` switches the sweep off, so an agent that declares any other value gets the sweep —
+a redundant walk is the recoverable error, an operator tree left sandbox-owned is not. An agent that has hooks
+and declares `none` anyway gets both, the hooks as cadence and the sweep as the guarantee behind them; that is
+the declaration codex ships ([agent-codex](agent-codex.rule.md)).
 
 The sweep only chooses which paths to **offer**; each one still passes `ai-tools-chown`'s registry, exclusion, secret,
 and born-owner re-validation as root, so it cannot reach a path the hooks could not. It runs from an `EXIT` trap,
@@ -175,16 +175,16 @@ erase via `ai-tools-relabel-agent --remove <agent>`.
 ## `launcher_target` — where the versioned launcher points
 
 `npm install -g` links `<version-dir>/bin/<launcher>` at the package's own entry file. For a package whose entry file is
-a shim — a JavaScript file that spawns the vendor's binary — that file is not the executable the session runs, and it is
-not the file `entrypoint_fcontext` names, so a launch through it fails closed at the label preflight. The manifest
+a shim — a JavaScript file that spawns the vendor's binary — that file is not the executable the session runs, and it
+is not the file `entrypoint_fcontext` names, so a launch through it fails closed at the label preflight. The manifest
 therefore declares `launcher_target`, the path of the executable relative to the version directory,
 and `ai-tools-bootstrap` and `nvm-update` re-link the versioned launcher at it after every install (npm rewrites its
 link on each one) and before the stable symlink is repointed, so the chain a launch resolves ends at the labelled file
 and the entrypoint verifier hashes that same file (see [updater](updater.rule.md)). The write is
 `ai_tools_providers__relink_launcher`: a relative symlink (`../<target>`, npm's own form) created under a temporary name
-and renamed over the link, so the launcher path is never absent. What reserves that temporary name is the `ln -s`, not
-the `mktemp -u` that composed it: `-u` prints a name without creating a file, while `ln -s` fails on a name that already
-exists rather than following or truncating what is there, so a collision — with an earlier run's leftover,
+and renamed over the link, so the launcher path is never absent. What reserves that temporary name is the `ln -s`,
+not the `mktemp -u` that composed it: `-u` prints a name without creating a file, while `ln -s` fails on a name
+that already exists rather than following or truncating what is there, so a collision — with an earlier run's leftover,
 or with a file placed in that directory — is the refusal `MSG-A3S3` reports and never a write to something else.
 `tests/unit/launcher-target.sh` drives it.
 
@@ -202,9 +202,9 @@ link in place — a launch then fails closed at the preflight, the state a host 
 
 The key is data the sandbox account cannot write (the manifest is root-owned, [The sandbox cannot widen its own
 surface](#the-sandbox-cannot-widen-its-own-surface)), and the write it asks for stays inside the one directory
-that account already owns: the re-link chooses which file under the version directory the launcher names, never
-what label a file gets or which paths may start a session — `ai-tools-run` still accepts the launcher only
-at `<version-dir>/bin/<launcher>` and requires the resolved target to stay inside that version directory (see
+that account already owns: the re-link chooses which file under the version directory the launcher names,
+never what label a file gets or which paths may start a session — `ai-tools-run` still accepts the launcher
+only at `<version-dir>/bin/<launcher>` and requires the resolved target to stay inside that version directory (see
 [launch](launch.rule.md)).
 
 ## `entrypoint_fcontext` and `entrypoint_link_fcontext` are what the audit reader resolves a record to
@@ -212,11 +212,11 @@ at `<version-dir>/bin/<launcher>` and requires the resolved target to stay insid
 The kernel records an exec of an agent entrypoint made from inside a session — the SELinux core module audits that one
 access — and `ai-tools audit` resolves each record's exec'd file to an agent by matching it against each entrypoint
 pattern every installed manifest declares (`entrypoint_fcontext`, `entrypoint_link_fcontext`), anchored, as the relabel
-matches it ([launch](launch.rule.md), [cli](cli.rule.md)). The manifest decides how a record is **labelled**, never
-whether one is reported: an `exe` no installed manifest claims is a finding naming the file, so a manifest the reader
-cannot read yields more findings rather than fewer. Which records that reader folds into a count is its own business,
-read from the record rather than declared per agent — a multi-call binary's dispatch of a tool it bundles is one
-of them, and no manifest key enumerates those names.
+matches it ([launch](launch.rule.md), [cli](cli.rule.md)). The manifest decides how a record is **labelled**,
+never whether one is reported: an `exe` no installed manifest claims is a finding naming the file, so a manifest
+the reader cannot read yields more findings rather than fewer. Which records that reader folds into a count is its own
+business, read from the record rather than declared per agent — a multi-call binary's dispatch of a tool it bundles is
+one of them, and no manifest key enumerates those names.
 
 ## `release_manifest_url` / `release_key` / `release_fingerprint` — the agent declares its own provenance
 
@@ -234,9 +234,9 @@ Three properties keep this a declaration rather than a lever:
 
 - **The key is shipped, never fetched.** A key pulled from the host that served the manifest proves only that whoever
   served one served the other — npm's own weakness, and the reason [updater](updater.rule.md) defers pinning
-  the registry signing key. Both the manifest and the key are plain rpm-owned files (`0644 root:root`, **not**
-  `%config`), so they change only when a signed package installs new ones; no host process rewrites them, and the pin
-  ultimately rests on the package signature.
+  the registry signing key. Both the manifest and the key are plain rpm-owned files (`0644 root:root`,
+  **not** `%config`), so they change only when a signed package installs new ones; no host process rewrites them,
+  and the pin ultimately rests on the package signature.
 - **The fingerprint is declared apart from the keyring** and asserted against `gpgv`'s output, so a keyring swapped
   for another *valid* key is still refused. It is a list because a vendor key rotation would otherwise be an outage:
   the package ships old and new keys in one keyring and both fingerprints, then drops the old pair once upstream has.
@@ -291,8 +291,8 @@ where reading it as absent would fall back to a baseline that enables more; for 
 lists it costs tokens or walk time and not access. A manifest value reaches its caller as a string, so a quoted bracket
 list there is not detected, which is acceptable for package data. A **command-line argument** keeps the plain form alone
 and is split by `ai_tools_conf__split`, which does not read brackets: the shell splits `[a, b]` into words
-and an unquoted `[a,` is a glob, so `ai-tools-bootstrap --agents` refuses a bracket by name (`MSG-Y7B6`) rather than
-reading it as part of an agent name.
+and an unquoted `[a,` is a glob, so `ai-tools-bootstrap --agents` refuses a bracket by name (`MSG-Y7B6`) rather
+than reading it as part of an agent name.
 
 **A pair list is opt-in per key.** `ai_tools_conf__read_pair_list` reads a key whose items each carry a value,
 against the values the caller names; an item outside that grammar, or a name given again, is reported and left
@@ -335,8 +335,8 @@ resolves but a helper does not is a project the agent can launch in whose files 
 the wrapper refuses that a walk grants. Each reader requires the library rather than falling back to a private parser;
 the resolver's load is fail-closed by consequence, since without the parser no line denotes an entry and no path is
 covered. The CLI, the relabel helper, and the launch wrapper's post-claim confirm additionally decide **membership**
-through `ai_tools_conf__has_allowlist_entry` and `ai_tools_conf__has_allowlist_exclusion` (and
-`ai_tools_conf__read_allowlist_matching_lines` for the raw lines), which parse each line with the same grammar
+through `ai_tools_conf__has_allowlist_entry` and `ai_tools_conf__has_allowlist_exclusion`
+(and `ai_tools_conf__read_allowlist_matching_lines` for the raw lines), which parse each line with the same grammar
 and compare realpath-normalized values, so a commented or quoted entry is never mistaken for unlisted. The gate-side
 readers — the launch wrapper and each walking helper — take their two arrays from one loader and one matcher ([The
 gate-side read of the project registry](#the-gate-side-read-of-the-project-registry)).
@@ -362,9 +362,9 @@ writes `AI_TOOLS_AGENTS` through the list writer, and the bootstrap's launch swi
 `tests/unit/conf.sh` drives both over a template-shaped fixture and asserts every other line byte-identical.
 
 A **switch** — a key whose value is yes or no — is read through `ai_tools_conf__is_yes`, so every switch accepts
-the same spellings: `yes`, `true`, `1` and `on` read as yes, and `no`, `false`, `0`, `off` and an empty value as no,
-in any case and quoted or not. Any other value reads as no and is reported under `MSG-D2F9`, so a mistyped switch does
-not change what a launch does without a line saying so.
+the same spellings: `yes`, `true`, `1` and `on` read as yes, and `no`, `false`, `0`, `off` and an empty value
+as no, in any case and quoted or not. Any other value reads as no and is reported under `MSG-D2F9`, so a mistyped switch
+does not change what a launch does without a line saying so.
 
 `ai_tools_conf__read` returns present/absent separately from the value, which is what makes `KEY=` (an explicit "none")
 distinguishable from an omitted key — the distinction [Enablement is fail-closed](#enablement-is-fail-closed) turns on.
@@ -382,37 +382,37 @@ that reads as "no such provider", a wrong verdict that disables a configured age
 The launch wrapper and each root helper that walks a project take their allow array and their exclusion array
 from `ai_tools_conf__load_allowlist`, which validates the whole file first and returns both arrays empty over a line
 the grammar refuses (status 3, `MSG-B8U2` from the validator; the wrapper refuses the launch under `MSG-D9R4`),
-and match a path through `ai_tools_conf__is_path_excluded`, whose status 1 alone reads as "not excluded" -- a match the
-library cannot make returns the finder's status with `MSG-V9S2`, and every consumer refuses the path or the run on it --
-so the gate that refuses a launch and the walk that hands
-a path back cover one set of paths. In a format 1.0 file two signs on one directory refuse the read the same way:
-the validator refuses two lines naming one written path (`sign-conflict`, under `MSG-B8U2`), and the loader, comparing
-the resolved arrays, refuses two lines naming one directory through different spellings (status 3, `MSG-E3W3`). A legacy
-`allowed-projects` keeps the reading it had before format 1.0: an exclusion wins over an allow line naming its path
-and the other entries stand, and the migration refuses such a pair. The loader opens the file once and validates
-and loads through that one descriptor, as the membership readers and the classifier do, so a file renamed over the name
-between the validation and the entries is not read. A write into the same inode is what the pin does not close. The file
-is the operator's, at `0600` in the operator's `0700` `~/.config/ai-tools`, the layout's boundary rows
-([layout](layout.rule.md)), so that write is the operator's or root's, `tests/boundary/access.sh` probes the registry
-unwritable by the sandbox account, and no writer of this project makes one. An allow entry is kept resolved.
-An exclusion is kept as written and, for a glob-free absolute one, as its real path beside it, so the match is the union
-of the two forms: the resolved form alone stops covering the written path once a component of it becomes a symlink,
-and the written form alone misses an exclusion the operator spelled through one.
+and match a path through `ai_tools_conf__is_path_excluded`, whose status 1 alone reads as "not excluded" -- a match
+the library cannot make returns the finder's status with `MSG-V9S2`, and every consumer refuses the path or the run
+on it -- so the gate that refuses a launch and the walk that hands a path back cover one set of paths. In a format 1.0
+file two signs on one directory refuse the read the same way: the validator refuses two lines naming one written path
+(`sign-conflict`, under `MSG-B8U2`), and the loader, comparing the resolved arrays, refuses two lines naming one
+directory through different spellings (status 3, `MSG-E3W3`). A legacy `allowed-projects` keeps the reading it had
+before format 1.0: an exclusion wins over an allow line naming its path and the other entries stand, and the migration
+refuses such a pair. The loader opens the file once and validates and loads through that one descriptor,
+as the membership readers and the classifier do, so a file renamed over the name between the validation and the entries
+is not read. A write into the same inode is what the pin does not close. The file is the operator's, at `0600`
+in the operator's `0700` `~/.config/ai-tools`, the layout's boundary rows ([layout](layout.rule.md)), so that write is
+the operator's or root's, `tests/boundary/access.sh` probes the registry unwritable by the sandbox account,
+and no writer of this project makes one. An allow entry is kept resolved. An exclusion is kept as written
+and, for a glob-free absolute one, as its real path beside it, so the match is the union of the two forms: the resolved
+form alone stops covering the written path once a component of it becomes a symlink, and the written form alone misses
+an exclusion the operator spelled through one.
 
 The resolution follows a symlink only where the sandbox account can neither remove, replace nor move it
 (`ai_tools_conf__resolve_exclusion_path`). A link in a tree that account co-writes therefore does not decide
 what an exclusion covers, whoever made it: the loader refuses the whole read (`MSG-Y5N6`, naming the entry, the link,
-the reason and the real path to write), both arrays come back empty, the wrapper refuses the launch (`MSG-Z3Q6`) and no
-helper resolves an owner or acts on a path under that file, until the entry is rewritten as the real path. A directory
-on the way the reading process has no search permission on refuses the read the same way. Root searches every directory,
-so for an exclusion crossing a directory its operator cannot enter, root's report reads the file as standing
-where that operator's gate refuses it: the report under-reports a refusal. Every outcome of the read keeps or adds
-an exclusion, or withdraws every allow. What no spelling closes is a rename of the real directory itself inside a tree
-the account co-writes; the owner-only seal is what keeps its contents from the account
+the reason and the real path to write), both arrays come back empty, the wrapper refuses the launch (`MSG-Z3Q6`)
+and no helper resolves an owner or acts on a path under that file, until the entry is rewritten as the real path.
+A directory on the way the reading process has no search permission on refuses the read the same way. Root searches
+every directory, so for an exclusion crossing a directory its operator cannot enter, root's report reads the file
+as standing where that operator's gate refuses it: the report under-reports a refusal. Every outcome of the read keeps
+or adds an exclusion, or withdraws every allow. What no spelling closes is a rename of the real directory itself inside
+a tree the account co-writes; the owner-only seal is what keeps its contents from the account
 ([ref-definition-e3h3](secret-handling.rule.md#ref-definition-e3h3)). Why neither reading of such a link is safe is
 the library's section comment ([NOTE-F9X8](../../src/usr/local/lib/ai-tools/conf.lib.sh)), `tests/unit/conf.sh` drives
-each outcome of the read, and `tests/unit/launch-wrapper.sh` drives the gate through it. A report that says whether
-a file would stand at the gate reads it through `ai_tools_conf__check_registry`, the same loader with the arrays
+each outcome of the read, and `tests/unit/launch-wrapper.sh` drives the gate through it. A report that says
+whether a file would stand at the gate reads it through `ai_tools_conf__check_registry`, the same loader with the arrays
 discarded. `status` and the CLI's registry gate run as the operator, as the launch does, so neither passes a file
 the launch refuses; `atr admin status` and `system post-upgrade` run as root, and pass a file whose exclusion crosses
 a directory its operator cannot search, since root searches the directory that refuses the operator's read.
@@ -428,8 +428,8 @@ decides what `dnf update` does on a running host:
 | `%config(noreplace)` | the host's | the package's, as `.rpmnew` | the new version's options stay dormant |
 
 `operator.conf` takes `%config(noreplace)`, so an upgrade enables only what the host asked for. A host that set
-`AI_TOOLS_FILTERS=` to turn filtering off still has it off afterwards; under `%config` that line would move to a file no
-resolver reads and filtering would come back on. A dormant option is recoverable at any time, and a silently reverted
+`AI_TOOLS_FILTERS=` to turn filtering off still has it off afterwards; under `%config` that line would move to a file
+no resolver reads and filtering would come back on. A dormant option is recoverable at any time, and a silently reverted
 setting is not. The same holds for a key the shipped file writes set, `AI_TOOLS_SELINUX_BOOLEANS` among them: a release
 that adds a gating pair to that list's default leaves an upgraded host requiring exactly what its own line states,
 and the new pair reaches it as a line in the `.rpmnew`, which `system post-upgrade` shows and does not apply
@@ -441,30 +441,30 @@ The cost is that reconciling the `.rpmnew` is manual, so it is signposted: each 
 the files that need it ([One upgrade note per transaction](#one-upgrade-note-per-transaction)),
 and `atr admin system post-upgrade` — which reads the newest copy beside a file, the package's `.rpmnew`
 or the `.shipped` a from-source install leaves ([claude-settings](claude-settings.rule.md) holds the rule) — names
-the options the new version documents that the file does not mention, the keys the host sets for itself, and whether
-the comment prose differs, and gives the `sudoedit` merge that opens the two side by side, the package copy on the right
-with every value the file sets carried into the copy's own line for that key, the rest of that line as the copy wrote
-it: `<copy>-merge`, written `0600` root beside the `.rpmnew` or `.shipped` copy and removed by a run that compared
-the file and does not find a merge pending for it, so the comparison shows what the version changed rather than every
-value the host sets, `OPERATORS` among them. One rendering of that copy, made in the run's private scratch, decides both
-what the block says and whether the copy is spent; it is placed at its name by a rename that refuses a directory there
-and is read back as root's `0600` regular file, and where that fails the merge opens the copy as shipped and the block
-names why. It prints neither file: a kept `KEY=value` file may hold a credential. It leaves this file's prose
-and options as written and keeps the copy as the baseline the operator edits from while the copy holds something
-the file lacks. A copy is spent only where every option is mentioned, the prose is the same and the merge copy equals
-the file, so host-set values alone differ, and an inline comment or the spacing around `=` on the copy's line is
+the options the new version documents that the file does not mention, the keys the host sets for itself,
+and whether the comment prose differs, and gives the `sudoedit` merge that opens the two side by side, the package copy
+on the right with every value the file sets carried into the copy's own line for that key, the rest of that line
+as the copy wrote it: `<copy>-merge`, written `0600` root beside the `.rpmnew` or `.shipped` copy and removed by a run
+that compared the file and does not find a merge pending for it, so the comparison shows what the version changed rather
+than every value the host sets, `OPERATORS` among them. One rendering of that copy, made in the run's private scratch,
+decides both what the block says and whether the copy is spent; it is placed at its name by a rename that refuses
+a directory there and is read back as root's `0600` regular file, and where that fails the merge opens the copy
+as shipped and the block names why. It prints neither file: a kept `KEY=value` file may hold a credential. It leaves
+this file's prose and options as written and keeps the copy as the baseline the operator edits from while the copy holds
+something the file lacks. A copy is spent only where every option is mentioned, the prose is the same and the merge copy
+equals the file, so host-set values alone differ, and an inline comment or the spacing around `=` on the copy's line is
 a difference; one question per run then offers it for removal with the older copies it supersedes. One gate,
 `_ai_tools_admin__can_act_on_copies`, decides each removal of a copy, each removal printed for one and each prune
 of a merge copy rendered from one: discovery completed, the order of the file's copies read each time the run asked
 for it, the run took the file to a verdict, and the file and its copies read as that verdict read them, so a file
-the clock check stopped, one the live test refused and one whose comparison did not complete keep their copies with no
-removal printed. A copy whose comments are re-wrapped, whose lines are reordered or whose commented default changed is
-kept with its removal printed, since an automatic removal takes stronger evidence than a layout difference gives. A copy
-dated before the installation is named as an earlier version's template. The same treatment reaches a kept `*.conf`
-another package ships under `/etc/ai-tools`, which the command finds by its directory rather than by name. An additive
-merge could append an option block the file lacks, but it could never correct the prose of one already there,
-so `ai-tools-operator.conf(5)` is the single current statement of what an option means and the file points at the man
-page rather than restating it.
+the clock check stopped, one the live test refused and one whose comparison did not complete keep their copies
+with no removal printed. A copy whose comments are re-wrapped, whose lines are reordered or whose commented default
+changed is kept with its removal printed, since an automatic removal takes stronger evidence than a layout difference
+gives. A copy dated before the installation is named as an earlier version's template. The same treatment reaches a kept
+`*.conf` another package ships under `/etc/ai-tools`, which the command finds by its directory rather than by name.
+An additive merge could append an option block the file lacks, but it could never correct the prose of one already
+there, so `ai-tools-operator.conf(5)` is the single current statement of what an option means and the file points
+at the man page rather than restating it.
 
 **It makes two rewrites, and both are spelling.** The first is the kind prefix. A provider list an earlier release wrote
 with bare names is invalid under [the kind prefix](#the-shared-config-grammar-conflibsh), so every session start refuses
@@ -473,11 +473,11 @@ makes it on every run, with or without an `.rpmnew` and unattended too, through 
 dated `.bak`: a key is rewritten only when every item maps onto a name this host installs (`core` in `AI_TOOLS_FILTERS`
 onto `filter-base`), so a rewritten line always reads back whole, and a key holding any other name stays as written
 and is named, since only the operator knows what it meant. A rewritten `AI_TOOLS_AGENTS` is followed by the entrypoint
-reconciliation `system entrypoints relabel` runs (answering from an unchanged pin, as the unattended callers do): no
-relabel covered those agents while the line enabled none, so an install in that window leaves an entrypoint hardlinked
-to its platform package on that package's type. `system bootstrap` runs the same function ahead of its agent choice. No
-scriptlet edits the file, and neither does `install.sh`: the upgrade note names it on a package host, and `install.sh`
-reads `ai_tools_conf__find_unmigrated_items` and names this command first in its closing steps.
+reconciliation `system entrypoints relabel` runs (answering from an unchanged pin, as the unattended callers do):
+no relabel covered those agents while the line enabled none, so an install in that window leaves an entrypoint
+hardlinked to its platform package on that package's type. `system bootstrap` runs the same function ahead of its agent
+choice. No scriptlet edits the file, and neither does `install.sh`: the upgrade note names it on a package host,
+and `install.sh` reads `ai_tools_conf__find_unmigrated_items` and names this command first in its closing steps.
 
 The second is each enrolled operator's registry. A `~/.config/ai-tools/allowed-projects` an earlier release wrote stays
 every reader's registry, under the grammar it was written in, and every `projects` verb but the listing refuses over it
@@ -561,8 +561,8 @@ an explicit none and equals the default of a list key only by coincidence. Eithe
 what `ai_tools_conf__read_keys` counts as *mentioned*, which keeps `system post-upgrade` from announcing every option
 as new.
 
-A config header is read in a terminal, which does not reflow it, so it holds to 72 columns, ragged right, with no
-comment line ending on an article, a conjunction, a preposition, or a wh-word — the words `msg.lib.sh` carries
+A config header is read in a terminal, which does not reflow it, so it holds to 72 columns, ragged right,
+with no comment line ending on an article, a conjunction, a preposition, or a wh-word — the words `msg.lib.sh` carries
 to the next line when it wraps a runtime message, and the rule the checker's opt-in `--wrap` mode holds a source comment
 to. The checker's `--config-header` mode reports both for a header; `tests/unit/man.sh` runs it over the shipped
 headers, holds the registry's seed to the marker alone, and reads each page's own examples through the reader that file
@@ -627,11 +627,11 @@ predicate refuses is skipped by both readers as it is by the enabled-set reader,
 
 The inputs this rule states decide which agents get installed and what environment a session is handed, and the code
 that reads them runs **as `SANDBOX_USER`** (`ai-tools-run`, `nvm-update`). So each input is honored only while
-`ai_tools_conf__is_trusted` holds for it — it exists, is not a symlink, is owned by root, and is writable by neither
-group nor other — and so is the **directory** holding it, since a group-writable directory lets a non-root writer unlink
-a root-owned file and put its own in that name. Each refusal moves to *less* access and is reported, never silently:
-an agent refusal reaches the operator's terminal through the launch wrapper's own read and the journal for the trail,
-and an integration refusal the shim reads is reported in the journal:
+`ai_tools_conf__is_trusted` holds for it — it exists, is not a symlink, is owned by root, and is writable
+by neither group nor other — and so is the **directory** holding it, since a group-writable directory lets a non-root
+writer unlink a root-owned file and put its own in that name. Each refusal moves to *less* access and is reported,
+never silently: an agent refusal reaches the operator's terminal through the launch wrapper's own read and the journal
+for the trail, and an integration refusal the shim reads is reported in the journal:
 
 | untrusted input | verdict |
 |---|---|
@@ -655,10 +655,10 @@ anything from it — the predicate that checks everything else lives inside it. 
 on that directory is therefore load-bearing, not housekeeping, and `tests/integration/perms.sh` asserts it
 along with the provider directories.
 
-The last two rows carry the predicate one step further out than the rest of this table: what they gate is not
-what a confined session receives but what **root executes**, since `ai-tools-admin` execs a fragment as root. The reader
-there is root, so the check does not protect a confined reader: the file it would run sits in a directory the sandbox
-account can reach, and a planted or replaced fragment would be a root command of the agent's choosing.
+The last two rows carry the predicate one step further out than the rest of this table: what they gate
+is not what a confined session receives but what **root executes**, since `ai-tools-admin` execs a fragment as root.
+The reader there is root, so the check does not protect a confined reader: the file it would run sits in a directory
+the sandbox account can reach, and a planted or replaced fragment would be a root command of the agent's choosing.
 
 The `session-env.d` and `launch.d` rows are the refusals that stop a launch rather than dropping an addition: a fragment
 and a declared hook each carry an input the operator configured — for claude-code the custom endpoint and the system
@@ -678,9 +678,9 @@ surface **as the agent** and asserts none of it is agent-writable (catching the 
 - Any other map translates. A uid the map does not carry becomes the overflow uid `65534`, so a root-owned file is
   refused wherever the map does not carry host root.
 
-On the refusal path `ai_tools_conf__read_untrusted_reason` reads `/proc/self/uid_map` (via
-`ai_tools_conf__is_uid_map_identity`) and names the translation. Investigation therefore starts at the map, not
-at the file's mode or SELinux label. A `--user` unit that also carries a mount-namespace option reaches this state
+On the refusal path `ai_tools_conf__read_untrusted_reason` reads `/proc/self/uid_map`
+(via `ai_tools_conf__is_uid_map_identity`) and names the translation. Investigation therefore starts at the map,
+not at the file's mode or SELinux label. A `--user` unit that also carries a mount-namespace option reaches this state
 through `PrivateUsers=` ([updater](updater.rule.md)).
 
 **The opposite direction never appears in the owner field.** An unprivileged user namespace maps its creator to 0 inside
@@ -766,8 +766,8 @@ the shim from inside such a namespace.
   them, the step a from-source uninstall takes over each pair: a file still byte-identical to its reference is removed,
   and every other state — an edit, or a comparison that cannot be made — is moved aside
   as `<live>.<YYYYMMDD>-<N>.retired` and reported, so the only copy of what a host configured survives the uninstall
-  that no longer ships it. That is `rpm -e`'s treatment of an edited `%config(noreplace)` file, and moving rather than
-  leaving is what keeps a live managed file from naming hook scripts the same uninstall removed.
+  that no longer ships it. That is `rpm -e`'s treatment of an edited `%config(noreplace)` file, and moving rather
+  than leaving is what keeps a live managed file from naming hook scripts the same uninstall removed.
   `tests/unit/providers.sh` drives the verdict, the reader and the write.
 - `ai_tools_providers__read_gate <conf-key>` — how a kind's enabled set is being decided (`allowlist` / `baseline` /
   `untrusted` / `unreadable`), read-only and side-effect free. The resolvers read it, and so does `atr providers` (see
@@ -864,9 +864,9 @@ and the codes its loader refuses with, are [launch](launch.rule.md)'s.
 A hook runs in the operator's process, before the drop to `SANDBOX_USER`, so it appends to the array and stops there: it
 does not `exec` or write files, it reads configuration only through `conf.lib.sh`, and a check it makes on a file
 the operator cannot read is a `stat`. It is the one seam that is not best-effort: a declared hook that is missing,
-untrusted or does not complete refuses the launch, the same tier as the input it carries. An agent that needs only
-session environment ships a fragment instead, and one that needs neither, as codex does, does not ship a file in either
-directory.
+untrusted or does not complete refuses the launch, the same tier as the input it carries. An agent that needs
+only session environment ships a fragment instead, and one that needs neither, as codex does, does not ship a file
+in either directory.
 
 ## The `admin-commands.d` seam
 
@@ -883,8 +883,8 @@ and `atr`'s rendering of the admin help for an operator read that one list:
 
 - **Dispatch is an `exec`, not a `source`.** The fragment runs as its own process with the remaining arguments, keeping
   its own `set -euo pipefail`, root guard and logging, and cannot collide with the dispatcher's function names. It is
-  also what keeps a fragment runnable directly — the dotnet package's `%post` execs its own at that path rather than
-  through the dispatcher.
+  also what keeps a fragment runnable directly — the dotnet package's `%post` execs its own at that path rather
+  than through the dispatcher.
 - **The gate is integrity, not enablement.** `ai_tools_conf__is_trusted` must hold for the fragment
   and for the directory; a basename outside `[a-z][a-z0-9-]*` is skipped before it is joined to a path; and a fragment
   claiming a base name is refused rather than merged. Every refusal is reported and leaves the command surface smaller.
@@ -935,12 +935,12 @@ Each does work base would otherwise have to guess at:
   Number: the **major must match** (a different major is a different contract) and the **minor must be at least**
   the declared floor. Retirement therefore lives in the major digit rather than in a second constant. A minor revision
   only adds — base learning to *call* a new verb is additive, since a fragment that does not declare it is skipped —
-  so a breaking change is the only thing that moves the major, and a provider adding a verb *to itself* moves neither
-  digit.
-- **`verbs`** is a capability list base **reads rather than probes**: `system bootstrap --scope full` asks whether
-  a provider has a `bootstrap` before running anything, so an integration whose commands are something else is reported
-  as having no provisioning to do rather than as having failed. It is not argument validation — what a verb accepts is
-  the fragment's own dispatch to answer, and a base second-guessing it would drift out of agreement with it.
+  so a breaking change is the only thing that moves the major, and a provider adding a verb *to itself* moves
+  neither digit.
+- **`verbs`** is a capability list base **reads rather than probes**: `system bootstrap --scope full` asks
+  whether a provider has a `bootstrap` before running anything, so an integration whose commands are something else is
+  reported as having no provisioning to do rather than as having failed. It is not argument validation — what a verb
+  accepts is the fragment's own dispatch to answer, and a base second-guessing it would drift out of agreement with it.
 
 There is deliberately no date and no "written against" version: the package that installs the fragment carries both,
 and a hand-maintained copy of either would drift from it.
@@ -965,8 +965,8 @@ Two limits of this seam are deliberate, stated so neither reads as an oversight:
 
 **The provider namespace is flat.** A name is unique host-wide, not per kind: an agent and an integration both called
 `foo` are one token in two different gating keys and share one fragment, `session-env.d/foo.env.sh`. Every manifest
-and fragment is root-owned, so a collision is a packaging mistake — a provider cannot capture another's fragment without
-root — which makes it a correctness wart rather than a hole, and a naming convention (`ai-tools-agents-<name>` /
+and fragment is root-owned, so a collision is a packaging mistake — a provider cannot capture another's fragment
+without root — which makes it a correctness wart rather than a hole, and a naming convention (`ai-tools-agents-<name>` /
 `ai-tools-integration-<name>`, so the clash is visible where it would be made) the lightest mechanism that answers it.
 No enforcement code.
 
@@ -985,9 +985,9 @@ as an integration, so a thin .NET agent is the near case. What it would add, and
 - **A `runtime` field on the agent manifest** (`nodejs` when absent, so today's manifests are unchanged) selecting both
   halves of that assumption. `npm_package` becomes the `nodejs` runtime's provisioning key rather than a universal one.
 - **An exec root and a launcher shape per runtime.** The current rule is `<nvm>/versions/node/ <semver>/bin/<launcher>`;
-  the version directory pins the launcher to the toolchain version the updater installed. A dotnet global tool has no
-  version directory, so its rule is its own exec root (`/opt/ai-tools/integrations/dotnet/tools/<launcher>`, root-owned
-  and read-only to the agent — stricter than the nvm tree, which the sandbox account owns).
+  the version directory pins the launcher to the toolchain version the updater installed. A dotnet global tool
+  has no version directory, so its rule is its own exec root (`/opt/ai-tools/integrations/dotnet/tools/<launcher>`,
+  root-owned and read-only to the agent — stricter than the nvm tree, which the sandbox account owns).
 
   A **host-packaged** runtime has neither property and must not be expressed as a root at all. Its binary lands
   in a shared system directory (`/usr/bin`), so allowing that directory as a prefix would let a manifest name any binary
@@ -1009,5 +1009,5 @@ integration's `DOTNET_ROOT`/NuGet-cache pins by enabling it), the `handback` cap
 declares `handback=none` and gets the shim's session-end sweep), its own `config_dir` (mode, label, and ownership
 already follow the manifest), the confinement unit, and the single `%ai-ops` sudoers grant.
 
-None of it is built. The fields are named here so the first non-npm agent adds a runtime to the seam rather than
-reshaping it.
+None of it is built. The fields are named here so the first non-npm agent adds a runtime to the seam rather
+than reshaping it.

@@ -161,8 +161,8 @@ the merge it offers.
 What the move gives you:
 
 - **A skill update reaches your host on its own.**
-  `sudo dnf upgrade ai-tools-assets-sets-core` brings a newer text without
-  a base release. A host that installed the set under its former name,
+  `sudo dnf upgrade ai-tools-assets-sets-core` brings a newer text
+  without a base release. A host that installed the set under its former name,
   `ai-tools-assets-core`, moves to `ai-tools-assets-sets-core`
   on `sudo dnf upgrade`; the plugin the set carries keeps the name
   `ai-tools-assets-core`.
@@ -202,14 +202,14 @@ the toolchain they run the agent with. Each run verifies the npm registry
 signatures of the toolchain in use, installs the current release
 under `/opt/ai-tools` with every package's install scripts held back, verifies
 its signatures again, and only once that verification passes runs those scripts
-and repoints each agent's launcher at the new binary — so a run that cannot
-verify leaves each enabled agent's launcher where it was, and none
+and repoints each agent's launcher at the new binary — so a run
+that cannot verify leaves each enabled agent's launcher where it was, and none
 of the unverified packages' install scripts has run.
 
 Two consequences reach an operator:
 
-- **A session already running stays on the version it launched with**,
-  for the whole of its lifetime. The next session you start resolves
+- **A session already running stays on the version it launched
+  with**, for the whole of its lifetime. The next session you start resolves
   the repointed launcher and runs the new Node.
 - **A Node version a launcher or a live process still runs from is kept.**
   The prune keeps it for a later run, so no agent or running session loses
@@ -227,8 +227,8 @@ ai-tools-selinux: NOTE an agent entrypoint among the paths listed takes its type
 
 An upgrade of `ai-tools-selinux` restores the SELinux labels of the trees it
 covers, the ones the agent's account writes into included: the toolchain, its
-caches, each agent's config directory and the sandbox clones. Sessions do not
-need to end first; the restore runs beside them
+caches, each agent's config directory and the sandbox clones. Sessions
+do not need to end first; the restore runs beside them
 ([ref-section-e6c6](../../.claude/rules/cli.rule.md#ref-section-e6c6)).
 
 The notes name files the restore leaves as they are because each has a second

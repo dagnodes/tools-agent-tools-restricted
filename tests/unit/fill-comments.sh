@@ -4,11 +4,10 @@
 # Unit test for the pinned ai-tools-assets-tools release's formatters/fill-comments.sh, the Emacs-driven formatter
 # for the comment wrap rule (formatters/emacs/ai-tools-fill.el). A formatter that rewrites source files is judged
 # on the lines it leaves as they were as much as on the lines it fills, so one fixture carries every shape it must read
-# one way or the other. Filled: a long prose paragraph, inside the column and with no line ending on a tie word (the
-# filler's own rule, which no checker reads), one indented inside a function body, and a sentence pair whose join takes
-# one space. Left as written: an aligned comment table, a doc comment's contract line, a config header's `Values:`
-# and `Default:` field lines, a column of three or more spaces, a table drawn with vertical rules, a heredoc body,
-# the commands
+# one way or the other. Filled: a long prose paragraph, inside the column and with no line ending on a tie word, one
+# indented inside a function body, and a sentence pair whose join takes one space. Left as written: an aligned comment
+# table, a doc comment's contract line, a config header's `Values:` and `Default:` field lines, a column of three
+# or more spaces, a table drawn with vertical rules, a heredoc body, the commands
 # a header shows in a fenced block, a CDATA section, a `<pre>` block, a linter directive, a commented default,
 # a shebang and a code line.
 # Held on the output: a break never falls inside a code span, which the `fill-nobreak-predicate`
@@ -17,8 +16,8 @@
 # paragraph it names, and two ranges in one run must both be filled. Refused before Emacs sees
 # it, reported and left as it was: a file holding an escape sequence, and a symlink. Pinned on
 # the Emacs side: a file named like one of its options is a file to fill, and a file-local
-# `eval:` form is never run. Where the checker is present its `--wrap` mode is the oracle for the
-# filled paragraph. The last section is the reflow gate (formatters/verify-reflow.py) over
+# `eval:` form is never run. The checker's `--wrap` mode, given the filler's own tie words, is
+# the oracle for the filled paragraph. The last section is the reflow gate (formatters/verify-reflow.py) over
 # this filler's output, where its reading of a source file is pinned: a comment marker is a line
 # prefix, so the fill passes and each class only a source file carries is reported -- a dropped
 # marker, a merged pair of comment paragraphs, a rewrapped fence inside a comment, a changed code
@@ -41,7 +40,10 @@ source "${ROOT}/tools/lib/assets.sh"
 if ! FORMATTERS="$(ai_tools_dev_assets__resolve_tool formatters)" || ! PC="$(ai_tools_dev_assets__resolve_tool prose-check)"; then
     skip "fill-comments" "the pinned tools are not in the cache; run: ${AI_TOOLS_DEV_ASSETS__FETCH_COMMAND}"; finish; exit
 fi
+# shellcheck source=SCRIPTDIR/../lib/prose-findings.sh
+source "${ROOT}/tests/lib/prose-findings.sh"
 TOOL="${FORMATTERS}/fill-comments.sh"
+TIE_LIST="${FORMATTERS}/emacs/ai-tools-fill.el"
 GATE="${FORMATTERS}/verify-reflow.py"
 
 if [[ ! -r "${TOOL}" ]]; then
@@ -130,34 +132,41 @@ if (( $(wc -l <<< "${para}") > 1 )) && awk 'length > 72 {exit 1}' <<< "${para}";
 else
     fail "the paragraph was not filled at 72: $(printf '%s' "${para}" | awk 'NR <= 3')"
 fi
-if [[ -r "${PC}" ]] && command -v python3 >/dev/null 2>&1; then
+if ! command -v python3 >/dev/null 2>&1; then
+    skip "the checker's reading of the paragraph" "python3 not available"
+else
     printf '%s\n' "${para}" > "${TESTDIR}/para.sh"
-    if python3 "${PC}" --wrap --width 72 "${TESTDIR}/para.sh" >/dev/null 2>&1; then
-        pass "the filled paragraph holds to the column (checker --wrap)"
+    if ! read_prose_findings "${PC}" "${TESTDIR}" --wrap --tie-list "${TIE_LIST}" --width 72 -- para.sh; then
+        fail "the filled paragraph was not measured: ${PROSE_FINDINGS}"
     else
-        fail "the filled paragraph breaks the width rule: $(python3 "${PC}" --wrap --width 72 "${TESTDIR}/para.sh" 2>&1 | awk 'NR <= 4')"
+        if ! grep -q -- '-width \[' <<<"${PROSE_FINDINGS}"; then
+            pass "the filled paragraph holds to the column (checker --wrap)"
+        else
+            fail "the filled paragraph breaks the width rule: $(awk 'NR <= 4' <<<"${PROSE_FINDINGS}")"
+        fi
+        if ! grep -q ': tie-ending \[' <<<"${PROSE_FINDINGS}"; then
+            pass "the filler ends no line on a tie word (checker --tie-list)"
+        else
+            fail "the filler left a line ending on a tie word: $(awk 'NR <= 4' <<<"${PROSE_FINDINGS}")"
+        fi
     fi
-else
-    skip "width oracle" "prose-check.py or python3 not available"
-fi
-
-# Which word may end a line is the FORMATTER's alone -- prose-check measures width and does not
-# read a line's last word -- so the tie behaviour is asserted here, against the set the filler
-# itself declares.
-# A word closing a sentence is not a tie, so the last line of the paragraph is read like any other.
-ties="$(sed -n '/defconst ai-tools-tie-words/,/^ *"/p' "${FORMATTERS}/emacs/ai-tools-fill.el" \
-    | tr -d "'()\"" | tr ' ' '\n' | grep -E '^[a-z]+$' | sort -u)"
-if [[ -z "${ties}" ]]; then
-    skip "tie behaviour" "the filler's word list could not be read from ai-tools-fill.el"
-elif ! awk -v ties="${ties}" '
-        BEGIN { n = split(ties, t, "\n"); for (i = 1; i <= n; i++) tie[t[i]] = 1 }
-        { last = $NF
-          if (last ~ /[.!?]$/) next          # a tie word closing a sentence is not a tie
-          sub(/[^a-zA-Z]+$/, "", last)
-          if (tolower(last) in tie) exit 1 }' <<< "${para}"; then
-    fail "the filler left a line ending on a tie word: $(printf '%s' "${para}" | awk 'NR <= 3')"
-else
-    pass "the filler ends no line on a tie word (its own fill-nobreak-predicate)"
+    # The oracle itself: a tie ending is a finding with no line over the column, and a checker that did not check is
+    # a failure and not an empty answer.
+    printf '# This line is short and ends on the\n# word before its noun.\n' > "${TESTDIR}/tie.sh"
+    if read_prose_findings "${PC}" "${TESTDIR}" --wrap --tie-list "${TIE_LIST}" --width 72 -- tie.sh \
+            && grep -q '^tie.sh:1: tie-ending \[the\]' <<<"${PROSE_FINDINGS}" && ! grep -q -- '-width \[' <<<"${PROSE_FINDINGS}"; then
+        pass "the oracle reports a line that ends on a tie word"
+    else
+        fail "the oracle did not report the tie ending: ${PROSE_FINDINGS}"
+    fi
+    write_checker_stubs "${TESTDIR}"
+    for stub in exit-2 stderr-at-0; do
+        if ! read_prose_findings "${TESTDIR}/${stub}.py" "${TESTDIR}" --wrap --tie-list "${TIE_LIST}" -- para.sh; then
+            pass "the oracle fails where its checker did not check (${stub})"
+        else
+            fail "the oracle read a checker that did not check as an answer (${stub}): '${PROSE_FINDINGS}'"
+        fi
+    done
 fi
 
 # A sentence that ended a line joins the next with ONE space. Emacs adds a second one at such a

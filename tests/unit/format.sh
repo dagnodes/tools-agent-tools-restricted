@@ -5,15 +5,15 @@
 # holds is the contract between the checker and the fillers: every file goes to the filler for the kind the checker
 # names, at the column the checker names, and a kind with no filler is reported and left as it was -- the failure this
 # exists to prevent is the comment filler pointed at a Markdown page, which rewraps the commands in its fenced blocks.
-# The scope rule is pinned from both sides, since it is what bounds the diff a run produces: with no file named, only
-# the paragraph a diff touched is filled and an over-width paragraph the commit already held is left, while `--files`
-# fills that one too and an untracked file is filled whole either way. What may be formatted at all is the explicit
-# scope: a unit file, a log and a Makefile in the fixture are outside it, so `--all` counts and leaves them, and one
-# named on the command line is reported and skipped, as is a path outside the repository. The closing report is pinned
-# by its exit status: 0 when no measured line is left over its column, 1 when a line no filler can shorten remains
-# or a filler refused a file. Hermetic: a fixture repository in the testdir, formatted from inside it, with this
-# checkout's front door and pins. The comment-filler cases skip without Emacs. A fixture holds a reftag as text,
-# so the tree-wide reference check does not read this file (the marker on the next line).
+# The scope rule is pinned from both sides, since it is what bounds the diff a run produces: with no file named,
+# only the paragraph a diff touched is filled and an over-width paragraph the commit already held is left, while
+# `--files` fills that one too and an untracked file is filled whole either way. What may be formatted at all is
+# the explicit scope: a unit file, a log and a Makefile in the fixture are outside it, so `--all` counts and leaves
+# them, and one named on the command line is reported and skipped, as is a path outside the repository. The closing
+# report is pinned by its exit status: 0 when no measured line is left over its column or on a tie word, 1 when a line
+# no filler can mend remains or a filler refused a file. Hermetic: a fixture repository in the testdir, formatted
+# from inside it, with this checkout's front door and pins. The comment-filler cases skip without Emacs. A fixture holds
+# a reftag as text, so the tree-wide reference check does not read this file (the marker on the next line).
 # ref-index: ignore-file
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -33,6 +33,8 @@ source "${ROOT}/tools/lib/assets.sh"
 if ! FORMATTERS="$(ai_tools_dev_assets__resolve_tool formatters)" || ! PC="$(ai_tools_dev_assets__resolve_tool prose-check)"; then
     skip "format" "the pinned tools are not in the cache; run: ${AI_TOOLS_DEV_ASSETS__FETCH_COMMAND}"; finish; exit
 fi
+# shellcheck source=SCRIPTDIR/../../tools/lib/format-scope.sh
+source "${ROOT}/tools/lib/format-scope.sh"
 GATE="${FORMATTERS}/verify-reflow.py"
 if [[ ! -r "${TOOL}" ]]; then
     skip "format" "tool not found at ${TOOL}"; finish; exit
@@ -65,6 +67,10 @@ printf '# %s\nall:\n\ttrue\n' "${long}" > "${repo}/Makefile"
 # A vendored page: in a scope pattern by its extension, and another project's file byte for byte.
 mkdir -p "${repo}/src/usr/local/lib/ai-tools/typesafe"
 printf '# Changelog\n\n%s\n' "${long}" > "${repo}/src/usr/local/lib/ai-tools/typesafe/CHANGELOG.md"
+# The files the scope holds out for now, each in a pattern by its extension.
+for held in "${AI_TOOLS_FORMAT_SCOPE__HELD_OUT[@]}"; do
+    mkdir -p "${repo}/${held%/*}"; printf '# Held\n\n# %s\n' "${long}" > "${repo}/${held}"
+done
 git -C "${repo}" init -q
 git -C "${repo}" config user.email t@example.invalid
 git -C "${repo}" config user.name t
@@ -99,6 +105,8 @@ if ( cd "${repo}" && python3 "${GATE}" --base HEAD page.md notes/CLAUDE.md >/dev
 else
     fail "the gate reports the reflow: $(cd "${repo}" && python3 "${GATE}" --base HEAD page.md notes/CLAUDE.md 2>&1 | awk 'NR <= 3')"
 fi
+if grep -q 'a named file is filled whole' <<<"${OUT}"; then pass "a named file is announced as filled whole"
+else fail "the warning for a named file is missing: ${OUT}"; fi
 if [[ "${RC}" -eq 0 ]]; then pass "exits 0 when nothing is left over its column"
 else fail "exited ${RC} on a clean run: ${OUT}"; fi
 restore
@@ -149,6 +157,8 @@ if grep -qF "${long}" "${repo}/page.md" && ! grep -qF "${long} appended" "${repo
 else
     fail "the default scope did not hold: $(git -C "${repo}" diff --stat; head -8 "${repo}/page.md")"
 fi
+if ! grep -q 'a named file is filled whole' <<<"${OUT}"; then pass "...and the warning for a named file is not printed"
+else fail "a run with no file named printed the named-file warning: ${OUT}"; fi
 run_format --files
 if ! grep -qF "${long}" "${repo}/page.md" && (( $(longest "${repo}/page.md") <= 79 )); then
     pass "--files fills the whole of a changed file"
@@ -170,11 +180,12 @@ else
     fail "expected rc 1 with the anchor line reported; rc ${RC}: ${OUT}"
 fi
 # The scope is an explicit list of what the formatter owns. The man page, the binary, the unit file, the log,
-# the Makefile and the vendored page are outside it: counted, and left as written.
-if grep -q '6 file(s) outside the scope left as written' <<<"${OUT}" \
-        && git -C "${repo}" diff --quiet -- page.1 image.webp unit.service notes.log Makefile \
-            src/usr/local/lib/ai-tools/typesafe/CHANGELOG.md; then
-    pass "--all counts the files outside the scope and leaves them as written"
+# the Makefile, the vendored page and the held-out files are outside it: counted, and left as written.
+outside_scope=( page.1 image.webp unit.service notes.log Makefile src/usr/local/lib/ai-tools/typesafe/CHANGELOG.md
+                "${AI_TOOLS_FORMAT_SCOPE__HELD_OUT[@]}" )
+if grep -q "${#outside_scope[@]} file(s) outside the scope left as written" <<<"${OUT}" \
+        && git -C "${repo}" diff --quiet -- "${outside_scope[@]}"; then
+    pass "--all counts the files outside the scope, the held-out ones among them, and leaves them as written"
 else
     fail "a file outside the scope was formatted or not counted: ${OUT}; $(git -C "${repo}" diff --stat)"
 fi
@@ -213,12 +224,36 @@ else
 fi
 rm -f "${repo}/bad.md"
 
+# A tie ending the filler leaves is counted and exits 1 with no line over its column: a comment inside a quoted string
+# is the program's text to the comment filler, and a comment to the checker. The control is the same comment broken
+# before the word.
+if ! command -v emacs >/dev/null 2>&1; then
+    skip "a tie ending no filler moves" "emacs not installed"
+else
+    printf "bash -c '\n    # This line is short and ends on the\n    # word before its noun.\n    true\n'\n" > "${repo}/tie.sh"
+    run_format tie.sh
+    if [[ "${RC}" -eq 1 ]] && grep -q 'tie.sh:2: tie-ending \[the\]' <<<"${OUT}" \
+            && grep -q '1 file(s) read, 0 over-width line(s) left, 1 tie ending(s) left' <<<"${OUT}"; then
+        pass "a tie ending no filler moves is reported, counted, and exits 1"
+    else
+        fail "expected rc 1 with one tie ending; rc ${RC}: ${OUT}"
+    fi
+    printf "bash -c '\n    # This line is short and ends\n    # on the word before its noun.\n    true\n'\n" > "${repo}/tie.sh"
+    run_format tie.sh
+    if [[ "${RC}" -eq 0 ]] && grep -q '1 file(s) read, 0 over-width line(s) left, 0 tie ending(s) left' <<<"${OUT}"; then
+        pass "the same comment broken before the word is clean and exits 0"
+    else
+        fail "expected rc 0 with no tie ending; rc ${RC}: ${OUT}"
+    fi
+    rm -f "${repo}/tie.sh"
+fi
+
 # (8) The formatter is among the files it fills. Bash reads a script a command at a time, so one rewritten
-# under a running bash is read on from the old offset, into the middle of a line, and the run dies of a command that is
-# not one; each shell tool is one function called on its last line, which bash parses whole before running. The fixture
-# takes a copy of the pinned formatters at the layout they resolve each other by, as the tools release holds them,
-# with a long comment line put at the top of each shell tool so that the fill changes the file under the bash running
-# it. The case belongs to the tools release's suite, which does not carry it yet.
+# under a running bash is read on from the old offset, into the middle of a line, and the run dies of a command
+# that is not one; each shell tool is one function called on its last line, which bash parses whole before running.
+# The fixture takes a copy of the pinned formatters at the layout they resolve each other by, as the tools release holds
+# them, with a long comment line put at the top of each shell tool so that the fill changes the file under the bash
+# running it. The case belongs to the tools release's suite, which does not carry it yet.
 if ! command -v emacs >/dev/null 2>&1; then
     skip "the formatter among the files it fills" "emacs not installed"
 else

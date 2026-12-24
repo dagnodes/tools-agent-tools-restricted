@@ -37,9 +37,9 @@ and a conduct expectation is added *beside* it, never in its place. What a condu
 The standard scales its machinery by blast radius × autonomy × capability, and over-applying it is itself a failure
 mode: ceremony buries the controls that matter, and `ai-tools-engineering-principles` — lightest mechanism that works —
 wins that argument. This deployment is a coding agent with tools inside one bounded environment and a human in the loop
-per session. That tier warrants least authority, fail-closed gates, an audit trail, and a working stop. It does not
-warrant behavioral attestation, an independent external observer, or a monitoring plane of its own, and their absence is
-not a deficiency to correct.
+per session. That tier warrants least authority, fail-closed gates, an audit trail, and a working stop. It
+does not warrant behavioral attestation, an independent external observer, or a monitoring plane of its own, and their
+absence is not a deficiency to correct.
 
 A deployment moves up a tier when it gains **authority** — when it acts on external systems, holds credentials, spends,
 persists across sessions, or runs unattended — not when it feels novel.
@@ -58,17 +58,17 @@ column is why the host's safety does not rest on it.
 | Do not work to widen the grant; ask the operator for an authority the work needs | Every input deciding what a session gets passes a trust predicate the sandbox account cannot satisfy, and each failure direction yields less ([providers](providers.rule.md)). |
 
 The same four are stated in the root `CLAUDE.md` rather than only here, and that placement is deliberate: this rule
-loads when a matching source file is open, which is not the moment the expectations bind. A conduct expectation has no
-effect in a file the session never reads, so the short form lives in the always-loaded layer and the reasoning lives
-here.
+loads when a matching source file is open, which is not the moment the expectations bind. A conduct expectation
+has no effect in a file the session never reads, so the short form lives in the always-loaded layer and the reasoning
+lives here.
 
 ## The stop rung is enforced, not dispositional
 
 The governance standard counts a control only when it holds without the system's cooperation, and stopping is
 where that test matters most: "the agent stops when asked" is the easiest guarantee to write and the hardest to mean.
-`ai-tools stop` is what makes that row enforced: the operator signals a cgroup as root, the session's cooperation is not
-an input, and the account it runs as can neither run, read nor alter the helper — asserted from the agent's own vantage
-in `tests/boundary/access.sh`. Its command takes neither a target nor an authorization input and does not exempt
+`ai-tools stop` is what makes that row enforced: the operator signals a cgroup as root, the session's cooperation
+is not an input, and the account it runs as can neither run, read nor alter the helper — asserted from the agent's own
+vantage in `tests/boundary/access.sh`. Its command takes neither a target nor an authorization input and does not exempt
 a cgroup (I6, [ref-section-a4p8](stop.rule.md#ref-section-a4p8)), because a target or an exemption is an input a session
 could use to put itself outside the sweep.
 
@@ -88,8 +88,8 @@ These properties of the rung matter to this rule beyond the mechanism, which liv
 
 The trail records what the agent did, and one part of it is written **by** the agent: the lifecycle hooks run
 as the sandbox account, so the tool-call record is the session's own account of itself ([logging](logging.rule.md)).
-That is not a flaw to engineer away — no record written from inside a monitored system can be more trustworthy than
-the system — but it is a line that has to be **drawn and shown** rather than left for a reader to discover.
+That is not a flaw to engineer away — no record written from inside a monitored system can be more trustworthy
+than the system — but it is a line that has to be **drawn and shown** rather than left for a reader to discover.
 
 So the two trails are kept distinguishable at every layer that touches them. The root-only file sink (`700 root:root`,
 root writers only) is evidence: the sandbox account can neither read it, to learn what an operator is about to be shown,
@@ -101,8 +101,8 @@ that the sandbox can append to journald but cannot unmake what it appended.
 What the agent-written half is *for* is **reconciliation**. An inconsistency between the session's account
 and the root-written record is itself the finding, and that is the whole value of keeping a trail the agent can write:
 not proof, but something an independent record can be checked against. Presenting it as proof would be the actual
-failure — a monitoring plane that manufactures confidence is worse than none, which is also why a record the hook cannot
-build is logged as a gap rather than skipped.
+failure — a monitoring plane that manufactures confidence is worse than none, which is also why a record the hook
+cannot build is logged as a gap rather than skipped.
 
 ## Design notes
 

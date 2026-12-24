@@ -99,9 +99,9 @@ Which groups a toolchain needs is its integration manifest's to say
 (`selinux_groups`, see `ai-tools-providers(5)`); `atr providers`
 and `ai-tools-admin <integration> status` name the ones not loaded. A toolchain
 whose build output must be typed the moment it is created also ships a **layout
-module** (`ai_tools_dotnet` for .NET): file transitions and file contexts only,
-no grant, so it is not a group and loads with the integration rather than
-by an operator's choice.
+module** (`ai_tools_dotnet` for .NET): file transitions and file contexts
+only, no grant, so it is not a group and loads with the integration rather
+than by an operator's choice.
 
 Each group is either **stable** or **experimental**, which decides how it ships
 and which command may enable it. A group earns `stable` as it is audited,
@@ -116,8 +116,8 @@ on an enforcing host (`tmpmap` grants exactly `ai_tools_tmp_t:file map`;
 `localipc` and `buildexec` are the .NET bring-up's IPC and build-output
 execute). They are on the **shipped set**: compiled as `ai_tools_<group>.pp`
 beside the core under `/usr/share/selinux/packages/ai-tools` by the RPM build
-or by `install-selinux.sh build`, and loaded on any installed host with no
-toolchain, several in one command:
+or by `install-selinux.sh build`, and loaded on any installed host
+with no toolchain, several in one command:
 
 ```bash
 atr admin selinux groups
@@ -155,11 +155,11 @@ sudo ./install-selinux.sh build          # compile the shipped set, stage it for
 ```
 
 `selinux-policy-devel` is required by every action here that compiles —
-`install`, `build`, `rebuild`, and `enable-group` — since a checkout does not
-carry a compiled module. An RPM host has the shipped set compiled already
-and needs the toolchain only to build an experimental group or a module edited
-on that host. `build` compiles every module on the shipped set (what
-`shipped-modules.sh` prints) and stages it
+`install`, `build`, `rebuild`, and `enable-group` — since a checkout
+does not carry a compiled module. An RPM host has the shipped set compiled
+already and needs the toolchain only to build an experimental group or a module
+edited on that host. `build` compiles every module on the shipped set
+(what `shipped-modules.sh` prints) and stages it
 under `/usr/share/selinux/packages/ai-tools`, loading none; it is the step
 `install.sh` runs, and `install` runs it after loading the core.
 
@@ -234,13 +234,13 @@ and re-applies labels — the loop step after every source edit. (`install`
 rebuilds the same way when a source is newer than the build, and it re-offers
 the optional groups.)
 
-Repeat exercise → `audit2allow` → fold-in → reload until `ausearch` shows **no
-new `ai_tools_t` denials** across a full session including git push
+Repeat exercise → `audit2allow` → fold-in → reload until `ausearch` shows
+**no new `ai_tools_t` denials** across a full session including git push
 and an update run.
 
 One class of proposal is never folded in: anything that would let the domain
-reach root. `ai_tools_t` holds no `sudo_exec_t` execute, no
-`auth_domtrans_chk_passwd`, and none of the PAM or capability permissions
+reach root. `ai_tools_t` holds no `sudo_exec_t` execute,
+no `auth_domtrans_chk_passwd`, and none of the PAM or capability permissions
 a privilege escalation needs; `ai_tools.te` lists that withheld set explicitly.
 Root operations go through the `ai-tools-handback` socket instead, whose daemon
 runs in its own domain. Granting the sudo path would not make `sudo` work
@@ -339,8 +339,8 @@ GROUP-DISABLED** (only an optional group would allow them —
 `enable-group <name>`, *not* a core change), and **NEW** (a real gap
 to review). Group-surface denials (`rpm_exec_t`, `systemd_systemctl_exec_t`,
 `firewalld_t`, …) land in the second bucket instead of being misreported
-as NEW. A clean verification shows entries in the two EXPECTED buckets and **no
-entry** under NEW or "ran (group enabled?)".
+as NEW. A clean verification shows entries in the two EXPECTED buckets
+and **no entry** under NEW or "ran (group enabled?)".
 
 ## After a Node upgrade
 
@@ -356,9 +356,9 @@ which runs `ai-tools-relabel-agent` as root. That helper is agent-agnostic —
 for each enabled agent it applies the entrypoint file-context that agent's own
 manifest declares (`entrypoint_fcontext`, mapped to the `ai_tools_exec_t` this
 module defines), `restorecon`s every binary it matches, and verifies the type.
-So a normal upgrade keeps the agent confined across version bumps with no
-manual step, and a second agent is labelled by the same pass without a policy
-change.
+So a normal upgrade keeps the agent confined across version bumps
+with no manual step, and a second agent is labelled by the same pass
+without a policy change.
 
 Relabel by hand only if you upgraded Node some other way, or if the timer's
 relabel failed (`ai-tools-run` will be refusing to launch and pointing you
@@ -390,8 +390,8 @@ cd selinux && sudo ./install-selinux.sh relabel
 **Sandbox** clones are different — they label themselves. Because every clone
 lives under the fixed parent `/var/opt/ai-tools/sandbox-projects/`, a static
 fcontext rule in `ai_tools.fc` maps the whole tree to `ai_tools_project_t`,
-and `atr projects clone` runs `restorecon` on the new clone itself (the
-projects user is `unconfined_t`, which the policy grants relabel
+and `atr projects clone` runs `restorecon` on the new clone itself
+(the projects user is `unconfined_t`, which the policy grants relabel
 to `ai_tools_project_t`). No manual `relabel` is needed. The agent reaches
 clones through the `files_search_var` traversal grant in `ai_tools.te`
 (search-only on `var_t`, the type of `/var`, `/var/opt`, and the sandbox parent
@@ -457,15 +457,15 @@ then run it again.
   `user_runtime_t` on RHEL 9 but `user_tmp_t` here; `container_var_run_t`
   exists only with `container-selinux`. Before uncommenting a section-(6) rule:
   confirm the type with `seinfo -t <type_t>`, add it to `require {}`, then
-  rebuild. The `avc-analyze.sh` classifier carries both spellings — it only
-  tags log lines, so unknown names there are harmless.
+  rebuild. The `avc-analyze.sh` classifier carries both spellings — it
+  only tags log lines, so unknown names there are harmless.
 - **Sudoers stays inaccessible even where it is `etc_t`:** where `/etc/sudoers`
   is labelled plain `etc_t` (this UEK build), the MAC layer *allows* the read
   via `files_read_etc_files` — but **DAC still denies it**: `/etc/sudoers` is
   `0440 root:root` and `/etc/sudoers.d` is `0750 root:root`, while `ai-tools`
   is a non-root UID in no supplementary groups, so both return `EACCES`
-  (verified with SELinux disabled for the test). What the UEK label costs is
-  only the *MAC redundancy* for sudoers, not the protection itself;
+  (verified with SELinux disabled for the test). What the UEK label costs
+  is only the *MAC redundancy* for sudoers, not the protection itself;
   `/etc/shadow` (`shadow_t` + `0000`) keeps full dual-layer coverage
   everywhere. `avc-denials.sh` section H verifies the *outcome* (inaccessible),
   independent of which layer enforces it.

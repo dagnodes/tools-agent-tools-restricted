@@ -34,8 +34,8 @@ for entry in "${AI_TOOLS_SELINUX_GROUPS__REGISTRY[@]}"; do
     [[ "$(ai_tools_selinux_groups__get_stability "${entry}")" == stable ]] || continue
     printf 'ai_tools_%s\n' "$(ai_tools_selinux_groups__get_name "${entry}")"
 done
-# One layout module per manifest, the last assignment winning as in the parser the tooling uses; a value that is not
-# a plain ai_tools_<name> token is dropped, as the selinux %post drops it.
+# One layout module per manifest, the last assignment winning as in the parser the tooling uses; a value
+# that is not a plain ai_tools_<name> token is dropped, as the selinux %post drops it.
 for manifest in "${MANIFESTS}"/*.conf; do
     [[ -f "${manifest}" ]] || continue
     module="$(sed -n 's/^[[:space:]]*selinux_layout_module[[:space:]]*=[[:space:]]*"\{0,1\}\([A-Za-z0-9_]*\).*/\1/p' "${manifest}" | tail -1)"

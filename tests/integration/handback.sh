@@ -192,8 +192,8 @@ else
     # them. The one-command fix relabels the daemon and rebinds the listener.
     #
     # The unknown verb is SELFTEST (not a generic BOGUS): the daemon logs it verbatim as `unknown verb 'SELFTEST'`,
-    # so this suite's synthetic rejections self-identify in the real handback.log an operator later audits, rather than
-    # reading as a live intrusion probe. Keep it self-describing if renamed.
+    # so this suite's synthetic rejections self-identify in the real handback.log an operator later audits, rather
+    # than reading as a live intrusion probe. Keep it self-describing if renamed.
     probe_out="$(drive SELFTEST /probe)" || true
     if grep -qiE 'connection reset|connection refused|permission denied|incomplete response|no such file' <<<"${probe_out}"; then
         # The remedy depends on the confinement layer: with SELinux active the usual cause is a listener bound
@@ -253,8 +253,8 @@ else
     fi
 
     # (8) The allowlist boundary holds THROUGH the bridge: a CHOWN on a root-owned file that is NOT in any allowlist is
-    # refused by ai-tools-chown, leaving the victim untouched. The victim lives under /var/opt/ai-tools (root-owned, NOT
-    # /tmp -- which is polyinstantiated and would not cross to the daemon, and NOT allowlisted), so a buggy bridge
+    # refused by ai-tools-chown, leaving the victim untouched. The victim lives under /var/opt/ai-tools (root-owned,
+    # NOT /tmp -- which is polyinstantiated and would not cross to the daemon, and NOT allowlisted), so a buggy bridge
     # that chowned it would be a real privilege leak this test would catch.
     victim=""; mk_fixture_file victim /var/opt/ai-tools victim
     chown root:root "${victim}"; chmod 0600 "${victim}"

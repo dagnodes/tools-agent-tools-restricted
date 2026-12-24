@@ -149,8 +149,8 @@ ai_tools_providers__is_list_invalid() {
 #   cannot enable anything its own package did not already mark default_enable=yes. An untrusted or unreadable config is
 #   reported here rather than in the pure gate, which stays side-effect free. requested_list holds the bare names joined
 #   by a space, read through the kind-prefixed list reader once here, so an invalid list -- one the grammar refuses,
-#   or one holding an item without its kind prefix -- is reported once per read and arrives as the empty allowlist: no
-#   provider of that kind enabled.
+#   or one holding an item without its kind prefix -- is reported once per read and arrives as the empty allowlist:
+#   no provider of that kind enabled.
 _ai_tools_providers__read_requested() {
     local conf_key="$1"
     local -a requested_names=()
@@ -197,9 +197,9 @@ _ai_tools_providers__skip_agent() {
 
 # _ai_tools_providers__get_package <conf-key> <name> : print the package that ships <name>'s manifest, by the naming
 #   the packages follow -- ai-tools-agents-<name>-restricted for an agent, ai-tools-integration-<name>
-#   for an integration (the naming convention providers.rule.md states for the flat namespace). Derived rather than
-#   looked up, since a manifest that is not installed cannot be asked; a derivation that misses costs the operator a dnf
-#   "no match". Returns 1 for a key outside the two provider kinds.
+#   for an integration (the naming convention providers.rule.md states for the flat namespace). Derived rather
+#   than looked up, since a manifest that is not installed cannot be asked; a derivation that misses costs the operator
+#   a dnf "no match". Returns 1 for a key outside the two provider kinds.
 _ai_tools_providers__get_package() {
     case "$1" in
         AI_TOOLS_AGENTS)       printf 'ai-tools-agents-%s-restricted' "$2" ;;
@@ -480,8 +480,9 @@ ai_tools_providers__read_provider_manifest_field() {
 
 # ai_tools_providers__evaluate_managed_file <live> <reference> : print one word for how a managed file relates
 #   to the pristine copy its package ships: `shipped` (byte-identical), `edited` (both readable and they differ),
-#   `missing` (the live file is absent), `unknown` (the reference cannot be read, either path is a symlink, or either is
-#   not a regular file -- a report that cannot compare says so rather than guessing). Pure: two paths in, one token out.
+#   `missing` (the live file is absent), `unknown` (the reference cannot be read, either path is a symlink, or either
+#   is not a regular file -- a report that cannot compare says so rather than guessing). Pure: two paths in, one token
+#   out.
 ai_tools_providers__evaluate_managed_file() {
     local live="$1" reference="$2"
     [[ -e "${live}" ]] || { printf 'missing'; return 0; }
@@ -496,8 +497,8 @@ ai_tools_providers__evaluate_managed_file() {
 }
 
 # ai_tools_providers__retire_managed_file <live> <reference> : remove a managed file whose package is being uninstalled,
-#   keeping what the host made of it. Prints one word, and the sidecar path with it where one was written: `absent` (no
-#   file at <live>), `removed` (the live file is byte-identical to <reference>, so the shipped copy is all that is
+#   keeping what the host made of it. Prints one word, and the sidecar path with it where one was written: `absent`
+#   (no file at <live>), `removed` (the live file is byte-identical to <reference>, so the shipped copy is all that is
 #   deleted), `kept <sidecar>` (every other state -- an edit, or a comparison that cannot be made -- moved aside
 #   as <live>.<YYYYMMDD>-<N>.retired, the token this tree gives a file moved rather than deleted, and the treatment rpm
 #   gives an edited %config(noreplace) file on erase). Moving rather than leaving is what keeps a live managed file
@@ -706,9 +707,9 @@ ai_tools_providers__list_integrations_declaring() {
 # (ai_tools_providers__read_agent_manifest_field); the functions here take the values as arguments,
 # so tests/unit/launcher-target.sh drives the write against fixtures with no manifest.
 
-# ai_tools_providers__is_launcher_target_valid <value> : pure check, no I/O -- succeed when <value> is a path that can
-#   only name a file inside the version directory it is joined to: relative, free of `..`, and drawn from the path
-#   characters a declared entrypoint pattern is allowed (letters, digits, `_ . / @ + -`).
+# ai_tools_providers__is_launcher_target_valid <value> : pure check, no I/O -- succeed when <value> is a path
+#   that can only name a file inside the version directory it is joined to: relative, free of `..`, and drawn
+#   from the path characters a declared entrypoint pattern is allowed (letters, digits, `_ . / @ + -`).
 #   ai_tools_providers__relink_launcher checks what the join resolves to, symlinks
 #   followed.
 ai_tools_providers__is_launcher_target_valid() {

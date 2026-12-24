@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/boundary/assets.sh
-# Boundary: the inputs that decide what signs an asset set and which assets a session loads are root-owned and not
-# group- or other-writable, so the sandbox account cannot change them. Probed AS the agent (`runuser -u ai-tools`),
-# against the DEPLOYED files assets-verify.lib.sh reads -- the library, the shipped signing key and the keyring written
-# from it, the bindings directory and each binding in it -- and the ones assets.lib.sh reads and writes: the resolver,
-# operator.conf, the roots and the sets under them, the view, the retired copies, the lock, and each agent's kind
-# directories, an absent one included, since the agent could create it. A set links only under a signature by a primary
-# a binding names (unit-tested in tests/unit/assets-verify.sh); this file asserts the other half -- that on a real
-# install the agent cannot put any of those inputs into a state the verifier would read. Both halves must hold:
-# the runtime check catches a host someone has already broken, this catches the agent trying to break it.
+# Boundary: the inputs that decide what signs an asset set and which assets a session loads are root-owned
+# and not group- or other-writable, so the sandbox account cannot change them. Probed AS the agent
+# (`runuser -u ai-tools`), against the DEPLOYED files assets-verify.lib.sh reads -- the library, the shipped signing key
+# and the keyring written from it, the bindings directory and each binding in it -- and the ones assets.lib.sh reads
+# and writes: the resolver, operator.conf, the roots and the sets under them, the view, the retired copies, the lock,
+# and each agent's kind directories, an absent one included, since the agent could create it. A set links
+# only under a signature by a primary a binding names (unit-tested in tests/unit/assets-verify.sh); this file asserts
+# the other half -- that on a real install the agent cannot put any of those inputs into a state the verifier would
+# read. Both halves must hold: the runtime check catches a host someone has already broken, this catches the agent
+# trying to break it.
 #
 # It also asserts the modes the files ship with, so a mode change that widens one fails here before a refusal has
 # to catch it. Probe-only (`test -w`, `test -x`); no file is written, created, or unlinked. Run as root via sudo; drops
@@ -114,8 +115,8 @@ else
 fi
 
 # The lock serializes the view transaction; an agent that held it -- flock(2) takes an exclusive lock
-# through a read-only descriptor -- would stall every reconcile. Its directory is root's alone, so the agent cannot
-# reach the file at all.
+# through a read-only descriptor -- would stall every reconcile. Its directory is root's alone, so the agent
+# cannot reach the file at all.
 if [[ -d /run/lock/ai-tools ]]; then
     if runuser -u "${SANDBOX_USER}" -- stat /run/lock/ai-tools/assets.lock >/dev/null 2>&1 \
             || runuser -u "${SANDBOX_USER}" -- test -x /run/lock/ai-tools; then

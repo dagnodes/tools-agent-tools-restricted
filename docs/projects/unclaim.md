@@ -55,11 +55,11 @@ The codes behind each outcome are
 [ref-table-d9g9](../../.claude/rules/cli.rule.md#ref-table-d9g9).
 
 A **disabled** project is asked about first: the hand-back cannot run while
-the `%` line stands, so the command offers to lift it. Declining does not
-abort: the line stays disabled, the hand-back is reported as not run,
+the `%` line stands, so the command offers to lift it. Declining
+does not abort: the line stays disabled, the hand-back is reported as not run,
 and the command exits non-zero, printing this unclaim again as the command
-that completes it once you re-enable the project ([An unclaim that could not
-hand the files back says
+that completes it once you re-enable the project ([An unclaim
+that could not hand the files back says
 so](#an-unclaim-that-could-not-hand-the-files-back-says-so)).
 
 The excluded lines (`!`) under the project stay in your registry and stay
@@ -76,10 +76,10 @@ Copy or move a claimed project (`cp -a`, `rsync -a`, `mv`, `tar -p`)
 and the copy carries the agent's group, ACL entries and setgid bits with it,
 while no registry entry names it, so the normal unclaim refuses. `--force`
 handles exactly that tree: a path is touched only while it still carries
-the agent's ownership, group or ACL entry, so on a directory that was never
-claimed it leaves every path as it found it, which is what makes a mistyped
-path harmless. What it does to a path it accepts is identical to a normal
-unclaim, the label included where the directory still carries one.
+the agent's ownership, group or ACL entry, so on a directory
+that was never claimed it leaves every path as it found it, which is what makes
+a mistyped path harmless. What it does to a path it accepts is identical
+to a normal unclaim, the label included where the directory still carries one.
 On a registered project `--force` is refused outright.
 
 `--force` does not relax any other gate. A system directory or a home root is
@@ -131,11 +131,11 @@ atr projects unclaim --force -y --group builders /backup/staging/proj
 ```
 
 Normalizing a copy before a backup or a deployment is the case that runs
-without a terminal. `-y` pre-answers the confirm, and only that: it does not
-answer the hand-back question or the skip-listed one. `--group` names
-the target group outright. Give `--group` in any unclaim, forced or not:
-without it the command asks whether to hand back and whose group to use,
-and a run with no terminal takes the invoking user's group.
+without a terminal. `-y` pre-answers the confirm, and only that: it
+does not answer the hand-back question or the skip-listed one. `--group` names
+the target group outright. Give `--group` in any unclaim, forced
+or not: without it the command asks whether to hand back and whose group
+to use, and a run with no terminal takes the invoking user's group.
 
 ## An unclaim that could not hand the files back says so
 
@@ -154,16 +154,16 @@ with the options you gave it, as the command that completes it:
 ```
 
 Run it once the cause is cleared, a disabled project re-enabled at its prompt
-included. A hand-back you declined at the group question is a choice, not
-a failure: the line is dropped as usual. A registry line the command could not
-remove, or could not disable, is reported the same way, with the command
-that finishes the edit, because a session can still start there while the line
-stands. A label the command could not revert is reported the same way,
-with the command that reverts it. A file with a second name outside
-the project, a hardlink, keeps its current type: the revert names up to 20 such
-files and counts the rest, with a `find` that lists the hardlinked files
-the tree holds now. On a host with no label to apply the step reads
-`not applicable`. What each verb does after a root step fails is
+included. A hand-back you declined at the group question is a choice,
+not a failure: the line is dropped as usual. A registry line the command
+could not remove, or could not disable, is reported the same way,
+with the command that finishes the edit, because a session can still start
+there while the line stands. A label the command could not revert is reported
+the same way, with the command that reverts it. A file with a second name
+outside the project, a hardlink, keeps its current type: the revert names
+up to 20 such files and counts the rest, with a `find` that lists
+the hardlinked files the tree holds now. On a host with no label to apply
+the step reads `not applicable`. What each verb does after a root step fails is
 [ref-table-b9q6](../../.claude/rules/cli.rule.md#ref-table-b9q6).
 
 ## For another operator
@@ -175,8 +175,8 @@ so the command has no entry to read an owner from and binds the walk to you.
 
 ## Exit status
 
-0 when the project is unclaimed; 1 when a step failed, the label was not
-reverted, the hand-back did not run, the path was refused, or the registry line
-could not be removed or disabled; 2 for a rejected command line (a missing
-directory, `--yes` with `--dry-run`); 3 when the path is a protected system
-directory or a home root. `man ai-tools` has the full list.
+0 when the project is unclaimed; 1 when a step failed, the label
+was not reverted, the hand-back did not run, the path was refused,
+or the registry line could not be removed or disabled; 2 for a rejected command
+line (a missing directory, `--yes` with `--dry-run`); 3 when the path is
+a protected system directory or a home root. `man ai-tools` has the full list.

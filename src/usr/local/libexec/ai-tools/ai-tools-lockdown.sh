@@ -18,20 +18,20 @@
 # that cannot enter the project passes the path, which is why the claim's gate does. A declined confirmation exits 6,
 # so a caller tells a decline from a lockdown that ran. `--gate` is the claim's and the clone's secret gate in one call
 # -- the CLI's calling contract, so not in usage(): one sudo, so a host whose sudo asks for the password on every
-# invocation asks once. It lists each path relative to the project, asks with a default of yes (the answer without
-# a terminal), summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout,
+# invocation asks once. It lists each path relative to the project, asks with a default of yes (the answer
+# without a terminal), summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout,
 # which does not carry any other byte. `--dry-run` makes both scans, prints what they read on stderr and does not change
 # a path; what each line of the preview states is secret-handling.rule.md's.
 #
 # The walk does not take a skip list: a secret under a heavy tree such as `.venv` is reached through the project root's
-# traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree do not
-# close, and the clone's normalize opens the tree outright. Under `.git` it prunes `objects`, `refs` and `logs` alone --
-# the subtrees git names itself, an object by its hash and a ref and its reflog by the branch name, so no secret-named
-# file lands there by an operator's choice, and a ref locked owner-only would refuse git to the agent -- and walks
-# `hooks`, `info` and the rest, where a template or a resumed clone puts an operator-written file (`hooks/deploy.pem`).
-# The set is fixed here rather than read from skip-dirs.lib.sh, whose categories an operator edits in operator.conf: it
-# is a coverage decision, and a name added to a category there would reopen the gap. The per-path match runs in this
-# shell without a subprocess, which keeps a walk over such a tree to seconds.
+# traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree
+# do not close, and the clone's normalize opens the tree outright. Under `.git` it prunes `objects`, `refs` and `logs`
+# alone -- the subtrees git names itself, an object by its hash and a ref and its reflog by the branch name,
+# so no secret-named file lands there by an operator's choice, and a ref locked owner-only would refuse git to the agent
+# -- and walks `hooks`, `info` and the rest, where a template or a resumed clone puts an operator-written file
+# (`hooks/deploy.pem`). The set is fixed here rather than read from skip-dirs.lib.sh, whose categories an operator edits
+# in operator.conf: it is a coverage decision, and a name added to a category there would reopen the gap. The per-path
+# match runs in this shell without a subprocess, which keeps a walk over such a tree to seconds.
 #
 # Installed 750 root:root. Its domain rule is secret-handling.rule.md.
 
@@ -69,8 +69,8 @@ die_usage() {
 }
 
 # Operator-identity resolver (operator.lib.sh): secrets are locked to the operator that owns the target directory.
-# A missing lib leaves ai_tools_operator__resolve_owner a fail-closed stub, so the resolve resolution dies rather than
-# lock secrets to the wrong identity.
+# A missing lib leaves ai_tools_operator__resolve_owner a fail-closed stub, so the resolve resolution dies rather
+# than lock secrets to the wrong identity.
 readonly OPERATOR_LIB="/usr/local/lib/ai-tools/operator.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/operator.lib.sh
 source "${OPERATOR_LIB}" 2>/dev/null || ai_tools_operator__resolve_owner() { return 1; }
@@ -148,8 +148,8 @@ while [[ $# -gt 0 ]]; do
             -*)           usage; die MSG-G2T3 "unknown argument: $1" ;;
         esac
     fi
-    # The first word that is not an option is the project directory; a second is refused before any scan, with
-    # the usage status.
+    # The first word that is not an option is the project directory; a second is refused before any scan, with the usage
+    # status.
     if ${TARGET_GIVEN}; then
         usage; die_usage MSG-G3M8 "takes one project directory -- a second was given: $(ai_tools_log__sanitize "$1")"
     fi
@@ -163,8 +163,8 @@ if ${DRY_RUN} && ${ASSUME_YES}; then
     printf 'MSG-P5P8\nai-tools-lockdown: error: --yes has no effect with --dry-run, which neither changes a path nor asks\n' >&2
     exit 2
 fi
-# `--gate` writes the found paths for its caller to read back as the result of a lock, and a dry run exits 0 without
-# locking, so the pair would report a lock that did not happen.
+# `--gate` writes the found paths for its caller to read back as the result of a lock, and a dry run exits 0
+# without locking, so the pair would report a lock that did not happen.
 if ${GATE} && ${DRY_RUN}; then
     die_usage MSG-G8S6 "--gate and --dry-run do not combine -- --gate locks what it lists"
 fi
@@ -313,8 +313,8 @@ declare -a expr=( "${target}" -xdev "${git_prune[@]}" '(' -type f -o -type d ')'
 # What the dry run's preview reads beside the two lists (secret-handling.rule.md states what each line says): per path
 # of `hits`, the reader's status, the type, the owner and the mode; per path of `sealed`, the exemption the classifier
 # published for it, empty for a path no pattern names; per exemption of the set in force, indexed as the set holds them,
-# the count of secret-named paths the classifier read as exempt by it; whether a line named an exemption; and whether
-# the seal scan matched the project directory as owner-only, and so did not read under it.
+# the count of secret-named paths the classifier read as exempt by it; whether a line named an exemption;
+# and whether the seal scan matched the project directory as owner-only, and so did not read under it.
 declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_TYPES=()
 declare -a _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
 declare -a _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS=() _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS=()
@@ -408,8 +408,8 @@ _ai_tools_lockdown__print_exemption_block() {
 }
 
 # _ai_tools_lockdown__print_owner_only_root: say that the project directory is owner-only, where the seal scan matched
-# it so and did not read under it, which is why that scan's list is empty. The line follows the scan's own match and not
-# a later read of the directory, so it cannot contradict the list.
+# it so and did not read under it, which is why that scan's list is empty. The line follows the scan's own match
+# and not a later read of the directory, so it cannot contradict the list.
 _ai_tools_lockdown__print_owner_only_root() {
     ${_AI_TOOLS_LOCKDOWN__ROOT_SEALED} || return 0
     printf 'ai-tools-lockdown: %s is itself owner-only, so the owner-only paths under it are not listed\n' \
@@ -534,10 +534,11 @@ _safe_apply() {
 
 # _safe_seal <path>: strip the sandbox residue from an already-owner-only path, through the inode
 # ai_tools_safe_paths__open_pinned_path pins, like _safe_apply. It leaves mode bits and ownership as they are, removing
-# only what the sandbox put there (owner-only.lib.sh). Returns 0 when something was stripped, 1 when the path does not
-# carry any residue, or is out of scope. Sets AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE for the caller (a third-party setgid
-# it declined to clear), and AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS to what came off. Under `--dry-run` the strip reports
-# instead of acting (AI_TOOLS_RESIDUE_DRY_RUN) and every gate here still runs; secret-handling.rule.md has why.
+# only what the sandbox put there (owner-only.lib.sh). Returns 0 when something was stripped, 1 when the path
+# does not carry any residue, or is out of scope. Sets AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE for the caller
+# (a third-party setgid it declined to clear), and AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS to what came off.
+# Under `--dry-run` the strip reports instead of acting (AI_TOOLS_RESIDUE_DRY_RUN) and every gate here still runs;
+# secret-handling.rule.md has why.
 _safe_seal() {
     local path="$1" fd rc
     # Clear it here, not only in the strip: every return that precedes the strip is an early one, and a stale value
@@ -601,8 +602,8 @@ _seal_pass() {
     elif (( ${#sealed[@]} )) && ${DRY_RUN}; then
         log "${#sealed[@]} owner-only path(s) checked; none carries sandbox residue"
     fi
-    # Surfaced, never silent: the one piece of residue the pass declines to remove, since it cannot ask whether
-    # the operator meant it.
+    # Surfaced, never silent: the one piece of residue the pass declines to remove, since it cannot ask
+    # whether the operator meant it.
     if (( foreign > 0 )); then
         warn MSG-J8H9 "kept the setgid bit on ${foreign} owner-only director(ies) grouped to a third party -- clear it yourself with: chmod g-s <dir>"
         ai_tools_log__coded warning "${_warn_code}" \

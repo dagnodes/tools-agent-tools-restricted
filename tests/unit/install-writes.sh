@@ -13,29 +13,29 @@
 # out of install.sh as text (extract_function) and run over a fixture tree through the checkout's layout library
 # under AI_TOOLS_LAYOUT_ROOT. A file at its row needs a root-owned fixture, so that half runs as root and skips
 # otherwise. do_selinux_restore's text is read for every `restorecon -R` naming a root-owned tree and the account's
-# trees going through walk_account_tree, which is driven over the walker's statuses, over a tree named through
-# a symlinked ancestor and over a path realpath cannot resolve, with the walker a shell function.
+# trees going through walk_account_tree, which is driven over the walker's statuses, over a tree named
+# through a symlinked ancestor and over a path realpath cannot resolve, with the walker a shell function.
 #
 # The ACL tools check, require_acl_tools, is driven the same way under a PATH without the tools, and do_install's text
-# is read for the call's place ahead of the first write. ensure_dir is driven over fixtures: a name that is not
-# a directory is refused with the link's target untouched, beside `install -d` following the link as the control;
-# and do_install's text is read for the home, then bin, brought to their rows ahead of the first file written
-# under them. The sysusers fragment the layout declares a payload file of base is read the same way: do_install places
-# it from packaging/ai-tools.sysusers and do_uninstall removes it. The names the short command atr takes are decided
-# by read_atr_entry_state, driven over a fixture tree with rpm a shell function and under a PATH without a decompressor,
-# where a compressed page reads as unreadable, naming its tool, and a plain one as this project's; the stub in gzip,
-# bzip2, xz and zstd reads as this project's, and a page adding lines after the stub's request, a gzip stub whose CRC
-# does not match, a stub in each compression cut before its end, a page past ATR_STUB_MAX_BYTES, and a gzip page
-# under it whose text is past it each read as another's, with the corrupt gzip streams' decompressed .so line read first
-# as the control, and require_atr_entries_replaceable and remove_recognized_atr_entries over the same tree;
-# list_other_atr_commands and require_no_other_atr_command run over a fixture root of the command directories,
-# where another executable named atr is listed once and refuses the install, and this project's own entries
-# and a non-command do not; do_install's text is read for the check ahead of the first write, and do_uninstall's
-# for a removal through remove_recognized_atr_entries alone. report_install_abort is driven out of the text: a run
-# stopped after the first write names its step and the re-run, and do_install's text is read for the trap set ahead
-# of that write and the flag cleared ahead of the closing section. require_enrolable_groups is driven
-# over the checkout's operator.lib.sh with `id` a shell function, each shared group refused under its code beside
-# a control, and do_install's text is read for the call ahead of the first write and operator_refusal's for none.
+# is read for the call's place ahead of the first write. ensure_dir is driven over fixtures: a name
+# that is not a directory is refused with the link's target untouched, beside `install -d` following the link
+# as the control; and do_install's text is read for the home, then bin, brought to their rows ahead of the first file
+# written under them. The sysusers fragment the layout declares a payload file of base is read the same way: do_install
+# places it from packaging/ai-tools.sysusers and do_uninstall removes it. The names the short command atr takes are
+# decided by read_atr_entry_state, driven over a fixture tree with rpm a shell function and under a PATH
+# without a decompressor, where a compressed page reads as unreadable, naming its tool, and a plain one as this
+# project's; the stub in gzip, bzip2, xz and zstd reads as this project's, and a page adding lines after the stub's
+# request, a gzip stub whose CRC does not match, a stub in each compression cut before its end, a page past
+# ATR_STUB_MAX_BYTES, and a gzip page under it whose text is past it each read as another's, with the corrupt gzip
+# streams' decompressed .so line read first as the control, and require_atr_entries_replaceable
+# and remove_recognized_atr_entries over the same tree; list_other_atr_commands and require_no_other_atr_command run
+# over a fixture root of the command directories, where another executable named atr is listed once and refuses
+# the install, and this project's own entries and a non-command do not; do_install's text is read for the check ahead
+# of the first write, and do_uninstall's for a removal through remove_recognized_atr_entries alone. report_install_abort
+# is driven out of the text: a run stopped after the first write names its step and the re-run, and do_install's text is
+# read for the trap set ahead of that write and the flag cleared ahead of the closing section. require_enrolable_groups
+# is driven over the checkout's operator.lib.sh with `id` a shell function, each shared group refused under its code
+# beside a control, and do_install's text is read for the call ahead of the first write and operator_refusal's for none.
 # report_settings_gaps and the merge's refusal are run as root over a kept settings.json: a hook differing in its
 # timeout or its matcher, and a file that is not JSON, each leave the dated .shipped baseline and the line naming system
 # post-upgrade, and a copy dated after the clock leaves none and names the clock.
@@ -126,8 +126,9 @@ fi
 # The name stays plantable between the reader and the next step, so the keep prompt is reached only inside the branch
 # the reader passed (a file planted after a set-aside is never offered to keep_existing), and the shipped file is
 # installed with `-T`, which replaces a symlink planted at the name and refuses a directory there, where a plain install
-# writes into the directory the link names. settings_keep_shape <file>: print `keep=<nested|flat|none>
-# install=<T|plain|none>`, reading the keep call's indentation against the reader's `if` line as its nesting.
+# writes into the directory the link names. settings_keep_shape <file>: print
+# `keep=<nested|flat|none> install=<T|plain|none>`, reading the keep call's indentation against the reader's `if` line
+# as its nesting.
 settings_keep_shape() {
     local lines reader_line keep_line install_line reader_indent keep_indent keep=none install=none
     lines="$(code_lines "$1")"
@@ -1146,8 +1147,8 @@ done
 section "install.sh: a kept settings.json leaves the baseline a later post-upgrade compares with (unit)"
 # report_settings_gaps reads the hook comparison beside the permission and rest comparisons, so a kept file whose hook
 # differs takes the dated .shipped copy and the line naming system post-upgrade, and a comparison that did not complete
-# leaves the copy too and names the failure. The copy is root's in a directory root holds, the state the readers
-# accept, so this half runs as root. The functions are read out of install.sh and run over the checkout's libraries.
+# leaves the copy too and names the failure. The copy is root's in a directory root holds, the state the readers accept,
+# so this half runs as root. The functions are read out of install.sh and run over the checkout's libraries.
 # settings_report <deployed> <shipped>: run report_settings_gaps, after the merge's refusal where the second argument is
 # `merged`, in a shell of its own, and print what it said.
 settings_report() {
@@ -1176,8 +1177,8 @@ elif ! command -v jq >/dev/null 2>&1 || [[ ! -r "${SHIPPED_SETTINGS}" ]]; then
 else
     sg_dir="${TESTDIR}/settings-gaps"; mkdir -p "${sg_dir}"; chmod 755 "${sg_dir}"
     sg_shipped="${sg_dir}/shipped.json"; sg_live="${sg_dir}/settings.json"
-    # The shipped fixture declares a timeout on the handback hook; a kept file without one, or with the hook under
-    # another matcher, holds the declaration otherwise.
+    # The shipped fixture declares a timeout on the handback hook; a kept file without one, or with the hook
+    # under another matcher, holds the declaration otherwise.
     jq '.hooks.PostToolUse[0].hooks[0].timeout = 600' "${SHIPPED_SETTINGS}" > "${sg_shipped}"
     for variant in timeout matcher; do
         rm -f -- "${sg_live}" "${sg_live}".*

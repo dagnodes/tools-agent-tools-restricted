@@ -40,11 +40,11 @@ sudo ausearch -m AVC -ts today | grep -A8 'granted.*execute_no_trans'   # raw
 ```
 
 The SELinux policy writes the record: the confinement module audits the one
-access such a start takes, so the kernel logs it and your own launches are not
-in it. No audit rule file is installed. `atr audit` names the agent for each
-record and lists them; it also says plainly when it could not make the reading
-— no audit daemon running, the policy not loaded, or a policy older than
-the rule — rather than showing an empty window.
+access such a start takes, so the kernel logs it and your own launches
+are not in it. No audit rule file is installed. `atr audit` names the agent
+for each record and lists them; it also says plainly when it could not make
+the reading — no audit daemon running, the policy not loaded, or a policy older
+than the rule — rather than showing an empty window.
 
 An agent also re-runs its own binary to reach a tool it bundles — Codex
 to apply an edit, Claude Code to search files — and those records are counted

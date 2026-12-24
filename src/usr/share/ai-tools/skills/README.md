@@ -10,8 +10,8 @@ atr admin assets enable --set core
 
 `core` carries the writing standard (`ai-tools-technical-writing`), the cross-reference grammar (`ai-tools-reftags`),
 and the engineering and governance skills; `ls /usr/share/ai-tools-assets/core/skills` lists them. `AI_TOOLS_ASSETS`
-in `/etc/ai-tools/operator.conf` names each asset a session loads, and `atr admin status` reports one that does not
-link, with the reason.
+in `/etc/ai-tools/operator.conf` names each asset a session loads, and `atr admin status` reports one
+that does not link, with the reason.
 
 The base package seeds one skill here itself, `ai-tools-typesafe-filter`, on behalf
 of the `ai-tools-integration-typesafe` package, and only while that integration is installed.

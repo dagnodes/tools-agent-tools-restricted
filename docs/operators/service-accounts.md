@@ -14,11 +14,11 @@ sudo -u svc-ci -H bash -lc 'cd /srv/projects/api && claude'   # the account runs
 The first line makes `svc-ci` an operator: it records the name
 in `/etc/ai-tools/operator.conf`, adds the account to the `ai-ops` group,
 and seeds its own project registry under `~/.config/ai-tools`. The second line
-claims a project for it. A claim needs `sudo`, which a service account without
-a password cannot answer, so an operator who holds a sudo grant claims once
-with `--for` and the entry lands in the service account's project registry.
-From then on the account launches `claude` in that project by itself, and every
-file the agent writes comes back owned by `svc-ci`. The third line is
+claims a project for it. A claim needs `sudo`, which a service account
+without a password cannot answer, so an operator who holds a sudo grant claims
+once with `--for` and the entry lands in the service account's project
+registry. From then on the account launches `claude` in that project by itself,
+and every file the agent writes comes back owned by `svc-ci`. The third line is
 how an administrator tries that from a shell; a CI job or a unit running
 as `svc-ci` runs `claude` the same way.
 
@@ -133,8 +133,8 @@ The grant raises the mask to carry execute, so where another entry
 on the directory holds execute under its mask, the refusal lists it: that entry
 can pass through the directory too until the restore.
 
-A project deeper in the home can sit behind a second directory you cannot
-enter, such as `~svc-ci/.config`, and the re-run then prints a grant
+A project deeper in the home can sit behind a second directory you
+cannot enter, such as `~svc-ci/.config`, and the re-run then prints a grant
 and a restore for that one. Keep every grant until the command completes, then
 run each restore. To find a grant an earlier run left, read each directory
 from the home down to the project:
@@ -167,8 +167,8 @@ A `user:you` line under a `# file` line is a grant still in place there.
   under `/var/opt/ai-tools/sandbox-projects`. A clone belongs to the operator
   who created it and uses that operator's git credentials, so `projects clone`
   does not take `--for`.
-- **The stop.** `atr stop` ends every operator's sessions, not only
-  the caller's ([Stopping a running session](../sessions/stop.md)).
+- **The stop.** `atr stop` ends every operator's sessions,
+  not only the caller's ([Stopping a running session](../sessions/stop.md)).
 
 ## What stays private to each operator
 

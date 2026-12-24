@@ -319,8 +319,8 @@ fi
 # The retired file is outside what files() lists, and a run without it would write it anew with this run's row alone.
 emit_codes "${UNBORN}"
 rm -- "${UNBORN}/.claude/.referenced.md"
-refuses_generate "${UNBORN}" TEST-RI-23-deleted-retired-file "${DELETED_REMEDY}  .claude/.referenced.md" \
-    "a deleted retired file is named and not written anew"
+refuses_generate "${UNBORN}" TEST-RI-23-deleted-retired-file "${DELETED_REMEDY}  .claude/.referenced.md (restore this one" \
+    "a deleted retired file is named as one to restore, and not written anew"
 
 # ── messages: the link shapes a runtime message may not carry ─────────────────────────────────
 # This one finding belongs to the repository wrapper. A message string is not prose, so the checker that skips a quoted

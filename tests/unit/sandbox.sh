@@ -178,8 +178,8 @@ else
 fi
 rm -rf "${fresh}/sub"
 
-# Commits are the other half: the git-history prompt is inferred to yes only because a repository with no commits has no
-# history to expose.
+# Commits are the other half: the git-history prompt is inferred to yes only because a repository with no commits
+# has no history to expose.
 git -C "${fresh}" -c user.email=t@example.invalid -c user.name=t add -A
 git -C "${fresh}" -c user.email=t@example.invalid -c user.name=t commit -qm first
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${fresh}"
@@ -264,8 +264,8 @@ git -C "${packed_ref}" pack-refs --all
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${packed_ref}"
 sealed_ref_case "${packed_ref}" "${packed_ref}/.git/packed-refs" "packed-refs file"
 
-# The history half reads the object store, because a count of the commits the references reach reads 0 over a commit no
-# listable reference names. Each fixture here holds such a commit, and asserts first that the count reads 0
+# The history half reads the object store, because a count of the commits the references reach reads 0 over a commit
+# no listable reference names. Each fixture here holds such a commit, and asserts first that the count reads 0
 # and the commit is there, which is the state a reference-based proof accepted.
 unreferenced_case() {  # unreferenced_case <dir> <what> : <dir> holds a commit `rev-list --all` does not count
     if pristine "$1"; then
@@ -329,10 +329,10 @@ fi
 
 # ── find_sealed_setgid_directories ────────────────────────────────────────────────────────────────────────
 # The claim's Review block reports a setgid bit on an owner-only directory from this scan, so a walk that cannot start
-# must not read as a tree with no such directory: on a root the projects user cannot list, the scan returns 1 and does
-# not list a path, and the claim says the scan was not made. The control is the rebuilt fresh tree, which the scan reads
-# and finds nothing in. It runs with no exclusions, and the registry the sourced CLI resolves is an empty fixture, so
-# the projects user's own is not read.
+# must not read as a tree with no such directory: on a root the projects user cannot list, the scan returns 1
+# and does not list a path, and the claim says the scan was not made. The control is the rebuilt fresh tree,
+# which the scan reads and finds nothing in. It runs with no exclusions, and the registry the sourced CLI resolves is
+# an empty fixture, so the projects user's own is not read.
 section "find_sealed_setgid_directories: a scan it cannot make is reported, not read as clean (unit)"
 sealed_setgid_allowlist="${work}/sg-allowed-projects"; : > "${sealed_setgid_allowlist}"
 chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${sealed_setgid_allowlist}"
@@ -496,8 +496,8 @@ fi
 # the scan runs unprivileged and reports, so a stub that saw no `-n` would mean a claim that relabels while it is still
 # asking, and one that saw `-R` would mean a batch whose records no longer belong to the listed paths alone. Kept:
 # a type difference, and a path holding " from " and " to " with an MLS range in its context. Dropped: a difference
-# in the SELinux user alone, an owner-only file, and a path under a '!' line. A line other than a relabel record
-# makes the scan incomplete (return 1, with a detail), and the drift it did read is still reported.
+# in the SELinux user alone, an owner-only file, and a path under a '!' line. A line other than a relabel record makes
+# the scan incomplete (return 1, with a detail), and the drift it did read is still reported.
 section "label_drift_scan: the paths a re-claim asks to relabel (unit)"
 
 ld_work="${TESTDIR}/label-drift"
@@ -566,8 +566,8 @@ else
 fi
 
 # ── drift_walk_read ───────────────────────────────────────────────────────────────────────────
-# The reader both scans take their walk through orders the capture in the C locale, so the rows a claim writes do not
-# follow the filesystem's entry order; the capture here is written out of order on purpose, since a `find`
+# The reader both scans take their walk through orders the capture in the C locale, so the rows a claim writes
+# do not follow the filesystem's entry order; the capture here is written out of order on purpose, since a `find`
 # over the fixture would be in whatever order this host's filesystem returns.
 section "drift_walk_read: a walk's capture is read in byte order (unit)"
 
@@ -647,16 +647,16 @@ cv_is "a batch that exits 1" 1 "unverified gone | not-fixed gone "
 # ── projects inspect: the owner-side read ────────────────────────────────────────────────────
 # The claim reads a project's tree by running the CLI again as the tree's owner, `projects inspect`, and parsing
 # the record stream it prints, so each end is driven alone here. The writer is cmd_project_inspect over fixture trees,
-# sourced as the projects user, the owner of each fixture: every state token on every run, `unknown` and a scan not
-# made over a root the reader cannot enter, the drift records capped at CLAIM_SCAN_CAP + 1 with a name holding a tab
-# and a line feed decoded whole, an excluded subtree pruned from the exclusion record its stdin carries, and the
-# refusals that make the claim read the tree as not read, and a sealed setgid name holding a line feed as one record.
-# The parser is claim_read_owner_inspection and claim_read_owner_verification over fixture streams, the child stubbed:
-# a complete stream fills the arrays, and a missing state token, a missing scan the claim asked for, a second record
-# for one state token or scan kind, a record that does not decode and a non-zero exit each yield the failed-read
+# sourced as the projects user, the owner of each fixture: every state token on every run, `unknown` and a scan not made
+# over a root the reader cannot enter, the drift records capped at CLAIM_SCAN_CAP + 1 with a name holding a tab
+# and a line feed decoded whole, an excluded subtree pruned from the exclusion record its stdin carries,
+# and the refusals that make the claim read the tree as not read, and a sealed setgid name holding a line feed as one
+# record. The parser is claim_read_owner_inspection and claim_read_owner_verification over fixture streams, the child
+# stubbed: a complete stream fills the arrays, and a missing state token, a missing scan the claim asked for, a second
+# record for one state token or scan kind, a record that does not decode and a non-zero exit each yield the failed-read
 # verdict, beside an unlisted claim that does not ask for the group scan as the control; a verify stream missing one
-# path reads that path unverified alone and keeps the owner's reading of a group path; and the listing shows
-# the owner's readings and keeps a check not made.
+# path reads that path unverified alone and keeps the owner's reading of a group path; and the listing shows the owner's
+# readings and keeps a check not made.
 section "projects inspect: the owner-side read's record stream, each end on its own (unit)"
 
 in_work="${TESTDIR}/inspect"
@@ -739,9 +739,9 @@ else
         fail "projects inspect over 202 left files printed totals '$(grep '^left-paths' <<<"${in_out}")' and $(inspect_count "${in_out}" "masked-entry|") records"
     fi
 
-    # From a working directory the reader cannot enter, the one `sudo -u <owner>` hands the read when the invoker
-    # stands in its own home: GNU find exits 1 when it cannot return to that directory, so a read that walked from it
-    # would report a complete scan as incomplete.
+    # From a working directory the reader cannot enter, the one `sudo -u <owner>` hands the read when the invoker stands
+    # in its own home: GNU find exits 1 when it cannot return to that directory, so a read that walked from it would
+    # report a complete scan as incomplete.
     in_out="$( cd "${in_closed}" && inspect_run "${in_control}" "${in_work}/empty.in")" || true
     if inspect_has "${in_out}" "scan|sealed-setgid|complete|''|" && inspect_has "${in_out}" "rc=0"; then
         pass "from a working directory the reader cannot enter, the sealed-setgid scan still completes"
@@ -750,8 +750,8 @@ else
     fi
 
     # Drift past the cap: CLAIM_SCAN_CAP + 3 shared-looking files outside the sandbox group, under a root in it, beside
-    # a name holding a tab and a line feed and an excluded subtree. The writer stops at CLAIM_SCAN_CAP + 1 records, and
-    # the excluded file does not reach a record.
+    # a name holding a tab and a line feed and an excluded subtree. The writer stops at CLAIM_SCAN_CAP + 1 records,
+    # and the excluded file does not reach a record.
     in_drift="${in_work}/drift"; mkdir -p "${in_drift}/excl"
     : > "${in_drift}/"$'a\tb\nc'; : > "${in_drift}/excl/kept-out"
     for in_i in $(seq 1 203); do : > "${in_drift}/f${in_i}"; done
@@ -899,8 +899,8 @@ else
         skip "a sealed setgid name holding a line feed" "neither tty nor users is a group here apart from the projects group"
     fi
 
-    # Refusals: an input record that does not decode, a second path, an unknown option. Each exits non-zero, which
-    # the claim reads as a tree not read.
+    # Refusals: an input record that does not decode, a second path, an unknown option. Each exits non-zero,
+    # which the claim reads as a tree not read.
     printf 'exclude\t\\q\n' > "${in_work}/bad.in"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${in_work}/bad.in"
     in_out="$(inspect_run "${in_control}" "${in_work}/bad.in")" || true
     if [[ "${in_out}" != *"rc=0"* ]]; then pass "an input record that does not decode exits non-zero (${in_out##*$'\n'})"
@@ -979,8 +979,8 @@ in_parse() {  # in_parse <stream-file> <child-status> [verify]
 }
 in_stream="${in_work}/stream"
 # The base carries every record a listed claim requires but the ancestor-configuration scan, which each stream adds
-# in the form it is about: owngap false asks for the group scan, with acl false the entries scan, and labelled na does
-# not ask for the label scan.
+# in the form it is about: owngap false asks for the group scan, with acl false the entries scan, and labelled na
+# does not ask for the label scan.
 printf '%s\n' 'state	filemode	false' 'state	git	true' 'state	owngap	false' 'state	acl	false' \
     'state	labelled	na' 'state	pristine	false' 'state	root-mode	750' \
     'group-drift	/proj/a\tb	op:dev 664	file	reachable	secret' 'scan	group	complete	' \
@@ -1349,10 +1349,10 @@ fi
 # stop it with their own kind.
 section "_ai_tools_ai_tools__find_clone_opening_conflict: the opening is read ahead of its first write (unit)"
 # The fixture clone is in the sandbox group, as a fresh clone is in the clone area, under a fixture area; the area is
-# read once for the template the merge writes. The rows: an entry the chmod would bring into effect, a locked path
-# left out, a directory's default entry under a narrower template mask, a path in another group whatever its bits,
-# a template naming another account, a template whose mask does not validate, an area, a walk and a record that did
-# not read, and the merge normalize_clone writes from the template alone.
+# read once for the template the merge writes. The rows: an entry the chmod would bring into effect, a locked path left
+# out, a directory's default entry under a narrower template mask, a path in another group whatever its bits, a template
+# naming another account, a template whose mask does not validate, an area, a walk and a record that did not read,
+# and the merge normalize_clone writes from the template alone.
 op_area="${TESTDIR}/opening-area"; op_clone="${op_area}/clone"
 mkdir -p "${op_clone}/sub"
 printf 'x\n' > "${op_clone}/f"; printf 'y\n' > "${op_clone}/sub/g"
@@ -1448,8 +1448,8 @@ else
         fail "an area default entry of ---: ${op_out:-<none>}"
     fi
     setfacl -k "${op_area}"
-    # A path in another group stops the opening whatever its bits: owner-only without an ACL, with an ACL that does not
-    # hold another account's entry, and with a mask already at rwx.
+    # A path in another group stops the opening whatever its bits: owner-only without an ACL, with an ACL
+    # that does not hold another account's entry, and with a mask already at rwx.
     for op_group_case in "no-acl" "acl:g:${SANDBOX_GROUP}:rwx,m::---" "acl-full:g:${SANDBOX_GROUP}:rwx,m::rwx"; do
         chgrp "${PROJECTS_GROUP}" "${op_clone}/sub/g"
         [[ "${op_group_case}" == no-acl ]] || setfacl -n -m "${op_group_case#*:}" "${op_clone}/sub/g"
@@ -1471,9 +1471,9 @@ else
             fail "${op_reading}: expected kind ${op_kind} for ${op_path}: ${op_out:-<none>}"
         fi
     done
-    # The merge writes the template the check read, and a second read of the area is not made: after the check,
-    # getfacl answers the area with another account's entry, or fails, and normalize_clone writes the first template.
-    # An empty template writes no ACL at all.
+    # The merge writes the template the check read, and a second read of the area is not made: after the check, getfacl
+    # answers the area with another account's entry, or fails, and normalize_clone writes the first template. An empty
+    # template writes no ACL at all.
     setfacl -m "d:g:${SANDBOX_GROUP}:r-x" "${op_area}"
     # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
     merge_case='
@@ -1672,8 +1672,8 @@ fi
 # ── A clone made by an operator outside SANDBOX_GROUP ──────────────────────────────────────────
 # The clone area is root:SANDBOX_GROUP and setgid, and the operator is not in that group. The kernel clears
 # a directory's setgid bit on a mode or access-ACL change by a caller outside its group, so every step the operator runs
-# over the root can drop it, and git then creates the tree in the operator's own group, where the agent's group bits do
-# not reach. The section drives the clone stage by stage over a fixture area of that shape, with the root steps run
+# over the root can drop it, and git then creates the tree in the operator's own group, where the agent's group bits
+# do not reach. The section drives the clone stage by stage over a fixture area of that shape, with the root steps run
 # as sandbox_finalize runs them, and prints each stage's owner, group and mode per path as NOTE lines, so a run
 # against the code before a change and one after it compare as a table. The control is the defect's own step:
 # `setfacl -b` on a fresh root, which must clear the bit for the fixture to show anything.

@@ -16,27 +16,27 @@ atr projects enable ~/src/api
 ```
 
 Turns the `%` that opens the project's line in your project registry back
-into an `@`, so sessions may start there again. The tree's permissions did not
-change while it was disabled, so the command does not grant any access that was
-not already granted, does not run a secret scan, and does not prompt. A project
-already enabled succeeds and says so; a path the registry does not name is
-refused and pointed at `atr projects claim`, since registering a project is
-a claim, and a claim scans for secrets first ([Claim](claim.md)). A project
-nested inside another one is enabled on its own line like any other. A path
-that overlaps an operator's `~/.config/ai-tools` is refused, as a claim refuses
-it ([Claim](claim.md)).
+into an `@`, so sessions may start there again. The tree's permissions
+did not change while it was disabled, so the command does not grant any access
+that was not already granted, does not run a secret scan, and does not prompt.
+A project already enabled succeeds and says so; a path the registry
+does not name is refused and pointed at `atr projects claim`, since registering
+a project is a claim, and a claim scans for secrets first ([Claim](claim.md)).
+A project nested inside another one is enabled on its own line like any other.
+A path that overlaps an operator's `~/.config/ai-tools` is refused, as a claim
+refuses it ([Claim](claim.md)).
 
-Enabling is not an access boundary, as disabling is not
-([Disable](disable.md)): it decides where a session may start, and the agent's
-access to the tree stays as the claim left it.
+Enabling is not an access boundary, as disabling
+is not ([Disable](disable.md)): it decides where a session may start,
+and the agent's access to the tree stays as the claim left it.
 
 ## A `!` line is not lifted
 
 A `!` line is an excluded path wherever it sits, and not a disabled project,
 and `projects enable` refuses it for that reason: lifting it would let sessions
 start in that subtree and the walks act on it. No command writes or lifts such
-a line, so one in your file was written by hand and is deleted by hand if
-that is what you mean. The upgrade names each `!` line no project encloses
+a line, so one in your file was written by hand and is deleted by hand
+if that is what you mean. The upgrade names each `!` line no project encloses
 as one that may be a disabled project; one nested in a project is not named,
 and stays excluded until you change it to `%`
 ([Upgrade](../install/upgrade.md)). The reasoning is

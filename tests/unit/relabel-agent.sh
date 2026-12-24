@@ -148,10 +148,10 @@ else
 fi
 
 # ── The remedy for a changed binary ──────────────────────────────────────────────────────────
-# Where the package directory is derived, the remedy removes it as the sandbox account and reprovisions; where it is
-# not, the remedy is the provisioning command alone, as the launch's refusal names it. The package-directory reader is
-# stubbed both ways, and once to a directory holding a space, which the line quotes for a shell. The checkout's helper
-# carries the account as the token install.sh substitutes, so the probe takes the same substitution.
+# Where the package directory is derived, the remedy removes it as the sandbox account and reprovisions; where it
+# is not, the remedy is the provisioning command alone, as the launch's refusal names it. The package-directory reader
+# is stubbed both ways, and once to a directory holding a space, which the line quotes for a shell. The checkout's
+# helper carries the account as the token install.sh substitutes, so the probe takes the same substitution.
 section "the remedy names the provisioning command alone where no package directory is derived"
 remedy_probe="${TESTDIR}/remedy.sh"
 {

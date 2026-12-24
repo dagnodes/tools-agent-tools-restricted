@@ -50,8 +50,8 @@ service accounts (e.g. a CI runner). They are the **operators**: listed
 in `/etc/ai-tools/operator.conf` (`OPERATORS="alice bob svc-ci"`) and members
 of the `ai-ops` group. Each owns the project trees its own project registry
 names. Deliberately **not** "human user": an operator may be an automation.
-They share the sandbox account's agent state and reach — a trusting team, no
-kernel isolation between their sessions.
+They share the sandbox account's agent state and reach — a trusting team,
+no kernel isolation between their sessions.
 
 | Facet | Shell variable | Prose term |
 |-------|----------------|------------|
@@ -60,13 +60,13 @@ kernel isolation between their sessions.
 
 Being an operator is exactly those two facts: `ai-ops` membership and a name
 in `OPERATORS`. **A general sudo grant is a separate host-level axis, not part
-of the term** — the host's own sudoers decides it, and this project neither
-writes nor records it. Both shapes are operators, and prose distinguishes them
-by naming the grant rather than by inventing a role:
+of the term** — the host's own sudoers decides it, and this project
+neither writes nor records it. Both shapes are operators, and prose
+distinguishes them by naming the grant rather than by inventing a role:
 
 - an operator **with** a general sudo grant claims and unclaims projects, locks
-  down secrets, and reclaims files — the verbs whose root helpers carry no
-  NOPASSWD rule. A host needs at least one (root cannot substitute; see
+  down secrets, and reclaims files — the verbs whose root helpers carry
+  no NOPASSWD rule. A host needs at least one (root cannot substitute; see
   the security model in `CLAUDE.md`), and it may be a purpose-made provisioning
   account rather than a person.
 - an operator **without** one launches sessions and reads the reports. Projects
@@ -104,12 +104,13 @@ resolves an operator into the `PROJECTS_*` globals:
 - `ai_tools_operator__resolve_owner <path>` sets them to the **owner
   of that path** — the handback helpers that restore ownership use this.
 - `ai_tools_operator__load_operator` sets them to the **primary operator**
-  (`OPERATORS[0]`) — for the components that need "an operator" rather than
-  a per-path owner (the launch path, the CLI, the symlink/relabel helpers).
+  (`OPERATORS[0]`) — for the components that need "an operator" rather
+  than a per-path owner (the launch path, the CLI, the symlink/relabel
+  helpers).
 
-The owner's private group is always written `PROJECTS_USER:PROJECTS_GROUP`. Do
-not spell it `PROJECTS_USER:PROJECTS_USER` even though RHEL User-Private-Groups
-make the two coincide.
+The owner's private group is always written `PROJECTS_USER:PROJECTS_GROUP`.
+Do not spell it `PROJECTS_USER:PROJECTS_USER` even though RHEL
+User-Private-Groups make the two coincide.
 
 Three of these have an install-time token form as well — `@PROJECTS_USER@`,
 `@PROJECTS_GROUP@`, `@PROJECTS_HOME@` — which `install.sh` substitutes
@@ -140,15 +141,15 @@ the informational verbs stay open to a user absent from `OPERATORS`, and root
 reaches the read-only reports.
 
 Both are distinct from `PROJECTS_USER`, the owner a root helper resolves
-per path from the project registry covering it. The CLI sets neither
-of the `PROJECTS_*` globals, and a `--for` run leaves that resolution alone —
-a helper's walk still resolves each path's own owner.
+per path from the project registry covering it. The CLI sets
+neither of the `PROJECTS_*` globals, and a `--for` run leaves that resolution
+alone — a helper's walk still resolves each path's own owner.
 
 ### Sandbox user — the unprivileged service account the agent runs as
 
 The dedicated, no-login system account (`ai-tools`) that Claude Code executes
-as. Owns none of an operator's files; does not hold sudo rights and is not
-in `ai-ops`.
+as. Owns none of an operator's files; does not hold sudo rights
+and is not in `ai-ops`.
 
 | Facet | Shell variable | Install-time token | Prose term |
 |-------|----------------|--------------------|------------|
@@ -184,8 +185,8 @@ of the path being acted on), not from a build-time token:
 
 ### No cross-group membership
 
-No operator is a member of the sandbox group, and the sandbox user is in no
-operator's group. The `PROJECTS_USER:SANDBOX_GROUP` ownership split is
+No operator is a member of the sandbox group, and the sandbox user is
+in no operator's group. The `PROJECTS_USER:SANDBOX_GROUP` ownership split is
 what makes that unnecessary: on a restored path the owner accesses it
 through the **owner** bits and the sandbox user through the **group** bits.
 This keeps each side to one permission tier and avoids granting an operator
@@ -209,8 +210,8 @@ way:
 **Project registry** is the term, and the file is named by its path,
 `~/.config/ai-tools/project-registry`. The bare word "projects" names the CLI
 noun alone (`atr projects claim`), since the file is not named for it.
-"Allowlist" stays the code's own word for the file, and "approved projects" is
-not used. "The registries" is reserved for the registry entry together
+"Allowlist" stays the code's own word for the file, and "approved projects"
+is not used. "The registries" is reserved for the registry entry together
 with the `safe.directory` entry, the pair `projects unclaim`
 and `projects remove` drop.
 
@@ -257,8 +258,8 @@ in `/opt/ai-tools/orientation/AGENTS.md`. Each product has its own name and its
 own filename for the place it is read from — Claude Code calls it user memory
 and reads `CLAUDE.md`, another product reads `AGENTS.md` — so the manifest maps
 between them (`memory_file`) exactly as `subagents_dir` does. Use "orientation"
-for the content this project authors, and the product's own term only
-when describing where that product loads it from.
+for the content this project authors, and the product's own term
+only when describing where that product loads it from.
 
 ## Generic / fixed terms that are NOT these identities
 

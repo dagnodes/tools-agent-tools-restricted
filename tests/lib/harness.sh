@@ -125,10 +125,10 @@ require_root() {
 }
 
 # as_sandbox <command> [arg...]: run a command as the sandbox account through the one route root takes to a file
-# that account can write -- sandbox-exec.lib.sh's ai_tools_sandbox_exec__run_as_sandbox: no controlling terminal, no
-# inherited descriptor, a clean environment (a case passes what the command needs with a leading `env NAME=value`), each
-# stream through the log allowlist, and a bound on the run. The installed library, else the checkout's; without either
-# the call fails and says so, since a plain runuser would hand the child root's terminal and environment.
+# that account can write -- sandbox-exec.lib.sh's ai_tools_sandbox_exec__run_as_sandbox: no controlling terminal,
+# no inherited descriptor, a clean environment (a case passes what the command needs with a leading `env NAME=value`),
+# each stream through the log allowlist, and a bound on the run. The installed library, else the checkout's;
+# without either the call fails and says so, since a plain runuser would hand the child root's terminal and environment.
 as_sandbox() {
     if ! declare -F ai_tools_sandbox_exec__run_as_sandbox >/dev/null 2>&1; then
         local candidate
@@ -296,8 +296,8 @@ mk_fixture_file() {
 # <uid> could replace an entry, as `<path> (<uid> <mode>)`, and no line where the whole chain is protected. An owner
 # the caller passes is not held out: it can rename an entry in a directory it owns. A component is protected while it is
 # a directory and not a link, owned by one of <uid>, and either without group and other write or sticky, since a sticky
-# directory lets an account rename only the entries it owns; a component stat cannot read prints `unreadable` and is not
-# protected. The first step of the fixture rule (tests.rule.md, ref-section-j9n3).
+# directory lets an account rename only the entries it owns; a component stat cannot read prints `unreadable`
+# and is not protected. The first step of the fixture rule (tests.rule.md, ref-section-j9n3).
 find_unprotected_path_component() {
     local dir="$1" meta owner mode allowed protected
     shift
@@ -338,8 +338,8 @@ clear_default_acl() {
 # or a failed rm leaves residue, which the pre-run sweep then reports and removes.
 #
 # on_teardown registers one non-path cleanup command -- state that is not a file to unlink -- run directly (no eval;
-# best-effort, output discarded) after the path sweep, in registration order. Each call is kept in its own array (a
-# nameref, so no eval), so a file may register several. The live cases: the bridge integration test clearing
+# best-effort, output discarded) after the path sweep, in registration order. Each call is kept in its own array
+# (a nameref, so no eval), so a file may register several. The live cases: the bridge integration test clearing
 # the transient `ai-tools-handback@*` instances its negative cases leave FAILED, and the stop test killing its fixture
 # cgroup. Quote a glob you want passed to the command literally (systemd does its own unit-name matching):
 # `on_teardown systemctl reset-failed 'ai-tools-handback@*'`.
@@ -365,8 +365,8 @@ _teardown() {
 trap _teardown EXIT
 
 # Redirect the helpers' root-only file logs (chown.log, setgid.log, setfacl.log, ...) away from the production
-# /var/log/ai-tools into a throwaway dir, so a test run never appends to -- or raises spurious ERROR lines in (a
-# negative-path test feeds a helper /etc/passwd, a missing group, a bogus version) -- the real operation trail.
+# /var/log/ai-tools into a throwaway dir, so a test run never appends to -- or raises spurious ERROR lines
+# in (a negative-path test feeds a helper /etc/passwd, a missing group, a bogus version) -- the real operation trail.
 # AI_TOOLS_LOG_DIR is a root-only test hook (tests.rule.md, ref-section-b4y9), and a helper the live daemon execs keeps
 # the real dir. Registered for teardown.
 _test_logdir=""; mk_fixture_dir _test_logdir /tmp "${TEST_STEM}-log"

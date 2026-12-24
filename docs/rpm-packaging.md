@@ -190,8 +190,8 @@ a helper as modified after an operator is added.
 (`/usr/local/libexec/ai-tools/ai-tools-admin`, root, run via `sudo`) manages
 the operators -- the login users (a human or a rootless service account)
 that drive the sandbox through the shared `ai-tools` account. It is a root
-helper rather than an `ai-tools` CLI verb, because it edits host config (the
-`OPERATORS` list, the `ai-ops` group, the sandbox account's linger) while
+helper rather than an `ai-tools` CLI verb, because it edits host config
+(the `OPERATORS` list, the `ai-ops` group, the sandbox account's linger) while
 the CLI is unprivileged and refuses to run as root.
 
 `add [user]` (default `$SUDO_USER`) is accumulating and idempotent:
@@ -276,23 +276,24 @@ the nvm-update timer maintains the tree from then on.
   added to it per host.
 - `%post` runs `%systemd_post ai-tools-handback.socket`, applies
   the shared-area ACLs, and prints the ordered `atr admin system bootstrap`
-  then `atr admin operators add` directives. Loading the SELinux policy is NOT
-  base's job — that scriptlet lives with the payload in `ai-tools-selinux`. It
-  does not bind an operator or provision the toolchain and its update timer —
-  those belong to `atr admin operators add` and `atr admin system bootstrap`.
+  then `atr admin operators add` directives. Loading the SELinux policy
+  is NOT base's job — that scriptlet lives with the payload
+  in `ai-tools-selinux`. It does not bind an operator or provision
+  the toolchain and its update timer — those belong
+  to `atr admin operators add` and `atr admin system bootstrap`.
 - `%preun` runs `%systemd_preun ai-tools-handback.socket`.
 - `%postun` runs `%systemd_postun_with_restart ai-tools-handback.socket`.
 
 `ai-tools-selinux`: `%post` loads the core module into the running policy
 with plain `semodule -i` and relabels the install paths. `%postun`, on final
-erase (`$1 == 0`), unloads every loaded `ai_tools*` module — enumerated, not
-named, so a stable group enabled with `ai-tools-admin` and an experimental
+erase (`$1 == 0`), unloads every loaded `ai_tools*` module — enumerated,
+not named, so a stable group enabled with `ai-tools-admin` and an experimental
 group compiled from a source checkout are both caught. An erase with a session
 of the sandbox account open leaves the policy loaded and prints the stop
-and the re-run, as the `%post` leaves the sandbox trees unwalked. Neither
-scriptlet passes `--noreload`: the store and the running kernel policy must not
-diverge, or an install leaves the entrypoint unlabelled and an erase leaves
-the domain live.
+and the re-run, as the `%post` leaves the sandbox trees unwalked.
+Neither scriptlet passes `--noreload`: the store and the running kernel policy
+must not diverge, or an install leaves the entrypoint unlabelled and an erase
+leaves the domain live.
 
 `ai-tools-integration-nodejs`: `%post`/`%preun`/`%postun` manage the system
 `ai-tools-relabel.path` watcher with the systemd macros. `ai-tools-base`'s
@@ -305,8 +306,8 @@ it has provisioned the toolchain, and the nodejs `%posttrans` reloads
 that instance, so a changed unit is in force after an upgrade without a reboot.
 
 `ai-tools-agents-claude-code-restricted`: `%post` applies the entrypoint
-file-context and, when SELinux is enabled, relabels `/opt/ai-tools/bin`; no
-service of its own.
+file-context and, when SELinux is enabled, relabels `/opt/ai-tools/bin`;
+no service of its own.
 
 `ai-tools-agents-codex-restricted`: `%post` applies its entrypoint file-context
 the same way and links the shared skills into `/etc/codex/skills`
@@ -333,12 +334,12 @@ The `ai_tools.if` interface file ships beside them
 under `%{_datadir}/selinux/devel/include/distributed/`, where a site module
 that declares an operator domain finds `ipp_ai_tools_add_operator_domain`. Each
 distribution's RPM carries modules compiled against that distribution's policy
-headers during its own build (the mechanism is the confinement rule's *How
-the policy ships*, in `.claude/rules/confinement.rule.md`). `ai-tools-selinux`
-`%post` loads the **core module only** and applies file contexts
-when `getenforce` is not `Disabled`, and is a no-op otherwise. The stable
-groups are shipped but stay **off**, toggled per host by an operator who hits
-a boundary:
+headers during its own build (the mechanism is the confinement rule's
+*How the policy ships*, in `.claude/rules/confinement.rule.md`).
+`ai-tools-selinux` `%post` loads the **core module only** and applies file
+contexts when `getenforce` is not `Disabled`, and is a no-op otherwise.
+The stable groups are shipped but stay **off**, toggled per host by an operator
+who hits a boundary:
 
 ```bash
 atr admin selinux groups
@@ -359,10 +360,11 @@ in `selinux-groups.lib.sh` and the integration manifests, derived
 by `selinux/policy/shipped-modules.sh` at build time. `%postun` on final erase
 unloads the core **and** any group a host left loaded (the `.pp` is erased
 with the package, but the compiled module persists in the store otherwise).
-Per-project `semanage fcontext` rules are created by project registration, not
-by the package; the erase drops them with the types they name, since the unload
-refuses while one stands, and prints for each project tree the `restorecon -R`
-that returns it to its default type. A later claim writes the rule again.
+Per-project `semanage fcontext` rules are created by project registration,
+not by the package; the erase drops them with the types they name, since
+the unload refuses while one stands, and prints for each project tree
+the `restorecon -R` that returns it to its default type. A later claim writes
+the rule again.
 
 ## Preservation on erase
 
@@ -455,13 +457,13 @@ properties shape the design:
   toolchain that signs matches the one that built — no header-signature
   or macro mismatch. It imports the key from a step-scoped secret
   into a throwaway `GNUPGHOME`, signs with a fully specified non-interactive
-  `%__gpg_sign_cmd` (loopback pinentry, passphrase from a 0600 file, never
-  argv), then verifies every signature against a throwaway rpmdb. Verification
-  requires `rpmkeys -Kv` to print a cryptographic signature line that validates
-  — not merely a zero exit, which `--checksig` also returns for an *unsigned*
-  package, so a silent `rpmsign` no-op cannot ship. Build provenance stays
-  with the project; the packages are immutable once signed. **Signing is
-  mandatory.** The release job requires `GPG_SIGNING_KEY`,
+  `%__gpg_sign_cmd` (loopback pinentry, passphrase from a 0600 file,
+  never argv), then verifies every signature against a throwaway rpmdb.
+  Verification requires `rpmkeys -Kv` to print a cryptographic signature line
+  that validates — not merely a zero exit, which `--checksig` also returns
+  for an *unsigned* package, so a silent `rpmsign` no-op cannot ship. Build
+  provenance stays with the project; the packages are immutable once signed.
+  **Signing is mandatory.** The release job requires `GPG_SIGNING_KEY`,
   `GPG_SIGNING_PASSPHRASE`, and `RPM_REPO_DISPATCH_TOKEN`, and before building
   or publishing anything it runs `sign-rpms.sh --selftest` in each
   distribution's container — signing and verifying a throwaway RPM — so a wrong

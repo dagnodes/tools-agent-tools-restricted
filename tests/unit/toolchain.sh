@@ -9,9 +9,9 @@
 # have the provisioners remove what they maintain; one that passed a disabled agent's package as clean would have every
 # launch start beside an entrypoint a session can exec at its real path. So residue is asserted to be EXACTLY
 # the installed-not-enabled-present set: an enabled agent's package does not appear in it, a manifest the trust
-# predicate refuses does not (the resolver skips it, and its launcher is refused on its own), a manifest without
-# an npm_package does not, and a version directory outside the semver shape is not read. An empty enabled set yields
-# residue only where the configuration asks for no agent: under a fault verdict (an invalid list, an untrusted
+# predicate refuses does not (the resolver skips it, and its launcher is refused on its own), a manifest
+# without an npm_package does not, and a version directory outside the semver shape is not read. An empty enabled set
+# yields residue only where the configuration asks for no agent: under a fault verdict (an invalid list, an untrusted
 # operator.conf, names none of which resolved) every reader prints nothing, with a declared-empty list as the control
 # that still yields every installed agent. The writer is driven with npm stubbed in the fixture version's own bin: it
 # refuses an enabled agent's package under its code and does not call npm, defers a package a live process executes
@@ -155,10 +155,10 @@ AI_TOOLS_AGENTS=[]|0644|0644|acme beta gamma
 ROWS
 chmod 0666 "${AGENTS_DIR}/gamma.conf"
 
-# An operator.conf the gate ignores leaves the declared set unknown even where the baseline it falls back to is not
-# empty: with a default-enabled manifest the enabled set holds that agent, and every other installed agent would read
-# as residue. acme is made default-enabled for this case alone, and the trusted file is the control that still yields
-# the agent it does not name.
+# An operator.conf the gate ignores leaves the declared set unknown even where the baseline it falls back
+# to is not empty: with a default-enabled manifest the enabled set holds that agent, and every other installed agent
+# would read as residue. acme is made default-enabled for this case alone, and the trusted file is the control
+# that still yields the agent it does not name.
 manifest acme @acme/experimental acme; sed -i 's/^default_enable=no$/default_enable=yes/' "${AGENTS_DIR}/acme.conf"
 printf 'AI_TOOLS_AGENTS="agent-acme"\n' > "${CONF}"; chmod 0644 "${CONF}"
 got_set="$(ai_tools_toolchain__list_installed_not_enabled_agents 2>/dev/null | cut -f1 | tr '\n' ' ')"

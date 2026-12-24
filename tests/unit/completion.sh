@@ -185,9 +185,9 @@ mkdir -p "${TESTDIR}/tree/proj-a" "${TESTDIR}/tree/proj-b" "${TESTDIR}/tree/othe
 # Files whose names spell options, for the lines after `--`, where each word is a path.
 : > "${TESTDIR}/tree/--yellow"; : > "${TESTDIR}/tree/--for"; : > "${TESTDIR}/tree/--format-notes"
 
-# completes <expected> <word>...: completing the last word of the line yields exactly the words of <expected>,
-# compared sorted. Readline sorts a reply before it shows one, and `compgen -d` lists in the order the filesystem
-# returns, which an overlay mount reverses.
+# completes <expected> <word>...: completing the last word of the line yields exactly the words of <expected>, compared
+# sorted. Readline sorts a reply before it shows one, and `compgen -d` lists in the order the filesystem returns,
+# which an overlay mount reverses.
 completes() {
     local expected="$1" got words=(); shift
     COMP_WORDS=("$@"); COMP_CWORD=$(( $# - 1 )); COMPREPLY=()

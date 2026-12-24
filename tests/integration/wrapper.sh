@@ -6,8 +6,8 @@
 # order -- the ai-ops operator gate, the launcher gate, the allowlist gate, and the symlink-existence guard --
 # against the REAL installed files, hermetically: the gates key the allowlist off ${HOME}, so the test points HOME
 # at a /tmp testdir with a controlled project registry (no dependency on the operator's real registry, and no dependency
-# on whether the install dir is a project). Every wrapper run is detached via setsid so the /dev/tty claim prompt can
-# never fire -- the test never claims a project as a side effect. Each gate's own refusal set is driven
+# on whether the install dir is a project). Every wrapper run is detached via setsid so the /dev/tty claim prompt
+# can never fire -- the test never claims a project as a side effect. Each gate's own refusal set is driven
 # in tests/unit/launch-wrapper.sh. Run as root via sudo.
 
 set -euo pipefail
@@ -52,10 +52,10 @@ run_wrapper() {  # $1 = cwd
         "${wrapper}" --version --gate-probe < /dev/null 2>&1 || true )
 }
 
-# gate_refused <output>: true when the output carries either allowlist-gate refusal code -- MSG-N2Z7 (this project is
-# not set up for the agent) or MSG-C9S6 (no registry file at all). For these assertions the two codes are one situation,
-# "the gate did not let the session start", and which of them fires depends on whether the fixture allowlist exists;
-# a check that the gate did NOT fire therefore matches on both codes.
+# gate_refused <output>: true when the output carries either allowlist-gate refusal code -- MSG-N2Z7 (this project
+# is not set up for the agent) or MSG-C9S6 (no registry file at all). For these assertions the two codes are one
+# situation, "the gate did not let the session start", and which of them fires depends on whether the fixture allowlist
+# exists; a check that the gate did NOT fire therefore matches on both codes.
 gate_refused() { grep -qxE 'MSG-N2Z7|MSG-C9S6' <<<"$1"; }
 
 # (0) Operator gate: the wrapper refuses anyone not in the ai-ops group BEFORE it reaches the
@@ -154,8 +154,8 @@ else
             AI_TOOLS_ALLOWLIST="${fixture_allowlist}" \
             "${cli}" "$@" < /dev/null 2>&1 || true
     }
-    # The disable assertion is ANCHORED to a whole line, so it reads the '%' line the verb writes and no line that
-    # merely begins with the project's path.
+    # The disable assertion is ANCHORED to a whole line, so it reads the '%' line the verb writes and no line
+    # that merely begins with the project's path.
     cli_cmd ai-tools.projects.disable || exit 2
     disable_out="$(run_cli "${CLI_ARGV[@]}" "${approved}")"
     if grep -qi 'unknown command' <<<"${disable_out}"; then

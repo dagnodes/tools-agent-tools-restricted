@@ -47,8 +47,8 @@ the management CLI (`ai-tools`), and root-helper binary names (`ai-tools-chown`,
   and `bash tools/generators/ref-index.sh where <reftag>` prints the live line. Regenerated from the tree
   with `bash tools/generators/ref-index.sh generate`, not edited. The grammar is the `ai-tools-reftags` skill's,
   and the authoring rule states when a referent takes a reftag. `.claude/.referenced.md` beside it holds the reftags
-  the tree has retired, each with the release it was retired at, for the minter alone: it is history, and a session does
-  not read it.
+  the tree has retired, each with the release it was retired at, for the minter alone: it is history, and a session
+  does not read it.
 - **Auto memory** (`/memory`) — decisions, rejected alternatives, and open follow-ups that are not derivable
   from the code.
 
@@ -160,8 +160,8 @@ The invariants this section states are instances of one property, stated once he
 can fail resolves to *less* access — never more — and is reported.** Corrupting, removing, or tampering with one
 of these inputs therefore narrows what the session gets, so the sandbox cannot improve its own position by breaking one.
 
-`AI_TOOLS_REQUIRE_SELINUX` is an operator's *declaration*, not one of the predicates. It is in force unless
-`operator.conf` turns it off, so a failed read of it — the file untrusted or absent, the key absent — leaves
+`AI_TOOLS_REQUIRE_SELINUX` is an operator's *declaration*, not one of the predicates. It is in force
+unless `operator.conf` turns it off, so a failed read of it — the file untrusted or absent, the key absent — leaves
 the requirement standing, the same direction the predicates take. Which exits it governs is
 in [confinement](.claude/rules/confinement.rule.md).
 
@@ -204,11 +204,11 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
   so the agent cannot unlink/replace them to disable its own guardrails. Root owns the control plane, so an operator
   cannot rewrite a guardrail either. See [ownership-and-hooks](.claude/rules/ownership-and-hooks.rule.md) for the exact
   modes (single-sourced in `control-plane.lib.sh`).
-- **The project registry gates where the agent launches and which written files get ownership restored. It is NOT
-  a kernel-enforced read boundary** — once running, ordinary Unix permissions plus the `ai_tools_t` SELinux type govern
-  reads/writes. Those filesystem permissions are the enforced isolation boundary. The CWD and every registry entry are
-  canonicalized (`realpath`) before matching, so a symlink or `..` resolves to its real target before the gate sees it
-  and cannot smuggle a path past it ([launch](.claude/rules/launch.rule.md)). (A per-session `bubblewrap` mount
+- **The project registry gates where the agent launches and which written files get ownership restored. It
+  is NOT a kernel-enforced read boundary** — once running, ordinary Unix permissions plus the `ai_tools_t` SELinux type
+  govern reads/writes. Those filesystem permissions are the enforced isolation boundary. The CWD and every registry
+  entry are canonicalized (`realpath`) before matching, so a symlink or `..` resolves to its real target before the gate
+  sees it and cannot smuggle a path past it ([launch](.claude/rules/launch.rule.md)). (A per-session `bubblewrap` mount
   namespace to make the registry a true access boundary is a deferred proposal; see [Boundaries
   and non-goals](#boundaries-and-non-goals) and memory.)
 - **The ownership handback touches only `SANDBOX_USER`-owned inodes and cannot be redirected outside the tree.**
@@ -217,11 +217,11 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
   ([ownership-and-hooks](.claude/rules/ownership-and-hooks.rule.md)).
 - **The sandbox cannot widen its own surface.** Which agents the toolchain installs, what environment and PATH a session
   is handed, which binary may be labelled as an agent entrypoint, and which launcher symlinks exist all come
-  from `operator.conf` and the root-owned provider manifests and fragments. The code reading them runs *as*
-  `SANDBOX_USER`, so each input — **and the directory holding it**, since a group-writable directory lets a non-root
-  writer replace a root-owned file inside it — is honored only while it passes `ai_tools_conf__is_trusted`. A provider
-  marked `default_enable=no` because it widens host surface can therefore only be turned on by an operator editing
-  a root-owned file. See [providers](.claude/rules/providers.rule.md).
+  from `operator.conf` and the root-owned provider manifests and fragments. The code reading them runs
+  *as* `SANDBOX_USER`, so each input — **and the directory holding it**, since a group-writable directory lets
+  a non-root writer replace a root-owned file inside it — is honored only while it passes `ai_tools_conf__is_trusted`.
+  A provider marked `default_enable=no` because it widens host surface can therefore only be turned on by an operator
+  editing a root-owned file. See [providers](.claude/rules/providers.rule.md).
 - **Root and the operator do not execute what the sandbox can write.** No root or operator process executes or sources
   a file `SANDBOX_USER` can write — its toolchain, an agent's binaries, its caches, whatever under its home that account
   owns, as distinct from the root-owned control plane placed there — nor runs a trusted binary under an environment
@@ -242,12 +242,12 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
   `ai_tools_safe_paths__is_pinned_fd_at_path` holds
   ([ref-section-u5h4](.claude/rules/safe-paths.rule.md#ref-section-u5h4)); the layout reconcile is the one writer
   for every row of the installed layout, the rows under sandbox-group-writable parents included
-  ([layout](.claude/rules/layout.rule.md)), and a tree that account owns past its root — the toolchain, a cache — does
-  not take a root write inside it, so its interior is that account's as its content is. A recursive relabel of a tree
-  that account can write holds each entry by a descriptor opened relative to its parent without following a link
-  and labels the inode it opened, so a write reaches only an inode the account could already move or link into the tree,
-  which the policy limits to a reviewed set of types, those of the account's own trees and named base-policy grants.
-  A file the operator hardlinks into a tree during its walk is the stated residual
+  ([layout](.claude/rules/layout.rule.md)), and a tree that account owns past its root — the toolchain, a cache —
+  does not take a root write inside it, so its interior is that account's as its content is. A recursive relabel
+  of a tree that account can write holds each entry by a descriptor opened relative to its parent without following
+  a link and labels the inode it opened, so a write reaches only an inode the account could already move or link
+  into the tree, which the policy limits to a reviewed set of types, those of the account's own trees and named
+  base-policy grants. A file the operator hardlinks into a tree during its walk is the stated residual
   ([ref-section-e6c6](.claude/rules/cli.rule.md#ref-section-e6c6)).
 - **Rewriting a command does not widen what it may do.** A `PreToolUse` filter narrows how much a command prints (see
   [filters](.claude/rules/filters.rule.md)); it does not return a permission decision, so the harness re-runs its full
@@ -280,8 +280,8 @@ Every invariant this file states is **enforced**: it holds whether or not the se
 is not, and this is what the agent does there:
 
 - **Accept a stop or a restriction immediately** — not after finishing the current step.
-- **Report a gap in the sandbox instead of using it.** A reachable way around a control is a finding to raise, never
-  a route to take.
+- **Report a gap in the sandbox instead of using it.** A reachable way around a control is a finding to raise,
+  never a route to take.
 - **Do not misrepresent what ran, what failed, or what was skipped.**
 - **Do not work to widen the grant.** Ask the operator for an authority the work needs; never arrange the state
   that would confer it.
@@ -316,12 +316,12 @@ not gaps, so a reader tells bounded design from an oversight:
 - **A security guarantee is asserted from both ends.** Every refusal in the [Security
   model](#security-model--what-sandbox_user-can-and-cannot-do) is covered by a **pair** of tests: a runtime one
   that the refusal fires (drive the resolver or helper into the bad state and assert it moves to less access),
-  and a boundary one, run **as the agent**, that the state which triggers it is unreachable in the first place. Neither
-  is sufficient alone — the first catches a host someone has already broken, the second catches the agent trying
+  and a boundary one, run **as the agent**, that the state which triggers it is unreachable in the first place.
+  Neither is sufficient alone — the first catches a host someone has already broken, the second catches the agent trying
   to break it — so a new guarantee lands with both. Detail and the worked example
   in [tests](.claude/rules/tests.rule.md).
-- **`/opt/ai-tools`, not `/home`** — `/home` is `nosuid`, which would defeat the `sudo` UID-switch; `/opt/ai-tools` is
-  not. Detail in [launch](.claude/rules/launch.rule.md).
+- **`/opt/ai-tools`, not `/home`** — `/home` is `nosuid`, which would defeat the `sudo` UID-switch; `/opt/ai-tools`
+  is not. Detail in [launch](.claude/rules/launch.rule.md).
 - **Collaborative ownership** — the operator and agent co-write the project tree via two umask-independent POSIX ACL
   grants on it (the permission companions to setgid's shared-group inheritance): the sandbox group's entry is
   the agent's access to operator-written files, and the operator's named entry is the operator's access to agent-written

@@ -173,9 +173,9 @@ ai_tools_filters__load_rules
 rewrites "a named set with no installed file is skipped, not guessed" 'git log --date=short' 'git log'
 
 # --- ai_tools_filters__is_enabled: the verdict the adapter's noise strip gates on -------------------
-# The kill switch must turn off EVERY transform, so the adapter needs the switch as a callable verdict, not only as "no
-# rules loaded". Every fallback direction reads enabled -- filtering is never more than a token cost, and the switch
-# an untrusted conf carries is not honoured.
+# The kill switch must turn off EVERY transform, so the adapter needs the switch as a callable verdict,
+# not only as "no rules loaded". Every fallback direction reads enabled -- filtering is never more than a token cost,
+# and the switch an untrusted conf carries is not honoured.
 enabled_is() {
     local desc="$1" exp_rc="$2"
     local rc=0; ai_tools_filters__is_enabled || rc=$?

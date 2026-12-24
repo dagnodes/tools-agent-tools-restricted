@@ -63,8 +63,8 @@ readonly RECORD_FIELD_SEPARATOR=$'\037'
 # The output is one 0x1F-delimited list: the human-readable MESSAGE first, then zero or more `FIELD=value` pairs
 # for the journal's native structured fields. Both are built here from one parse, so they agree, and both drop control
 # characters (`strip_controls`) -- which is what makes the 0x1F delimiter safe to join on and removes the newline
-# that would truncate a journal field. What each rendering carries, and why the MESSAGE is reduced further than
-# the fields, is in logging.rule.md.
+# that would truncate a journal field. What each rendering carries, and why the MESSAGE is reduced further
+# than the fields, is in logging.rule.md.
 #
 # Two things local to this implementation. `clamp` spells the MESSAGE's narrower allowlist as the ranges that survive
 # it: `!` (0x21), `#`-`<` (0x23-0x3C, excluding space 0x20 and `"` 0x22), and `>`-`~` (0x3E-0x7E, excluding `=` 0x3D).
@@ -112,8 +112,8 @@ format_tool_call_record() {
 # record_tool_call <hook-event-json> -- emit the audit-trail line for this event.
 #
 # An event the parse does not turn into a record is recorded as a gap instead, at WARNING, rather than passed over --
-# logging.rule.md carries why an empty trail is the one ambiguity that matters. The reason is resolved only
-# on the failure path, so the common case does not pay for it, and a missing `jq` is named separately because it
+# logging.rule.md carries why an empty trail is the one ambiguity that matters. The reason is resolved
+# only on the failure path, so the common case does not pay for it, and a missing `jq` is named separately because it
 # degrades every hook in the session (handback and sweeps included) rather than this line alone.
 record_tool_call() {
     local hook_event_json="$1" formatted_record="" failure_reason=""
@@ -213,8 +213,8 @@ hand_back_written_path() {
 main() {
     local hook_invocation_mode="${1-}" hook_event_json=""
 
-    # An empty stdin is not a tool call the harness made: it means this hook ran outside the session that feeds it (a
-    # hand invocation, a misconfigured declaration). Say so rather than exiting mute, for the same reason
+    # An empty stdin is not a tool call the harness made: it means this hook ran outside the session that feeds it
+    # (a hand invocation, a misconfigured declaration). Say so rather than exiting mute, for the same reason
     # record_tool_call reports its gaps -- but at the lower level, since no record was lost from the trail here; there
     # was no call to record.
     hook_event_json="$(cat)" || return 0

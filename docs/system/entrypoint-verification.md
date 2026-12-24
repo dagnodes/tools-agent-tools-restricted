@@ -73,8 +73,8 @@ You do not maintain any of this by hand. There is no per-release step.
 ## Two things, two lifetimes
 
 The most common question is whether the signing-key fingerprint has to be
-updated per release. It does not — it identifies the **signer**, not
-the release.
+updated per release. It does not — it identifies the **signer**,
+not the release.
 
 | | what it is | where it lives | changes when | who updates it |
 |---|---|---|---|---|
@@ -156,8 +156,9 @@ The two words are two different claims. `VERIFIED` says the binary is the one
 the vendor signed. `UNCHANGED` says the binary is the one this host recorded
 and has not changed since — which is the case npm's own checks cannot see,
 and the one an agent could otherwise exploit by rewriting its own entrypoint
-between sessions. It does not say where the binary came from, and it does not
-say whether the binary was already modified when the host first recorded it.
+between sessions. It does not say where the binary came from, and it
+does not say whether the binary was already modified when the host first
+recorded it.
 
 Such an agent launches on a host that requires verification: the switch asks
 for a pin, and this is one. What the tier changes is the claim the report
@@ -183,8 +184,8 @@ alone, and does not hold against one that changes it. What closes the rest is
 the vendor's signature, which is the `VERIFIED` tier.
 
 Verifying such a vendor's signature is possible — Codex signs each release
-binary through Sigstore — but checking one needs a verifier this project does
-not ship and no distribution repository carries, so it stays a dependency
+binary through Sigstore — but checking one needs a verifier this project
+does not ship and no distribution repository carries, so it stays a dependency
 the project has not taken.
 
 ### Verifying the Codex binary yourself with cosign
@@ -209,11 +210,11 @@ Sigstore trust root kept fresh, since the certificate chain it checks rotates.
 By default a **mismatch** always refuses the launch, and an **unpinned**
 entrypoint launches normally. A pinned entrypoint the launch cannot hash,
 and a pin the launch cannot read, refuse at every setting too, since
-the comparison each skips is the one that catches a changed binary. Unpinned is
-not a suspicious state — it is also what you get on an air-gapped host, on one
-whose vendor never published a manifest for the installed release, and on one
-that has not run a reconcile yet. Refusing there would block untampered
-binaries.
+the comparison each skips is the one that catches a changed binary. Unpinned
+is not a suspicious state — it is also what you get on an air-gapped host,
+on one whose vendor never published a manifest for the installed release,
+and on one that has not run a reconcile yet. Refusing there would block
+untampered binaries.
 
 To require verification, in `/etc/ai-tools/operator.conf`:
 
@@ -237,8 +238,8 @@ Nothing here requires reaching the vendor:
   *cannot verify*, which warns and continues. Connection attempts are
   short-timeout, so an offline host is not made slow.
 - Installing the RPM offline works. The package's `%post` reconciles
-  the entrypoint and the verification step simply reports that it could not
-  check.
+  the entrypoint and the verification step simply reports that it
+  could not check.
 - A host with an **internal npm mirror but no vendor access** keeps updating
   its agent normally; the entrypoint is just left unpinned. Setting
   `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes` on such a host will freeze the agent
@@ -249,8 +250,8 @@ Nothing here requires reaching the vendor:
 
 **Does:** a binary modified after installation — the case npm's own integrity
 hash and registry signature cannot see, because they attest to what was
-*delivered*, not to what is on disk now. Since `npm install -g` does not
-reinstall an unchanged version, such a change would otherwise persist
+*delivered*, not to what is on disk now. Since `npm install -g`
+does not reinstall an unchanged version, such a change would otherwise persist
 across sessions and across operators indefinitely.
 
 **Does not:**

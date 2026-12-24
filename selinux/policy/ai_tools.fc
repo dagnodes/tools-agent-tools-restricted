@@ -34,8 +34,8 @@
 # The handback socket client (called by the agent hooks and nvm-update.sh). Lives in /usr/local/bin -- the default bin_t
 # for that path -- no special label.
 
-# The handback socket runtime directory and socket file.  Created by systemd when ai-tools-handback.socket activates
-# (RuntimeDirectory=ai-tools, mode 0750 root:ai-tools).  ai_tools_t needs search on the dir and read/write
+# The handback socket runtime directory and socket file. Created by systemd when ai-tools-handback.socket activates
+# (RuntimeDirectory=ai-tools, mode 0750 root:ai-tools). ai_tools_t needs search on the dir and read/write
 # on the sock_file; restorecon here keeps labels consistent after a socket restart.
 /run/ai-tools(/.*)?  gen_context(system_u:object_r:ai_tools_run_t,s0)
 # Twin of the /run entry for the legacy path: file_contexts.subs_dist rewrites every /run/* lookup to /var/run/*

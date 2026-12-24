@@ -61,8 +61,8 @@ else
     pass "a host binary is refused under the pinned root"
 fi
 
-# The entrypoint TYPE is the library's, never a manifest's: an agent declares which file is its entrypoint, not
-# what label a file gets. A manifest that could name the type could name any type -- the reason this constant lives
+# The entrypoint TYPE is the library's, never a manifest's: an agent declares which file is its entrypoint,
+# not what label a file gets. A manifest that could name the type could name any type -- the reason this constant lives
 # here.
 if [[ "${AI_TOOLS_RELABEL__ENTRYPOINT_TYPE:-}" == "ai_tools_exec_t" ]]; then
     pass "the entrypoint type is pinned by the library (ai_tools_exec_t)"
@@ -104,8 +104,8 @@ if declare -F ai_tools_relabel__evaluate_entrypoint_reconcile >/dev/null 2>&1; t
     verdict_is ok         "${INSTALLED}" yes yes "covered wins over a copy flag" yes
     verdict_is stale      "${INSTALLED}" no  yes "a copy flag that is not the exact literal yes" YES
     # Unknown flags must not read as "covered": an input this function cannot interpret errs toward reporting
-    # a divergence, which fails a relabel loudly rather than blessing one. Which divergence it lands on decides only
-    # the remedy the caller names.
+    # a divergence, which fails a relabel loudly rather than blessing one. Which divergence it lands on decides
+    # only the remedy the caller names.
     verdict_is incomplete "${INSTALLED}" ""      "" "an empty covered flag"
     verdict_is incomplete "${INSTALLED}" YES     no "a flag that is not the exact literal yes"
     verdict_is none       ""             yes     "" "covered claimed with nothing installed"
@@ -151,8 +151,8 @@ fi
 # an fcontext rule made unreachable by a path alias (file_contexts.subs_dist `/var/opt /opt`), or a module not loaded --
 # is a hard failure instead of a false success. This pins the predicate that gate rests on. A genuinely-labelled path
 # needs an enforcing SELinux host, so the positive case (label applies AND verifies) lives in integration/selinux.sh;
-# here the negative is hermetic -- a plain /tmp dir does not carry a project type on any host, SELinux or not,
-# so the predicate must report false for it.
+# here the negative is hermetic -- a plain /tmp dir does not carry a project type on any host, SELinux
+# or not, so the predicate must report false for it.
 section "relabel: project-label verification predicate (unit)"
 if declare -F ai_tools_relabel__is_project_labelled >/dev/null 2>&1; then
     mktestdir
@@ -564,8 +564,8 @@ else
         else
             fail "control: a tree whose every match is printable counted '${names_got}'"
         fi
-        # The count's status is the walk's: a walk that failed is not read as a count of zero, and a root that is not
-        # there, the state before the toolchain is provisioned, does not hold a match.
+        # The count's status is the walk's: a walk that failed is not read as a count of zero, and a root
+        # that is not there, the state before the toolchain is provisioned, does not hold a match.
         names_status=0
         names_got="$(_ai_tools_relabel__count_unprintable_entrypoint_paths "${names_entry_pattern}" "${names_root}/absent")" \
             || names_status=$?
@@ -949,8 +949,8 @@ fi
 
 # ── Reporting WHY a file-context rule was refused ─────────────────────────────────────────────
 # semanage's stderr is the only account of why a rule did not land, and "could not register its entrypoint file-context
-# rule" does not name a cause on its own -- an operator reading it has no next step to act on, and the condition (a
-# policy store another transaction holds, a type the loaded policy does not define) needs different remedies.
+# rule" does not name a cause on its own -- an operator reading it has no next step to act on, and the condition
+# (a policy store another transaction holds, a type the loaded policy does not define) needs different remedies.
 # So the reason is collected for the caller to log. The stream split is the load-bearing part: the caller parses this
 # library's STDOUT as verdict lines, so semanage's own stdout must never reach it while its stderr must survive.
 # semanage is stubbed as a shell function -- no policy store is touched.
@@ -1016,8 +1016,8 @@ if declare -F _ai_tools_relabel__register_fcontext >/dev/null 2>&1 \
     if [[ "${AI_TOOLS_RELABEL__FCONTEXT_ERROR:-}" == *"Could not get direct lock"* ]]; then
         pass "the reason carries the add's stderr"
     else fail "the reason does not carry the add's stderr: ${AI_TOOLS_RELABEL__FCONTEXT_ERROR:-<none>}"; fi
-    # The reason lands on a status line whose reader splits the report per line, so a multi-line semanage message must
-    # not read as extra verdicts.
+    # The reason lands on a status line whose reader splits the report per line, so a multi-line semanage message
+    # must not read as extra verdicts.
     if [[ "${AI_TOOLS_RELABEL__FCONTEXT_ERROR:-}" != *$'\n'* ]]; then
         pass "the reason is collapsed to a single line"
     else fail "the reason spans lines: ${AI_TOOLS_RELABEL__FCONTEXT_ERROR:-<none>}"; fi
@@ -1161,10 +1161,10 @@ fi
 # ── The per-agent outcome the report closes with ──────────────────────────────────────────────
 # ai-tools-relabel-agent records this per agent so ai-tools.status can report the labelling half of a reconciliation;
 # the operator cannot inspect the labels themselves, the entrypoint living in a toolchain they cannot traverse. Two
-# properties matter beyond the mapping. A path that is not installed YET (rc 3 -- the ordinary pre-bootstrap state) must
-# not read as labels applied, or a host that has never provisioned reports green for work that did not happen; and it
-# must not fail the relabel either, which would make every fresh install exit non-zero. Both halves are stubbed, so this
-# drives the decision without a policy store.
+# properties matter beyond the mapping. A path that is not installed YET (rc 3 -- the ordinary pre-bootstrap state)
+# must not read as labels applied, or a host that has never provisioned reports green for work that did not happen;
+# and it must not fail the relabel either, which would make every fresh install exit non-zero. Both halves are stubbed,
+# so this drives the decision without a policy store.
 section "relabel: the per-agent outcome closing the report (unit)"
 if declare -F ai_tools_relabel__label_agent_paths >/dev/null 2>&1; then
     _ai_tools_relabel__is_entrypoint_policy_active() { return 0; }
@@ -1417,8 +1417,8 @@ else
         fail "the directory check does not follow and read the presence read (presence line '${presence_line}', check '${directory_check}')"
     fi
     revert_body="$(extract_function "${relabel_helper}" report_revert_status)"
-    # revert_run <status> <present-at-start> [diagnostics] : report_revert_status <status> over /home/op/proj, with
-    #   [diagnostics] as the walk's; prints both streams and the exit status last, as `exit=<n>`.
+    # revert_run <status> <present-at-start> [diagnostics] : report_revert_status <status> over /home/op/proj,
+    #   with [diagnostics] as the walk's; prints both streams and the exit status last, as `exit=<n>`.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     revert_run() {
         bash -c '
@@ -1484,8 +1484,8 @@ else
         else
             fail "a revert that walked the tree: ${revert_out//$'\n'/ | }"
         fi
-        # A walk that skipped more hardlinked paths than it names: the message carries the walker's bounded list with
-        # its count of the rest, and calls the find a listing of the tree as it is now, not of the walk's set.
+        # A walk that skipped more hardlinked paths than it names: the message carries the walker's bounded list
+        # with its count of the rest, and calls the find a listing of the tree as it is now, not of the walk's set.
         revert_skipped="skipped hardlinked path /home/op/proj/1 (link count 2, inode 11)"
         for (( revert_i = 2; revert_i <= 20; revert_i++ )); do
             revert_skipped+="; skipped hardlinked path /home/op/proj/${revert_i} (link count 2, inode 1${revert_i})"

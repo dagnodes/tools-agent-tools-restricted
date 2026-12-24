@@ -36,8 +36,8 @@ if [[ -n "${_AI_TOOLS_OWNER_ONLY__LOADED:-}" ]]; then
 fi
 readonly _AI_TOOLS_OWNER_ONLY__LOADED=1
 
-# The sandbox group, substituted at install. Every arm of the strip is keyed on it, so a tree that never met a claim has
-# no residue to strip.
+# The sandbox group, substituted at install. Every arm of the strip is keyed on it, so a tree that never met a claim
+# has no residue to strip.
 readonly AI_TOOLS_OWNER_ONLY__SANDBOX_GROUP="@SANDBOX_GROUP@"
 
 # ai_tools_owner_only__is_owner_only <octal-mode>: 0 when the mode grants neither group nor other bits. An empty
@@ -88,8 +88,8 @@ ai_tools_owner_only__strip_sandbox_residue() {
     AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE=0
 
     # Remove only the entries the getfacl read found -- setfacl fails the whole call on an entry that is absent. Each
-    # line is compared whole from its start in this shell, so the access entry's text, a suffix of the default's, does
-    # not match the default, and no matcher status is read as an answer.
+    # line is compared whole from its start in this shell, so the access entry's text, a suffix of the default's,
+    # does not match the default, and no matcher status is read as an answer.
     if command -v getfacl >/dev/null 2>&1 && command -v setfacl >/dev/null 2>&1; then
         local acl acl_line
         acl="$(getfacl -c -- "${path}" 2>/dev/null)" || { acl=""; AI_TOOLS_OWNER_ONLY__RESIDUE_FAILED+=("acl"); }
@@ -177,8 +177,8 @@ ai_tools_owner_only__lock_fd() {
 # _ai_tools_owner_only__has_lock_permissions <path> <type> <operator-uid> <operator-group> <lock-mode>: 0 when the inode
 # at <path> is owned by <operator-uid>, in the group named <operator-group>, at <lock-mode> with neither the setgid
 # nor the sticky bit, and its ACL holds neither an access nor a default entry for the sandbox group; 1 otherwise,
-# and for a read that fails. A directory's setuid bit is not read: chmod keeps it under a numeric mode, and Linux does
-# not act on it.
+# and for a read that fails. A directory's setuid bit is not read: chmod keeps it under a numeric mode, and Linux
+# does not act on it.
 _ai_tools_owner_only__has_lock_permissions() {
     local path="$1" file_type="$2" operator_uid="$3" operator_group="$4" lock_mode="$5"
     local observed_uid="" observed_mode="" observed_group="" acl="" acl_line mode_bits=8#7777

@@ -3,10 +3,11 @@
 # tests/integration/cli-flags.sh
 # Every ai-tools command and every option ai-tools(1) documents, asserted by what it ACHIEVES and never by what it
 # prints. Each row drives the deployed CLI as the projects user against fixtures it owns and reads one of three
-# channels: the root-helper call the CLI made (recorded by the `sudo` shim in tests/lib/cli-stubs.sh, which does not
-# elevate the CLI), the registry or filesystem state it left (the fixture allowlist read through the deployed
-# conf.lib.sh, a fixture gitconfig, a directory, a branch tip in a fixture remote), or its exit status -- for a refusal,
-# paired with an empty call log, which is also the rule that a refused command does not reach sudo first.
+# channels: the root-helper call the CLI made (recorded by the `sudo` shim in tests/lib/cli-stubs.sh,
+# which does not elevate the CLI), the registry or filesystem state it left (the fixture allowlist read
+# through the deployed conf.lib.sh, a fixture gitconfig, a directory, a branch tip in a fixture remote), or its exit
+# status -- for a refusal, paired with an empty call log, which is also the rule that a refused command does not reach
+# sudo first.
 #
 # No row spells a command: each names a key that tests/lib/cli-spelling.sh turns into today's tokens. The conversion
 # to the resource grammar (.claude/rules/cli-grammar.rule.md) edits that table alone, and this file green
@@ -27,7 +28,7 @@
 # ai-tools.projects.remove.clone.
 #
 # Trace mode: with AI_TOOLS_CLI_FLAGS_TRACE=<file> the run also RECORDS every outcome, so a diff of two traces reports
-# every difference between two builds, including one no row names.  The file opens with a surface digest read
+# every difference between two builds, including one no row names. The file opens with a surface digest read
 # from the CLI source -- per command key, the option arms its parser accepts and the gating tables that list it, plus
 # any dispatch arm no key maps to -- so a command that gained an option, a gate, or a sibling shows without a row
 # for it. Every driven row then appends its key-form label, exit status, the full call log, and a digest
@@ -158,7 +159,7 @@ make_fixtures() {
 # run_in <cwd> <args...>: the deployed CLI as the projects user, shim first on PATH, every registry pointed
 # at a fixture, under setsid so no prompt can block. Output captured with stderr, or with stderr written to the file
 # RUN_STDERR names when it is set; RUN_EXTRA_ENV adds NAME=value pairs to the environment; RUN_CLI runs another copy
-# of the CLI in its place.  The inner shell expands $1 and $@ itself, which is why they sit in single quotes.
+# of the CLI in its place. The inner shell expands $1 and $@ itself, which is why they sit in single quotes.
 # With RUN_TTY_ANSWERS set the CLI runs under script(1) instead, on a pseudo-terminal fed that text, for the one
 # question no flag pre-answers: confirm reads /dev/tty, which script makes the controlling terminal and holds
 # the answers on until they are read (the shape unit/msg.sh drives its menus through). Bounded, since a question
@@ -183,7 +184,7 @@ run_in() {
         "${command[@]}" 2>&1
     fi
 }
-# cli <key> [args...] / cli_in <cwd> <key> [args...]: the command named by its spelling key.  cli_flag_first <key>
+# cli <key> [args...] / cli_in <cwd> <key> [args...]: the command named by its spelling key. cli_flag_first <key>
 # <flag...>: the flags AHEAD of the command, the other order --for accepts.
 cli()    { local key="$1"; shift; cli_cmd "${key}" || return 2; run_in "${R}" "${CLI_ARGV[@]}" "$@"; }
 # cli_stdout <key> <args...>: cli with stderr kept apart in ${R}/.stderr, so `out` holds stdout alone -- for the rows
@@ -286,9 +287,9 @@ key_function() {
     fi
     printf '%s' "${fn}"
 }
-# fn_options <function>: the option tokens that function's own parser arms accept, sorted. An alternative is kept only
-# in option shape, which drops a heredoc or prose line that happens to end in a parenthesis, and the catch-alls (`-*`,
-# `--`, `*`).
+# fn_options <function>: the option tokens that function's own parser arms accept, sorted. An alternative is kept
+# only in option shape, which drops a heredoc or prose line that happens to end in a parenthesis, and the catch-alls
+# (`-*`, `--`, `*`).
 fn_options() {
     awk -v fn="$1" '
         $0 ~ ("^" fn "\\(\\) \\{") { on=1; next }
@@ -415,8 +416,9 @@ drive_rows() {
     expect "help reaches no helper" cli_log_empty
     drive run_in "${R}";          expect "the bare invocation exits 0"                  rc_is 0
     # The version is substituted at install from the RPM version-release, which carries a dash, so the row pins
-    # the line's shape -- the name and one whitespace-free token -- rather than a version grammar. The token may not
-    # open with a dash: the option spelling prints `ai-tools --version` in its notice, which is not the version line.
+    # the line's shape -- the name and one whitespace-free token -- rather than a version grammar. The token
+    # may not open with a dash: the option spelling prints `ai-tools --version` in its notice, which is not the version
+    # line.
     drive cli ai-tools.version;            expect "version exits 0 and prints the version line" test "${rc}" -eq 0 -a "$(grep -cE '^ai-tools [^-[:space:]][^[:space:]]*$' <<<"${out}")" -eq 1
     expect "version reaches no helper" cli_log_empty
     drive cli ai-tools.projects.list;      expect "the project listing exits 0"                 rc_is 0
@@ -501,8 +503,8 @@ drive_rows() {
     expect "the declined claim rolls back its allowlist entry"        st_is "${R}/psd" absent
     cli_stub_reset
 
-    # A safe.directory list git cannot read stops the claim ahead of its Review block: an error row and exit 5, with no
-    # registry line written and no helper called. The same claim over the readable list is the control.
+    # A safe.directory list git cannot read stops the claim ahead of its Review block: an error row and exit 5,
+    # with no registry line written and no helper called. The same claim over the readable list is the control.
     local gc_saved; gc_saved="$(cat "${GC}")"
     printf '[safe\n' > "${GC}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${GC}"
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/psu"
@@ -575,10 +577,10 @@ drive_rows() {
     expect "control: the listing offers the claim for it at 750"      out_has_text "${CLI_ARGV[*]} ${R}/po"
 
     # ── B2. Claim: drift rows and exits ──────────────────────────────────────────────
-    # A re-claim over a project already carrying the claim's group, setgid and default ACL, with one file moved in (the
-    # projects user's own group, 640): the group scan finds it, no terminal declines the repair, and the per-path check
-    # reads it not fixed. The fixture's root is left unlabelled, so the relabel is a pending step the stub applies,
-    # and `--yes` answers the proceed prompt.
+    # A re-claim over a project already carrying the claim's group, setgid and default ACL, with one file moved
+    # in (the projects user's own group, 640): the group scan finds it, no terminal declines the repair,
+    # and the per-path check reads it not fixed. The fixture's root is left unlabelled, so the relabel is a pending step
+    # the stub applies, and `--yes` answers the proceed prompt.
     section "ai-tools.projects.claim: drift rows and exits"
     claimed_fixture() {  # claimed_fixture <dir>: a project the claim has already applied its group and ACL to
         mkdir -p "$1"; printf '# fixture\n' > "$1/README.md"
@@ -597,8 +599,8 @@ drive_rows() {
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/ph"
     expect "the same claim on the page exits 4"                       rc_is 4
     # The label step's statuses. A getenforce reporting SELinux enforcing makes the label a pending step on a claimed
-    # tree with no other step pending; the stubbed relabel helper exits with each status the CLI reads. 0 applies it,
-    # 5 is a host with no label to apply and leaves the claim clean, and 1 and 6 leave the step pending at exit 1.
+    # tree with no other step pending; the stubbed relabel helper exits with each status the CLI reads. 0 applies it, 5
+    # is a host with no label to apply and leaves the claim clean, and 1 and 6 leave the step pending at exit 1.
     local claim_selinux_on="${R}/selinux-on-bin"
     mkdir -p "${claim_selinux_on}"
     printf '#!/bin/sh\necho Enforcing\n' > "${claim_selinux_on}/getenforce"
@@ -686,11 +688,11 @@ drive_rows() {
     expect "the accepted repair takes the secret gate first"          before ai-tools-lockdown "^--gate${T}--${T}" ai-tools-setfacl "."
 
     # A project an earlier release claimed: one file carrying that release's entries, rw- for the operator
-    # and the sandbox group. The re-claim lists it as a pending step under the proceed confirm, so a run without
-    # a terminal declines before any helper, and `--yes` runs the ACL step's walk, which no other step of this fixture
-    # calls for. The stubbed walk does not change the file, so the check after it reads the entries not fixed
-    # and the claim exits 4. With the file carrying the walk's own entries the re-claim does not list a file and does
-    # not walk.
+    # and the sandbox group. The re-claim lists it as a pending step under the proceed confirm, so a run
+    # without a terminal declines before any helper, and `--yes` runs the ACL step's walk, which no other step of this
+    # fixture calls for. The stubbed walk does not change the file, so the check after it reads the entries not fixed
+    # and the claim exits 4. With the file carrying the walk's own entries the re-claim does not list a file
+    # and does not walk.
     claimed_fixture "${R}/pn"; rm -f "${R}/pn/moved-in.txt"
     : > "${R}/pn/data"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${R}/pn/data"; chmod 0660 "${R}/pn/data"
     setfacl -m "u:${PROJECTS_USER}:rw-,g:${SANDBOX_GROUP}:rw-" "${R}/pn/data"
@@ -740,8 +742,8 @@ drive_rows() {
     expect "control: the claim of the spaced path reads core.filemode as unread" rc_is 5
     expect "the printed command quotes a path with a space"           out_has_text "git -C $(LC_ALL=C printf '%q' "${R}/pm space") config core.filemode true"
 
-    # The unattended relabel: a root carrying the project type, so the label scan runs, with its own type other than
-    # the one the policy gives its path, so it is drift. Without a terminal only `--yes` relabels,
+    # The unattended relabel: a root carrying the project type, so the label scan runs, with its own type other
+    # than the one the policy gives its path, so it is drift. Without a terminal only `--yes` relabels,
     # and AI_TOOLS_ASSUME_YES does not, with or without it.
     claimed_fixture "${R}/pl"; rm -f "${R}/pl/moved-in.txt"
     seed "@ ${R}/pl"; seed_gc "${R}/pl"
@@ -768,8 +770,8 @@ drive_rows() {
         expect "AI_TOOLS_ASSUME_YES without --yes still saw the drift" out_has_text "Interior drift: SELinux type"
         cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/pl"
         expect "AI_TOOLS_ASSUME_YES with --yes: the relabel runs"     cli_called ai-tools-relabel
-        # A file on both lists: a foreign type and a foreign group. With the relabel not run, the group question is not
-        # asked, since the group change alone would not share the file; with the relabel run it is asked again.
+        # A file on both lists: a foreign type and a foreign group. With the relabel not run, the group question
+        # is not asked, since the group change alone would not share the file; with the relabel run it is asked again.
         RUN_EXTRA_ENV=(PATH="${sbin_path}")
         : > "${R}/pl/both.txt"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/pl/both.txt"
         chmod 0640 "${R}/pl/both.txt"; chcon -t user_tmp_t "${R}/pl/both.txt"
@@ -832,9 +834,9 @@ drive_rows() {
     # ── B3b. Claim: the traverse grant inside a registered project ─────────────────────
     # An ancestor the sandbox account does not traverse, inside the registered project ${R}/tgp: one holding uid 65533's
     # entry under a mask of ---, one whose group entry holds search under that mask, in the projects user's group
-    # and in the sandbox group. The grant's mask would bring search into effect for the first two, so the claim does not
-    # offer it there and names the directory, the project and the entry; in the sandbox group, and for the same entry
-    # outside every project, the grant is offered as before, and a run without a terminal declines it and prints
+    # and in the sandbox group. The grant's mask would bring search into effect for the first two, so the claim
+    # does not offer it there and names the directory, the project and the entry; in the sandbox group, and for the same
+    # entry outside every project, the grant is offered as before, and a run without a terminal declines it and prints
     # the setfacl. The claims take `--yes` and no answer typed, so the rows run on a host with SELinux enabled as well.
     # A create at a location under the first ancestor is refused before anything exists.
     section "ai-tools.projects.claim: the traverse grant inside a registered project"
@@ -1065,8 +1067,8 @@ drive_rows() {
     expect "the last pending step failing is not followed by the question" \
         out_lacks_text "Some changes may already have been applied."
     expect "and the claim closes completed with permission errors"    out_has_text "Claim completed with permission errors."
-    # 202 left files, each without permissions for others but the last the scan reads, which takes read for others: the
-    # review list stops at the cap, which that file is past, and the totals still name it.
+    # 202 left files, each without permissions for others but the last the scan reads, which takes read for others:
+    # the review list stops at the cap, which that file is past, and the totals still name it.
     local cap_tree="${R}/prc" cap_index cap_last=""
     claimed_fixture "${cap_tree}"; rm -f "${cap_tree}/moved-in.txt"
     for (( cap_index = 0; cap_index < 202; cap_index++ )); do : > "${cap_tree}/left-${cap_index}"; done
@@ -1086,12 +1088,12 @@ drive_rows() {
 
     # ── B4c. Claim: a project root a walking helper left ──────────────────────────────
     # The stubbed setgid helper exits 4, the status for a project root it left for another account's entry, and then
-    # the stubbed ACL helper exits 5, the status for a root whose ACL did not read. The claim says the step was not
-    # applied, skips the steps after it, keeps the registry line, names the step and the reason, and exits 1, by its own
-    # path and not the one a failed root step takes, which asks whether to go on and closes with its own block. A failed
-    # root step of another status is the control that takes that path. The removal of the permissions for others takes
-    # the same stop for 4 and 5 from its helper, over a tree whose label step, pending under a getenforce reporting
-    # SELinux enforcing, does not run after it.
+    # the stubbed ACL helper exits 5, the status for a root whose ACL did not read. The claim says the step
+    # was not applied, skips the steps after it, keeps the registry line, names the step and the reason, and exits 1,
+    # by its own path and not the one a failed root step takes, which asks whether to go on and closes with its own
+    # block. A failed root step of another status is the control that takes that path. The removal of the permissions
+    # for others takes the same stop for 4 and 5 from its helper, over a tree whose label step, pending
+    # under a getenforce reporting SELinux enforcing, does not run after it.
     section "ai-tools.projects.claim: a project root a walking helper left"
     local left_root="${R}/plr" left_selinux_on="${R}/selinux-on-left-bin"
     mkdir -p "${left_selinux_on}"; printf '#!/bin/sh\necho Enforcing\n' > "${left_selinux_on}/getenforce"
@@ -1145,10 +1147,10 @@ drive_rows() {
 
     # ── B4d. Claim: a walk that exits 1 ──────────────────────────────────────────────────
     # The stubbed setgid helper exits 1, a walk that could not write a path, ahead of the ACL step and the label step
-    # a getenforce reporting SELinux enforcing keeps pending. Without a terminal the question takes its default of No:
-    # no later step runs and the claim closes as one that did not complete. A Yes on a terminal tries the later steps,
-    # and the claim closes completed with permission errors. A failure of the last pending step, the ACL step with
-    # the label taken away by a getenforce reporting SELinux disabled, is not followed by the question and closes
+    # a getenforce reporting SELinux enforcing keeps pending. Without a terminal the question takes its default
+    # of No: no later step runs and the claim closes as one that did not complete. A Yes on a terminal tries the later
+    # steps, and the claim closes completed with permission errors. A failure of the last pending step, the ACL step
+    # with the label taken away by a getenforce reporting SELinux disabled, is not followed by the question and closes
     # with that block too. Each ends at 1 with the registry line in place.
     section "ai-tools.projects.claim: a walk that exits 1"
     local walk_root="${R}/pwf"
@@ -1193,8 +1195,8 @@ drive_rows() {
     cli_stub_reset
 
     # ── B5. Claim: a directory holding registered projects ─────────────────────────────
-    # A target with registered projects under it and no line of its own: the review warns and asks, with a default of No
-    # that neither `--yes` nor AI_TOOLS_ASSUME_YES answers. Without a terminal, with `--yes`, with the variable,
+    # A target with registered projects under it and no line of its own: the review warns and asks, with a default
+    # of No that neither `--yes` nor AI_TOOLS_ASSUME_YES answers. Without a terminal, with `--yes`, with the variable,
     # and with Enter on a terminal, the claim ends at 1 with the registry byte-identical and no helper reached; a Yes
     # goes on to the review, here declined at the proceed question. A target without an entry under it, and a registered
     # target holding one, are not asked; a target whose one entry under it is disabled is.
@@ -1318,8 +1320,8 @@ drive_rows() {
     expect "and its .git is withheld from the agent"                 git_withheld "${sg_parent}/new"
     expect "and .git carries no named or default ACL entry"         git_acl_stripped "${sg_parent}/new"
     expect "and the mode bits under .git hold no group write or other bits" git_modes_withheld "${sg_parent}/new"
-    # The boundary half, read by the kernel as the sandbox account: it reads the README in the tree it can enter, and
-    # is refused the declined .git.
+    # The boundary half, read by the kernel as the sandbox account: it reads the README in the tree it can enter, and is
+    # refused the declined .git.
     sandbox_reads() { runuser -u "${SANDBOX_USER}" -- cat -- "$1" >/dev/null 2>&1; }
     sandbox_refused() { ! sandbox_reads "$1"; }
     expect "control: the sandbox account reads the new tree's README" sandbox_reads "${sg_parent}/new/README.md"
@@ -1327,9 +1329,9 @@ drive_rows() {
 
     # The operators group's entry, which the layout grants on the clone area, is passed over on a path under that area
     # alone (ai_tools_project_permissions__get_exempt_group_id). Under a parent outside the area whose default ACL holds
-    # it, the create reads the new root while it is 0700 and stops before git init, removing the directory; under
-    # a parent inside the real clone area, the same entry is passed over and the create goes on, its root read back
-    # holding the entry masked, so a root that did not inherit it cannot read as one the reading passed over.
+    # it, the create reads the new root while it is 0700 and stops before git init, removing the directory;
+    # under a parent inside the real clone area, the same entry is passed over and the create goes on, its root read
+    # back holding the entry masked, so a root that did not inherit it cannot read as one the reading passed over.
     ops_gid="$(getent group ai-ops 2>/dev/null | cut -d: -f3)"
     ops_root_masked() {  # ops_root_masked <dir>: the operators group's entry, rwx with r-x in effect
         grep -qE "^group:${ops_gid}:rwx[[:space:]]+#effective:r-x" <<<"$(getfacl -p -n -- "$1" 2>/dev/null)"
@@ -1364,8 +1366,8 @@ drive_rows() {
     # another account, the entry the 0750 would bring into effect in part (rwx, of which r-x) and the one it would bring
     # into effect whole (r-x) each stop the create, as does an ACL a stubbed getfacl does not read, and a `--for`
     # create, read with the target as the owner, stops on an entry naming the invoker. Each stop exits 1
-    # with the directory gone, no README, no .git, no registry line and no helper call that grants. The parent without
-    # the entry is the control.
+    # with the directory gone, no README, no .git, no registry line and no helper call that grants. The parent
+    # without the entry is the control.
     local cr_parent="${R}/create-reading" cr_case cr_before cr_unread_bin="${R}/getfacl-unread-bin"
     mkdir -p "${cr_parent}" "${cr_unread_bin}"
     chown "${PROJECTS_USER}:${PROJECTS_USER}" "${cr_parent}"; chmod 0755 "${cr_parent}"
@@ -1418,8 +1420,8 @@ drive_rows() {
     expect "control: and the claim's walk runs"                      cli_called ai-tools-setfacl "${cr_parent}/new-plain$"
     rm -rf "${cr_parent}"
     rm -rf "${sg_parent}" "${ops_parent}" "${R}"/new-nogit-{022,002,000,077}
-    # A claim that stops after the create's mkdir: a failed safe.directory step, which no terminal declines to go
-    # past, ends the run 1 with the directory in place, and the run names it and the claim that finishes it.
+    # A claim that stops after the create's mkdir: a failed safe.directory step, which no terminal declines to go past,
+    # ends the run 1 with the directory in place, and the run names it and the claim that finishes it.
     cli_stub_reset; cli_stub_fail ai-tools-safedir
     drive cli ai-tools.projects.create "${R}/new-stopped"
     expect "a create whose claim stops after the mkdir exits 1"       rc_is 1
@@ -1715,11 +1717,11 @@ drive_rows() {
     cli_stub_reset; drive cli ai-tools.projects.list "$(f for)" "${FOR_USER}"
     expect "control: with the grant, the listing --for reaches the snapshot" cli_called ai-tools-allowlist "^--operator${T}${FOR_USER}${T}--print$"
     # The removal a `--for` listing names for a stale entry edits the target's registry through the helper; an excluded
-    # line keeps the sed form, since the helper's removal leaves an excluded line standing, and so does an entry whose
-    # `realpath -m` the helper's backstop refuses, though its written path is not protected.
-    # An excluded line under a directory the invoker cannot enter is unreadable rather than stale. Only a `--for` run
-    # reaches it: the invoker's own gate refuses a file whose exclusion crosses a directory it cannot search, and the
-    # `--for` gate reads the snapshot's grammar alone.
+    # line keeps the sed form, since the helper's removal leaves an excluded line standing, and so does an entry
+    # whose `realpath -m` the helper's backstop refuses, though its written path is not protected. An excluded line
+    # under a directory the invoker cannot enter is unreadable rather than stale. Only a `--for` run reaches it:
+    # the invoker's own gate refuses a file whose exclusion crosses a directory it cannot search, and the `--for` gate
+    # reads the snapshot's grammar alone.
     mkdir -p "${R}/for-sealed"; chown root:root "${R}/for-sealed"; chmod 0700 "${R}/for-sealed"
     seed_for "@ ${R}/for1" "@ ${R}/for-gone" "! ${R}/for-excluded-gone" "! ${R}/for-sealed/inner" "@ /etc/for-missing/.."
     cli_stub_reset; drive cli ai-tools.projects.list "$(f for)" "${FOR_USER}"
@@ -1739,9 +1741,9 @@ drive_rows() {
     expect "enable --for restores the target's entry"                 st_for_is "${R}/for1" enabled
     expect "--for leaves the invoker's registry byte-identical"       test "$(sha "${AL}")" = "${inv_before}"
 
-    # The claim reads the tree as the target, through `sudo -u` (the shim logs it as `runas`). An owner-side read that
-    # does not complete ends the claim 5 before any write: an `error` row naming the read, the registry byte-identical,
-    # and no helper past the snapshot. The control is the same claim with the read answering.
+    # The claim reads the tree as the target, through `sudo -u` (the shim logs it as `runas`). An owner-side read
+    # that does not complete ends the claim 5 before any write: an `error` row naming the read, the registry
+    # byte-identical, and no helper past the snapshot. The control is the same claim with the read answering.
     local for_sha; for_sha="$(sha "${FOR_AL}")"
     cli_stub_reset; cli_stub_fail runas:ai-tools
     drive cli_stdout ai-tools.projects.claim "$(f for)" "${FOR_USER}" "$(f format)" tsv "$(f yes)" "${R}/for2"
@@ -1805,8 +1807,8 @@ drive_rows() {
     expect "a claim under GIT_CONFIG pins core.filemode in the project's own repository" \
         test "$(git config --file "${encl}/sub-gitconfig/.git/config" --get core.filemode)" = true
     expect "and leaves the file GIT_CONFIG names byte-identical"     test "$(sha "${decoy}/.git/config")" = "${decoy_sha}"
-    # The .git question's headline follows the owner-side read's pristine reading: a claim of a repository with no
-    # commits takes the no-history headline, and one with a commit, the control, the history-exposure headline.
+    # The .git question's headline follows the owner-side read's pristine reading: a claim of a repository
+    # with no commits takes the no-history headline, and one with a commit, the control, the history-exposure headline.
     git init -q "${R}/git-fresh"
     git init -q "${R}/git-committed"
     git -C "${R}/git-committed" -c user.name=cli-flags -c user.email=cli-flags@example.invalid -c commit.gpgsign=false \
@@ -1819,11 +1821,11 @@ drive_rows() {
     cli_stub_reset; drive cli ai-tools.projects.claim "$(f yes)" "${R}/git-committed"
     expect "control: a claim of a repository with a commit asks under the history-exposure headline" \
         out_has_text "git history exposure"
-    # The reading a 0700 root refuses one account and allows its owner, made by the owner-side read itself: run as the
-    # target over its own tree, and as the projects user over the same tree. Each run does not read a registry or reach
-    # a helper, so it is the installed command alone, with a copy of the fixture operator.conf naming both accounts.
-    # Both sit in the /tmp testdir, which both accounts traverse: on a host whose /tmp is noexec the other fixtures live
-    # beside the projects user's home, which the target cannot enter. Neither needs an exec mount.
+    # The reading a 0700 root refuses one account and allows its owner, made by the owner-side read itself: run
+    # as the target over its own tree, and as the projects user over the same tree. Each run does not read a registry
+    # or reach a helper, so it is the installed command alone, with a copy of the fixture operator.conf naming both
+    # accounts. Both sit in the /tmp testdir, which both accounts traverse: on a host whose /tmp is noexec the other
+    # fixtures live beside the projects user's home, which the target cannot enter. Neither needs an exec mount.
     local two="${TESTDIR}/two-account"
     not_as_projects_user() { ! runuser -u "${PROJECTS_USER}" -- "$@"; }
     chmod 0755 "${TESTDIR}"; mkdir -p "${two}"; chmod 0755 "${two}"
@@ -1890,8 +1892,8 @@ drive_rows() {
     expect "control: and drops the target's entry"                    st_for_is "${R}/for3" absent
     expect "control: and its safe.directory entry"                    cli_called ai-tools-safedir "^--remove${T}${R}/for3$"
     # A deletion that leaves paths behind names the target as the account to finish it, with one deletion command,
-    # the path in `%q`. A tree the owner cannot write is refused by the pre-flight before the registry step, so
-    # the deletion is failed by an `rm` first on the CLI's PATH, matching its arguments as whole words, that refuses
+    # the path in `%q`. A tree the owner cannot write is refused by the pre-flight before the registry step,
+    # so the deletion is failed by an `rm` first on the CLI's PATH, matching its arguments as whole words, that refuses
     # the one path its target file names and runs the real `rm` for every other call. The path carries a space and its
     # line is written quoted.
     local rm_stub="${R}/rm-stub-bin"
@@ -1918,11 +1920,11 @@ EOF
     expect "the remedy is one deletion, the path in %q"               out_has_text "rm -rf $(LC_ALL=C printf '%q' "${R}/for 5")"
     expect "the report does not call the tree out of the agent's reach" out_lacks_text "out of the agent's reach"
     expect "and names no entry it is still under, there being none"   out_lacks_text "still authorizes"
-    # The same report states what the label step did. A getenforce reporting SELinux enforcing puts the CLI
-    # on the label step on any host; the stubbed relabel helper fails it, and the same removal with the helper
-    # succeeding is the control. A failed reversal asks whether to go on, which no terminal declines, so
-    # the safe.directory step is skipped and its entry stays. The path carries a space, so the relabel command printed
-    # with the failure is the quoted one.
+    # The same report states what the label step did. A getenforce reporting SELinux enforcing puts the CLI on the label
+    # step on any host; the stubbed relabel helper fails it, and the same removal with the helper succeeding is
+    # the control. A failed reversal asks whether to go on, which no terminal declines, so the safe.directory step is
+    # skipped and its entry stays. The path carries a space, so the relabel command printed with the failure is
+    # the quoted one.
     local label_dir="${R}/lb 1" label_al_saved
     label_al_saved="$(cat "${AL}")"
     mkdir -p "${label_dir}/keep"; : > "${label_dir}/keep/held"
@@ -1945,8 +1947,8 @@ EOF
     expect "control: the report says the label step completed"        out_has_text "SELinux label step completed"
     expect "control: and does not say it did not complete"            out_lacks_text "label step did not complete"
     # A project nested in an enabled project: the tree its failed deletion leaves stays launchable under the parent's
-    # entry, and the report names that entry. With a disabled or excluded line covering the nested project from
-    # an ancestor, the launch gate refuses there whatever entry encloses it, so the report names none.
+    # entry, and the report names that entry. With a disabled or excluded line covering the nested project
+    # from an ancestor, the launch gate refuses there whatever entry encloses it, so the report names none.
     mkdir -p "${R}/nest/app/keep"; : > "${R}/nest/app/keep/held"
     chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${R}/nest"
     printf '%s' "${R}/nest/app" > "${rm_stub}/target"
@@ -2133,8 +2135,8 @@ EOF
     expect "that refusal reaches no helper"                           cli_log_empty
 
     # A command line the verb refuses is refused before the target's registry is read, the run's first sudo, in either
-    # order of the flag: each verb FOR_ALLOWED_VERBS names with an unknown option exits 2 with an empty call log, and so
-    # do a claim and a remove without a path. A create over a path that exists is refused the same way.
+    # order of the flag: each verb FOR_ALLOWED_VERBS names with an unknown option exits 2 with an empty call log,
+    # and so do a claim and a remove without a path. A create over a path that exists is refused the same way.
     local for_key
     for for_key in ai-tools.projects.claim ai-tools.projects.create ai-tools.projects.unclaim \
             ai-tools.projects.remove.inplace ai-tools.projects.enable ai-tools.projects.disable \
@@ -2181,12 +2183,12 @@ EOF
     # The fixture clone area lies outside the static rule that labels the real one ai_tools_project_t, so a relabel
     # there leaves the clone root another type and the clone stops before it opens. The clone rows therefore run
     # with a getenforce that reports SELinux disabled, the state in which the clone does not take a label; the label
-    # step is tests/unit/sandbox.sh's.
-    # The fixture area is the operator's, in the operator's group, and the root steps are recorders, so the setgid bits
-    # normalize_clone sets hold only for a member of the clone's group. The opening stops on a path outside the sandbox
-    # group, so a getent beside the getenforce answers the sandbox group with the gid the file `clone-sandbox-gid`
-    # names: the operator's group for every row but the group stop's. Every other lookup is the real getent. The stop
-    # on a group as the host holds it, root-owned and setgid, is tests/unit/sandbox.sh's.
+    # step is tests/unit/sandbox.sh's. The fixture area is the operator's, in the operator's group, and the root steps
+    # are recorders, so the setgid bits normalize_clone sets hold only for a member of the clone's group. The opening
+    # stops on a path outside the sandbox group, so a getent beside the getenforce answers the sandbox group
+    # with the gid the file `clone-sandbox-gid` names: the operator's group for every row but the group stop's. Every
+    # other lookup is the real getent. The stop on a group as the host holds it, root-owned and setgid, is
+    # tests/unit/sandbox.sh's.
     local selinux_off="${R}/selinux-off-bin" clone_gid_file="${R}/selinux-off-bin/clone-sandbox-gid" operator_gid
     operator_gid="$(id -g "${PROJECTS_USER}")"
     mkdir -p "${selinux_off}"
@@ -2227,8 +2229,8 @@ EOF
     expect "clone --from forks the branch from that base"             test "$(remote_tip sb3)" = "$(gitr -C "${SRC}" rev-parse base2)"
     cli_stub_reset; drive cli ai-tools.projects.clone "$(f yes)" "$(f dir)" "${N_C4}" "${SRC}"
     expect "clone accepts --yes"                                      test "${rc}" -eq 0 -a -d "${SBROOT}/${N_C4}/.git"
-    # The registration follows the push and the clone, so a registry line the writer cannot write back refuses the
-    # clone before either.
+    # The registration follows the push and the clone, so a registry line the writer cannot write back refuses the clone
+    # before either.
     local clone_al_saved; clone_al_saved="$(cat "${AL}")"
     printf '%s\n' "@ ${R}/cq\"q'q" >> "${AL}"
     expect "the registry holding the unrenderable line validates"     ai_tools_conf__validate_registry "${AL}" current

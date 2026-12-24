@@ -8,8 +8,8 @@
 # contains ONLY printable ASCII, so a crafted filename can never carry a terminal escape, a forged newline, or a bidi
 # override into the audit trail; and clean ASCII is passed through unchanged (no false positives on ordinary paths).
 # The daemon is exercised on the same bytes so the two trails share one contract. The deferred control/bidi *detector*
-# (retained, unused) is pinned lightly so it does not rot before the quarantine sink is built. Run as root via sudo (the
-# suite contract); does not need privilege of its own.
+# (retained, unused) is pinned lightly so it does not rot before the quarantine sink is built. Run as root via sudo
+# (the suite contract); does not need privilege of its own.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -255,8 +255,8 @@ fi
 # Two reductions stand between a code and the trail: `ai_tools_log__sanitize`, and the narrower MESSAGE clamp
 # the tool-call record applies (which drops the space, `"` and `=` a key=value rendering is delimited by). A code is
 # `MSG-` and four characters, all printable ASCII with none of those three, so it passes both -- a property to assert
-# rather than assume, since a reduced code is a code no query selects on. The clamp is read out of the hook rather than
-# restated here, so a range widened or narrowed there fails this case instead of quietly mangling every code
+# rather than assume, since a reduced code is a code no query selects on. The clamp is read out of the hook rather
+# than restated here, so a range widened or narrowed there fails this case instead of quietly mangling every code
 # in the trail.
 section "logger: a message code survives both reductions (unit)"
 if [[ "$(ai_tools_log__sanitize "${REFTAG}")" == "${REFTAG}" ]]; then

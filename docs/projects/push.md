@@ -42,8 +42,8 @@ A path that is not a sandbox clone — a directory outside the sandbox area,
 or one inside it that another account owns or that has no `.git` directory
 with a `HEAD` file — is refused. When git cannot count the commits the clone
 holds ahead of its remote branch, the push is refused and prints
-the `git rev-list` command that shows git's own error, so a damaged clone is
-not reported up to date. It does not take `--for`, for the reason the clone
+the `git rev-list` command that shows git's own error, so a damaged clone
+is not reported up to date. It does not take `--for`, for the reason the clone
 does not: a clone belongs to the operator who made it.
 
 ## Exit status

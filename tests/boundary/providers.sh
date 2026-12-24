@@ -216,8 +216,8 @@ not_writable /opt/ai-tools/integrations \
 
 # The dotnet integration's split of its own state: shared tools READ-ONLY (only the root command writes them), the NuGet
 # restore cache WRITABLE (the agent restores into it every build). Both halves are asserted -- a read-only cache breaks
-# the integration just as surely as a writable tools dir breaks the boundary. Absent until
-# `sudo ai-tools-admin dotnet bootstrap` has run.
+# the integration just as surely as a writable tools dir breaks the boundary. Absent
+# until `sudo ai-tools-admin dotnet bootstrap` has run.
 not_writable /opt/ai-tools/integrations/dotnet/tools \
     "put an executable of its own on the session PATH"
 

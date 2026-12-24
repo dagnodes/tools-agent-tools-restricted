@@ -9,8 +9,8 @@
 # the tree's paths with the owner they have.
 #
 # Installed 750 root:@SANDBOX_GROUP@: the session executes it through the group and cannot rewrite it, which is
-# what keeps the sweeps out of the agent's control. The library path is a literal, so the session's environment does not
-# choose which file this hook sources.
+# what keeps the sweeps out of the agent's control. The library path is a literal, so the session's environment
+# does not choose which file this hook sources.
 
 set -euo pipefail
 

@@ -36,8 +36,8 @@
 #     operator's ~/.config/ai-tools, or that reading is not known
 #   - a required library will not load                            -> refuse, write no entry
 # A refused run leaves the target's registry byte-identical, so a failure can only ever leave the agent with fewer
-# places to launch than the operator intended, never more. Every refusal exits 1, a protected system directory 3 (the
-# safe-paths backstop), and a run that applied or printed exits 0.
+# places to launch than the operator intended, never more. Every refusal exits 1, a protected system directory 3
+# (the safe-paths backstop), and a run that applied or printed exits 0.
 #
 # Usage:
 #   ai-tools-allowlist --operator <name> --print
@@ -93,8 +93,8 @@ _need_value() {
     (( $# )) || die MSG-Z7E9 "a value is required after ${flag}"
     [[ "$1" != -* ]] || die MSG-S4M8 "a value is required after ${flag}, not another option: $1"
 }
-# _one_action: five arms refuse a second action, and it is one situation, so the refusal is stated once here rather than
-# at each of them.
+# _one_action: five arms refuse a second action, and it is one situation, so the refusal is stated once here rather
+# than at each of them.
 _one_action() { [[ -z "${ACTION}" ]] || die MSG-C5G8 "only one action may be given"; }
 while (( $# )); do
     case "$1" in
@@ -211,9 +211,9 @@ require_target_config() {
        atr admin operators add ${OPERATOR}"
 }
 
-# require_migrated_registry: refuse a target whose registry is the allowed-projects an earlier release wrote, and one no
-# reader accepts. The editors write the current format alone, and a snapshot of a legacy file would hand the CLI a file
-# it reads under another grammar, so every action refuses, `--print` included, naming the migration. The rest is
+# require_migrated_registry: refuse a target whose registry is the allowed-projects an earlier release wrote, and one
+# no reader accepts. The editors write the current format alone, and a snapshot of a legacy file would hand the CLI
+# a file it reads under another grammar, so every action refuses, `--print` included, naming the migration. The rest is
 # the gate-side loader's read of the real file, so a line the grammar refuses and an exclusion spelled through a link
 # the sandbox account can change both refuse here as they refuse the target's launch gate and every root helper;
 # the CLI's snapshot is not owned by the account whose links it names, so the link check is made here alone. The library
@@ -298,12 +298,12 @@ AI_TOOLS_LOG_PROJECT="${entry_path}"
 
 # Every edit here is one call into conf.lib.sh's allowlist-editing functions -- the same implementation the CLI runs
 # against the operator's own file and install.sh against its checkout. What is left here is this helper's own job:
-# deciding WHO may edit WHOSE registry, and recording it. The library reports its outcomes apart -- 0 applied (or
-# already so), 1 the write failed, 2 the request does not apply from the current state, 3 the file is legacy or holds
-# a refused line, 4 the path, or a line the file holds, cannot be written as a registry line -- and each is reported to
-# the caller distinctly, since a "not listed" and a "could not write" send an operator to different places.
-# require_target_config has refused a legacy or refused file before any edit, so a 3 is a file that changed between the
-# check and the edit, reported with the library's own line.
+# deciding WHO may edit WHOSE registry, and recording it. The library reports its outcomes apart -- 0 applied
+# (or already so), 1 the write failed, 2 the request does not apply from the current state, 3 the file is legacy
+# or holds a refused line, 4 the path, or a line the file holds, cannot be written as a registry line -- and each is
+# reported to the caller distinctly, since a "not listed" and a "could not write" send an operator to different places.
+# require_target_config has refused a legacy or refused file before any edit, so a 3 is a file that changed
+# between the check and the edit, reported with the library's own line.
 
 case "${ACTION}" in
     add)
@@ -329,9 +329,9 @@ case "${ACTION}" in
         note "added ${canonical} for ${OPERATOR}"
         ;;
     remove)
-        # A missing allowlist has no entry to remove -- report it and succeed, so an unclaim that runs twice is not
-        # an error. The library drops the `%` line too, so de-registering a project the operator had disabled leaves
-        # no '%' behind to disable whatever is claimed at that path next; a `!` line is the operator's own edit
+        # A missing allowlist has no entry to remove -- report it and succeed, so an unclaim that runs twice
+        # is not an error. The library drops the `%` line too, so de-registering a project the operator had disabled
+        # leaves no '%' behind to disable whatever is claimed at that path next; a `!` line is the operator's own edit
         # and stays.
         if [[ ! -f "${allowlist}" ]]; then
             note MSG-V9K7 "no project registry for ${OPERATOR} -- nothing to remove"
@@ -374,8 +374,8 @@ case "${ACTION}" in
     disable)
         # Disable the target's project: the '%' goes on, in place. It moves to LESS access -- no session starts there
         # and the ownership helpers stop resolving an owner for it -- so a path the file does not name is refused rather
-        # than disabled (there would be no entry to disable, and inventing one would register a project without
-        # claiming it).
+        # than disabled (there would be no entry to disable, and inventing one would register a project without claiming
+        # it).
         require_target_config
         rc=0; ai_tools_conf__allowlist_disable "${allowlist}" "${entry_path}" || rc=$?
         case "${rc}" in

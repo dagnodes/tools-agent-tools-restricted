@@ -404,9 +404,9 @@ fi
 section "resolving the policy: a read that fails must not read as an answer"
 
 # THE MODULE LIST IS CAPTURED AHEAD OF THE SEARCH (ref-section-d9x2). A host with a few hundred policy modules prints
-# tens of kilobytes here, and a search reading that through a pipe returns non-zero on a match, which reads as "the
-# module is not loaded". The fixture puts the module on the FIRST line and pads past a pipe buffer, which is the shape
-# that reproduces it every time.
+# tens of kilobytes here, and a search reading that through a pipe returns non-zero on a match, which reads
+# as "the module is not loaded". The fixture puts the module on the FIRST line and pads past a pipe buffer, which is
+# the shape that reproduces it every time.
 ausearch() { return 0; }
 auditctl() { [[ "${1:-}" == "-s" ]] && printf 'enabled 1 failure 1 pid 812\n'; return 0; }
 getenforce() { printf 'Enforcing\n'; }
@@ -568,8 +568,8 @@ else
 fi
 
 # ── 8. The exit status: a finding exits 4, a reading that could not be made exits 5 and is named ──────────────
-# Each case runs `main` in a fresh shell that sources the helper with the trail pointed at a fixture directory (the
-# logger reads AI_TOOLS_LOG_DIR once, at source) and every host tool stubbed as a function, so a case decides one
+# Each case runs `main` in a fresh shell that sources the helper with the trail pointed at a fixture directory
+# (the logger reads AI_TOOLS_LOG_DIR once, at source) and every host tool stubbed as a function, so a case decides one
 # reading and the host decides none. What is asserted is the exit status ai-tools-records(5) states for each row
 # of the outcome matrix, and that an incomplete run names the reading it could not make instead of printing the clean
 # headline -- a failure before any observation and one after a valid observation are both driven.

@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/confinement.lib.sh
 # The decision behind ai-tools-run's fail-closed SELinux launch preflight: a session that does not transition
-# into ai_tools_t runs UNCONFINED, so ai-tools-run checks the transition's inputs BEFORE launch (a wrapper cannot
-# observe its successor's post-exec domain). ai-tools-run probes the host and calls ai_tools_confinement__evaluate;
-# the decision is free of I/O, so it is unit-tested apart from the probing (tests/unit/confinement.sh, no SELinux host
-# needed). The functions that read -- the operator.conf readers and the selinuxfs reader -- are shared by the shim
-# and the status reports through ai_tools_confinement__read_attestation_inputs, so every consumer reads one set
-# of inputs one way. The session-context reader, which names the context the session unit is started in, is the shim's
-# alone. See confinement.rule.md.
+# into ai_tools_t runs UNCONFINED, so ai-tools-run checks the transition's inputs BEFORE launch (a wrapper
+# cannot observe its successor's post-exec domain). ai-tools-run probes the host and calls
+# ai_tools_confinement__evaluate; the decision is free of I/O, so it is unit-tested apart from the probing
+# (tests/unit/confinement.sh, no SELinux host needed). The functions that read -- the operator.conf readers
+# and the selinuxfs reader -- are shared by the shim and the status reports
+# through ai_tools_confinement__read_attestation_inputs, so every consumer reads one set of inputs one way.
+# The session-context reader, which names the context the session unit is started in, is the shim's alone. See
+# confinement.rule.md.
 #
 # Sourced, not executed. Deployed 644 root:root -- no secrets; sourced by ai-tools-run (as the sandbox account),
 # the status reports, and the unit test (as root).
@@ -57,8 +58,8 @@ ai_tools_confinement__list_known_booleans() {
 
 # ai_tools_confinement__read_declared_boolean_values <operator-conf> -- print the Boolean values <operator-conf>
 # declares in AI_TOOLS_SELINUX_BOOLEANS as one space-separated `<name>=<on|off>` list, in the order written, read
-# through ai_tools_conf__read_pair_list and only while the file passes ai_tools_conf__is_trusted, so the session can
-# neither write nor remove a declaration. Returns 0 when the key is present and every entry was read, 1
+# through ai_tools_conf__read_pair_list and only while the file passes ai_tools_conf__is_trusted, so the session
+# can neither write nor remove a declaration. Returns 0 when the key is present and every entry was read, 1
 # when the declaration does not apply (an absent key, an untrusted file, or conf.lib.sh not loaded), and 2 when the key
 # is present and an entry was malformed or the list invalid, printing the entries it could read.
 ai_tools_confinement__read_declared_boolean_values() {
@@ -248,8 +249,8 @@ ai_tools_confinement__parse_attestation_records() {
 
 # ai_tools_confinement__read_file_context <path> [selinuxfs-root] -- print <path>'s raw SELinux context
 # as `<user>:<role>:<type>[:<range>]` and return 0; print nothing and return 1 where it cannot be read whole.
-# The context is composed from `secon -R`'s labelled lines, matched by label, so a host's context translation does not
-# reach the result, and each field is accepted only in the context field shape. The range is required
+# The context is composed from `secon -R`'s labelled lines, matched by label, so a host's context translation
+# does not reach the result, and each field is accepted only in the context field shape. The range is required
 # where <selinuxfs-root>/mls reads 1 and refused otherwise. <selinuxfs-root> defaults to /sys/fs/selinux; a test passes
 # a fixture tree.
 ai_tools_confinement__read_file_context() {
@@ -372,8 +373,8 @@ ai_tools_confinement__list_unread_inputs() {
 # ai_tools_confinement__list_attestation_rows <domain-permissive> <current-boolean-values> <required-boolean-values>
 #                                            <declared-boolean-values>
 # Print one tab-separated row per reading the status reports render: the per-domain mode, then every registry Boolean,
-# then each required Boolean the registry does not hold. A value the reader could not read is `unread`, a column with no
-# value `-`:
+# then each required Boolean the registry does not hold. A value the reader could not read is `unread`, a column
+# with no value `-`:
 #   domain<TAB><yes|no|unread><TAB><remedy|->
 #   boolean<TAB><name><TAB><classification><TAB><on|off|unread><TAB><required value|->
 #          <TAB><built-in|operator.conf|-><TAB><opening value|-><TAB><grants><TAB><remedy|->
@@ -451,10 +452,10 @@ ai_tools_confinement__list_attestation_report() {
 }
 
 # ai_tools_confinement__classify_boolean_row <state> <required value|-> <opening value|-> -- print the reading a status
-# report renders for one `boolean` row of ai_tools_confinement__list_attestation_rows: `unread`, `matches` (at
-# the required value), `differs` (at the other value, which refuses a launch under AI_TOOLS_REQUIRE_SELINUX), `open`
-# (not required, and at the value that opens its rules), `closed` (not required, rules shut), or `malformed` (the
-# AI_TOOLS_SELINUX_BOOLEANS row of a declaration with an entry it could not read, which refuses a launch).
+# report renders for one `boolean` row of ai_tools_confinement__list_attestation_rows: `unread`, `matches`
+# (at the required value), `differs` (at the other value, which refuses a launch under AI_TOOLS_REQUIRE_SELINUX), `open`
+# (not required, and at the value that opens its rules), `closed` (not required, rules shut), or `malformed`
+# (the AI_TOOLS_SELINUX_BOOLEANS row of a declaration with an entry it could not read, which refuses a launch).
 ai_tools_confinement__classify_boolean_row() {
     local boolean_state="$1" required_value="$2" opening_value="$3"
     if [[ "${required_value}" == malformed ]]; then printf 'malformed\n'
@@ -538,8 +539,8 @@ ai_tools_confinement__classify_boolean_row() {
 # when <type> is an ai_tools_* type, else "no". A core-owned path resolves to an ai_tools_* type ONLY when the core
 # module's file-contexts are live in the running policy, so this is the sandbox-account-readable stand-in for reading
 # the root-only module store, which ai-tools-run cannot read from the sandbox account -- matchpathcon reads
-# the world-readable file-contexts and computes from the path string, needing no privilege. An empty or foreign type (no
-# rule maps the path, or a rule outside the core module does) -> "no". Pure, like the verdict, so it is unit-tested.
+# the world-readable file-contexts and computes from the path string, needing no privilege. An empty or foreign type
+# (no rule maps the path, or a rule outside the core module does) -> "no". Pure, like the verdict, so it is unit-tested.
 ai_tools_confinement__evaluate_module_present() {
     if [[ "$1" == ai_tools_* ]]; then printf 'yes'; else printf 'no'; fi
 }
@@ -557,9 +558,9 @@ readonly AI_TOOLS_CONFINEMENT__CORE_MODULE_FILE="/usr/share/selinux/packages/ai-
 # matchpathcon over <probe-path> (AI_TOOLS_CONFINEMENT__MODULE_PROBE_PATH on a host), classified
 # by ai_tools_confinement__evaluate_module_present. Returns 1 and prints nothing where matchpathcon is not installed,
 # exits non-zero or prints nothing, which a caller records as an unread input, so a failed lookup does not read
-# as the absent module that ai_tools_confinement__evaluate_dac_only_state takes for a host without the policy. A path no
-# rule maps (`<<none>>`) reads "no". The shim, both status reports, the relabel helper and the clone's label read module
-# presence through this one function, so each describes the state the launch decides on.
+# as the absent module that ai_tools_confinement__evaluate_dac_only_state takes for a host without the policy. A path
+# no rule maps (`<<none>>`) reads "no". The shim, both status reports, the relabel helper and the clone's label read
+# module presence through this one function, so each describes the state the launch decides on.
 ai_tools_confinement__read_module_present() {
     local probe_path="$1" probe_context probe_type
     command -v matchpathcon >/dev/null 2>&1 || return 1
@@ -594,9 +595,10 @@ ai_tools_confinement__evaluate_dac_only_state() {
 }
 
 # ai_tools_confinement__read_required_dac_only_state <operator-conf> [probe-path] [module-file] -- print the DAC-only
-# state and return 0 when the requirement is in force on a host where every launch therefore refuses; return 1 without
-# output otherwise, an unread input included, since the launch and the status reports name that one. Provisioning calls
-# it to say so before the first launch does. It reads the host as ai-tools-run does, so the two cannot disagree.
+# state and return 0 when the requirement is in force on a host where every launch therefore refuses; return 1
+# without output otherwise, an unread input included, since the launch and the status reports name that one.
+# Provisioning calls it to say so before the first launch does. It reads the host as ai-tools-run does, so the two
+# cannot disagree.
 ai_tools_confinement__read_required_dac_only_state() {
     local operator_conf="$1" probe_path="${2:-${AI_TOOLS_CONFINEMENT__MODULE_PROBE_PATH}}"
     local module_file="${3:-${AI_TOOLS_CONFINEMENT__CORE_MODULE_FILE}}" selinux_mode="" module_present=""

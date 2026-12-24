@@ -34,8 +34,8 @@ fi
 source "${LIB}"
 
 # The stamp accessors, which is how ai-tools.status reads the label record this library writes. Loaded here
-# so the round-trip is asserted through the REAL reader rather than a local one: the record and the reader are only
-# worth anything if they agree on the grammar.
+# so the round-trip is asserted through the REAL reader rather than a local one: the record and the reader
+# are only worth anything if they agree on the grammar.
 readonly SERVICES_LIB="/usr/local/lib/ai-tools/services.lib.sh"
 # shellcheck source=/dev/null
 source "${SERVICES_LIB}" 2>/dev/null || true
@@ -184,9 +184,9 @@ for bad in "../../etc/passwd" "a/b" ".." "" "a b"; do
     fi
 done
 
-# A result outside the vocabulary is refused rather than filed: ai-tools.status reports an unrecognised RESULT as "no
-# labelling recorded", so a typo would read as a host that has never relabelled instead of as the outcome it meant
-# to record.
+# A result outside the vocabulary is refused rather than filed: ai-tools.status reports an unrecognised RESULT
+# as "no labelling recorded", so a typo would read as a host that has never relabelled instead of as the outcome it
+# meant to record.
 mktestdir
 AI_TOOLS_ENTRYPOINT_LABEL_DIR="${TESTDIR}/labels"
 for bad_result in "" "OK" "success" "failed;id"; do
@@ -213,8 +213,8 @@ else
         pass "the sandbox account cannot write a label record (root-only by construction)"
     fi
 
-    # Written in the stamp grammar, so ai-tools.status reads it through the same accessors as the pin rather than
-    # a second reader that could drift.
+    # Written in the stamp grammar, so ai-tools.status reads it through the same accessors as the pin rather
+    # than a second reader that could drift.
     if ai_tools_entrypoint_verify__write_label claude-code failed rule-not-registered \
        && [[ "$(ai_tools_services__read_stamp_field "$(ai_tools_entrypoint_verify__get_label_path claude-code)" RESULT)" == failed \
              && "$(ai_tools_services__read_stamp_field "$(ai_tools_entrypoint_verify__get_label_path claude-code)" REASON)" == rule-not-registered \
@@ -246,14 +246,14 @@ fi
 
 # ── Pin reuse: answering from the pin instead of refetching the signed manifest ───────────────
 # The unattended callers (the relabel watcher, the agent package's %post) may skip the fetch and the gpgv when no input
-# that decides the verdict has changed. Every assertion here targets a way that shortcut could answer a question it was
-# not asked -- which is the only way it can fail open, since a reused verdict is indistinguishable from a fresh one
+# that decides the verdict has changed. Every assertion here targets a way that shortcut could answer a question it
+# was not asked -- which is the only way it can fail open, since a reused verdict is indistinguishable from a fresh one
 # to everything downstream.
 section "entrypoint-verify: pin reuse (unit)"
 
 # Asserted only when the deployed library actually carries the predicate. Without this guard an absent function exits
-# 127, which every negative case would read as a correct refusal -- the section would report green while testing no
-# behaviour at all.
+# 127, which every negative case would read as a correct refusal -- the section would report green while testing
+# no behaviour at all.
 if ! declare -F ai_tools_entrypoint_verify__is_pin_reusable >/dev/null 2>&1 \
         || ! declare -F ai_tools_entrypoint_verify__calculate_inputs_digest >/dev/null 2>&1; then
     skip "pin reuse" "the installed ${LIB} carries no pin-reuse predicate -- reinstall to cover it"
@@ -382,9 +382,9 @@ else
 fi
 
 # ── The observed tier: the decision that guards it, and how a pin reports which tier it holds ──────
-# An agent whose vendor publishes no signed manifest is pinned to what is installed, so the one thing that must not
-# happen is re-recording a binary that changed under an unchanged version -- that would bless what the pin exists
-# to catch. The decision is pure, so its table drives without root.
+# An agent whose vendor publishes no signed manifest is pinned to what is installed, so the one thing
+# that must not happen is re-recording a binary that changed under an unchanged version -- that would bless what the pin
+# exists to catch. The decision is pure, so its table drives without root.
 if ! declare -F ai_tools_entrypoint_verify__evaluate_observed_pin >/dev/null 2>&1; then
     skip "observed pin decision" "the installed ${LIB} carries no observe decision -- reinstall to cover it"
 else
@@ -439,8 +439,8 @@ ROWS
     fi
 fi
 
-# ── An unverified release: what the reconcile does about the mark beside the pin it leaves ──
-# The rows are the decision's own table (its header in entrypoint-verify.lib.sh), driven without root.
+# ── An unverified release: what the reconcile does about the mark beside the pin it leaves ── The rows are
+# the decision's own table (its header in entrypoint-verify.lib.sh), driven without root.
 if ! declare -F ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark >/dev/null 2>&1; then
     skip "unverified release decision" "the installed ${LIB} carries no unverified-release decision -- reinstall to cover it"
 else
@@ -621,8 +621,8 @@ ROWS
         fi
     fi
 
-    # A package.json the walk never reaches yields an empty string, which the caller turns into `unknown` rather than
-    # comparing an empty value against a recorded one.
+    # A package.json the walk never reaches yields an empty string, which the caller turns into `unknown` rather
+    # than comparing an empty value against a recorded one.
     deep="${TESTDIR}/pkg/lib/node_modules/deep/a/b/c/d/e/f/g"
     mkdir -p "${deep}"
     : > "${deep}/entry"
@@ -912,8 +912,8 @@ else
 /opt/ai-tools/.nvm/versions/node/v22.20.0/x;id/lib/node_modules/x/bin/x|x|a directory name carrying a shell metacharacter
 /opt/ai-tools/.nvm/versions/node/v22.20.0/é/lib/node_modules/x/bin/x|x|a directory name carrying a byte outside ASCII
 ROWS
-    # The path is matched in the C locale: glibc's C.utf8 keeps a bracket range to ASCII while en_US.utf8 does not,
-    # so each installed candidate is tried and the one whose bare range matches the letter is the control.
+    # The path is matched in the C locale: glibc's C.utf8 keeps a bracket range to ASCII while en_US.utf8
+    # does not, so each installed candidate is tried and the one whose bare range matches the letter is the control.
     utf8_locale=""
     utf8_candidates="$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8|C\.utf-?8')" || utf8_candidates=""
     while IFS= read -r utf8_candidate; do

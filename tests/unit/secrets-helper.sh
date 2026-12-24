@@ -380,8 +380,8 @@ if grep -qx MSG-S2E8 "${TESTDIR}/unlock.out" && ! grep -qx MSG-G5P7 "${TESTDIR}/
 else
     fail "control, an empty entry: $(_san "$(cat "${TESTDIR}/unlock.out")")"
 fi
-# A default entry: the unlock writes a default mask of rwx, so an entry already in effect under its default mask does
-# not gain a bit and passes the check, while one the default mask holds back is refused naming the default mask.
+# A default entry: the unlock writes a default mask of rwx, so an entry already in effect under its default mask
+# does not gain a bit and passes the check, while one the default mask holds back is refused naming the default mask.
 # The first case is the assertion an earlier release held the other way, refusing every default entry that granted
 # a bit.
 setfacl -m "d:u:65533:r-x" "${proj}/opendir"
@@ -474,8 +474,8 @@ refused "an owner-only directory its owner does not search" MSG-N3R3 1 unlock "$
 # through the descriptor must catch; `readback-fail` lets every write land and fails the read-back; and `restore-fail`
 # fails the read-back and every write the put-back makes. The selector's name is one no helper function declares a local
 # of, since bash resolves a name to the nearest local in the call chain, and each firing is recorded, so a case
-# whose fault did not fire fails. Each run names a path it does not depend on beside the failing one, so a failure must
-# neither end the batch nor take another path's result.
+# whose fault did not fire fails. Each run names a path it does not depend on beside the failing one, so a failure
+# must neither end the batch nor take another path's result.
 section "ai-tools-secrets: an unlock whose change fails"
 build_tree
 chmod 0600 "${proj}/.env"
@@ -625,8 +625,8 @@ assert_msg MSG-Y5C8 "$(cat "${TESTDIR}/apply.out")" "put-back fails"
 # and end non-zero, with a path the change does not touch opened beside it where the case names one.
 section "ai-tools-secrets: a path changed between the list and the apply"
 # change_at_question <prompt> <change-function> <outfile> <arg>... : run the helper on a pseudo-terminal with <arg>...,
-# run <change-function> once <prompt> is on screen, then answer yes. Sets CHANGE_RC, `unread` where the helper did not
-# reach its question.
+# run <change-function> once <prompt> is on screen, then answer yes. Sets CHANGE_RC, `unread` where the helper
+# did not reach its question.
 change_at_question() {
     local prompt="$1" change="$2" out="$3" job answer_fd; shift 3
     rm -f "${TESTDIR}/answer" "${TESTDIR}/change.rc"; mkfifo "${TESTDIR}/answer"

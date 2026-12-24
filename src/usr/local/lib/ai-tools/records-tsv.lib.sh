@@ -24,8 +24,8 @@
 #
 # The writer validates, encodes and hashes before it prints anything; a defect there is noted as `unreadable`
 # in the report state and the function returns 0 with no row, so a consumer under `set -e` reaches its exit status
-# and reports 5. The header goes out with the first row and only then, so a clean run prints nothing. A failed write (a
-# closed pipe) is the one non-zero return, and the command then exits non-zero.
+# and reports 5. The header goes out with the first row and only then, so a clean run prints nothing. A failed write
+# (a closed pipe) is the one non-zero return, and the command then exits non-zero.
 #
 # Output-variable convention: as records-base.lib.sh states -- every local here starts with `_records_`
 # and a per-function stem, and a public function refuses an output name it could shadow. The public functions check
@@ -143,8 +143,8 @@ _ai_tools_records_tsv__calculate_record_id_into() {
     printf -v "$1" '%s' "${_records_id_hash:0:16}"
 }
 
-# ai_tools_records_tsv__encode_field <var> <value>: the canonical encoding of <value> into <var>. Returns 1 without
-# writing when <var> is a name these libraries refuse.
+# ai_tools_records_tsv__encode_field <var> <value>: the canonical encoding of <value> into <var>. Returns 1
+# without writing when <var> is a name these libraries refuse.
 ai_tools_records_tsv__encode_field() {
     ai_tools_records_base__is_output_name_valid "$1" || return 1
     _ai_tools_records_tsv__encode_into "$1" "$2"
@@ -166,8 +166,8 @@ ai_tools_records_tsv__frame_item_components() {
 }
 
 # ai_tools_records_tsv__calculate_record_id <var> <code> <subject> <item>: the record id into <var>, <item> already
-# framed. Returns 1 and empties <var> when sha256sum fails or does not yield 64 hex digits, and returns 1 without
-# writing on a refused name.
+# framed. Returns 1 and empties <var> when sha256sum fails or does not yield 64 hex digits, and returns 1
+# without writing on a refused name.
 ai_tools_records_tsv__calculate_record_id() {
     ai_tools_records_base__is_output_name_valid "$1" || return 1
     _ai_tools_records_tsv__calculate_record_id_into "$@"

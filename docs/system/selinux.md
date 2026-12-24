@@ -35,8 +35,9 @@ that has the policy and has drifted from any of that — permissive mode,
 a module installed and not loaded, a Boolean switched on — refuses the launch
 and names the fix. A host with SELinux disabled or the policy never installed
 refuses every launch too, and `atr admin system bootstrap` names that state
-before the first one. The fix there is to enable SELinux, enforcing, and
-install `ai-tools-selinux`. Every option is in `man 5 ai-tools-operator.conf`.
+before the first one. The fix there is to enable SELinux, enforcing,
+and install `ai-tools-selinux`. Every option is
+in `man 5 ai-tools-operator.conf`.
 
 ### A container runs DAC-only
 
@@ -75,8 +76,9 @@ the fix, and it is idempotent.
 
 Two things are worth knowing before reaching for `restorecon` yourself:
 
-- Each agent's entrypoint and config directory are labelled from rules **that
-  agent's own manifest** declares, so `atr admin system entrypoints relabel` —
+- Each agent's entrypoint and config directory are labelled from rules
+  **that agent's own manifest** declares,
+  so `atr admin system entrypoints relabel` —
   or `sudo selinux/install-selinux.sh relabel` from a checkout — applies them
   in the right order.
 - After a relabel of the whole host — an autorelabel boot, `fixfiles` — run
@@ -101,8 +103,8 @@ sudo ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent   # the denials behind the 
 
 On an enforcing host with the policy loaded, a launch asks the kernel
 which SELinux context the session starts in, and starts the session
-in that context. When the launch does not get an answer, or the answer is not
-the session's domain, it refuses
+in that context. When the launch does not get an answer, or the answer
+is not the session's domain, it refuses
 ([MSG-R4K2](../../src/opt/ai-tools/bin/ai-tools-run.sh)) and no session starts.
 The refusal holds whatever `AI_TOOLS_REQUIRE_SELINUX` says. It names the user
 manager's context and the entrypoint's label, and prints the commands that read
@@ -167,9 +169,9 @@ and every file type, so the two look related and are not interchangeable: load
 the group and leave the Boolean off. A launch refuses while that Boolean is
 on, unless `AI_TOOLS_SELINUX_BOOLEANS` declares it,
 as `man 5 ai-tools-operator.conf` describes. A mistake in that list —
-a misspelled Boolean, a value that is not `on` or `off` — costs a launch, never
-confinement: the launch refuses until the line is fixed, and no entry in it
-changes a Boolean on the host.
+a misspelled Boolean, a value that is not `on` or `off` — costs a launch,
+never confinement: the launch refuses until the line is fixed, and no entry
+in it changes a Boolean on the host.
 
 Policy layout, the optional groups, and the bring-up loop for a new denial are
 in [`selinux/README.md`](../../selinux/README.md). What the domain guarantees

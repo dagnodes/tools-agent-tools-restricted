@@ -44,9 +44,9 @@ AL="${R}/registry"; FOR_AL="${R}/for-allowlist"; GC="${R}/gitconfig"; CONF="${R}
 mk_operator_conf "${CONF}" "${PROJECTS_USER}" "${FOR_USER}"
 cli_stubs_install "${R}"
 cli_stub_ai_ops "${FOR_USER}"
-# The fixture root is the projects user's: a create makes its directory there, an edit of the registry writes
-# its temporary file beside it, and the stubs append to the call log as that user. The operator.conf fixture stays
-# root's (reset re-asserts it): the gate honours its AI_TOOLS_AGENTS line in a trusted file alone.
+# The fixture root is the projects user's: a create makes its directory there, an edit of the registry writes its
+# temporary file beside it, and the stubs append to the call log as that user. The operator.conf fixture stays root's
+# (reset re-asserts it): the gate honours its AI_TOOLS_AGENTS line in a trusted file alone.
 chmod -R u+rwX,go+rX "${R}"
 chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${R}"
 chown root:root "${CONF}"
@@ -100,8 +100,8 @@ run_in() {
 digest() { sha256sum "${DIGEST_FILE:-${REG_FILE:-${AL}}}" | cut -c1-64; }
 
 # check <label> <want-code|-> <want-exit> <same|changed> [<helper>] : assert the last run's code, exit and registry
-# change, and with <helper> the stub log: a helper name it must hold, `!<name>` one it must not, `-` an empty log (a
-# refusal does not reach a helper), `?` or absent for a run whose calls the row does not read.
+# change, and with <helper> the stub log: a helper name it must hold, `!<name>` one it must not, `-` an empty log
+# (a refusal does not reach a helper), `?` or absent for a run whose calls the row does not read.
 out=""; rc=0; before=""
 check() {
     local label="$1" code="$2" want_rc="$3" change="$4" helper="${5:-?}" after
@@ -239,9 +239,9 @@ else
     finish; exit
 fi
 
-# Each path is in the state its column names before any cell reads it, so a fixture that drifts fails here rather than
-# letting a cell pass for another reason: `enabled-blocked` and `inside-blocked` read as enabled or inside with a line
-# in `blocked`, and `enabled` and `inside` with none.
+# Each path is in the state its column names before any cell reads it, so a fixture that drifts fails here rather
+# than letting a cell pass for another reason: `enabled-blocked` and `inside-blocked` read as enabled or inside
+# with a line in `blocked`, and `enabled` and `inside` with none.
 reset
 declare -A proven=()
 drifted=()
@@ -318,8 +318,8 @@ fi
 # An enable reports the entry and the gate apart: under a covering line the entry is enabled, the warning names
 # the line, and the close neither says sessions may start nor points at a claim, which would refuse. The listed project
 # under the same '%' line, already enabled, takes the same close; P, with no line over it, is the control. The line is
-# named as the file holds it, and the line on B is `% <path>` at no indentation in the fixture and in the canonical
-# form the enable writes.
+# named as the file holds it, and the line on B is `% <path>` at no indentation in the fixture and in the canonical form
+# the enable writes.
 enable_close() {   # enable_close <label> <path> <blocked|reachable>
     local label="$1" path="$2" want="$3"
     reset; before="$(digest)"; cli_cmd ai-tools.projects.enable
@@ -344,8 +344,8 @@ enable_close "enable of a disabled project" "${R}/P" reachable
 
 # ── A `--for` removal of an unregistered tree ──────────────────────────────────────────────────────────
 # `--force` binds the hand-back to the account running it, so the remedy names the target as that account and no line
-# carries both flags. A removal does not take `--force`, and refuses it itself beside `--for` as without it, ahead of
-# the target's registry snapshot.
+# carries both flags. A removal does not take `--force`, and refuses it itself beside `--for` as without it, ahead
+# of the target's registry snapshot.
 section "ai-tools: a --for removal of an unregistered tree"
 DIGEST_FILE="${FOR_AL}"
 reset; before="$(digest)"; cli_cmd ai-tools.projects.remove.inplace
@@ -592,8 +592,8 @@ if [[ "${for_sed}" == "sudo -u ${FOR_USER} sed -i "* && "${for_sed}" == *" ~${FO
 else
     fail "the --for removal command: '${for_sed}'"
 fi
-# A `--for` run reads a snapshot of the target's file, and every refusal names the target's registry by its path: never
-# the snapshot, which the EXIT trap has removed by the time the message is read. A printed remedy carries `--for`.
+# A `--for` run reads a snapshot of the target's file, and every refusal names the target's registry by its path:
+# never the snapshot, which the EXIT trap has removed by the time the message is read. A printed remedy carries `--for`.
 for_shown="~${FOR_USER}/.config/ai-tools/project-registry"
 # A claim checks the tree's owner first, so its path is the target's, as a `--for` claim's tree is.
 for_refusal() {   # for_refusal <label> <code> <key> <path> [<arg>...]

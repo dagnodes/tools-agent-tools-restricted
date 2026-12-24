@@ -15,17 +15,17 @@ removed survive in git history, invisible in the working tree and one
 `git show` away for anything that can read `.git`.
 
 `ai-tools` restricts what the agent reaches on the host instead of trusting it.
-It gives the agent a different account — `ai-tools`, with no login shell and no
-password — and lets it work on the projects you claim for it. What separates
-your account from the sandbox account is ordinary filesystem permissions plus
-an SELinux type: the boundary the kernel already enforces between any two
-users.
+It gives the agent a different account — `ai-tools`, with no login shell
+and no password — and lets it work on the projects you claim for it.
+What separates your account from the sandbox account is ordinary filesystem
+permissions plus an SELinux type: the boundary the kernel already enforces
+between any two users.
 
 **The agent runs under its own identity, from its own toolchain.**
 `atr admin system bootstrap` installs Node and the agent's npm package
-into `/opt/ai-tools/.nvm`, which the sandbox account owns and whose mode does
-not grant any other account entry, so your own login cannot traverse it. You
-reach the coding agent through its wrapper
+into `/opt/ai-tools/.nvm`, which the sandbox account owns and whose mode
+does not grant any other account entry, so your own login cannot traverse it.
+You reach the coding agent through its wrapper
 at `/usr/local/bin/{coding-agent-name}`, `/usr/local/bin/claude` for Claude
 Code, which runs as you, checks what it has to check, and then drops
 to the sandbox account. A coding agent **you** installed answers to the same

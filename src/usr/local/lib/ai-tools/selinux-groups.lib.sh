@@ -4,11 +4,11 @@
 # Single source for the optional SELinux policy-group registry: each group's name, its operator-facing description,
 # the reason it is off by default, and its stability. Sourced by the source-tree authoring tool
 # (selinux/install-selinux.sh, which COMPILES a group from its .te/.fc), by the installed operator helper (atr admin
-# selinux, which LOADS a compiled .pp from the package directory), and by selinux/policy/shipped-modules.sh (which
-# derives the set a release ships from the stability field), so none of them drifts on which groups exist or what they
-# mean. Read-only data plus predicates that read and do not write: the module store through `semodule -l`, a compiled
-# module's header, and the module version range `checkmodule -V` prints; the caller owns semodule/make. Include-guarded,
-# so a double source no-ops.
+# selinux, which LOADS a compiled .pp from the package directory), and by selinux/policy/shipped-modules.sh
+# (which derives the set a release ships from the stability field), so none of them drifts on which groups exist
+# or what they mean. Read-only data plus predicates that read and do not write: the module store through `semodule -l`,
+# a compiled module's header, and the module version range `checkmodule -V` prints; the caller owns semodule/make.
+# Include-guarded, so a double source no-ops.
 #
 # Deploy:
 #   ```bash
@@ -101,8 +101,8 @@ ai_tools_selinux_groups__is_loaded() { ai_tools_selinux_groups__is_module_loaded
 # about too. `semodule -l` prints one module name per line, and a second column, the checksum, under `--checksum` alone,
 # so the name is matched as a fixed string against the whole line, the form tests/integration/selinux.sh uses
 # for the core: a name that opens another module's does not match it. A listing semodule refuses reads as not loaded,
-# and a caller that tells a refused listing from an absent module reads semodule's status itself. An empty name is not
-# loaded: a here-string of an empty listing is one empty line, which an empty name would match.
+# and a caller that tells a refused listing from an absent module reads semodule's status itself. An empty name
+# is not loaded: a here-string of an empty listing is one empty line, which an empty name would match.
 #
 # The listing is captured first and matched from a here-string (ref-section-d9x2): an ai_tools* name sorts early
 # in a listing of some 400 modules, which semodule delivers in more than one write, so a search piped from it reads
@@ -115,13 +115,13 @@ ai_tools_selinux_groups__is_module_loaded() {
 }
 
 # ai_tools_selinux_groups__read_compiled_module_version <file>: print the policy module version a compiled .pp was built
-# for -- the header field libsepol compares with its own range before it reads the rest -- and succeed; fail without
-# output where <file> is unreadable or not a module package. A module compiled on one distribution and loaded on another
-# fails on this field alone (EL10 builds version 24, EL9 reads up to 21), so a caller reads it ahead of semodule.
-# The policydb section is found by its tag rather than at a fixed offset: the package header before it holds one offset
-# per section, and the section count varies with the module. The magic and the tag length are checked around the tag,
-# so a tag appearing inside a string in some other file does not read as a version. Fields are little-endian, which `od`
-# reads in host order; every host this project supports is little-endian.
+# for -- the header field libsepol compares with its own range before it reads the rest -- and succeed; fail
+# without output where <file> is unreadable or not a module package. A module compiled on one distribution and loaded
+# on another fails on this field alone (EL10 builds version 24, EL9 reads up to 21), so a caller reads it ahead
+# of semodule. The policydb section is found by its tag rather than at a fixed offset: the package header before it
+# holds one offset per section, and the section count varies with the module. The magic and the tag length are checked
+# around the tag, so a tag appearing inside a string in some other file does not read as a version. Fields are
+# little-endian, which `od` reads in host order; every host this project supports is little-endian.
 ai_tools_selinux_groups__read_compiled_module_version() {
     local file="$1" offset magic length version
     [[ -f "${file}" && -r "${file}" ]] || return 1

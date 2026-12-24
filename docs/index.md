@@ -19,8 +19,8 @@ that already runs.
     toolchain update does to a running session.
 - [Operators](operators/index.md) — enrolling the accounts that may launch
   a session, service accounts among them.
-  - [Service accounts](operators/service-accounts.md) — an operator without
-    a password, and claiming projects for it with `--for`.
+  - [Service accounts](operators/service-accounts.md) — an operator
+    without a password, and claiming projects for it with `--for`.
 - [Projects](projects/index.md) — claiming a tree, what each prompt grants,
   and how every step reverses.
   - [Create](projects/create.md) — a new directory, claimed from the start.

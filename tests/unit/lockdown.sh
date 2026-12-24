@@ -5,8 +5,8 @@
 # (reactive, agent-owned paths only), lockdown locks down EVERY secret-named path under an allowed project -- including
 # pre-existing user-owned ones the agent could otherwise read -- setting files 600, directories 700, owner <you>:<you>.
 # It operates on the DIRECTORY argument, or the CWD without one, honours the same allowlist + '!'-exclusions, prunes
-# only the `.git` subtrees git names itself, refuses to run as the sandbox account, and applies through a pinned fd.
-# Run against a /tmp testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST override) as root.
+# only the `.git` subtrees git names itself, refuses to run as the sandbox account, and applies through a pinned fd. Run
+# against a /tmp testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST override) as root.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -419,9 +419,9 @@ else
 fi
 
 # ── The project named by its argument ────────────────────────────────────────────────────
-# The helper takes the project directory as an argument, the working directory being the default, so a caller that
-# cannot enter the tree still gates it. Two trees alike: the working-directory form over one is the control, and
-# the argument form from `/` over the other must lock the same paths. A relative argument resolves from the working
+# The helper takes the project directory as an argument, the working directory being the default, so a caller
+# that cannot enter the tree still gates it. Two trees alike: the working-directory form over one is the control,
+# and the argument form from `/` over the other must lock the same paths. A relative argument resolves from the working
 # directory, `--gate` with the argument writes the NUL list, a second directory and a path that is not a directory are
 # refused under their codes with no path changed, and a 0750 project gated from `/` completes.
 arg_tree() {  # arg_tree <dir>: a project holding a secret-named file and a secret-named directory
@@ -776,8 +776,8 @@ fi
 # ── The dry run marks a match already locked ─────────────────────────────────────────────────
 # A match takes `(already locked)` where its mode grants neither group nor other bits and the operator owns it; one
 # at that mode the sandbox account owns is the control for the owner half. A sentence after the list counts the marked
-# lines, and is absent where no line is marked. A reading that does not return 0 marks its line `(not read)` and is not
-# counted; the reader the dry run loads is required, and the apply does not load it.
+# lines, and is absent where no line is marked. A reading that does not return 0 marks its line `(not read)`
+# and is not counted; the reader the dry run loads is required, and the apply does not load it.
 section "ai-tools-lockdown: the dry run marks a match already locked"
 # line_is <label> <file> <line>: pass when <file> holds <line> as a whole line.
 line_is() {
@@ -909,10 +909,10 @@ else
 fi
 rm -rf -- "${swap_file}" "${swap_dir}"
 
-# A copy of the installed helper whose line naming the reader's library alone names another file: a library that does
-# not load, and one that loads without the reader, refuse the dry run before its scan; the same copy naming the real
-# library is the control, and the apply, which does not load it, locks as the installed helper does. The copies are
-# written under umask 077 into a directory without a default ACL, since root runs them.
+# A copy of the installed helper whose line naming the reader's library alone names another file: a library
+# that does not load, and one that loads without the reader, refuse the dry run before its scan; the same copy naming
+# the real library is the control, and the apply, which does not load it, locks as the installed helper does. The copies
+# are written under umask 077 into a directory without a default ACL, since root runs them.
 reader_copies="${TESTDIR}/reader-copies"
 ( umask 077 && mkdir "${reader_copies}" )
 if ! clear_default_acl "${reader_copies}"; then

@@ -28,8 +28,8 @@ along with the pristine copies of the assets base ships — and every agent gets
 into the directory its own product reads. An integration package may ship a skill of its own into the same pristine
 root; it owns that directory, and places and withdraws the live copy itself (see
 [Seeding](#seeding-managed-assetslibsh)). One file to author, one to update, however many agents read it. The formats
-are Claude Code's (`SKILL.md`, subagent frontmatter) and are not standardized across products, so an agent that cannot
-read a kind leaves that field unset, and does not take links of that kind.
+are Claude Code's (`SKILL.md`, subagent frontmatter) and are not standardized across products, so an agent
+that cannot read a kind leaves that field unset, and does not take links of that kind.
 
 Base ships the orientation text and seeds `ai-tools-typesafe-filter` on behalf of `ai-tools-integration-typesafe`,
 which ships it and to which it is bound ([typesafe](typesafe.rule.md), [An asset bound
@@ -49,8 +49,8 @@ environment before wasting a turn discovering them.
 Three properties follow from it loading in every session, forever, beside each project's own memory, and they are
 what keep it from growing:
 
-- **Every line names a loop it removes**, measured from the session transcripts rather than predicted. A fact that does
-  not end a loop does not earn its tokens.
+- **Every line names a loop it removes**, measured from the session transcripts rather than predicted. A fact
+  that does not end a loop does not earn its tokens.
 - **It routes nowhere.** No "see also", no skill to invoke, no path to read — a route out spends the tokens the file
   exists to save.
 - **It does not carry conduct.** How an agent behaves at a boundary lives in `CLAUDE.md`, the README's agent section,
@@ -66,8 +66,8 @@ can read. The enforced invariants hold either way; this saves work.
 
 Its provenance markers ride in an **HTML comment** rather than YAML frontmatter, and it carries `x-ai-tools-managed`
 and `x-ai-tools-version` alone. Every byte is read by the model in every session, so a status field and a date would be
-paid for in every one of them; the seeder's greps are line-anchored and see the markers either way. The kind ships no
-`README.md` — the asset is one short file whose content is its own documentation.
+paid for in every one of them; the seeder's greps are line-anchored and see the markers either way. The kind ships
+no `README.md` — the asset is one short file whose content is its own documentation.
 
 An asset is a **tree**, not a file: a skill may carry supporting material beside its `SKILL.md`
 (`ai-tools-agent-governance/references/framework.md` in the set `core` is the normative text its `SKILL.md` defers
@@ -132,11 +132,11 @@ an agent's manifest lists the profiles it implements in `asset_profiles` ([provi
 key and an unknown token read is `_ai_tools_assets__read_receivers`'s contract) and receives a kind by declaring its
 directory or listing one of its profiles. A required profile one enabled receiving agent lacks leaves the asset
 out of the view for every agent, since codex reads the view whole and an asset cannot be narrowed per agent there.
-The load-time command substitution is one such profile, `skills.dynamic.v1`: an asset carrying it without
-the declaration is refused, because the substitution runs as a step of reading the file and skips the `PreToolUse`
-filter and `permissions.deny`. A receiver set the discovery could not read whole is `receivers-unknown` rather than
-the empty set, which would support every profile, or a set missing that agent's declaration, which would drop
-the profile limit it declares: the enable list reads as empty for that run and no agent's directory is planned.
+The load-time command substitution is one such profile, `skills.dynamic.v1`: an asset carrying it
+without the declaration is refused, because the substitution runs as a step of reading the file and skips
+the `PreToolUse` filter and `permissions.deny`. A receiver set the discovery could not read whole is `receivers-unknown`
+rather than the empty set, which would support every profile, or a set missing that agent's declaration, which would
+drop the profile limit it declares: the enable list reads as empty for that run and no agent's directory is planned.
 A refused `operator.conf` is the exception: it refuses the enable list too (`enable-list-untrusted`), so no entry asks
 for a capability, and its empty agent set is read as it was printed, every installed agent losing its resolver links.
 
@@ -170,8 +170,8 @@ elsewhere is the host's and is not repointed; a link into the view whose name th
 (`_ai_tools_assets__plan_agent`). An installed agent that `AI_TOOLS_AGENTS` does not name loses its resolver links
 and keeps its seeded copies' links. Every directory a link is written in -- the home root, a view, an agent's config
 and kind directory -- is held to a destination predicate before the plan acts in it and again in the apply, before its
-first write there; one that fails is `view-dir-untrusted` or `agent-dir-untrusted`, no action under it runs, and it is
-not repaired, since a repair would keep what was placed inside it. The modes each predicate requires, and why a path
+first write there; one that fails is `view-dir-untrusted` or `agent-dir-untrusted`, no action under it runs, and it
+is not repaired, since a repair would keep what was placed inside it. The modes each predicate requires, and why a path
 check suffices against them, are `_ai_tools_assets__is_destination_trusted`'s doc comment. The reconcile is the one
 function that writes these links, so every provisioning path that placed or linked an asset ends with it: base's `%post`
 after the seeder, two transaction file triggers on `/usr/share/ai-tools-assets` (a set placed, upgraded or erased,
@@ -188,45 +188,47 @@ for the conformance job that holds base's reading to the publisher's fixtures.
 Every `assets` verb prints one record stream (`ai-tools-records(5)`): the verb's own rows — a list edit, a refusal —
 and the reconcile's, sorted so one asset's list edit, entry, view link and agent links are adjacent
 (`_ai_tools_assets__sort_rows` holds the key). `assets list` runs the plan and the report and adds one `attention` row
-per change the apply would make (`ai_tools_assets__report_state`), so a pending change exits 4; it reads without
-the assets lock ([Design notes](#design-notes)) and does not write, so it does not exit 1. A verb that writes holds
-the lock from its first read of `operator.conf` to its exit, so two verbs at once each read the list the other wrote,
-and exits as `ai-tools-records(5)` states for a command that changes the host. The link rows are written under a code
-of their own, since an entry's row and its view link's row share subject and item and would otherwise share a record id.
-Each row's subject-type follows the policy [ref-section-u5t7](records.rule.md#ref-section-u5t7) states for every caller.
+per change the apply would make (`ai_tools_assets__report_state`), so a pending change exits 4; it reads
+without the assets lock ([Design notes](#design-notes)) and does not write, so it does not exit 1. A verb that writes
+holds the lock from its first read of `operator.conf` to its exit, so two verbs at once each read the list the other
+wrote, and exits as `ai-tools-records(5)` states for a command that changes the host. The link rows are written
+under a code of their own, since an entry's row and its view link's row share subject and item and would otherwise share
+a record id. Each row's subject-type follows the policy [ref-section-u5t7](records.rule.md#ref-section-u5t7) states
+for every caller.
 
 ### Verifying a set (`assets-verify.lib.sh`)
 
 An asset set reaches a host as a signed package of `dagnodes/ai-tools-assets` (or a publisher built on the same tools),
 installed under `/usr/share/ai-tools-assets/<set>/` with the inventory `SHA256SUMS` its build wrote and the signature
 `SHA256SUMS.asc` its release made. The resolver that links a set's assets into the view calls
-`ai_tools_assets_verify__verify_set <set-directory> <set-name>` as root before it reads a file of the set, and does not
-link any asset of a set the verifier refuses. The verdict follows the status contract the toolchain gates share
-([ref-section-b8h3](updater.rule.md#ref-section-b8h3)), with one difference: a set is refused at `2` as well as at `1`,
-since proceeding would link content no signature covers into every session. The resolver reports `1` (`MSG-T3M3`)
-as `set-tampered` and `2` (`MSG-Q6Y8`) as `set-unverified`; the library's function docs name which input yields which.
-`ai_tools_assets_verify__verify_inventory <set-directory>` is the inventory half alone, which the conformance job runs
-over the `ai-tools-assets-tools` fixtures.
+`ai_tools_assets_verify__verify_set <set-directory> <set-name>` as root before it reads a file of the set,
+and does not link any asset of a set the verifier refuses. The verdict follows the status contract the toolchain gates
+share ([ref-section-b8h3](updater.rule.md#ref-section-b8h3)), with one difference: a set is refused at `2` as well
+as at `1`, since proceeding would link content no signature covers into every session. The resolver reports `1`
+(`MSG-T3M3`) as `set-tampered` and `2` (`MSG-Q6Y8`) as `set-unverified`; the library's function docs name which input
+yields which. `ai_tools_assets_verify__verify_inventory <set-directory>` is the inventory half alone,
+which the conformance job runs over the `ai-tools-assets-tools` fixtures.
 
 What may sign a set is a **binding**, one root-owned file per set name, `<set>.conf`
-under `/usr/local/lib/ai-tools/assets-bindings.d/` (shipped by base) or `/etc/ai-tools/assets-bindings.d/` (the
-operator's, for a set of another publisher), in the shared `KEY=value` grammar ([providers](providers.rule.md)) and read
-as data: `set`, `signers` (typed primary fingerprints) and `keyring` (the binary keyring `gpgv` reads), and a line
-outside those keys refuses the binding. Base ships the bindings `core` and `ai-tools`, both naming the dagnodes
-package-signing primary — the key `pkgs.dagnodes.org` serves and the key that signs this project's own RPMs, so one
-trust anchor covers the package and the sets it reads — and the keyring `keys/dagnodes-package-signing.gpg`,
-which the spec's `%install` and `install.sh` write from the armored key beside it
+under `/usr/local/lib/ai-tools/assets-bindings.d/` (shipped by base) or `/etc/ai-tools/assets-bindings.d/`
+(the operator's, for a set of another publisher), in the shared `KEY=value` grammar ([providers](providers.rule.md))
+and read as data: `set`, `signers` (typed primary fingerprints) and `keyring` (the binary keyring `gpgv` reads),
+and a line outside those keys refuses the binding. Base ships the bindings `core` and `ai-tools`, both naming
+the dagnodes package-signing primary — the key `pkgs.dagnodes.org` serves and the key that signs this project's own
+RPMs, so one trust anchor covers the package and the sets it reads — and the keyring
+`keys/dagnodes-package-signing.gpg`, which the spec's `%install` and `install.sh` write from the armored key beside it
 with `ai_tools_openpgp__write_binary_keyring` (`openpgp.lib.sh`). The signer is asserted against `gpgv`'s `VALIDSIG`
-primary, so a keyring swapped for another valid key is refused, as is a signature by a key the keyring holds but no
-binding names. The signature's status comes from `gpgv`'s status lines through `ai_tools_openpgp__evaluate_gpgv_status`:
-a signature by a key the keyring holds as expired or revoked and an expired signature are refused at `1`, which `gpgv`'s
-exit status of `0` does not show, and a signature file holding more than one signature at `2`, unless one of them is
-refused at `1`. Every path of a set, listed in the inventory or found by the walk, is held
-to `ai_tools_conf__is_portable_name_valid` ([providers](providers.rule.md)) component by component. The directory, each
-binding and the keyring are `644 root:root` under `755 root:root` and must pass `ai_tools_conf__is_trusted`, file
-and directory both, or the set is unverified: the sandbox account cannot change what signs a set,
-which `tests/boundary/assets.sh` asserts from that account's vantage, while `tests/unit/assets-verify.sh` drives every
-refusal over a set signed in the run by a throwaway key, through the root-only hook `AI_TOOLS_ASSETS_BINDINGS_DIR`.
+primary, so a keyring swapped for another valid key is refused, as is a signature by a key the keyring holds
+but no binding names. The signature's status comes from `gpgv`'s status lines
+through `ai_tools_openpgp__evaluate_gpgv_status`: a signature by a key the keyring holds as expired or revoked
+and an expired signature are refused at `1`, which `gpgv`'s exit status of `0` does not show, and a signature file
+holding more than one signature at `2`, unless one of them is refused at `1`. Every path of a set, listed
+in the inventory or found by the walk, is held to `ai_tools_conf__is_portable_name_valid`
+([providers](providers.rule.md)) component by component. The directory, each binding and the keyring are `644 root:root`
+under `755 root:root` and must pass `ai_tools_conf__is_trusted`, file and directory both, or the set is unverified:
+the sandbox account cannot change what signs a set, which `tests/boundary/assets.sh` asserts from that account's
+vantage, while `tests/unit/assets-verify.sh` drives every refusal over a set signed in the run by a throwaway key,
+through the root-only hook `AI_TOOLS_ASSETS_BINDINGS_DIR`.
 
 `ai_tools_assets_verify__find_binding` decides which file binds a name: the shipped file where one exists, else
 the operator's, so an operator binding cannot add a signer to `core` or `ai-tools`, and a set name that has no shipped
@@ -264,14 +266,14 @@ at the shared root without displacing anything, on the state the path is in: **a
 **a symlink to the shared root** → current; **a symlink elsewhere** → the host's, left alone and reported; **a real
 directory** → the host's own assets, kept exactly as they are (owner, mode and entries untouched), with the shared
 assets linked into it one per free name and a name the host holds left to the host and reported — the per-asset rule
-the reconcile applies, minus the repointing of a link, which inside a host-owned directory is left to the host; **a
-regular file** → kept and reported. A link into the shared root whose asset no longer ships is removed, as the reconcile
-removes one from an agent's directory; the kind's README is linked only under a free name. The reverse for a package
-being erased, `ai_tools_managed_assets__unlink_shared_root`, removes the link to the shared root or the managed links
-inside the host's directory and no other entry. Neither function re-owns or re-modes what it finds, and the relabel
-that follows a link covers the links that run placed rather than the directory holding them, so what a host put there
-keeps its own label too — which is also what lets `tests/unit/shared-root.sh` drive every state without root.
-Which agent takes this shape, and why the path is not in that package's file list, is
+the reconcile applies, minus the repointing of a link, which inside a host-owned directory is left to the host;
+**a regular file** → kept and reported. A link into the shared root whose asset no longer ships is removed,
+as the reconcile removes one from an agent's directory; the kind's README is linked only under a free name. The reverse
+for a package being erased, `ai_tools_managed_assets__unlink_shared_root`, removes the link to the shared root
+or the managed links inside the host's directory and no other entry. Neither function re-owns or re-modes what it finds,
+and the relabel that follows a link covers the links that run placed rather than the directory holding them,
+so what a host put there keeps its own label too — which is also what lets `tests/unit/shared-root.sh` drive every state
+without root. Which agent takes this shape, and why the path is not in that package's file list, is
 in [agent-codex](agent-codex.rule.md).
 
 The reconcile reports that path and does not write it, so these two functions stay its only writers. The agent's
@@ -292,8 +294,8 @@ copies. A shipped asset carries **no** reference to a skill the project does not
 
 ## Versioning (RFC-draft)
 
-Provenance and version ride in frontmatter, not the name, so the invocation name is stable and cross-references never
-churn:
+Provenance and version ride in frontmatter, not the name, so the invocation name is stable and cross-references
+never churn:
 
 ```yaml
 x-ai-tools-managed: true
@@ -361,9 +363,9 @@ agent/skill is never claimed or overwritten:
 - **absent** in the live tree → seeded;
 - **present + managed + a newer shipped `x-ai-tools-version`** → a keep/update confirm defaulting to **update**,
   so Enter and any non-interactive run (a scriptlet has no tty) take the new version. The replace does not keep
-  a sidecar: the live copy is the previous version and differs from the incoming one by definition, so there is no
-  baseline an edit could be detected against, and a copy per upgrade would bury the withdrawal copies that do carry
-  something unrecoverable;
+  a sidecar: the live copy is the previous version and differs from the incoming one by definition, so there
+  is no baseline an edit could be detected against, and a copy per upgrade would bury the withdrawal copies that do
+  carry something unrecoverable;
 - **present + unmanaged** (no marker) → left untouched (the operator's own file);
 - **an empty directory** at a directory asset's name → seeded, as absent: it holds nothing an operator wrote, and read
   as theirs it would leave the asset missing from every session with nothing to fill it;
@@ -414,10 +416,10 @@ seeds each kind into its shared root, then runs the assets reconcile) and `ai-to
 version update; in the RPM **base**'s `%post` seeds each shared root and then reconciles, and each **agent package**'s
 `%post` reconciles, which links the shared roots into the directories each enabled agent reads. The scriptlets reuse
 the same lib under an explicit `bash` (a scriptlet is `/bin/sh`) and, being non-interactive, take the update confirm's
-default: a scriptlet run places an absent asset, replaces a managed copy older than the shipped version whole, without
-a sidecar (the update case of the list states why), restores owner and modes on a kept managed copy, and withdraws
-an asset bound to an integration that is not installed. A **provider package that ships a skill** seeds the shared root
-in its own `%post` and reconciles, because on a first install base's and the agents' scriptlets run
+default: a scriptlet run places an absent asset, replaces a managed copy older than the shipped version whole,
+without a sidecar (the update case of the list states why), restores owner and modes on a kept managed copy,
+and withdraws an asset bound to an integration that is not installed. A **provider package that ships a skill** seeds
+the shared root in its own `%post` and reconciles, because on a first install base's and the agents' scriptlets run
 before that package's files are on disk; its `%postun` on final erase withdraws the live copy
 with `ai_tools_managed_assets__withdraw_asset_locked`, the per-asset step the retired-list pass is built
 from, and reconciles so each agent's link to the gone target is dropped. This mirrors the `.gitignore`/`.gitconfig`

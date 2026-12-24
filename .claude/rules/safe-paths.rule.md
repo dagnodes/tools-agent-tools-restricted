@@ -54,8 +54,8 @@ as *descendants* of listed entries, so they work without a carve-out.
 
 ### `ai_tools_safe_paths__is_traverse_grant_allowed <path> <owner>` — the traverse-grant rule
 
-A second predicate, for a strictly weaker operation, single-sourced here and used by `confirm_ancestor_traversal` (via
-`grantable_ancestor`) and by both new project verbs through it. It returns 0 when `<path>` is a directory `<owner>`
+A second predicate, for a strictly weaker operation, single-sourced here and used by `confirm_ancestor_traversal`
+(via `grantable_ancestor`) and by both new project verbs through it. It returns 0 when `<path>` is a directory `<owner>`
 holds and it either does not match any protected path **or** matches only as `<owner>`'s own home root — resolved
 from `getent`, so a path that merely looks like `/home/<name>` is not accepted on its shape. Every system directory,
 `/home` itself, and any other account's home root stay refused, as does a missing path, a non-directory, or an unnamed
@@ -109,27 +109,29 @@ and through a symlinked ancestor; each helper's unit file drives its pinned-desc
 ### `ai_tools_safe_paths__find_operator_config_overlap <path> [<operator>...]` — the operator-configuration reading <a id="ref-section-u8s7"></a>
 
 An enrolled operator's `~/.config/ai-tools` holds the project registry and the secret patterns the root helpers read
-as trusted input, and root relabels it by path, so a project does not overlap it: the path is not the directory, does
-not sit in it and does not hold it. Root reads that input through the written path, so the project is also not, and does
-not hold, an entry the path's resolution meets -- each component from `/` down to `ai-tools`, and each component
-of a link target on the way -- read at its own location without following its own link: a project holding a link there
-could replace it, wherever the link points. The reader walks the path component by component, as path resolution does,
-to collect those entries and the directory they end at. It answers that over the operators `OPERATORS` names and each
-name its caller adds, with a record and one of three statuses, overlap, none, or a reading that is not known; its doc
-comment holds the record. `ai_tools_safe_paths__assert_outside_operator_config` refuses the first and the third.
+as trusted input, and root relabels it by path, so a project does not overlap it: the path is not the directory,
+does not sit in it and does not hold it. Root reads that input through the written path, so the project is also
+not, and does not hold, an entry the path's resolution meets -- each component from `/` down to `ai-tools`, and each
+component of a link target on the way -- read at its own location without following its own link: a project holding
+a link there could replace it, wherever the link points. The reader walks the path component by component, as path
+resolution does, to collect those entries and the directory they end at. It answers that over the operators `OPERATORS`
+names and each name its caller adds, with a record and one of three statuses, overlap, none, or a reading
+that is not known; its doc comment holds the record. `ai_tools_safe_paths__assert_outside_operator_config` refuses
+the first and the third.
 
 **Every way the reading can fail is a reading that is not known, and a refusal**: an `operator.conf` that does not read
-as a list, `conf.lib.sh` not loaded, a lookup that fails for any reason but an absent name, a home that is not
-an absolute path, and a directory that does not resolve. A name the account database does not hold has no directory
-and is passed over. **How far a home reads is the caller's own capability**, read where the path is resolved: the walk
-reads each entry with `readlink`, whose errno tells an entry that exists and is not a link from an absent one without
-a `getattr` on it, and takes the rest as written past an absent one. A caller other than root takes the rest as written
-past a permission denial too, so it reads a home it cannot enter as written and does not follow a link inside it.
-That is the claim CLI's reading, made as the invoker, and refusing where the invoker cannot enter a home would refuse
-every `--for` claim into a private home, the case `--for` exists for. Root refuses on that reading, which is
-the handback domain's for a link under `config_home_t` or `user_home_t` under the shipped policy, and every caller
-refuses on each other one: a component under a non-directory, more than 40 links, and a `readlink` that did not run,
-told apart by its exit status, since a blocked executable's message also ends in `Permission denied`.
+as a list, `conf.lib.sh` not loaded, a lookup that fails for any reason but an absent name, a home
+that is not an absolute path, and a directory that does not resolve. A name the account database does not hold
+has no directory and is passed over. **How far a home reads is the caller's own capability**, read where the path is
+resolved: the walk reads each entry with `readlink`, whose errno tells an entry that exists and is not a link
+from an absent one without a `getattr` on it, and takes the rest as written past an absent one. A caller other than root
+takes the rest as written past a permission denial too, so it reads a home it cannot enter as written
+and does not follow a link inside it. That is the claim CLI's reading, made as the invoker, and refusing
+where the invoker cannot enter a home would refuse every `--for` claim into a private home, the case `--for` exists for.
+Root refuses on that reading, which is the handback domain's for a link under `config_home_t` or `user_home_t`
+under the shipped policy, and every caller refuses on each other one: a component under a non-directory, more than 40
+links, and a `readlink` that did not run, told apart by its exit status, since a blocked executable's message also ends
+in `Permission denied`.
 
 The overlap, the operator list and the account lookup are the claim CLI's codes, cited where a helper reports them;
 the directory that does not resolve is this library's. Which consumers refuse on it is in [Where the guard
@@ -146,16 +148,17 @@ Two layers, both fail-closed:
   where the handback would act. Unclaim guards each *modification target* (in ancestor mode the search root may be
   a protected path such as `/home` while the projects nested under it are not). Its `--force` flag does **not** reach
   this guard: `--force` overrides *allowlist membership only*, and is itself gated on the target carrying the on-disk
-  ai-tools fingerprint, so a protected system directory is refused in both modes. A protected path can never
-  legitimately be a claimed project, so the only cleanup a stray hand-edited entry needs is a registry/label edit,
-  which `ai-tools projects list` reports. `projects create` asserts on the directory it would make, which is the whole
-  surface there since only the final component is ever created: it refuses a create that would *manufacture* a protected
-  directory (`/efi` or `/lost+found` on a host without one). It does not refuse a project nested *inside* a protected
-  tree — descendants pass by design, exactly as for a claim, or no project under a home would work. The clone verbs —
-  `projects push`, and `projects remove` pointed at a clone — add a second front-line for the destructive `rm -rf`:
-  `require_sandbox_clone_shape` calls the backstop **and** requires a direct child of `SANDBOX_ROOT` held by the acting
-  owner or the invoker, with a `.git` directory holding a `HEAD` file, so the shared clone-area root — a *descendant*
-  of the protected `/var`, hence not caught by the backstop alone — is never a removal target.
+  ai-tools fingerprint, so a protected system directory is refused in both modes. A protected path
+  can never legitimately be a claimed project, so the only cleanup a stray hand-edited entry needs is a registry/label
+  edit, which `ai-tools projects list` reports. `projects create` asserts on the directory it would make, which is
+  the whole surface there since only the final component is ever created: it refuses a create that would *manufacture*
+  a protected directory (`/efi` or `/lost+found` on a host without one). It does not refuse a project nested *inside*
+  a protected tree — descendants pass by design, exactly as for a claim, or no project under a home would work.
+  The clone verbs — `projects push`, and `projects remove` pointed at a clone — add a second front-line
+  for the destructive `rm -rf`: `require_sandbox_clone_shape` calls the backstop **and** requires a direct child
+  of `SANDBOX_ROOT` held by the acting owner or the invoker, with a `.git` directory holding a `HEAD` file,
+  so the shared clone-area root — a *descendant* of the protected `/var`, hence not caught by the backstop alone —
+  is never a removal target.
 - **Last line** — `ai-tools-{chown,reclaim,setgid,setfacl,unclaim,lockdown,secrets,relabel,allowlist,launcher-symlink}`
   and the add form of `ai-tools-safedir` each call the guard right after resolving their canonical target, before any
   mutation. The walkers (`reclaim`, `setgid`, `setfacl`, `unclaim`) refuse the whole pass at the project root,
@@ -180,9 +183,9 @@ Two layers, both fail-closed:
   that overlaps.
 
 Refusal exits `3` in the helpers (distinct from usage `2` and the silent skips) and `1` in the launch wrapper (matching
-its `die`), and a load failure in the launch wrapper takes the same `1`. In a root helper a library that loads without
-the guard takes the `3` at the call site, apart from `ai-tools-allowlist`, which exits `1` under `MSG-E8H6`; a library
-that does not load ends the helper at the failed `source`'s status, `1`.
+its `die`), and a load failure in the launch wrapper takes the same `1`. In a root helper a library that loads
+without the guard takes the `3` at the call site, apart from `ai-tools-allowlist`, which exits `1` under `MSG-E8H6`;
+a library that does not load ends the helper at the failed `source`'s status, `1`.
 
 **`ai-tools-stop` is not a consumer, and the reason is instructive.** It does not take a path at all: what it terminates
 is decided by cgroup-slice membership, so there is no caller-supplied path to vet and the library is not loaded
@@ -204,8 +207,8 @@ operation. Two forms:
   library that carries this one: it refuses the same way when that library will not load or lacks the functions it calls
   ([launch](launch.rule.md)), so the chain fails closed at whichever link is missing.
 - **Root helpers** bare-`source` the library under `set -e`: an unreadable lib aborts the helper, with bash writing
-  the path and reason to stderr (journald captures it for a daemon-invoked helper), and a lib that loads without
-  defining the guard is refused at the call site (`ai_tools_safe_paths__assert_safe_target … || exit 3`),
+  the path and reason to stderr (journald captures it for a daemon-invoked helper), and a lib that loads
+  without defining the guard is refused at the call site (`ai_tools_safe_paths__assert_safe_target … || exit 3`),
   or in `ai-tools-allowlist` by a `declare -F` check after the `source` (`MSG-E8H6`, exit `1`).
 
 The load-or-die check is inline at each entry point because the guard against a missing library cannot itself live

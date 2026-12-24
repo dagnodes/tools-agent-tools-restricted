@@ -8,9 +8,9 @@
 # and the manifest allowlist (without it, any binary sitting in a versioned bin/ could be given a stable link
 # in the control-plane directory).
 #
-# Refusal cases touch no path; the happy path targets the symlink's CURRENT target, so it is idempotent -- and when no
-# relabel is pending it skips the repoint entirely (reporting "already current") rather than churning the link. Run
-# as root via sudo.
+# Refusal cases touch no path; the happy path targets the symlink's CURRENT target, so it is idempotent --
+# and when no relabel is pending it skips the repoint entirely (reporting "already current") rather than churning
+# the link. Run as root via sudo.
 #
 # run.sh: serial
 #
@@ -118,8 +118,8 @@ else
             "helper refuses a target no enabled manifest's entrypoint_fcontext covers"
     fi
 
-    # (E2) Escapes the version directory: a real, executable target in a version directory the toolchain did not
-    # installed is what a repointed link would look like.
+    # (E2) Escapes the version directory: a real, executable target in a version directory the toolchain
+    # did not installed is what a repointed link would look like.
     ln -sfn /bin/sh "${fake_version_dir}/bin/${launcher}"
     if out="$("${helper}" "${fake_version_dir}/bin/${launcher}" 2>&1)"; then
         fail "helper accepted a target resolving outside its own version directory"

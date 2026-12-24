@@ -9,11 +9,11 @@
 # (ownership-and-hooks.rule.md). An interactive invocation confirms per path; `--yes` skips that for a batch caller
 # (ai-tools-reclaim) that already confirmed its whole set.
 #
-# Reads the operator's project registry for its `@`, `!` and `%` lines (its path is derived from the operator
-# identity in /etc/ai-tools/operator.conf: `~/.config/ai-tools/project-registry`,
-# or `~/.config/ai-tools/allowed-projects` until it is migrated). That file is owned by the operator 600 -- root reads
-# it here on ai-tools' behalf. A registry the loader refuses, a line the grammar refuses among the reasons, does not
-# cover any path, so the path is left sandbox-owned.
+# Reads the operator's project registry for its `@`, `!` and `%` lines (its path is derived from the operator identity
+# in /etc/ai-tools/operator.conf: `~/.config/ai-tools/project-registry`, or `~/.config/ai-tools/allowed-projects`
+# until it is migrated). That file is owned by the operator 600 -- root reads it here on ai-tools' behalf. A registry
+# the loader refuses, a line the grammar refuses among the reasons, does not cover any path, so the path is left
+# sandbox-owned.
 #
 # Invocation: the handback socket's CHOWN verb (ai-tools-handback daemon, root).
 #   Not a sudo target -- ai-tools has no sudo rights (the session runs under NNP,
@@ -55,8 +55,8 @@ die() { warn "$@"; exit 1; }
 die_unsourced() { die MSG-E6Y4 "FATAL: cannot source ${1}"; }
 
 # Args: an optional --yes flag (anywhere) skips the interactive per-path confirmation --
-# a batch caller (ai-tools-reclaim) that already took ONE confirmation for the whole set passes it so a long walk does
-# not re-ask per path. The remaining argument is the path.
+# a batch caller (ai-tools-reclaim) that already took ONE confirmation for the whole set passes it so a long walk
+# does not re-ask per path. The remaining argument is the path.
 ASSUME_YES=false
 TARGET=""
 for arg in "$@"; do
@@ -134,8 +134,8 @@ readonly SAFE_PATHS_LIB="/usr/local/lib/ai-tools/safe-paths.lib.sh"
 source "${SAFE_PATHS_LIB}"
 
 # Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), which reads the allowlist this helper gates
-# every path on. REQUIRED like safe-paths.lib.sh: the bare source under `set -e` aborts if it is missing, rather than
-# leaving a parser that does not match any name and silently declines every hand-back. Include-guarded, so a second
+# every path on. REQUIRED like safe-paths.lib.sh: the bare source under `set -e` aborts if it is missing, rather
+# than leaving a parser that does not match any name and silently declines every hand-back. Include-guarded, so a second
 # source is a no-op.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
 source /usr/local/lib/ai-tools/conf.lib.sh
@@ -217,8 +217,8 @@ declare -a exclusion_patterns=()
 ai_tools_conf__load_allowlist "${ALLOWLIST}" allowed_directories exclusion_patterns || true
 
 # Exclusions are checked first and override allows (ai_tools_conf__is_path_excluded, conf.lib.sh). A match the library
-# could not make (a status other than 0 or 1, MSG-V9S2 on stderr) refuses the path: read as "not excluded" it would
-# hand back a path an exclusion covers.
+# could not make (a status other than 0 or 1, MSG-V9S2 on stderr) refuses the path: read as "not excluded" it would hand
+# back a path an exclusion covers.
 excluded_rc=0
 ai_tools_conf__is_path_excluded "${canonical}" exclusion_patterns || excluded_rc=$?
 (( excluded_rc != 0 )) || exit 0   # excluded -- leave ownership intact
@@ -367,9 +367,9 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
                 fi
             fi
             # chown/chmod follow the /proc magic symlink to the pinned inode, so both act on the descriptor those checks
-            # validated rather than on the name. The result is read back from the same descriptor, so a write that did
-            # not take is reported as one, apart from a kept mask. The permission bits are compared: root's chown clears
-            # a setuid or setgid bit on an executable file, which the plan's mode does not model.
+            # validated rather than on the name. The result is read back from the same descriptor, so a write
+            # that did not take is reported as one, apart from a kept mask. The permission bits are compared: root's
+            # chown clears a setuid or setgid bit on an executable file, which the plan's mode does not model.
             write_failure="" ended="" ended_owner="" ended_mode=""
             /usr/bin/chown -- "${target_owner}" "/proc/self/fd/${fd}" 2>/dev/null || write_failure="the owner change"
             if [[ -z "${write_failure}" ]]; then
@@ -419,8 +419,8 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
                 # A kept mask is a handback that completed: the path is the operator's. Each line reports
                 # what the helper read, what it changed and why, and does not state what access the agent has
                 # afterwards: the mask is a ceiling, and widening it is the operator's decision over every entry it
-                # covers. Where the ACL did not read, the group bits are what the helper knows, since whether
-                # the directory has a mask is not known.
+                # covers. Where the ACL did not read, the group bits are what the helper knows, since
+                # whether the directory has a mask is not known.
                 shown="$(ai_tools_log__sanitize "${canonical}")" kept_bits="" mode_change="${current_mode} -> ${ended_mode}"
                 [[ "${current_mode}" != "${ended_mode}" ]] || mode_change="${ended_mode}"
                 for mask_bit in 4:r 2:w 1:x; do

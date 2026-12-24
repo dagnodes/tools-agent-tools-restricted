@@ -59,9 +59,9 @@ a directory.
 ## A file that is not handed back
 
 Where a file's handback does not complete, the run prints what was reported
-for it, closes with how many paths it handed back and how many it did not, and
-`atr projects handback` exits 1. A directory whose mask was kept counts as
-handed back.
+for it, closes with how many paths it handed back and how many it
+did not, and `atr projects handback` exits 1. A directory whose mask was kept
+counts as handed back.
 
 It is not the opposite of a claim: `projects unclaim` takes the agent's access
 off a tree ([Unclaim](unclaim.md)); this command changes who owns files inside
@@ -71,11 +71,11 @@ a tree the agent keeps working in ([Project lifecycle](index.md)).
 
 A path outside every claimed project is refused before the handback's own
 `sudo` prompt, so the command does not run as a silent no-op. With `--for`, it
-is refused after the prompt that reads the other operator's registry. Without
-a directory, a current directory in no project exits 2. A disabled project is
-declined for the reason on [Disable](disable.md): enable it, then run
-the handback. So is a path a `%`, `!` or glob line covers, since the handback
-does not act under one: the refusal shows the line, and the walk
+is refused after the prompt that reads the other operator's registry.
+Without a directory, a current directory in no project exits 2. A disabled
+project is declined for the reason on [Disable](disable.md): enable it, then
+run the handback. So is a path a `%`, `!` or glob line covers, since
+the handback does not act under one: the refusal shows the line, and the walk
 from the current directory stops at the first directory such a line covers.
 
 ## For another operator

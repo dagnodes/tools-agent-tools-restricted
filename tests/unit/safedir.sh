@@ -3,10 +3,10 @@
 # tests/unit/safedir.sh
 # Hermetic unit tests for the deployed ai-tools-safedir helper: the git safe.directory entry it adds at project claim
 # and removes at unclaim, its idempotency, the allowlist gate on add, and the root:SANDBOX_GROUP 644 and the SELinux
-# type it leaves behind; and that a run from a deleted directory, a list git cannot read, and a removal that did not
-# take each end in the entry's true state and an exit status that says so. Runs the installed helper against a /tmp
-# testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST) and a fixture gitconfig (AI_TOOLS_GITCONFIG); reads and does not
-# write a path outside the testdir.
+# type it leaves behind; and that a run from a deleted directory, a list git cannot read, and a removal
+# that did not take each end in the entry's true state and an exit status that says so. Runs the installed helper
+# against a /tmp testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST) and a fixture gitconfig (AI_TOOLS_GITCONFIG); reads
+# and does not write a path outside the testdir.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -73,8 +73,8 @@ run "${proj}" || true
 if [[ "$(count "${proj}")" == 1 ]]; then pass "add is idempotent (no duplicate entry)"
 else fail "re-add produced $(count "${proj}") entries"; fi
 
-# (D) a path no operator's allowlist covers is left unregistered (fail-closed), and the refusal is reported rather than
-# recorded in the log alone -- a direct run reaches no other account of it.
+# (D) a path no operator's allowlist covers is left unregistered (fail-closed), and the refusal is reported rather
+# than recorded in the log alone -- a direct run reaches no other account of it.
 outside_err="$(AI_TOOLS_GITCONFIG="${gc}" setsid "${HELPER}" "${outside}" < /dev/null 2>&1 > /dev/null || true)"
 if ! listed "${outside}"; then pass "a non-allowlisted path is left unregistered"
 else fail "non-allowlisted ${outside} was registered"; fi
@@ -90,8 +90,8 @@ if run --remove "${proj}"; then pass "--remove of an absent entry succeeds quiet
 else fail "--remove of an absent entry returned non-zero"; fi
 
 # (G) `--remove` drops a value as git holds it. A hand-written spelling through a link whose target is gone
-# canonicalises to another string, so the stored value is the one removed where the argument is that spelling, with
-# its canonical sibling left standing; the canonical spelling is removed by its own name.
+# canonicalises to another string, so the stored value is the one removed where the argument is that spelling, with its
+# canonical sibling left standing; the canonical spelling is removed by its own name.
 real_dir="$(realpath "${TESTDIR}")/real"; mkdir -p "${real_dir}"; ln -s "${real_dir}" "${TESTDIR}/link"
 stored="$(realpath "${TESTDIR}")/link/gone"
 git config --file "${gc}" --add safe.directory "${stored}"

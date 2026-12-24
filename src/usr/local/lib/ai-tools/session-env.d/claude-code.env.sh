@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # shellcheck shell=bash
 # /usr/local/lib/ai-tools/session-env.d/claude-code.env.sh
-# Session environment for the claude-code agent that reaches claude-code sessions ALONE: the custom API endpoint (a
-# bearer token among its options) and the custom system prompt check. ai-tools-run sources this last, after every
+# Session environment for the claude-code agent that reaches claude-code sessions ALONE: the custom API endpoint
+# (a bearer token among its options) and the custom system prompt check. ai-tools-run sources this last, after every
 # enabled integration and after every enabled agent's pins, and only when claude-code is the agent being launched --
 # a codex session under the same account never sources it, so the endpoint token stays in claude-code sessions. The pins
 # every session of the account carries (CLAUDE_CONFIG_DIR, NODE_COMPILE_CACHE, DISABLE_AUTOUPDATER) are

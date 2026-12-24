@@ -14,11 +14,11 @@
 # the composition -- which operators are asked about, what is printed per record, that finding a fault does not become
 # this command's exit status, and that no init file is written.
 #
-# The helper is SOURCED, not run: it stops at the guard before its provisioning, so one function is driven with no
-# toolchain to install. Each case runs in its own bash, because the helper and the harness both declare SANDBOX_USER
-# readonly. The libraries are sourced BEFORE the stubs, so the include guard makes the helper's own `source` a no-op
-# and the stubs stand; the helper reads them at their installed paths, so a host without them skips rather than driving
-# a different library.
+# The helper is SOURCED, not run: it stops at the guard before its provisioning, so one function is driven
+# with no toolchain to install. Each case runs in its own bash, because the helper and the harness both declare
+# SANDBOX_USER readonly. The libraries are sourced BEFORE the stubs, so the include guard makes the helper's own
+# `source` a no-op and the stubs stand; the helper reads them at their installed paths, so a host without them skips
+# rather than driving a different library.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -169,8 +169,8 @@ if ! grep -q 'MSG-K2D4' <<<"${out}"; then
 fi
 
 # ── (G) An unenrolled host asks about nobody ─────────────────────────────────────────────────
-# Bootstrap runs before the first enrolment as often as after it, and a reading is a login shell per account: with no
-# operator recorded there is no account to read and none to name.
+# Bootstrap runs before the first enrolment as often as after it, and a reading is a login shell per account:
+# with no operator recorded there is no account to read and none to name.
 rm -f "${READ_MARKER}"
 out="$(run_report "$(stub_unenrolled; stub_reading wired op "${SHADOW_PKG}")")"
 if grep -q 'MSG-K2D4' <<<"${out}"; then
@@ -926,9 +926,9 @@ fi
 
 # ── report_required_dac_only_state: the notice ahead of a launch that would refuse ────────────────────────────────────
 # The step names a host where AI_TOOLS_REQUIRE_SELINUX makes every launch refuse, so it is driven in both directions
-# over a stubbed reader (unit/confinement.sh drives the reader): each state prints the notice under its code with that
-# state's remedy and the line that declares the host DAC-only, a reader returning 1 prints nothing, and neither changes
-# the step's status, since the host is provisioned either way.
+# over a stubbed reader (unit/confinement.sh drives the reader): each state prints the notice under its code
+# with that state's remedy and the line that declares the host DAC-only, a reader returning 1 prints nothing,
+# and neither changes the step's status, since the host is provisioned either way.
 section "ai-tools-admin system bootstrap: the DAC-only requirement notice (unit)"
 CONFINEMENT_LIB="/usr/local/lib/ai-tools/confinement.lib.sh"
 if [[ ! -r "${CONFINEMENT_LIB}" ]]; then

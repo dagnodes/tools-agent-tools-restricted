@@ -8,9 +8,10 @@
 # to an arbitrary binary or start the agent in the wrong directory (the wrapper is not a single point of trust). Those
 # cases drive the deployed shim AS the agent with crafted env and assert it refuses at validation, BEFORE systemd-run.
 #
-# The executable is accepted only at an exact semver version directory inside the sandbox's own Node toolchain AND only
-# when its launcher belongs to an ENABLED agent manifest -- an allowlist built from root-owned data, so an executable no
-# manifest claims cannot start a session even when it sits in the toolchain. Both halves are asserted here.
+# The executable is accepted only at an exact semver version directory inside the sandbox's own Node toolchain
+# AND only when its launcher belongs to an ENABLED agent manifest -- an allowlist built from root-owned data,
+# so an executable no manifest claims cannot start a session even when it sits in the toolchain. Both halves are
+# asserted here.
 #
 # Every case carries an invalid input so the shim always exits early and never spawns a session; a timeout backstops
 # that. Run as root.
@@ -134,8 +135,8 @@ else
     fail "ai-tools-run sources the session env out of order (integrations line ${crun_integrations_line}, pins line ${crun_pins_line}, agent line ${crun_agent_line})"
 fi
 
-# Every journal query the shim prints carries the writer's _UID, so a query by tag reads the shim's own lines and not
-# a line another account wrote under the same tag (logging.rule.md). Read as source: the shim prints each query
+# Every journal query the shim prints carries the writer's _UID, so a query by tag reads the shim's own lines
+# and not a line another account wrote under the same tag (logging.rule.md). Read as source: the shim prints each query
 # on a refusal or a warning a test does not reach without a launch.
 crun_queries="$(grep -n 'journalctl' "${CRUN}" || true)"
 crun_queries_without_uid="$(grep -v '_UID=' <<< "${crun_queries}" || true)"
@@ -278,9 +279,9 @@ else
         rm -f "${crun_env_dir}"; mv "${TESTDIR}/session-env.d.aside" "${crun_env_dir}"
         # A file its provider's manifest declares and the directory does not hold refuses under MSG-H3E6, naming
         # the provider; a declaration that is empty, outside yes and no, or in a manifest the reader refuses as trusted
-        # data refuses under MSG-C8T4. A file present without a declaration is sourced, and a provider declaring neither
-        # file and shipping none starts. Each case reads its manifest line or the file's absence back before its run.
-        # crun_env_refused_under <what> <code> <name> : the last run refused under <code>, naming
+        # data refuses under MSG-C8T4. A file present without a declaration is sourced, and a provider declaring
+        # neither file and shipping none starts. Each case reads its manifest line or the file's absence back before its
+        # run. crun_env_refused_under <what> <code> <name> : the last run refused under <code>, naming
         # <name>.
         crun_env_refused_under() {
             if [[ "${crun_env_status}" -eq 0 ]]; then
@@ -887,9 +888,9 @@ else
 
             # The same refusal against an OBSERVED pin. The tier decides what the pin CLAIMS, never whether a mismatch
             # refuses: a host whose agent has no vendor manifest is covered against a change to its binary, which is
-            # the whole reason the weaker tier is worth writing. The pin this case starts from carries no KIND (the
-            # shape every pin had before the tier existed), so this case is the one that would regress if the launch
-            # gate ever started reading the tier.
+            # the whole reason the weaker tier is worth writing. The pin this case starts from carries no KIND
+            # (the shape every pin had before the tier existed), so this case is the one that would regress
+            # if the launch gate ever started reading the tier.
             printf 'AGENT=%s\nVERSION=0.0.0\nSHA256=%064d\nKIND=observed\nVERIFIED=1970-01-01T00:00:00Z\n' \
                 "${pin_agent}" 0 > "${pin_dir}/${pin_agent}"
             out="$(run_crun_print AI_TOOLS_AGENT_EXEC="${pin_exec}" AI_TOOLS_ENTRYPOINT_PIN_DIR="${pin_dir}")" && rc=0 || rc=$?
@@ -902,11 +903,11 @@ else
                 fail "the refusal over an observed pin still claims a vendor signed the checksum (${pin_agent}): ${out}"
             fi
 
-            # A release-unverified mark whose checksum is this entrypoint's: the launch refuses under the wording for
-            # an unverified release. Two controls keep the tamper wording, so a refusal that never read the mark, or
-            # read it without the bytes, cannot pass as this one: the same mark naming other bytes, and a mark
-            # of another reason. The fixture directory moves through the library's own default, which the shim
-            # inherits from this environment as it does the pin directory.
+            # A release-unverified mark whose checksum is this entrypoint's: the launch refuses under the wording
+            # for an unverified release. Two controls keep the tamper wording, so a refusal that never read the mark,
+            # or read it without the bytes, cannot pass as this one: the same mark naming other bytes, and a mark
+            # of another reason. The fixture directory moves through the library's own default, which the shim inherits
+            # from this environment as it does the pin directory.
             stale_dir="$(mktemp -d)"
             _cleanup+=("${stale_dir}")
             chmod 0755 "${stale_dir}"
@@ -1403,8 +1404,8 @@ else
     fi
 fi
 
-# The launch-time cache cleanup walks a tree for up to its bound, so it runs ahead of the re-check, where it widens no
-# window, and only for a session launch: a print-and-exit run does not load the library. Read as source like
+# The launch-time cache cleanup walks a tree for up to its bound, so it runs ahead of the re-check, where it widens
+# no window, and only for a session launch: a print-and-exit run does not load the library. Read as source like
 # the re-check, since a launch that reaches the step starts a session.
 # shellcheck disable=SC2016  # grep patterns over the shim's own text
 crun_cleanup_line="$(grep -m1 -n 'ai_tools_cache_cleanup__remove_due_groups "' "${CRUN}" | cut -d: -f1)"

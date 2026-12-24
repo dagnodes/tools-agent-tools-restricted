@@ -29,8 +29,8 @@
 # `ai_tools_managed_assets__remove_retired_assets_locked` reads this list; the next `atr admin assets reconcile` drops
 # each agent's now-dangling symlink.
 #
-# Sourced more than once in a single shell: return early so the second pass is a no-op (an if-statement, not
-# `[[ ]] && return`, which returns 1 for an unset guard and trips `set -e`).
+# Sourced more than once in a single shell: return early so the second pass is a no-op (an if-statement,
+# not `[[ ]] && return`, which returns 1 for an unset guard and trips `set -e`).
 if [[ -n "${_AI_TOOLS_MANAGED_ASSETS__LOADED:-}" ]]; then
     return 0
 fi
@@ -47,10 +47,10 @@ readonly _AI_TOOLS_MANAGED_ASSETS__LOADED=1
 _AI_TOOLS_MANAGED_ASSETS__LOCK_DEPTH=0
 _AI_TOOLS_MANAGED_ASSETS__LOCK_FD=""
 
-# _ai_tools_managed_assets__is_root_only <path> : succeed when <path> exists, is not a symlink, is root-owned, and has
-# no group or other permission bit, which is the lock's own requirement: ai_tools_conf__is_trusted refuses a group
-# or other write alone, the requirement of a configuration file every account reads, and a read bit on the lock is
-# an open through which flock(2) holds it. Fails closed on a stat that does not read.
+# _ai_tools_managed_assets__is_root_only <path> : succeed when <path> exists, is not a symlink, is root-owned,
+# and has no group or other permission bit, which is the lock's own requirement: ai_tools_conf__is_trusted refuses
+# a group or other write alone, the requirement of a configuration file every account reads, and a read bit on the lock
+# is an open through which flock(2) holds it. Fails closed on a stat that does not read.
 _ai_tools_managed_assets__is_root_only() {
     local path="${1:-}" meta mode
     [[ -n "${path}" && ! -L "${path}" && -e "${path}" ]] || return 1
@@ -75,13 +75,13 @@ _ai_tools_managed_assets__read_lock_reason() {
 # of the calling process. Call it in the calling shell, never through `$(...)`: the lock is an open file descriptor.
 # Reentrant: a call while the lock is held counts a level and returns 0. The descriptor is exported
 # as AI_TOOLS_ASSETS_LOCK_FD, so a child this process runs -- `atr admin assets reconcile` under a provisioning path --
-# adopts the descriptor it inherited instead of opening its own, which would wait on its parent: it adopts one only
-# after the descriptor names the lock file, and still takes flock(2) on it, which returns at once when the parent holds
-# the lock. Waits up to AI_TOOLS_ASSETS_LOCK_WAIT seconds (120 when it is not a whole number), then refuses rather than
-# hold a package transaction. Returns 1, after MSG-M8T9 naming why on stderr and in journald, for a directory or a lock
-# file that is a symlink, not root's, or open to group or other by any bit, a create or an open that fails, and a wait
-# that runs out. The refusal comes before the descriptor is opened, so a lock left at wider modes is not adopted
-# or taken.
+# adopts the descriptor it inherited instead of opening its own, which would wait on its parent: it adopts one
+# only after the descriptor names the lock file, and still takes flock(2) on it, which returns at once when the parent
+# holds the lock. Waits up to AI_TOOLS_ASSETS_LOCK_WAIT seconds (120 when it is not a whole number), then refuses rather
+# than hold a package transaction. Returns 1, after MSG-M8T9 naming why on stderr and in journald, for a directory
+# or a lock file that is a symlink, not root's, or open to group or other by any bit, a create or an open that fails,
+# and a wait that runs out. The refusal comes before the descriptor is opened, so a lock left at wider modes
+# is not adopted or taken.
 ai_tools_managed_assets__lock() {
     local lock="${AI_TOOLS_ASSETS_LOCK}" dir="${AI_TOOLS_ASSETS_LOCK%/*}" wait="${AI_TOOLS_ASSETS_LOCK_WAIT}" fd=""
     local inherited="${AI_TOOLS_ASSETS_LOCK_FD:-}" error="" adopted=0
@@ -254,9 +254,9 @@ ai_tools_managed_assets__is_retired() {
 # to detect an edit against. The live copy is the previous version, so it differs from the incoming one by definition,
 # and the pristine datadir carries only the current version (rpm has already replaced it by the time this runs).
 # A copy-on-every-update would therefore fire on every upgrade and bury the withdrawal copies that matter. An update is
-# also announced and declinable, and the supported ways to override a shipped asset live elsewhere -- an asset without
-# the marker is never touched, and a real file in an agent's own directory shadows the link. A WITHDRAWAL has neither
-# property, which is why that path preserves and this one does not.
+# also announced and declinable, and the supported ways to override a shipped asset live elsewhere -- an asset
+# without the marker is never touched, and a real file in an agent's own directory shadows the link. A WITHDRAWAL
+# has neither property, which is why that path preserves and this one does not.
 
 # Print the integer x-ai-tools-version from a managed asset's marker file; empty if absent. Returns 0 either way:
 # the seeder assigns it under `set -e`, where a marker with no version line would otherwise end the run
@@ -361,9 +361,10 @@ _ai_tools_managed_assets__report_unplaced_asset() {
 # as absent. Present + managed + same-or-older version -> the content is kept, and the owner and modes are restored
 # where they drifted, as on a kept older version. An asset bound to an integration whose manifest is not installed ->
 # skipped, and a live managed copy withdrawn (ai_tools_managed_assets__withdraw_asset_locked). A WITHDRAWN name ->
-# skipped outright, whatever the source root holds; ai_tools_managed_assets__remove_retired_assets_locked is the only
-# pass that acts on one. An asset that could not be written, or brought to its ownership, is reported and the pass goes
-# on to the next; the function then returns 1. The caller holds the assets lock (ai_tools_managed_assets__lock).
+# skipped outright, whatever the source root holds; ai_tools_managed_assets__remove_retired_assets_locked is
+# the only pass that acts on one. An asset that could not be written, or brought to its ownership, is reported
+# and the pass goes on to the next; the function then returns 1. The caller holds the assets lock
+# (ai_tools_managed_assets__lock).
 # $1 src_root  $2 live_root (resolved by the caller)  $3 group  $4.. kinds, each one of
 # AI_TOOLS_MANAGED_ASSETS__KINDS; an empty list or an unknown kind is refused with a reason.
 ai_tools_managed_assets__seed_assets_locked() {
@@ -422,9 +423,9 @@ ai_tools_managed_assets__seed_assets_locked() {
             # set only on one path carries the previous asset's value into the other -- which reads as a correct version
             # exactly often enough to look fine.
             new="$(ai_tools_managed_assets__read_asset_version "${marker}")"
-            # An empty directory at a directory asset's name holds nothing an operator wrote, so it is seeded into as if
-            # absent. Read as the operator's own, it left the asset missing from every session on every later run, since
-            # nothing else ever fills it; a directory holding any entry is still theirs.
+            # An empty directory at a directory asset's name holds nothing an operator wrote, so it is seeded
+            # into as if absent. Read as the operator's own, it left the asset missing from every session on every later
+            # run, since nothing else ever fills it; a directory holding any entry is still theirs.
             if [[ -d "${src}" && -d "${dst}" && ! -L "${dst}" ]] \
                     && [[ -z "$(find "${dst}" -mindepth 1 -print -quit 2>/dev/null)" ]]; then
                 if _ai_tools_managed_assets__place_asset "${src%/}" "${dst}" "${group}"; then
@@ -483,18 +484,19 @@ ai_tools_managed_assets__seed_assets_locked() {
 # and reported -- the same predicate the seeder uses to decide what it may claim. Each agent's symlink is left
 # to the assets reconcile, which drops a link into the shared root once its target is gone.
 #
-# The asset is MOVED, not deleted: a withdrawn asset has no shipped counterpart left to compare against, so there is no
-# way to tell a copy an operator edited from an untouched one, and the unrecoverable direction is the one to avoid. It
-# lands in `<live_root>/retired/` as `<name>.<YYYYMMDD>-<N>.retired`, through the same stamping helper conf.lib.sh uses
-# for a replaced config -- one home for the `<name>.<YYYYMMDD>-<N>.<kind>` shape, and a kind token that says which event
-# produced the copy. A subagent keeps its `.md`, so one flat directory holds both kinds without collision.
+# The asset is MOVED, not deleted: a withdrawn asset has no shipped counterpart left to compare against, so there
+# is no way to tell a copy an operator edited from an untouched one, and the unrecoverable direction is the one
+# to avoid. It lands in `<live_root>/retired/` as `<name>.<YYYYMMDD>-<N>.retired`, through the same stamping helper
+# conf.lib.sh uses for a replaced config -- one home for the `<name>.<YYYYMMDD>-<N>.<kind>` shape, and a kind token
+# that says which event produced the copy. A subagent keeps its `.md`, so one flat directory holds both kinds
+# without collision.
 #
 # That directory sits BESIDE the shared roots rather than inside one, which is what keeps it out of circulation:
 # the assets reconcile links every entry of a shared root and would otherwise create a symlink for the sidecar,
 # and an agent scanning its own directory reads whatever a link points at. Renaming the asset inside the skills root
-# would leave both of those depending on how a given agent product decides what is a skill -- a rule this project does
-# not set. Out of the tree is the version that does not need the assumption. It is 0700 root:root: recovery material
-# an operator retrieves with sudo, invisible to the sandbox account.
+# would leave both of those depending on how a given agent product decides what is a skill -- a rule this project
+# does not set. Out of the tree is the version that does not need the assumption. It is 0700 root:root: recovery
+# material an operator retrieves with sudo, invisible to the sandbox account.
 #
 # Fails toward keeping: an asset whose copy cannot be made is left in place and reported, so a withdrawal never destroys
 # what it could not first preserve.
@@ -553,8 +555,8 @@ ai_tools_managed_assets__remove_retired_assets_locked() {
 # pass gives it, `<name>.<YYYYMMDD>-<N>.retired` (or the day's unnumbered `<name>.<YYYYMMDD>.retired` an earlier release
 # wrote), in the order of AI_TOOLS_MANAGED_ASSETS__RETIRED. Returns 0 without a line for an absent retired directory,
 # and 1 when <live_root>/retired is a symlink, is not a directory, or its listing fails, so a caller tells a directory
-# it could not read from one that does not hold a copy. Reads as root; `ai-tools-admin status` calls it without
-# the assets lock.
+# it could not read from one that does not hold a copy. Reads as root; `ai-tools-admin status` calls it
+# without the assets lock.
 ai_tools_managed_assets__list_withdrawn_successors() {
     local retired="${1:-}/retired" listing entry name
     [[ -e "${retired}" || -L "${retired}" ]] || return 0
@@ -659,9 +661,9 @@ ai_tools_managed_assets__link_agent_memory() {
 }
 
 # ai_tools_managed_assets__link_asset_readme_locked <readme_source> <target_dir> <group> Point <target_dir>/README.md
-# at the shipped guide for that asset kind, so the documentation is found where the assets are rather than only
-# in the datadir. A link, never a copy, so there is one file to keep current. Silent no-op when either end is absent.
-# The caller holds the assets lock (ai_tools_managed_assets__lock).
+# at the shipped guide for that asset kind, so the documentation is found where the assets are rather
+# than only in the datadir. A link, never a copy, so there is one file to keep current. Silent no-op when either end is
+# absent. The caller holds the assets lock (ai_tools_managed_assets__lock).
 ai_tools_managed_assets__link_asset_readme_locked() {
     local readme_source="$1" target_dir="$2" group="$3"
     [[ -n "${readme_source}" && -e "${readme_source}" && -d "${target_dir}" ]] || return 0
@@ -685,9 +687,9 @@ ai_tools_managed_assets__link_asset_readme_locked() {
 #                                                removes it. The kind's README is linked only under a free name.
 #   * a regular file                          -> kept and reported; no link placed
 # The predicate for a managed link is its target: the shared root itself, or a path under it. Idempotent; a refresh
-# reports a current link as current. The links are root-owned, so a session reads what the operator installed and cannot
-# repoint one; the directory's own owner, mode and label are never rewritten -- a relabel covers the links this run
-# placed and no other entry -- which is what lets an unprivileged caller drive every state (the unit test)
+# reports a current link as current. The links are root-owned, so a session reads what the operator installed
+# and cannot repoint one; the directory's own owner, mode and label are never rewritten -- a relabel covers the links
+# this run placed and no other entry -- which is what lets an unprivileged caller drive every state (the unit test)
 # and what keeps a host-owned directory the host's.
 ai_tools_managed_assets__link_shared_root() {
     local shared_root="$1" path="$2" group="$3" readme_source="${4:-}"

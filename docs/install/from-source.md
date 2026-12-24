@@ -205,8 +205,8 @@ command.
 
 The question is asked once per account. A re-install whose invoking account
 already holds both facts — a name in `OPERATORS` and `ai-ops` membership —
-reports whose host it is working on and re-asserts that enrolment without
-prompting.
+reports whose host it is working on and re-asserts that enrolment
+without prompting.
 
 Name the account up front to skip the question — what an unattended install
 uses, and how to enrol a different account on a host that already has one:
@@ -223,8 +223,8 @@ as well**, which this project does not writes; the host's own sudoers decides
 it. An operator without one launches agent sessions, and another operator
 claims for it with `atr projects claim --for <operator>`. A host needs at least
 one operator holding the grant, so enrol one that does — a service account
-holding none is enrolled after the install with `ai-tools-admin`, rather than
-named at this prompt.
+holding none is enrolled after the install with `ai-tools-admin`, rather
+than named at this prompt.
 
 The script deploys the static `%ai-ops` sudoers drop-in, the helpers
 and the system units, seeds your project registry with its format marker alone,
@@ -236,10 +236,10 @@ before asking to proceed. A checkout with uncommitted changes is listed,
 with the paths the sandbox account wrote marked, and refused, so what root
 deploys is a tree you reviewed and committed. To deploy work in progress while
 developing, say so on the command line:
-`sudo ./install.sh install --allow-uncommitted`. A checkout older than
-the version installed is refused too, as `dnf` refuses a downgrade. The clean
-way down is to remove the installed version with the tool that installed it,
-`sudo dnf remove 'ai-tools-*'` or that version's own
+`sudo ./install.sh install --allow-uncommitted`. A checkout older
+than the version installed is refused too, as `dnf` refuses a downgrade.
+The clean way down is to remove the installed version with the tool
+that installed it, `sudo dnf remove 'ai-tools-*'` or that version's own
 `sudo ./install.sh uninstall`, and then install the older checkout:
 the uninstall keeps `operator.conf`, your `~/.config/ai-tools`, the toolchain
 and the agents' state, moves an edited `settings.json` aside as a dated

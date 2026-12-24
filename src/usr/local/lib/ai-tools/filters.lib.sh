@@ -40,10 +40,10 @@
 # verbatim.
 #
 # ── Which rule wins ──────────────────────────────────────────────────────────────────────────
-# The applying rule with the most matched words, and on a tie the one loaded last. Where every installed set loads (the
-# key absent, or operator.conf untrusted or unreadable), the base's own set (base.rules) loads first, so a provider's
-# set can deliberately override a base rule -- how a wrapper like rtk takes over `git log` from the native rule. A named
-# list loads in the order it is written.
+# The applying rule with the most matched words, and on a tie the one loaded last. Where every installed set loads
+# (the key absent, or operator.conf untrusted or unreadable), the base's own set (base.rules) loads first,
+# so a provider's set can deliberately override a base rule -- how a wrapper like rtk takes over `git log`
+# from the native rule. A named list loads in the order it is written.
 #
 # ── Enablement ───────────────────────────────────────────────────────────────────────────────
 # operator.conf AI_TOOLS_FILTERS, in the shared grammar (conf.lib.sh):
@@ -53,9 +53,9 @@
 #                  -- ai_tools_filters__is_enabled is that verdict, and an adapter gates its noise
 #                  strip on it too, so the switch really does turn off every transform
 # An untrusted filters.d is ignored, which leaves the command unfiltered; an untrusted or unreadable operator.conf reads
-# as the key absent, so every installed set applies, and those are root-owned rules alone. Rule sets are not
-# gated on provider enablement: a rule is inert unless the agent runs the command it matches, so the gate would have no
-# effect and this runs on every Bash call.
+# as the key absent, so every installed set applies, and those are root-owned rules alone. Rule sets are not gated
+# on provider enablement: a rule is inert unless the agent runs the command it matches, so the gate would have no effect
+# and this runs on every Bash call.
 
 # Include guard: an if-statement, not `[[ ]] && return`, which returns 1 for an unset guard and trips the sourcing
 # shell's `set -e`.
@@ -85,10 +85,10 @@ _AI_TOOLS_FILTERS__LOADED=1
 
 # Deployed paths, overridable so tests drive a /tmp fixture tree without touching the real host. Unlike the same-named
 # hooks in providers.lib.sh, these are readable by a caller inside a session (an agent's hook runs in the agent's own
-# process, whose environment a project settings layer can add to), and they need no protection: an override chooses only
-# WHERE to look, and every file found there still has to pass ai_tools_conf__is_trusted. Pointed anywhere the sandbox
-# account can write, the directory or the file is refused and no rule loads, so the override reaches root-owned rules
-# or none.
+# process, whose environment a project settings layer can add to), and they need no protection: an override chooses
+# only WHERE to look, and every file found there still has to pass ai_tools_conf__is_trusted. Pointed anywhere
+# the sandbox account can write, the directory or the file is refused and no rule loads, so the override reaches
+# root-owned rules or none.
 : "${AI_TOOLS_FILTERS_DIR:=/usr/local/lib/ai-tools/filters.d}"
 : "${AI_TOOLS_OPERATOR_CONF:=/etc/ai-tools/operator.conf}"
 
@@ -113,9 +113,9 @@ ai_tools_filters__is_command_simple() {
 }
 
 # ai_tools_filters__apply_rule <command> <match> <action> <blocking> <payload> : set _ai_tools_filters__result
-#   to the rewritten command and return 0 when the rule applies; return 1 leaving the result empty when it does not (the
-#   command does not start with <match>, it already carries a blocking word, or <action> is not one this engine
-#   implements). Pure, no I/O -- unit-tested over the rule table.
+#   to the rewritten command and return 0 when the rule applies; return 1 leaving the result empty when it
+#   does not (the command does not start with <match>, it already carries a blocking word, or <action> is not one this
+#   engine implements). Pure, no I/O -- unit-tested over the rule table.
 ai_tools_filters__apply_rule() {
     local command="$1" match="$2" action="$3" blocking="$4" payload="$5"
     local -a command_words=() match_words=() blocking_tokens=()
@@ -199,8 +199,8 @@ ai_tools_filters__is_enabled() {
     (( ${#_ai_tools_filters__enabled_sets[@]} > 0 ))
 }
 
-# ai_tools_filters__load_rules : populate _AI_TOOLS_FILTERS__RULES from the enabled rule sets. Returns 0 whether or not
-#   any rule loaded -- no rules simply means no rewriting.
+# ai_tools_filters__load_rules : populate _AI_TOOLS_FILTERS__RULES from the enabled rule sets. Returns 0
+#   whether or not any rule loaded -- no rules simply means no rewriting.
 ai_tools_filters__load_rules() {
     _AI_TOOLS_FILTERS__RULES=()
     if ! ai_tools_conf__is_trusted "${AI_TOOLS_FILTERS_DIR}"; then

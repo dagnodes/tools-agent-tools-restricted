@@ -6,11 +6,11 @@
 # (the agent must not manage its own allowlist), and as root for every verb that WRITES OPERATOR-OWNED STATE (it would
 # write the registries with the wrong owner) while accepting the ones that write none -- the four reports, which root
 # reaches because ai-tools.audit's trail is 700 root:root, and ai-tools.stop, whose helper requires root. Asserts
-# that split in both directions, that the projects user passes the guard, the operator preflight and the per-verb "not
-# a claimed project" refusals, and -- over a FIXTURE allowlist + gitconfig (the AI_TOOLS_ALLOWLIST / AI_TOOLS_GITCONFIG
-# root-only test hooks, so it never reads the operator's real registry) -- the full ai-tools.projects.list
-# reconciliation render: every entry class, every Suggested-cleanup class, and that the loop reaches its Maintenance
-# footer past an early stale/protected entry. Run as root via sudo.
+# that split in both directions, that the projects user passes the guard, the operator preflight and the per-verb
+# "not a claimed project" refusals, and -- over a FIXTURE allowlist + gitconfig (the AI_TOOLS_ALLOWLIST /
+# AI_TOOLS_GITCONFIG root-only test hooks, so it never reads the operator's real registry) -- the full
+# ai-tools.projects.list reconciliation render: every entry class, every Suggested-cleanup class, and that the loop
+# reaches its Maintenance footer past an early stale/protected entry. Run as root via sudo.
 #
 # No case spells a command: each names a key that tests/lib/cli-spelling.sh turns into the tokens the deployed CLI
 # accepts, so a respelling of the command surface edits that table alone (the same rule cli-flags.sh follows). A result
@@ -77,9 +77,9 @@ for key in ai-tools.audit ai-tools.status ai-tools.projects.list ai-tools.provid
     fi
 done
 
-# ai-tools.stop is in that set too and is the one member that ACTS, so it is asserted through a REFUSAL it reaches only
-# past the principal guard: an unknown option, which cmd_stop's argument loop rejects with the documented usage code
-# BEFORE the sudo that would reach the root helper. Driving the bare command here would terminate every session
+# ai-tools.stop is in that set too and is the one member that ACTS, so it is asserted through a REFUSAL it reaches
+# only past the principal guard: an unknown option, which cmd_stop's argument loop rejects with the documented usage
+# code BEFORE the sudo that would reach the root helper. Driving the bare command here would terminate every session
 # on the host -- including the one running this suite -- so the assertion is that root got as far as the option loop,
 # not that a stop ran.
 spell ai-tools.stop
@@ -235,11 +235,10 @@ if command -v runuser >/dev/null 2>&1; then
     tconf="${TESTDIR}/operator.conf"
     mk_operator_conf "${tconf}" nobody-operator
     proj="${TESTDIR}/proj"; mkdir -p "${proj}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${proj}"
-    # An empty FIXTURE allowlist (AI_TOOLS_ALLOWLIST test hook) so the mutating-verb refusals classify against it, never
-    # the operator's real registry -- and a regression that wrote past a refusal would touch this throwaway file,
-    # which the next assertion inspects.
-    # Every registry write renames a whole file into the registry's own directory, so the fixture's directory is
-    # the operator's, as ~/.config/ai-tools is.
+    # An empty FIXTURE allowlist (AI_TOOLS_ALLOWLIST test hook) so the mutating-verb refusals classify against it,
+    # never the operator's real registry -- and a regression that wrote past a refusal would touch this throwaway file,
+    # which the next assertion inspects. Every registry write renames a whole file into the registry's own directory,
+    # so the fixture's directory is the operator's, as ~/.config/ai-tools is.
     emptyal_dir="${TESTDIR}/empty-registry"; mkdir -p "${emptyal_dir}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${emptyal_dir}"
     emptyal="${emptyal_dir}/project-registry"; printf '%s\n' "${REG_MARKER}" > "${emptyal}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${emptyal}"
 
@@ -274,8 +273,8 @@ if command -v runuser >/dev/null 2>&1; then
     fi
 
     # (6) ai-tools.projects.unclaim classifies its target against allowed-projects: a directory that no entry covers
-    # AND that has no ai-tools ownership or group is REFUSED, before any registry/filesystem change. The testdir path is
-    # not in the (real) allowlist and is freshly created, so it classifies as unrelated-and-clean -- the one outcome
+    # AND that has no ai-tools ownership or group is REFUSED, before any registry/filesystem change. The testdir path
+    # is not in the (real) allowlist and is freshly created, so it classifies as unrelated-and-clean -- the one outcome
     # with no remedy to offer (a tree carrying the fingerprint is instead pointed at --force). Runs as an OPERATOR (conf
     # lists the projects user) so classification runs past the operator gate; under setsid so any prompt takes its
     # non-interactive default rather than blocking.
@@ -288,8 +287,8 @@ if command -v runuser >/dev/null 2>&1; then
             setsid "${CLI}" "${CLI_ARGV[@]}" "${lone}" 2>&1)" && rc=0 || rc=$?
     refused "ai-tools.projects.unclaim refuses a directory that is neither a claimed project nor an ancestor of one" MSG-P8W2
 
-    # (6b) A project root owned by a third party is REFUSED, not claimed. The claim's setgid and ACL helpers act only
-    # on paths held by the resolved operator or the sandbox account, so such a tree takes neither grant while
+    # (6b) A project root owned by a third party is REFUSED, not claimed. The claim's setgid and ACL helpers act
+    # only on paths held by the resolved operator or the sandbox account, so such a tree takes neither grant while
     # the registries and the label still apply -- a claim that reports ✓ having given the agent no way into the project.
     # The refusal has to precede the first registry write, so the fixture allowlist is inspected afterwards as well.
     if id nobody >/dev/null 2>&1; then
@@ -317,8 +316,8 @@ if command -v runuser >/dev/null 2>&1; then
 
     # brief <captured-output> [pattern]  -- a SHORT diagnostic for a FAIL message. The flows here print thirty-odd lines
     # of headline blocks and per-step results, and interpolating all of that into a failure line buries the one thing
-    # that explains it -- especially in the runner's end-of-run summary, which reprints FAIL lines and is unreadable if
-    # each is a screenful. With a <pattern> it shows the lines the assertion is actually about; without one, the last
+    # that explains it -- especially in the runner's end-of-run summary, which reprints FAIL lines and is unreadable
+    # if each is a screenful. With a <pattern> it shows the lines the assertion is actually about; without one, the last
     # three non-empty lines, which is where a refusal or a die() lands. Joined with " ~ " so the message stays a single
     # line.
     brief() {
@@ -398,10 +397,10 @@ if command -v runuser >/dev/null 2>&1; then
         pass "the existing line-feed path is not reported as an existing path"
     fi
 
-    # A path whose last component is a symbolic link is refused by the name typed (MSG-G7D3), dangling or not:
-    # the create resolving the leaf would otherwise make and claim the directory a dangling link points at, and a link
-    # to a directory that exists is refused by name rather than as the path it leads to. A trailing slash does not
-    # change which component is the leaf.
+    # A path whose last component is a symbolic link is refused by the name typed (MSG-G7D3), dangling
+    # or not: the create resolving the leaf would otherwise make and claim the directory a dangling link points
+    # at, and a link to a directory that exists is refused by name rather than as the path it leads to. A trailing slash
+    # does not change which component is the leaf.
     link_target_dir="${TESTDIR}/link-target"; mkdir -p "${link_target_dir}"
     chown "${PROJECTS_USER}:${PROJECTS_USER}" "${link_target_dir}"
     ln -s "${link_target_dir}/absent" "${TESTDIR}/dangling"
@@ -591,8 +590,8 @@ if command -v runuser >/dev/null 2>&1; then
         pass "every refused ai-tools.projects.create left the allowlist untouched"
     fi
 
-    # THE HAPPY PATH. Every preceding assertion is a refusal, which together can be satisfied by a verb that acts on no
-    # path at all -- so the one run that has to actually work is asserted too, end to end and unattended. It runs
+    # THE HAPPY PATH. Every preceding assertion is a refusal, which together can be satisfied by a verb that acts
+    # on no path at all -- so the one run that has to actually work is asserted too, end to end and unattended. It runs
     # under setsid with NO -y (the verb has none): a create that still asked something would block here and be killed
     # by the file timeout, which is the regression this also guards.
     crwork="${TESTDIR}/create-work"; mkdir -p "${crwork}"
@@ -699,8 +698,8 @@ if command -v runuser >/dev/null 2>&1; then
     rmother="${rmwork}/rm-other"; mkdir -p "${rmother}"
     chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${rmproj}" "${rmother}"
 
-    # An unregistered path is refused: the registry entry is the authorization, so a tree no registry names claimed is
-    # not this verb's to delete.
+    # An unregistered path is refused: the registry entry is the authorization, so a tree no registry names claimed
+    # is not this verb's to delete.
     printf '%s\n' "${REG_MARKER}" "@ ${rmproj}" > "${rmal}"; chown "${PROJECTS_USER}" "${rmal}"
     out="$(remove_cli "${rmother}")" && rc=0 || rc=$?
     assert_msg MSG-P8Y8 "${out}" "ai-tools.projects.remove.inplace refuses an unregistered path"
@@ -764,9 +763,9 @@ if command -v runuser >/dev/null 2>&1; then
         fi
     done
 
-    # And the property the whole gate exists for: a registered project, correctly targeted, is still NOT deleted without
-    # a terminal -- the confirm takes its No default and the challenge has no default to take. The allowlist entry must
-    # survive too, since the registries are torn down before the deletion.
+    # And the property the whole gate exists for: a registered project, correctly targeted, is still NOT deleted
+    # without a terminal -- the confirm takes its No default and the challenge has no default to take. The allowlist
+    # entry must survive too, since the registries are torn down before the deletion.
     out="$(remove_cli "${rmproj}")" && rc=0 || rc=$?
     if [[ ${rc} -ne 0 ]] && [[ -d "${rmproj}" ]] && grep -qF "${rmproj}" "${rmal}"; then
         pass "ai-tools.projects.remove.inplace deletes nothing with no terminal (confirm and challenge both decline)"
@@ -813,8 +812,8 @@ if command -v runuser >/dev/null 2>&1; then
         skip "ai-tools.projects.remove.inplace runs no git over the tree" "git unavailable"
     fi
 
-    # The deletability pre-flight, which is what keeps a removal from stopping partway. A directory the acting owner can
-    # neither write nor enter is the realistic blocker (a sandbox-owned 0700 left by a session), and it must refuse
+    # The deletability pre-flight, which is what keeps a removal from stopping partway. A directory the acting owner
+    # can neither write nor enter is the realistic blocker (a sandbox-owned 0700 left by a session), and it must refuse
     # the WHOLE removal up front with the tree still intact -- not delete as far as it can and report a failure.
     if id nobody >/dev/null 2>&1; then
         rmblocked="${rmwork}/rm-blocked"; mkdir -p "${rmblocked}/locked"
@@ -851,13 +850,13 @@ if command -v runuser >/dev/null 2>&1; then
         fail "AI_TOOLS_ASSUME_YES deleted or deregistered a project (rc=${rc}): $(brief "${out}")"
     fi
 
-    # A protected path as the removal target: exit 3, whatever the allowlist says. The scenario is an operator (or
-    # a script) reaching for a home root or a system directory -- the allowlist is hand-editable, so the backstop has
-    # to stand on its own. Both are driven with -y, the only mode that can reach a deletion unattended, and the entry is
-    # planted deliberately so the classification would otherwise ACCEPT the target. The home case is included only
-    # in the /home/<user> shape the home-root rule covers by construction. Elsewhere it is skipped rather than assumed:
-    # this drives -y against a planted entry, so a host where the assumption did not hold would be pointing a real
-    # removal at a real home. /etc is on the protected list unconditionally.
+    # A protected path as the removal target: exit 3, whatever the allowlist says. The scenario is an operator
+    # (or a script) reaching for a home root or a system directory -- the allowlist is hand-editable, so the backstop
+    # has to stand on its own. Both are driven with -y, the only mode that can reach a deletion unattended,
+    # and the entry is planted deliberately so the classification would otherwise ACCEPT the target. The home case is
+    # included only in the /home/<user> shape the home-root rule covers by construction. Elsewhere it is skipped rather
+    # than assumed: this drives -y against a planted entry, so a host where the assumption did not hold would be
+    # pointing a real removal at a real home. /etc is on the protected list unconditionally.
     _protected_targets=(/etc)
     [[ "${PROJECTS_HOME}" =~ ^/home/[^/]+$ ]] && _protected_targets+=("${PROJECTS_HOME}")
     for _bad in "${_protected_targets[@]}"; do
@@ -870,8 +869,8 @@ if command -v runuser >/dev/null 2>&1; then
         fi
     done
 
-    # -y must not bypass the classification. The scripted-removal mistake is a -y run pointed at a path that is not
-    # a claimed project; the flag pre-answers the two prompts alone.
+    # -y must not bypass the classification. The scripted-removal mistake is a -y run pointed at a path
+    # that is not a claimed project; the flag pre-answers the two prompts alone.
     printf '%s\n' "${REG_MARKER}" "@ ${rmproj}" > "${rmal}"; chown "${PROJECTS_USER}" "${rmal}"
     out="$(remove_cli -y "${rmother}")" && rc=0 || rc=$?
     if [[ ${rc} -ne 0 ]] && [[ -d "${rmother}" ]]; then
@@ -932,8 +931,8 @@ if command -v runuser >/dev/null 2>&1; then
     printf '%s\n' "${REG_MARKER}" "@ ${rmgo}" > "${rmal}"; chown "${PROJECTS_USER}" "${rmal}"
     # The tree must be gone and deregistered. The exit status depends on the environment: on an enforcing host
     # the SELinux label removal needs a password this run cannot supply, so a cleanup step fails and the verb exits 1
-    # while still having removed the project. Both are correct; what is asserted is that a run with failures does NOT
-    # close on a success mark.
+    # while still having removed the project. Both are correct; what is asserted is that a run with failures
+    # does NOT close on a success mark.
     out="$(remove_cli -y "${rmgo}")" && rc=0 || rc=$?
     if [[ ! -e "${rmgo}" ]] && ! grep -qF "${rmgo}" "${rmal}" \
             && { [[ ${rc} -eq 0 ]] \
@@ -949,10 +948,10 @@ if command -v runuser >/dev/null 2>&1; then
     fi
 
     # A deletion that does not complete reports what the run verified and no more: the entry is removed, a session
-    # already running keeps its access, and the files left keep their group grant, which the removal did not hand
-    # back. `rm` is a stub first on the CLI's PATH, in a directory where a 0755 file is executable, that fails
-    # the deletion of the one path its target file names and runs the real `rm` for every other call. The path carries
-    # a space, so the printed remedy is the quoted one.
+    # already running keeps its access, and the files left keep their group grant, which the removal did not hand back.
+    # `rm` is a stub first on the CLI's PATH, in a directory where a 0755 file is executable, that fails the deletion
+    # of the one path its target file names and runs the real `rm` for every other call. The path carries a space,
+    # so the printed remedy is the quoted one.
     rmstub=""
     mk_fixture_dir rmstub "${PROJECTS_HOME}" rm-stub 2>/dev/null || rmstub=""
     if [[ -z "${rmstub}" ]]; then
@@ -987,8 +986,8 @@ EOF
             else
                 fail "${key}'s failed-deletion report: $(brief "${out}" 'deletion|reach')"
             fi
-            # The report names the label step's outcome where the step ran. A clone has none; an in-place project's
-            # runs where getenforce is on the removal's PATH, which leaves /usr/sbin out, and does not report Disabled,
+            # The report names the label step's outcome where the step ran. A clone has none; an in-place project's runs
+            # where getenforce is on the removal's PATH, which leaves /usr/sbin out, and does not report Disabled,
             # which a usr-merged host meets. Its outcome there depends on the host's sudo, so the row asserts that one
             # outcome is named where the step ran and none elsewhere; cli-flags.sh drives each outcome.
             local label_step=no label_outcomes_named
@@ -1038,9 +1037,9 @@ EOF
     # the reader's, since a claim accepts that owner for any operator; a path that is gone (stale-safedir, and one
     # carrying a space) is stale; a trust rule (*, and wild/* with no such directory), a path git expands (~/expanded)
     # and a relative value are each named by its form with no removal. A listed entry under the sealed directory is
-    # reported as unreadable rather than stale.
-    # The two held trees are made enterable by the projects user: the suite runs under the invoker's umask, and a 0700
-    # directory would be read as one the walk cannot enter, and counted, before its owner is read.
+    # reported as unreadable rather than stale. The two held trees are made enterable by the projects user: the suite
+    # runs under the invoker's umask, and a 0700 directory would be read as one the walk cannot enter, and counted,
+    # before its owner is read.
     mkdir -p "${lst}/foreign" "${lst}/other-op" "${lst}/sealed/inner" "${lst}/sealed/listed"
     chown "${SANDBOX_USER}:${SANDBOX_USER}" "${lst}/foreign"; chmod 0755 "${lst}/foreign"
     chown root:root "${lst}/other-op"; chmod 0755 "${lst}/other-op"
@@ -1089,8 +1088,8 @@ EOF
             AI_TOOLS_OPERATOR_CONF="${oconf}" AI_TOOLS_ALLOWLIST="${lal}" \
             AI_TOOLS_GITCONFIG="${lgc}" "${CLI}" "${CLI_ARGV[@]}" 2>&1)" || true
 
-    # `--` ends grep's options, so a needle opening with `--remove` is matched rather than refused as an option, which
-    # list_lacks would read as absent.
+    # `--` ends grep's options, so a needle opening with `--remove` is matched rather than refused as an option,
+    # which list_lacks would read as absent.
     list_has()   { if grep -qF -- "$1" <<<"${lout}"; then pass "$2"; else fail "$2 -- missing from ai-tools.projects.list output"; fi; }
     list_lacks() { if grep -qF -- "$1" <<<"${lout}"; then fail "$2 -- unexpectedly present in ai-tools.projects.list output"; else pass "$2"; fi; }
 
@@ -1129,9 +1128,9 @@ EOF
         fail "stale-exclusion count is ${n_stale_excl}, expected exactly 1 (the gone path)"
     fi
 
-    # The removal command a stale line takes is one shell word per argument: a line carrying a quote, and one whose
-    # comment carries one, each print a `sed` that `bash -n` accepts and that, run over a copy of the registry, deletes
-    # that line alone; a plain stale path is the control.
+    # The removal command a stale line takes is one shell word per argument: a line carrying a quote, and one
+    # whose comment carries one, each print a `sed` that `bash -n` accepts and that, run over a copy of the registry,
+    # deletes that line alone; a plain stale path is the control.
     lal_q="${TESTDIR}/list-allowlist-quotes"
     printf '%s\n' "${REG_MARKER}" "@ ${lst}/partial" "@ ${lst}/O'Reilly" "@ ${lst}/gone   # it's old" "@ ${lst}/plain-gone" \
         > "${lal_q}"
@@ -1205,9 +1204,9 @@ EOF
             pass "ai-tools.projects.list classifies the safe.directory ${lalias} by its real path, a listed project"
         fi
     done
-    # Attribution: the orphan count stays at the one tree the projects user holds. A tree another account holds
-    # and one under a directory the projects user cannot enter are named nowhere and counted in one closing line;
-    # a tree the sandbox account holds is named with a removal to run only if the tree is the reader's.
+    # Attribution: the orphan count stays at the one tree the projects user holds. A tree another account holds and one
+    # under a directory the projects user cannot enter are named nowhere and counted in one closing line; a tree
+    # the sandbox account holds is named with a removal to run only if the tree is the reader's.
     list_lacks "${lst}/other-op"      "ai-tools.projects.list does not name a safe.directory in another account's tree"
     list_lacks "${lst}/sealed/inner"  "ai-tools.projects.list does not name a safe.directory under a directory it cannot enter"
     list_has "2 git safe.directory entries are in trees" "ai-tools.projects.list counts the two entries it cannot attribute"
@@ -1250,9 +1249,9 @@ EOF
     else
         fail "ai-tools.projects.list over an unreadable safe.directory list: $(brief "${bad_out}")"
     fi
-    # A value ai-tools-safedir does not write is named by its form with the command that lists the file, and does not
-    # take a removal: the exact-value removal of a trust rule deletes the rule, and git does not read an expanded path
-    # as the directory this listing would read it as.
+    # A value ai-tools-safedir does not write is named by its form with the command that lists the file,
+    # and does not take a removal: the exact-value removal of a trust rule deletes the rule, and git does not read
+    # an expanded path as the directory this listing would read it as.
     list_has "trusts every repository on this host" "ai-tools.projects.list names the * safe.directory value as a trust rule"
     list_lacks "--remove *" "and offers no removal for it"
     list_has "trusts every repository under ${lst}/wild" "ai-tools.projects.list names a <dir>/* safe.directory value as a trust rule over that directory"
@@ -1304,8 +1303,8 @@ EOF
     fi
 
     # (8) ai-tools.projects.handback, ai-tools.projects.lockdown and the two secrets verbs refuse a path outside every
-    # claimed project, up front (before the sudo prompt / any change) -- covered_by_project. ${lone} is not
-    # in the fixture allowlist.
+    # claimed project, up front (before the sudo prompt / any change) -- covered_by_project. ${lone}
+    # is not in the fixture allowlist.
     for key in ai-tools.projects.handback ai-tools.projects.lockdown ai-tools.projects.secrets.lock \
             ai-tools.projects.secrets.unlock; do
         spell "${key}"
@@ -1319,8 +1318,8 @@ EOF
     # area are the in-place kind and meet the registry gate (not a claimed project) BEFORE any `rm -rf`; a clone is
     # a direct child of the area, which neither is. A destructive verb is never aimed at the REAL clone area, even
     # to assert a refusal: the rows run against a fixture clone area through the AI_TOOLS_SANDBOX_ROOT override,
-    # and skip on an installed CLI that predates it. The empty fixture registry keeps the operator's real one out
-    # of the run, which the gate would refuse on its own while it is unmigrated.
+    # and skip on an installed CLI that predates it. The empty fixture registry keeps the operator's real one
+    # out of the run, which the gate would refuse on its own while it is unmigrated.
     if ! grep -q 'AI_TOOLS_SANDBOX_ROOT' "${CLI}"; then
         skip "ai-tools.projects.remove.clone guards" "the installed ${CLI} predates the AI_TOOLS_SANDBOX_ROOT override; deploy the checkout first"
     else
@@ -1521,8 +1520,8 @@ if command -v runuser >/dev/null 2>&1; then
     # FAILS here instead of hanging on a developer's password prompt -- the asymmetry being that a container with no tty
     # would fail while an interactive run stalls indefinitely. -w because setsid FORKS when it is already
     # a process-group leader, and the bare form then returns 0 rather than the command's status, which would quietly
-    # pass every rc-based assertion in it. run_for <key> <args...>: the command the key names, as the operator, against
-    # the fixture registry.
+    # pass every rc-based assertion in it. run_for <key> <args...>: the command the key names, as the operator,
+    # against the fixture registry.
     run_for() {
         local -a argv
         cli_cmd "$1" || exit 2
@@ -1567,8 +1566,8 @@ fi
 # The pair changes the sign of ONE line of the operator's own registry and does not reach a root helper, so the whole
 # lifecycle is drivable here as the projects user over the fixture registry. What is asserted is what the flat-file
 # model rests on (the entry states, in cli.rule.md): the write is the whole file in canonical form with that line's sign
-# changed and its comment kept, a disabled project is not an unlisted one, and neither verb ever invents an entry or
-# lifts a '!' line -- since lifting one lets a session start in a subtree its operator excluded.
+# changed and its comment kept, a disabled project is not an unlisted one, and neither verb ever invents an entry
+# or lifts a '!' line -- since lifting one lets a session start in a subtree its operator excluded.
 section "ai-tools.projects.disable / ai-tools.projects.enable"
 
 if ! command -v runuser >/dev/null 2>&1; then
@@ -1686,9 +1685,9 @@ else
         fail "a refusal wrote to the registry:"$'\n'"$(cat "${pd_al}")"
     fi
 
-    # (6) An EXCLUDED path is not a disabled project, and lifting its '!' would WIDEN where a session starts and what
-    # the hand-back and claim walks reach -- a subtree its operator excluded from a claimed project. It is refused, and
-    # the refusal names the line.
+    # (6) An EXCLUDED path is not a disabled project, and lifting its '!' would WIDEN where a session starts
+    # and what the hand-back and claim walks reach -- a subtree its operator excluded from a claimed project. It is
+    # refused, and the refusal names the line.
     pd_seed "@ ${pd_proj}" "! ${pd_excluded}"
     out="$(pd_cli ai-tools.projects.enable "${pd_excluded}")" && rc=0 || rc=$?
     # By code: the excluded-path refusal (MSG-W4S7), not the no-entry one (MSG-T4A8).
@@ -1699,8 +1698,8 @@ else
         fail "the refused enable deleted the '!' line:"$'\n'"$(cat "${pd_al}")"
     fi
 
-    # (7) A NESTED project is disabled like any other: the kind is in the line, so its '%' cannot be read as a '!', and
-    # the canonical write indents it under the project enclosing it.
+    # (7) A NESTED project is disabled like any other: the kind is in the line, so its '%' cannot be read as a '!',
+    # and the canonical write indents it under the project enclosing it.
     pd_seed "@ ${pd_proj}" "@ ${pd_nested}"
     out="$(pd_cli ai-tools.projects.disable "${pd_nested}")" && rc=0 || rc=$?
     if [[ ${rc} -eq 0 ]] && grep -qxF "  % ${pd_nested}" "${pd_al}" && grep -qxF "@ ${pd_proj}" "${pd_al}"; then
@@ -1711,8 +1710,8 @@ else
 
     # (8) The per-project verbs must not call a disabled project unclaimed: on an excluded path the root helpers resolve
     # no owner and act on NO PATH, so a run that got that far would report steps it never applied. (A host may also
-    # refuse earlier for a missing sudo grant -- that is a different, correct refusal; what must not appear is "not
-    # a claimed project".)
+    # refuse earlier for a missing sudo grant -- that is a different, correct refusal; what must not appear
+    # is "not a claimed project".)
     pd_seed "% ${pd_proj}"
     for key in ai-tools.projects.handback ai-tools.projects.lockdown ai-tools.projects.unclaim \
             ai-tools.projects.secrets.lock ai-tools.projects.secrets.unlock; do
@@ -1727,8 +1726,9 @@ else
     # (9) ai-tools.projects.remove.inplace's AUTHORIZATION is the exact entry, and a disabled one counts: the '%'
     # records "not right now", not "not mine", and making the operator re-enable a tree they mean to delete would make
     # it launchable on the way out. So the verb must get past classification -- reaching its own disabled confirm --
-    # rather than refusing as unregistered. It must also delete NO PATH here: with no terminal the confirm and
-    # the typed-name challenge both decline, which is the property that keeps a destructive verb out of an unattended
+    # rather than refusing as unregistered. It must also delete NO PATH here: with no terminal the confirm
+    # and the typed-name challenge both decline, which is the property that keeps a destructive verb
+    # out of an unattended
     # run.
     out="$(pd_cli ai-tools.projects.remove.inplace "${pd_proj}")" && rc=0 || rc=$?
     if grep -qi 'not a claimed project' <<<"${out}"; then

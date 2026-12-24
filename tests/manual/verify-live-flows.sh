@@ -7,9 +7,9 @@
 #
 # Why this exists alongside tests/: run.sh is invoked as root and exercises the root helpers directly with its own
 # allowlist override. The CLI runs as the OPERATOR, prompts on /dev/tty, sudo's for each root step, and writes
-# the operator's real allowlist -- none of which a root-run hermetic suite can reproduce. So this script is not
-# dispatched by run.sh and asserts what only a live run shows: that the flows complete, that a seal survives them,
-# and that what the operator is told matches what happened.
+# the operator's real allowlist -- none of which a root-run hermetic suite can reproduce. So this script
+# is not dispatched by run.sh and asserts what only a live run shows: that the flows complete, that a seal survives
+# them, and that what the operator is told matches what happened.
 #
 # It is the one file under tests/ that spells a command rather than naming it by a tests/lib/cli-spelling.sh key.
 # An operator reads this run, and copies from it: a section heading, a result line and a remedy all have to carry
@@ -27,11 +27,11 @@
 # clone area, owned by another operator, and deletes it again through projects remove. Nothing else this script does
 # reaches outside the workspace.
 #
-# Nothing installed is modified: no unit started, stopped or enabled, no package state, no control-plane file, no
-# policy, and no shared runtime state -- notably the updater's last-run stamp, which is READ and never written, because
-# a check worth having is not worth breaking the reporting of a real update run for. That bounds what it can prove:
-# a state the host does not already happen to be in is reported and skipped rather than manufactured, and the unit
-# suites cover those from the other side, against fixtures they own. The one runtime state it does move is
+# Nothing installed is modified: no unit started, stopped or enabled, no package state, no control-plane file,
+# no policy, and no shared runtime state -- notably the updater's last-run stamp, which is READ and never written,
+# because a check worth having is not worth breaking the reporting of a real update run for. That bounds what it can
+# prove: a state the host does not already happen to be in is reported and skipped rather than manufactured,
+# and the unit suites cover those from the other side, against fixtures they own. The one runtime state it does move is
 # what a session moves on every turn: section 2c runs the ownership-handback hooks for real, as the sandbox account,
 # against a fixture inside the claimed project, and the Stop sweep advances the shared sweep marker exactly
 # as a session's would.
@@ -54,9 +54,9 @@
 # It is the one section that writes OUTSIDE the workspace, and both halves of that are forced by what it is testing:
 # the tree is created as the OTHER operator, who cannot write inside this operator's home, so it goes in the shared
 # clone area (/var/opt/ai-tools/sandbox-projects, the one place on a stock install both reach) and is deleted again
-# by the projects remove that follows. That is also why it is opt-in: the tree is owned by that account, so if
-# the removal does not complete, clearing the remains needs a privilege this script deliberately never takes -- it says
-# so and prints the command.
+# by the projects remove that follows. That is also why it is opt-in: the tree is owned by that account,
+# so if the removal does not complete, clearing the remains needs a privilege this script deliberately never takes -- it
+# says so and prints the command.
 #
 # usage: tests/manual/verify-live-flows.sh [--keep] [--stop-all-drill] [--for-drill]
 #   `--keep`             leave the workspace and its registry entries in place for inspection
@@ -255,9 +255,9 @@ note "modes pinned: project 755, src 755, files 644; prod-files 700 holding a 60
 
 # A sealed directory whose setgid belongs to a THIRD group -- the one piece of residue a claim keeps rather than strips,
 # so the Review block has to say so. "Third" is relative to the claim's rule (neither the sandbox group nor the owner's
-# own primary group), so one of the operator's own SECONDARY groups qualifies -- and chgrp to a group you are in does
-# not need privilege, which keeps this script's own sudo use at zero. Without such a group the case is skipped, never
-# faked with
+# own primary group), so one of the operator's own SECONDARY groups qualifies -- and chgrp to a group you are
+# in does not need privilege, which keeps this script's own sudo use at zero. Without such a group the case is skipped,
+# never faked with
 # root.
 THIRD_GROUP=""
 for g in $(id -nG); do
@@ -445,8 +445,8 @@ else
 fi
 
 # ── 2c. the ownership-handback hooks, end to end ─────────────────────────────────────────────
-# The live chain -- hook, handback socket, daemon, ai-tools-chown -- is the one guarantee the automated suite cannot
-# drive: the daemon execs the helper with its own environment, so the helper reads the operator's REAL allowlist
+# The live chain -- hook, handback socket, daemon, ai-tools-chown -- is the one guarantee the automated suite
+# cannot drive: the daemon execs the helper with its own environment, so the helper reads the operator's REAL allowlist
 # and the fixture must sit inside a project that allowlist names. The automated suite may not write that allowlist,
 # and the checkout it runs from need not be a project, so the place a hook fixture can honestly live is here, inside
 # the project section 1 claimed and section 3 unclaims. The fixture cannot be under /tmp either: pam_namespace
@@ -641,9 +641,9 @@ fi
 # separate from the ai-tools helper grants. Nothing hermetic can prove it: it needs a second enrolled operator,
 # and enrolling one would modify the host.
 #
-# So this uses one that already exists, and is opt-in because the tree it builds is owned by that account -- if
-# the removal does not complete, clearing it needs a privilege this script never takes. Without --for-drill the section
-# still reports whether the host COULD run it.
+# So this uses one that already exists, and is opt-in because the tree it builds is owned by that account --
+# if the removal does not complete, clearing it needs a privilege this script never takes. Without --for-drill
+# the section still reports whether the host COULD run it.
 section "3b. --for on projects create / projects remove"
 OTHER_OP=""
 if [[ -r /etc/ai-tools/operator.conf ]]; then
@@ -662,13 +662,14 @@ elif ! ${FOR_DRILL}; then
     note "the run would create a tree owned by ${OTHER_OP} and delete it again"
 else
     # WHERE the project goes is the first thing this drill teaches. `projects create --for` runs `mkdir` AS the target,
-    # so the parent must be a directory that operator can write -- and the invoker's own home is exactly what that is
-    # not (0700, and owned by someone else). Putting it there fails with a bare "Permission denied" from mkdir, which is
-    # the same reachability rule the claim enforces for the sandbox account, arriving one layer earlier.
+    # so the parent must be a directory that operator can write -- and the invoker's own home is exactly
+    # what that is not (0700, and owned by someone else). Putting it there fails with a bare "Permission denied"
+    # from mkdir, which is the same reachability rule the claim enforces for the sandbox account, arriving one layer
+    # earlier.
     #
     # The shared sandbox area is the one place on a stock install that both operators reach: it carries g:ai-ops:rwX
-    # plus a default ACL, applied at install, and is deliberately outside the protected-paths set. If this host has not
-    # got it, the drill skips rather than inventing a
+    # plus a default ACL, applied at install, and is deliberately outside the protected-paths set. If this host
+    # has not got it, the drill skips rather than inventing a
     # location.
     if [[ ! -d "${SANDBOX_ROOT}" ]]; then
         skip "--for create/remove (${SANDBOX_ROOT} does not exist on this host)"
@@ -681,8 +682,8 @@ else
         note "the project goes in the shared area, not the workspace: it is created AS ${OTHER_OP},"
         note "who cannot write inside ${HOME}"
         sudo_why "creating a project AS ${OTHER_OP} (sudo -u), and its claim's root steps"
-        # The create asks whether the agent may read .git, default yes; AI_TOOLS_ASSUME_YES takes that default, as
-        # an unattended create does, and answers none of the questions that default to no.
+        # The create asks whether the agent may read .git, default yes; AI_TOOLS_ASSUME_YES takes that default,
+        # as an unattended create does, and answers none of the questions that default to no.
         FC_OUT="$(AI_TOOLS_ASSUME_YES=1 "${CLI}" projects create --for "${OTHER_OP}" "${FOR_PROJ}" 2>&1)"; FC_RC=$?
         printf '%s\n' "${FC_OUT}" | sed 's/^/        /'
         if grep -qi 'holds no sudo grant to run' <<<"${FC_OUT}"; then
@@ -792,9 +793,9 @@ fi
 # ── 4. unclaim --force on the unregistered copy ──────────────────────────────────────────────
 section "4. ai-tools projects unclaim --force (unregistered copy)"
 # --force acts on the ai-tools fingerprint, so the copy must carry one. Establish that FIRST: without it the command
-# correctly refuses (`nothing to unclaim here`), and asserting anything past that point measures the fixture, not
-# the flag. The two checks after the apply would even PASS on such a copy -- no abort, group already the operator's --
-# which is the worst outcome a check can have.
+# correctly refuses (`nothing to unclaim here`), and asserting anything past that point measures the fixture,
+# not the flag. The two checks after the apply would even PASS on such a copy -- no abort, group already the operator's
+# -- which is the worst outcome a check can have.
 if [[ ! -d "${COPY}" ]]; then
     skip "--force checks (the copy could not be made)"
 elif [[ "$(group_of "${COPY}/src")" != "${SANDBOX_GROUP}" ]]; then

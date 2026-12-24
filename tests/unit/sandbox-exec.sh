@@ -68,8 +68,8 @@ if [[ -z "${sandbox_uid}" ]]; then
     rc=0; out="$(ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" id 2>&1)" || rc=$?
     [[ "${rc}" -eq 1 && "${out}" == *"is not the sandbox account"* ]] \
         && pass "an account the library cannot resolve refuses every run" || fail "unresolved account: rc ${rc}: ${out}"
-    # The installed copy names the account the installer substituted; one still holding the token was installed without
-    # substitution and refuses every provisioning step, which is a defect and not a state to skip through.
+    # The installed copy names the account the installer substituted; one still holding the token was installed
+    # without substitution and refuses every provisioning step, which is a defect and not a state to skip through.
     if [[ "${LIB}" == /usr/local/lib/ai-tools/* ]]; then
         fail "the installed ${LIB} names no account this host has -- the account token was not substituted at install"
     else
@@ -100,8 +100,8 @@ out="$(ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" id -un 2>/dev/nul
 [[ "${out}" == "${SANDBOX_USER}" ]] && pass "the command runs as ${SANDBOX_USER}" || fail "ran as '${out}'"
 
 # The run's place: a child of the account's own slice, the tree ai-tools-stop sweeps and the policy unload's session
-# reading reads. The control is a plain runuser child, which stays in the suite's own cgroup and so is not
-# under that slice's scopes.
+# reading reads. The control is a plain runuser child, which stays in the suite's own cgroup
+# and so is not under that slice's scopes.
 sandbox_scope_prefix="/user.slice/user-${sandbox_uid}.slice/ai-tools-sandbox-exec-"
 control="$(runuser -u "${SANDBOX_USER}" -- sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)"
 out="$(ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)"
@@ -166,8 +166,9 @@ out="$(ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" cat <<<'from a he
 # the line reads `/usr/bin/coreutils --coreutils-prog-shebang=sleep /usr/bin/sleep 300.<pid>`, so a match anchored
 # on a leading `sleep`, or a name set through `exec -a`, does not find the sleeps while they run. The bash that started
 # them carries the marker as `sleep "$1" ... 300.<pid>` and does not match. count_marked <marker> : the number
-# of the sandbox account's processes running that sleep. pgrep exits 1 for no match, which is the answer 0 here and not
-# an error; any other non-zero status is one, reported and returned, so a broken count never reads as "none left".
+# of the sandbox account's processes running that sleep. pgrep exits 1 for no match, which is the answer 0 here
+# and not an error; any other non-zero status is one, reported and returned, so a broken count never reads as "none
+# left".
 count_marked() {
     local listing="" rc=0
     listing="$(pgrep -u "${SANDBOX_USER}" -f "sleep ${1//./\\.}\$" 2>/dev/null)" || rc=$?
@@ -197,8 +198,8 @@ out="$(ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" printf '%s|%s|%s'
 
 # How long a start takes here -- the scope's bus call, runuser's PAM session, the trampoline -- measured on a command
 # that exits at once, since a loaded host gives it seconds where this one gives it a fraction. The bound, drain
-# and escape cases size their bound from it, so a slow start does not read as a cleanup failure, and a fast one is not
-# waited for longer than it takes.
+# and escape cases size their bound from it, so a slow start does not read as a cleanup failure, and a fast one
+# is not waited for longer than it takes.
 started=${SECONDS}
 ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" /usr/bin/true >/dev/null 2>&1 || true
 start_latency=$(( SECONDS - started ))
@@ -284,8 +285,8 @@ else
 fi
 end_marked "${marker}"
 
-# Without a scope the run is refused, not made with a weaker boundary: the probe answers no, and the command does not
-# run. Driven in a shell of its own, so the cached probe answer of this shell is not disturbed.
+# Without a scope the run is refused, not made with a weaker boundary: the probe answers no, and the command
+# does not run. Driven in a shell of its own, so the cached probe answer of this shell is not disturbed.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
 rc=0; out="$(bash -c 'source "$1"; _ai_tools_sandbox_exec__is_scope_available() { return 1; }
     ai_tools_sandbox_exec__run_as_sandbox "$2" touch "$3"' _ "${LIB}" "${SANDBOX_USER}" "${TESTDIR}/no-scope-ran" 2>&1)" || rc=$?

@@ -98,10 +98,10 @@ named or identified by exact path. Covering every cgroup means there is nowhere 
 its manager to create is still inside the slice being swept. It also means no unit name appears in the helper at all,
 so there is no name here to differ between EL9, EL10 and Fedora.
 
-The cost is that the user manager is terminated too, and `SIGKILL` leaves `user@<uid>.service` **failed** rather than
-restarting it. That is paid back rather than exempted: `restore_user_manager` runs after the kill *and*
-after the verification, restarts the unit, and reports the outcome on its own, so a manager that did not come back never
-changes what the command says about the stop. If it fails, the message names the fix, and the next launch needs it
+The cost is that the user manager is terminated too, and `SIGKILL` leaves `user@<uid>.service` **failed** rather
+than restarting it. That is paid back rather than exempted: `restore_user_manager` runs after the kill
+*and* after the verification, restarts the unit, and reports the outcome on its own, so a manager that did not come back
+never changes what the command says about the stop. If it fails, the message names the fix, and the next launch needs it
 before a session can start. A rerun is therefore not silent: the restored manager is back inside the swept slice,
 so a second run terminates and restarts it again. The command is idempotent in end state — no sessions, manager up —
 and not in what it reports, since a silent rerun would cost either an exemption or a name-decided sweep.
@@ -156,8 +156,8 @@ Stated so the guarantee is bounded rather than overstated.
   a bootstrap or an uninstall runs as the account, and the account's own user manager. The updater is fail-closed
   on interruption and leaves the previous, trusted version active ([updater](updater.rule.md)), a bootstrap whose step
   was ended fails and is re-run, and the manager is restarted afterwards. Such a step is listed as a step run
-  as the account, its project `-` in the table and `unknown` on its result line: the account's user manager does not
-  know a system-manager scope.
+  as the account, its project `-` in the table and `unknown` on its result line: the account's user manager
+  does not know a system-manager scope.
 - **The manager does not come back.** The restart is best-effort and reported separately. Until it succeeds no *new*
   session starts, since `ai-tools-run` launches each one as a transient unit of that manager, which is nearer
   to the point of this command than against it; the message names the command that fixes it.
@@ -242,8 +242,8 @@ confirm_stop → end_session → terminate_gracefully → kill_outright → rest
 - **Re-collect between passes.** A set read once and signalled twice misses whatever was forked in between. Each pass
   re-reads the cgroup.
 - **Validate a pid's start time immediately before signalling it** (`/proc/<pid>/stat` field 22), so a pid recycled
-  between collection and kill is skipped rather than signalled blind. This is the pre-5.14 path; `cgroup.kill` does not
-  signal any pid.
+  between collection and kill is skipped rather than signalled blind. This is the pre-5.14 path; `cgroup.kill`
+  does not signal any pid.
 - **Every liveness read fails closed.** Only one failure means "empty": the file not existing, which is what a completed
   kill looks like, since the cgroup was removed. A permission-unreadable `cgroup.procs` reports LIVE. A threaded cgroup
   — whose `cgroup.procs` read fails while live threads sit in it — is read against `cgroup.threads` (I4), because bash
@@ -266,17 +266,17 @@ For every other component here the safe direction is **don't act**. For this one
 conventions are inverted, each for that reason alone:
 
 1. **No required dependencies, and no `set -e`.** A missing library that aborted the run, or an unexpected non-zero
-   that abandoned a half-finished kill, would be a stop that did not happen. The rule is about *abandonment*, and not
-   about one shell option: `set -u` **is** used, and it ends the shell just as abruptly wherever a name or an argument
-   is read unset, so a value a caller may legitimately not have passed is defaulted where it is read (`confirm_stop`)
-   rather than left to abort a run mid-way. What is guaranteed is independence from *this project's* libraries: **no
-   project library is load-bearing here at all.** The command does not take any input that decides which sessions
-   to stop, so there is no input left for a library to gate. `log.lib.sh` and `msg.lib.sh` load best-effort for output
-   quality, behind inline fallbacks that keep the sanitizer and the code-rendering the loaded library would supply
-   ([logging](logging.rule.md), [messaging](messaging.rule.md)); `safe-paths.lib.sh` and `operator.lib.sh` are not
-   loaded, since each exists to vet or authorize a caller-supplied target ([safe-paths](safe-paths.rule.md)). It is not
-   independence from the base system: which externals a run touches, and which of them are on the kill path (I7), is
-   stated in the helper's header, beside the code.
+   that abandoned a half-finished kill, would be a stop that did not happen. The rule is about *abandonment*,
+   and not about one shell option: `set -u` **is** used, and it ends the shell just as abruptly wherever a name
+   or an argument is read unset, so a value a caller may legitimately not have passed is defaulted where it is read
+   (`confirm_stop`) rather than left to abort a run mid-way. What is guaranteed is independence from *this project's*
+   libraries: **no project library is load-bearing here at all.** The command does not take any input that decides
+   which sessions to stop, so there is no input left for a library to gate. `log.lib.sh` and `msg.lib.sh` load
+   best-effort for output quality, behind inline fallbacks that keep the sanitizer and the code-rendering the loaded
+   library would supply ([logging](logging.rule.md), [messaging](messaging.rule.md)); `safe-paths.lib.sh`
+   and `operator.lib.sh` are not loaded, since each exists to vet or authorize a caller-supplied target
+   ([safe-paths](safe-paths.rule.md)). It is not independence from the base system: which externals a run touches,
+   and which of them are on the kill path (I7), is stated in the helper's header, beside the code.
 2. **The confirmation defaults to yes.** The principle in [messaging](messaging.rule.md) is unchanged — *the default is
    the safe outcome* — and which outcome is safe is what flips: for the one control whose job is to end a session
    already running, declining is the failure. A bare Enter, a pipe, a cron run and an absent `msg.lib.sh` all proceed;

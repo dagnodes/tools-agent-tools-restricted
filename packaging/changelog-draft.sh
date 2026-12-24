@@ -19,8 +19,8 @@
 #   FIX:       a defect the operator may have hit             (FIXED)
 #   DOCS:      operator-facing documentation only
 #   LICENSE:   licensing or distribution terms
-# A breaking change is a CHANGE: that names the action to take ("Update any script that ..."), since this spec has never
-# carried a separate BREAKING prefix.
+# A breaking change is a CHANGE: that names the action to take ("Update any script that ..."), since this spec
+# has never carried a separate BREAKING prefix.
 #
 # ORDER. What may cost the reader comes first -- breaking CHANGE, then SECURITY -- because the main reason to scan
 # a changelog is to find those. Gains follow (NEW), then FIX by severity, then DOCS, so the block still reads forward
@@ -57,8 +57,8 @@ spec="${here}/ai-tools.spec"
 # The prefixes an entry may carry. Read by both modes: the draft assigns one, `--check` refuses anything outside
 # the set, so a sixth category is added here rather than invented per release.
 readonly CATEGORIES='NEW|CHANGE|FIX|SECURITY|DOCS|LICENSE'
-# An entry longer than this many lines has stopped being one or two sentences. Advisory: `--check` reports and never
-# fails, since a genuinely complex upgrade step can earn the space.
+# An entry longer than this many lines has stopped being one or two sentences. Advisory: `--check` reports
+# and never fails, since a genuinely complex upgrade step can earn the space.
 readonly MAX_ENTRY_LINES=5
 
 # ── `--check [--all]`: lint the newest block, or every released block ──────────────────────────

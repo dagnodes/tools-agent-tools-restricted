@@ -9,8 +9,8 @@
 # What a container CAN validate here: package dependency resolution (the ai-tools metapackage pulling every subpackage),
 # the install scriptlets minus SELinux, the bootstrap toolchain, operator enrolment, project claim, the test suite's
 # DAC/systemd parts, and a DAC-confined `claude --version` session. What it CANNOT: SELinux-enforcing confinement.
-# `getenforce` is Disabled in a container, so %post skips `semodule` and the ai_tools_t domain transition is not
-# exercised -- that still needs the enforcing host. Phases note this where relevant.
+# `getenforce` is Disabled in a container, so %post skips `semodule` and the ai_tools_t domain transition
+# is not exercised -- that still needs the enforcing host. Phases note this where relevant.
 #
 # Env (set by the Containerfile, override at `podman run -e`):
 #   OPERATOR      the non-root login user enrolled as the operator (default: tester)
@@ -174,9 +174,10 @@ mkdir -p "${PROJECT}"; chown "${OPERATOR}:${OPERATOR}" "${PROJECT}"
 as_operator "cd '${PROJECT}' && git init -q" || true
 # The project sits inside the operator's home (mode 700), unreachable by the sandbox account. A home ROOT (a direct
 # child of /home) is itself an exact protected path (safe-paths.lib.sh), so reg_reach's blocking-ancestor walk hits it
-# first and always warns-and-skips rather than granting -- this scenario exercises that blocked path, never
-# the grant-apply branch (which needs a blocking ancestor the operator owns that is NOT a home root, e.g. a private dir
-# one level deeper). Either way the claim itself still succeeds; reg_reach's outcome is a warning, not a failure.
+# first and always warns-and-skips rather than granting -- this scenario exercises that blocked path,
+# never the grant-apply branch (which needs a blocking ancestor the operator owns that is NOT a home root, e.g.
+# a private dir one level deeper). Either way the claim itself still succeeds; reg_reach's outcome is a warning,
+# not a failure.
 
 # Drive the claim non-interactively. AI_TOOLS_ASSUME_YES=1 is the CLI's own assume-yes hook, but it only fast-tracks
 # default-YES prompts (here: .git normalization) -- by design (messaging.rule.md), it never pre-answers a default-NO
@@ -248,10 +249,11 @@ fi
 
 # ── the asset view across package transactions ──────────────────────────────
 # ai-tools-base re-resolves the view from two transaction file triggers on /usr/share/ai-tools-assets, and from its own
-# %post. Each case in this section runs a real rpm transaction over a set package and asserts the VIEW it leaves -- not
-# the trigger's arguments: base and a set in one transaction (base's %post runs before the set's files exist), the set
-# upgraded alone, the set erased alone. The set `acme` is signed in the run by a throwaway key, and a test-only binding
-# beside the shipped ones names that key, so the set verifies as a published one would; no secret enters the image.
+# %post. Each case in this section runs a real rpm transaction over a set package and asserts the VIEW it leaves --
+# not the trigger's arguments: base and a set in one transaction (base's %post runs before the set's files exist),
+# the set upgraded alone, the set erased alone. The set `acme` is signed in the run by a throwaway key, and a test-only
+# binding beside the shipped ones names that key, so the set verifies as a published one would; no secret enters
+# the image.
 ASSET_STAGE=/tmp/asset-selftest
 ASSET_BINDING=/usr/local/lib/ai-tools/assets-bindings.d/acme.conf
 ASSET_KEYRING=/usr/local/lib/ai-tools/keys/selftest-acme.gpg
@@ -353,10 +355,10 @@ rm -f "${ASSET_BINDING}" "${ASSET_KEYRING}"; rm -rf "${ASSET_STAGE}"
 
 # ── the upgrade note and the seeder's lines across one transaction ──────────
 # Base's transaction file trigger prints one line for every package's kept files, and base's %post and the typesafe
-# package's each seed the same shared roots, so what one transaction over several packages prints is read here and not
-# from any scriptlet alone. The image installed the stack before this runs, so the state is built: the control is
-# the same transaction on the host as the earlier phases left it, which prints neither line, and prints the check's own
-# rows where it does.
+# package's each seed the same shared roots, so what one transaction over several packages prints is read here
+# and not from any scriptlet alone. The image installed the stack before this runs, so the state is built: the control
+# is the same transaction on the host as the earlier phases left it, which prints neither line, and prints the check's
+# own rows where it does.
 UPGRADE_LOG=/tmp/ai-tools-selftest-upgrade.log
 UPGRADE_NOTE='^ai-tools: (left to review after this transaction|could not check|the post-upgrade check did not complete)'
 UPGRADE_ASSET='^ai-tools: (skills|subagents|orientation)/'
@@ -403,8 +405,8 @@ rm -f /etc/ai-tools/operator.conf.rpmnew "${UPGRADE_LOG}"
 
 # ── reachability diagnostic (why can / can't the agent reach the project) ─────
 # ai-tools-run checks `[[ -d AI_TOOLS_PROJECT_DIR ]]` AS the agent, so the agent must traverse every ancestor. Dump each
-# ancestor's perms + ACL and whether the agent can stat the project, so a traverse-grant gap is visible rather than only
-# surfacing as the session error.
+# ancestor's perms + ACL and whether the agent can stat the project, so a traverse-grant gap is visible rather
+# than only surfacing as the session error.
 banner "Reachability diagnostic"
 set -x
 ls -ld /home "/home/${OPERATOR}" "${PROJECT}" 2>&1 || true

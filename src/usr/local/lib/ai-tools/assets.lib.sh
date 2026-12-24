@@ -207,8 +207,8 @@ _ai_tools_assets__sanitize_for_display() { ai_tools_log__sanitize "${1:0:200}"; 
 # and then its digits, which the grammar's ban on a leading zero makes exact at any length, so no component overflows
 # an integer; a pre-release has lower precedence than its release, and two pre-releases compare identifier by identifier
 # (_ai_tools_assets__compare_identifiers), the shorter list lower where every shared identifier is equal; build metadata
-# is ignored. An installed version that is not one (`dev` in a checkout) does not satisfy any requirement, and neither
-# satisfies a required one that is malformed.
+# is ignored. An installed version that is not one (`dev` in a checkout) does not satisfy any requirement,
+# and neither satisfies a required one that is malformed.
 _ai_tools_assets__is_version_at_least() {
     local installed="$1" required="$2" index order installed_prerelease required_prerelease
     local -a installed_components=() required_components=() installed_identifiers=() required_identifiers=()
@@ -255,9 +255,9 @@ _ai_tools_assets__compare_identifiers() {
 
 # ── The KEY=value reader of the format ───────────────────────────────────────────────────────────────────────────────
 # set.conf and asset.conf are read with the format's own grammar: conf.lib.sh's grammar reads past what the format
-# refuses: a line without `=`, a key given twice, a quote that does not close, text after a closing quote other than
-# a `#` comment, and an empty list item. Each is a finding here, so base refuses what the publisher's validator refuses.
-# The file is read as data, line by line.
+# refuses: a line without `=`, a key given twice, a quote that does not close, text after a closing quote other
+# than a `#` comment, and an empty list item. Each is a finding here, so base refuses what the publisher's validator
+# refuses. The file is read as data, line by line.
 
 # _ai_tools_assets__read_format_file <file> : read <file> into _AI_TOOLS_ASSETS__KV (key -> value),
 # _AI_TOOLS_ASSETS__KV_QUOTED (key -> 1 for a quoted value), _AI_TOOLS_ASSETS__KV_KEYS (keys in file order)
@@ -395,9 +395,10 @@ _ai_tools_assets__record_finding() {
 # regular file and directory the later rules read in _AI_TOOLS_ASSETS__FILES and _AI_TOOLS_ASSETS__DIRS (relative path
 # -> 1), and a file over the size bound in _AI_TOOLS_ASSETS__UNREAD too, so no later rule reads its bytes. An entry
 # whose name is outside the portable set is reported once and not read further, its subtree with it; a link, a special
-# file and a file with a second link are reported and not recorded. find descends one level past the depth bound and no
-# further, so a directory at that level stops the walk without a deeper tree being listed first. Returns 1 when the walk
-# stopped at a bound (one file.size finding at the set root) or did not complete, after which no later rule
+# file and a file with a second link are reported and not recorded. find descends one level past the depth bound
+# and no further, so a directory at that level stops the walk without a deeper tree being listed first. Returns 1
+# when the walk stopped at a bound (one file.size finding at the set root) or did not complete, after which no later
+# rule
 # runs.
 _ai_tools_assets__walk_tree() {
     local set_dir="$1" listing record type links size depth path name parent probe walk_error walk_status=0 entry_count
@@ -579,8 +580,8 @@ _ai_tools_assets__check_root_entries() {
 
 # _ai_tools_assets__check_set_conf <set-dir> <set-name> : the set.conf rules. Publishes what the resolver reads
 # in _AI_TOOLS_ASSETS__SET_VERSION, _AI_TOOLS_ASSETS__SET_REQUIRES_BASE (empty when not declared),
-# _AI_TOOLS_ASSETS__SET_CAPABILITIES and _AI_TOOLS_ASSETS__SET_INTEGRATIONS (space-joined), each read only
-# where the file
+# _AI_TOOLS_ASSETS__SET_CAPABILITIES and _AI_TOOLS_ASSETS__SET_INTEGRATIONS (space-joined), each read
+# only where the file
 # parses.
 _ai_tools_assets__check_set_conf() {
     local set_dir="$1" set_name="$2" key message capability integration
@@ -772,8 +773,8 @@ _ai_tools_assets__is_flow_list() {
 # _ai_tools_assets__parse_scalar <text> : read a frontmatter value as a one-line scalar of the bounded reader's grammar
 # into _AI_TOOLS_ASSETS__SCALAR and return 0, or return 1 for a value outside it. An empty value or a `#` comment alone
 # is the omitted scalar, read as empty. A quoted value closes on its line, may carry a comment after it, and unescapes
-# \\ and \" (double-quoted) or '' (single-quoted) alone; a plain value passes _ai_tools_assets__is_plain_lexeme and does
-# not open with `[` or close with `]`, which a flow list does.
+# \\ and \" (double-quoted) or '' (single-quoted) alone; a plain value passes _ai_tools_assets__is_plain_lexeme
+# and does not open with `[` or close with `]`, which a flow list does.
 _ai_tools_assets__parse_scalar() {
     local text="$1" rest quoted="" index character
     local LC_ALL=C
@@ -1395,8 +1396,8 @@ _ai_tools_assets__read_resolver_link_set() {
     done
 }
 
-# _ai_tools_assets__get_stale_link_item <kind> <view-name> <set> : print the item of a row about a resolver link no
-# entry justifies: the identifier a resolver link at that name is placed for, <set>/<kind>/<name>, its name the view
+# _ai_tools_assets__get_stale_link_item <kind> <view-name> <set> : print the item of a row about a resolver link
+# no entry justifies: the identifier a resolver link at that name is placed for, <set>/<kind>/<name>, its name the view
 # name without the `.md` a file kind adds, so the row names what an operator disabled; `<kind>/<view-name>` where <set>
 # is empty, the set not read (_ai_tools_assets__read_resolver_link_set).
 _ai_tools_assets__get_stale_link_item() {
@@ -1419,8 +1420,8 @@ _ai_tools_assets__get_stale_link_item() {
 # root-owned, not a symlink, writable by neither group nor other.
 _ai_tools_assets__is_dir_trusted() { ai_tools_conf__is_trusted "$1" && [[ -d "$1" ]]; }
 
-# _ai_tools_assets__is_config_dir_trusted <dir> : succeed when an agent's config directory is a directory, not
-# a symlink, root-owned, and sticky wherever it is group- or other-writable. The directory ships 3770 root:<group>,
+# _ai_tools_assets__is_config_dir_trusted <dir> : succeed when an agent's config directory is a directory,
+# not a symlink, root-owned, and sticky wherever it is group- or other-writable. The directory ships 3770 root:<group>,
 # so the sandbox account keeps its own state there; the sticky bit is what keeps it from renaming or unlinking an entry
 # root owns.
 _ai_tools_assets__is_config_dir_trusted() {
@@ -1433,8 +1434,8 @@ _ai_tools_assets__is_config_dir_trusted() {
     (( (8#${mode} & 8#022) == 0 || (8#${mode} & 8#1000) != 0 ))
 }
 
-# _ai_tools_assets__is_destination_trusted <view|agent> <dir> : print the first directory on the way to <dir> that is
-# not a destination, and return 1; return 0 when every one is. A view directory needs the home root
+# _ai_tools_assets__is_destination_trusted <view|agent> <dir> : print the first directory on the way to <dir>
+# that is not a destination, and return 1; return 0 when every one is. A view directory needs the home root
 # (AI_TOOLS_ASSETS_HOME) to pass _ai_tools_assets__is_dir_trusted, and itself to pass it or be absent. An agent's kind
 # directory needs the home root, its config directory to pass _ai_tools_assets__is_config_dir_trusted, and itself
 # to pass _ai_tools_assets__is_dir_trusted or be absent. An absent directory is the apply's to create
@@ -1497,8 +1498,8 @@ _ai_tools_assets__record_dir_row() {
 # that exists and does not follow a symlink there: an agent's kind directory sits in a config directory the sandbox
 # account writes, and `install -d` on a link that account planted between the plan and here would re-own and re-mode
 # the link's target as root. A name taken in that window, a directory or a link, is left as found and refused
-# by the check that follows the create; an existing directory is not re-owned or re-moded, the repair this library does
-# not make. Prints the directory that fails and returns 1; returns 2 for an absent directory left absent.
+# by the check that follows the create; an existing directory is not re-owned or re-moded, the repair this library
+# does not make. Prints the directory that fails and returns 1; returns 2 for an absent directory left absent.
 _ai_tools_assets__prepare_dir() {
     local which="$1" directory="$2" group="$3" create="$4"
     _ai_tools_assets__is_destination_trusted "${which}" "${directory}" || return 1
@@ -1817,8 +1818,8 @@ _ai_tools_assets__mark_name_conflicts() {
 # (_ai_tools_assets__is_seeded_copy), the kind's README.md nor a temporary name is view-foreign and left as it is.
 # Publishes the names an agent links -- the view as the apply leaves it, name -> `resolver` or `seeded` --
 # in _AI_TOOLS_ASSETS__VIEW_AFTER, so a foreign entry is not linked into an agent's directory. Returns 1
-# when _ai_tools_assets__is_destination_trusted refuses the view or the home root that holds it, or the view could not
-# be listed: the kind is then not planned (_ai_tools_assets__record_kind_unplanned), so no link in the view
+# when _ai_tools_assets__is_destination_trusted refuses the view or the home root that holds it, or the view
+# could not be listed: the kind is then not planned (_ai_tools_assets__record_kind_unplanned), so no link in the view
 # or in an agent's directory of that kind is placed or removed.
 _ai_tools_assets__plan_view() {
     local kind="$1" view="${AI_TOOLS_ASSETS_HOME}/$1" name entry target failed link_set
@@ -1913,8 +1914,8 @@ _ai_tools_assets__enumerate() {
     rm -f -- "${listing}"
 }
 
-# _ai_tools_assets__record_kind_unplanned <kind> <finding> <directory> <detail> : report a view directory the plan does
-# not act in: one row for the directory, once per run, at `unreadable` for an `error` and at `attention` otherwise,
+# _ai_tools_assets__record_kind_unplanned <kind> <finding> <directory> <detail> : report a view directory the plan
+# does not act in: one row for the directory, once per run, at `unreadable` for an `error` and at `attention` otherwise,
 # the directory recorded in _AI_TOOLS_ASSETS__DIRS_LEFT as one a resolver link stays under, and each enabled entry
 # of <kind> still on its way to `linked` resolved to <finding>, so no entry reads linked in a view this run did not
 # plan.
@@ -1966,9 +1967,10 @@ _ai_tools_assets__is_occupied_name() {
 }
 
 # _ai_tools_assets__is_entry_untrusted <agent-dir> <entry> : succeed when a real entry in an agent's directory is one
-# the sandbox account can rewrite: the kind directory is not root-owned, or the entry or anything under it is not
-# root-owned or is writable by group or other, an ACL write grant included (_ai_tools_assets__find_writable_entry).
-# A stat or a walk that fails succeeds, so an entry the plan could not read is reported.
+# the sandbox account can rewrite: the kind directory is not root-owned, or the entry or anything under it
+# is not root-owned or is writable by group or other, an ACL write grant included
+# (_ai_tools_assets__find_writable_entry). A stat or a walk that fails succeeds, so an entry the plan could not read is
+# reported.
 _ai_tools_assets__is_entry_untrusted() {
     local agent_dir="$1" path="$2" owner offender
     owner="$(stat -c %u -- "${agent_dir}" 2>/dev/null)" || return 0
@@ -1992,8 +1994,8 @@ _ai_tools_assets__record_entry_trust() {
 # at any other -- a real entry the sandbox account can rewrite additionally reported
 # (_ai_tools_assets__record_entry_trust); a managed copy byte-identical to the seeded one is converted to a link; a link
 # into the view whose name the view no longer holds is unlinked. A real entry at a name the view does not hold is read
-# as well (_ai_tools_assets__plan_agent_real_entries). A directory that is not a destination, or whose links could not
-# be listed, is reported and not planned.
+# as well (_ai_tools_assets__plan_agent_real_entries). A directory that is not a destination, or whose links
+# could not be listed, is reported and not planned.
 _ai_tools_assets__plan_agent() {
     local agent="$1" kind="$2" agent_dir="$3" view="${AI_TOOLS_ASSETS_HOME}/$2" name destination_path target item is_resolver_entry
     local -a links=()
@@ -2037,8 +2039,8 @@ _ai_tools_assets__plan_agent() {
 
 # _ai_tools_assets__plan_agent_real_entries <agent> <kind> <agent-dir> : report each real entry of <agent-dir> at a name
 # the view as the apply leaves it does not hold and that the sandbox account can rewrite
-# (_ai_tools_assets__record_entry_trust), since the agent loads it in every later session. Every other real entry does
-# not get a row. The plan does not move or remove the entry. A listing that fails is an `error` row naming
+# (_ai_tools_assets__record_entry_trust), since the agent loads it in every later session. Every other real entry
+# does not get a row. The plan does not move or remove the entry. A listing that fails is an `error` row naming
 # the directory; the links planned in it stand.
 _ai_tools_assets__plan_agent_real_entries() {
     local agent="$1" kind="$2" agent_dir="$3" name
@@ -2103,8 +2105,8 @@ _ai_tools_assets__plan_stale_links() {
 
 # _ai_tools_assets__plan_without_receivers : the plan while the receiving agents are unknown. The enable list is read
 # as empty: every entry is receivers-unknown and no set is read, so the plan unlinks every resolver link in the view --
-# the direction an untrusted operator.conf takes, and the one that leaves an agent reading the whole view without
-# an asset no capability check covered -- and does not plan any agent's directory,
+# the direction an untrusted operator.conf takes, and the one that leaves an agent reading the whole view
+# without an asset no capability check covered -- and does not plan any agent's directory,
 # which _AI_TOOLS_ASSETS__AGENT_DIRS_UNREAD records for the report, since the directories a link stays in are not known
 # without the discovery. One `unreadable` row names the reader and why.
 _ai_tools_assets__plan_without_receivers() {
@@ -2600,8 +2602,9 @@ _ai_tools_assets__write_order_error() {
         "the order of the rows could not be computed (status $3), so every row is written in the order it was recorded and the reading is incomplete -- reinstall ai-tools-base if it recurs"
 }
 
-# _ai_tools_assets__warn <code> <message> : a warning on stderr, the code on its own line ahead of the message (the
-# shape tests/lib/harness.sh's assert_msg reads), and in journald, for a condition that leaves every record written.
+# _ai_tools_assets__warn <code> <message> : a warning on stderr, the code on its own line ahead of the message
+# (the shape tests/lib/harness.sh's assert_msg reads), and in journald, for a condition that leaves every record
+# written.
 _ai_tools_assets__warn() {
     printf '%s\nassets: warning: %s\n' "$1" "$2" >&2
     ai_tools_log__coded warning "$1" "$2"
@@ -2718,8 +2721,8 @@ _ai_tools_assets__report() {
 # ai_tools_assets__reconcile <group> : the view transaction. Takes the assets lock (ai_tools_managed_assets__lock,
 # managed-assets.lib.sh) before any input is read -- a level of it where its caller already holds it -- and holds it
 # to the end, plans, applies, and writes one record per enable-list entry under the reconcile's entry code and one
-# per row found under its link code. Returns 0; 1 when a change did not take (each one reported) or the lock could not
-# be taken (no input read and no link changed, MSG-M8T9). The records' severities fold
+# per row found under its link code. Returns 0; 1 when a change did not take (each one reported) or the lock
+# could not be taken (no input read and no link changed, MSG-M8T9). The records' severities fold
 # into ai_tools_records_base__get_exit_status for the caller.
 ai_tools_assets__reconcile() {
     local group="${1:?}" status=0
