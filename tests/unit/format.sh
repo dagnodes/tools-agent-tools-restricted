@@ -10,10 +10,10 @@
 # `--files` fills that one too and an untracked file is filled whole either way. What may be formatted at all is
 # the explicit scope: a unit file, a log and a Makefile in the fixture are outside it, so `--all` counts and leaves
 # them, and one named on the command line is reported and skipped, as is a path outside the repository. The closing
-# report is pinned by its exit status: 0 when no measured line is left over its column, 1 when a line no filler can
-# shorten remains or a filler refused a file. Hermetic: a fixture repository in the testdir, formatted from inside it,
-# with this checkout's front door and pins. The comment-filler cases skip without Emacs. A fixture holds a reftag
-# as text, so the tree-wide reference check does not read this file (the marker on the next line).
+# report is pinned by its exit status: 0 when no measured line is left over its column or on a tie word, 1 when a line
+# no filler can mend remains or a filler refused a file. Hermetic: a fixture repository in the testdir, formatted
+# from inside it, with this checkout's front door and pins. The comment-filler cases skip without Emacs. A fixture holds
+# a reftag as text, so the tree-wide reference check does not read this file (the marker on the next line).
 # ref-index: ignore-file
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -105,6 +105,8 @@ if ( cd "${repo}" && python3 "${GATE}" --base HEAD page.md notes/CLAUDE.md >/dev
 else
     fail "the gate reports the reflow: $(cd "${repo}" && python3 "${GATE}" --base HEAD page.md notes/CLAUDE.md 2>&1 | awk 'NR <= 3')"
 fi
+if grep -q 'a named file is filled whole' <<<"${OUT}"; then pass "a named file is announced as filled whole"
+else fail "the warning for a named file is missing: ${OUT}"; fi
 if [[ "${RC}" -eq 0 ]]; then pass "exits 0 when nothing is left over its column"
 else fail "exited ${RC} on a clean run: ${OUT}"; fi
 restore
@@ -155,6 +157,8 @@ if grep -qF "${long}" "${repo}/page.md" && ! grep -qF "${long} appended" "${repo
 else
     fail "the default scope did not hold: $(git -C "${repo}" diff --stat; head -8 "${repo}/page.md")"
 fi
+if ! grep -q 'a named file is filled whole' <<<"${OUT}"; then pass "...and the warning for a named file is not printed"
+else fail "a run with no file named printed the named-file warning: ${OUT}"; fi
 run_format --files
 if ! grep -qF "${long}" "${repo}/page.md" && (( $(longest "${repo}/page.md") <= 79 )); then
     pass "--files fills the whole of a changed file"
@@ -219,6 +223,30 @@ else
     fail "the refusal did not hold (rc ${RC}): ${OUT}"
 fi
 rm -f "${repo}/bad.md"
+
+# A tie ending the filler leaves is counted and exits 1 with no line over its column: a comment inside a quoted string
+# is the program's text to the comment filler, and a comment to the checker. The control is the same comment broken
+# before the word.
+if ! command -v emacs >/dev/null 2>&1; then
+    skip "a tie ending no filler moves" "emacs not installed"
+else
+    printf "bash -c '\n    # This line is short and ends on the\n    # word before its noun.\n    true\n'\n" > "${repo}/tie.sh"
+    run_format tie.sh
+    if [[ "${RC}" -eq 1 ]] && grep -q 'tie.sh:2: tie-ending \[the\]' <<<"${OUT}" \
+            && grep -q '1 file(s) read, 0 over-width line(s) left, 1 tie ending(s) left' <<<"${OUT}"; then
+        pass "a tie ending no filler moves is reported, counted, and exits 1"
+    else
+        fail "expected rc 1 with one tie ending; rc ${RC}: ${OUT}"
+    fi
+    printf "bash -c '\n    # This line is short and ends\n    # on the word before its noun.\n    true\n'\n" > "${repo}/tie.sh"
+    run_format tie.sh
+    if [[ "${RC}" -eq 0 ]] && grep -q '1 file(s) read, 0 over-width line(s) left, 0 tie ending(s) left' <<<"${OUT}"; then
+        pass "the same comment broken before the word is clean and exits 0"
+    else
+        fail "expected rc 0 with no tie ending; rc ${RC}: ${OUT}"
+    fi
+    rm -f "${repo}/tie.sh"
+fi
 
 # (8) The formatter is among the files it fills. Bash reads a script a command at a time, so one rewritten
 # under a running bash is read on from the old offset, into the middle of a line, and the run dies of a command

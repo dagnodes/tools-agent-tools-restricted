@@ -102,6 +102,7 @@ tests/
   lib/cli-stubs.sh     the `sudo` shim and stub root helpers that record what the CLI asks for
   lib/asset-signing.sh  the signing recipe the asset tests share: a throwaway key, a set signed in the run
   lib/layout-fixture.sh the layout tests' fixture: the layout library substituted, a tree built from the table
+  lib/prose-findings.sh  the one reading of the prose checker the width gate and the filler tests assert on
   lib/pipefail-readers.py  the scanner `unit/pipefail-readers.sh` runs over the shell files of a checkout
   run.sh           dispatcher; sweeps residue first, then aggregates by exit status
   unit/            hermetic helper-logic tests
@@ -555,59 +556,63 @@ so `--all` counts and leaves them, a man page and a binary never reach the check
 is reported and skipped, as is a path outside the repository, while a named path is read from the directory the command
 was run in. The scope rule is pinned from both sides: with no file named, only the paragraph a diff touched is filled
 and an over-width paragraph the commit already held is left, `--files` fills that one too, an untracked file is filled
-whole either way, and `--all` warns first. Its exit status is pinned as the closing report's: 0 when no measured line is
-left over its column, 1 while a line no filler can shorten remains or a filler refused a file, which is reported
-with its reason and left as it was. Its last case, which the release's suite does not carry yet, runs a copy
-of the pinned formatter over its own two shell tools: each is one function called on its last line, which bash parses
-whole, so the fill that rewrites the file under the running bash does not end the run mid-line. `fill-markdown.sh` is
-its Markdown counterpart, and pins the filler (`formatters/fill-markdown.py`, given the checker with `--checker`)
-together with the gate that proves a reflow pure (`formatters/verify-reflow.py`), because a defect in either looks
-the same from outside: one fixture carries every shape found by rehearsing the filler on real pages — frontmatter,
-a nested fence, a multi-line HTML comment, a list item with an indented continuation, a wide marker, an indented code
-block, a table, a blockquote with an
+whole either way, and `--all` and a named file each warn first. Its exit status is pinned as the closing report's: 0
+when no measured line is left over its column or on a tie word, 1 while a line no filler can mend remains, counted
+in the result line by its kind, or a filler refused a file, which is reported with its reason and left as it was. Its
+last case, which the release's suite does not carry yet, runs a copy of the pinned formatter over its own two shell
+tools: each is one function called on its last line, which bash parses whole, so the fill that rewrites the file
+under the running bash does not end the run mid-line. `fill-markdown.sh` is its Markdown counterpart, and pins
+the filler (`formatters/fill-markdown.py`, given the checker with `--checker`) together with the gate that proves
+a reflow pure (`formatters/verify-reflow.py`), because a defect in either looks the same from outside: one fixture
+carries every shape found by rehearsing the filler on real pages — frontmatter, a nested fence, a multi-line HTML
+comment, a list item with an indented continuation, a wide marker, an indented code block, a table, a blockquote with an
 alert line, a `prose-check: ignore` line, a dash after a token wider than the column, and inline code spans placed
 where a greedy break lands inside them — and the filler must reflow it to a state the gate passes and the checker's
-`--wrap` finds complete (a filler that copies a region through leaves a clean gate and an over-width line), while each
-defect class, injected by hand, must be reported by the gate. The one class the gate cannot see — a break inside a code
-span leaves the token stream unchanged — is asserted on the filler's output instead: each span whole on one line, a span
-wider than the column run over on its own. It asserts a second run is a no-op and that `--lines` confines a reflow
-to the blocks it names, then reflows every page of the tree into its testdir, agent-facing at 120 and human-facing
-at 79, and holds them to the same three properties. It is also where the reader every formatter shares
-(`formatters/text_file.py`) is pinned whole: each shape it refuses — a control or a bidi character, a NUL, a carriage
-return, a byte that is not UTF-8, a byte-order mark, a symlink, a FIFO — is reported with its reason and left
-byte-identical while the clean file beside it is filled, a column or a range that is not one is a usage error
-that writes nothing, and the gate fails a base copy that is not text without printing a token of it and refuses a path
-resolving outside the tree. `align-tables.sh` pins the third formatter, `formatters/align-tables.py`, over a fixture
-whose widest cell overflows its column: each placement rule the tool states, and the two properties a caller depends
-on — a paragraph whose lines happen to carry a pipe is left as written, since a table is two lines carrying a separator
-at the same column, and a second fix is a no-op with `check` then silent, so `check` and `fix` run in either order.
-A table inside a heredoc body is the data's and is left, while a here-string, an arithmetic shift, a `<<` in a string
-and an operator no later line closes open no heredoc, so a table after one is still read; a file holding an escape
-sequence is refused through the shared reader and reported, with the file beside it still checked. `references.sh` holds
-what this repository adds around the reftags tool of the pinned `core` release, whose own findings are that skill's
-suite: through the repository wrapper `tools/generators/ref-index.sh` it regenerates the index and diffs it
-against `.claude/references.md` and runs `check` over every tracked file, both skipped outside a git checkout,
-so a target that moved, was renamed, or was deleted is reported rather than pointed at its old place. An empty tree is
-a valid index, so the lockstep half is green before the first reftag. Over repositories of its own it then drives
-what the wrapper decides for `generate` ([ref-section-m8p3](messaging.rule.md#ref-section-m8p3)): the row a dropped code
-takes where the merge base's index holds it, on a branch, on `develop`, against `origin/develop` alone and with either
-`develop` behind the other, and does not take where the branch minted it; the run before a first commit,
-which has no baseline; and each refusal, with the index and the retired file compared byte for byte, since a run
-that went on would change both. Its last section drives the one finding the **wrapper** holds rather than the tool —
-a runtime message carrying a URL, a Markdown link, or an HTML anchor ([messaging](messaging.rule.md)) — which is
-repository knowledge on both counts: the emit chokepoints are this tree's, and a message string is not prose,
-so the checker that skips a quoted span never reads it. Each link shape is driven with the resolvable form beside it,
-a non-ASCII URL among them, since matching is on the ASCII delimiter a link needs and not on what a URI may contain;
-the pair that must stay silent is an ordinary message a looser pattern would report — a page name in parentheses,
-and an option set carrying a pipe. Every case id in this file carries the `TEST-` prefix, so a result line is told
-from a reftag or a message code at a glance. `prose-width.sh` is the width gate: it holds every tracked file
-in the scope `tools/lib/format-scope.sh` declares to its column through the pinned checker, counting
-the `comment-width`, `document-width` and `header-width` findings alone, since `--wrap` also runs the prose checks
-that belong to the writing pass. It runs the checker and not the formatter, because a gate does not write. Its fixture
-proves the gate before the tree is read: one over-width line of each kind is reported with its file, line and column;
-a vendored file, a file the scope holds out, one outside it and an untracked page, each over its column,
-are not measured; the corrected form passes; and a path the checker cannot read, or a tree git cannot list, fails
-the gate rather than reading as a clean one. `diagrams.sh` holds the diagrams to their placement rule
+`--wrap` finds complete, with no line over its column or ending on a tie word (a filler that copies a region
+through leaves a clean gate and an over-width line), while each defect class, injected by hand, must be reported
+by the gate. The one class the gate cannot see — a break inside a code span leaves the token stream unchanged — is
+asserted on the filler's output instead: each span whole on one line, a span wider than the column run over on its own.
+It asserts a second run is a no-op and that `--lines` confines a reflow to the blocks it names, then reflows every page
+of the tree into its testdir, agent-facing at 120 and human-facing at 79, and holds them to the same three properties.
+It is also where the reader every formatter shares (`formatters/text_file.py`) is pinned whole: each shape it refuses —
+a control or a bidi character, a NUL, a carriage return, a byte that is not UTF-8, a byte-order mark, a symlink, a FIFO
+— is reported with its reason and left byte-identical while the clean file beside it is filled, a column or a range
+that is not one is a usage error that writes nothing, and the gate fails a base copy that is not text without printing
+a token of it and refuses a path resolving outside the tree. `align-tables.sh` pins the third formatter,
+`formatters/align-tables.py`, over a fixture whose widest cell overflows its column: each placement rule the tool
+states, and the two properties a caller depends on — a paragraph whose lines happen to carry a pipe is left as written,
+since a table is two lines carrying a separator at the same column, and a second fix is a no-op with `check` then
+silent, so `check` and `fix` run in either order. A table inside a heredoc body is the data's and is left, while
+a here-string, an arithmetic shift, a `<<` in a string and an operator no later line closes open no heredoc, so a table
+after one is still read; a file holding an escape sequence is refused through the shared reader and reported,
+with the file beside it still checked. `references.sh` holds what this repository adds around the reftags tool
+of the pinned `core` release, whose own findings are that skill's suite: through the repository wrapper
+`tools/generators/ref-index.sh` it regenerates the index and diffs it against `.claude/references.md` and runs `check`
+over every tracked file, both skipped outside a git checkout, so a target that moved, was renamed, or was deleted is
+reported rather than pointed at its old place. An empty tree is a valid index, so the lockstep half is green
+before the first reftag. Over repositories of its own it then drives what the wrapper decides for `generate`
+([ref-section-m8p3](messaging.rule.md#ref-section-m8p3)): the row a dropped code takes where the merge base's index
+holds it, on a branch, on `develop`, against `origin/develop` alone and with either `develop` behind the other,
+and does not take where the branch minted it; the run before a first commit, which has no baseline; and each refusal,
+with the index and the retired file compared byte for byte, since a run that went on would change both. Its last section
+drives the one finding the **wrapper** holds rather than the tool — a runtime message carrying a URL, a Markdown link,
+or an HTML anchor ([messaging](messaging.rule.md)) — which is repository knowledge on both counts: the emit chokepoints
+are this tree's, and a message string is not prose, so the checker that skips a quoted span never reads it. Each link
+shape is driven with the resolvable form beside it, a non-ASCII URL among them, since matching is on the ASCII delimiter
+a link needs and not on what a URI may contain; the pair that must stay silent is an ordinary message a looser pattern
+would report — a page name in parentheses, and an option set carrying a pipe. Every case id in this file carries
+the `TEST-` prefix, so a result line is told from a reftag or a message code at a glance. `prose-width.sh` is the width
+gate: it holds every tracked file in the scope `tools/lib/format-scope.sh` declares to its column through the pinned
+checker, and to no paragraph line ending on a tie word of the pinned filler's list, counting the `comment-width`,
+`document-width`, `header-width` and `tie-ending` findings alone, since `--wrap` also runs the prose checks that belong
+to the writing pass. It runs the checker and not the formatter, because a gate does not write. Its fixture proves
+the gate before the tree is read: one over-width line of each kind is reported with its file, line and column; a tie
+ending fails it with no line over its column; a finding of the writing checks is not counted; a vendored file, a file
+the scope holds out, one outside it and an untracked page, each over its column, are not measured; the corrected form
+passes; and a path the checker cannot read, or a tree git cannot list, fails the gate rather than reading as a clean
+one. The gate and the two filler tests read the checker through one function (`lib/prose-findings.sh`), which fails
+on an exit above 1 and on any line on stderr, since the checker exits 0 with such a line for an input it did not read;
+each file drives it over a checker of either kind. `diagrams.sh` holds the diagrams to their placement rule
 ([docs-pages](docs-pages.rule.md)): each SVG under `docs/static/diagrams/` is what its layout
 in `tools/generators/diagrams.py` draws, through the generator's `stale` verb, each is embedded by a page
 whose embedding resolves, each diagram follows its `ref-diagram-` caption, and a Mermaid block or an SVG embedding sits
