@@ -715,7 +715,10 @@ inside the session for that, which lets it run its own session-end handback. Thi
 kills the process tree, so no handback runs and the last turn's writes may still be
 sandbox-owned: it names the
 .B "projects handback"
-to run for each project it ended a session in, the path quoted for a shell, whatever its exit status.
+to run for each project it ended a session in, the path quoted for a shell, whatever its exit status. A
+session whose project it could not read is listed as
+.B unknown
+and has no such line.
 .IP
 It takes
 .B no path
@@ -743,7 +746,7 @@ rounds.
 manager, whose
 .I init.scope
 is terminated with everything else, because an exemption is a cgroup a session could move
-into. The manager is restarted afterwards, as a separate step reported on its own; if that
+into. The manager is restarted afterwards, as a separate step; if that
 fails the command says so and names the fix, and the next launch needs it before it can
 start a session. A run that does not find a process of the account starts the manager too, so running
 the command again repairs a host whose manager did not come back. Success means the last read of the
@@ -1145,8 +1148,7 @@ command refused its path: an excluded path, a path a line blocks, or a path
 without an entry of its own in the state it asks for.
 For
 .B stop
-this is the specific case that a process was still running after the kill:
-re-run it. For
+the final check found a live cgroup or could not verify that every cgroup was empty: re-run it. For
 .B "projects remove"
 it also covers a removal that left paths behind: the project's own entry is
 already removed by then, and the warning names what the files left keep and

@@ -27,7 +27,7 @@ or disarm it? Every decision in this rule follows from that.
 |---|---|---|---|
 | I1 | A process stays in the cgroup it is in until something writes its pid to a `cgroup.procs`, and a child inherits it across `fork()`. Membership survives `setsid(2)` and the double fork that re-parents to PID 1. | `cgroups(7)` | a kernel that lets a task rewrite its own membership |
 | I2 | Every process of the sandbox account lives under that account's per-user slice, `user-<uid>.slice`. | `systemd-logind(8)` places the account's user manager there, and `ai_tools_sandbox_exec__run_as_sandbox`, the route this project's root code takes to run as the account, places each run's scope there | a process escaping to another slice — needs the user manager, which SELinux denies and DAC-only leaves as a residual; a root process started as the account by another route (a plain `runuser`), which stays in its caller's cgroup |
-| I3 | `SIGKILL` is neither catchable nor blockable, and `cgroup.kill` (Linux ≥ 5.14) delivers it to a whole cgroup **atomically** — one write freezes the cgroup and kills every member including descendants. | `signal(7)`; `cgroups(7)` | no userspace mechanism |
+| I3 | `SIGKILL` is neither catchable nor blockable, and `cgroup.kill` (Linux ≥ 5.14) delivers it to a whole cgroup **atomically** — one write kills every member including descendants, held by the kernel against a concurrent fork and a migration. | `signal(7)`; `cgroups(7)` | no userspace mechanism |
 | I4 | The kernel answers "is anything alive here" itself: `cgroup.events`' `populated` field is 1 while the cgroup **or any descendant** holds a live process. | cgroup v2 interface files | a threaded subtree, where `cgroup.procs` reads fail — handled by reading `cgroup.threads` beside it |
 | I5 | Only root may signal across accounts and write `cgroup.kill`. The sandbox account does not hold a `sudo` rule, and the session runs under `PR_SET_NO_NEW_PRIVS`, which drops `sudo`'s SUID bit outright. | the sudoers drop-in; `ai-tools-run`'s unit properties | an operator adding a rule for the sandbox account |
 | I6 | The set of sessions terminated is decided by cgroup-slice membership alone — no input the account can write reaches that decision, because the command accepts neither a target nor an authorization argument, and the sweep does not exempt any cgroup in the slice. | this command's own grammar; the sweep's enumeration in `ai-tools-stop` | adding a per-project form scoped by anything the account reports |
@@ -109,7 +109,7 @@ idempotent in end state — no sessions, manager up — and not in what it repor
 an exemption or a name-decided sweep.
 
 **The slice is read again after each round, and the last read decides the exit status.** What the read after the first
-round finds live is ended in a further round, up to `AI_TOOLS_STOP__MAX_ROUNDS`, without a question and without a grace
+round finds live is ended in a further round, up to `AI_TOOLS_STOP__ROUND_LIMIT`, without a question and without a grace
 period: the consent was for every process in the slice, and the slice had its grace in the first round. A run whose last
 read does not find a live cgroup exits 0, whatever a result line of an earlier round said. One that does find a cgroup
 live exits 1 and names it by the run's own record: one whose last outcome is `alive` did not end under the kill, and any
@@ -140,13 +140,14 @@ a launch scope's root-owned `sudo` among them. Only an agent row carries a proje
 a directory's name alone does not say which checkout the stop reaches; every other row reads `-`. Agent rows are
 in project order, bytewise, those whose project could not be read last, each with its launch scope under it, then
 the steps and the plumbing; the handback lines after a stop name each project by the same path, quoted as one shell
-word, for every session the run met that is not live at the last read, at exit 0 and at exit 1 alike. The headline
-counts the agent sessions, or the steps where none is listed, or says that the account's own services alone run,
-and the two lines under the table and the question state the rest: a stopped session does not run its session-end
-handback, and the stop ends every process in the account's slice and restarts its user manager. The split orders
-the table, separates the counts, and decides which rows carry a `projects handback` line; every class is enumerated,
-listed and killed identically. Only an agent session gets a `projects handback` line: the account's dbus broker reports
-`/opt/ai-tools` as its working directory, the control plane, which the protected-paths backstop refuses.
+word, for every session the run met whose directory it could read and that is not live at the last read, at exit 0
+and at exit 1 alike. The headline counts the agent sessions, or the steps where none is listed, or says
+that the account's own services alone run, and the two lines under the table and the question state the rest: a stopped
+session does not run its session-end handback, and the stop ends every process in the account's slice and restarts its
+user manager. The split orders the table, separates the counts, and decides which rows carry a `projects handback` line;
+every class is enumerated, listed and killed identically. Only an agent session gets a `projects handback` line:
+the account's dbus broker reports `/opt/ai-tools` as its working directory, the control plane, which the protected-paths
+backstop refuses.
 
 ## Residual failure modes
 
@@ -263,11 +264,16 @@ restore_user_manager → print_reclaim_guidance → _ai_tools_stop__report_live_
   between collection and kill is skipped rather than signalled blind. This is the pre-5.14 path; `cgroup.kill`
   does not signal any pid.
 - **One live reading.** The table, each round and the verdict read one set, the walk filtered by `cgroup_is_live`,
-  so a cgroup a later read can find live is one the first read lists. A pid is not what selects a cgroup: one
+  so a cgroup a later read can find live is one the first read lists. **An empty listing is checked against the slice
+  itself**, since the walk reads one cgroup after another by its path, so it misses a process that moves between two
+  of them while it reads, and one in a cgroup deeper than a path can name, which the account can bring
+  about on a DAC-only host. Where the walk does not list a cgroup and the slice's own `cgroup.events` reads populated,
+  the slice is the live set, and its `cgroup.kill` reaches every descendant. A pid is not what selects a cgroup: one
   whose `cgroup.procs` does not read is live without a pid to list, and takes the kill like any other. A pass's result
   is that reading too, so an empty pid list ends the graceful pass without being its answer.
-- **A cgroup is read by the name the account gave it.** The name is the delegatee's to choose, and one trimmed
-  of a trailing space is another path, which reads as removed and so as empty.
+- **A cgroup is read by the name the account gave it.** The name is the delegatee's to choose, and it is read bytewise:
+  one trimmed of a trailing space is another path, which reads as removed and so as empty, and under a UTF-8 locale
+  `read` joins a name that ends in an unfinished character to the row after it.
 - **Every liveness read fails closed.** Only one failure means "empty": the file not existing, which is what a completed
   kill looks like, since the cgroup was removed. A permission-unreadable `cgroup.procs` reports LIVE. A threaded cgroup
   — whose `cgroup.procs` read fails while live threads sit in it — is read against `cgroup.threads` (I4), because bash
@@ -276,8 +282,10 @@ restore_user_manager → print_reclaim_guidance → _ai_tools_stop__report_live_
   when `head` is absent, and reports a stop as complete while the session runs. Every other external in the file fails
   toward doing *less*; that one would fail toward *claiming more*, on the one check the guarantee rests on.
 - **The two attribution calls into the sandbox account's user manager run under `timeout`**, since a stop that hangs is
-  a stop that did not happen; a value the helper cannot interpret degrades to `unknown` ([logging](logging.rule.md)
-  states the reduction it applies before printing one).
+  a stop that did not happen, and every lookup is made ahead of the first kill. They are made for agent units alone,
+  which are the rows with a project, and the first unit the manager does not answer for ends them for the run; a value
+  the helper cannot interpret degrades to `unknown` ([logging](logging.rule.md) states the reduction it applies
+  before printing one).
 
 ### Degradation policy: two inversions, one reason <a id="ref-section-e8k5"></a>
 
@@ -303,13 +311,14 @@ conventions are inverted, each for that reason alone:
    and which of them are on the kill path (I7), is stated in the helper's header, beside the code.
 2. **The confirmation defaults to yes.** The principle in [messaging](messaging.rule.md) is unchanged — *the default is
    the safe outcome* — and which outcome is safe is what flips: for the one control whose job is to end a session
-   already running, declining is the failure. A bare Enter, a pipe, a cron run and an absent `msg.lib.sh` all proceed;
-   only a deliberate `n` declines, and `--dry-run` is how the command is looked at without acting. The no-terminal path
-   is a legitimate path here, so the helper records **which** path gave consent beside the answer, and decides it ahead
-   of the question, the same with `msg.lib.sh` and without it: `--yes` and `AI_TOOLS_ASSUME_YES=1` record `flag`,
-   and a terminal that does not open records `no-tty`, neither asking the library. The question is put on a terminal
-   alone, through the library (`prompt`) or the helper's own read (`fallback-prompt`), and either value states that it
-   was not declined there; whether a typed answer or Enter carried a `prompt` is on the library's audit line.
+   already running, declining is the failure. A bare Enter, a run without a terminal and an absent `msg.lib.sh` all
+   proceed; only a deliberate `n` declines, and `--dry-run` is how the command is looked at without acting.
+   The no-terminal path is a legitimate path here, so the helper records **which** path gave consent beside the answer,
+   and decides it ahead of the question, the same with `msg.lib.sh` and without it: `--yes` and `AI_TOOLS_ASSUME_YES=1`
+   record `flag`, and a terminal that does not open records `no-tty`, neither asking the library. The question is put
+   on a terminal alone, through the library (`prompt`) or the helper's own read (`fallback-prompt`), and either value
+   states that it was not declined there; whether a typed answer or Enter carried a `prompt` is on the library's audit
+   line.
 
 ## Design notes
 

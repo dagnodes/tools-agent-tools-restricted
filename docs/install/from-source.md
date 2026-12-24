@@ -281,24 +281,29 @@ parent grant a home-nested project needs), and every recovery/reversal path.
 ## Remove the install <a id="ref-section-a3j2"></a>
 
 ```bash
-atr stop                                 # end every session, and read which projects it names
-atr projects handback /path/to/project   # once for each of them
-sudo ./install.sh uninstall              # or, for the packages: sudo dnf remove 'ai-tools-*'
+atr stop                                       # end every session, and read which projects it names
+atr projects handback --full /path/to/project  # once for each of them
+sudo ./install.sh uninstall                    # or, for the packages: sudo dnf remove 'ai-tools-*'
 ```
 
+`--full` includes the trees the handback passes over by default, such
+as `node_modules`. A session the stop lists as `unknown` has no project named,
+so hand back the projects you know it worked in as well.
+
 **A removal ends every agent session on the host first**, for every agent
-and every operator, without asking: each session gets the ten seconds [a
+and every operator, without asking: each session gets up to the ten seconds [a
 stop](../sessions/stop.md) gives it and is then killed. That holds
 for `sudo ./install.sh uninstall` and for removing any one agent's package,
 since a stop does not single out an agent. An upgrade does not end a session.
 Where the stop is unavailable or does not end every session, the removal prints
 a warning and continues.
 
-Stopping first yourself is what leaves your files yours. A stopped session
-does not hand its last files back; `atr projects handback` does, and `atr`
-leaves with `ai-tools-base` or the source install. A file nobody handed back
-stays owned by `ai-tools`. You can still open it through the access the claim
-gave you, except where the session created it readable by its owner alone.
+Stopping first yourself is what leaves your files yours. A stopped session can
+end before it hands its last files back; `atr projects handback` does,
+and `atr` leaves with `ai-tools-base` or the source install. A file nobody
+handed back stays owned by `ai-tools`. You can still open it through the access
+the claim gave you, except where the session created it readable by its owner
+alone.
 
 If you removed first, the way back is a reinstall. The account, your project
 registry and each project's group and ACLs were kept, so the handback works
@@ -307,7 +312,7 @@ once the toolchain is there again:
 ```bash
 sudo ./install.sh install                # or: sudo dnf install ai-tools
 atr admin system bootstrap
-atr projects handback /path/to/project
+atr projects handback --full /path/to/project
 ```
 
 After removing the packages, enrol yourself again before the last line

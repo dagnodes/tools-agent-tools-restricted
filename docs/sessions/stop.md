@@ -114,12 +114,12 @@ Stop the 1 agent session(s) and every process in the ai-tools account's slice? [
 
 A stop ends a step like the toolchain update: a bootstrap step it ends fails,
 and re-running `atr admin system bootstrap` completes it. A command started
-by hand with `sudo -u` or `runuser` is ended wherever it was, and whether it
-left partial work is for whoever started it to check. Where no agent session is
-running, the headline leads with the steps rather than saying that no session
-is running. `systemd-cgls` shows the processes inside each row, the launch
-scope's `sudo` among them, which a `ps -u ai-tools` leaves out because it runs
-as root.
+by hand with `sudo -u` or `runuser` that is listed as a step is ended too,
+and whether it left partial work is for whoever started it to check.
+Where steps run and no agent session does, the headline leads with the steps
+rather than saying that no session is running. `systemd-cgls` shows
+the processes inside each row, the launch scope's `sudo` among them,
+which a `ps -u ai-tools` leaves out because it runs as root.
 
 The split is **advisory, exactly like attribution, and for the same reason**:
 a unit name inside the delegated subtree is the delegatee's to choose,
@@ -174,15 +174,16 @@ The ai-tools user manager did not start. New agent sessions cannot start without
     sudo systemctl reset-failed user@<uid>.service; sudo systemctl start user@<uid>.service
 ```
 
-> **The confirmation defaults to *yes*.** A bare Enter, a pipe, a cron job
-> and a login banner all proceed; only a deliberate `n` declines. This is
-> the opposite of every other destructive command here, on purpose
+> **The confirmation defaults to *yes*.** A bare Enter proceeds, and so does
+> a run without a terminal to ask, such as a cron job or a monitor;
+> only a deliberate `n` declines. This is the opposite of every other
+> destructive command here, on purpose
 > ([ref-section-e8k5](../../.claude/rules/stop.rule.md#ref-section-e8k5)). Use
 > `--dry-run` to look without acting.
 
-Each session then gets **10 seconds** to exit on `SIGTERM` before it is killed.
-The report says which pass ended it, because that is the most useful line
-in the trail afterwards:
+Each session then gets **up to 10 seconds** to exit on `SIGTERM` before it is
+killed. The report says which pass ended it, because that is the most useful
+line in the trail afterwards:
 
 ```
   stopped    ai-tools-claude-code-4711.service  (/home/<you>/projects/api)
@@ -217,7 +218,7 @@ Exit 0 means precisely this: the command's last read of the account's slice
 did not find a live process. It does **not** mean none can start afterwards —
 the residual failure modes are in [the stop
 rule](../../.claude/rules/stop.rule.md) — and it makes **no claim
-about the user manager**, whose restoration is reported on its own line
+about the user manager**: one that did not come back is reported on its own,
 and is not part of this status.
 
 ## After a stop: reclaim
@@ -235,8 +236,13 @@ atr projects handback /home/<you>/projects/api
 Each line runs as printed: a path with a space or an accented letter is quoted
 for the shell, so `český projekt` reads `$'\304\215esk\303\275 projekt'`.
 
-The next session that starts in that project also notices the missing
-clean-exit marker, widens its `.git` reclaim and warns you.
+A session listed as `unknown` has no such line, since the stop could not read
+which project it was in: run the handback for the projects you know it worked
+in.
+
+The next session that starts also hands back `.git`, in its own project
+and in the one the session that was cut off worked in, and tells you when it
+found files there.
 
 ## What a stop does not undo
 
@@ -256,8 +262,9 @@ Run 'atr stop' again. To inspect the running processes first:
   UNEXPECTED /sys/fs/cgroup/user.slice/user-<uid>.slice/…/ai-tools-claude-code-5122.service
 ```
 
-A session started, or a process moved to another cgroup, late in the stop. Run
-it again. If sessions keep appearing, end what launches them first.
+A session may have started, or a process moved to another cgroup, late
+in the stop. Run it again. If sessions keep appearing, end what launches them
+first.
 
 ```
 MSG-W7D3
@@ -298,12 +305,13 @@ Recorded: the request and who made it, which path gave consent, each session
 ended and which pass ended it, and anything that survived. An interrupted run
 records that too, so silence in the trail is never ambiguous.
 
-The consent is the `AI_TOOLS_CONSENT` field:
+The consent is the `AI_TOOLS_CONSENT` field of the journal record. A stop
+over an empty slice does not ask, and does not write one:
 
 | Value | The stop ran because |
 |---|---|
 | `flag` | the request carried its answer: `--yes`, or `AI_TOOLS_ASSUME_YES=1` in the helper's own environment |
-| `no-tty` | no terminal could be asked, so the default held: a cron job, a monitor, a login banner |
+| `no-tty` | no terminal could be asked, so the default held: a cron job, a monitor |
 | `prompt` | the question was put on a terminal and not declined |
 | `fallback-prompt` | the same, on an install whose message library did not load |
 
