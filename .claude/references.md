@@ -156,6 +156,8 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | a7x8 | [MSG-A7X8](../install.sh) | toolchain not provisioned -- the wrapper/handback/SELinux checks skip or fail | install.sh |  | warn |
 | n7s2 | [MSG-N7S2](../install.sh) | operator.conf names providers without their kind prefix -- every launch refuses and the | install.sh | install.sh | warn |
 | y5p5 | [MSG-Y5P5](../install.sh) | test suite reported failures -- review the output above | install.sh |  | warn |
+| p6p3 | [MSG-P6P3](../install.sh) | WARNING: ${helper} is unavailable. Sessions may still be running. Removal will continue. | install.sh | packaging/ai-tools.spec, tests/unit/install-writes.sh, tests/unit/spec-scriptlets.sh | warn |
+| r6u3 | [MSG-R6U3](../install.sh) | WARNING: ai-tools-stop exited with status ${status}. Sessions may still be running. Removal will continue. | install.sh | packaging/ai-tools.spec, tests/unit/install-writes.sh, tests/unit/spec-scriptlets.sh | warn |
 | z3h8 | [MSG-Z3H8](../install.sh) | could not remove ${SCRIPT_DIR} from ${allowlist} -- it is still registered | install.sh |  | warn |
 | s3y6 | [MSG-S3Y6](../install.sh) | no usable operator named -- re-run the install and name one that exists | install.sh |  | die |
 | h5v4 | [MSG-H5V4](../selinux/install-selinux.sh) | selinux: cannot source required library ${1} | selinux/install-selinux.sh |  | refuse_early |

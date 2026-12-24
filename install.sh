@@ -3406,15 +3406,36 @@ remove_agent_packages() {
     return 0
 }
 
-# Disable the nvm-update timer and remove every deployed system and control-plane file. Preserves operator and agent
-# state so a reinstall keeps working: the .nvm Node installation, /etc/ai-tools/operator.conf, ~/.config/ai-tools,
-# the ai-tools account, each agent's own state under its config directory, and an edited settings.json or managed file
-# as a dated .retired copy (retire_settings_file, retire_managed_files). Each installed agent's npm package leaves
-# the toolchain with the manifest that names it (remove_agent_packages), so a reinstall re-provisions the agents
-# with `atr admin system bootstrap`. Allowlist and git safe.directory pruning for this project are offered
+# _ai_tools_install__stop_agent_sessions -- end every running session ahead of the removal, through the installed stop
+# helper: the uninstall is the operator's decision to end them, so the stop does not ask (updater.rule.md, which holds
+# what the agent packages' %preun does the same way). A helper that is absent or exits non-zero is one warning,
+# and the uninstall goes on. Returns 0.
+_ai_tools_install__stop_agent_sessions() {
+    local helper=/usr/local/libexec/ai-tools/ai-tools-stop status=0
+    log "stopping all agent sessions on this host, across all agents and operators"
+    if [[ ! -x "${helper}" ]]; then
+        warn MSG-P6P3 "WARNING: ${helper} is unavailable. Sessions may still be running. Removal will continue."
+        return 0
+    fi
+    "${helper}" --yes || status=$?
+    (( status == 0 )) \
+        || warn MSG-R6U3 "WARNING: ai-tools-stop exited with status ${status}. Sessions may still be running. Removal will continue."
+    return 0
+}
+
+# End every running session, then disable the nvm-update timer and remove every deployed system and control-plane file.
+# Preserves operator and agent state so a reinstall keeps working: the .nvm Node installation,
+# /etc/ai-tools/operator.conf, ~/.config/ai-tools, the ai-tools account, each agent's own state under its config
+# directory, and an edited settings.json or managed file as a dated .retired copy (retire_settings_file,
+# retire_managed_files). Each installed agent's npm package leaves the toolchain with the manifest that names it
+# (remove_agent_packages), so a reinstall re-provisions the agents with `atr admin system bootstrap`. Allowlist and git
+# safe.directory pruning for this project are offered
 # interactively.
 do_uninstall() {
     printf '\n%sUninstalling the ai-tools Claude Code sandbox%s\n' "${C_BOLD}" "${C_RST}"
+
+    section "Agent sessions"
+    _ai_tools_install__stop_agent_sessions
 
     section "Systemd"
     # The timer's enablement symlink is root-created in a non-agent-writable dir, so `systemctl --user disable` (run
@@ -3554,6 +3575,8 @@ do_uninstall() {
     say "  ${C_DIM}/etc/ai-tools/operator.conf${C_RST} operator bindings"
     say "  ${C_DIM}~/.config/ai-tools/${C_RST}        allowlist and user configuration (unless n above)"
     say "  ${C_DIM}git safe.directory${C_RST}         project registration (unless n above)"
+    say "  ${C_DIM}claimed projects${C_RST}           group ownership, ACLs and files still owned by ${SANDBOX_USER}"
+    say "                             See docs/install/from-source.md for ownership recovery."
     say ""
 }
 

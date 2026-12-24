@@ -1626,7 +1626,11 @@ fi
 exit "${relabel_rc}"
 
 %preun -n ai-tools-agents-claude-code-restricted
-# On final erase, drop the entrypoint file-context rule this package registered and restore
+# On final erase, end every running session first: the removal is the operator's decision to end them, so the stop does
+# not ask, and it does not take a target, so it reaches every agent's sessions (updater.rule.md). An upgrade does not
+# run it. A stop that is absent or exits non-zero is one warning, and the erase goes on.
+#
+# Then drop the entrypoint file-context rule this package registered and restore
 # default labels on what it matched -- the type it names belongs to ai-tools-base, which the host
 # may erase next, and a local rule naming an undefined type breaks later relabels. Runs in %preun,
 # not %postun, because the pattern is read from this package's manifest, which is still on disk
@@ -1635,11 +1639,19 @@ exit "${relabel_rc}"
 # behind keeps an entrypoint a session can exec (toolchain.lib.sh). Run AS the sandbox account, the
 # tree's owner, through ai_tools_sandbox_exec__run_as_sandbox (sandbox-exec.lib.sh: no terminal, no inherited
 # descriptor, a clean environment), offline (npm uninstall does not reach a registry), and best-effort (`|| :`), so
-# the erase completes whatever it prints; a removal deferred under a live session is left for
+# the erase completes whatever it prints; a removal deferred under a session the stop did not end is left for
 # the next update run. The relabel helper's stderr reaches the transaction output: a session open
 # at erase time leaves its config directory labelled, and the restorecon the operator then owes is
 # printed on that stream alone.
 if [ "$1" -eq 0 ]; then
+    echo "ai-tools-agents-claude-code-restricted: stopping all agent sessions on this host, across all agents and operators"
+    if [ -x %{ai_libexecdir}/ai-tools-stop ]; then
+        stop_rc=0
+        %{ai_libexecdir}/ai-tools-stop --yes || stop_rc=$?
+        [ "${stop_rc}" -eq 0 ] || printf 'MSG-R6U3\nai-tools-agents-claude-code-restricted: WARNING: ai-tools-stop exited with status %%s. Sessions may still be running. Removal will continue.\n' "${stop_rc}" >&2
+    else
+        printf 'MSG-P6P3\nai-tools-agents-claude-code-restricted: WARNING: %{ai_libexecdir}/ai-tools-stop is unavailable. Sessions may still be running. Removal will continue.\n' >&2
+    fi
     [ -x %{ai_libexecdir}/ai-tools-relabel-agent ] \
         && %{ai_libexecdir}/ai-tools-relabel-agent --remove claude-code >/dev/null || :
     if [ -r /usr/local/lib/ai-tools/sandbox-exec.lib.sh ] && [ -r /usr/local/lib/ai-tools/toolchain.lib.sh ] && id ai-tools >/dev/null 2>&1; then
@@ -1695,12 +1707,21 @@ exit "${relabel_rc}"
 chmod 3770 /opt/ai-tools/.codex 2>/dev/null || :
 
 %preun -n ai-tools-agents-codex-restricted
-# On final erase, drop the entrypoint file-context rule this package registered (the pattern is
+# On final erase, end every running session first, as the claude-code %%preun does (the reasoning is there); then
+# drop the entrypoint file-context rule this package registered (the pattern is
 # read from this package's manifest, still on disk in %%preun), and remove the skills link the
 # %%post created -- the link to the shared root, or our links inside a host-owned /etc/codex/skills.
 # Anything the host placed there is left as it is; the shared root belongs to the base. The relabel
 # helper's stderr reaches the transaction output, as in the claude-code %%preun.
 if [ "$1" -eq 0 ]; then
+    echo "ai-tools-agents-codex-restricted: stopping all agent sessions on this host, across all agents and operators"
+    if [ -x %{ai_libexecdir}/ai-tools-stop ]; then
+        stop_rc=0
+        %{ai_libexecdir}/ai-tools-stop --yes || stop_rc=$?
+        [ "${stop_rc}" -eq 0 ] || printf 'MSG-R6U3\nai-tools-agents-codex-restricted: WARNING: ai-tools-stop exited with status %%s. Sessions may still be running. Removal will continue.\n' "${stop_rc}" >&2
+    else
+        printf 'MSG-P6P3\nai-tools-agents-codex-restricted: WARNING: %{ai_libexecdir}/ai-tools-stop is unavailable. Sessions may still be running. Removal will continue.\n' >&2
+    fi
     [ -x %{ai_libexecdir}/ai-tools-relabel-agent ] \
         && %{ai_libexecdir}/ai-tools-relabel-agent --remove codex >/dev/null || :
     if [ -r /usr/local/lib/ai-tools/managed-assets.lib.sh ] && command -v bash >/dev/null 2>&1; then
