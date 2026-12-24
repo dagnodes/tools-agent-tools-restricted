@@ -92,12 +92,15 @@ fi
 # Aim the walk at the fixture. The manager-service special case is pointed at a name that does not exist, so no cgroup
 # in the fixture is descended-into rather than emitted. There is no exemption to neutralize: the helper does not spare
 # a cgroup.
-# shellcheck disable=SC2034  # all three are read by the sourced helper
+# shellcheck disable=SC2034  # each of these is read by the sourced helper
 SANDBOX_SLICE="${FIXTURE_SLICE}"
 # shellcheck disable=SC2034
 MANAGER_SERVICE="${FIXTURE_SLICE}/no-such-manager.service"
 # shellcheck disable=SC2034
 CALLER="${PROJECTS_USER}"
+# The uid a run names the user manager by; the restore itself is stubbed.
+# shellcheck disable=SC2034
+SANDBOX_UID=4242
 FORCE_KILL=false
 mkdir -p "${TESTDIR}/project"
 unit_working_directory() { printf '%s' "${TESTDIR}/project"; }
@@ -324,12 +327,91 @@ else
 fi
 
 # Nothing running is a successful stop, not an error -- the idempotence an operator relies on when re-running
-# the command after an interrupted one.
+# the command after an interrupted one. It brings the user manager back as a stop that ended sessions does,
+# so the second run repairs a host whose manager did not come back after the first.
 run_main false
-if (( MAIN_STATUS == 0 )); then
-    pass "re-running the stop with nothing left is exit 0 (the command is idempotent)"
+if (( MAIN_STATUS == 0 )) && [[ -e "${RESTORE_MARKER}" ]]; then
+    pass "re-running the stop with nothing left is exit 0 and restores the user manager"
 else
-    fail "second run: expected exit 0, got ${MAIN_STATUS}: ${MAIN_OUTPUT}"
+    fail "second run: expected exit 0 and a restore, got ${MAIN_STATUS}: ${MAIN_OUTPUT}"
+fi
+
+# ── A process that joins the slice after round 1 ──────────────────────────────────────────────
+# A session launched while the stop runs is met by a later read, not by the selection. The window is held rather
+# than raced: the live reading is wrapped, and its second call, the read after round 1, first moves a process this test
+# parked outside the slice into a cgroup of it. The process ignores SIGTERM, so a grace period would show as time
+# and as a line of its own.
+mkdir -p "${FIXTURE_SLICE}/sess-e.service" "${FIXTURE_SLICE}/sess-late.service"
+GO_E="${TESTDIR}/release-the-payloads-3"
+start_payload "${FIXTURE_SLICE}/sess-e.service" "${GO_E}" 'sleep 300'
+bash -c 'trap "" TERM; while :; do sleep 1; done' >/dev/null 2>&1 &
+late_pid=$!
+disown "${late_pid}" 2>/dev/null || true
+stop_late_payload() { [[ -d "/proc/${late_pid}" ]] && kill -KILL "${late_pid}" 2>/dev/null; return 0; }
+on_teardown stop_late_payload
+touch "${GO_E}"
+READ_CALLS="${TESTDIR}/live-reads"; : > "${READ_CALLS}"
+eval "helper_list_live_cgroups() $(declare -f _ai_tools_stop__list_live_cgroups | tail -n +2)"
+_ai_tools_stop__list_live_cgroups() {
+    printf 'read\n' >> "${READ_CALLS}"
+    if [[ "$(grep -c read "${READ_CALLS}")" == 2 ]]; then
+        printf '%s\n' "${late_pid}" 2>/dev/null > "${FIXTURE_SLICE}/sess-late.service/cgroup.procs" \
+            && printf 'joined\n' >> "${READ_CALLS}"
+    fi
+    helper_list_live_cgroups
+}
+run_main false
+eval "_ai_tools_stop__list_live_cgroups() $(declare -f helper_list_live_cgroups | tail -n +2)"
+if ! grep -q joined "${READ_CALLS}"; then
+    skip "a process that joins the slice after round 1" "not exercised: the process could not be moved into the fixture"
+elif (( MAIN_STATUS == 0 )) && [[ ! -d "/proc/${late_pid}" ]] \
+        && grep -qE '^  KILLED     sess-late\.service .*\(round 2, no grace period\)' <<< "${MAIN_OUTPUT}"; then
+    pass "a process that joins the slice after round 1 is ended by round 2, and the run exits 0"
+else
+    fail "a process that joined after round 1: status ${MAIN_STATUS}, alive=$([[ -d "/proc/${late_pid}" ]] && echo yes || echo no): ${MAIN_OUTPUT}"
+fi
+
+# ── A threaded subtree, as the kernel reads it ────────────────────────────────────────────────
+# A process can hold a thread in a threaded child of its cgroup, where cgroup.procs does not read and cgroup.kill is
+# refused. The domain cgroup over it lists the process and takes the kill for the subtree, so the unit ends as any other
+# does. This is a check of that kernel reading and not of a change to the helper: the fixture proves its own state
+# first, and a host that does not build one is reported as not exercised.
+threaded_unit="${FIXTURE_SLICE}/sess-t.service"
+mkdir -p "${threaded_unit}/workers"
+threaded_state="the kernel did not make the child threaded"
+if printf 'threaded' 2>/dev/null > "${threaded_unit}/workers/cgroup.type"; then
+    /usr/bin/python3 -I -c 'import threading, time
+threading.Thread(target=time.sleep, args=(300,), daemon=True).start()
+time.sleep(300)' >/dev/null 2>&1 &
+    threaded_pid=$!
+    disown "${threaded_pid}" 2>/dev/null || true
+    printf '%s\n' "${threaded_pid}" 2>/dev/null > "${threaded_unit}/cgroup.procs" || true
+    threaded_state="the process did not start a second thread"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        thread_ids=("/proc/${threaded_pid}/task/"*/)
+        (( ${#thread_ids[@]} >= 2 )) && break
+        sleep 0.2
+    done
+    if (( ${#thread_ids[@]} >= 2 )); then
+        thread_id="${thread_ids[1]%/}"; thread_id="${thread_id##*/}"
+        threaded_state="the thread could not be moved into the threaded child"
+        printf '%s\n' "${thread_id}" 2>/dev/null > "${threaded_unit}/workers/cgroup.threads" || true
+        moved_thread=""; read -r moved_thread 2>/dev/null < "${threaded_unit}/workers/cgroup.threads" || true
+        listed_process=""; read -r listed_process 2>/dev/null < "${threaded_unit}/workers/cgroup.procs" || true
+        [[ "${moved_thread}" == "${thread_id}" && -z "${listed_process}" ]] && threaded_state=""
+    fi
+fi
+if [[ -n "${threaded_state}" ]]; then
+    skip "a threaded subtree" "not exercised: ${threaded_state}"
+else
+    pass "the fixture holds a thread in a threaded child whose cgroup.procs does not read (control)"
+    run_main false
+    if (( MAIN_STATUS == 0 )) && [[ ! -d "/proc/${threaded_pid}" ]] \
+            && ! grep -qE 'STILL UP|^MSG-F9U5$' <<< "${MAIN_OUTPUT}"; then
+        pass "a unit with a thread in a threaded child is ended through its domain cgroup, exit 0"
+    else
+        fail "a threaded subtree: status ${MAIN_STATUS}, alive=$([[ -d "/proc/${threaded_pid}" ]] && echo yes || echo no): ${MAIN_OUTPUT}"
+    fi
 fi
 
 # ── The mechanism the guarantee prefers ───────────────────────────────────────────────────────
