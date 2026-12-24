@@ -128,14 +128,30 @@ unit_working_directory() {
 #   The payload's own stdio goes to /dev/null for the same class of reason: it must hold no
 #   descriptor this suite writes results on. `disown` then keeps bash from printing its own
 #   "Killed" job notice when the helper does exactly what the test asked it to.
+#
+# The payload places itself, with its own pid, before it does anything else, so no pid read earlier is ever moved,
+# and one the kernel refuses a place exits. It waits for its release file for a minute at most, so a test that ends
+# early does not leave it behind.
 PAYLOAD_PID=""
 start_payload() {
-    local cgroup_directory="$1" release="$2" body="$3"
-    bash -c "while [[ ! -e '${release}' ]]; do sleep 0.05; done; ${body}" >/dev/null 2>&1 &
+    local cgroup_directory="$1" release="$2" body="$3" listed
+    bash -c "printf '%s\n' \"\$\$\" 2>/dev/null > '${cgroup_directory}/cgroup.procs' || exit 1
+             for (( waited = 0; waited < 1200; waited++ )); do [[ -e '${release}' ]] && break; sleep 0.05; done
+             [[ -e '${release}' ]] || exit 1
+             ${body}" >/dev/null 2>&1 &
     PAYLOAD_PID=$!
-    printf '%s\n' "${PAYLOAD_PID}" > "${cgroup_directory}/cgroup.procs"
     disown "${PAYLOAD_PID}" 2>/dev/null || true
+    for _ in {1..50}; do
+        listed="$(cat "${cgroup_directory}/cgroup.procs" 2>/dev/null)" || listed=""
+        grep -qx "${PAYLOAD_PID}" <<< "${listed}" && return 0
+        sleep 0.1
+    done
+    fail "a payload could not be placed in ${cgroup_directory##*/}"
+    finish || true
+    exit 1
 }
+# wait_for <file> -- wait up to 5 seconds for a payload to write <file>; fails where it did not.
+wait_for() { local _; for _ in {1..50}; do [[ -e "$1" ]] && return 0; sleep 0.1; done; return 1; }
 
 # process_parent <pid> -- PRINT the ppid from /proc/<pid>/stat. Read after the LAST ')', since comm may contain one;
 # the fields there are `state ppid ...`.
@@ -355,7 +371,12 @@ fi
 mkdir -p "${FIXTURE_SLICE}/sess-e.service" "${FIXTURE_SLICE}/sess-late.service"
 GO_E="${TESTDIR}/release-the-payloads-3"
 start_payload "${FIXTURE_SLICE}/sess-e.service" "${GO_E}" 'sleep 300'
-start_payload "${FIXTURE_PARKING}" "${GO_E}" 'trap "" TERM; while :; do sleep 1; done'
+# The parked process joins the slice itself when the test asks for it, and says whether the kernel let it.
+JOIN="${TESTDIR}/join-the-slice"
+start_payload "${FIXTURE_PARKING}" "${JOIN}" "trap '' TERM
+    if printf '%s\n' \"\$\$\" 2>/dev/null > '${FIXTURE_SLICE}/sess-late.service/cgroup.procs'; then touch '${JOIN}.joined'
+    else touch '${JOIN}.refused'; fi
+    for (( i = 0; i < 300; i++ )); do sleep 1; done"
 late_pid="${PAYLOAD_PID}"
 touch "${GO_E}"
 READ_CALLS="${TESTDIR}/live-reads"; : > "${READ_CALLS}"
@@ -363,17 +384,14 @@ eval "helper_read_live_cgroups() $(declare -f _ai_tools_stop__read_live_cgroups 
 _ai_tools_stop__read_live_cgroups() {
     printf 'read\n' >> "${READ_CALLS}"
     if [[ "$(grep -c read "${READ_CALLS}")" == 2 ]]; then
-        if printf '%s\n' "${late_pid}" 2>/dev/null > "${FIXTURE_SLICE}/sess-late.service/cgroup.procs"; then
-            printf 'joined\n' >> "${READ_CALLS}"
-        else
-            printf 'refused\n' >> "${READ_CALLS}"
-        fi
+        touch "${JOIN}"
+        if wait_for "${JOIN}.joined"; then printf 'joined\n' >> "${READ_CALLS}"; fi
     fi
     helper_read_live_cgroups
 }
 run_main false
 eval "_ai_tools_stop__read_live_cgroups() $(declare -f helper_read_live_cgroups | tail -n +2)"
-if grep -q refused "${READ_CALLS}"; then
+if [[ -e "${JOIN}.refused" ]]; then
     skip "a process that joins the slice after round 1" "not exercised: the kernel refused the move into the fixture"
 elif ! grep -q joined "${READ_CALLS}"; then
     fail "the slice was not read again after round 1: $(tr '\n' ' ' < "${READ_CALLS}"), output: ${MAIN_OUTPUT}"
@@ -393,28 +411,21 @@ threaded_unit="${FIXTURE_SLICE}/sess-t.service"
 mkdir -p "${threaded_unit}/workers"
 threaded_state="the kernel did not make the child threaded"
 if printf 'threaded' 2>/dev/null > "${threaded_unit}/workers/cgroup.type"; then
-    printf '%s\n' 'import threading, time' \
-        'threading.Thread(target=time.sleep, args=(300,), daemon=True).start()' 'time.sleep(300)' > "${TESTDIR}/threads.py"
-    # Parked until the move succeeds, so the teardown ends it whichever step fails.
-    start_payload "${FIXTURE_PARKING}" "${TESTDIR}/threads.py" "exec /usr/bin/python3 -I '${TESTDIR}/threads.py'"
-    threaded_pid="${PAYLOAD_PID}" thread_id=""
-    threaded_state="the process did not start a second thread"
-    for _ in {1..25}; do
-        for thread_directory in "/proc/${threaded_pid}/task/"*/; do
-            thread_directory="${thread_directory%/}"
-            [[ "${thread_directory##*/}" == "${threaded_pid}" ]] || thread_id="${thread_directory##*/}"
-        done
-        [[ -n "${thread_id}" ]] && break
-        sleep 0.2
-    done
-    if [[ -n "${thread_id}" ]]; then
-        threaded_state="the kernel refused the process or its thread a place in the threaded subtree"
-        if printf '%s\n' "${threaded_pid}" 2>/dev/null > "${threaded_unit}/cgroup.procs" \
-                && printf '%s\n' "${thread_id}" 2>/dev/null > "${threaded_unit}/workers/cgroup.threads"; then
-            moved_thread=""; read -r moved_thread 2>/dev/null < "${threaded_unit}/workers/cgroup.threads" || true
-            listed_process=""; read -r listed_process 2>/dev/null < "${threaded_unit}/workers/cgroup.procs" || true
-            [[ "${moved_thread}" == "${thread_id}" && -z "${listed_process}" ]] && threaded_state=""
-        fi
+    # Each thread places itself: the process in the domain cgroup, then its second thread in the threaded child.
+    printf '%s\n' 'import os, sys, threading, time' 'unit, ready = sys.argv[1:]' 'def work():' \
+        '    open(unit + "/workers/cgroup.threads", "w").write(str(threading.get_native_id()))' \
+        '    open(ready, "w").write(str(threading.get_native_id()))' '    time.sleep(300)' \
+        'open(unit + "/cgroup.procs", "w").write(str(os.getpid()))' \
+        'threading.Thread(target=work, daemon=True).start()' 'time.sleep(300)' > "${TESTDIR}/threads.py"
+    start_payload "${FIXTURE_PARKING}" "${TESTDIR}/threads.py" \
+        "exec /usr/bin/python3 -I '${TESTDIR}/threads.py' '${threaded_unit}' '${TESTDIR}/thread-ready'"
+    threaded_pid="${PAYLOAD_PID}"
+    threaded_state="the kernel refused the process or its thread a place in the threaded subtree"
+    if wait_for "${TESTDIR}/thread-ready"; then
+        moved_thread=""; read -r moved_thread 2>/dev/null < "${threaded_unit}/workers/cgroup.threads" || true
+        listed_process=""; read -r listed_process 2>/dev/null < "${threaded_unit}/workers/cgroup.procs" || true
+        [[ -n "${moved_thread}" && "${moved_thread}" == "$(cat "${TESTDIR}/thread-ready")" && -z "${listed_process}" ]] \
+            && threaded_state=""
     fi
 fi
 if [[ -n "${threaded_state}" ]]; then
