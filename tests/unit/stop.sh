@@ -961,6 +961,24 @@ unset -f systemctl timeout sleep
 # Stubbed again, so no later case of this file reaches the host's service manager.
 restore_user_manager() { printf 'called\n' >> "${RESTORE_CALLS}"; return 0; }
 
+section "the handback lines"
+
+# A PATH IS ONE WORD OF ITS LINE, AND READS BACK TO ITSELF. The working directory is the account's word, so it can hold
+# a space, a letter outside ASCII or an escape sequence. A shell reads the printed word back; the line is printable
+# ASCII, so an escape does not reach the terminal.
+for handback_path in "/work/český projekt" $'/work/a\e[31mb' "/work/it's \$(here)" /work/plain; do
+    handback_out="$(print_reclaim_guidance "${handback_path}")"
+    handback_word="$(sed -n 's/^      atr projects handback //p' <<< "${handback_out}")"
+    handback_read=()
+    eval "handback_read=( ${handback_word} )" 2>/dev/null || true
+    if [[ "${#handback_read[@]}" -eq 1 && "${handback_read[0]}" == "${handback_path}" ]] \
+            && ! LC_ALL=C grep -q '[^[:print:]]' <<< "${handback_out}"; then
+        pass "the handback line for $(printf '%q' "${handback_path}") is printable ASCII and one word that reads back to the path"
+    else
+        fail "the handback line for $(printf '%q' "${handback_path}") reads: $(printf '%q' "${handback_word}")"
+    fi
+done
+
 # ── The confirmation, which is inverted on purpose ────────────────────────────────────────────
 section "confirmation"
 

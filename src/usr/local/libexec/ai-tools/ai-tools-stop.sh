@@ -1048,8 +1048,13 @@ print_stop_consequences() {
 # WorkingDirectory is routinely a path `atr projects handback` would refuse outright: the account's dbus broker reports
 # `/opt/ai-tools`, the control plane, which the safe-paths backstop protects. Emitting it would offer a remedy
 # that cannot run, offered to an operator mid-incident with no marker to distinguish it from the one that can.
+#
+# THE PATH IS QUOTED AS READ, not after sanitize, which writes `?` for a byte outside printable ASCII and so names
+# another path. `printf %q` under LC_ALL=C is printable ASCII for every byte, so it does not carry a terminal escape,
+# and a shell reads it back to the same path as one word.
 print_reclaim_guidance() {
-    local directory
+    local directory quoted
+    local LC_ALL=C
     local -A seen=()
     local -a targets=()
     for directory in "$@"; do
@@ -1062,7 +1067,8 @@ print_reclaim_guidance() {
     printf '\n  %s\n' "A stopped session cannot run its own session-end handback, so the last turn's"
     printf '  %s\n'   "writes may still be ${SANDBOX_USER}-owned. Hand them back with:"
     for directory in "${targets[@]}"; do
-        printf '  %s\n' "    atr projects handback $(sanitize "${directory}")"
+        printf -v quoted '%q' "${directory}"
+        printf '  %s\n' "    atr projects handback ${quoted}"
     done
 }
 
