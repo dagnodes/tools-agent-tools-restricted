@@ -111,7 +111,10 @@ _ai_tools_ref_index__refuse_deleted_files() {
         printf 'ref-index: %d tracked file(s) are deleted without git rm, so no file was written. ' "${#deleted[@]}"
         printf 'Restore each one (git restore) or stage its deletion (git rm), then run: '
         printf 'bash tools/generators/ref-index.sh generate\n'
-        printf '  %s\n' "${deleted[@]}"
+        for file in "${deleted[@]}"; do
+            if [[ "${file}" == "${RETIRED}" ]]; then file+=" (restore this one: it is the one record of the retired reftags)"; fi
+            printf '  %s\n' "${file}"
+        done
     } >&2
     return 1
 }
