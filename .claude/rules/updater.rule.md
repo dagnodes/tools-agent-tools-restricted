@@ -427,15 +427,19 @@ from the manifests, with no agent name in its code:
   ahead of its network step, `nvm-update` ahead of `install_packages` (so npm's allow-scripts rescan sees the smaller
   tree), and the erase paths — the agent package's `%preun` and `install.sh uninstall` — through the erase form, while
   the manifest that names the package is still on disk, since once it is gone no reader knows the name. The erase paths
-  are best-effort (`|| :`), so the erase completes whatever they print; a removal deferred there is left to the next
-  update run and is then invisible to the readers, which is accepted and stated: an erase under a running session
-  of that agent is the operator's timing to avoid.
+  run `ai-tools-stop --yes` ahead of every other step ([stop](stop.rule.md)): the removal is the operator's decision
+  to end the sessions, so neither path asks, and the stop does not take a target, so removing one agent's package ends
+  every agent's sessions for every operator. A `%preun` runs it on a final erase and not on an upgrade. A stop helper
+  that is absent or exits non-zero is one warning, and the removal goes on. The erase paths are best-effort (`|| :`),
+  so the erase completes whatever they print; a removal deferred there, under a session the stop did not end, is left
+  to the next update run and is then invisible to the readers, which is accepted and stated.
 - **The launcher link goes with the package.** The link is the operator's residue evidence, so a removal that left it
   would keep the wrapper and `atr status` refusing. The bootstrap removes it as root; the updater reaches root
   through the handback bridge's `SYMLINK_REMOVE` verb ([handback-bridge](handback-bridge.rule.md)), the `--remove` form
-  of `ai-tools-launcher-symlink`; the erase paths remove it as root directly. Each caller removes it only once
-  no version directory still holds the package, so a deferral keeps the link and the launch keeps refusing
-  until the package is gone.
+  of `ai-tools-launcher-symlink`; the erase paths remove it as root directly, whatever the erase printed, once
+  the sessions a deferral waits on have been ended. The bootstrap and the updater remove it only once no version
+  directory still holds the package, so a deferral keeps the link and the launch keeps refusing until the package is
+  gone.
 - **Both launch tiers refuse while residue exists**, every agent's launch and not only the disabled one's, under one
   code (`MSG-H4E2`): the wrapper's residue gate on the link, before the executable resolves and before `sudo`,
   and `ai-tools-run` on the tree, before it validates the executable ([launch](launch.rule.md)). `atr status` reports

@@ -27,6 +27,9 @@
 # on the host, the spec parses with an empty stderr, and the two parameter expansions a scriptlet's result turns on are
 # evaluated from the parsed text.
 #
+# Each agent package's %preun is run from the parsed text too, over stubs of the helpers it calls: an erase ends every
+# session ahead of its removal and goes on whatever the stop did, and an upgrade does not stop one.
+#
 # The transaction file trigger of ai-tools-base is run from the parsed text over a stub of the helper it calls,
 # with streams the checkout's own writer prints: what it says at each exit of the check, and that a reading
 # that does not complete is one line. What the line rests on is providers.rule.md's.
@@ -443,6 +446,73 @@ else
         else
             fail "${package}: a failed reconcile exits ${agent_status}, calls [${agent_calls//$'\n'/; }]"
         fi
+    done
+fi
+
+section "each agent package's %preun ends every session ahead of its removal (unit)"
+
+if [[ -z "${parsed:-}" ]]; then
+    note "the agents' %preun" "rpmspec is absent on this host; the scriptlets were not run"
+else
+    # Each body runs as RPM ships it, moved into the testdir as the %post's are. The stop stub records
+    # whether the launcher link still stands, since the link is what the erase removes last, and exits as the case says.
+    # shellcheck disable=SC2016  # the stubs' own expansions
+    printf '%s\n' 'echo "stop $* link=$([ -L "${AGENT_LINK}" ] && echo present || echo gone)" >> "${AGENT_CALLS}"' \
+        'exit "${STOP_STATUS}"' > "${TESTDIR}/stop-stub.sh"
+    # shellcheck disable=SC2016
+    printf '%s\n' 'echo "relabel $*" >> "${AGENT_CALLS}"' > "${TESTDIR}/relabel-remove-stub.sh"
+    # run_agent_preun <package> <launcher> <$1 of the scriptlet> <stop status, or absent>: run the package's %preun, its
+    # output in agent_out, its exit in agent_status, the helpers it called in agent_calls and the launcher link's state
+    # after it in agent_link. Fails without a run on a leftover host path; the P6P3 line names the helper's path in its
+    # text, so it is read apart.
+    run_agent_preun() {
+        local body leftover stop_stub="${TESTDIR}/stop-stub.sh"
+        [[ "$4" == absent ]] && stop_stub="${TESTDIR}/absent-stop"
+        body="$(awk -v header="%preun -n $1" '$0 == header {open=1; next} /^%[a-z]/{open=0} open' <<< "${parsed}")"
+        body="${body//"-x /usr/local/libexec/ai-tools/ai-tools-stop"/"-r ${stop_stub}"}"
+        body="${body//"/usr/local/libexec/ai-tools/ai-tools-stop --yes"/"bash ${stop_stub} --yes"}"
+        body="${body//"-x /usr/local/libexec/ai-tools/ai-tools-relabel-agent"/"-r ${TESTDIR}/relabel-remove-stub.sh"}"
+        body="${body//"/usr/local/libexec/ai-tools/ai-tools-relabel-agent"/"bash ${TESTDIR}/relabel-remove-stub.sh"}"
+        body="${body//"/usr/local/lib/ai-tools"/"${TESTDIR}/absent-library"}"
+        body="${body//"/opt/ai-tools"/"${AGENT_TREE}"}"
+        body="${body//"/etc/codex"/"${AGENT_TREE}/etc-codex"}"
+        body="${body//"/usr/share/ai-tools"/"${AGENT_TREE}/share"}"
+        leftover="$(grep -vE "^[[:space:]]*(#|printf 'MSG-P6P3)" <<< "${body}" | sed "s#${TESTDIR}##g" | grep -E '/(usr/local|opt|etc)/' || true)"
+        [[ -n "${body}" && -z "${leftover}" ]] || { agent_out="not run: ${leftover:-no %preun}" agent_status=-1 agent_calls="" agent_link=""; return; }
+        rm -rf "${AGENT_TREE}"; mkdir -p "${AGENT_TREE}/bin"; ln -s /nonexistent "${AGENT_TREE}/bin/$2"; : > "${AGENT_CALLS}"
+        agent_status=0
+        agent_out="$(STOP_STATUS="$4" AGENT_CALLS="${AGENT_CALLS}" AGENT_LINK="${AGENT_TREE}/bin/$2" \
+            sh -c "${body}" scriptlet "$3" 2>&1)" || agent_status=$?
+        agent_calls="$(cat "${AGENT_CALLS}")"
+        agent_link="$([[ -L "${AGENT_TREE}/bin/$2" ]] && echo present || echo gone)"
+    }
+    # expect_agent_preun <what> <calls> <link> <output line>...: judge the last run, which exits 0 whatever the stop
+    # did.
+    expect_agent_preun() {
+        local what="$1" calls="$2" link="$3" expected; shift 3
+        expected="$(printf '%s\n' "$@")"
+        if [[ "${agent_status}" == 0 && "${agent_calls}" == "${calls}" && "${agent_link}" == "${link}" && "${agent_out}" == "${expected}" ]]; then
+            pass "${what}"
+        else
+            fail "${what}: exit ${agent_status}, link ${agent_link}, calls [${agent_calls//$'\n'/; }], printed [${agent_out//$'\n'/ | }]"
+        fi
+    }
+    for row in "ai-tools-agents-claude-code-restricted claude claude-code" "ai-tools-agents-codex-restricted codex codex"; do
+        read -r package launcher agent <<< "${row}"
+        lead="${package}: stopping all agent sessions on this host, across all agents and operators"
+        run_agent_preun "${package}" "${launcher}" 0 0
+        expect_agent_preun "${package}: an erase ends every session with --yes, ahead of the removal" \
+            $'stop --yes link=present\n'"relabel --remove ${agent}" gone "${lead}"
+        run_agent_preun "${package}" "${launcher}" 1 0
+        expect_agent_preun "${package}: control: an upgrade does not stop a session or remove a path" "" present ""
+        run_agent_preun "${package}" "${launcher}" 0 1
+        expect_agent_preun "${package}: a stop that exits 1 is one warning naming the status, and the removal goes on" \
+            $'stop --yes link=present\n'"relabel --remove ${agent}" gone "${lead}" MSG-R6U3 \
+            "${package}: WARNING: ai-tools-stop exited with status 1. Sessions may still be running. Removal will continue."
+        run_agent_preun "${package}" "${launcher}" 0 absent
+        expect_agent_preun "${package}: a stop helper that is not there is one warning, and the removal goes on" \
+            "relabel --remove ${agent}" gone "${lead}" MSG-P6P3 \
+            "${package}: WARNING: /usr/local/libexec/ai-tools/ai-tools-stop is unavailable. Sessions may still be running. Removal will continue."
     done
 fi
 

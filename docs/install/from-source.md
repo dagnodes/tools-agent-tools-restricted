@@ -278,18 +278,62 @@ atr projects lockdown /path/to/project    # revoke agent access to secrets (sudo
 vs sandbox clone, what each consent prompt grants (including the traverse-only
 parent grant a home-nested project needs), and every recovery/reversal path.
 
-To remove everything installed by this script: `sudo ./install.sh uninstall`.
-It keeps what you configured, and it keeps Node under `/opt/ai-tools/.nvm`;
-each agent's package leaves that toolchain with the manifest that names it,
-so after a reinstall `atr admin system bootstrap` installs the agents you
-enable again. An agent's managed file you edited — codex's
-`/etc/codex/requirements.toml`, for one — is moved aside
-as `<file>.<YYYYMMDD>-<N>.retired` rather than deleted, and the run names each
-sidecar it wrote; a file still matching the copy the package shipped is
-removed. That is what `rpm -e` does with an edited `%config(noreplace)` file,
-and it matters here for a second reason: such a file points at hook scripts
-under `/opt/ai-tools`, which the same uninstall removes, so leaving it live
-would hand a codex you keep a configuration naming scripts that are gone.
+## Remove the install <a id="ref-section-a3j2"></a>
+
+```bash
+atr stop                                       # end every session, and read which projects it names
+atr projects handback --full /path/to/project  # once for each of them
+sudo ./install.sh uninstall                    # or, for the packages: sudo dnf remove 'ai-tools-*'
+```
+
+`--full` includes the trees the handback passes over by default, such
+as `node_modules`. A session the stop lists as `unknown` has no project named,
+so hand back the projects you know it worked in as well. A project another
+operator claimed takes `--for <operator>`, or that operator runs the line. See
+that each one succeeded before you remove: `atr` goes with the install.
+
+**A removal ends every agent session on the host first**, for every agent
+and every operator, without asking: each session gets up to the ten seconds [a
+stop](../sessions/stop.md) gives it and is then killed. That holds
+for `sudo ./install.sh uninstall` and for removing any one agent's package,
+since a stop does not single out an agent. An upgrade does not end a session.
+Where the stop is unavailable or does not end every session, the removal prints
+a warning and continues.
+
+Stopping first yourself is what leaves your files yours. A stopped session can
+end before it hands its last files back; `atr projects handback` does,
+and `atr` leaves with `ai-tools-base` or the source install. A file nobody
+handed back stays owned by `ai-tools`. You can still open it through the access
+the claim gave you, except where the session created it readable by its owner
+alone.
+
+If you removed first, the way back is a reinstall. The account, your project
+registry and each project's group and ACLs were kept, so the handback works
+once the toolchain is there again:
+
+```bash
+sudo ./install.sh install                # or: sudo dnf install ai-tools
+atr admin system bootstrap
+atr projects handback --full /path/to/project
+```
+
+After removing the packages, enrol yourself again before the last line
+([ref-section-m6e2](../rpm-packaging.md#ref-section-m6e2)). The handback
+returns a secret-named file as yours alone, and leaves two kinds of file
+as they are: one with a second hard link, and one on a path your registry
+excludes.
+
+`sudo ./install.sh uninstall` keeps what you configured, and it keeps Node
+under `/opt/ai-tools/.nvm`; each agent's package leaves that toolchain
+with the manifest that names it, so after a reinstall
+`atr admin system bootstrap` installs the agents you enable again. An agent's
+managed file you edited — codex's `/etc/codex/requirements.toml`, for one — is
+moved aside as `<file>.<YYYYMMDD>-<N>.retired` rather than deleted, and the run
+names each sidecar it wrote; a file still matching the copy the package shipped
+is removed. That is what `rpm -e` does with an edited `%config(noreplace)`
+file, and it matters here for a second reason: such a file points at hook
+scripts under `/opt/ai-tools`, which the same uninstall removes, so leaving it
+live would hand a codex you keep a configuration naming scripts that are gone.
 
 ## Files
 

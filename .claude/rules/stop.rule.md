@@ -27,7 +27,7 @@ or disarm it? Every decision in this rule follows from that.
 |---|---|---|---|
 | I1 | A process stays in the cgroup it is in until something writes its pid to a `cgroup.procs`, and a child inherits it across `fork()`. Membership survives `setsid(2)` and the double fork that re-parents to PID 1. | `cgroups(7)` | a kernel that lets a task rewrite its own membership |
 | I2 | Every process of the sandbox account lives under that account's per-user slice, `user-<uid>.slice`. | `systemd-logind(8)` places the account's user manager there, and `ai_tools_sandbox_exec__run_as_sandbox`, the route this project's root code takes to run as the account, places each run's scope there | a process escaping to another slice — needs the user manager, which SELinux denies and DAC-only leaves as a residual; a root process started as the account by another route (a plain `runuser`), which stays in its caller's cgroup |
-| I3 | `SIGKILL` is neither catchable nor blockable, and `cgroup.kill` (Linux ≥ 5.14) delivers it to a whole cgroup **atomically** — one write freezes the cgroup and kills every member including descendants. | `signal(7)`; `cgroups(7)` | no userspace mechanism |
+| I3 | `SIGKILL` is neither catchable nor blockable, and `cgroup.kill` (Linux ≥ 5.14) delivers it to a whole cgroup **atomically** — one write kills every member including descendants, held by the kernel against a concurrent fork and a migration. | `signal(7)`; `cgroups(7)` | no userspace mechanism |
 | I4 | The kernel answers "is anything alive here" itself: `cgroup.events`' `populated` field is 1 while the cgroup **or any descendant** holds a live process. | cgroup v2 interface files | a threaded subtree, where `cgroup.procs` reads fail — handled by reading `cgroup.threads` beside it |
 | I5 | Only root may signal across accounts and write `cgroup.kill`. The sandbox account does not hold a `sudo` rule, and the session runs under `PR_SET_NO_NEW_PRIVS`, which drops `sudo`'s SUID bit outright. | the sudoers drop-in; `ai-tools-run`'s unit properties | an operator adding a rule for the sandbox account |
 | I6 | The set of sessions terminated is decided by cgroup-slice membership alone — no input the account can write reaches that decision, because the command accepts neither a target nor an authorization argument, and the sweep does not exempt any cgroup in the slice. | this command's own grammar; the sweep's enumeration in `ai-tools-stop` | adding a per-project form scoped by anything the account reports |
@@ -102,37 +102,47 @@ The cost is that the user manager is terminated too, and `SIGKILL` leaves `user@
 than restarting it. That is paid back rather than exempted: `restore_user_manager` runs after the kill
 *and* after the verification, restarts the unit, and reports the outcome on its own, so a manager that did not come back
 never changes what the command says about the stop. If it fails, the message names the fix, and the next launch needs it
-before a session can start. A rerun is therefore not silent: the restored manager is back inside the swept slice,
-so a second run terminates and restarts it again. The command is idempotent in end state — no sessions, manager up —
-and not in what it reports, since a silent rerun would cost either an exemption or a name-decided sweep.
+before a session can start. A run that finds the slice empty starts the manager as well, so a rerun repairs a host
+whose manager stayed failed; a dry run and a declined stop do not start it. A rerun is therefore not silent:
+the restored manager is back inside the swept slice, so a second run terminates and restarts it again. The command is
+idempotent in end state — no sessions, manager up — and not in what it reports, since a silent rerun would cost either
+an exemption or a name-decided sweep.
 
-A final sweep re-enumerates after the run and reports a cgroup that became live after being verified empty
-(`AI_TOOLS_RESULT=reappeared`), which is what a mid-run launch looks like from here. Re-running is the remedy.
+**The slice is read again after each round, and the last read decides the exit status.** What the read after the first
+round finds live is ended in a further round, up to `AI_TOOLS_STOP__ROUND_LIMIT`, without a question and without a grace
+period: the consent was for every process in the slice, and the slice had its grace in the first round. A run whose last
+read does not find a live cgroup exits 0, whatever a result line of an earlier round said. One that does find a cgroup
+live exits 1 and names it by the run's own record: one whose last outcome is `alive` did not end under the kill, and any
+other had been emptied by the run or was met by that read first (`AI_TOOLS_RESULT=reappeared`), which is what a mid-run
+launch looks like from here. Re-running is the remedy for the second.
 
 Attribution is best-effort and display-only: a `WorkingDirectory` is read from the account's own user manager,
 so a rogue unit can misreport it, and all that buys is a wrong label in the table and a missing `projects handback`
 line. It cannot affect what is terminated, because the sweep does not consult it. The split into agent sessions, steps
-run as the account and the account's own plumbing (its user manager's `init.scope` and dbus broker) is advisory
-in the same sense: the agent class comes from a unit name, which inside a delegated subtree is the delegatee's
-to choose, so a session can name itself out of the agent class and does not gain an exemption by it. A step is a scope
-directly under the account's slice, outside its user manager: a login session scope (a `sudo -u`, `runuser`
-or `systemctl --user -M` that crossed `pam_systemd`), or a root caller's run as the account. Its row names the program
-its first process runs, its `argv[0]` alone since a command line can carry a credential, read as root from `/proc`
-and reduced to printable ASCII, and the words are the ones the policy unload's refusal uses for that process,
-so a headline that counts zero agent sessions still names the steps it lists. A step scope holding a pid that is
-the complete numeric suffix of a listed agent unit's name is that session's launch scope instead: the launch wrapper's
-`sudo -u` opens it, and `ai-tools-run`, inside it, names the unit for its own pid. It is drawn under that session's row
-with `\_`, as `ps --forest` draws a child, though the link is the unit's name and not process parentage (the user
-manager starts the session unit), and counted with its session, and a scope no listed unit pairs with stays a step. Each
-row carries the first pid its cgroup lists, a launch row the `ai-tools-run` pid that named the unit, and a `BY` column:
-the real uid of the parent of a scope's entry process, the one listed process whose parent is outside the scope, read
-as root from `/proc` and named from `/etc/passwd`. That uid is a kernel credential, the one attribution in the table
-the account cannot write; a session takes its launch scope's. The table closes with the `systemd-cgls` command
-that shows the same cgroups with every process in each, a launch scope's root-owned `sudo` among them. Only an agent row
-carries a project, by its full path, since a directory's name alone does not say which checkout the stop reaches; every
-other row reads `-`. Agent rows are in project order, bytewise, those whose project could not be read last, each
-with its launch scope under it, then the steps and the plumbing; the handback lines after a stop name each project
-by the same path. The headline counts the agent sessions, or the steps where none is listed, and the two lines
+run as the account, cgroups that are not a unit's (`service unknown`) and the account's own plumbing (its user manager's
+`init.scope` and dbus broker) is advisory in the same sense: the agent class comes from a unit name, which inside
+a delegated subtree is the delegatee's to choose, so a session can name itself out of the agent class and does not gain
+an exemption by it. A step is a scope directly under the account's slice, outside its user manager: a login session
+scope (a `sudo -u`, `runuser` or `systemctl --user -M` that crossed `pam_systemd`), or a root caller's run
+as the account. Its row names the program its first process runs, its `argv[0]` alone since a command line can carry
+a credential, read as root from `/proc` and reduced to printable ASCII, and the words are the ones the policy unload's
+refusal uses for that process, so a headline that counts zero agent sessions still names the steps it lists. A step
+scope holding a pid that is the complete numeric suffix of a listed agent unit's name is that session's launch scope
+instead: the launch wrapper's `sudo -u` opens it, and `ai-tools-run`, inside it, names the unit for its own pid. It is
+drawn under that session's row with `\_`, as `ps --forest` draws a child, though the link is the unit's name
+and not process parentage (the user manager starts the session unit), and counted with its session, and a scope
+no listed unit pairs with stays a step. Each row carries the first pid its cgroup lists, or `-` for a live cgroup
+whose `cgroup.procs` does not read, a launch row the `ai-tools-run` pid that named the unit, and a `BY` column: the real
+uid of the parent of a scope's entry process, the one listed process whose parent is outside the scope, read as root
+from `/proc` and named from `/etc/passwd`. That uid is a kernel credential, the one attribution in the table the account
+cannot write; a session takes its launch scope's. The table closes with the `systemd-cgls` command that shows the same
+cgroups with every process in each, a launch scope's root-owned `sudo` among them. Only an agent row carries a project,
+by its full path, since a directory's name alone does not say which checkout the stop reaches; every other row reads
+`-`. Agent rows are in project order, bytewise, those whose project could not be read last, each with its launch scope
+under it, then the steps and the plumbing; the handback lines after a stop name each project by the same path, quoted
+as one shell word, for every session the run met whose directory it could read and that is not live at the last read,
+at exit 0 and at exit 1 alike. The headline counts the agent sessions, or the steps where none is listed, or says
+that the account's own services alone run, or that some processes could not be matched to a service, and the two lines
 under the table and the question state the rest: a stopped session does not run its session-end handback, and the stop
 ends every process in the account's slice and restarts its user manager. The split orders the table, separates
 the counts, and decides which rows carry a `projects handback` line; every class is enumerated, listed and killed
@@ -143,24 +153,27 @@ as its working directory, the control plane, which the protected-paths backstop 
 
 Stated so the guarantee is bounded rather than overstated.
 
-- **Uninterruptible sleep.** A `D`-state task cannot be reaped until its syscall returns; the run reports it
-  as surviving (exit 1). It stays off the CPU meanwhile.
+- **Uninterruptible sleep.** A `D`-state task cannot be reaped until its syscall returns; the run reports its cgroup
+  as still active after the kill (exit 1), which is also how it reports one whose `cgroup.events` it could not read.
+  Such a task stays off the CPU meanwhile.
 - **The helper itself is `SIGKILL`ed mid-run.** An `EXIT` trap narrows the *audit* gap (it covers every signal bash can
   handle) but no mechanism narrows the *state* gap. The remedy is that the command is idempotent: run it again.
   A watchdog would be a second privileged daemon for a case a rerun already answers.
-- **The launch/stop window.** A session launched after the final sweep is outside the command's window. Closing it needs
-  a gate shared with the launcher, which does not exist; for the incident case the operator holds the launch path
-  anyway, and for an adversarial session the answer is a revoked launch grant beside the stop, not a stronger promise
-  here.
+- **The launch/stop window.** A session launched after the last read is outside the command's window, and so is one met
+  by it, which the run reports and does not end. Closing it needs a gate shared with the launcher, which does not exist;
+  for the incident case the operator holds the launch path anyway, and for an adversarial session the answer is
+  a revoked launch grant beside the stop, not a stronger promise here.
 - **Blast radius.** Everything in the account's slice is in scope, including an in-flight toolchain update, a step
   a bootstrap or an uninstall runs as the account, and the account's own user manager. The updater is fail-closed
   on interruption and leaves the previous, trusted version active ([updater](updater.rule.md)), a bootstrap whose step
-  was ended fails and is re-run, and the manager is restarted afterwards. Such a step is listed as a step run
-  as the account, its project `-` in the table and `unknown` on its result line: the account's user manager
-  does not know a system-manager scope.
+  was ended fails and is re-run, and the manager is restarted afterwards. Removing an agent package or the source
+  install runs this command first ([updater](updater.rule.md)). Such a step is listed as a step run as the account, its
+  project `-` in the table and `unknown` on its result line: the account's user manager does not know a system-manager
+  scope.
 - **The manager does not come back.** The restart is best-effort and reported separately. Until it succeeds no *new*
   session starts, since `ai-tools-run` launches each one as a transient unit of that manager, which is nearer
-  to the point of this command than against it; the message names the command that fixes it.
+  to the point of this command than against it; the message names the command that fixes it, and the next stop makes
+  the start again.
 - **Kernel below 5.14 or a cgroup-v1-only host.** Without `cgroup.kill` the fallback re-collects and re-signals
   in a loop, narrowing the fork window without closing it. With no cgroup v2 hierarchy at all the helper **refuses**
   (exit 5) and names the manual command, rather than reporting that no session is running. Both supported EL targets are
@@ -188,8 +201,9 @@ subtree is the delegatee's to choose. Dot-named cgroups are enumerated for the s
 The functions are named for the question they answer, so the kill path reads as prose:
 
 ```
-find_session_cgroups → has_own_tasks → cgroup_pids → cgroup_is_live
-confirm_stop → end_session → terminate_gracefully → kill_outright → restore_user_manager
+_ai_tools_stop__list_live_cgroups → find_session_cgroups → has_own_tasks → cgroup_is_live
+confirm_stop → _ai_tools_stop__end_live_cgroups → end_session → terminate_gracefully → kill_outright
+restore_user_manager → print_reclaim_guidance → _ai_tools_stop__report_live_cgroups
 ```
 
 ### The five phases
@@ -204,29 +218,34 @@ confirm_stop → end_session → terminate_gracefully → kill_outright → rest
   │        descend slices → stop at the first .service/.scope = ONE SESSION    │
   │        the manager service is descended into, emitted only with own tasks  │
   │        NOTHING is exempt -- init.scope is enumerated like anything else    │
+  │  select every cgroup of the walk that reads as live, listed pid or not     │
   │  attribute each unit via WorkingDirectory  (best-effort, DISPLAY ONLY:     │
   │        it selects nothing, so `unknown` costs a label, not a target)       │
   │  classify agent session / launch / step / plumbing  (advisory, DISPLAY     │
   │        ONLY: splits the counts and orders the table; selects nothing)      │
+  │  none live?  → restore the manager, exit 0 (a dry run: exit 0 alone)       │
   └────────────────────────────────────────────────────────────────────────────┘
   ┌ 3. confirm ────────────────────────────────────────────────────────────────┐
   │  the table, then a question naming the whole slice that DEFAULTS TO YES;   │
-  │        consent path recorded                                               │
+  │        consent path decided ahead of the question, and recorded            │
   └────────────────────────────────────────────────────────────────────────────┘
-  ┌ 4. end each session ───────────────────────────────────────────────────────┐
-  │  SIGTERM pass, deepest-first, re-collected each second, up to 10s          │
-  │        → empty?  outcome = terminated                                      │
-  │  SIGKILL pass:  write cgroup.kill (atomic, re-asserted per pass)           │
+  ┌ 4. end each cgroup, in rounds ─────────────────────────────────────────────┐
+  │  round 1, over the cgroups confirmed:                                      │
+  │     SIGTERM pass, deepest-first, re-collected each second, up to 10s       │
+  │        → reads empty?  outcome = terminated                                │
+  │     SIGKILL pass:  write cgroup.kill (atomic, re-asserted per pass)        │
   │                 + validated per-pid kill as the pre-5.14 fallback          │
-  │        → empty?  outcome = killed        else  outcome = alive             │
+  │        → reads empty?  outcome = killed        else  outcome = alive       │
+  │  read the slice again; still live → the next round, SIGKILL pass alone,    │
+  │        no question, up to the bound                                        │
   └────────────────────────────────────────────────────────────────────────────┘
-  ┌ 5. sweep, restore, report ─────────────────────────────────────────────────┐
-  │  re-enumerate the whole slice; any live cgroup → did not complete (exit 1) │
-  │  live but not one the loop reported  → reappeared: a session started       │
-  │                                        mid-run; re-running is the remedy   │
-  │  restart user@<uid>.service -- AFTER verification, reported separately,    │
+  ┌ 5. restore, report ────────────────────────────────────────────────────────┐
+  │  the last read is the verdict: a live cgroup in it → exit 1                │
+  │  restart user@<uid>.service -- AFTER that read, reported separately,       │
   │        never folded into the stop's exit status                            │
-  │  name the projects handback per project terminated                         │
+  │  name the projects handback per project of a session that ended            │
+  │  exit 1: name each live cgroup, as still active after the kill or as       │
+  │        reappeared (re-running is the remedy)                               │
   └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -244,6 +263,19 @@ confirm_stop → end_session → terminate_gracefully → kill_outright → rest
 - **Validate a pid's start time immediately before signalling it** (`/proc/<pid>/stat` field 22), so a pid recycled
   between collection and kill is skipped rather than signalled blind. This is the pre-5.14 path; `cgroup.kill`
   does not signal any pid.
+- **One live reading.** The table, each round and the verdict read one set, the walk filtered by `cgroup_is_live`,
+  so a cgroup the verdict finds live is one an earlier read would have listed in the same state. **An empty listing is
+  checked against the slice itself**, since the walk reads one cgroup after another by its path, so it misses a process
+  that moves between two of them while it reads, and one in a cgroup deeper than a path can name, which the account can
+  bring about on a DAC-only host. Where the walk does not list a cgroup and the slice's own `cgroup.events` reads
+  populated, the slice is the live set, and its `cgroup.kill` reaches every descendant. A pid is not what selects
+  a cgroup: one whose `cgroup.procs` does not read is live without a pid to list, and takes the kill like any other.
+  A pass's result is that reading too, so an empty pid list ends the graceful pass without being its answer.
+- **A cgroup is read by the name the account gave it.** The name is the delegatee's to choose, and it is read bytewise:
+  one trimmed of a trailing space is another path, which reads as removed and so as empty, and under a UTF-8 locale
+  `read` joins a name that ends in an unfinished character to the row after it.
+- **A cgroup removed while it was read is left out of the live set.** systemd removes a finished unit's cgroup at any
+  moment, the read it interrupts answers live, and only an empty cgroup can be removed.
 - **Every liveness read fails closed.** Only one failure means "empty": the file not existing, which is what a completed
   kill looks like, since the cgroup was removed. A permission-unreadable `cgroup.procs` reports LIVE. A threaded cgroup
   — whose `cgroup.procs` read fails while live threads sit in it — is read against `cgroup.threads` (I4), because bash
@@ -252,7 +284,9 @@ confirm_stop → end_session → terminate_gracefully → kill_outright → rest
   when `head` is absent, and reports a stop as complete while the session runs. Every other external in the file fails
   toward doing *less*; that one would fail toward *claiming more*, on the one check the guarantee rests on.
 - **The two attribution calls into the sandbox account's user manager run under `timeout`**, since a stop that hangs is
-  a stop that did not happen; a value the helper cannot interpret degrades to `unknown` ([logging](logging.rule.md)
+  a stop that did not happen, and a round makes its lookups, for the sessions it meets, ahead of its first kill. They
+  are made for agent units alone, which are the rows with a project, and the first unit the manager does not answer
+  for ends them for the run; a value the helper cannot interpret degrades to `unknown` ([logging](logging.rule.md)
   states the reduction it applies before printing one).
 
 ### Degradation policy: two inversions, one reason <a id="ref-section-e8k5"></a>
@@ -279,10 +313,14 @@ conventions are inverted, each for that reason alone:
    and which of them are on the kill path (I7), is stated in the helper's header, beside the code.
 2. **The confirmation defaults to yes.** The principle in [messaging](messaging.rule.md) is unchanged — *the default is
    the safe outcome* — and which outcome is safe is what flips: for the one control whose job is to end a session
-   already running, declining is the failure. A bare Enter, a pipe, a cron run and an absent `msg.lib.sh` all proceed;
-   only a deliberate `n` declines, and `--dry-run` is how the command is looked at without acting. The no-terminal path
-   is a legitimate path here, so the helper records **which** path gave consent (`flag`, `prompt`, `fallback-prompt`,
-   `no-tty`) beside the answer.
+   already running, declining is the failure. A bare Enter, a run without a terminal and an absent `msg.lib.sh` all
+   proceed; only a deliberate `n` declines, and `--dry-run` is how the command is looked at without acting.
+   The no-terminal path is a legitimate path here, so the helper records **which** path gave consent beside the answer,
+   and decides it ahead of the question, the same with `msg.lib.sh` and without it: `--yes` and `AI_TOOLS_ASSUME_YES=1`
+   record `flag`, and a terminal that does not open records `no-tty`, neither asking the library. The question is put
+   on a terminal alone, through the library (`prompt`) or the helper's own read (`fallback-prompt`), and either value
+   states that it was not declined there; whether a typed answer or Enter carried a `prompt` is on the library's audit
+   line.
 
 ## Design notes
 
@@ -301,6 +339,8 @@ the guarantee its row names.
 | Liveness comes from cgroups only | systemd never decides whether something is running ([The decisions inside those phases](#the-decisions-inside-those-phases)) |
 | Attribution is best-effort and display-only | the sweep does not consult it, so a misreported project costs a label rather than a target ([Where containment ends](#where-containment-ends)) |
 | Agent sessions with their launch scopes, steps run as the account and account plumbing are counted apart, advisorily | the agent class comes from a unit name, so it is the account's word; it labels a row and never selects one, a headline that counted four units of scaffolding as four agent sessions misread the incident, one that called a login session scope plumbing hid a process someone started, and one that counted each session's launch scope as a step doubled the work it reported ([Where containment ends](#where-containment-ends)) |
+| A later round does not ask and does not give a grace period | the consent and the grace were the slice's, given in the first round; a second grace is time for work started during the stop ([Where containment ends](#where-containment-ends)) |
+| The rounds have a bound, and what the last read finds is reported | on a DAC-only host the account can start work as fast as a round ends it, so a loop to the end is one the monitored system can hold open ([Where containment ends](#where-containment-ends)) |
 | A second run terminates and restarts the manager again | idempotence is in end state; a silent rerun costs either an exemption or a name-decided sweep ([Where containment ends](#where-containment-ends)) |
 
 ## Quirks
@@ -340,6 +380,6 @@ Known, bounded, and not built:
   through the handback socket, whose peer uid the kernel supplies, so the mapping is not the account's word. A verb,
   a registry, and its lifecycle, deferred because `/exit` covers the routine case ([Who may stop
   what](#who-may-stop-what)).
-- **A launch/stop gate.** A session launched after the final sweep is outside the window; closing that needs
-  the launcher to take the same lock. It would also serialize concurrent stops, whose current cost is duplicate audit
-  events rather than a wrong result.
+- **A launch/stop gate.** A session launched after the last read is outside the window; closing that needs the launcher
+  to take the same lock. It would also serialize concurrent stops, whose current cost is duplicate audit events rather
+  than a wrong result.

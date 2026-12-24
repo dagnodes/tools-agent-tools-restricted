@@ -112,7 +112,8 @@ The values it reduces are a unit name and a session's `WorkingDirectory`, both r
 manager, a step's `argv[0]` and an unexpected cgroup's path, which that account writes as well, and the account name
 the `BY` column reads from `/etc/passwd`; that helper additionally refuses any working directory that is not an absolute
 path, so a value it cannot interpret degrades to `unknown` instead of reaching the operator inside a `projects handback`
-command it is invited to run.
+command it is invited to run. The path in that command is the one value it prints without the reduction, which would
+name another path: it is written with `printf %q` under `LC_ALL=C`, printable ASCII for every byte.
 
 **What the sandbox toolchain prints is untrusted in the same way.** npm, nvm and the install scripts of the packages npm
 installs run from a tree the sandbox account owns, and their output reaches an operator's terminal

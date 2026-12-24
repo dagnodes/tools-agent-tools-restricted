@@ -7256,8 +7256,8 @@ cmd_audit() {
 # exits 1). Because cmd_stop propagates the helper's status, 2 is what a caller reading `stop`'s exit code is told
 # a usage error is (ai-tools(1)) -- and WHICH SIDE refused is an implementation detail of the ordering, not something
 # the caller asked about. Exiting 1 here would report the same mistake as one code from the CLI and another
-# from a direct root call, and 1 already means "a process survived SIGKILL". It splits a leading code off exactly
-# as die() does, so a `stop` refusal carries one.
+# from a direct root call, and 1 already means that a cgroup was still live at the last check. It splits a leading code
+# off exactly as die() does, so a `stop` refusal carries one.
 die_stop_usage() {
     local code=""
     if ai_tools_msg__is_code "${1-}"; then code="$1"; shift; fi

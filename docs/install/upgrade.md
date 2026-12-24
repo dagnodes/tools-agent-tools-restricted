@@ -10,13 +10,15 @@ by hand, and what the daily toolchain update does to a session already running.
 sudo dnf upgrade --refresh 'ai-tools*'
 ```
 
-Upgrade in place, without a `dnf remove` first. `--refresh` forces a metadata
-refresh: root's DNF cache is separate from your user's and can predate
-a just-published release, so a plain `dnf upgrade` may report "Nothing to do"
-on a stale cache even when `dnf list` — reading a newer cache — already shows
-the new version. The command moves every **installed** ai-tools package
-to the new version, and a host running `dnf-automatic` does the same unattended
-once its cache refreshes on schedule.
+Upgrade in place, without a `dnf remove` first: a removal ends every running
+session, an upgrade
+does not ([ref-section-a3j2](from-source.md#ref-section-a3j2)). `--refresh`
+forces a metadata refresh: root's DNF cache is separate from your user's
+and can predate a just-published release, so a plain `dnf upgrade` may report
+"Nothing to do" on a stale cache even when `dnf list` — reading a newer cache —
+already shows the new version. The command moves every **installed** ai-tools
+package to the new version, and a host running `dnf-automatic` does the same
+unattended once its cache refreshes on schedule.
 
 ## What an upgrade leaves for you
 

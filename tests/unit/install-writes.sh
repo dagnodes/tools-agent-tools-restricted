@@ -38,7 +38,9 @@
 # beside a control, and do_install's text is read for the call ahead of the first write and operator_refusal's for none.
 # report_settings_gaps and the merge's refusal are run as root over a kept settings.json: a hook differing in its
 # timeout or its matcher, and a file that is not JSON, each leave the dated .shipped baseline and the line naming system
-# post-upgrade, and a copy dated after the clock leaves none and names the clock.
+# post-upgrade, and a copy dated after the clock leaves none and names the clock. do_uninstall's text is read
+# for the stop of every session ahead of its first removal, and the function that runs it is driven over a helper
+# that succeeds, one that fails and one that is not there.
 #
 # No install and no command of install.sh's but the extracted functions. Skips outside a checkout.
 
@@ -1222,6 +1224,67 @@ else
         fail "a copy dated after the clock: copies ${sg_copies[*]-none}: $(_san "${out}")"
     fi
     rm -rf -- "${sg_dir}"
+fi
+
+# ── the uninstall ends every session first ───────────────────────────────────────────────────────
+# The sessions run on the files the uninstall removes, and the removal is the decision to end them, so do_uninstall runs
+# the stop helper ahead of its first removal and goes on whatever it answers. Read as source order, since do_uninstall
+# acts on the host, and driven for each answer of the helper.
+section "install.sh: the uninstall ends every session ahead of its first removal (unit)"
+# stops_sessions_first <file> : succeed when do_uninstall calls _ai_tools_install__stop_agent_sessions ahead of its
+# first rm, systemctl and removing function.
+stops_sessions_first() {
+    local lines stop_line first_change
+    lines="$(extract_function "$1" do_uninstall | code_lines /dev/stdin)"
+    stop_line="$(grep -m1 -E '^[0-9]+:[[:space:]]+_ai_tools_install__stop_agent_sessions$' <<<"${lines}" || true)"
+    first_change="$(grep -m1 -E '(^|[^[:alnum:]_])(rm|rmdir|systemctl|user_systemctl|retire_managed_files|remove_agent_packages)([[:space:]]|$)' <<<"${lines}" || true)"
+    [[ -n "${stop_line}" && -n "${first_change}" ]] && (( ${stop_line%%:*} < ${first_change%%:*} ))
+}
+printf '%s\n' 'do_uninstall() {' '    rm -f /usr/lib/x' '    _ai_tools_install__stop_agent_sessions' '}' > "${TESTDIR}/stop-order-control.sh"
+if stops_sessions_first "${TESTDIR}/stop-order-control.sh"; then
+    fail "control: the reader accepts a stop after the first removal, so the check below cannot fail"
+else
+    pass "the reader flags a stop after the first removal (control)"
+fi
+stops_sessions_first "${INSTALLER}" && pass "do_uninstall ends every session ahead of its first removal" \
+    || fail "do_uninstall does not call _ai_tools_install__stop_agent_sessions ahead of its first removal"
+closing_lines="$(extract_function "${INSTALLER}" do_uninstall)"
+if [[ "${closing_lines}" == *'claimed projects${C_RST}           group ownership, ACLs and files still owned by ${SANDBOX_USER}"'*'See docs/install/from-source.md for ownership recovery."'* ]]; then
+    pass "the closing list names what a claimed project keeps, and the page that recovers its ownership"
+else
+    fail "the closing list does not name the claimed projects and docs/install/from-source.md"
+fi
+stop_function="$(extract_function "${INSTALLER}" _ai_tools_install__stop_agent_sessions)"
+stop_path=/usr/local/libexec/ai-tools/ai-tools-stop
+if [[ "${stop_function}" != *"helper=${stop_path}"* ]]; then
+    fail "install.sh does not define _ai_tools_install__stop_agent_sessions() in the form this file reads"
+else
+    # run_uninstall_stop <helper path> : the function in a fresh shell under install.sh's strict mode, its output
+    # and `status=<n>` in stop_out.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    run_uninstall_stop() {
+        stop_out="$(bash -c 'set -euo pipefail
+            C_RED="" C_RST="" C_YEL="" C_DIM=""
+            eval "$1"; _ai_tools_install__stop_agent_sessions; printf "status=%s\n" "$?"' _ \
+            "$(extract_function "${INSTALLER}" warn)"$'\n'"$(grep -m1 '^log()' "${INSTALLER}")"$'\n'"${stop_function//"${stop_path}"/"$1"}" 2>&1)" || stop_out+=$'\n'"exit=$?"
+    }
+    stop_lead="  + stopping all agent sessions on this host, across all agents and operators"
+    run_uninstall_stop "${TESTDIR}/absent-stop"
+    if [[ "${stop_out}" == "${stop_lead}"$'\n'"MSG-P6P3"$'\n'"  ! WARNING: ${TESTDIR}/absent-stop is unavailable. Sessions may still be running. Removal will continue."$'\n'"status=0" ]]; then
+        pass "a stop helper that is not there is one warning, and the uninstall goes on"
+    else
+        fail "an absent stop helper: ${stop_out//$'\n'/ | }"
+    fi
+    # Two programs of the host stand in for the helper, since a stub under a noexec /tmp does not run: echo prints
+    # the argument it was given, and false exits 1.
+    run_uninstall_stop "$(type -P echo)"
+    [[ "${stop_out}" == "${stop_lead}"$'\n'"--yes"$'\n'"status=0" ]] \
+        && pass "the uninstall runs the stop with --yes, after the line that says so" \
+        || fail "the uninstall's stop: ${stop_out//$'\n'/ | }"
+    run_uninstall_stop "$(type -P false)"
+    [[ "${stop_out}" == "${stop_lead}"$'\n'"MSG-R6U3"$'\n'"  ! WARNING: ai-tools-stop exited with status 1. Sessions may still be running. Removal will continue."$'\n'"status=0" ]] \
+        && pass "a stop that exits 1 is one warning naming the status, and the uninstall goes on" \
+        || fail "a failed stop: ${stop_out//$'\n'/ | }"
 fi
 
 finish

@@ -86,7 +86,9 @@ A login session scope for every `sudo -u` or `runuser` that crossed
 such as the npm install of `atr admin system bootstrap`, are steps run
 as the account: each row names the program its first process runs, without its
 arguments. The account's `systemd --user`, its `init.scope` and a dbus broker
-are the account's own plumbing, marked `(account plumbing)`. Only an agent
+are the account's own plumbing, marked `(account plumbing)`. A cgroup
+that is not a service's, such as one a session moved a process into on a host
+without SELinux confinement, is marked `(service unknown)`. Only an agent
 session has a project, shown by its full path so you can tell which checkout
 the stop reaches, and the sessions come in project order; every other row reads
 `-` there. The handback lines printed after the stop name each project
@@ -114,12 +116,12 @@ Stop the 1 agent session(s) and every process in the ai-tools account's slice? [
 
 A stop ends a step like the toolchain update: a bootstrap step it ends fails,
 and re-running `atr admin system bootstrap` completes it. A command started
-by hand with `sudo -u` or `runuser` is ended wherever it was, and whether it
-left partial work is for whoever started it to check. Where no agent session is
-running, the headline leads with the steps rather than saying that no session
-is running. `systemd-cgls` shows the processes inside each row, the launch
-scope's `sudo` among them, which a `ps -u ai-tools` leaves out because it runs
-as root.
+by hand with `sudo -u` or `runuser` that is listed as a step is ended too,
+and whether it left partial work is for whoever started it to check.
+Where steps run and no agent session does, the headline leads with the steps
+rather than saying that no session is running. `systemd-cgls` shows
+the processes inside each row, the launch scope's `sudo` among them,
+which a `ps -u ai-tools` leaves out because it runs as root.
 
 The split is **advisory, exactly like attribution, and for the same reason**:
 a unit name inside the delegated subtree is the delegatee's to choose,
@@ -142,13 +144,14 @@ The user manager the first run restored is itself inside the swept slice,
 so the second run finds it, terminates it, and restarts it again:
 
 ```
-No agent session is running.
+No agent session is running. Only the ai-tools user manager and its services are active.
 
   SESSION                                        PID  PROCS  BY         PROJECT
   init.scope                                    1802      2  -          -  (account plumbing)
   the processes in each: systemd-cgls --no-pager -u user-<uid>.slice
 
   The stop ends every process in the ai-tools account's slice and restarts its user manager afterwards.
+Stop all processes in the ai-tools account's slice and restart its user manager? [Y/n] (default: Yes):
 ```
 
 The command is idempotent in **end state** — no sessions, manager up — which is
@@ -156,38 +159,68 @@ what "re-running is the remedy" means. It is not idempotent in what it
 *reports*, and it cannot be without either exempting the manager (a cgroup
 a session could then move into) or letting a name decide what is swept.
 
-> **The confirmation defaults to *yes*.** A bare Enter, a pipe, a cron job
-> and a login banner all proceed; only a deliberate `n` declines. This is
-> the opposite of every other destructive command here, on purpose
+A second run also repairs the first. Where the user manager did not come back,
+the account has no process left to stop, and the run starts the manager
+and says so:
+
+```
+No agent session is running.
+  started    user@<uid>.service  (ai-tools user manager, previously inactive)
+```
+
+No session can start until that manager runs. Where it does not start either,
+the stop prints the command to run and still exits 0:
+
+```
+The ai-tools user manager did not start. New agent sessions cannot start without it. To restore it, run:
+    sudo systemctl reset-failed user@<uid>.service; sudo systemctl start user@<uid>.service
+```
+
+> **The confirmation defaults to *yes*.** A bare Enter proceeds, and so does
+> a run without a terminal to ask, such as a cron job or a monitor;
+> only a deliberate `n` declines. This is the opposite of every other
+> destructive command here, on purpose
 > ([ref-section-e8k5](../../.claude/rules/stop.rule.md#ref-section-e8k5)). Use
 > `--dry-run` to look without acting.
 
-Each session then gets **10 seconds** to exit on `SIGTERM` before it is killed.
-The report says which pass ended it, because that is the most useful line
-in the trail afterwards:
+Each session then gets **up to 10 seconds** to exit on `SIGTERM` before it is
+killed. The report says which pass ended it, because that is the most useful
+line in the trail afterwards:
 
 ```
   stopped    ai-tools-claude-code-4711.service  (/home/<you>/projects/api)
   KILLED     ai-tools-claude-code-4823.service  (/home/<you>/projects/web)  did not exit within 10s
 ```
 
+Then the slice is read again. Whatever is still live, a session launched while
+the stop ran among it, is ended at once: you agreed to end every process
+in the slice, so a later round neither asks nor waits. Its line names
+the round, and a stop that needed one says how it ended:
+
+```
+  KILLED     ai-tools-claude-code-5120.service  (/home/<you>/projects/web)  (round 2, no grace period)
+
+  All sessions stopped. No live cgroups remained after 2 rounds.
+```
+
+That closing line is the one to read where an earlier line says `STILL UP`.
+
 ## Outcomes
 
 | Exit | Meaning | What to do |
 |---|---|---|
 | 0 | stopped and verified gone, or no session was running | reclaim the projects it names ([After a stop: reclaim](#after-a-stop-reclaim)) |
-| 1 | something survived `SIGKILL` | see [A process survived](#a-process-survived-exit-1) |
+| 1 | the final check found a live cgroup or could not verify that every cgroup was empty | see [The stop did not complete](#the-stop-did-not-complete-exit-1) |
 | 2 | usage — an unknown option, or a path (this command does not take a target) | run `atr stop` |
 | 5 | the helper could not run (no cgroup v2, no sandbox account) | a broken host, not a failed stop |
 | 6 | you declined at the confirmation | no session was stopped |
 | 130 | the run was interrupted by a signal | some sessions may be partially stopped; run it again |
 
-Exit 0 means precisely this: every session that existed when the command
-enumerated was terminated and verified gone, and a final re-enumeration found
-no process still live. It does **not** mean none can start afterwards —
+Exit 0 means precisely this: the command's last read of the account's slice
+did not find a live process. It does **not** mean none can start afterwards —
 the residual failure modes are in [the stop
 rule](../../.claude/rules/stop.rule.md) — and it makes **no claim
-about the user manager**, whose restoration is reported on its own line
+about the user manager**: one that did not come back is reported on its own,
 and is not part of this status.
 
 ## After a stop: reclaim
@@ -196,14 +229,25 @@ A stop cannot run the agent's own session-end handback — that hook fires
 when an agent exits on its own terms, not when it is signalled. Files written
 up to the last completed turn were already handed back; the in-flight turn's
 writes may still be owned by the sandbox account. The command names the command
-to run for each project it terminated:
+to run for each project it ended a session in, also where it exits 1:
 
 ```
 atr projects handback /home/<you>/projects/api
 ```
 
-The next session that starts in that project also notices the missing
-clean-exit marker, widens its `.git` reclaim and warns you.
+Each line is for the operator who claimed the project: for another operator's,
+add `--for <operator>` ([Take agent-written files
+back](../projects/handback.md)). Otherwise it runs as printed: a path
+with a space or an accented letter is quoted for the shell, so `český projekt`
+reads `$'\304\215esk\303\275 projekt'`.
+
+A session listed as `unknown` has no such line, since the stop could not read
+which project it was in: run the handback for the projects you know it worked
+in.
+
+The next session of the same agent also hands back `.git`, in its own project
+and in the one the session that was cut off worked in, and tells you when it
+found files there.
 
 ## What a stop does not undo
 
@@ -213,19 +257,43 @@ it pushed to a remote is gone. This rung is **containment, not reversal**.
 If the concern is what a session may still do rather than what it has done,
 stop first and investigate second — that ordering is the point of the rung.
 
-## A process survived (exit 1)
-
-A task only outlives `SIGKILL` while blocked in an uninterruptible kernel call
-(`D` state): a hung NFS mount, a wedged block device, a stalled page fault.
-Worth knowing before you escalate: such a task is off the run queue: it
-consumes no CPU, does not execute a further instruction, and cannot start
-a process — it is stopped in every sense that matters — but only the I/O
-completing or a reboot clears it from the process table.
+## The stop did not complete (exit 1)
 
 ```
-sudo ps -o pid,stat,wchan:20,cmd -u ai-tools
+MSG-F9U5
+The final check found additional activity in the ai-tools account's cgroups. A session may have started or a process may have moved during the stop.
+Run 'atr stop' again. To inspect the running processes first:
+    sudo ps -o pid,stat,cgroup,cmd -u ai-tools
+  UNEXPECTED /sys/fs/cgroup/user.slice/user-<uid>.slice/…/ai-tools-claude-code-5122.service
+```
+
+A session may have started, or a process moved to another cgroup, late
+in the stop. Run it again. If sessions keep appearing, end what launches them
+first.
+
+```
+MSG-W7D3
+After the kill attempt, 1 of 2 cgroups still appeared active. A process may be blocked waiting for I/O, or its cgroup's state could not be verified.
+Inspect the remaining processes with:
+    sudo ps -o pid,stat,wchan:20,cmd -u ai-tools
+  STILL UP   /sys/fs/cgroup/user.slice/user-<uid>.slice/…/ai-tools-claude-code-4711.service
+```
+
+The usual cause is a task blocked in an uninterruptible kernel call: a hung NFS
+mount, a wedged block device, a stalled page fault. `ps` shows it in `D` state,
+and that is how you tell this case from a cgroup the stop could not read. Worth
+knowing before you escalate: a task only outlives `SIGKILL` while it is blocked
+like that. It is off the run queue: it consumes no CPU, does not execute
+a further instruction, and cannot start a process, but only the I/O completing
+or a reboot clears it from the process table. Its kernel stack names what it
+waits for:
+
+```
 sudo cat /proc/<pid>/stack
 ```
+
+Where `ps` shows a process in any other state, do not read it as stopped: run
+the stop again, and treat the account as still active until one exits 0.
 
 ## Reading the trail
 
@@ -238,12 +306,22 @@ sudo journalctl -t ai-tools-stop _UID=0 -n 50
 journalctl -t ai-tools-stop _UID=0 -o json | jq 'select(.AI_TOOLS_RESULT)'
 ```
 
-Recorded: the request and who made it, which path gave consent (`flag`,
-`prompt`, `fallback-prompt`, `no-tty` — the last means nobody was asked,
-which is legitimate and is exactly what you want to see when asking
-why a session stopped at 4am), each session ended and which pass ended it,
-and anything that survived. An interrupted run records that too, so silence
-in the trail is never ambiguous.
+Recorded: the request and who made it, which path gave consent, each session
+ended and which pass ended it, and anything that survived. An interrupted run
+records that too, so silence in the trail is never ambiguous.
+
+The consent is the `AI_TOOLS_CONSENT` field of the journal record. A stop
+over an empty slice does not ask, and does not write one:
+
+| Value | The stop ran because |
+|---|---|
+| `flag` | the request carried its answer: `--yes`, or `AI_TOOLS_ASSUME_YES=1` in the helper's own environment |
+| `no-tty` | no terminal could be asked, so the default held: a cron job, a monitor |
+| `prompt` | the question was put on a terminal and not declined |
+| `fallback-prompt` | the same, on an install whose message library did not load |
+
+`no-tty` is legitimate, and is the one to look for when asking why a session
+stopped at 4am.
 
 One operator ending another operator's work is a thing the trail shows. That is
 deliberate: all sessions run as one shared account, so the trail is

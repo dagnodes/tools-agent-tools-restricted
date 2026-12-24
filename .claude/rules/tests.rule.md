@@ -1041,8 +1041,9 @@ The install action refuses an operator sharing a group with the sandbox account,
 a shell function, ahead of its first write, while `operator_refusal`, which every action asks, does not make a group
 check. `report_settings_gaps` and the merge's refusal are run as root over a kept `settings.json`: a hook differing
 in its timeout or its matcher, and a file that is not JSON, each leave the dated `.shipped` baseline and the line naming
-`system post-upgrade`, and a copy dated after the clock leaves none and names the clock. Each case runs beside its
-control; the file's header lists them.
+`system post-upgrade`, and a copy dated after the clock leaves none and names the clock. `do_uninstall` is read
+for the stop of every session ahead of its first removal, and the function that runs it is driven over a helper
+that succeeds, one that fails and one that is absent. Each case runs beside its control; the file's header lists them.
 
 `install-selinux-walks.sh` runs `selinux/install-selinux.sh`'s account-writable walks, extracted as text, with the tree
 walk and `restorecon` recorded and the live-session reader reading `live`: each walk runs through the library's walk
@@ -1079,7 +1080,9 @@ the checkout's own record writer prints: the one line at each exit of the check,
 stream that does not read whole, and a planted name that stays on that line; and it holds every package's scriptlets
 to not reading a kept file's state themselves. It runs each agent package's `%post` the same way over stubs
 of the helpers: the pin reuse asked for, the assets reconcile run whatever the relabel returned, one failure wording,
-and the relabel's status as the scriptlet's. A scriptlet that seeds or withdraws an asset is held to asking
+and the relabel's status as the scriptlet's. Each agent package's `%preun` is run over stubs too: an erase runs the stop
+with `--yes` while the launcher link still stands, goes on under one warning where the helper is absent or exits
+non-zero, and an upgrade runs neither. A scriptlet that seeds or withdraws an asset is held to asking
 for the changes-only report first, and base's `%post` to one step per operator whose PATH ordering is not settled.
 `spec-atr-names.sh` runs the `ai-tools-base` `%pre` the same way over a fixture tree of the names `atr` takes: each
 of this project's forms passes, the stub in each compression `man` reads among them, each foreign entry exits 1 ahead
