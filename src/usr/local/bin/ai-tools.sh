@@ -6209,12 +6209,12 @@ read_hardlink_inventory() {
     return "${status}"
 }
 
-# report_hardlink_inventory <find-status> <listing>  -- after a removal's deletion, print one `sudo find <mount> -xdev
-# -inum <inode> -ls` for each of the first REMOVE_HARDLINKS_LISTED files of read_hardlink_inventory's <listing>,
-# under one warning stating how many files the tree held and that the type of their other names is the operator's
-# to decide. A <find-status> other than 0, or a line that does not read as an inode and an absolute mount, adds
-# that the read was incomplete, and a read that was incomplete and listed no file is its own warning. Prints nothing
-# where the listing is empty and the read complete.
+# report_hardlink_inventory <find-status> <listing>  -- after a removal's deletion, print one
+# `sudo find <mount> -xdev -inum <inode> -ls` for each of the first REMOVE_HARDLINKS_LISTED files
+# of read_hardlink_inventory's <listing>, under one warning stating how many files the tree held and that the type
+# of their other names is the operator's to decide. A <find-status> other than 0, or a line that does not read
+# as an inode and an absolute mount, adds that the read was incomplete, and a read that was incomplete and listed
+# no file is its own warning. Prints nothing where the listing is empty and the read complete.
 report_hardlink_inventory() {
     local find_status="$1" listing="$2" line inode mount total=0 incomplete=false
     local -a commands=()

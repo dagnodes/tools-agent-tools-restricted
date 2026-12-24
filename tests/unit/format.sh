@@ -33,6 +33,8 @@ source "${ROOT}/tools/lib/assets.sh"
 if ! FORMATTERS="$(ai_tools_dev_assets__resolve_tool formatters)" || ! PC="$(ai_tools_dev_assets__resolve_tool prose-check)"; then
     skip "format" "the pinned tools are not in the cache; run: ${AI_TOOLS_DEV_ASSETS__FETCH_COMMAND}"; finish; exit
 fi
+# shellcheck source=SCRIPTDIR/../../tools/lib/format-scope.sh
+source "${ROOT}/tools/lib/format-scope.sh"
 GATE="${FORMATTERS}/verify-reflow.py"
 if [[ ! -r "${TOOL}" ]]; then
     skip "format" "tool not found at ${TOOL}"; finish; exit
@@ -65,6 +67,10 @@ printf '# %s\nall:\n\ttrue\n' "${long}" > "${repo}/Makefile"
 # A vendored page: in a scope pattern by its extension, and another project's file byte for byte.
 mkdir -p "${repo}/src/usr/local/lib/ai-tools/typesafe"
 printf '# Changelog\n\n%s\n' "${long}" > "${repo}/src/usr/local/lib/ai-tools/typesafe/CHANGELOG.md"
+# The files the scope holds out for now, each in a pattern by its extension.
+for held in "${AI_TOOLS_FORMAT_SCOPE__HELD_OUT[@]}"; do
+    mkdir -p "${repo}/${held%/*}"; printf '# Held\n\n# %s\n' "${long}" > "${repo}/${held}"
+done
 git -C "${repo}" init -q
 git -C "${repo}" config user.email t@example.invalid
 git -C "${repo}" config user.name t
@@ -170,11 +176,12 @@ else
     fail "expected rc 1 with the anchor line reported; rc ${RC}: ${OUT}"
 fi
 # The scope is an explicit list of what the formatter owns. The man page, the binary, the unit file, the log,
-# the Makefile and the vendored page are outside it: counted, and left as written.
-if grep -q '6 file(s) outside the scope left as written' <<<"${OUT}" \
-        && git -C "${repo}" diff --quiet -- page.1 image.webp unit.service notes.log Makefile \
-            src/usr/local/lib/ai-tools/typesafe/CHANGELOG.md; then
-    pass "--all counts the files outside the scope and leaves them as written"
+# the Makefile, the vendored page and the held-out files are outside it: counted, and left as written.
+outside_scope=( page.1 image.webp unit.service notes.log Makefile src/usr/local/lib/ai-tools/typesafe/CHANGELOG.md
+                "${AI_TOOLS_FORMAT_SCOPE__HELD_OUT[@]}" )
+if grep -q "${#outside_scope[@]} file(s) outside the scope left as written" <<<"${OUT}" \
+        && git -C "${repo}" diff --quiet -- "${outside_scope[@]}"; then
+    pass "--all counts the files outside the scope, the held-out ones among them, and leaves them as written"
 else
     fail "a file outside the scope was formatted or not counted: ${OUT}; $(git -C "${repo}" diff --stat)"
 fi

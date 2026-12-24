@@ -40,11 +40,11 @@ if ! CHECKER="$(ai_tools_dev_assets__resolve_tool prose-check)"; then
 fi
 note "checker" "${CHECKER}"
 
-# in_scope <path>: 0 when the root-relative <path> matches a scope pattern and no vendored one, `*` crossing a `/`,
-# as the formatter matches the patterns tools/format.sh hands it.
+# in_scope <path>: 0 when the root-relative <path> matches a scope pattern and neither a vendored nor a held-out one,
+# `*` crossing a `/`, as the formatter matches the patterns tools/format.sh hands it.
 in_scope() {
     local pattern
-    for pattern in "${AI_TOOLS_FORMAT_SCOPE__VENDORED[@]}"; do
+    for pattern in "${AI_TOOLS_FORMAT_SCOPE__VENDORED[@]}" "${AI_TOOLS_FORMAT_SCOPE__HELD_OUT[@]}"; do
         [[ "$1" == ${pattern} ]] && return 1
     done
     for pattern in "${AI_TOOLS_FORMAT_SCOPE__PATTERNS[@]}"; do
@@ -117,6 +117,9 @@ write_fixture() {  # write_fixture <text>: the in-scope files, each holding <tex
 write_fixture "${long}"
 printf '#!/usr/bin/env bash\n# %s\n' "${long}" > "${repo}/src/usr/local/lib/ai-tools/typesafe/client.sh"
 printf '[Unit]\n# %s\nDescription=x\n' "${long}" > "${repo}/unit.service"
+for held in "${AI_TOOLS_FORMAT_SCOPE__HELD_OUT[@]}"; do
+    mkdir -p "${repo}/${held%/*}"; printf '# %s\n\n%s\n' "${long}" "${long}" > "${repo}/${held}"
+done
 git -C "${repo}" init -q
 git -C "${repo}" add -A
 printf '# Untracked\n\n%s\n' "${long}" > "${repo}/notes.md"
@@ -134,6 +137,9 @@ assert_grep "docs/page.md:3: document-width \[149>79\]" "${WIDTH_OUT}" \
 assert_grep "src/etc/x.conf:1: header-width \[151>72\]" "${WIDTH_OUT}" \
     "TEST-PW-02-header: a config header is reported at 72"
 refute_grep "typesafe/" "${WIDTH_OUT}" "TEST-PW-03-vendored: a vendored file is not measured"
+for held in "${AI_TOOLS_FORMAT_SCOPE__HELD_OUT[@]}"; do
+    refute_grep "${held}" "${WIDTH_OUT}" "TEST-PW-03-held-out: ${held##*/}, which the scope holds out, is not measured"
+done
 refute_grep "unit.service" "${WIDTH_OUT}" "TEST-PW-03-outside: a file outside the scope is not measured"
 refute_grep "notes.md" "${WIDTH_OUT}" "TEST-PW-03-untracked: an untracked file is not measured"
 

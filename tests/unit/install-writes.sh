@@ -126,8 +126,9 @@ fi
 # The name stays plantable between the reader and the next step, so the keep prompt is reached only inside the branch
 # the reader passed (a file planted after a set-aside is never offered to keep_existing), and the shipped file is
 # installed with `-T`, which replaces a symlink planted at the name and refuses a directory there, where a plain install
-# writes into the directory the link names. settings_keep_shape <file>: print `keep=<nested|flat|none>
-# install=<T|plain|none>`, reading the keep call's indentation against the reader's `if` line as its nesting.
+# writes into the directory the link names. settings_keep_shape <file>: print
+# `keep=<nested|flat|none> install=<T|plain|none>`, reading the keep call's indentation against the reader's `if` line
+# as its nesting.
 settings_keep_shape() {
     local lines reader_line keep_line install_line reader_indent keep_indent keep=none install=none
     lines="$(code_lines "$1")"

@@ -55,8 +55,8 @@ fixture tab-comment     "% ${T}/N"$'\t'"# disabled" "@ ${T}/N/o"
 # A '%' line whose path carries a space and a '#' is quoted; blocked_path is the path the quotes hold.
 fixture space-hash      "% \"${T}/P dir#1\""
 
-# The table: fixture | path | state | own | enclosing | enclosing_state | blocked | blocked_kind | nested
-# | blocked_path, with @ for the fixture tree.
+# The table's columns: fixture, path, state, own, enclosing, enclosing_state, blocked, blocked_kind, nested
+# and blocked_path, with @ for the fixture tree.
 TABLE="$(cat <<'ROWS'
 nested-excluded | @/A          | enabled      | project  | -         | -        | -                | -        | 1 | -
 nested-excluded | @/A/vendor   | excluded     | excluded | @/A       | enabled  | -                | -        | 0 | -

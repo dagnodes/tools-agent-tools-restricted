@@ -549,20 +549,21 @@ to the filler for the kind the checker names, at the column it names — a page 
 at 120, a header under `src/etc/` at 72 — while a generated page (one carrying the ignore-file marker) is reported
 as skipped with its kind and left as it was, since the failure it exists to prevent is the comment filler pointed
 at a page. What may be formatted at all is the explicit scope `tools/lib/format-scope.sh` declares for the front door:
-a unit file, a log and a Makefile in the fixture are outside it, so `--all` counts and leaves them, a man page
-and a binary never reach the checker, and a file named on the command line is reported and skipped, as is a path outside
-the repository, while a named path is read from the directory the command was run in. The scope rule is pinned from both
-sides: with no file named, only the paragraph a diff touched is filled and an over-width paragraph the commit already
-held is left, `--files` fills that one too, an untracked file is filled whole either way, and `--all` warns first. Its
-exit status is pinned as the closing report's: 0 when no measured line is left over its column, 1 while a line no filler
-can shorten remains or a filler refused a file, which is reported with its reason and left as it was. Its last case,
-which the release's suite does not carry yet, runs a copy of the pinned formatter over its own two shell tools: each is
-one function called on its last line, which bash parses whole, so the fill that rewrites the file under the running bash
-does not end the run mid-line. `fill-markdown.sh` is its Markdown counterpart, and pins the filler
-(`formatters/fill-markdown.py`, given the checker with `--checker`) together with the gate that proves a reflow pure
-(`formatters/verify-reflow.py`), because a defect in either looks the same from outside: one fixture carries every shape
-found by rehearsing the filler on real pages — frontmatter, a nested fence, a multi-line HTML comment, a list item
-with an indented continuation, a wide marker, an indented code block, a table, a blockquote with an
+a unit file, a log and a Makefile in the fixture are outside it, and so is a file the scope holds out for now,
+so `--all` counts and leaves them, a man page and a binary never reach the checker, and a file named on the command line
+is reported and skipped, as is a path outside the repository, while a named path is read from the directory the command
+was run in. The scope rule is pinned from both sides: with no file named, only the paragraph a diff touched is filled
+and an over-width paragraph the commit already held is left, `--files` fills that one too, an untracked file is filled
+whole either way, and `--all` warns first. Its exit status is pinned as the closing report's: 0 when no measured line is
+left over its column, 1 while a line no filler can shorten remains or a filler refused a file, which is reported
+with its reason and left as it was. Its last case, which the release's suite does not carry yet, runs a copy
+of the pinned formatter over its own two shell tools: each is one function called on its last line, which bash parses
+whole, so the fill that rewrites the file under the running bash does not end the run mid-line. `fill-markdown.sh` is
+its Markdown counterpart, and pins the filler (`formatters/fill-markdown.py`, given the checker with `--checker`)
+together with the gate that proves a reflow pure (`formatters/verify-reflow.py`), because a defect in either looks
+the same from outside: one fixture carries every shape found by rehearsing the filler on real pages — frontmatter,
+a nested fence, a multi-line HTML comment, a list item with an indented continuation, a wide marker, an indented code
+block, a table, a blockquote with an
 alert line, a `prose-check: ignore` line, a dash after a token wider than the column, and inline code spans placed
 where a greedy break lands inside them — and the filler must reflow it to a state the gate passes and the checker's
 `--wrap` finds complete (a filler that copies a region through leaves a clean gate and an over-width line), while each
@@ -589,23 +590,24 @@ so a target that moved, was renamed, or was deleted is reported rather than poin
 a valid index, so the lockstep half is green before the first reftag. Over repositories of its own it then drives
 what the wrapper decides for `generate` ([ref-section-m8p3](messaging.rule.md#ref-section-m8p3)): the row a dropped code
 takes where the merge base's index holds it, on a branch, on `develop`, against `origin/develop` alone and with either
-`develop` behind the other, and does not take where the branch minted it; the run before a first commit, which has no
-baseline; and each refusal, with the index and the retired file compared byte for byte, since a run that went on would
-change both. Its last section drives the one finding the **wrapper** holds rather than the tool — a runtime message
-carrying a URL, a Markdown link, or an HTML anchor ([messaging](messaging.rule.md)) — which is repository knowledge
-on both counts: the emit chokepoints are this tree's, and a message string is not prose, so the checker that skips
-a quoted span never reads it. Each link shape is driven with the resolvable form beside it, a non-ASCII URL among them,
-since matching is on the ASCII delimiter a link needs and not on what a URI may contain; the pair that must stay silent
-is an ordinary message a looser pattern would report — a page name in parentheses, and an option set carrying a pipe.
-Every case id in this file carries the `TEST-` prefix, so a result line is told from a reftag or a message code
-at a glance. `prose-width.sh` is the width gate: it holds every tracked file in the scope `tools/lib/format-scope.sh`
-declares to its column through the pinned checker, counting the `comment-width`, `document-width` and `header-width`
-findings alone, since `--wrap` also runs the prose checks that belong to the writing pass. It runs the checker and not
-the formatter, because a gate does not write. Its fixture proves the gate before the tree is read: one over-width line
-of each kind is reported with its file, line and column; a vendored file, a file outside the scope and an untracked
-page, each over its column, are not measured; the corrected form passes; and a path the checker cannot read, or a tree
-git cannot list, fails the gate rather than reading as a clean one. `diagrams.sh` holds the diagrams to their placement
-rule ([docs-pages](docs-pages.rule.md)): each SVG under `docs/static/diagrams/` is what its layout
+`develop` behind the other, and does not take where the branch minted it; the run before a first commit,
+which has no baseline; and each refusal, with the index and the retired file compared byte for byte, since a run
+that went on would change both. Its last section drives the one finding the **wrapper** holds rather than the tool —
+a runtime message carrying a URL, a Markdown link, or an HTML anchor ([messaging](messaging.rule.md)) — which is
+repository knowledge on both counts: the emit chokepoints are this tree's, and a message string is not prose,
+so the checker that skips a quoted span never reads it. Each link shape is driven with the resolvable form beside it,
+a non-ASCII URL among them, since matching is on the ASCII delimiter a link needs and not on what a URI may contain;
+the pair that must stay silent is an ordinary message a looser pattern would report — a page name in parentheses,
+and an option set carrying a pipe. Every case id in this file carries the `TEST-` prefix, so a result line is told
+from a reftag or a message code at a glance. `prose-width.sh` is the width gate: it holds every tracked file
+in the scope `tools/lib/format-scope.sh` declares to its column through the pinned checker, counting
+the `comment-width`, `document-width` and `header-width` findings alone, since `--wrap` also runs the prose checks
+that belong to the writing pass. It runs the checker and not the formatter, because a gate does not write. Its fixture
+proves the gate before the tree is read: one over-width line of each kind is reported with its file, line and column;
+a vendored file, a file the scope holds out, one outside it and an untracked page, each over its column,
+are not measured; the corrected form passes; and a path the checker cannot read, or a tree git cannot list, fails
+the gate rather than reading as a clean one. `diagrams.sh` holds the diagrams to their placement rule
+([docs-pages](docs-pages.rule.md)): each SVG under `docs/static/diagrams/` is what its layout
 in `tools/generators/diagrams.py` draws, through the generator's `stale` verb, each is embedded by a page
 whose embedding resolves, each diagram follows its `ref-diagram-` caption, and a Mermaid block or an SVG embedding sits
 in `README.md` or under `docs/` alone. A copy of the generator and a fixture repository first show each finding
@@ -617,50 +619,50 @@ refuses the run with every file as it was; over a copy of the checkout, every re
 the checkout holds. That half skips outside a git checkout, since the selftest image copies part of the tree and leaves
 out the files the pages link to, and CI's `dev-tools` job runs it over the runner's checkout. `license-texts.sh` holds
 each licence text under `LICENSES/` to the SHA-256 of the SPDX License List's copy, the variant the SPDX headers name,
-and the root `LICENSE` to `LICENSES/AGPL-3.0-only.txt`, since REUSE lint does not read a licence text; a file without
-a pin and a pin without a file each fail. `dev-assets.sh` holds `tools/lib/assets.sh` to reading a tool from its pin
-alone, and holds that its callers do not read a fallback with the cache empty; its header lists the refusals it drives.
-It also holds the cache at `0700` under the user's own home, and a checkout variable to resolving with a `BYPASS` line.
-Its control is the release `fetch` placed in the invoking user's cache, served to a stubbed download, so the file runs
-without a network. `cli-verbs.sh` is the same shape one layer in: a pure text check that the CLI's four **gating
-tables** — `OPERATOR_VERBS`, `ROOT_ALLOWED_VERBS`, `BOOTSTRAP_EXEMPT_VERBS`, `FOR_ALLOWED_VERBS` — still describe
-the verbs it dispatches. The failure it exists for is silent and one-directional: a verb added to the dispatcher
-and forgotten in `OPERATOR_VERBS` runs for an unenrolled caller, with no message to say so until a root helper refuses
-it midway. So every dispatched verb must be classified — operator-acting, or in the informational set the test names —
-no verb may be both operator-acting and root-allowed, no table may name a verb the dispatcher no longer has,
-and the help must list exactly what the dispatcher accepts. Its last check asserts required **content** rather than
-consistency: `--help` and `--version` must be in `BOOTSTRAP_EXEMPT_VERBS`, because a CLI that cannot print its own usage
-on an unprovisioned host leaves the gate's refusal as the only route to the provisioning command — a regression visible
-only on the host nobody develops against. `cli-agent-set.sh` drives the gate those tables surround, `require_bootstrap`,
-and the `status` section that reports the same read: the CLI is sourced as the projects user with the resolver's two
-hooks and `AI_TOOLS_LAUNCHER_DIR` pointed at fixtures, and every read is asserted in its fail direction — any enabled
-agent's link passes, an enabled set with no link refuses naming the bootstrap command, an empty allowlist,
-an allowlisted name with no manifest, and a group-writable manifest directory each refuse with the resolver's reason (a
-link present for the agent that directory names notwithstanding), and the report names each agent as the gate decided
-it. Its last section drives the entrypoint half of that report through three further fixture hooks — the pin, stale-mark
-and label record directories, so the label line under each pin reads from a fixture too — where what must not happen is
-the opposite of a refusal: a pin a reconciliation declined to re-record is left standing and reads, on its own,
-as a verification that succeeded. So the tier line is asserted as a control, then the mark replacing it and counting
-toward the exit status, then a mark saying anything but `stale` leaving the line as it was — the record grammar
-deciding, rather than the file's presence. A pin whose checksum does not read beside a valid `VERSION`,
-and a dangling-link pin, each read `PIN UNREADABLE` and count toward the exit status, and the dangling link is not read
-as an absent pin. Each reader the section's lines call — the pin, the stale mark, the pin's kind, the label record — is
-removed after the CLI loaded it, through `cmd_status`, which must exit 5 under the section's code with no tier line
-and the later sections still printed, beside the same run with every reader as the control; the label reader is removed
-for an agent with no manifest URL and no pin as well, whose failed label record is reported and counted and an applied
-one reported, the verification-policy reader for an unpinned agent on a host requiring verification, which must not read
-as not blocked, and the label line's own guard keeps its code when it is called alone. A further section drives
-the Version section's Node line against fixture links: the version a link points into is the one named, two links naming
-different versions are reported as such, and a link outside the versioned shape claims none. Its closing section drives
-`cmd_status` whole, the host-reading sections stubbed to a known answer, over the exit fold `ai-tools-records(5)`
-states: a section that read a fault exits 4, the service registry's readers removed after the CLI loaded them exits 5
-under its code with the later sections still printed, a section returning its unreadable status exits 5, a fault beside
-an unreadable reading exits 5, and the PATH ordering reader, the provider lister it reads launchers
-from and the managed-files reader each removed exit 5 under their section's code. The PATH ordering section run as root
-prints each launcher `n/a` and no remedy, beside the projects user's run naming the remedy as the control. Its last
-section drives the Caches section over fixture state files: each verdict the library counts returns 1 with the library's
-remedy under the line, an overdue cache returns 0 with the line its recorded reason selects, and an empty file
-and a value forged with a control byte read as `?` and are not counted.
+and the root `LICENSE` to `LICENSES/AGPL-3.0-only.txt`, since REUSE lint does not read a licence text; a file
+without a pin and a pin without a file each fail. `dev-assets.sh` holds `tools/lib/assets.sh` to reading a tool from its
+pin alone, and holds that its callers do not read a fallback with the cache empty; its header lists the refusals it
+drives. It also holds the cache at `0700` under the user's own home, and a checkout variable to resolving
+with a `BYPASS` line. Its control is the release `fetch` placed in the invoking user's cache, served to a stubbed
+download, so the file runs without a network. `cli-verbs.sh` is the same shape one layer in: a pure text check
+that the CLI's four **gating tables** — `OPERATOR_VERBS`, `ROOT_ALLOWED_VERBS`, `BOOTSTRAP_EXEMPT_VERBS`,
+`FOR_ALLOWED_VERBS` — still describe the verbs it dispatches. The failure it exists for is silent and one-directional:
+a verb added to the dispatcher and forgotten in `OPERATOR_VERBS` runs for an unenrolled caller, with no message to say
+so until a root helper refuses it midway. So every dispatched verb must be classified — operator-acting,
+or in the informational set the test names — no verb may be both operator-acting and root-allowed, no table may name
+a verb the dispatcher no longer has, and the help must list exactly what the dispatcher accepts. Its last check asserts
+required **content** rather than consistency: `--help` and `--version` must be in `BOOTSTRAP_EXEMPT_VERBS`, because
+a CLI that cannot print its own usage on an unprovisioned host leaves the gate's refusal as the only route
+to the provisioning command — a regression visible only on the host nobody develops against. `cli-agent-set.sh` drives
+the gate those tables surround, `require_bootstrap`, and the `status` section that reports the same read: the CLI is
+sourced as the projects user with the resolver's two hooks and `AI_TOOLS_LAUNCHER_DIR` pointed at fixtures, and every
+read is asserted in its fail direction — any enabled agent's link passes, an enabled set with no link refuses naming
+the bootstrap command, an empty allowlist, an allowlisted name with no manifest, and a group-writable manifest directory
+each refuse with the resolver's reason (a link present for the agent that directory names notwithstanding),
+and the report names each agent as the gate decided it. Its last section drives the entrypoint half of that report
+through three further fixture hooks — the pin, stale-mark and label record directories, so the label line under each pin
+reads from a fixture too — where what must not happen is the opposite of a refusal: a pin a reconciliation declined
+to re-record is left standing and reads, on its own, as a verification that succeeded. So the tier line is asserted
+as a control, then the mark replacing it and counting toward the exit status, then a mark saying anything but `stale`
+leaving the line as it was — the record grammar deciding, rather than the file's presence. A pin whose checksum
+does not read beside a valid `VERSION`, and a dangling-link pin, each read `PIN UNREADABLE` and count toward the exit
+status, and the dangling link is not read as an absent pin. Each reader the section's lines call — the pin, the stale
+mark, the pin's kind, the label record — is removed after the CLI loaded it, through `cmd_status`, which must exit 5
+under the section's code with no tier line and the later sections still printed, beside the same run with every reader
+as the control; the label reader is removed for an agent with no manifest URL and no pin as well, whose failed label
+record is reported and counted and an applied one reported, the verification-policy reader for an unpinned agent
+on a host requiring verification, which must not read as not blocked, and the label line's own guard keeps its code
+when it is called alone. A further section drives the Version section's Node line against fixture links: the version
+a link points into is the one named, two links naming different versions are reported as such, and a link outside
+the versioned shape claims none. Its closing section drives `cmd_status` whole, the host-reading sections stubbed
+to a known answer, over the exit fold `ai-tools-records(5)` states: a section that read a fault exits 4, the service
+registry's readers removed after the CLI loaded them exits 5 under its code with the later sections still printed,
+a section returning its unreadable status exits 5, a fault beside an unreadable reading exits 5, and the PATH ordering
+reader, the provider lister it reads launchers from and the managed-files reader each removed exit 5 under their
+section's code. The PATH ordering section run as root prints each launcher `n/a` and no remedy, beside the projects
+user's run naming the remedy as the control. Its last section drives the Caches section over fixture state files: each
+verdict the library counts returns 1 with the library's remedy under the line, an overdue cache returns 0 with the line
+its recorded reason selects, and an empty file and a value forged with a control byte read as `?` and are not counted.
 
 `launch-wrapper.sh` drives the gate library every agent's wrapper runs (`launch-wrapper.lib.sh`, see
 [launch](launch.rule.md)), one gate at a time and each in its fail direction, as the account the case is

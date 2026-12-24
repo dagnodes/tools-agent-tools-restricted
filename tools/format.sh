@@ -9,9 +9,9 @@
 #
 # The formatter, its fillers and the checker are resolved through tools/lib/assets.sh, so no copy of either lives
 # in this tree; with a pin not in the cache it exits 1 naming the fetch command. What the formatter does
-# with the options is its own header's. tools/lib/format-scope.sh declares the three facts the formatter does not
-# resolve from a path, each as `AI_TOOLS_FORMAT_SCOPE__<NAME>`, and tests/unit/prose-width.sh reads the same
-# declarations, so the width gate measures the files this front door formats:
+# with the options is its own header's. tools/lib/format-scope.sh declares the facts the formatter does not resolve
+# from a path, each as `AI_TOOLS_FORMAT_SCOPE__<NAME>`, and tests/unit/prose-width.sh reads the same declarations,
+# so the width gate measures the files this front door formats:
 #
 # - `PATTERNS`, the path patterns this repository owns: a page, a source file's comment prose, a policy source's,
 #   a config header. A tracked file outside them -- a systemd unit, the spec, a Containerfile, a Makefile, a filter
@@ -21,6 +21,7 @@
 #   not one: its rule lines are read by sudo, not wrapped.
 # - `VENDORED`: the decide command is a release another project signs, held byte for byte to
 #   tools/generators/typesafe-client.pin, so it is out of every scope.
+# - `HELD_OUT`: the files left as written for now, out of every scope as well, with the reason beside them.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,5 +38,5 @@ fi
 
 options=( --checker "${checker}" --config-header "${AI_TOOLS_FORMAT_SCOPE__CONFIG_HEADERS}" )
 for pattern in "${AI_TOOLS_FORMAT_SCOPE__PATTERNS[@]}"; do options+=( --scope "${pattern}" ); done
-for pattern in "${AI_TOOLS_FORMAT_SCOPE__VENDORED[@]}"; do options+=( --skip "${pattern}" ); done
+for pattern in "${AI_TOOLS_FORMAT_SCOPE__VENDORED[@]}" "${AI_TOOLS_FORMAT_SCOPE__HELD_OUT[@]}"; do options+=( --skip "${pattern}" ); done
 exec bash "${formatters}/format.sh" "${options[@]}" "$@"
