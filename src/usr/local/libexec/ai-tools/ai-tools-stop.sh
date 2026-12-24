@@ -26,7 +26,7 @@
 #      the sandbox account's user manager -- run under `timeout`, since a stop that hangs is a stop
 #      that did not happen. NO project library is load-bearing here: this helper does not take any
 #      input deciding WHICH sessions to stop, so there is no input left for one to gate.
-#   2. THE CONFIRMATION DEFAULTS TO YES (messaging.rule.md requires NO). A pipe, a cron run, an
+#   2. THE CONFIRMATION DEFAULTS TO YES (messaging.rule.md requires NO). A run without a terminal, an
 #      absent msg.lib.sh and a bare Enter all proceed; only a deliberate `n` declines. `--dry-run`
 #      is how this command is looked at without acting.
 #
@@ -36,7 +36,7 @@
 # UNIT cgroup is the unit of work. The graceful pass is SIGTERM, deepest-first, re-collected each second; the kill pass
 # writes `cgroup.kill` (atomic, 5.14+) with a start-time-validated per-pid loop as the older-kernel fallback. The slice
 # is read again afterwards, and what is still live is ended in a further round without a grace,
-# up to AI_TOOLS_STOP__MAX_ROUNDS; the last read decides the exit status. Liveness is read from the kernel --
+# up to AI_TOOLS_STOP__ROUND_LIMIT; the last read decides the exit status. Liveness is read from the kernel --
 # `cgroup.events`, `cgroup.procs`, /proc -- and never from systemd, which is used for exactly one thing: reading
 # a unit's WorkingDirectory to attribute a session to a project, which is best-effort, is REPORTED rather than acted
 # on, and never decides whether something is running or whether it is stopped. Every liveness read fails CLOSED. Nothing
@@ -106,7 +106,7 @@ readonly REAP_SECONDS=5
 # How many rounds a run makes over the slice: the first over the cgroups the operator confirmed, each later one
 # over what the read after the round before it found live. A bound and not a loop to the end, since on a DAC-only host
 # the account can start work as fast as a round ends it; the read after the last round is the verdict's.
-readonly AI_TOOLS_STOP__MAX_ROUNDS=3
+readonly AI_TOOLS_STOP__ROUND_LIMIT=3
 
 STOP_EXIT_REACHED=false
 
@@ -674,15 +674,30 @@ cgroup_is_live() {
 }
 
 # _ai_tools_stop__list_live_cgroups -- PRINT each cgroup of the walk that cgroup_is_live reads as live, one per line,
-# in the walk's order. The one live set of a run: the table, each round and the verdict read it here, so a cgroup
-# a later read can find live is one the first read lists. The name is read with an empty IFS, since the account chooses
-# it and a trimmed space names another path.
+# in the walk's order. The account chooses each name, so it is read byte for byte: under a UTF-8 locale `read` takes
+# the line feed after an unfinished multibyte character for a part of it, which loses the row and the one
+# after, and with the default IFS it trims a trailing space, which names another path.
 _ai_tools_stop__list_live_cgroups() {
-    local cgroup_directory
+    local cgroup_directory LC_ALL=C
     while IFS= read -r cgroup_directory; do
         [[ -n "${cgroup_directory}" ]] && cgroup_is_live "${cgroup_directory}" && printf '%s\n' "${cgroup_directory}"
     done < <(find_session_cgroups)
     return 0
+}
+
+# _ai_tools_stop__read_live_cgroups -- set main()'s live_cgroups to the live set: the cgroups the listing prints
+# or, where it prints none and the slice itself reads live, the slice. The one reading of a run: the table, each round
+# and the verdict take it, so a cgroup a later read can find live is one the first read lists.
+#
+# AN EMPTY LISTING IS NOT AN EMPTY SLICE. The walk reads one cgroup after another by its path, so it misses a process
+# that moves from a cgroup not yet read into one already read, and one in a cgroup deeper than a path can name;
+# on a DAC-only host the account can bring about either. The slice's own `cgroup.events` is the kernel's answer
+# for every process beneath it at once. The slice is a target like any other: its cgroup.kill reaches every descendant,
+# whatever its name, its depth or its moves.
+_ai_tools_stop__read_live_cgroups() {
+    local LC_ALL=C
+    mapfile -t live_cgroups < <(_ai_tools_stop__list_live_cgroups)
+    if (( ${#live_cgroups[@]} == 0 )) && cgroup_is_live "${SANDBOX_SLICE}"; then live_cgroups=("${SANDBOX_SLICE}"); fi
 }
 
 # ── Signalling ───────────────────────────────────────────────────────────────────────────────
@@ -760,10 +775,11 @@ terminate_gracefully() {
 
 # kill_outright <cgroup-dir> -- the unrefusable pass. Succeeds when the subtree is empty.
 #
-# cgroup.kill is the mechanism that makes the guarantee: one write freezes the cgroup and SIGKILLs every member
-# INCLUDING descendants, atomically, so there is no window in which a fork can outrun the signal. Where the kernel
-# predates it (< 5.14), the fallback re-collects and re-signals in a loop, which narrows that window to one iteration
-# but does not close it -- which is exactly why cgroup.kill is preferred rather than treated as an optimisation.
+# cgroup.kill is the mechanism that makes the guarantee: one write SIGKILLs every process of the cgroup INCLUDING
+# descendants, and the kernel holds it against a concurrent fork and a migration, so there is no window in which a fork
+# can outrun the signal. Where the kernel predates it (< 5.14), the fallback re-collects and re-signals in a loop,
+# which narrows that window to one iteration but does not close it -- which is exactly why cgroup.kill is preferred
+# rather than treated as an optimisation.
 kill_outright() {
     local cgroup_directory="$1" waited=0
     local cgroup_kill_reported=false
@@ -903,8 +919,8 @@ _ai_tools_stop__format_question() {
 }
 
 # confirm_stop <agent-count> <step-count> -- succeed unless the operator deliberately declines. Inverted convention 2
-# in the header: the default is YES, so no terminal, no msg.lib.sh, a pipe, or a bare Enter all proceed,
-# and only an explicit `n` stops the stop.
+# in the header: the default is YES, so no terminal, no msg.lib.sh, or a bare Enter all proceed, and only an explicit
+# `n` stops the stop.
 #
 # THE QUESTION NAMES THE WHOLE SLICE, since that is what the sweep reaches: consent given to "4 sessions" when the stop
 # also ends the account's plumbing and every step run as it was not informed consent about what was stopped.
@@ -1249,8 +1265,8 @@ _ai_tools_stop__end_live_cgroups() {
         outcome="$(end_session "${selected_cgroups[index]}")"
         _ai_tools_stop__report_outcome "${index}" "${outcome}" "${round}"
     done
-    mapfile -t live_cgroups < <(_ai_tools_stop__list_live_cgroups)
-    while (( ${#live_cgroups[@]} && round < AI_TOOLS_STOP__MAX_ROUNDS )); do
+    _ai_tools_stop__read_live_cgroups
+    while (( ${#live_cgroups[@]} && round < AI_TOOLS_STOP__ROUND_LIMIT )); do
         round=$(( round + 1 ))
         for cgroup_directory in "${live_cgroups[@]}"; do
             [[ -n "${index_by_cgroup["${cgroup_directory}"]:-}" ]] || _ai_tools_stop__record_cgroup "${cgroup_directory}"
@@ -1261,7 +1277,7 @@ _ai_tools_stop__end_live_cgroups() {
             kill_outright "${cgroup_directory}" && outcome=killed
             _ai_tools_stop__report_outcome "${index_by_cgroup["${cgroup_directory}"]}" "${outcome}" "${round}"
         done
-        mapfile -t live_cgroups < <(_ai_tools_stop__list_live_cgroups)
+        _ai_tools_stop__read_live_cgroups
     done
     # A STILL UP line of an earlier round stays on the terminal, so a run that took more than one says how it ended.
     if (( round > 1 && ${#live_cgroups[@]} == 0 )); then
@@ -1335,7 +1351,7 @@ main() {
     # The last read of the slice, which decides the exit status.
     local -a live_cgroups=()
     local cgroup_directory index
-    mapfile -t live_cgroups < <(_ai_tools_stop__list_live_cgroups)
+    _ai_tools_stop__read_live_cgroups
     for cgroup_directory in "${live_cgroups[@]}"; do _ai_tools_stop__record_cgroup "${cgroup_directory}"; done
     _ai_tools_stop__pair_launch_scopes
 
