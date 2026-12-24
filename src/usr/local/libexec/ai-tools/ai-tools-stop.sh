@@ -851,6 +851,20 @@ restore_user_manager() {
 }
 
 # ── Confirmation ─────────────────────────────────────────────────────────────────────────────
+# _ai_tools_stop__format_question <agent-count> <step-count> -- PRINT the question a stop asks: it names every process
+# in the account's slice, which is what the sweep reaches, led by the agent sessions or, where none is listed, the steps
+# run as the account. main() asks only with at least one cgroup selected, so a question without a lead is one
+# over the account's own services.
+_ai_tools_stop__format_question() {
+    local lead=""
+    if (( $1 )); then
+        lead="the $1 agent session(s) and "
+    elif (( $2 )); then
+        lead="the $2 step(s) run as the ${SANDBOX_USER} account and "
+    fi
+    printf "Stop %severy process in the %s account's slice?" "${lead}" "${SANDBOX_USER}"
+}
+
 # confirm_stop <agent-count> <step-count> -- succeed unless the operator deliberately declines. Inverted convention 2
 # in the header: the default is YES, so no terminal, no msg.lib.sh, a pipe, or a bare Enter all proceed,
 # and only an explicit `n` stops the stop.
@@ -865,40 +879,39 @@ restore_user_manager() {
 # the guarantee that a caller's slip costs the wording of a question and never the answer to it.
 #
 # WHICH PATH GAVE CONSENT IS RECORDED, because the paths are not equally strong and a reader of the trail must not have
-# to guess. `--yes` is an operator decision; the library prompt is a real answered question; the raw /dev/tty prompt is
-# the same question asked without the shared renderer; and `no-tty` means nobody was asked at all and the default
-# carried the run. The last is legitimate -- it is the whole point of defaulting YES -- but it is the one an operator
-# would want to see when asking why a cron job stopped a session at 4am.
+# to guess. It is decided ahead of the question, the first that applies, with msg.lib.sh and without it: `flag`
+# for a request that carried its answer (`--yes`, or AI_TOOLS_ASSUME_YES=1), `no-tty` where no terminal opens,
+# so no question was put, and `prompt` or `fallback-prompt` where the question was put on the terminal and not declined.
+# A `no-tty` stop is legitimate, and the one to look for when asking why a stop ran at 4am. Whether a typed answer
+# or Enter carried a `prompt` is on the library's own audit line (`answered`, `default`).
 confirm_stop() {
-    local agent_count="${1:-0}" step_count="${2:-0}"
-    # The question names the blast radius, every process in the account's slice, which is what the sweep reaches, led
-    # by the agent sessions or, where none is listed, the steps run as the account. main() reaches this
-    # only with at least one cgroup selected.
-    local question lead=""
-    if (( agent_count )); then
-        lead="the ${agent_count} agent session(s) and "
-    elif (( step_count )); then
-        lead="the ${step_count} step(s) run as the ${SANDBOX_USER} account and "
+    local question answered_by=""
+    question="$(_ai_tools_stop__format_question "${1:-0}" "${2:-0}")"
+    if ${ASSUME_YES}; then answered_by="--yes"
+    elif [[ "${AI_TOOLS_ASSUME_YES:-}" == 1 ]]; then answered_by="AI_TOOLS_ASSUME_YES=1"
     fi
-    question="Stop ${lead}every process in the ${SANDBOX_USER} account's slice?"
-    if ${ASSUME_YES}; then
-        log_event info "stop confirmed by ${CALLER} via --yes" "AI_TOOLS_CONSENT=flag"
+    if [[ -n "${answered_by}" ]]; then
+        log_event info "stop confirmed by ${CALLER} via ${answered_by}" "AI_TOOLS_CONSENT=flag"
         return 0
     fi
-    if declare -F ai_tools_msg__confirm >/dev/null 2>&1; then
-        if ai_tools_msg__confirm "${question}" y; then
-            log_event info "stop confirmed by ${CALLER} at the prompt" "AI_TOOLS_CONSENT=prompt"
-            return 0
-        fi
-        return 1
-    fi
-    local answer=""
-    if ! read -r -p "${question} [Y/n] (default: Yes): " answer 2>/dev/null < /dev/tty; then
+    # The open the library's prompt makes, `2>/dev/null` first for the reason cgroup_pids states. The group is tested
+    # as it is and not under `!`: bash does not invert the status of a compound command whose redirection failed.
+    { :; } 2>/dev/null > /dev/tty || {
         log_event notice \
             "no terminal to confirm with -- proceeding, since a stop that declines when unattended is a stop that failed" \
             "AI_TOOLS_CONSENT=no-tty"
         return 0
+    }
+    if declare -F ai_tools_msg__confirm >/dev/null 2>&1; then
+        ai_tools_msg__confirm "${question}" y || return 1
+        log_event info "stop confirmed by ${CALLER} at the prompt" "AI_TOOLS_CONSENT=prompt"
+        return 0
     fi
+    # The question is printed apart from the read: `read -p` writes it to stderr, which the read discards. A read
+    # that fails leaves the answer empty, the default.
+    local answer=""
+    printf '%s [Y/n] (default: Yes): ' "${question}" 2>/dev/null > /dev/tty
+    read -r answer 2>/dev/null < /dev/tty || true
     if [[ "${answer}" =~ ^[Nn] ]]; then return 1; fi
     log_event info "stop confirmed by ${CALLER} at the fallback prompt (msg.lib.sh unavailable)" \
         "AI_TOOLS_CONSENT=fallback-prompt"

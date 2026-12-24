@@ -728,37 +728,135 @@ fi
 # THE QUESTION NAMES THE WHOLE SLICE. The sweep ends every process in the account's slice, so the question says so, led
 # by the agent sessions or, where none is listed, the steps run as the account. Each shape is asserted whole
 # against the counts it was given, so a branch that names a class that is not there fails here.
-CONFIRM_QUESTION=""
-ai_tools_msg__confirm() { CONFIRM_QUESTION="$1"; return 0; }
 check_question() {
-    CONFIRM_QUESTION=""; ASSUME_YES=false
-    confirm_stop "$1" "$2" >/dev/null 2>&1
-    if [[ "${CONFIRM_QUESTION}" == "$3" ]]; then
+    local asked
+    asked="$(_ai_tools_stop__format_question "$1" "$2" 2>&1)" || true
+    if [[ "${asked}" == "$3" ]]; then
         pass "$1 session(s) + $2 step(s) is asked as: '$3'"
     else
-        fail "confirm_stop $1 $2 asked: '${CONFIRM_QUESTION}'"
+        fail "the question for $1 session(s) + $2 step(s): '${asked}'"
     fi
 }
 check_question 2 0 "Stop the 2 agent session(s) and every process in the ${SANDBOX_USER} account's slice?"
 check_question 2 1 "Stop the 2 agent session(s) and every process in the ${SANDBOX_USER} account's slice?"
 check_question 0 1 "Stop the 1 step(s) run as the ${SANDBOX_USER} account and every process in the ${SANDBOX_USER} account's slice?"
 check_question 0 0 "Stop every process in the ${SANDBOX_USER} account's slice?"
-unset -f ai_tools_msg__confirm check_question
+
+# THE TRAIL NAMES HOW A STOP WAS CONSENTED TO, and the answer is the same with msg.lib.sh and without it. Each case runs
+# confirm_stop in a shell of its own, with the logger's fields recorded in a file and the library's `confirm:` audit
+# line in a log directory of the case's own, where that line shows that the library was asked. A terminal is
+# a pseudo-terminal from script(1); without one, setsid removes the controlling terminal.
+CONSENT_DRIVER="${TESTDIR}/consent-driver.sh" CONSENT_RECORD="${TESTDIR}/consent-record"
+cat > "${CONSENT_DRIVER}" <<'DRIVER'
+source "$1" 2>/dev/null || true
+[[ "$2" == library ]] || unset -f ai_tools_msg__confirm
+# shellcheck disable=SC2034  # read by the sourced helper
+CALLER=consent-case ASSUME_YES="$3"
+eval "log_event() { printf 'log: %s\n' \"\$*\" >> $(printf '%q' "$4"); }"
+confirm_stop 1 0
+printf 'status=%s\n' "$?" >> "$4"
+DRIVER
+# run_consent <library|no-library> <--yes given?> <typed|-> [<name=value>...] -- run one case, `-` without a terminal
+# and any other value typed on one, its record in consent_record, the library's audit lines in consent_audit
+# and what reached the terminal in consent_terminal.
+run_consent() {
+    local library="$1" yes_flag="$2" typed="$3" log_dir="${TESTDIR}/consent-log"; shift 3
+    local -a command=(env "AI_TOOLS_LOG_DIR=${log_dir}" "$@"
+        bash "${CONSENT_DRIVER}" "${HELPER_COPY}" "${library}" "${yes_flag}" "${CONSENT_RECORD}")
+    rm -rf "${log_dir}"; mkdir "${log_dir}"; : > "${CONSENT_RECORD}"
+    if [[ "${typed}" == - ]]; then
+        consent_terminal="$(setsid -w "${command[@]}" </dev/null 2>&1)" || true
+    else
+        consent_terminal="$(printf '%s' "${typed}" | script -qec "$(printf '%q ' "${command[@]}")" /dev/null 2>&1)" || true
+    fi
+    consent_record="$(< "${CONSENT_RECORD}")"
+    # /dev/null leads the list: the helper sets nullglob, and `cat` without an argument would wait on stdin.
+    consent_audit="$(cat /dev/null "${log_dir}"/* | grep -F 'confirm:' || true)"
+}
+# expect_consent <what> <consent field|declined> <audit answer|-> -- judge the last case: the recorded field with status
+# 0, or status 1 and no field for a decline; and the library's audit line naming that answer, `-` for no line.
+expect_consent() {
+    local what="$1" expected="$2" answer="$3" problem=""
+    if [[ "${expected}" == declined ]]; then
+        [[ "${consent_record}" == "status=1" ]] || problem="the record reads"
+    elif [[ "${consent_record}" != *"AI_TOOLS_CONSENT=${expected}"$'\n'"status=0" ]]; then
+        problem="the record reads"
+    fi
+    if [[ "${answer}" == - ]]; then [[ -z "${consent_audit}" ]] || problem+=" an audit line was written"
+    elif [[ "${consent_audit}" != *"(${answer})"* ]]; then problem+=" the audit line does not read (${answer})"
+    fi
+    if [[ -z "${problem}" ]]; then pass "${what}"
+    else fail "${what}: ${problem} [${consent_record//$'\n'/ | }], audit [${consent_audit}]"
+    fi
+}
+for library in library no-library; do
+    run_consent "${library}" true -
+    expect_consent "${library}: --yes records flag, without asking" flag -
+    run_consent "${library}" false - AI_TOOLS_ASSUME_YES=1
+    expect_consent "${library}: AI_TOOLS_ASSUME_YES=1 records flag, without asking" flag -
+    run_consent "${library}" false -
+    expect_consent "${library}: no terminal records no-tty, without asking" no-tty -
+done
+if ! command -v script >/dev/null 2>&1; then
+    skip "the consent a terminal gives" "script(1) is absent, so no pseudo-terminal can be opened"
+else
+    run_consent library false $'\n'
+    expect_consent "library: Enter on a terminal records prompt, and the audit line says the default answered" prompt default
+    run_consent library false $'y\n'
+    expect_consent "library: a typed y records prompt, and the audit line says it was answered" prompt answered
+    run_consent library false $'n\n'
+    expect_consent "library: a typed n declines" declined answered
+    for typed in $'\n' $'y\n'; do
+        run_consent no-library false "${typed}"
+        expect_consent "no-library: $(printf '%q' "${typed}") on a terminal records fallback-prompt" fallback-prompt -
+        # A question no one can read is not consent to it: the prompt has to reach the terminal.
+        if [[ "${consent_terminal}" == *"Stop the 1 agent session(s) and every process in the "*" account's slice? [Y/n] (default: Yes): "* ]]; then
+            pass "no-library: the question is shown on the terminal"
+        else
+            fail "no-library: the question did not reach the terminal: '$(printf '%q' "${consent_terminal}")'"
+        fi
+    done
+    run_consent no-library false $'n\n'
+    expect_consent "no-library: a typed n declines" declined -
+fi
 
 # And a deliberate decline stops the stop, at exit 6 -- the code ai-tools(1) reserves for an operator's explicit
-# decline, apart from 4 (findings) and 5 (the helper could not run) -- with no process signalled. The renderer's answer
-# is stubbed because a real `n` needs a terminal to type it into; what is under test is that the answer is honoured,
-# which is the wiring between the two.
-point_at "${CG2}" 4242
-ai_tools_msg__confirm() { return 1; }
-run_main false
-if (( MAIN_STATUS == 6 )); then
-    pass "a deliberate decline stops the stop (exit 6)"
+# decline, apart from 4 (findings) and 5 (the helper could not run) -- with no process signalled. The `n` is typed
+# on a pseudo-terminal, over the fixture slice, in a shell of its own: main() reads the answer the way a run does.
+DECLINE_DRIVER="${TESTDIR}/decline-driver.sh"
+cat > "${DECLINE_DRIVER}" <<'DRIVER'
+source "$1" 2>/dev/null || true
+# shellcheck disable=SC2034  # read by the sourced helper's main()
+SANDBOX_SLICE="$2" MANAGER_SERVICE="$2/user@4242.service" SANDBOX_UID=4242 CALLER=decline-case
+# shellcheck disable=SC2034
+DRY_RUN=false ASSUME_YES=false FORCE_KILL=false
+unit_working_directory() { :; }
+restore_user_manager() { printf 'restore called\n'; }
+end_session() { printf 'end_session called\n' >&2; printf 'alive'; }
+kill_outright() { printf 'kill_outright called\n' >&2; return 1; }
+main
+exit $?
+DRIVER
+if ! command -v script >/dev/null 2>&1; then
+    skip "a deliberate decline stops the stop" "script(1) is absent, so no pseudo-terminal can be opened"
 else
-    fail "decline: expected exit 6, got ${MAIN_STATUS}: ${MAIN_OUTPUT}"
+    decline_status=0
+    decline_out="$(printf 'n\n' | script -qec "$(printf '%q ' env AI_TOOLS_MSG_PLAIN=1 bash "${DECLINE_DRIVER}" "${HELPER_COPY}" "${CG2}")" \
+        /dev/null 2>&1)" || decline_status=$?
+    # The question ends without a line feed, so the line after it starts on the question's.
+    decline_out="${decline_out//$'\r'/}"; decline_out="${decline_out//"(default: Yes): "/$'\n'}"
+    if (( decline_status == 6 )) && ! grep -qE 'end_session called|kill_outright called' <<< "${decline_out}"; then
+        pass "a deliberate decline stops the stop (exit 6), and no session is ended"
+    else
+        fail "decline: expected exit 6 and no ended session, got ${decline_status}: ${decline_out}"
+    fi
+    if ! grep -q 'restore called' <<< "${decline_out}"; then
+        pass "a declined stop does not start the user manager"
+    else
+        fail "a declined stop started the user manager: ${decline_out}"
+    fi
+    assert_msg MSG-J3U9 "${decline_out}" "the decline says nothing was stopped, through the notice emitter"
 fi
-assert_msg MSG-J3U9 "${MAIN_OUTPUT}" "the decline says nothing was stopped, through the notice emitter"
-unset -f ai_tools_msg__confirm
 
 # Every one of those outcomes is in the trail. An operator ending another operator's work, and a stop that was asked
 # for and did not happen, are both things the record must show -- so the file sink is asserted here rather
@@ -842,7 +940,7 @@ if [[ "$(parse_status --all)" == "0" ]]; then
 else
     fail "--all was rejected by the parser (status $(parse_status --all))"
 fi
-inert_check="$( ( parse_command_line --all; printf '%s|%s|%s' "${DRY_RUN}" "${ASSUME_YES}" "${FORCE_KILL}" ) 2>/dev/null )"
+inert_check="$( ( DRY_RUN=false ASSUME_YES=false FORCE_KILL=false; parse_command_line --all; printf '%s|%s|%s' "${DRY_RUN}" "${ASSUME_YES}" "${FORCE_KILL}" ) 2>/dev/null )"
 if [[ "${inert_check}" == "false|false|false" ]]; then
     pass "--all sets no flag of its own, so it cannot become a second mode"
 else
