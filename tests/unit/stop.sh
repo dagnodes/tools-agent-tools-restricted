@@ -801,6 +801,27 @@ else
     fail "an empty slice reads '${live_cgroups[*]}'"
 fi
 
+# EVERY LOOKUP STANDS AHEAD OF THE FIRST KILL. The manager is asked about agent units alone, and the first unit it
+# does not answer for ends the asking, so a hung manager costs one unit's timeouts and not one for each row.
+point_at "${TESTDIR}/cgroup2h/user.slice/user-4242.slice" 4242
+mkcg "${SANDBOX_SLICE}"; mkcg "${SANDBOX_SLICE}/user@4242.service"; mkcg "${SANDBOX_SLICE}/user@4242.service/init.scope" 440
+for number in 61 62 63 64; do mkcg "${SANDBOX_SLICE}/user@4242.service/ai-tools-claude-code-${number}.service" "4${number}"; done
+sync_events "${TESTDIR}/cgroup2h"
+LOOKUPS="${TESTDIR}/lookups"; : > "${LOOKUPS}"
+lookup_out="$( unit_working_directory() { printf '%s\n' "$1" >> "${LOOKUPS}"; return 1; }; run_main true; printf '%s' "${MAIN_OUTPUT}" )"
+if [[ "$(grep -c . "${LOOKUPS}")" == 1 && "$(grep -cE '^  ai-tools-claude-code-6[1-4]\.service .* unknown$' <<< "${lookup_out}")" == 4 ]]; then
+    pass "a manager that does not answer is asked once, and every session is listed as unknown"
+else
+    fail "an unanswering manager was asked for: $(tr '\n' ' ' < "${LOOKUPS}"); output: ${lookup_out}"
+fi
+: > "${LOOKUPS}"
+lookup_out="$( unit_working_directory() { printf '%s\n' "$1" >> "${LOOKUPS}"; printf '/srv/p'; }; run_main true )"
+if [[ "$(LC_ALL=C sort "${LOOKUPS}" | tr '\n' ' ')" == "ai-tools-claude-code-61.service ai-tools-claude-code-62.service ai-tools-claude-code-63.service ai-tools-claude-code-64.service " ]]; then
+    pass "control: a manager that answers is asked for each agent unit, and for no other"
+else
+    fail "an answering manager was asked for: $(tr '\n' ' ' < "${LOOKUPS}")"
+fi
+
 section "the rounds"
 
 # THE FIXTURE'S KERNEL. A fixture pid is not a process, so what a kill does to a cgroup is played by a stub of the sleep

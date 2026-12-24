@@ -830,10 +830,11 @@ end_session() {
 }
 
 # ── Attribution (best-effort, and never decides liveness) ────────────────────────────────────
-# unit_working_directory <unit> -- PRINT the unit's WorkingDirectory, or empty when the user manager cannot be reached.
-# The machine transport is preferred: this runs as root, where the system bus already authorizes it, whereas `sudo -u`
-# needs that account's own bus to accept the connection, which a host can refuse while the manager is healthy. A failure
-# here costs attribution alone.
+# unit_working_directory <unit> -- PRINT the unit's WorkingDirectory, or empty where it has none this helper can use.
+# Returns 1 where the user manager did not answer on either route, which is what ends the asking for a run. The machine
+# transport is preferred: this runs as root, where the system bus already authorizes it, whereas `sudo -u` needs
+# that account's own bus to accept the connection, which a host can refuse while the manager is healthy. A failure here
+# costs attribution alone.
 #
 # BOUNDED IN TIME, because "the user manager is wedged" is not a hypothetical here -- it is one of the states
 # an operator reaches for this command IN. A d-bus call to a hung manager blocks indefinitely, and a stop that hangs
@@ -848,6 +849,7 @@ unit_working_directory() {
         raw="$(timeout 5 sudo -n -u "${SANDBOX_USER}" XDG_RUNTIME_DIR="/run/user/${SANDBOX_UID}" \
                    systemctl --user show --property=WorkingDirectory "$1" 2>/dev/null)"
     fi
+    [[ -n "${raw}" ]] || return 1
     raw="${raw#WorkingDirectory=}"
     # Strip systemd's "missing is ok" marker. THE D-BUS PROPERTY RENDERS IT `!`, which is what `show` returns
     # and therefore the only spelling this function actually meets; `-` is the unit-file spelling of the same flag
@@ -1101,8 +1103,10 @@ print_reclaim_guidance() {
 # as `unknown`. That is what makes the attribution safe to take from the account being stopped: a unit that misreports
 # its project misleads a reader, and cannot buy itself survival.
 #
-# A step scope is not attributed: the account's user manager does not know a system-manager or logind scope, and asking
-# opens a login session of the account, a scope of its own in the slice that a round after this one could then meet.
+# ONLY AN AGENT UNIT IS ATTRIBUTED, AND ONLY WHILE THE MANAGER ANSWERS. No other row has a project, and every lookup
+# stands between the operator and the first kill. One the manager does not answer costs both timeouts, so the first unit
+# without an answer ends the asking for the run, and the units after it read as `unknown`. A lookup can also open
+# a login session of the account, a scope of its own in the slice that a later round could then meet.
 _ai_tools_stop__record_cgroup() {
     local cgroup_directory="$1" unit working_directory="" first_pid launcher_uid=""
     # Counted in the shell rather than through `wc -l`: the pid list is already being read, so a pipe to an external
@@ -1113,8 +1117,8 @@ _ai_tools_stop__record_cgroup() {
     unit="$(cgroup_unit_name "${cgroup_directory}")"
     if cgroup_is_step "${cgroup_directory}"; then
         launcher_uid="$(scope_launcher_uid "${cgroup_directory}")"
-    elif [[ -n "${unit}" ]]; then
-        working_directory="$(unit_working_directory "${unit}")"
+    elif session_is_agent "${unit}" && ${manager_answers}; then
+        working_directory="$(unit_working_directory "${unit}")" || manager_answers=false
     fi
     index_by_cgroup["${cgroup_directory}"]="${#selected_cgroups[@]}"
     selected_cgroups+=("${cgroup_directory}")
@@ -1347,7 +1351,7 @@ main() {
     local -a selected_cgroups=() selected_units=() selected_dirs=() selected_counts=() selected_classes=() \
              selected_notes=() selected_pids=() selected_by=() selected_parents=() selected_outcomes=()
     local -A index_by_cgroup=()
-    local agent_count=0 step_count=0 plumbing_count=0 launch_count=0
+    local agent_count=0 step_count=0 plumbing_count=0 launch_count=0 manager_answers=true
     # The last read of the slice, which decides the exit status.
     local -a live_cgroups=()
     local cgroup_directory index
