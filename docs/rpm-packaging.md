@@ -307,7 +307,10 @@ that instance, so a changed unit is in force after an upgrade without a reboot.
 
 `ai-tools-agents-claude-code-restricted`: `%post` applies the entrypoint
 file-context and, when SELinux is enabled, relabels `/opt/ai-tools/bin`;
-no service of its own.
+`%preun` on final erase ends every agent session on the host first, as every
+agent package's does
+([ref-section-a3j2](install/from-source.md#ref-section-a3j2)); no service
+of its own.
 
 `ai-tools-agents-codex-restricted`: `%post` applies its entrypoint file-context
 the same way and links the shared skills into `/etc/codex/skills`
@@ -366,10 +369,13 @@ the unload refuses while one stands, and prints for each project tree
 the `restorecon -R` that returns it to its default type. A later claim writes
 the rule again.
 
-## Preservation on erase
+## Preservation on erase <a id="ref-section-m6e2"></a>
 
-Erasing the packages keeps everything that is operator state or runtime data
-rather than packaged files:
+Erasing an agent package ends every session first, and files a stopped session
+left behind stay owned by `ai-tools`;
+[ref-section-a3j2](install/from-source.md#ref-section-a3j2) gives the order
+that avoids it. Erasing the packages keeps everything that is operator state
+or runtime data rather than packaged files:
 
 - the `ai-tools` user and group, so a reinstall or upgrade never orphans
   `ai-tools`-owned files;

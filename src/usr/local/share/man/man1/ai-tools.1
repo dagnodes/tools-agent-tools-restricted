@@ -715,7 +715,7 @@ inside the session for that, which lets it run its own session-end handback. Thi
 kills the process tree, so no handback runs and the last turn's writes may still be
 sandbox-owned: it names the
 .B "projects handback"
-to run for each project it terminated.
+to run for each project it ended a session in, the path quoted for a shell, whatever its exit status.
 .IP
 It takes
 .B no path
@@ -734,7 +734,9 @@ not by process tree, so a child that called
 .BR setsid (2)
 or double-forked is still terminated. Each gets 10 seconds to exit on
 .B SIGTERM
-before it is killed.
+before it is killed. The account's processes are then read again, and what is still live, a
+session launched meanwhile among it, is killed without a grace period, for a bounded number of
+rounds.
 .B Nothing is exempt
 \(em not the account's own
 .BR systemd (1)
@@ -743,9 +745,11 @@ manager, whose
 is terminated with everything else, because an exemption is a cgroup a session could move
 into. The manager is restarted afterwards, as a separate step reported on its own; if that
 fails the command says so and names the fix, and the next launch needs it before it can
-start a session. Success means every session that existed at enumeration was terminated
-and verified gone from its
-.BR cgroup ;
+start a session. A run that does not find a process of the account starts the manager too, so running
+the command again repairs a host whose manager did not come back. Success means the last read of the
+account's
+.B cgroup
+slice did not find a live process;
 it does not mean none can start afterwards, and it does not describe the manager.
 .IP
 The report lists each agent session's launch scope, the
@@ -772,8 +776,7 @@ manager again. It is idempotent in end state, not in what it prints.
 .IP
 Exit status carries the outcome:
 .B 1
-something survived
-.BR SIGKILL ,
+the final check found a live cgroup or could not verify that every cgroup was empty,
 .B 2
 usage \(em an unknown option, or a path,
 .B 5

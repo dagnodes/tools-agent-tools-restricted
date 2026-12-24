@@ -998,7 +998,7 @@ else
         if [[ "${RC}" -eq 0 ]]; then
             pass "stop completed and reported success (exit 0)"
         else
-            fail "stop exited ${RC} -- 1 means something survived SIGKILL, 5 that the helper could not run"
+            fail "stop exited ${RC} -- 1 means the final check found a live cgroup or could not verify that every cgroup was empty, 5 that the helper could not run"
         fi
         TASKS_AFTER="$(session_task_count)"
         if [[ "${TASKS_AFTER}" -eq 0 ]]; then

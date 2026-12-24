@@ -274,7 +274,7 @@ Pre-answering is two distinct mechanisms, by direction:
 `msg.lib.sh` all proceed, and only a deliberate `n` declines. The principle is unchanged — *give it the default that is
 the safe outcome* — and it is **which outcome is safe** that flips: for the one control whose job is to end a session
 already running, declining is the failure. `--dry-run` is how that command is looked at without acting,
-and `AI_TOOLS_ASSUME_YES=1` fast-tracks it like any other default-yes question where `msg.lib.sh` loaded.
+and `AI_TOOLS_ASSUME_YES=1` fast-tracks it like any other default-yes question, with `msg.lib.sh` and without it.
 
 The inversion is bounded to the *confirmation*, not to argument handling. The same command **refuses** an unexpected
 positional argument (a path) rather than proceeding: defaulting toward action covers a known intent with something
@@ -283,8 +283,9 @@ on the host. Its refusal prints the alternative commands **plain, outside the fr
 break a command across lines (see *Quirks*).
 
 Because the no-terminal path is legitimate here rather than degraded, that helper records **which** path gave consent
-(`flag`, `prompt`, `fallback-prompt`, `no-tty`) rather than only the answer. Full reasoning:
-[ref-section-e8k5](stop.rule.md#ref-section-e8k5).
+(`flag`, `prompt`, `fallback-prompt`, `no-tty`) rather than only the answer, and decides `flag` and `no-tty` itself,
+ahead of `ai_tools_msg__confirm`, so a stop no terminal answered does not write a `confirm:` line to the decision trail.
+Full reasoning: [ref-section-e8k5](stop.rule.md#ref-section-e8k5).
 
 ## `ai_tools_msg__challenge` — the typed-name challenge
 

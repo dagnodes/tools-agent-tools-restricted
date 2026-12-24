@@ -83,6 +83,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | z9p7 | [ref-diagram-z9p7](../README.md#ref-diagram-z9p7) | The system overview | README.md |  |  |
 | g6d8 | [ref-section-g6d8](../docs/development/release.md#ref-section-g6d8) | For maintainers: cutting a release | docs/development/release.md | tools/README.md |  |
 | y2t3 | [ref-section-y2t3](../docs/install/from-source.md#ref-section-y2t3) | 1. Install the PATH ordering fragment (root, once) | docs/install/from-source.md | docs/about/index.md, docs/agents/index.md |  |
+| a3j2 | [ref-section-a3j2](../docs/install/from-source.md#ref-section-a3j2) | Remove the install | docs/install/from-source.md | docs/install/upgrade.md, docs/rpm-packaging.md |  |
 | y5t4 | [ref-section-y5t4](../docs/install/upgrade.md#ref-section-y5t4) | 0.24.0: the skills move to the asset set core | docs/install/upgrade.md | docs/development/shipped-assets.md, docs/system/index.md |  |
 | t3q8 | [ref-diagram-t3q8](../docs/naming-conventions.md#ref-diagram-t3q8) | The identities and their groups | docs/naming-conventions.md |  |  |
 | u2t8 | [ref-section-u2t8](../docs/projects/clone.md#ref-section-u2t8) | Locked before it is opened | docs/projects/clone.md | docs/projects/lockdown.md |  |
@@ -92,6 +93,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | j7k9 | [ref-diagram-j7k9](../docs/projects/permissions.md#ref-diagram-j7k9) | The two grants on a claimed project | docs/projects/permissions.md |  |  |
 | g3q3 | [ref-section-g3q3](../docs/projects/unlock.md#ref-section-g3q3) | What it opens and what it refuses | docs/projects/unlock.md | docs/projects/lockdown.md |  |
 | f5q2 | [ref-section-f5q2](../docs/rpm-packaging.md#ref-section-f5q2) | Installing and upgrading | docs/rpm-packaging.md | docs/install/upgrade.md |  |
+| m6e2 | [ref-section-m6e2](../docs/rpm-packaging.md#ref-section-m6e2) | Preservation on erase | docs/rpm-packaging.md | docs/install/from-source.md |  |
 | a6s8 | [ref-section-a6s8](../docs/rpm-packaging.md#ref-section-a6s8) | Signing and distribution | docs/rpm-packaging.md | docs/development/release.md |  |
 | z7m9 | [ref-section-z7m9](../docs/system/entrypoint-verification.md#ref-section-z7m9) | Strictness | docs/system/entrypoint-verification.md | docs/agents/index.md |  |
 | g7c5 | [ref-section-g7c5](../docs/system/selinux.md#ref-section-g7c5) | Denials a healthy session raises | docs/system/selinux.md | docs/agents/codex.md |  |
@@ -917,7 +919,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | q9y2 | [MSG-Q9Y2](../src/usr/local/libexec/ai-tools/ai-tools-stop.sh) | This host cannot resolve the uid of ${SANDBOX_USER}, so no cgroup can be located | src/usr/local/libexec/ai-tools/ai-tools-stop.sh |  | say_error |
 | k2t7 | [MSG-K2T7](../src/usr/local/libexec/ai-tools/ai-tools-stop.sh) | This host has no cgroup v2 hierarchy, so sessions cannot be enumerated or stopped reliably. | src/usr/local/libexec/ai-tools/ai-tools-stop.sh |  | say_error |
 | w8c6 | [MSG-W8C6](../src/usr/local/libexec/ai-tools/ai-tools-stop.sh) | The ${SANDBOX_USER} user manager did not start. New agent sessions cannot start without it. To restore it, run: | src/usr/local/libexec/ai-tools/ai-tools-stop.sh | tests/unit/stop.sh | say_warn |
-| f9u5 | [MSG-F9U5](../src/usr/local/libexec/ai-tools/ai-tools-stop.sh) | The final check found additional activity in the ${SANDBOX_USER} account's cgroups. A session may have started or a process may have moved during the stop. | src/usr/local/libexec/ai-tools/ai-tools-stop.sh | tests/unit/stop.sh | say_error |
+| f9u5 | [MSG-F9U5](../src/usr/local/libexec/ai-tools/ai-tools-stop.sh) | The final check found additional activity in the ${SANDBOX_USER} account's cgroups. A session may have started or a process may have moved during the stop. | src/usr/local/libexec/ai-tools/ai-tools-stop.sh | tests/integration/stop.sh, tests/unit/stop.sh | say_error |
 | w7d3 | [MSG-W7D3](../src/usr/local/libexec/ai-tools/ai-tools-stop.sh) | After the kill attempt, ${still_alive_count} of ${met_count} cgroups still appeared active. A process may be blocked waiting for I/O, or its cgroup's state could not be verified. | src/usr/local/libexec/ai-tools/ai-tools-stop.sh | tests/unit/stop.sh | say_error |
 | j3u9 | [MSG-J3U9](../src/usr/local/libexec/ai-tools/ai-tools-stop.sh) | Nothing was stopped | src/usr/local/libexec/ai-tools/ai-tools-stop.sh | tests/unit/stop.sh | say_notice |
 | t6h6 | [MSG-T6H6](../src/usr/local/libexec/ai-tools/ai-tools-unclaim.sh) | unknown option: ${_arg} | src/usr/local/libexec/ai-tools/ai-tools-unclaim.sh |  | warn |
