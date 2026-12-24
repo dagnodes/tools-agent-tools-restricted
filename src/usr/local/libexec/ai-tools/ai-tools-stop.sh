@@ -886,16 +886,20 @@ restore_user_manager() {
 # ── Confirmation ─────────────────────────────────────────────────────────────────────────────
 # _ai_tools_stop__format_question <agent-count> <step-count> -- PRINT the question a stop asks: it names every process
 # in the account's slice, which is what the sweep reaches, led by the agent sessions or, where none is listed, the steps
-# run as the account. main() asks only with at least one cgroup selected, so a question without a lead is one
-# over the account's own services.
+# run as the account. main() asks only with at least one cgroup selected, so with neither it is the account's own
+# services that run, and the question adds that the manager is restarted. The slice is named there too: the class is
+# read from unit names the account chooses, and does not bound what the sweep reaches.
 _ai_tools_stop__format_question() {
-    local lead=""
+    local lead
     if (( $1 )); then
-        lead="the $1 agent session(s) and "
+        lead="the $1 agent session(s)"
     elif (( $2 )); then
-        lead="the $2 step(s) run as the ${SANDBOX_USER} account and "
+        lead="the $2 step(s) run as the ${SANDBOX_USER} account"
+    else
+        printf "Stop all processes in the %s account's slice and restart its user manager?" "${SANDBOX_USER}"
+        return 0
     fi
-    printf "Stop %severy process in the %s account's slice?" "${lead}" "${SANDBOX_USER}"
+    printf "Stop %s and every process in the %s account's slice?" "${lead}" "${SANDBOX_USER}"
 }
 
 # confirm_stop <agent-count> <step-count> -- succeed unless the operator deliberately declines. Inverted convention 2
@@ -1178,7 +1182,7 @@ _ai_tools_stop__print_request() {
     elif (( step_count )); then
         headline="${step_count} step(s) run as the ${SANDBOX_USER} account $(${DRY_RUN} && printf 'would' || printf 'will') be terminated, and no agent session.$(${DRY_RUN} && printf ' Nothing was changed.')"
     else
-        headline="No agent session is running.$(${DRY_RUN} && printf ' Nothing was changed.')"
+        headline="No agent session is running. Only the ${SANDBOX_USER} user manager and its services are active.$(${DRY_RUN} && printf ' Nothing was changed.')"
     fi
     say_headline "${title}" "${headline}"
     print_session_table

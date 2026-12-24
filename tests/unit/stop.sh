@@ -678,6 +678,21 @@ else
     fail "cgroup_first_command over an empty cgroup read: '$(cgroup_first_command "${step_cg}")'"
 fi
 
+# With the account's own services alone, the headline says that they are what runs.
+point_at "${TESTDIR}/cgroup2f/user.slice/user-4242.slice" 4242
+mkcg "${SANDBOX_SLICE}"
+mkcg "${SANDBOX_SLICE}/user@4242.service"
+mkcg "${SANDBOX_SLICE}/user@4242.service/init.scope" 190
+sync_events "${TESTDIR}/cgroup2f"
+run_main true
+if (( MAIN_STATUS == 0 )) \
+        && grep -qxF "No agent session is running. Only the ${SANDBOX_USER} user manager and its services are active. Nothing was changed." \
+            <<< "${MAIN_OUTPUT}"; then
+    pass "a slice holding the account's own services alone is headed as that"
+else
+    fail "the headline over the account's own services: status ${MAIN_STATUS}, output: ${MAIN_OUTPUT}"
+fi
+
 # An empty slice is not an error: no session running is a successful stop.
 point_at "${TESTDIR}/cgroup2c/user.slice/user-4242.slice" 4242
 mkcg "${SANDBOX_SLICE}"
@@ -1019,7 +1034,8 @@ fi
 
 # THE QUESTION NAMES THE WHOLE SLICE. The sweep ends every process in the account's slice, so the question says so, led
 # by the agent sessions or, where none is listed, the steps run as the account. Each shape is asserted whole
-# against the counts it was given, so a branch that names a class that is not there fails here.
+# against the counts it was given, so a branch that names a class that is not there fails here. With neither running, it
+# adds that the user manager is restarted.
 check_question() {
     local asked
     asked="$(_ai_tools_stop__format_question "$1" "$2" 2>&1)" || true
@@ -1032,7 +1048,7 @@ check_question() {
 check_question 2 0 "Stop the 2 agent session(s) and every process in the ${SANDBOX_USER} account's slice?"
 check_question 2 1 "Stop the 2 agent session(s) and every process in the ${SANDBOX_USER} account's slice?"
 check_question 0 1 "Stop the 1 step(s) run as the ${SANDBOX_USER} account and every process in the ${SANDBOX_USER} account's slice?"
-check_question 0 0 "Stop every process in the ${SANDBOX_USER} account's slice?"
+check_question 0 0 "Stop all processes in the ${SANDBOX_USER} account's slice and restart its user manager?"
 
 # THE TRAIL NAMES HOW A STOP WAS CONSENTED TO, and the answer is the same with msg.lib.sh and without it. Each case runs
 # confirm_stop in a shell of its own, with the logger's fields recorded in a file and the library's `confirm:` audit
