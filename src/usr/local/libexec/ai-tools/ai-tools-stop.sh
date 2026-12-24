@@ -582,8 +582,9 @@ cgroup_first_command() {
 }
 
 # session_class_note <cgroup-dir> <unit-name> -- PRINT the parenthetical a non-agent row is marked with, or empty
-# for an agent session: a step run as the account names what its first process runs, and every other unit is
-# `(account plumbing)`, the user manager's own init.scope and dbus broker among them.
+# for an agent session: a step run as the account names what its first process runs, a cgroup that is not a unit's is
+# `(service unknown)`, and every other unit is `(account plumbing)`, the user manager's own init.scope and dbus broker
+# among them.
 #
 # A step is marked apart because it is a process of the account that someone started, which the policy unload's session
 # reading reads as live, where the manager's units are always there. Its attribution reads `unknown`, since
@@ -601,7 +602,7 @@ session_class_note() {
         printf '(a step run as %s: %s)' "${SANDBOX_USER}" "$(cgroup_first_command "$1")"
         return 0
     fi
-    printf '(account plumbing)'
+    if [[ -z "$2" ]]; then printf '(service unknown)'; else printf '(account plumbing)'; fi
 }
 
 # cgroup_pids <cgroup-dir> -- PRINT every pid in this cgroup AND its descendants. cgroup.procs is per-cgroup,
@@ -677,17 +678,22 @@ cgroup_is_live() {
 # in the walk's order. The account chooses each name, so it is read byte for byte: under a UTF-8 locale `read` takes
 # the line feed after an unfinished multibyte character for a part of it, which loses the row and the one
 # after, and with the default IFS it trims a trailing space, which names another path.
+#
+# A cgroup systemd removes between the two opens of its reading answers live, as every failed read does. Only an empty
+# cgroup can be removed, so one that is gone after that answer is left out.
 _ai_tools_stop__list_live_cgroups() {
     local cgroup_directory LC_ALL=C
     while IFS= read -r cgroup_directory; do
-        [[ -n "${cgroup_directory}" ]] && cgroup_is_live "${cgroup_directory}" && printf '%s\n' "${cgroup_directory}"
+        [[ -n "${cgroup_directory}" ]] && cgroup_is_live "${cgroup_directory}" && [[ -d "${cgroup_directory}" ]] \
+            && printf '%s\n' "${cgroup_directory}"
     done < <(find_session_cgroups)
     return 0
 }
 
 # _ai_tools_stop__read_live_cgroups -- set main()'s live_cgroups to the live set: the cgroups the listing prints
 # or, where it prints none and the slice itself reads live, the slice. The one reading of a run: the table, each round
-# and the verdict take it, so a cgroup a later read can find live is one the first read lists.
+# and the verdict take it, so a cgroup the verdict finds live is one an earlier read would have listed in the same
+# state.
 #
 # AN EMPTY LISTING IS NOT AN EMPTY SLICE. The walk reads one cgroup after another by its path, so it misses a process
 # that moves from a cgroup not yet read into one already read, and one in a cgroup deeper than a path can name;
@@ -697,7 +703,9 @@ _ai_tools_stop__list_live_cgroups() {
 _ai_tools_stop__read_live_cgroups() {
     local LC_ALL=C
     mapfile -t live_cgroups < <(_ai_tools_stop__list_live_cgroups)
-    if (( ${#live_cgroups[@]} == 0 )) && cgroup_is_live "${SANDBOX_SLICE}"; then live_cgroups=("${SANDBOX_SLICE}"); fi
+    if (( ${#live_cgroups[@]} == 0 )) && cgroup_is_live "${SANDBOX_SLICE}" && [[ -d "${SANDBOX_SLICE}" ]]; then
+        live_cgroups=("${SANDBOX_SLICE}")
+    fi
 }
 
 # ── Signalling ───────────────────────────────────────────────────────────────────────────────
@@ -838,12 +846,17 @@ end_session() {
 #
 # BOUNDED IN TIME, because "the user manager is wedged" is not a hypothetical here -- it is one of the states
 # an operator reaches for this command IN. A d-bus call to a hung manager blocks indefinitely, and a stop that hangs
-# while attributing sessions is a stop that did not happen, which is the one outcome this file exists to prevent. Every
-# session is attributed before the first one is ended, so both calls run under a short `timeout`, and every way that can
-# fail -- the manager not answering, `timeout` itself absent -- returns an empty WorkingDirectory. That session reads
-# as `unknown` in the table, without a `projects handback` line, and is stopped like any other.
+# while attributing sessions is a stop that did not happen, which is the one outcome this file exists to prevent.
+# A round attributes the sessions it meets before it ends the first one, so both calls run under a short `timeout`,
+# and every way that can fail -- the manager not answering, `timeout` itself absent -- returns an empty
+# WorkingDirectory. That session reads as `unknown` in the table, without a `projects handback` line, and is stopped
+# like any other.
+#
+# A name holding a glob character is not asked about: systemctl reads it as a pattern and stays silent where no unit
+# matches, which would read as a manager that does not answer.
 unit_working_directory() {
     local raw
+    [[ "$1" != *[*?\[]* ]] || return 0
     raw="$(timeout 5 systemctl --user -M "${SANDBOX_USER}@.host" show --property=WorkingDirectory "$1" 2>/dev/null)"
     if [[ -z "${raw}" ]]; then
         raw="$(timeout 5 sudo -n -u "${SANDBOX_USER}" XDG_RUNTIME_DIR="/run/user/${SANDBOX_UID}" \
@@ -983,10 +996,10 @@ confirm_stop() {
 # Reads the parallel selection arrays directly rather than taking packed records. Nothing in this file joins fields
 # into a delimited string any more: a WorkingDirectory is an arbitrary pathname and may contain the delimiter,
 # which would split one session into two garbled rows -- in the very table whose job is to be exact. Agent sessions are
-# listed FIRST with their launch scopes after them, then the steps run as the account, then the account's plumbing,
-# because the table is read under time pressure and the rows that answer "what was running" must not be interleaved
-# with rows that are always there. Order is presentation only; every selected cgroup is ended by the loop in main()
-# in its own order, and no cgroup is dropped from either pass.
+# listed FIRST with their launch scopes after them, then the steps run as the account, the cgroups of no known service
+# and the account's plumbing, because the table is read under time pressure and the rows that answer "what was running"
+# must not be interleaved with rows that are always there. Order is presentation only; every selected cgroup is ended
+# by the loop in main() in its own order, and no cgroup is dropped from either pass.
 print_session_table() {
     local index child class dir i j moving
     # Bytewise comparison for the sort, and byte widths for the columns; sanitize reduces every printed value to ASCII.
@@ -1020,7 +1033,7 @@ print_session_table() {
             [[ "${selected_parents[child]}" == "${index}" ]] && print_session_row "${child}" ' \_ '
         done
     done
-    for class in step plumbing; do
+    for class in step unmatched plumbing; do
         for index in "${!selected_cgroups[@]}"; do
             [[ "${selected_classes[index]}" == "${class}" ]] && print_session_row "${index}" ""
         done
@@ -1138,6 +1151,8 @@ _ai_tools_stop__record_cgroup() {
         selected_classes+=(agent); agent_count=$(( agent_count + 1 ))
     elif cgroup_is_step "${cgroup_directory}"; then
         selected_classes+=(step); step_count=$(( step_count + 1 ))
+    elif [[ -z "${unit}" ]]; then
+        selected_classes+=(unmatched); unmatched_count=$(( unmatched_count + 1 ))
     else
         selected_classes+=(plumbing); plumbing_count=$(( plumbing_count + 1 ))
     fi
@@ -1180,8 +1195,8 @@ _ai_tools_stop__pair_launch_scopes() {
 
 # _ai_tools_stop__format_tally -- PRINT the run's record as one count per class, as its trail lines carry it.
 _ai_tools_stop__format_tally() {
-    printf '%s agent session(s) with %s launch scope(s), %s step(s) run as the account and %s account unit(s)' \
-        "${agent_count}" "${launch_count}" "${step_count}" "${plumbing_count}"
+    printf '%s agent session(s) with %s launch scope(s), %s step(s) run as the account, %s cgroup(s) of an unknown service and %s account unit(s)' \
+        "${agent_count}" "${launch_count}" "${step_count}" "${unmatched_count}" "${plumbing_count}"
 }
 
 # _ai_tools_stop__print_request -- the headline and the table a preview shows and a confirmation is answered against.
@@ -1201,6 +1216,8 @@ _ai_tools_stop__print_request() {
         headline="${agent_count} agent session(s) will be terminated, each with ${GRACE_SECONDS}s to exit before it is killed."
     elif (( step_count )); then
         headline="${step_count} step(s) run as the ${SANDBOX_USER} account $(${DRY_RUN} && printf 'would' || printf 'will') be terminated, and no agent session.$(${DRY_RUN} && printf ' Nothing was changed.')"
+    elif (( unmatched_count )); then
+        headline="No agent session was identified. Some ${SANDBOX_USER} processes could not be matched to a service.$(${DRY_RUN} && printf ' Nothing was changed.')"
     else
         headline="No agent session is running. Only the ${SANDBOX_USER} user manager and its services are active.$(${DRY_RUN} && printf ' Nothing was changed.')"
     fi
@@ -1351,7 +1368,7 @@ main() {
     local -a selected_cgroups=() selected_units=() selected_dirs=() selected_counts=() selected_classes=() \
              selected_notes=() selected_pids=() selected_by=() selected_parents=() selected_outcomes=()
     local -A index_by_cgroup=()
-    local agent_count=0 step_count=0 plumbing_count=0 launch_count=0 manager_answers=true
+    local agent_count=0 step_count=0 unmatched_count=0 plumbing_count=0 launch_count=0 manager_answers=true
     # The last read of the slice, which decides the exit status.
     local -a live_cgroups=()
     local cgroup_directory index
