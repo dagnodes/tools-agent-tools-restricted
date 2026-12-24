@@ -91,8 +91,8 @@ out="$(bash -c '
     set -euo pipefail
     # shellcheck source=/dev/null
     source "$1"
-    # Emptied only after the helper is loaded, so the shell itself still started: what is under
-    # test is the branch that runs when sudo cannot be found, not a shell without a PATH.
+    # Emptied only after the helper is loaded, so the shell itself still started: what is
+    # under test is the branch that runs when sudo cannot be found, not a shell without a PATH.
     PATH="$2"
     report_operator_role svc-op
 ' _ "${HELPER}" "${TESTDIR:-/nonexistent}/no-such-bin-dir" 2>&1 || true)"

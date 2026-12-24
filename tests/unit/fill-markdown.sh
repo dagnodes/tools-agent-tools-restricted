@@ -248,10 +248,10 @@ else
     fail "--lines did not scope the reflow: $(diff "${TESTDIR}/base/f.md" "${f}" | awk 'NR <= 6')"
 fi
 
-# (6) A break never falls inside a code span: the literal a span holds is what `git grep` finds,
-# and only on one line. The gate cannot see this class, so the filler is held to it directly:
-# each span whole on one line, the one wider than the column run over on a line of its own, the
-# one closing on the column left there, and the one closing past it moved down whole.
+# (6) A break never falls inside a code span: the literal a span holds is what `git grep` finds, and only on one line.
+# The gate cannot see this class, so the filler is held to it directly: each span whole on one line, the one wider
+# than the column run over on a line of its own, the one closing on the column left there, and the one closing past it
+# moved down whole.
 reflow
 span_whole() {  # span_whole <literal>: PASS when the reflowed fixture holds the literal on one line
     if [[ "$(grep -c -F -- "$1" "${f}")" -ge 1 ]]; then pass "code span whole on one line: $1"

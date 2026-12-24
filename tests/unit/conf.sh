@@ -270,11 +270,11 @@ check_split "the argument splitter leaves brackets in the items" "[a|b]|" "[a, b
 
 # --- ai_tools_conf__read_kind_list: a provider list item carries its kind
 #   --------------------------------------------------
-# Each key in the kind table takes items written <prefix><name> and hands its caller the bare names. An item without
-# its key's prefix -- the bare name an earlier release wrote, another kind's prefix, the prefix alone, a traversal after
-# it -- makes the whole list read as empty under MSG-X6F2, the less-access reading; a list the grammar refuses keeps
-# its own code; an absent key returns 1 with the caller's array untouched. Rows: <KEY> <line> <expected>, where
-# the expected value is the items joined by `|`, INVALID:<code>, or ABSENT.
+# Each key in the kind table takes items written <prefix><name> and hands its caller the bare names. An item without its
+# key's prefix -- the bare name an earlier release wrote, another kind's prefix, the prefix alone, a traversal after it
+# -- makes the whole list read as empty under MSG-X6F2, the less-access reading; a list the grammar refuses keeps its
+# own code; an absent key returns 1 with the caller's array untouched. Rows: <KEY> <line> <expected>, where the expected
+# value is the items joined by `|`, INVALID:<code>, or ABSENT.
 kind_conf="${TESTDIR}/kind.conf"
 while IFS=$'\t' read -r key line expected; do
     printf '%s\n' "${line}" > "${kind_conf}"

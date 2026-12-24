@@ -102,8 +102,8 @@ password for an enrolled operator. The project lifecycle is atr without
 admin, run as yourself.
 
 More: man ai-tools-admin · atr help"
-# The lines a command hint prints under its description, for a command whose consequence the description does not
-# carry: one `program<TAB>path<TAB>line` row per line.
+# The lines a command hint prints under its description, for a command whose consequence the description does not carry:
+# one `program<TAB>path<TAB>line` row per line.
 readonly -a _AI_TOOLS_HELP__HINT_NOTES=(
     $'ai-tools\tstop\tA stopped session\'s session-end handback does not run.'
     $'ai-tools\tstop\tTo preview: atr stop --dry-run'
@@ -112,8 +112,8 @@ readonly -a _AI_TOOLS_HELP__HINT_NOTES=(
 )
 readonly _AI_TOOLS_HELP__REFUSED_LINE="  (refused: a file there is not root's alone -- see the warning above)"
 
-# _ai_tools_help__warn [code] <message...>: a finding about the admin command directory, on stderr with the
-# `ai-tools-admin: warning:` prefix whichever program lists the domains, since the directory is that program's.
+# _ai_tools_help__warn [code] <message...>: a finding about the admin command directory, on stderr
+# with the `ai-tools-admin: warning:` prefix whichever program lists the domains, since the directory is that program's.
 # A leading message code goes on its own line ahead of the message, matched inline (msg.lib.sh states the form).
 _ai_tools_help__warn() {
     local code=""
@@ -236,10 +236,10 @@ _ai_tools_help__command_prefix() {
 # refusal goes to stderr.
 #
 # A fragment is listed only while ai_tools_conf__is_trusted holds for it AND for <dir>; a name base owns is refused
-# rather than merged, and a basename outside the domain charset is skipped before it is joined to a path, so
-# a separator or a traversal cannot address a file outside <dir>. The dispatch, the full-scope bootstrap and both helps
-# read this one function, so what an administrator is told and what runs cannot disagree; why one untrusted entry
-# refuses the whole set is providers.rule.md's (the admin-commands.d seam).
+# rather than merged, and a basename outside the domain charset is skipped before it is joined to a path, so a separator
+# or a traversal cannot address a file outside <dir>. The dispatch, the full-scope bootstrap and both helps read this
+# one function, so what an administrator is told and what runs cannot disagree; why one untrusted entry refuses
+# the whole set is providers.rule.md's (the admin-commands.d seam).
 #
 # The two rejections are counted apart: a name this seam does not recognize (a README, a backup, a base name) is a file
 # that is not a command, and the set around it is unaffected; a file that group or other may write sets
@@ -277,8 +277,9 @@ ai_tools_help__read_admin_domains() {
     return 0
 }
 
-# ai_tools_help__is_base_command <name>: succeed when <name> is the first word of an admin command row, or `help`, which
-# the help resolution answers ahead of the dispatch. A contributed fragment carrying one of these names is refused.
+# ai_tools_help__is_base_command <name>: succeed when <name> is the first word of an admin command row, or `help`,
+# which the help resolution answers ahead of the dispatch. A contributed fragment carrying one of these names is
+# refused.
 ai_tools_help__is_base_command() {
     local row
     [[ "$1" == help ]] && return 0
@@ -290,8 +291,8 @@ ai_tools_help__is_base_command() {
     return 1
 }
 
-# ai_tools_help__list_commands <program>: one `path<TAB>argument<TAB>block<TAB>flags` line per command row, `-` for
-# an empty field, for the readers that hold a page and the completion to the surface.
+# ai_tools_help__list_commands <program>: one `path<TAB>argument<TAB>block<TAB>flags` line per command row, `-`
+# for an empty field, for the readers that hold a page and the completion to the surface.
 ai_tools_help__list_commands() {
     local row
     local -a rows=()
