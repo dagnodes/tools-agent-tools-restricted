@@ -3,7 +3,8 @@
 # tools/generators/ref-index.sh -- run the reftags skill's ref-index.py over this repository. The tracked files it reads
 # and the index it writes are named here once, for the pre-commit hook, the unit test, and a developer's own run;
 # the tool itself is generic and takes both as arguments. `generate`, `check` and `stale` name on stderr each untracked
-# file that holds a reftag, since none of them reads it.
+# file that holds a reftag, since none of them reads it. Which dropped reftag `generate` retires, and what it is decided
+# against, is ref-section-m8p3 (.claude/rules/messaging.rule.md).
 #
 #     ```text
 #     bash tools/generators/ref-index.sh generate          retire what the tree dropped, then rewrite
@@ -37,6 +38,8 @@ INDEX=".claude/references.md"
 # the file, so an id that reached a log line is never drawn again. Each row carries the release it was retired
 # at, so a row is dropped by hand once that release is a few stable releases behind.
 RETIRED=".claude/.referenced.md"
+# The baseline index `generate` hands `retire`, a temporary file; empty until _ai_tools_ref_index__write_baseline runs.
+_AI_TOOLS_REF_INDEX__BASELINE_PATH=""
 # ai-tools-messages(7) is generated FROM this index and names every message code in it, so reading it back would cite
 # all of them and empty the "documented in" pointer of its meaning.
 GENERATED_PAGE="src/usr/local/share/man/man7/ai-tools-messages.7"
@@ -90,6 +93,62 @@ report_unread_files() {
         printf '(git add), then run: bash tools/generators/ref-index.sh generate\n'
         printf '  %s\n' "${unread[@]}"
     } >&2
+}
+
+# _ai_tools_ref_index__refuse_deleted_files : return 1, naming each on stderr, while a file `retire` reads is deleted
+# and the deletion is not staged. A source file may hold the definition of a reftag the run would record,
+# and the retired file would be started anew, without the rows it held.
+_ai_tools_ref_index__refuse_deleted_files() {
+    local listing file
+    local -a deleted=()
+    listing="$(git ls-files --deleted ":!${GENERATED_PAGE}")" || return 1
+    while IFS= read -r file; do
+        case "${file}" in ''|*.asc|*.png|*.pp) continue ;; esac
+        deleted+=( "${file}" )
+    done <<<"${listing}"
+    (( ${#deleted[@]} )) || return 0
+    {
+        printf 'ref-index: %d tracked file(s) are deleted without git rm, so no file was written. ' "${#deleted[@]}"
+        printf 'Restore each one (git restore) or stage its deletion (git rm), then run: '
+        printf 'bash tools/generators/ref-index.sh generate\n'
+        printf '  %s\n' "${deleted[@]}"
+    } >&2
+    return 1
+}
+
+# _ai_tools_ref_index__write_baseline : write the index, as the merge base of HEAD with `develop` holds it,
+# into a temporary file, and set _AI_TOOLS_REF_INDEX__BASELINE_PATH to its path. `develop` is the local branch
+# and origin's, whichever the clone holds: git reads two of them as one history, so one that is behind does not make
+# the baseline older than the commit the branch was cut from. The path stays empty in one state, a HEAD that does not
+# resolve, which is a repository before its first commit. In every other state a run without a baseline would retire
+# each code the branch added and dropped, so where git does not give the commit or its index, return 1 after git's
+# diagnostic.
+_ai_tools_ref_index__write_baseline() {
+    local ref commit head_status=0
+    local -a develop_refs=()
+    git rev-parse --verify --quiet HEAD >/dev/null || head_status=$?
+    # 1 is git's answer for a HEAD that does not resolve; after any other failure `git merge-base` fails as well.
+    (( head_status != 1 )) || return 0
+    for ref in refs/heads/develop refs/remotes/origin/develop; do
+        if git show-ref --verify --quiet "${ref}"; then develop_refs+=( "${ref}" ); fi
+    done
+    # With neither ref in the clone, git is asked for origin's, so that its diagnostic names it.
+    (( ${#develop_refs[@]} )) || develop_refs=( refs/remotes/origin/develop )
+    if ! commit="$(git merge-base HEAD "${develop_refs[@]}")"; then
+        {
+            printf 'ref-index: git does not find a merge base of HEAD and develop, so no file was written. '
+            printf 'Fetch develop with its history, then run: bash tools/generators/ref-index.sh generate\n'
+        } >&2
+        return 1
+    fi
+    trap 'rm -f -- "${_AI_TOOLS_REF_INDEX__BASELINE_PATH}"' EXIT
+    # `retire` prints this path beside each code it drops, so the name carries the commit.
+    _AI_TOOLS_REF_INDEX__BASELINE_PATH="$(mktemp -t "references.md.${commit:0:12}.XXXXXX")" || return 1
+    if ! git show "${commit}:${INDEX}" > "${_AI_TOOLS_REF_INDEX__BASELINE_PATH}"; then
+        printf 'ref-index: %s cannot be read at %s, the merge base of HEAD and develop, so no file was written\n' \
+            "${INDEX}" "${commit}" >&2
+        return 1
+    fi
 }
 
 # What a runtime message may not carry: a URL, a Markdown link, or an HTML anchor. The rule is the reftags skill's --
@@ -148,7 +207,10 @@ command="${1:-check}"
 shift || true
 case "${command}" in
     generate)
-        files | xargs python3 "${TOOL}" retire --index "${INDEX}" --retired "${RETIRED}" --release "${RELEASE}"
+        _ai_tools_ref_index__refuse_deleted_files
+        _ai_tools_ref_index__write_baseline
+        files | xargs python3 "${TOOL}" retire --index "${INDEX}" --retired "${RETIRED}" --release "${RELEASE}" \
+            ${_AI_TOOLS_REF_INDEX__BASELINE_PATH:+--baseline "${_AI_TOOLS_REF_INDEX__BASELINE_PATH}"}
         files | xargs python3 "${TOOL}" generate --out "${INDEX}"
         report_unread_files ;;
     check)

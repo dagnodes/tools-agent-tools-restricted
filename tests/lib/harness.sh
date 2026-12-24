@@ -10,6 +10,13 @@
 
 set -euo pipefail
 
+# git exports GIT_DIR and GIT_INDEX_FILE to a hook it runs in a linked worktree, and each names the caller's repository
+# to every git command whatever `-C` says, so a fixture's commit would land there. git lists the variables of that kind.
+if command -v git >/dev/null 2>&1; then
+    while IFS= read -r _git_variable; do unset "${_git_variable}"; done < <(git rev-parse --local-env-vars)
+    unset _git_variable
+fi
+
 declare -i _pass=0 _fail=0 _skip=0
 
 # _san <text>: reduce text to printable ASCII (0x20-0x7E): a newline becomes the two characters '\n' and a tab '\t',
