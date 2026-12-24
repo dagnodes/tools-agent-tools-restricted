@@ -86,7 +86,9 @@ A login session scope for every `sudo -u` or `runuser` that crossed
 such as the npm install of `atr admin system bootstrap`, are steps run
 as the account: each row names the program its first process runs, without its
 arguments. The account's `systemd --user`, its `init.scope` and a dbus broker
-are the account's own plumbing, marked `(account plumbing)`. Only an agent
+are the account's own plumbing, marked `(account plumbing)`. A cgroup
+that is not a service's, such as one a session moved a process into on a host
+without SELinux confinement, is marked `(service unknown)`. Only an agent
 session has a project, shown by its full path so you can tell which checkout
 the stop reaches, and the sessions come in project order; every other row reads
 `-` there. The handback lines printed after the stop name each project
@@ -233,14 +235,17 @@ to run for each project it ended a session in, also where it exits 1:
 atr projects handback /home/<you>/projects/api
 ```
 
-Each line runs as printed: a path with a space or an accented letter is quoted
-for the shell, so `český projekt` reads `$'\304\215esk\303\275 projekt'`.
+Each line is for the operator who claimed the project: for another operator's,
+add `--for <operator>` ([Take agent-written files
+back](../projects/handback.md)). Otherwise it runs as printed: a path
+with a space or an accented letter is quoted for the shell, so `český projekt`
+reads `$'\304\215esk\303\275 projekt'`.
 
 A session listed as `unknown` has no such line, since the stop could not read
 which project it was in: run the handback for the projects you know it worked
 in.
 
-The next session that starts also hands back `.git`, in its own project
+The next session of the same agent also hands back `.git`, in its own project
 and in the one the session that was cut off worked in, and tells you when it
 found files there.
 

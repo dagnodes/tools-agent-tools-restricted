@@ -119,35 +119,35 @@ launch looks like from here. Re-running is the remedy for the second.
 Attribution is best-effort and display-only: a `WorkingDirectory` is read from the account's own user manager,
 so a rogue unit can misreport it, and all that buys is a wrong label in the table and a missing `projects handback`
 line. It cannot affect what is terminated, because the sweep does not consult it. The split into agent sessions, steps
-run as the account and the account's own plumbing (its user manager's `init.scope` and dbus broker) is advisory
-in the same sense: the agent class comes from a unit name, which inside a delegated subtree is the delegatee's
-to choose, so a session can name itself out of the agent class and does not gain an exemption by it. A step is a scope
-directly under the account's slice, outside its user manager: a login session scope (a `sudo -u`, `runuser`
-or `systemctl --user -M` that crossed `pam_systemd`), or a root caller's run as the account. Its row names the program
-its first process runs, its `argv[0]` alone since a command line can carry a credential, read as root from `/proc`
-and reduced to printable ASCII, and the words are the ones the policy unload's refusal uses for that process,
-so a headline that counts zero agent sessions still names the steps it lists. A step scope holding a pid that is
-the complete numeric suffix of a listed agent unit's name is that session's launch scope instead: the launch wrapper's
-`sudo -u` opens it, and `ai-tools-run`, inside it, names the unit for its own pid. It is drawn under that session's row
-with `\_`, as `ps --forest` draws a child, though the link is the unit's name and not process parentage (the user
-manager starts the session unit), and counted with its session, and a scope no listed unit pairs with stays a step. Each
-row carries the first pid its cgroup lists, or `-` for a live cgroup whose `cgroup.procs` does not read, a launch row
-the `ai-tools-run` pid that named the unit, and a `BY` column: the real uid of the parent of a scope's entry process,
-the one listed process whose parent is outside the scope, read as root from `/proc` and named from `/etc/passwd`.
-That uid is a kernel credential, the one attribution in the table the account cannot write; a session takes its launch
-scope's. The table closes with the `systemd-cgls` command that shows the same cgroups with every process in each,
-a launch scope's root-owned `sudo` among them. Only an agent row carries a project, by its full path, since
-a directory's name alone does not say which checkout the stop reaches; every other row reads `-`. Agent rows are
-in project order, bytewise, those whose project could not be read last, each with its launch scope under it, then
-the steps and the plumbing; the handback lines after a stop name each project by the same path, quoted as one shell
-word, for every session the run met whose directory it could read and that is not live at the last read, at exit 0
-and at exit 1 alike. The headline counts the agent sessions, or the steps where none is listed, or says
-that the account's own services alone run, and the two lines under the table and the question state the rest: a stopped
-session does not run its session-end handback, and the stop ends every process in the account's slice and restarts its
-user manager. The split orders the table, separates the counts, and decides which rows carry a `projects handback` line;
-every class is enumerated, listed and killed identically. Only an agent session gets a `projects handback` line:
-the account's dbus broker reports `/opt/ai-tools` as its working directory, the control plane, which the protected-paths
-backstop refuses.
+run as the account, cgroups that are not a unit's (`service unknown`) and the account's own plumbing (its user manager's
+`init.scope` and dbus broker) is advisory in the same sense: the agent class comes from a unit name, which inside
+a delegated subtree is the delegatee's to choose, so a session can name itself out of the agent class and does not gain
+an exemption by it. A step is a scope directly under the account's slice, outside its user manager: a login session
+scope (a `sudo -u`, `runuser` or `systemctl --user -M` that crossed `pam_systemd`), or a root caller's run
+as the account. Its row names the program its first process runs, its `argv[0]` alone since a command line can carry
+a credential, read as root from `/proc` and reduced to printable ASCII, and the words are the ones the policy unload's
+refusal uses for that process, so a headline that counts zero agent sessions still names the steps it lists. A step
+scope holding a pid that is the complete numeric suffix of a listed agent unit's name is that session's launch scope
+instead: the launch wrapper's `sudo -u` opens it, and `ai-tools-run`, inside it, names the unit for its own pid. It is
+drawn under that session's row with `\_`, as `ps --forest` draws a child, though the link is the unit's name
+and not process parentage (the user manager starts the session unit), and counted with its session, and a scope
+no listed unit pairs with stays a step. Each row carries the first pid its cgroup lists, or `-` for a live cgroup
+whose `cgroup.procs` does not read, a launch row the `ai-tools-run` pid that named the unit, and a `BY` column: the real
+uid of the parent of a scope's entry process, the one listed process whose parent is outside the scope, read as root
+from `/proc` and named from `/etc/passwd`. That uid is a kernel credential, the one attribution in the table the account
+cannot write; a session takes its launch scope's. The table closes with the `systemd-cgls` command that shows the same
+cgroups with every process in each, a launch scope's root-owned `sudo` among them. Only an agent row carries a project,
+by its full path, since a directory's name alone does not say which checkout the stop reaches; every other row reads
+`-`. Agent rows are in project order, bytewise, those whose project could not be read last, each with its launch scope
+under it, then the steps and the plumbing; the handback lines after a stop name each project by the same path, quoted
+as one shell word, for every session the run met whose directory it could read and that is not live at the last read,
+at exit 0 and at exit 1 alike. The headline counts the agent sessions, or the steps where none is listed, or says
+that the account's own services alone run, or that some processes could not be matched to a service, and the two lines
+under the table and the question state the rest: a stopped session does not run its session-end handback, and the stop
+ends every process in the account's slice and restarts its user manager. The split orders the table, separates
+the counts, and decides which rows carry a `projects handback` line; every class is enumerated, listed and killed
+identically. Only an agent session gets a `projects handback` line: the account's dbus broker reports `/opt/ai-tools`
+as its working directory, the control plane, which the protected-paths backstop refuses.
 
 ## Residual failure modes
 
@@ -264,16 +264,18 @@ restore_user_manager → print_reclaim_guidance → _ai_tools_stop__report_live_
   between collection and kill is skipped rather than signalled blind. This is the pre-5.14 path; `cgroup.kill`
   does not signal any pid.
 - **One live reading.** The table, each round and the verdict read one set, the walk filtered by `cgroup_is_live`,
-  so a cgroup a later read can find live is one the first read lists. **An empty listing is checked against the slice
-  itself**, since the walk reads one cgroup after another by its path, so it misses a process that moves between two
-  of them while it reads, and one in a cgroup deeper than a path can name, which the account can bring
-  about on a DAC-only host. Where the walk does not list a cgroup and the slice's own `cgroup.events` reads populated,
-  the slice is the live set, and its `cgroup.kill` reaches every descendant. A pid is not what selects a cgroup: one
-  whose `cgroup.procs` does not read is live without a pid to list, and takes the kill like any other. A pass's result
-  is that reading too, so an empty pid list ends the graceful pass without being its answer.
+  so a cgroup the verdict finds live is one an earlier read would have listed in the same state. **An empty listing is
+  checked against the slice itself**, since the walk reads one cgroup after another by its path, so it misses a process
+  that moves between two of them while it reads, and one in a cgroup deeper than a path can name, which the account can
+  bring about on a DAC-only host. Where the walk does not list a cgroup and the slice's own `cgroup.events` reads
+  populated, the slice is the live set, and its `cgroup.kill` reaches every descendant. A pid is not what selects
+  a cgroup: one whose `cgroup.procs` does not read is live without a pid to list, and takes the kill like any other.
+  A pass's result is that reading too, so an empty pid list ends the graceful pass without being its answer.
 - **A cgroup is read by the name the account gave it.** The name is the delegatee's to choose, and it is read bytewise:
   one trimmed of a trailing space is another path, which reads as removed and so as empty, and under a UTF-8 locale
   `read` joins a name that ends in an unfinished character to the row after it.
+- **A cgroup removed while it was read is left out of the live set.** systemd removes a finished unit's cgroup at any
+  moment, the read it interrupts answers live, and only an empty cgroup can be removed.
 - **Every liveness read fails closed.** Only one failure means "empty": the file not existing, which is what a completed
   kill looks like, since the cgroup was removed. A permission-unreadable `cgroup.procs` reports LIVE. A threaded cgroup
   — whose `cgroup.procs` read fails while live threads sit in it — is read against `cgroup.threads` (I4), because bash
@@ -282,10 +284,10 @@ restore_user_manager → print_reclaim_guidance → _ai_tools_stop__report_live_
   when `head` is absent, and reports a stop as complete while the session runs. Every other external in the file fails
   toward doing *less*; that one would fail toward *claiming more*, on the one check the guarantee rests on.
 - **The two attribution calls into the sandbox account's user manager run under `timeout`**, since a stop that hangs is
-  a stop that did not happen, and every lookup is made ahead of the first kill. They are made for agent units alone,
-  which are the rows with a project, and the first unit the manager does not answer for ends them for the run; a value
-  the helper cannot interpret degrades to `unknown` ([logging](logging.rule.md) states the reduction it applies
-  before printing one).
+  a stop that did not happen, and a round makes its lookups, for the sessions it meets, ahead of its first kill. They
+  are made for agent units alone, which are the rows with a project, and the first unit the manager does not answer
+  for ends them for the run; a value the helper cannot interpret degrades to `unknown` ([logging](logging.rule.md)
+  states the reduction it applies before printing one).
 
 ### Degradation policy: two inversions, one reason <a id="ref-section-e8k5"></a>
 

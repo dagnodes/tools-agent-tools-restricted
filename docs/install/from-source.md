@@ -288,7 +288,9 @@ sudo ./install.sh uninstall                    # or, for the packages: sudo dnf 
 
 `--full` includes the trees the handback passes over by default, such
 as `node_modules`. A session the stop lists as `unknown` has no project named,
-so hand back the projects you know it worked in as well.
+so hand back the projects you know it worked in as well. A project another
+operator claimed takes `--for <operator>`, or that operator runs the line. See
+that each one succeeded before you remove: `atr` goes with the install.
 
 **A removal ends every agent session on the host first**, for every agent
 and every operator, without asking: each session gets up to the ten seconds [a
