@@ -15,7 +15,7 @@ not count as clean. An error of the scanner's own exits 2 with the error on stde
 What it reads as shell: a `*.yml` file's `run:` blocks, every other file whole, the body of a `bash -c` or `sh -c`
 argument, joined from its quoted pieces where one quote closes and the next opens (`'source "'"${lib}"'"; ...'`),
 and a here-document that is the input of a shell reading its commands from it, `bash -s` or a bare `bash`, called by
-itself or behind a runner such as `sudo` or `runuser`.
+itself or behind a runner such as `sudo`, `runuser` or the sandbox-exec library's.
 What it reports as an early-exit reader: a stage that follows a `|` and is `grep` with `-q`, `-l`, `-L` or `-m`, `head`,
 `sed` with a `q` command, `awk` with `exit`, or `read`, except `head -c` with a stage after it in a pipeline
 whose status `|| true` or `|| :` discards. Text inside quotes, a comment or any other here-document body is not
@@ -364,7 +364,7 @@ def reads_commands_from_stdin(command):
     while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0], re.S):
         words.pop(0)
     names = [word.rsplit("/", 1)[-1] for word in words]
-    if not names or names[0] not in RUNNERS | {"bash", "sh"}:
+    if not names or names[0] not in RUNNERS | {"bash", "sh"} and not names[0].endswith("__run_as_sandbox"):
         return False
     at = next((k for k, name in enumerate(names) if name in ("bash", "sh")), None)
     if at is None:
