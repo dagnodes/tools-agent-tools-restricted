@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/live-flows.sh
 # Unit test of the parts of tests/manual/verify-live-flows.sh a healthy host does not show: a registry that lost a byte,
-# and a cleanup whose unclaim did not succeed.
+# a cleanup whose unclaim did not succeed, and a root step whose fixture was not made or that stopped on the way.
 #
 # That script runs as the operator, over the operator's own registry, and run.sh does not dispatch it, so a fault
 # in how it reads a result stands until a host fails under it. The functions are read out of the script as text and run
@@ -22,7 +22,7 @@ if [[ ! -r "${LIVE_FLOWS}" || ! -r "${CONF_LIB}" ]]; then
 fi
 mktestdir
 read_functions live_text "${LIVE_FLOWS}" note safe_rm registry_state read_registry_bytes check_registry_unchanged cleanup \
-    || { finish; exit 1; }
+    make_hook_fixture || { finish; exit 1; }
 
 REGISTRY="${TESTDIR}/project-registry"
 # run_live <body>: run <body> in a shell holding the script's functions, its options and its globals over the dummy
@@ -113,5 +113,55 @@ run_cleanup 'return 0' 0
 expect_cleanup "a registry that does not validate is reported, and is not read as holding no entry" 1 kept \
     "the allowlist does not validate, so whether ${TESTDIR}/workspace/project is registered is not known" \
     "re-run it by hand: ${UNCLAIM}"
+
+# ── The root step of the hook section ────────────────────────────────────────
+# Section 2c's text runs whole, with sudo a function that records its arguments, creates the first file the real step
+# does, and prints the case's verdicts. A sudo that is called over a fixture that was not made is the defect.
+section "verify-live-flows.sh: the hook step starts over its own fixture and is held to its end (unit)"
+hook_section="$(sed -n '/^if ! ai_tools_conf__has_allowlist_entry /,/^# ── 3b\./p' "${LIVE_FLOWS}")"
+hook_section="${hook_section%$'\n'*}"
+# run_hook_section <stubs> [<step-status>]: the section over a registered project, after <stubs>.
+run_hook_section() {
+    rm -rf "${TESTDIR}/workspace"; mkdir -p "${TESTDIR}/workspace/project"
+    write_registry "@ ${TESTDIR}/workspace/project"
+    run_live 'ME=op MY_GROUP="$(id -gn)" SANDBOX_GROUP=ai-tools
+        sudo_why() { :; }; skip() { printf "SKIP %s\n" "$*"; }
+        sudo() { cat >/dev/null; printf "sudo called over %s\n" "$4" >&2; printf "PASS\tthe first verdict\n"; return '"${2:-0}"'; }
+        '"$1"'
+        eval '"$(printf '%q' "${hook_section}")"
+}
+if [[ "${hook_section}" != *"make_hook_fixture"*"sudo bash -s"* ]]; then
+    fail "the hook section is no longer where this reads it in ${LIVE_FLOWS}"
+else
+    run_hook_section ':'
+    fixture="$(sed -n 's/^sudo called over //p' <<<"${live_out}")"
+    if [[ "${fixture}" == "${TESTDIR}/workspace/project/.ai-tools-test-manual-hooks-"* ]] \
+            && grep -qx 'PASS the first verdict' <<<"${live_out}" && ! grep -q '^FAIL' <<<"${live_out}"; then
+        pass "the step starts over a fixture under the project, and its verdicts are taken (control)"
+    else
+        fail "the control run of the hook section: ${live_out}"
+    fi
+    if [[ "$(stat -c '%u %a' "${fixture}/.env.socket/inner" 2>/dev/null)" =~ ^"${EUID}"\ [0-7]?750$ ]]; then
+        pass "the secret-named directory is there ahead of the step, the runner's own, so the cleanup removes it"
+    else
+        fail "the secret-named directory reads '$(stat -c '%u %a' "${fixture}/.env.socket/inner" 2>&1)'"
+    fi
+    for case in "mktemp fails|mktemp() { return 1; }" "mktemp names a path outside the project|mktemp() { printf /tmp; }" \
+            "a directory of it cannot be made|mkdir() { return 1; }" "its group cannot be set|chgrp() { return 1; }"; do
+        run_hook_section "${case#*|}"
+        if ! grep -q 'sudo called' <<<"${live_out}" && grep -q '^FAIL the hook fixture could not be made' <<<"${live_out}"; then
+            pass "where ${case%%|*}, the section fails and the root step is not started"
+        else
+            fail "where ${case%%|*}: ${live_out}"
+        fi
+    done
+    run_hook_section ':' 1
+    if grep -qx 'PASS the first verdict' <<<"${live_out}" \
+            && grep -qF 'FAIL the hook step did not run to its end (sudo rc=1, 1 verdict(s) printed)' <<<"${live_out}"; then
+        pass "a step that stops after its first verdict fails the run"
+    else
+        fail "a step that stopped on the way: ${live_out}"
+    fi
+fi
 
 finish

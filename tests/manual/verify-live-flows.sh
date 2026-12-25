@@ -133,6 +133,22 @@ check_registry_unchanged() {
         fail "the round trip changed the allowlist -- diff it against what you had"
     fi
 }
+# make_hook_fixture: create the directory section 2c's root step works in, and set HOOKFIX to it. Every path that step
+# creates is under it, so a fixture that is not there would put root's files at the root of the filesystem: the caller
+# starts the step only where this succeeds.
+#
+# 2770: the hook stats the path AS the agent before delegating, and the sweeps walk it, so the sandbox group needs
+# entry; setgid keeps that group on everything born inside. The claim's default ACL keeps this operator's own access
+# on every path the hooks hand back. The secret-named directory of the SETGID row is made here, in the operator's own
+# group: its mode masks the operator's ACL entry, so one that root owned would hold out the unprivileged cleanup.
+make_hook_fixture() {
+    HOOKFIX="$(mktemp -d "${PROJ}/.ai-tools-test-manual-hooks-XXXXXX")" || HOOKFIX=""
+    [[ "${HOOKFIX}" == "${PROJ}/"* && -d "${HOOKFIX}" && ! -L "${HOOKFIX}" ]] || return 1
+    local socket_dir="${HOOKFIX}/.env.socket"
+    chmod 2770 "${HOOKFIX}" && mkdir "${socket_dir}" "${socket_dir}/inner" \
+        && chgrp "${MY_GROUP}" "${socket_dir}" "${socket_dir}/inner" && chmod 0750 "${socket_dir}/inner" "${socket_dir}" \
+        && [[ -d "${socket_dir}/inner" ]]
+}
 mode_of()  { stat -c '%a' "$1" 2>/dev/null; }
 group_of() { stat -c '%G' "$1" 2>/dev/null; }
 owner_of() { stat -c '%U:%G' "$1" 2>/dev/null; }
@@ -501,13 +517,9 @@ fi
 section "2c. the ownership-handback hooks, end to end"
 if ! ai_tools_conf__has_allowlist_entry "$(registry_path)" "${PROJ}"; then
     skip "handback hooks (the claim in section 1 did not register ${PROJ}, so the daemon would refuse it)"
+elif ! make_hook_fixture; then
+    fail "the hook fixture could not be made under ${PROJ} ('${HOOKFIX}'), so the root step is not started"
 else
-    # The fixture directory, named by the suite's fixture rule so a leftover reads as the suite's. 2770: the hook stats
-    # the path AS the agent before delegating, and the sweeps walk it, so the sandbox group needs entry; setgid keeps
-    # that group on everything born inside. The claim's default ACL keeps this operator's own access on every path
-    # the hooks hand back.
-    HOOKFIX="$(mktemp -d "${PROJ}/.ai-tools-test-manual-hooks-XXXXXX")"
-    chmod 2770 "${HOOKFIX}"
     sudo_why "the hook chain, as one root step: probe the hooks, chown fixtures to the sandbox account, run each hook as it (runuser), read the journal back"
     HOOK_VERDICTS="$(sudo bash -s -- "${HOOKFIX}" "${ME}" "${MY_GROUP}" "${SANDBOX_GROUP}" <<'ROOT_STEP'
 set -uo pipefail
@@ -572,8 +584,7 @@ if ! PROJECTS_HOME="${SG_HOME}" bash -c 'source /usr/local/lib/ai-tools/conf.lib
     say SKIP "SETGID through the bridge (${FIX}/.env.socket is not secret-named in ${OP}'s pattern set)"
 else
     HBC=/usr/local/bin/ai-tools-handback-client
-    SGD="${FIX}/.env.socket/inner"; mkdir -p "${SGD}"
-    chgrp -R "${OPGRP}" "${FIX}/.env.socket"; chmod 0750 "${FIX}/.env.socket" "${SGD}"
+    SGD="${FIX}/.env.socket/inner"      # the operator's, made ahead of this step
     check "the socket fixture is a directory in ${OPGRP}" test -d "${SGD}" -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"
     SG_OUT="$(runuser -u "${SBX}" -g "${SBX}" -- "${HBC}" SETGID "${SGD}" 2>&1)" && SG_RC=0 || SG_RC=$?
     check "SETGID with a start inside a secret-named directory is refused through the bridge (rc=${SG_RC}, group $(stat -c '%G' "${SGD}"))" \
@@ -651,8 +662,10 @@ check "SessionEnd reclaims an agent-owned .git object (got $(owner_of "${SEO}"))
     test "$(owner_of "${SEO}")" = "${OP}:${SBX}"
 ROOT_STEP
     )"; HOOK_RC=$?
-    if (( HOOK_RC != 0 )) && [[ -z "${HOOK_VERDICTS}" ]]; then
-        fail "the hook step did not run (sudo rc=${HOOK_RC})"
+    # The step's own last command succeeds, so another status is a step that did not run or stopped on the way,
+    # and the verdicts it reached say nothing about the rest.
+    if (( HOOK_RC != 0 )); then
+        fail "the hook step did not run to its end (sudo rc=${HOOK_RC}, $(grep -c . <<<"${HOOK_VERDICTS}") verdict(s) printed)"
     fi
     while IFS=$'\t' read -r verdict text; do
         case "${verdict}" in
