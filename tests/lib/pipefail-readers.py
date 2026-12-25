@@ -349,7 +349,8 @@ def command_ahead(text, mask, depth, at):
     start = at
     while start > 0:
         level = depth[start - 1]
-        if 0 <= level < depth[at] or (level == depth[at] and mask[start - 1] in ";&|\n"):
+        redirects = mask[start - 1] == "&" and (start > 1 and mask[start - 2] in "<>" or mask[start] == ">")
+        if 0 <= level < depth[at] or (level == depth[at] and mask[start - 1] in ";&|\n" and not redirects):
             break
         start -= 1
     return text[start:at].removeprefix("(")
@@ -361,7 +362,8 @@ def reads_commands_from_stdin(command):
         words = shlex.split(command)
     except ValueError:
         return False
-    while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0], re.S):
+    words = [word for word in words if not re.match(r"(?:[0-9]*|&)[<>]", word)]
+    while words and (words[0] in COMMAND_OPENERS or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0], re.S)):
         words.pop(0)
     names = [word.rsplit("/", 1)[-1] for word in words]
     if not names or names[0] not in RUNNERS | {"bash", "sh"} and not names[0].endswith("__run_as_sandbox"):

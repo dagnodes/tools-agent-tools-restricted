@@ -210,6 +210,14 @@ STEP
     bash -s <<'STEP'
 producer | grep -q needle
 STEP
+if bash -s <<'STEP'
+producer | grep -q needle
+STEP
+then :; fi
+report="$(bash 2>&1 <<'STEP'
+producer | grep -q needle
+STEP
+)"
 ai_tools_sandbox_exec__run_as_sandbox "${account}" env HOME="${home}" cat <<'DATA'
 producer | grep -q needle
 DATA
@@ -235,11 +243,13 @@ expected="4 grep -q
 12 grep -q
 16 grep -q
 22 grep -q
-42 grep -q"
+25 grep -q
+29 grep -q
+50 grep -q"
 rc=0; report="$(python3 "${SCANNER}" "${stdin}")" || rc=$?
 got="$(sed -n 's/^[^:]*:\([0-9]*\): \([^:]*\):.*/\1 \2/p' <<<"${report}")"
 if (( rc == 1 )) && [[ "${got}" == "${expected}" ]]; then
-    pass "a here-document a shell takes its commands from is read as shell, at the file's line numbers: in a command substitution, bare, behind a runner with a stripped delimiter, behind the sandbox-exec library's over continued lines"
+    pass "a here-document a shell takes its commands from is read as shell, at the file's line numbers: in a command substitution, bare, behind a runner with a stripped delimiter, behind the sandbox-exec library's over continued lines, behind a keyword, with a redirection ahead of it"
     pass "and one that is data is not: for cat, for a shell given a script or -c, for a command that only names a shell"
 else
     fail "the scanner's report over the here-document fixture (rc=${rc}) is not the expected one: $(tr '\n' '|' <<<"${report}")"
