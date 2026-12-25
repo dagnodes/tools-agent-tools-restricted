@@ -153,8 +153,8 @@ order_case() {
         fail "${what}: ${file} is not readable"
         return
     fi
-    relink_line="$(grep -n -m1 -E -- "${relink}" "${file}" | cut -d: -f1)"
-    repoint_line="$(grep -n -m1 -E -- "${repoint}" "${file}" | cut -d: -f1)"
+    relink_line="$(grep -n -m1 -E -- "${relink}" "${file}" | cut -d: -f1 || true)"
+    repoint_line="$(grep -n -m1 -E -- "${repoint}" "${file}" | cut -d: -f1 || true)"
     if [[ -z "${relink_line}" || -z "${repoint_line}" ]]; then
         fail "${what}: the re-link or the repoint is no longer where this reads it (re-link -> ${relink_line:-none}, repoint -> ${repoint_line:-none}) -- re-assert the order against the new shape"
     elif (( relink_line < repoint_line )); then

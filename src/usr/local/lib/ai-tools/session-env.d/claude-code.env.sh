@@ -20,7 +20,7 @@
 # or wrongly -- this fragment is sourced in ai-tools-run's own shell before the unit is created
 # and before the session-end sweep trap, so exiting here is a clean fail-closed with no session started. The token is
 # imported by name (value off the command line). See claude-endpoint.lib.sh and providers.rule.md.
-# shellcheck source=/dev/null
+# shellcheck source=SCRIPTDIR/../claude-endpoint.lib.sh
 if source /usr/local/lib/ai-tools/claude-endpoint.lib.sh 2>/dev/null \
         && declare -F ai_tools_claude_endpoint__resolve_setenv_args >/dev/null 2>&1; then
     if ! ai_tools_claude_endpoint__resolve_setenv_args session_environment_options /etc/ai-tools/operator.conf; then
@@ -46,7 +46,7 @@ fi
 # read it and refuse the launch when it is not plain text, since its bytes go to the model verbatim. A per-invocation
 # prompt flag is not visible here, so a configured prompt must be text whether or not this launch overrides it. Same
 # clean fail-closed as the endpoint resolution: sourced before the unit exists. See claude-prompt.lib.sh.
-# shellcheck source=/dev/null
+# shellcheck source=SCRIPTDIR/../claude-prompt.lib.sh
 if source /usr/local/lib/ai-tools/claude-prompt.lib.sh 2>/dev/null \
         && declare -F ai_tools_claude_prompt__is_content_text >/dev/null 2>&1; then
     if ! ai_tools_claude_prompt__is_content_text /etc/ai-tools/operator.conf; then

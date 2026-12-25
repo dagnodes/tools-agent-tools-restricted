@@ -259,11 +259,14 @@ detects "ignore-marker line rewrapped" "docs/system/entrypoint-verification.md" 
 
 # (5) `--lines` confines the reflow to the blocks meeting a range: the plain paragraph is named
 # and wraps, the paragraph after it is not and comes back byte-identical.
-plain="$(grep -n '^A plain paragraph' "${TESTDIR}/base/f.md" | cut -d: -f1)"
+plain="$(grep -n '^A plain paragraph' "${TESTDIR}/base/f.md" | cut -d: -f1 || true)"
 cp "${TESTDIR}/base/f.md" "${f}"
-python3 "${FILLER}" --checker "${PC}" --width "${WIDTH}" --lines "${plain}-${plain}" "${f}" >/dev/null
+[[ -z "${plain}" ]] \
+    || python3 "${FILLER}" --checker "${PC}" --width "${WIDTH}" --lines "${plain}-${plain}" "${f}" >/dev/null
 # shellcheck disable=SC2016
-if grep -q '^A plain paragraph long enough that a filler will certainly want$' "${f}" \
+if [[ -z "${plain}" ]]; then
+    fail "the fixture does not hold the plain paragraph, so --lines is not driven"
+elif grep -q '^A plain paragraph long enough that a filler will certainly want$' "${f}" \
         && grep -qF 'Prose naming `<!--` and `-->` mid-line, which is a sentence about a comment rather than a comment,' "${f}"; then
     pass "--lines fills the named block and leaves the next one as written"
 else

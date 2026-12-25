@@ -315,7 +315,7 @@ trace_surface() {
         AI_TOOLS_CLI_SPELLING=collection cli_cmd "${key}" || continue
         cmd="${CLI_ARGV[*]}"; mapped="${mapped} ${CLI_ARGV[0]}"
         fn="$(key_function "${CLI_ARGV[@]}")"
-        opts="$( [[ -n "${fn}" ]] && fn_options "${fn}" | paste -sd, - )"
+        opts="$( [[ -n "${fn}" ]] && fn_options "${fn}" | paste -sd, - )" || true
         gates=""
         for t in OPERATOR_VERBS ROOT_ALLOWED_VERBS BOOTSTRAP_EXEMPT_VERBS FOR_ALLOWED_VERBS; do
             table_lists "${t}" "${cmd}" && gates="${gates}${gates:+,}${t%_VERBS}"

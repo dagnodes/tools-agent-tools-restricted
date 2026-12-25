@@ -1389,8 +1389,8 @@ else
     else
         fail "the --remove form does not hold its path to an absolute one without . or ..: ${resolve_block//$'\n'/ | }"
     fi
-    resolve_line="$(grep -m1 -n '^if \${remove}; then$' "${relabel_helper}" | cut -d: -f1)"
-    backstop_line="$(grep -m1 -n 'ai_tools_safe_paths__assert_safe_target "\${dir}"' "${relabel_helper}" | cut -d: -f1)"
+    resolve_line="$(grep -m1 -n '^if \${remove}; then$' "${relabel_helper}" | cut -d: -f1 || true)"
+    backstop_line="$(grep -m1 -n 'ai_tools_safe_paths__assert_safe_target "\${dir}"' "${relabel_helper}" | cut -d: -f1 || true)"
     if [[ -n "${resolve_line}" && -n "${backstop_line}" ]] && (( resolve_line < backstop_line )); then
         pass "the protected-paths backstop reads the path after it is resolved"
     else
@@ -1400,8 +1400,8 @@ else
     # The library returns 3 where no name stands at the path once the rules are dropped. The helper reads whether a name
     # stood there at its own start, ahead of the lock wait and the library call, and report_revert_status reads 3
     # as success only where none did. The function is driven out of the helper's text with its emitters stubbed.
-    presence_line="$(grep -m1 -n '^root_present_at_start=false$' "${relabel_helper}" | cut -d: -f1)"
-    lock_line="$(grep -m1 -n '^ai_tools_relabel__lock$' "${relabel_helper}" | cut -d: -f1)"
+    presence_line="$(grep -m1 -n '^root_present_at_start=false$' "${relabel_helper}" | cut -d: -f1 || true)"
+    lock_line="$(grep -m1 -n '^ai_tools_relabel__lock$' "${relabel_helper}" | cut -d: -f1 || true)"
     if [[ -n "${presence_line}" && -n "${lock_line}" ]] && (( presence_line < lock_line )); then
         pass "--remove reads whether a name stands at the path ahead of the lock wait and the revert"
     else
@@ -1409,14 +1409,13 @@ else
     fi
     # A separate presence read after the directory check would record a tree moved away between the two as absent,
     # and its later 3 as success: the check reads the value the presence read recorded.
-    directory_check="$(grep -m1 -n '^\[\[ -d "\${dir}" \]\] ||' "${relabel_helper}")"
+    directory_check="$(grep -m1 -n '^\[\[ -d "\${dir}" \]\] ||' "${relabel_helper}" || true)"
     if [[ -n "${presence_line}" && "${directory_check%%:*}" =~ ^[0-9]+$ ]] && (( presence_line < ${directory_check%%:*} )) \
             && [[ "${directory_check}" == *'! ${root_present_at_start}'* ]]; then
         pass "--remove reads presence once, ahead of the directory check, which reads that value"
     else
         fail "the directory check does not follow and read the presence read (presence line '${presence_line}', check '${directory_check}')"
     fi
-    revert_body="$(extract_function "${relabel_helper}" report_revert_status)"
     # revert_run <status> <present-at-start> [diagnostics] : report_revert_status <status> over /home/op/proj,
     #   with [diagnostics] as the walk's; prints both streams and the exit status last, as `exit=<n>`.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
@@ -1432,11 +1431,9 @@ else
             report_revert_status "$2"
         ' _ "${revert_body}" "$1" "$2" "${3:-}" 2>&1 && printf 'exit=0\n' || printf 'exit=%s\n' "$?"
     }
-    if [[ -z "${revert_body}" ]]; then
-        fail "ai-tools-relabel does not define report_revert_status() in the form this file reads"
-    else
+    if read_functions revert_body "${relabel_helper}" report_revert_status \
+            && read_functions label_body "${relabel_helper}" report_label_status; then
         # The label's twin: report_label_status over a failure with and without the library's diagnostic.
-        label_body="$(extract_function "${relabel_helper}" report_label_status)"
         # shellcheck disable=SC2016  # the inner shell expands these, not this one
         label_run() {
             bash -c '

@@ -902,8 +902,7 @@ fi
 section "ai-tools-admin system bootstrap: the git identity write restores the gitconfig's label (unit)"
 if [[ ! -d "${ROOT}/.git" || ! -r "${SCRIPT}" ]]; then
     skip "the identity write's applier" "not a checkout, so the helper cannot be read from the repository"
-else
-    identity_body="$(extract_function "${SCRIPT}" configure_git_identity)"
+elif read_functions identity_body "${SCRIPT}" configure_git_identity; then
     # The patterns are the function's own text, so the expansions in them are literal (SC2016).
     # shellcheck disable=SC2016
     email_line="$(grep -n -m1 -F 'git config --file "${gc}" user.email' <<<"${identity_body}" | cut -d: -f1)" || true

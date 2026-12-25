@@ -1704,6 +1704,7 @@ else
         while IFS= read -r line; do
             [[ "${line}" == "$2="* ]] && { printf '%s' "${line#*=}"; return 0; }
         done <<< "$1"
+        return 0        # an absent word is an empty value, which the row reading it reports
     }
     # cg_table <stage> <output>: one NOTE per path the stage's script listed, and the rows in the global cg_row.
     declare -A cg_row=()

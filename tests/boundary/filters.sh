@@ -23,6 +23,7 @@ section "Command-filter surface is not agent-writable (run as the agent)"
 if ! command -v runuser >/dev/null; then
     skip "command-filter surface" "runuser not available"; finish; exit
 fi
+require_account_switch "the command-filter surface"
 
 # not_writable <path> <what it would let the agent do> PASS when the agent cannot write <path>; FAIL naming
 # the consequence it would allow. A path not deployed on this host SKIPs -- the optional integration packages are
@@ -33,11 +34,9 @@ not_writable() {
         skip "${path}" "not deployed on this host"
         return
     fi
-    if runuser -u "${SANDBOX_USER}" -- test -w "${path}" 2>/dev/null; then
-        fail "agent can write ${path} -- it could ${consequence}"
-    else
-        pass "cannot write ${path}: agent cannot ${consequence}"
-    fi
+    assert_agent_access denied w "${path}" \
+        "cannot write ${path}: agent cannot ${consequence}" \
+        "agent can write ${path} -- it could ${consequence}"
 }
 
 # The engine. It runs as the agent, in the agent's own process, on every Bash call -- so writable it is not a filter

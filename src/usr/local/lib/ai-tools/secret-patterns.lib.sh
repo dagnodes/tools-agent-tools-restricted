@@ -333,7 +333,6 @@ ai_tools_secret_patterns__is_secret_path() {
     shopt -q nocasematch && nocasematch_was_on=true
     shopt -s nocasematch
     for pattern in "${AI_TOOLS_SECRET_PATTERNS__PATTERNS[@]}"; do
-        # shellcheck disable=SC2053  # the unquoted side is the operator's glob, matched as a pattern
         if [[ "${base}" == ${pattern} ]]; then classification_status=0; break; fi
     done
     ${nocasematch_was_on} || shopt -u nocasematch

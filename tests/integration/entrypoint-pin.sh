@@ -227,8 +227,8 @@ fi
 # Every session ends before the package directory is removed, since a session executing from the package loses it
 # when the directory goes: the refusal says so, leaving the operator to let a session finish, and `ai-tools stop` is
 # the first command.
-stop_line="$(grep -n -m1 '^ *atr stop$' <<<"${out}" | cut -d: -f1)"
-remove_line="$(grep -n -m1 "rm -rf -- ${package_dir}$" <<<"${out}" | cut -d: -f1)"
+stop_line="$(grep -n -m1 '^ *atr stop$' <<<"${out}" | cut -d: -f1 || true)"
+remove_line="$(grep -n -m1 "rm -rf -- ${package_dir}$" <<<"${out}" | cut -d: -f1 || true)"
 if [[ -n "${stop_line}" && -n "${remove_line}" ]] && (( stop_line < remove_line )) \
         && grep -qF 'let each finish, or stop them all' <<<"${out}"; then
     pass "the forced-reinstall remedy stops every session before the removal"

@@ -181,8 +181,8 @@ fi
 # of the resolve reads the built-in baseline and never the operator's own file -- a regression the secret-dir case
 # cannot see, since a fixture cannot write the operator's real ~/.config. Read as source order in the installed helper,
 # as tests/unit/setfacl.sh does; an anchor no longer found FAILS.
-resolve_line="$(grep -n -m1 -E '^ai_tools_operator__resolve_owner "' "${HELPER}" | cut -d: -f1)"
-load_line="$(grep -n -m1 -F 'ai_tools_secret_patterns__load' "${HELPER}" | cut -d: -f1)"
+resolve_line="$(grep -n -m1 -E '^ai_tools_operator__resolve_owner "' "${HELPER}" | cut -d: -f1 || true)"
+load_line="$(grep -n -m1 -F 'ai_tools_secret_patterns__load' "${HELPER}" | cut -d: -f1 || true)"
 if [[ -z "${resolve_line}" || -z "${load_line}" ]]; then
     fail "the owner resolve or the secret-pattern load is no longer where this reads it (resolve -> ${resolve_line:-none}, load -> ${load_line:-none})"
 elif (( resolve_line < load_line )); then
@@ -219,6 +219,7 @@ mkdir -p "${pin_proj}/real" "${pin_outside}/inside"
 ln -s "${pin_outside}" "${pin_proj}/link"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${pin_proj}" "${pin_outside}"
 chmod 0750 "${pin_proj}" "${pin_proj}/real" "${pin_outside}" "${pin_outside}/inside"
+read_functions safe_setgid_text "${HELPER}" _safe_setgid || { finish; exit 1; }
 # drive_safe_setgid <dir> [unreadable-acl] : _safe_setgid from the installed helper, in a subshell holding the globals
 # it reads; `unreadable-acl` makes getfacl a function that fails, since the helper's fixed PATH keeps a stub from it.
 drive_safe_setgid() {
@@ -235,7 +236,7 @@ drive_safe_setgid() {
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"
         _AI_TOOLS_SETGID__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETGID__OPERATORS_GROUP_ID=""
         if [[ "${2:-}" == unreadable-acl ]]; then getfacl() { return 1; }; fi
-        eval "$(extract_function "${HELPER}" _safe_setgid)"
+        eval "${safe_setgid_text}"
         _safe_setgid "$1"
     )
 }

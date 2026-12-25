@@ -303,8 +303,8 @@ fi
 # path from PROJECTS_HOME, so a load ahead of that reads the built-in baseline and never the operator's own file --
 # a regression the secret case (D) cannot see, since a fixture cannot write the operator's real ~/.config. Read
 # as source order in the installed helper; an anchor no longer found FAILS.
-known_line="$(grep -n -m1 -E '^readonly ALLOWLIST PROJECTS_UID' "${HELPER}" | cut -d: -f1)"
-load_line="$(grep -n -m1 -F 'ai_tools_secret_patterns__load' "${HELPER}" | cut -d: -f1)"
+known_line="$(grep -n -m1 -E '^readonly ALLOWLIST PROJECTS_UID' "${HELPER}" | cut -d: -f1 || true)"
+load_line="$(grep -n -m1 -F 'ai_tools_secret_patterns__load' "${HELPER}" | cut -d: -f1 || true)"
 if [[ -z "${known_line}" || -z "${load_line}" ]]; then
     fail "the operator binding or the secret-pattern load is no longer where this reads it (binding -> ${known_line:-none}, load -> ${load_line:-none})"
 elif (( known_line < load_line )); then
@@ -469,6 +469,7 @@ mkdir -p "${pin_proj}/real" "${pin_outside}/inside"
 ln -s "${pin_outside}" "${pin_proj}/link"
 chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${pin_proj}" "${pin_outside}"
 chmod 2770 "${pin_proj}" "${pin_proj}/real" "${pin_outside}" "${pin_outside}/inside"
+read_functions safe_unclaim_text "${HELPER}" _safe_unclaim || { finish; exit 1; }
 # drive_safe_unclaim <dir> : _safe_unclaim from the installed helper, in a subshell holding the globals it reads.
 drive_safe_unclaim() {
     # shellcheck disable=SC2034  # the extracted function reads the globals set here
@@ -478,7 +479,7 @@ drive_safe_unclaim() {
         source /usr/local/lib/ai-tools/safe-paths.lib.sh
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"
         TARGET_GROUP="${PROJECTS_GROUP}"; UNLISTED=false
-        eval "$(extract_function "${HELPER}" _safe_unclaim)"
+        eval "${safe_unclaim_text}"
         _safe_unclaim "$1"
     )
 }
@@ -537,10 +538,11 @@ drive_is_residue() {
             printf '%s\n' 'user::rwx' "${listed_entry}"
             for (( i = 0; i < 30000; i++ )); do printf 'user:%d:r--\n' "$(( 100000 + i ))"; done
         }
-        eval "$(extract_function "${HELPER}" _is_residue)"
+        eval "${is_residue_text}"
         _is_residue 0 other-uid other-gid
     )
 }
+read_functions is_residue_text "${HELPER}" _is_residue || { finish; exit 1; }
 rc=0; drive_is_residue "group:${SANDBOX_GROUP}:rwx" || rc=$?
 if (( rc == 0 )); then
     pass "the sandbox group's entry ahead of a listing longer than a pipe reads as residue"

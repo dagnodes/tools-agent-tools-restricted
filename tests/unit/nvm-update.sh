@@ -27,12 +27,8 @@ mktestdir
 log()  { printf 'INFO : %s\n' "$*"; }
 warn() { printf 'WARN : %s\n' "$*"; }
 
-prune_body="$(extract_function "${UPDATER}" version_in_use; extract_function "${UPDATER}" prune_versions)"
-if ! eval "${prune_body}" || ! declare -F prune_versions >/dev/null 2>&1 || ! declare -F version_in_use >/dev/null 2>&1
-then
-    fail "prune_versions or version_in_use is no longer a function this file can read out of ${UPDATER}"
-    finish; exit
-fi
+read_functions prune_body "${UPDATER}" version_in_use prune_versions || { finish; exit 1; }
+eval "${prune_body}"
 
 # run_prune <case> <link-target|none>: a fixture toolchain holding v22.1.0 and v22.2.0, the alias on v22.2.0, and one
 # stable launcher link naming <link-target> (a path under the fixture's versions directory is written as given), then
@@ -133,11 +129,7 @@ section "nvm-update: an audit that does not verify ends the run before anything 
 # verify_toolchain_signatures, skip and die are the updater's own, read out of it; the verifier and the requirement
 # reader are stubs a case sets, and the steps main runs after the audit are recorders. The program exits
 # where the updater would, so a recorder it reaches is a step the run would have taken.
-audit_body="$(for f in skip die verify_toolchain_signatures; do extract_function "${UPDATER}" "${f}"; done)"
-if ! grep -q '^verify_toolchain_signatures() {' <<<"${audit_body}" || ! grep -q '^skip() {' <<<"${audit_body}"; then
-    fail "verify_toolchain_signatures or skip is no longer a function this file can read out of ${UPDATER}"
-    finish; exit
-fi
+read_functions audit_body "${UPDATER}" skip die verify_toolchain_signatures || { finish; exit 1; }
 # run_audit <stage> <verifier-status> <required: yes|no>: the audit, then the steps that follow it in main. Prints
 # what the run said and reached, and `exit=<status> reason=<stamp reason>`.
 run_audit() {
@@ -260,7 +252,7 @@ expect_load "providers.lib.sh does not load" providers "${TESTDIR}/home-with-nvm
 section "nvm-update: the stamp reads a skip only where the run named its reason (unit)"
 # A skipped stamp is what the status reports word as a run that correctly declined to act, so an exit 3 without a reason
 # must not read as one.
-stamp_body="$(extract_function "${UPDATER}" write_stamp)"
+read_functions stamp_body "${UPDATER}" write_stamp || { finish; exit 1; }
 # stamp_after <exit-status> <reason>: write_stamp over a fixture stamp; prints the stamp's RESULT and REASON lines.
 stamp_after() {
     : > "${TESTDIR}/write.status"

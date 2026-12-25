@@ -24,6 +24,7 @@ section "Provider control surface is not agent-writable (run as the agent)"
 if ! command -v runuser >/dev/null; then
     skip "provider control surface" "runuser not available"; finish; exit
 fi
+require_account_switch "the provider control surface"
 
 # not_writable <path> <what it would let the agent do> PASS when the agent cannot write <path>; FAIL naming
 # the escalation it would allow. A path that is not deployed on this host SKIPs -- the optional integration packages are
@@ -34,11 +35,9 @@ not_writable() {
         skip "${path}" "not deployed on this host"
         return
     fi
-    if runuser -u "${SANDBOX_USER}" -- test -w "${path}" 2>/dev/null; then
-        fail "agent can write ${path} -- it could ${consequence}"
-    else
-        pass "cannot write ${path}: agent cannot ${consequence}"
-    fi
+    assert_agent_access denied w "${path}" \
+        "cannot write ${path}: agent cannot ${consequence}" \
+        "agent can write ${path} -- it could ${consequence}"
 }
 
 # The gating config. Writable, the agent names any installed provider in AI_TOOLS_INTEGRATIONS -- including
@@ -208,6 +207,16 @@ not_writable /usr/local/lib/ai-tools/safe-paths.lib.sh \
     "remove the protected-paths backstop from every caller that loads it"
 not_writable /usr/local/lib/ai-tools/msg.lib.sh \
     "answer the confirmations an operator is asked, in their own process"
+# The two it sources in that process for its notices ahead of the drop: the units' health, and the build configuration
+# a project's ancestors hold. Base ships them, so an absent one is a failure here and not a package left out.
+for library in services.lib.sh ancestor-config.lib.sh; do
+    if [[ ! -f "/usr/local/lib/ai-tools/${library}" ]]; then
+        fail "/usr/local/lib/ai-tools/${library} is not installed, so its write boundary is not probed -- reinstall ai-tools-base"
+    else
+        not_writable "/usr/local/lib/ai-tools/${library}" \
+            "place code in the notices every launch prints, in a process owned by the operator"
+    fi
+done
 
 # The integration state root itself: base-owned, one directory per integration inside it. A writable root would let
 # the agent create or replace an integration's whole state tree.
@@ -224,10 +233,10 @@ not_writable /opt/ai-tools/integrations/dotnet/tools \
 _nuget=/opt/ai-tools/integrations/dotnet/nuget/packages
 if [[ ! -e "${_nuget}" ]]; then
     skip "${_nuget}" "not deployed on this host"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_nuget}" 2>/dev/null; then
-    pass "can write ${_nuget}: the NuGet restore cache stays agent-writable, as the integration needs"
 else
-    fail "agent cannot write ${_nuget} -- dotnet restore has nowhere to land and every build fails"
+    assert_agent_access granted w "${_nuget}" \
+        "can write ${_nuget}: the NuGet restore cache stays agent-writable, as the integration needs" \
+        "agent cannot write ${_nuget} -- dotnet restore has nowhere to land and every build fails"
 fi
 
 finish

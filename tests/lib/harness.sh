@@ -143,6 +143,79 @@ as_sandbox() {
     ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" "$@"
 }
 
+# require_account_switch <subject>: prove, ahead of a boundary file's first probe, that runuser runs a command
+# as the sandbox account. A probe that tries an operation as the account and reads the state after it cannot tell
+# a refusal from a command that did not start, so a file whose switch does not answer reports one failure and ends.
+require_account_switch() {
+    local status=0 answer want
+    want="switched to $(id -u "${SANDBOX_USER}" 2>/dev/null || printf 'no account')"
+    # shellcheck disable=SC2016  # the account's shell expands EUID
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c 'printf "switched to %s" "${EUID}"' 2>/dev/null)" \
+        || status=$?
+    [[ "${status}" != 0 || "${answer}" != "${want}" ]] || return 0
+    fail "control: runuser did not run a command as ${SANDBOX_USER} (status ${status}, printed '${answer:0:80}'), so $1 is not probed"
+    finish || true
+    exit 1
+}
+
+# probe_agent_access <r|w|x> <path>: ask as the sandbox account whether it may read, write or execute <path>, and set
+# AGENT_ACCESS to granted, denied or unmeasured, with the reason for the last in AGENT_ACCESS_FAULT. The child prints
+# its verdict, since the status alone holds two facts: runuser exits 1, 126 or 127 where it did not start the child,
+# and `test` exits 1 for a denial. The result is in globals, so a call inside `$(...)` loses it.
+probe_agent_access() {
+    local status=0 answer
+    # shellcheck disable=SC2016  # the account's shell expands these
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c '
+        test "-$1" "$2"
+        case $? in 0) printf granted ;; 1) printf denied ;; esac' _ "$1" "$2" 2>/dev/null)" || status=$?
+    AGENT_ACCESS=unmeasured
+    AGENT_ACCESS_FAULT="test -$1 $2 as ${SANDBOX_USER} gave no verdict (status ${status}, printed '${answer:0:80}')"
+    [[ "${status}" == 0 && ( "${answer}" == granted || "${answer}" == denied ) ]] || return 0
+    AGENT_ACCESS="${answer}" AGENT_ACCESS_FAULT=""
+}
+
+# check_agent_access <granted|denied> <r|w|x> <path> <fail-text>: succeed where the probe gives the expected verdict.
+# Otherwise report a FAIL, <fail-text> for the other verdict and `not measured` with the reason for none, and return 1,
+# so a row over several probes keeps its PASS for the case in which each one succeeded.
+check_agent_access() {
+    probe_agent_access "$2" "$3"
+    [[ "${AGENT_ACCESS}" != "$1" ]] || return 0
+    if [[ "${AGENT_ACCESS}" == unmeasured ]]; then
+        fail "not measured: ${AGENT_ACCESS_FAULT}"
+    else
+        fail "$4"
+    fi
+    return 1
+}
+
+# assert_agent_access <granted|denied> <r|w|x> <path> <pass-text> <fail-text>: the row of one probe.
+assert_agent_access() {
+    if check_agent_access "$1" "$2" "$3" "$5"; then pass "$4"; fi
+}
+
+# assert_agent_refused <refusal> <pass-text> <fail-text> <command> [<arg>...]: the row of a command the sandbox account
+# must be refused. The account's shell runs it under LC_ALL=C and hands back its status and stderr. PASS needs
+# a non-zero status and a line of stderr matching <refusal>, an extended regular expression; status 0 is <fail-text>,
+# and any other result is `not measured`, since a command also exits non-zero where what it asks is not running.
+assert_agent_refused() {
+    local refusal="$1" pass_text="$2" fail_text="$3" status=0 answer message=""
+    shift 3
+    # shellcheck disable=SC2016  # the account's shell expands these
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c '
+        message="$(LC_ALL=C "$@" 2>&1 >/dev/null </dev/null)"
+        printf "exited %s\n%s" "$?" "${message}"' _ "$@" 2>/dev/null)" || status=$?
+    [[ "${answer}" != *$'\n'* ]] || message="${answer#*$'\n'}"
+    if [[ "${status}" != 0 || ! "${answer%%$'\n'*}" =~ ^exited\ ([0-9]+)$ ]]; then
+        fail "not measured: '$*' as ${SANDBOX_USER} did not report its exit (runuser status ${status})"
+    elif [[ "${BASH_REMATCH[1]}" == 0 ]]; then
+        fail "${fail_text}"
+    elif grep -qE -- "${refusal}" <<<"${message}"; then
+        pass "${pass_text}"
+    else
+        fail "not measured: '$*' as ${SANDBOX_USER} exited ${BASH_REMATCH[1]} without a refusal of access: ${message%%$'\n'*}"
+    fi
+}
+
 # toml_python: print the name of an interpreter that parses TOML -- tomllib in the standard library (Python 3.11+),
 # or the tomli backport it was taken from (python3-tomli in EL9's AppStream, for the 3.9 there) -- trying the stock
 # python3 first, then the versioned interpreters EL9 ships beside it; fail without output where none can. Two checks
@@ -374,10 +447,49 @@ export AI_TOOLS_LOG_DIR="${_test_logdir}"
 
 # extract_function <file> <name>: print the definition of the shell function <name> from <file>, for a test that drives
 # one function of an installed helper with the globals it reads set and its collaborators sourced or stubbed. A helper's
-# top level runs its gates and its walk when sourced, so the function is read as text instead: the definition opens
-# with `<name>() {` at column 0 and closes at the first `}` at column 0 after it. The caller evals the result
-# in a subshell.
-extract_function() { sed -n "/^$2() {/,/^}/p" -- "$1"; }
+# top level runs its gates and its walk when sourced, so the function is read as text instead. The definition opens
+# with `<name>()` at column 0 and its `{` on the same line, and ends at the first `}` of that line, or at the start
+# of a later one, up to which bash parses the text as whole. A name the file does not define so prints nothing
+# and returns 0, since a failed assignment would end the caller ahead of its own report: the caller tests each text
+# for empty before it joins or evals one, or takes read_functions, which does.
+extract_function() {
+    local line text="" rest
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        if [[ -z "${text}" ]]; then
+            rest="${line}"
+            while [[ "${rest}" == *'}'* ]]; do
+                text+="${rest%%'}'*}}" rest="${rest#*'}'}"
+                if bash -n <<<"${text}" 2>/dev/null; then printf '%s\n' "${text}"; return 0; fi
+            done
+            text="${line}"
+        elif [[ "${line}" == '}'* ]] && bash -n <<<"${text}"$'\n}' 2>/dev/null; then
+            printf '%s\n}\n' "${text}"
+            return 0
+        else
+            text+=$'\n'"${line}"
+        fi
+    done < <(sed -n "/^$2()[[:space:]]*{/,\$p" -- "$1")
+    return 0
+}
+
+# read_functions <var> <file> <name>...: set <var> to the definitions of the named functions, one after another, ready
+# for an eval. Each name <file> does not define is a FAIL that names it, and <var> is then empty and the status 1:
+# a text joined from two extractions is not empty where one of them is. Assigned and not printed, as mk_fixture_dir is.
+read_functions() {
+    local -n _functions_into="$1"
+    local _functions_file="$2" _functions_name _functions_text _functions_missing=0
+    shift 2
+    _functions_into=""
+    for _functions_name in "$@"; do
+        _functions_text="$(extract_function "${_functions_file}" "${_functions_name}")"
+        if [[ -z "${_functions_text}" ]]; then
+            fail "${_functions_file} does not define ${_functions_name}() in the form extract_function reads, so what it does is not driven"
+            _functions_missing=1
+        fi
+        _functions_into+="${_functions_text}"$'\n'
+    done
+    (( _functions_missing == 0 )) || { _functions_into=""; return 1; }
+}
 
 # mktestdir: create THE dedicated /tmp boundary for this test (named by the fixture rule, with the file's stem as its
 # thing) and register it for teardown. Mode 0755 so a `runuser -u ai-tools` boundary check can traverse in to a fixture

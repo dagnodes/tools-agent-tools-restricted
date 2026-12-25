@@ -31,26 +31,11 @@ if [[ -n "${testdir_unprotected}" ]]; then
     finish; exit 1
 fi
 
-# read_functions <name>... : set functions_text to the installer's definition of each function, or fail the file
-#   where one is not in the form this file reads.
-read_functions() {
-    local name body
-    functions_text=""
-    for name in "$@"; do
-        body="$(extract_function "${INSTALLER}" "${name}")"
-        if [[ -z "${body}" ]]; then
-            fail "install-selinux.sh does not define ${name}() in the form this file reads"
-            finish; exit 1
-        fi
-        functions_text+="${body}"$'\n'
-    done
-}
-
 # ── The owner and the mode of a module's .fc ─────────────────────────────────────────────────
 # chown and chmod are recorders that succeed, so a call is seen whichever account runs this file, and the second
 # of a pair is reached. The .fc is a regular file for one module and a link for the other, and each is compiled in each
 # way build_pp reaches make: plainly, by `force`, and over a .pp of a module version this host does not read.
-read_functions build_pp
+read_functions functions_text "${INSTALLER}" build_pp || { finish; exit 1; }
 mkdir -p "${TESTDIR}/handover"
 : > "${TESTDIR}/handover/plain.fc"
 : > "${TESTDIR}/decoy"
@@ -97,7 +82,7 @@ WAYS
 # A derivation that fails after it printed a name is the case: its message is printed whether or not the stage goes
 # on, so the rows read the exit status and the recorders.
 section "install-selinux.sh: the stage ends where the shipped set cannot be derived (unit)"
-read_functions die _list _shipped_modules stage_shipped_modules
+read_functions functions_text "${INSTALLER}" die _list _shipped_modules stage_shipped_modules || { finish; exit 1; }
 mkdir -p "${TESTDIR}/stage"
 # run_stage <derivation> : stage_shipped_modules over a shipped-modules.sh holding <derivation>. stage_out holds both
 #   streams, stage_status the exit status, and calls one line for each compile and each installed file.
@@ -156,12 +141,12 @@ fi
 # bytes and modification times, set to a past date here, whether the .pp was written, and whether a line appended
 # to tmp/all_interfaces.conf is still there, which is how an intermediate left from another host would be.
 section "install-selinux.sh: a forced compile rebuilds the generated files and leaves the sources (unit)"
-read_functions devel_present
+read_functions functions_text "${INSTALLER}" devel_present || { finish; exit 1; }
 if ! bash -c 'eval "$1"; devel_present' _ "${functions_text}"; then
     skip "the forced compile" "make or /usr/share/selinux/devel/Makefile is absent (selinux-policy-devel)"
     finish; exit
 fi
-read_functions warn build_pp
+read_functions functions_text "${INSTALLER}" warn build_pp || { finish; exit 1; }
 readonly MODULE=ai_tools_tmpmap
 readonly POLICY="${TESTDIR}/policy"
 readonly STALE_MARK="# a line of another host's interfaces"

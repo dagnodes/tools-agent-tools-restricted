@@ -182,6 +182,79 @@ else
     fail "the scanner's report over the wait fixture (rc=${rc}) is not the expected one: $(tr '\n' '|' <<<"${got}")"
 fi
 
+# A here-document is a script where a shell reads it: the root step of tests/manual/verify-live-flows.sh is one,
+# and every other body is data, whatever its text looks like. The first is that file's form, the opener inside a quoted
+# command substitution, and each finding carries the line of the file it is in.
+stdin="${TESTDIR}/stdin.sh"
+cat > "${stdin}" <<'FIXTURE'
+#!/usr/bin/env bash
+verdicts="$(sudo bash -s -- "${dir}" "${account}" <<'STEP'
+set -uo pipefail
+producer | grep -q needle
+grep -q needle <<<"${captured}"
+STEP
+    )"; status=$?
+bash <<STEP
+    producer | head -n 1
+STEP
+runuser -u "${account}" -- /bin/sh -eu -s <<-'STEP'
+	producer | grep -q needle
+	STEP
+outcomes="$(ai_tools_sandbox_exec__run_as_sandbox "${account}" env HOME="${home}" \
+    LIB="${lib}" bash -s <<'STEP'
+producer | grep -q needle
+STEP
+)"
+(( online )) && ai_tools_sandbox_exec__run_as_sandbox "${account}" env \
+    PACKAGES="${packages[*]}" \
+    bash -s <<'STEP'
+producer | grep -q needle
+STEP
+if bash -s <<'STEP'
+producer | grep -q needle
+STEP
+then :; fi
+report="$(bash 2>&1 <<'STEP'
+producer | grep -q needle
+STEP
+)"
+ai_tools_sandbox_exec__run_as_sandbox "${account}" env HOME="${home}" cat <<'DATA'
+producer | grep -q needle
+DATA
+cat <<'DATA'
+producer | grep -q needle
+DATA
+bash "${script}" <<'DATA'
+producer | grep -q needle
+DATA
+bash -c 'cat' <<'DATA'
+producer | grep -q needle
+DATA
+grep bash <<'DATA'
+producer | grep -q needle
+DATA
+printf '%s\n' bash; tool -s <<'DATA'
+producer | grep -q needle
+DATA
+producer | grep -q needle
+FIXTURE
+expected="4 grep -q
+9 head
+12 grep -q
+16 grep -q
+22 grep -q
+25 grep -q
+29 grep -q
+50 grep -q"
+rc=0; report="$(python3 "${SCANNER}" "${stdin}")" || rc=$?
+got="$(sed -n 's/^[^:]*:\([0-9]*\): \([^:]*\):.*/\1 \2/p' <<<"${report}")"
+if (( rc == 1 )) && [[ "${got}" == "${expected}" ]]; then
+    pass "a here-document a shell takes its commands from is read as shell, at the file's line numbers: in a command substitution, bare, behind a runner with a stripped delimiter, behind the sandbox-exec library's over continued lines, behind a keyword, with a redirection ahead of it"
+    pass "and one that is data is not: for cat, for a shell given a script or -c, for a command that only names a shell"
+else
+    fail "the scanner's report over the here-document fixture (rc=${rc}) is not the expected one: $(tr '\n' '|' <<<"${report}")"
+fi
+
 clean="${TESTDIR}/clean.sh"
 # shellcheck disable=SC2016  # the fixture's own expansions, written as text
 printf '%s\n' '#!/usr/bin/env bash' 'out="$(producer)" || out=""' 'grep -q needle <<<"${out}"' > "${clean}"
@@ -216,9 +289,10 @@ fi
 # A file the scanner cannot follow to its end is a finding and not a clean file.
 unclosed="${TESTDIR}/unclosed.sh"
 printf '%s\n' '#!/usr/bin/env bash' "printf 'an unclosed quote" 'producer | grep -q needle' > "${unclosed}"
-rc=0; report="$(python3 "${SCANNER}" "${unclosed}" "${TESTDIR}/absent.sh")" || rc=$?
-if (( rc == 1 )) && [[ "$(grep -c ': unparsed: ' <<<"${report}")" == 2 ]]; then
-    pass "a file with an unclosed quote and a file that does not exist are each reported as unparsed"
+printf '%s\n' '#!/usr/bin/env bash' "bash -s <<'STEP'" 'producer | grep -q needle' > "${TESTDIR}/open-body.sh"
+rc=0; report="$(python3 "${SCANNER}" "${unclosed}" "${TESTDIR}/open-body.sh" "${TESTDIR}/absent.sh")" || rc=$?
+if (( rc == 1 )) && [[ "$(grep -c ': unparsed: ' <<<"${report}")" == 3 ]]; then
+    pass "a file with an unclosed quote, one whose here-document has no closing delimiter and one that does not exist are each reported as unparsed"
 else
     fail "unparsed inputs: rc=${rc}, report: $(tr '\n' '|' <<<"${report}")"
 fi

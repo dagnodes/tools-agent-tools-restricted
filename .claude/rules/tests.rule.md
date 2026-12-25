@@ -23,16 +23,16 @@ selftest stays lenient because SELinux is legitimately absent there, so `selinux
 limitation, not a broken prerequisite.
 
 `tests/run.sh -j N` runs up to N files at once, 4 by default, the CPU count of a GitHub-hosted runner, while
-the container selftest passes the count `nproc` reads inside the container; `-j 1` runs them one after another with each
-file's output streamed live. The pool takes every file that does not carry the line `# run.sh: serial` in its header,
-largest first, each writing to a transcript of its own, and reports each file on one line as it finishes. The serial
-pass then runs the marked files one at a time, and a file carrying `# run.sh: serial last`, where one does,
-after the rest. A file carries the marker when it touches host state another file reads — the policy's file-context
-rules, which `integration/selinux.sh`'s walk rows add, a fixed path in the live toolchain or launcher directory,
-the live daemon, the live units, the installed layout, the cgroup root — and names that state in the paragraph after it.
-Every other file works inside its testdir and the fixture names [Fixture names and the residue
-sweep](#fixture-names-and-the-residue-sweep) gives it, which is what lets it run beside any other. The run prints each
-failed file's transcript at the end and keeps the directory `tests/run.sh`'s header names.
+the container selftest and `install.sh`'s test phase pass the count `nproc` reads where they run; `-j 1` runs them one
+after another with each file's output streamed live. The pool takes every file that does not carry the line
+`# run.sh: serial` in its header, largest first, each writing to a transcript of its own, and reports each file on one
+line as it finishes. The serial pass then runs the marked files one at a time, and a file carrying
+`# run.sh: serial last`, where one does, after the rest. A file carries the marker when it touches host state another
+file reads — the policy's file-context rules, which `integration/selinux.sh`'s walk rows add, a fixed path in the live
+toolchain or launcher directory, the live daemon, the live units, the installed layout, the cgroup root — and names
+that state in the paragraph after it. Every other file works inside its testdir and the fixture names [Fixture names
+and the residue sweep](#fixture-names-and-the-residue-sweep) gives it, which is what lets it run beside any other.
+The run prints each failed file's transcript at the end and keeps the directory `tests/run.sh`'s header names.
 
 Every run closes with its NOTE, SKIP and FAIL rows grouped by file, in that order, so the failures sit beside
 the overall line. Each CI selftest leg uploads the transcripts as one zip named for its distribution, the runner image
@@ -96,14 +96,16 @@ the default, the file does not print a line for it.
 
 ```
 tests/
-  lib/harness.sh   pass/fail/skip/note, assert_msg(), perm(), check_file(), the fixture name rule + the /tmp testdir + dummy-allowlist fixtures, teardown
+  lib/harness.sh   pass/fail/skip/note, assert_msg(), perm(), check_file(), the probes run as the account, the fixture name rule + the /tmp testdir + dummy-allowlist fixtures, teardown
   lib/residue.sh   the pre-run sweep: finds and removes what an earlier run left, by that name rule
   lib/cli-spelling.sh  the one table that spells an ai-tools command or option for a test
   lib/cli-stubs.sh     the `sudo` shim and stub root helpers that record what the CLI asks for
   lib/asset-signing.sh  the signing recipe the asset tests share: a throwaway key, a set signed in the run
+  lib/entrypoint-labels.sh  the label check over every enabled agent's entrypoint and its kept copies
   lib/layout-fixture.sh the layout tests' fixture: the layout library substituted, a tree built from the table
   lib/prose-findings.sh  the one reading of the prose checker the width gate and the filler tests assert on
   lib/pipefail-readers.py  the scanner `unit/pipefail-readers.sh` runs over the shell files of a checkout
+  lib/errexit-ends.py  the scanner `unit/errexit-ends.sh` runs over the test sources
   run.sh           dispatcher; sweeps residue first, then aggregates by exit status
   unit/            hermetic helper-logic tests
   integration/     full-install checks (needs a deployed, running system)
@@ -456,44 +458,45 @@ publishes **two** results (the group, and the hint that no hand-back can run) as
 than on stdout, which a `$(...)`-capturing test cannot observe: the assertion is made from a real caller,
 under `set -u`, so a result the function fails to publish aborts the test the same way it would abort an unclaim.
 `setgid.sh`, `setfacl.sh`, `lockdown.sh` and `unclaim.sh` each also drive the installed helper's pinned-descriptor
-function, read out of the helper as text through `extract_function` (`lib/harness.sh`), over a path whose ancestor is
-a symlink to a directory outside the project — a state the walk itself never emits — and assert that directory is left
-as it was, with the same function on a real path as the control; the predicate they share is pinned in `safe-paths.sh`,
-and why that guarantee carries a runtime half alone is [ref-section-u5h4](safe-paths.rule.md#ref-section-u5h4).
-`setfacl.sh` and `setgid.sh` drive a walk that could not write a path through a copy of the installed helper whose write
-commands are shell functions failing on a path a marker in its name selects, defined after the helper's own `PATH` line,
-which keeps a stub on `PATH` from reaching it: a path whose first write fails does not take a later write and is counted
-once while the other paths are written, a sealed path whose strip fails takes its subtree out, a path removed
-between the listing and the pin is not counted, a listing that fails after printing paths exits 1 under its code, beside
-the same listing completing as the control, and the ACL helper without `setfacl` exits 1 in both modes, as its removal
-mode does over a `chmod` that fails. `reclaim.sh` holds the handback to exit 0 over a directory whose mask it keeps,
-naming the directory's condition in the batch review, and to exit 1 after its tally where a copy of the helper runs
-a child that fails. No live daemon, no SELinux dependency, no wrapper. Run as root (needed to set arbitrary ownership
-and create third-party-owned fixtures). A fixture tree is `chown`ed to the projects user before the run, or the owner
-guard skips it. `secrets-helper.sh` drives `ai-tools-secrets` over a fixture project: each check before a path changes,
-refusing with the tree as it was; each row of the lock's table and of the unlock's, the unlock's read back
-through the claim's own verifier and by the bytes the sandbox account reads, and the printed `!` line followed
-as the refusal states over a file holding patterns, over a header alone and over a last pattern without its line feed,
-beside the line alone over the header as the control the loader refuses; each refusal of an ACL the unlock
-would not leave as it was, beside an entry that does not grant a permission as the control, and of a directory the agent
-does not search, by an entry naming the account or by the group and other bits; each question answered
-through a pseudo-terminal (`script`) and refused without a terminal; an unlock whose change fails, which the installed
-helper's fixed `PATH` keeps from a stub, so its apply functions are read out of it as text (`extract_function`) and run
-with `setfacl` and the read-back shell functions whose fault is selected by a name no helper function declares a local
-of and recorded each time it fires: each failure put back as it was while the paths around it open, a retry from `0400`
-and `0500` opening on those bits, a put-back that fails leaving the owner's bits, and a child skipped under a failed
-directory; and a tree changed while the question waits, a file replaced, owner bits changed in place, an entry naming
-the sandbox account added and an enclosing directory sealed, each of which the apply skips and names. Its name
-does not match a secret pattern, since the handback seals a file the session writes under such a name.
-`secret-patterns.sh` is the odd one out: it sources the shared classifier library (`secret-patterns.lib.sh`) and forces
-the shipped set through the loader, pinning the classifier itself — credential names match case-insensitively, while
-plain configs and build artifacts the toolchain must read do not — then drives each file the loader refuses beside
-a valid control and the paths a `!` line covers, and loads the installed `/usr/share/ai-tools/secret-patterns`
-as an operator's file, which the drift report must find equal to the array, beside a copy without one entry it names.
-Every helper file that classifies a fixture forces the shipped set through the loader's file hook as well, so no case
-reads the projects user's own `secret-patterns`. `control-plane.sh` pins the two unit-search-path readers
-`ai-tools-admin status` reports from: the drift reader tells a clean chain from a failed reading by status,
-and the unexpected-entry reader leaves the entry in place and clamps a name the account chose.
+function, read out of the helper as text through `read_functions` (`lib/harness.sh`), which fails naming a function
+the helper does not define, over a path whose ancestor is a symlink to a directory outside the project — a state
+the walk itself never emits — and assert that directory is left as it was, with the same function on a real path
+as the control; the predicate they share is pinned in `safe-paths.sh`, and why that guarantee carries a runtime half
+alone is [ref-section-u5h4](safe-paths.rule.md#ref-section-u5h4). `setfacl.sh` and `setgid.sh` drive a walk
+that could not write a path through a copy of the installed helper whose write commands are shell functions failing
+on a path a marker in its name selects, defined after the helper's own `PATH` line, which keeps a stub on `PATH`
+from reaching it: a path whose first write fails does not take a later write and is counted once while the other paths
+are written, a sealed path whose strip fails takes its subtree out, a path removed between the listing and the pin
+is not counted, a listing that fails after printing paths exits 1 under its code, beside the same listing completing
+as the control, and the ACL helper without `setfacl` exits 1 in both modes, as its removal mode does over a `chmod`
+that fails. `reclaim.sh` holds the handback to exit 0 over a directory whose mask it keeps, naming the directory's
+condition in the batch review, and to exit 1 after its tally where a copy of the helper runs a child that fails. No live
+daemon, no SELinux dependency, no wrapper. Run as root (needed to set arbitrary ownership and create third-party-owned
+fixtures). A fixture tree is `chown`ed to the projects user before the run, or the owner guard skips it.
+`secrets-helper.sh` drives `ai-tools-secrets` over a fixture project: each check before a path changes, refusing
+with the tree as it was; each row of the lock's table and of the unlock's, the unlock's read back through the claim's
+own verifier and by the bytes the sandbox account reads, and the printed `!` line followed as the refusal states
+over a file holding patterns, over a header alone and over a last pattern without its line feed, beside the line alone
+over the header as the control the loader refuses; each refusal of an ACL the unlock would not leave as it was, beside
+an entry that does not grant a permission as the control, and of a directory the agent does not search, by an entry
+naming the account or by the group and other bits; each question answered through a pseudo-terminal (`script`)
+and refused without a terminal; an unlock whose change fails, which the installed helper's fixed `PATH` keeps
+from a stub, so its apply functions are read out of it as text (`read_functions`) and run with `setfacl`
+and the read-back shell functions whose fault is selected by a name no helper function declares a local of and recorded
+each time it fires: each failure put back as it was while the paths around it open, a retry from `0400` and `0500`
+opening on those bits, a put-back that fails leaving the owner's bits, and a child skipped under a failed directory;
+and a tree changed while the question waits, a file replaced, owner bits changed in place, an entry naming the sandbox
+account added and an enclosing directory sealed, each of which the apply skips and names. Its name does not match
+a secret pattern, since the handback seals a file the session writes under such a name. `secret-patterns.sh` is the odd
+one out: it sources the shared classifier library (`secret-patterns.lib.sh`) and forces the shipped set
+through the loader, pinning the classifier itself — credential names match case-insensitively, while plain configs
+and build artifacts the toolchain must read do not — then drives each file the loader refuses beside a valid control
+and the paths a `!` line covers, and loads the installed `/usr/share/ai-tools/secret-patterns` as an operator's file,
+which the drift report must find equal to the array, beside a copy without one entry it names. Every helper file
+that classifies a fixture forces the shipped set through the loader's file hook as well, so no case reads the projects
+user's own `secret-patterns`. `control-plane.sh` pins the two unit-search-path readers `ai-tools-admin status` reports
+from: the drift reader tells a clean chain from a failed reading by status, and the unexpected-entry reader leaves
+the entry in place and clamps a name the account chose.
 
 `layout.sh` loads the checkout's layout library by path, with the sandbox tokens substituted into a copy as `install.sh`
 substitutes them, and drives each reader, the validator, the entry set, the `--check` stream and the reconcile's
@@ -1760,8 +1763,8 @@ to append to, so a file that stops appending or appends to a renamed array fails
 session that agent's environment; claude-code's three by name, with its fragment asserted to carry none of them),
 the shim's sourcing order read as source (the integrations, then every enabled agent's pins, then the launching agent's
 fragment — no refusal the shim can be driven to reveals it), the `settings.json` hook, deny-rule and ask-rule
-declarations, and SELinux labels (the `claude.exe` entrypoint — the one the stable launcher resolves to first, then
-every copy a kept version directory holds — and the handback daemon binary). Every assertion about the shim lives
+declarations, and SELinux labels (each enabled agent's entrypoint — the one its launcher resolves to first, then every
+copy a kept version directory holds — and the handback daemon binary). Every assertion about the shim lives
 in `ai-tools-run.sh` beside it — its input validation, the unit properties it pins, and the session env it sources —
 so a change to the shim has one file to answer to; `handback.sh` keeps the bridge and the entrypoint label. `selinux.sh`
 asserts the confinement layer is enforcing: when the `ai_tools` module is loaded the system is `Enforcing`
@@ -1949,6 +1952,13 @@ alone** enforces is therefore not assertable here, and reads as its DAC answer: 
 entrypoint is one (DAC permits it — the account owns that tree), so it is asserted in `integration/selinux.sh`
 as the layout the policy rests on, one check per swap vector.
 
+A boundary file whose rows run as the account opens with `require_account_switch`, which ends it with one failure
+where `runuser` does not run a command as the account: a probe that tries an operation and reads the state afterwards
+cannot tell a refusal from a command that did not start. A read, write or execute test goes through `probe_agent_access`
+and the two row forms over it, `check_agent_access` and `assert_agent_access` (`lib/harness.sh`), which read the verdict
+the child prints: `runuser` exits 1, 126 or 127 where the child did not start, and a denial exits 1 too. A probe
+without a verdict fails its row, and a row over several paths passes only where each one was measured.
+
 ## Quirks
 
 - **The result word carries a colour escape.** `harness.sh` colours `PASS` green, `SKIP` yellow and `FAIL` red
@@ -1970,6 +1980,10 @@ as the layout the policy rests on, one check per swap vector.
   with the harness sourced by its absolute path.
 - **Strict mode fails without a lint warning** in the shapes the shellcheck rule lists
   [ref-section-c3u9](shellcheck.rule.md#ref-section-c3u9), and a test runs under the same mode as the code it drives.
+  There the shape costs the result line: the run reports a file that broke, and not the row. A numbered search read
+  into a variable therefore ends on `|| true` inside its substitution, and the next line fails naming the missing
+  anchor; a function that ends on a `&&` chain is guarded at its call or closes on `return 0`. `unit/errexit-ends.sh`
+  holds `tests/` to this.
 - **A reader that stops early fails the pipeline**, the shape the shellcheck rule states
   [ref-section-d9x2](shellcheck.rule.md#ref-section-d9x2), and every file `run.sh` dispatches runs `set -euo pipefail`.
   `unit/pipefail-readers.sh` holds `tests/` to that rule.

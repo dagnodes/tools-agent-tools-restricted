@@ -63,7 +63,7 @@ module_loaded() {
         return 2
     fi
 }
-module_loaded; ml=$?
+ml=0; module_loaded || ml=$?
 if [[ ${ml} -eq 2 ]]; then
     skip "SELinux enforcing" "neither semodule nor seinfo available to detect the ai_tools module"; finish; exit
 elif [[ ${ml} -ne 0 ]]; then
@@ -83,18 +83,19 @@ fi
 # (3) Neither confinement domain may be individually marked permissive -- that exempts the domain from enforcement even
 # while the system is globally Enforcing (same bypass, narrower blast radius). Prefer `semanage permissive -l`; fall
 # back to `seinfo --permissive`.
-list_permissive() {
-    if command -v semanage >/dev/null 2>&1; then
-        semanage permissive -l 2>/dev/null
-    elif command -v seinfo >/dev/null 2>&1; then
-        seinfo --permissive 2>/dev/null
-    else
-        return 2
-    fi
-}
-perm_list="$(list_permissive)"; pl=$?
-if [[ ${pl} -eq 2 ]]; then
+permissive_reader=()
+if command -v semanage >/dev/null 2>&1; then
+    permissive_reader=(semanage permissive -l)
+elif command -v seinfo >/dev/null 2>&1; then
+    permissive_reader=(seinfo --permissive)
+fi
+perm_list="" perm_status=0
+(( ${#permissive_reader[@]} == 0 )) || perm_list="$("${permissive_reader[@]}" 2>&1)" || perm_status=$?
+if (( ${#permissive_reader[@]} == 0 )); then
     skip "confinement domains not permissive" "neither semanage nor seinfo available to list permissive types"
+elif (( perm_status != 0 )); then
+    # The row passes on an absence, so a listing that failed, whatever part of it was printed, is not read.
+    fail "the permissive domains could not be listed: ${permissive_reader[*]} exited ${perm_status}: ${perm_list%%$'\n'*}"
 else
     perm_hit="$(printf '%s\n' "${perm_list}" | grep -Ew 'ai_tools_t|ai_tools_handback_t' || true)"
     if [[ -z "${perm_hit}" ]]; then
@@ -1181,6 +1182,12 @@ ctx_mount_options() {
         END { print options }' /proc/self/mountinfo
 }
 
+# The one query every start here goes through, asked ahead of the chain so its own status is what the skip reports. Its
+# stdout is the manager's environment, which is not this file's to print.
+ctx_probe_status=0
+ctx_probe_error="$(ctx_as_account systemctl --user show-environment 2>&1 >/dev/null)" || ctx_probe_status=$?
+ctx_probe_error="${ctx_probe_error%%$'\n'*}"
+
 if [[ "${mode}" != Enforcing ]] || ! module_loaded; then
     skip "a session unit under a named context" "SELinux is ${mode} or the ai_tools module is not loaded"
 elif [[ "${ctx_capability}" != 1 ]]; then
@@ -1191,8 +1198,8 @@ elif [[ "${ctx_manager_domain}" != unconfined_t && "${ctx_manager_domain}" != in
     skip "a session unit under a named context" "the sandbox account's user manager (pid '${ctx_manager_pid}') runs in '${ctx_manager_domain}', which the policy does not cover"
 elif ! grep -q '^ai_tools_confinement__read_session_context()' /usr/local/lib/ai-tools/confinement.lib.sh 2>/dev/null; then
     skip_required "a session unit under a named context" "the installed confinement.lib.sh predates the session-context reader"
-elif ! ctx_as_account systemctl --user show-environment >/dev/null 2>&1; then
-    skip "a session unit under a named context" "the sandbox account's user bus refuses a process root switched into it"
+elif (( ctx_probe_status != 0 )); then
+    skip_required "a session unit under a named context" "systemctl --user show-environment as ${SANDBOX_USER} exited ${ctx_probe_status}: ${ctx_probe_error:-it wrote no line to stderr}"
 else
     pass "control: Enforcing, the module loaded, nnp_nosuid_transition 1, the manager in ${ctx_manager_domain}, and its bus answering the account"
     ctx_dir=""; mk_fixture_dir ctx_dir /opt ctx

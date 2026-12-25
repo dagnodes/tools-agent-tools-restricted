@@ -139,7 +139,6 @@ ai_tools_log__sanitize_stream() {
 # signal worth quarantine-logging (path + which bytes) rather than silently reducing. Kept here so the hard-won byte set
 # is not lost; wire it into a quarantine sink when that detector is built (see the `## Deferred` section
 # of logging.rule.md).
-# shellcheck disable=SC2317  # deferred: defined for a future caller, intentionally unused now
 ai_tools_log__sanitize_unicode_control_characters() {
     local s="$1"
     s="${s//[[:cntrl:]]/?}"                       # C0 controls + DEL

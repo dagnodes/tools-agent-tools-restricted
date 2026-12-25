@@ -131,15 +131,15 @@ fi
 # The DAC-only branch returns before the closing block, so its order is read as source: the end of a pin failure
 # precedes its exit 0, and the labelling runs ahead of the first end call.
 dac_branch="$(sed -n '/^if (( status == 2 )); then$/,/^fi$/p' "${HELPER}")"
-end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
-exit_line="$(command grep -n '^    exit 0$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
+end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
+exit_line="$(command grep -n '^    exit 0$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
 if [[ -n "${end_line}" && -n "${exit_line}" ]] && (( end_line < exit_line )); then
     pass "the branch without the SELinux layer ends on a failed pin step before its exit 0"
 else
     fail "the branch without the SELinux layer does not end on a failed pin step before its exit 0"
 fi
-label_line="$(command grep -n '^report="\$(ai_tools_relabel__label_agent_paths)"' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
-first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
+label_line="$(command grep -n '^report="\$(ai_tools_relabel__label_agent_paths)"' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
+first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
 if [[ -n "${label_line}" && -n "${first_end}" ]] && (( label_line < first_end )) \
         && ! command grep -q '^(( pin_failures == 0 ))' "${HELPER}"; then
     pass "the labelling runs ahead of the first end call, and no top-level pin check precedes it"
@@ -154,19 +154,12 @@ fi
 # helper carries the account as the token install.sh substitutes, so the probe takes the same substitution.
 section "the remedy names the provisioning command alone where no package directory is derived"
 remedy_probe="${TESTDIR}/remedy.sh"
-{
-    extract_function "${HELPER}" say
-    extract_function "${HELPER}" reinstall_remedy | sed "s/@SANDBOX_USER@/${SANDBOX_USER}/g"
-    extract_function "${HELPER}" _ai_tools_relabel_agent__print_reinstall_remedy
+if read_functions remedy_text "${HELPER}" say reinstall_remedy _ai_tools_relabel_agent__print_reinstall_remedy; then
+    printf '%s\n' "${remedy_text//@SANDBOX_USER@/${SANDBOX_USER}}" > "${remedy_probe}"
     # shellcheck disable=SC2016  # the probe expands these, not this shell
     printf '%s\n' 'ai_tools_providers__read_agent_manifest_field() { printf "@acme/cli"; }' \
         'ai_tools_entrypoint_verify__find_package_dir() { case "${1:-}" in /fixture/pkg/*) printf /fixture/pkg ;; "/fixture/a b/"*) printf "/fixture/a b" ;; esac; return 0; }' \
-        '_ai_tools_relabel_agent__print_reinstall_remedy acme "$1"'
-} > "${remedy_probe}"
-if ! command grep -q '^reinstall_remedy() {' "${remedy_probe}" \
-        || ! command grep -q '^_ai_tools_relabel_agent__print_reinstall_remedy() {' "${remedy_probe}"; then
-    fail "${HELPER} does not define the remedy functions, so the remedy cannot be driven"
-else
+        '_ai_tools_relabel_agent__print_reinstall_remedy acme "$1"' >> "${remedy_probe}"
     OUT="$(bash "${remedy_probe}" /fixture/pkg/bin/acme 2>&1)" || true
     if command grep -qxF "  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/pkg" <<< "${OUT}" \
             && ! command grep -qF 'sudo rm' <<< "${OUT}" && command grep -qF 'atr admin system bootstrap' <<< "${OUT}"; then

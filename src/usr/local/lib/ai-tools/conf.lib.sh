@@ -1687,7 +1687,6 @@ ai_tools_conf__find_covering_path() {
     fi
     candidate="${path}"
     while [[ -n "${candidate}" ]]; do
-        # shellcheck disable=SC2053  # the unquoted side is the operator's glob, matched as a pattern
         if [[ "${candidate}" == ${entry} ]]; then printf '%s' "${candidate}"; return 0; fi
         [[ "${candidate}" == / ]] && break
         candidate="${candidate%/*}"; candidate="${candidate:-/}"

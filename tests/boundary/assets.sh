@@ -25,6 +25,7 @@ section "Asset-set signing inputs are not agent-writable (run as the agent)"
 if ! command -v runuser >/dev/null; then
     skip "asset signing inputs" "runuser not available"; finish; exit
 fi
+require_account_switch "the asset-signing surface"
 
 readonly LIBDIR=/usr/local/lib/ai-tools
 readonly BINDINGS="${LIBDIR}/assets-bindings.d"
@@ -38,11 +39,9 @@ not_writable() {
         skip "${path}" "not deployed on this host"
         return
     fi
-    if runuser -u "${SANDBOX_USER}" -- test -w "${path}" 2>/dev/null; then
-        fail "agent can write ${path} -- it could ${consequence}"
-    else
-        pass "cannot write ${path}: agent cannot ${consequence}"
-    fi
+    assert_agent_access denied w "${path}" \
+        "cannot write ${path}: agent cannot ${consequence}" \
+        "agent can write ${path} -- it could ${consequence}"
 }
 
 # The verifier itself, sourced by the resolver as root.
@@ -104,10 +103,9 @@ not_writable /opt/ai-tools/skills "create or repoint a link in the skills view"
 not_writable /opt/ai-tools/subagents "create or repoint a link in the subagents view"
 # The withdrawn copies: operator recovery material, out of the account's reach whole.
 if [[ -e /opt/ai-tools/retired ]]; then
-    if runuser -u "${SANDBOX_USER}" -- test -x /opt/ai-tools/retired 2>/dev/null \
-            || runuser -u "${SANDBOX_USER}" -- test -w /opt/ai-tools/retired 2>/dev/null; then
-        fail "the agent can enter or write /opt/ai-tools/retired -- it could read or replace a withdrawn copy an operator restores"
-    else
+    breach="the agent can enter or write /opt/ai-tools/retired -- it could read or replace a withdrawn copy an operator restores"
+    if check_agent_access denied x /opt/ai-tools/retired "${breach}" \
+            && check_agent_access denied w /opt/ai-tools/retired "${breach}"; then
         pass "the agent can neither enter nor write /opt/ai-tools/retired"
     fi
 else
@@ -118,11 +116,12 @@ fi
 # through a read-only descriptor -- would stall every reconcile. Its directory is root's alone, so the agent
 # cannot reach the file at all.
 if [[ -d /run/lock/ai-tools ]]; then
-    if runuser -u "${SANDBOX_USER}" -- stat /run/lock/ai-tools/assets.lock >/dev/null 2>&1 \
-            || runuser -u "${SANDBOX_USER}" -- test -x /run/lock/ai-tools; then
-        fail "the agent can reach into /run/lock/ai-tools -- it could open the assets lock and hold it"
+    breach="the agent can reach into /run/lock/ai-tools -- it could open the assets lock and hold it"
+    if runuser -u "${SANDBOX_USER}" -- stat /run/lock/ai-tools/assets.lock >/dev/null 2>&1; then
+        fail "${breach}"
     else
-        pass "the agent cannot stat the assets lock or search its directory"
+        assert_agent_access denied x /run/lock/ai-tools \
+            "the agent cannot stat the assets lock or search its directory" "${breach}"
     fi
 else
     skip "/run/lock/ai-tools" "no reconcile has run since boot"
@@ -138,9 +137,8 @@ while IFS=$'\t' read -r agent agent_dir; do
     # An absent kind directory is not a path to skip: inside the group-writable config directory the agent can create
     # it, and the agent loads what it puts there. Every reconcile creates it root-owned.
     if [[ ! -e "${agent_dir}" && ! -L "${agent_dir}" ]]; then
-        if [[ -d "${agent_dir%/*}" ]] && runuser -u "${SANDBOX_USER}" -- test -w "${agent_dir%/*}" 2>/dev/null; then
-            fail "${agent_dir} is absent and the agent can create it in ${agent_dir%/*} -- run: sudo ai-tools-admin assets reconcile"
-        else
+        if [[ ! -d "${agent_dir%/*}" ]] || check_agent_access denied w "${agent_dir%/*}" \
+                "${agent_dir} is absent and the agent can create it in ${agent_dir%/*} -- run: sudo ai-tools-admin assets reconcile"; then
             skip "${agent_dir}" "absent, and the agent cannot create it in ${agent_dir%/*}"
         fi
         continue
@@ -163,11 +161,17 @@ while IFS=$'\t' read -r agent agent_dir; do
 done < <(bash -c 'source /usr/local/lib/ai-tools/control-plane.lib.sh 2>/dev/null || exit 0
     ai_tools_control_plane__list_agent_asset_dirs skills_dir; ai_tools_control_plane__list_agent_asset_dirs subagents_dir' 2>/dev/null)
 
-# The verbs that write AI_TOOLS_ASSETS refuse a caller that is not root before they read an input.
-if runuser -u "${SANDBOX_USER}" -- /usr/local/sbin/ai-tools-admin assets reconcile >/dev/null 2>&1; then
-    fail "ai-tools-admin assets reconcile ran as ${SANDBOX_USER}"
+# The verbs that write AI_TOOLS_ASSETS refuse a caller that is not root before they read an input: the root-only helper
+# directory denies the exec, or the helper's own root check ends it. Root reads the link first, since a command
+# that is not there exits non-zero as well.
+admin=/usr/sbin/ai-tools-admin
+if [[ ! -L "${admin}" || ! -x "${admin}" ]]; then
+    fail "${admin} is not an executable link as root, so the reconcile's refusal is not probed -- reinstall ai-tools-base"
 else
-    pass "ai-tools-admin assets reconcile is refused as ${SANDBOX_USER}"
+    assert_agent_refused '^MSG-D7D4$|ai-tools-admin: Permission denied$' \
+        "ai-tools-admin assets reconcile is refused as ${SANDBOX_USER}" \
+        "ai-tools-admin assets reconcile ran as ${SANDBOX_USER}" \
+        "${admin}" assets reconcile
 fi
 
 section "Asset-set signing inputs ship at the modes the verifier requires"

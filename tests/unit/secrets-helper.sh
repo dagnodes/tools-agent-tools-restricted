@@ -420,6 +420,9 @@ grep -qF "the proposed default mask of rwx would give ACL entry default:user:655
 # parser refuses. It records MSG-D2F6 and ends the run; the conflict function alone, over the real ACL of the same path,
 # answers 1 as the control.
 build_tree
+read_functions decide_unlock_text "${HELPER}" _ai_tools_secrets__die _ai_tools_secrets__record_refusal \
+    _ai_tools_secrets__end_on_refusals _ai_tools_secrets__format_path _ai_tools_secrets__find_unlock_conflict \
+    _ai_tools_secrets__decide_unlock || { finish; exit 1; }
 unparsed_out="$( (
     # shellcheck source=/dev/null
     source /usr/local/lib/ai-tools/log.lib.sh
@@ -427,11 +430,7 @@ unparsed_out="$( (
     source /usr/local/lib/ai-tools/owner-only.lib.sh
     # shellcheck source=/dev/null
     source "${PERMISSIONS_LIB}"
-    for function_name in _ai_tools_secrets__die _ai_tools_secrets__record_refusal _ai_tools_secrets__end_on_refusals \
-            _ai_tools_secrets__format_path _ai_tools_secrets__find_unlock_conflict _ai_tools_secrets__decide_unlock; do
-        eval "$(extract_function "${HELPER}" "${function_name}")"
-        declare -F "${function_name}" >/dev/null || { echo "not extracted: ${function_name}"; exit 99; }
-    done
+    eval "${decide_unlock_text}"
     _AI_TOOLS_SECRETS__REFUSAL_COUNT=0 _AI_TOOLS_SECRETS__OPERATORS_GROUP_ID=""
     _AI_TOOLS_SECRETS__OPERATOR_UID="${PROJECTS_UID}" _AI_TOOLS_SECRETS__SANDBOX_UID="${sandbox_uid}"
     _AI_TOOLS_SECRETS__SANDBOX_GROUP_ID="${sandbox_gid}"
@@ -479,6 +478,11 @@ refused "an owner-only directory its owner does not search" MSG-N3R3 1 unlock "$
 section "ai-tools-secrets: an unlock whose change fails"
 build_tree
 chmod 0600 "${proj}/.env"
+read_functions apply_text "${HELPER}" _ai_tools_secrets__log _ai_tools_secrets__warn _ai_tools_secrets__die \
+    _ai_tools_secrets__format_path _ai_tools_secrets__find_unlock_conflict _ai_tools_secrets__can_agent_search \
+    _ai_tools_secrets__find_blocking_ancestor _ai_tools_secrets__order_paths_for_apply \
+    _ai_tools_secrets__find_unopened_ancestor _ai_tools_secrets__unlock_fd _ai_tools_secrets__restore_starting_state \
+    _ai_tools_secrets__describe_failure _ai_tools_secrets__apply || { finish; exit 1; }
 # drive_apply <fault> <patterns-file> <outfile> <path>... : the helper's order and apply over <path>..., named
 # in that order, as unlock, with <fault> injected (`none` for no fault). Sets APPLY_RC and INJECTED_COUNT.
 drive_apply() {
@@ -495,15 +499,7 @@ drive_apply() {
         source /usr/local/lib/ai-tools/conf.lib.sh
         # shellcheck source=/dev/null
         source /usr/local/lib/ai-tools/secret-patterns.lib.sh
-        for function_name in _ai_tools_secrets__log _ai_tools_secrets__warn _ai_tools_secrets__die \
-                _ai_tools_secrets__format_path _ai_tools_secrets__find_unlock_conflict \
-                _ai_tools_secrets__can_agent_search _ai_tools_secrets__find_blocking_ancestor \
-                _ai_tools_secrets__order_paths_for_apply \
-                _ai_tools_secrets__find_unopened_ancestor _ai_tools_secrets__unlock_fd \
-                _ai_tools_secrets__restore_starting_state _ai_tools_secrets__describe_failure _ai_tools_secrets__apply; do
-            eval "$(extract_function "${HELPER}" "${function_name}")"
-            declare -F "${function_name}" >/dev/null || { echo "not extracted: ${function_name}"; exit 99; }
-        done
+        eval "${apply_text}"
         # record_fault: one line per firing of the selected fault.
         record_fault() { printf '%s\n' "${injected_acl_fault}" >> "${TESTDIR}/injected"; }
         setfacl() {

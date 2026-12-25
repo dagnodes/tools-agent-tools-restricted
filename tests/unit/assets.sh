@@ -1387,15 +1387,15 @@ else
         rm -rf "${dir}"; mkdir -p "${dir}"; asset_signing_build_set "${dir}" acme
         printf '%s\n' "$@" > "${dir}/fixture.conf"
     }
+    read_functions checker_text "${CHECKER}" selected run_fixtures || { finish; exit 1; }
     # conformance <stubs> : the checker's run_fixtures over FIX, read out of the checker into a shell where <stubs> ran
     # after the library loaded; the output in CHECK_OUT, the status in CHECK_RC.
     conformance() {
         CHECK_RC=0
-        # shellcheck disable=SC2016  # the $1 to $5 are the inner shell's
+        # shellcheck disable=SC2016  # the $1 to $4 are the inner shell's
         CHECK_OUT="$(bash -c 'set -euo pipefail; LIB_DIR="$1"; source "${LIB_DIR}/assets.lib.sh"
             die() { printf "%s\n" "$*"; exit 1; }
-            eval "$2"; eval "$3"; eval "$4"; run_fixtures "$5"' _ "${LIB%/*}" "$(extract_function "${CHECKER}" selected)" \
-            "$(extract_function "${CHECKER}" run_fixtures)" "$1" "${FIX}" 2>&1)" || CHECK_RC=$?
+            eval "$2"; eval "$3"; run_fixtures "$4"' _ "${LIB%/*}" "${checker_text}" "$1" "${FIX}" 2>&1)" || CHECK_RC=$?
     }
     fixture pass acme expect=pass
     fixture fail kind.shape expect=fail rule=kind.shape
