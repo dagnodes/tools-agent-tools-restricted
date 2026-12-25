@@ -527,7 +527,7 @@ names its own `.rpmnew`:
 | the check | the line |
 |---|---|
 | exits 0 | none |
-| exits 4 with a finding | each finding's subject once, then the command |
+| exits 4 with a finding | each finding's subject once, a `copy-untrusted` entry's after every other's, then the command |
 | exits 5 with an `unreadable` row | each subject the check could not assess once, then the command, which reports the stream's other rows too |
 | any other outcome: another status, no such row, a stream that does not read whole | that the check did not complete, then the command |
 

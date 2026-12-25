@@ -594,12 +594,14 @@ else
         note_out="$(NOTE_STATUS="$1" NOTE_STREAM="${NOTE_STREAM}" NOTE_CALLS="${NOTE_CALLS}" \
             bash -c "${2:-${note_script}}" 2>&1 <<< "/etc/ai-tools/operator.conf")" || note_out+=$'\n'"(exit $?)"
     }
-    # write_note_stream <severity> <subject> [<severity> <subject>]...: write NOTE_STREAM through the checkout's own
-    # writer, one row per pair, so the trigger reads the encoding the helper prints.
+    # write_note_stream <severity>[:<finding>] <subject> [<severity>[:<finding>] <subject>]...: write NOTE_STREAM
+    # through the checkout's own writer, one row per pair, so the trigger reads the encoding the helper prints.
+    # The finding is `fixture` where a pair does not name one.
     write_note_stream() {
         bash -c 'source "$1"; shift; ai_tools_records_base__begin_report
                  while (( $# )); do
-                     ai_tools_records_tsv__write_record "" TEST-ROW "$1" fixture file "" "" "$2" "a detail"; shift 2
+                     finding="${1#*:}"; [[ "$1" == *:* ]] || finding=fixture
+                     ai_tools_records_tsv__write_record "" TEST-ROW "${1%%:*}" "${finding}" file "" "" "$2" "a detail"; shift 2
                  done' _ "${ROOT}/src/usr/local/lib/ai-tools/records-tsv.lib.sh" "$@" > "${NOTE_STREAM}"
     }
     # expect_note <what> <line>...: pass when the run printed the layout line, then exactly the lines given.
@@ -678,6 +680,23 @@ else
         write_note_stream "${rows[@]}" attention /etc/ai-tools/9.conf attention /etc/ai-tools/10.conf; run_note 4
         expect_note "more subjects than the bound print the first eight and the count of the rest" \
             "ai-tools: left to review after this transaction: ${names#, } and 2 more -- run: ${note_command}"
+
+        # The stream lists the copies another account wrote ahead of the kept files. The note names the kept files
+        # first, each once and in the stream's order, so names that account chose fill the end of the line alone. Two
+        # kept files after more untrusted ones than the bound tell this order from moving the last subject first.
+        rows=() names=""
+        for number in 1 2 3 4 5 6 7 8 9; do
+            rows+=(attention:copy-untrusted "/opt/ai-tools/.claude/${number}.rpmnew")
+            (( number > 6 )) || names+=", /opt/ai-tools/.claude/${number}.rpmnew"
+        done
+        write_note_stream "${rows[@]}" attention:rule-missing "${settings}" attention:value-differs "${operator_conf}" \
+            attention:hook-missing "${settings}"
+        run_note 4
+        expect_note "kept files listed after nine untrusted copies are named first, once each, and the rest counted" \
+            "ai-tools: left to review after this transaction: ${settings}, ${operator_conf}${names} and 3 more -- run: ${note_command}"
+        write_note_stream "${rows[@]}" unreadable:error "${settings}"; run_note 5
+        expect_note "control: exit 5 names the subject it could not assess alone, beside untrusted copies" \
+            "ai-tools: could not check ${settings} -- for the reason, run: ${note_command}"
     fi
 fi
 

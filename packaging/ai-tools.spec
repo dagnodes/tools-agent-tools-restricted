@@ -1076,8 +1076,8 @@ case "${_note_status}" in
     4|5) ;;
     *)   echo "${_note_incomplete}"; exit 0 ;;
 esac
-_note_severity_column="" _note_subject_column="" _note_column_count=0
-_note_names=()
+_note_severity_column="" _note_finding_column="" _note_subject_column="" _note_column_count=0
+_note_names=() _note_untrusted_copy_subjects=()
 declare -A _note_seen=()
 mapfile -t _note_rows <<< "${_note_stream}"
 for _note_row in "${_note_rows[@]}"; do
@@ -1093,10 +1093,12 @@ for _note_row in "${_note_rows[@]}"; do
         for _note_index in "${!_note_values[@]}"; do
             case "${_note_values[_note_index]}" in
                 severity) _note_severity_column="${_note_index}" ;;
+                finding)  _note_finding_column="${_note_index}" ;;
                 subject)  _note_subject_column="${_note_index}" ;;
             esac
         done
-        [[ -n "${_note_severity_column}" && -n "${_note_subject_column}" ]] || { echo "${_note_incomplete}"; exit 0; }
+        [[ -n "${_note_severity_column}" && -n "${_note_finding_column}" && -n "${_note_subject_column}" ]] \
+            || { echo "${_note_incomplete}"; exit 0; }
         continue
     fi
     (( ${#_note_values[@]} == _note_column_count )) || { echo "${_note_incomplete}"; exit 0; }
@@ -1111,8 +1113,15 @@ for _note_row in "${_note_rows[@]}"; do
     _note_seen["x${_note_values[_note_subject_column]}"]=1
     # The sandbox account can choose a subject's name. The field as the stream escapes it holds printable ASCII alone,
     # so a control byte prints as its escape; the shared allowlist holds that whatever the decoder accepted.
-    _note_names+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+    # The stream lists the copies another account wrote ahead of the kept files, so they are named after them: names
+    # that account chooses do not push a kept file into the count at the end of the line.
+    if [[ "${_note_values[_note_finding_column]}" == copy-untrusted ]]; then
+        _note_untrusted_copy_subjects+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+    else
+        _note_names+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+    fi
 done
+_note_names+=("${_note_untrusted_copy_subjects[@]}")
 (( ${#_note_names[@]} > 0 )) || { echo "${_note_incomplete}"; exit 0; }
 printf -v _note_list '%%s, ' "${_note_names[@]:0:_note_name_limit}"
 _note_list="${_note_list%%, }"
