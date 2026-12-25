@@ -124,6 +124,19 @@ sbindir=/usr/local/libexec/ai-tools
 assert_agent_access denied r "${sbindir}" \
     "cannot list ${sbindir} (750 root:root): helper names not enumerable by agent" \
     "can list ${sbindir} -- agent can enumerate root helper names"
+# Listing and searching are separate permissions, and a session knows the helpers' names without listing them: they are
+# in the published source. Root reads the helper first, since a path that is not there reads as denied as well.
+_setgid_helper="${sbindir}/ai-tools-setgid"
+if [[ ! -f "${_setgid_helper}" || ! -x "${_setgid_helper}" ]]; then
+    fail "${_setgid_helper} is not an executable file as root, so the search and execute rows are not probed -- reinstall ai-tools-base"
+else
+    assert_agent_access denied x "${sbindir}" \
+        "cannot search ${sbindir}: a helper's name does not lead the agent to the helper" \
+        "can search ${sbindir} -- agent can reach each root helper by its name"
+    assert_agent_access denied x "${_setgid_helper}" \
+        "cannot execute ${_setgid_helper}: the handback socket is the agent's one route to a root helper" \
+        "can execute ${_setgid_helper} -- agent can start a root helper outside the handback socket"
+fi
 
 # The boundary half of the start every root helper shares (cli.rule.md, ref-section-g7c8; unit/startup-path.sh is
 # the runtime half), which the shim and the updater take as well. From the agent's side none of what a program starts
