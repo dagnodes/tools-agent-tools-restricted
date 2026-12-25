@@ -394,7 +394,8 @@ per asset under it. Base's `%post` and the typesafe package's each seed the whol
 so each calls `ai_tools_managed_assets__report_changes_only` first, as the typesafe `%postun` does before it withdraws:
 a line for each asset written or not writable, naming the project and the kind, and none for one left as it is.
 The second pass finds what the first wrote current, so a write prints once, while an asset neither could write is
-reported by each.
+reported by each. codex's `%post` asks for the same report ahead of its skills link, so an upgrade prints a line
+where that link was placed or met something of the host's, and none over a link that did not change.
 
 Base's `%post` pre-answers the update confirm with `AI_TOOLS_ASSUME_YES=1` rather than letting it fall through to its
 default. The outcome is identical, but the prompt is written to `/dev/tty`, which *succeeds* when `dnf` runs

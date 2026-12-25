@@ -1686,11 +1686,11 @@ chmod 3770 /opt/ai-tools/.codex 2>/dev/null || :
 # The shared skills reach codex through its admin scope, /etc/codex/skills, rather than through a
 # directory inside .codex: a symlink to the live shared root when the path is free. A host that
 # already holds something there keeps it -- a directory of its own gets the shared assets linked
-# into it one per free name, a link elsewhere and a file are left alone -- and each outcome is
-# reported. Reuses the base's seeder lib under an explicit bash (a %%post scriptlet runs under
-# /bin/sh). The install never fails on it.
+# into it one per free name, a link elsewhere and a file are left alone -- and each outcome but
+# an unchanged link is reported. Reuses the base's seeder lib under an explicit bash (a %%post
+# scriptlet runs under /bin/sh). The install never fails on it.
 if [ -d /opt/ai-tools/skills ] && command -v bash >/dev/null 2>&1; then
-    bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__link_shared_root >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__link_shared_root /opt/ai-tools/skills %{_sysconfdir}/codex/skills ai-tools %{_datadir}/ai-tools/skills/README.md" 2>/dev/null || :
+    bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__report_changes_only ai_tools_managed_assets__link_shared_root >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__report_changes_only; ai_tools_managed_assets__link_shared_root /opt/ai-tools/skills %{_sysconfdir}/codex/skills ai-tools %{_datadir}/ai-tools/skills/README.md" 2>/dev/null || :
 fi
 # The shared orientation text, linked under the name THIS agent reads as its global instructions
 # (its manifest's memory_file, AGENTS.md at the root of CODEX_HOME). A real file already there wins.
