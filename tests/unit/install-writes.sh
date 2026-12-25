@@ -448,17 +448,7 @@ fi
 # its code and end the run; the control passes in silence. do_install's text is read for the call ahead of its first
 # write, and operator_refusal's for no group check, since every action of install.sh asks it.
 section "install.sh: the install action refuses an operator who shares a group with the sandbox account (unit)"
-group_text=""
-for name in die require_enrolable_groups; do
-    body="$(extract_function "${INSTALLER}" "${name}")"
-    if [[ -z "${body}" ]]; then
-        fail "install.sh does not define ${name}() in the form this file reads"
-        group_text=""; break
-    fi
-    group_text+="${body}"$'\n'
-done
-if [[ -n "${group_text}" ]]; then
-    group_text+="$(grep -E '^emit_coded\(\) \{.*\}$' "${INSTALLER}" || true)"$'\n'
+if read_functions group_text "${INSTALLER}" emit_coded die require_enrolable_groups; then
     # group_run <svc-op groups|FAIL> <primary> <sandbox present: yes|no> <sandbox groups|FAIL> <sandbox primary> :
     #   the check for svc-op, SBX standing for the sandbox group.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
