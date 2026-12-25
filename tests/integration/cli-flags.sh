@@ -1754,6 +1754,17 @@ drive_rows() {
     expect "and the refusal is read by its code" out_has_text MSG-R4J2
     cli_stub_reset; drive cli ai-tools.projects.list "$(f for)" "${FOR_USER}"
     expect "control: with the grant, the listing --for reaches the snapshot" cli_called ai-tools-allowlist "^--operator${T}${FOR_USER}${T}--print$"
+    # An audit without a grant names the journal's part of the trail, one query for each account that writes it, since
+    # a query over a tag alone reads a line either one could have written.
+    cli_stub_reset; cli_stub_no_grant ai-tools-audit
+    drive cli ai-tools.audit
+    expect "an audit without a grant for its helper exits 1 before any helper" quiet_rc 1
+    expect "it says what root's query reads"                          out_has_text "What root recorded:"
+    expect "it names the query for what root recorded, by root's uid" out_has_text "journalctl _UID=0 -p notice --since '7 days ago' | grep ai-tools"
+    expect "it says what the sandbox account's query reads"           out_has_text "Warnings and launch refusals recorded by the sandbox account:"
+    expect "it names the query for those warnings, by the sandbox account's uid" \
+        out_has_text "journalctl -t ai-tools-run _UID=$(id -u "${SANDBOX_USER}") -p warning --since '7 days ago'"
+    expect "it prints no journal query without a uid"                 test "$(grep -F journalctl <<< "${out}" | grep -cvF _UID=)" = 0
     # The removal a `--for` listing names for a stale entry edits the target's registry through the helper; an excluded
     # line keeps the sed form, since the helper's removal leaves an excluded line standing, and so does an entry
     # whose `realpath -m` the helper's backstop refuses, though its written path is not protected. An excluded line

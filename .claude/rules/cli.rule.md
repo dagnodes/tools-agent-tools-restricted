@@ -193,9 +193,10 @@ the whole mechanism: the verb runs against that account's registry whoever perfo
 `--for` (the clone is made with the git credentials of whoever runs it), so its refusal names three commands —
 the clone, a `chown -R` of the clone to the account, since a claim for another operator over a tree that operator
 does not own leaves the agent without access (`require_claimable_owner`), then a `projects claim --for <account>`
-over it, which the protected-paths backstop deliberately permits. `audit` additionally names a `journalctl` query, since
-the trail is written to journald as well and many hosts let an ordinary account read it — a partial view, the file sink
-being the authoritative one.
+over it, which the protected-paths backstop deliberately permits. `audit` additionally names two `journalctl` queries,
+one over root's uid and one over the sandbox account's launch warnings, refusals among them, where the account's uid
+resolves, since the trail is written to journald as well and many hosts let an ordinary account read it — a partial
+view, the file sink being the authoritative one ([logging](logging.rule.md)).
 
 ## Commands
 

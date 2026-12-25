@@ -7984,7 +7984,7 @@ status_entrypoint_label() {
                  else
                      say "      the last reconciliation could not apply this agent's labels; the label its"
                      say "      entrypoint carries now is read by: ${C_BOLD}atr admin status${C_RST}"
-                     say "      retry: ${C_BOLD}sudo systemctl start ai-tools-relabel.service${C_RST} ${C_DIM}(then: journalctl -t ai-tools-relabel-agent)${C_RST}"
+                     say "      retry: ${C_BOLD}sudo systemctl start ai-tools-relabel.service${C_RST} ${C_DIM}(then: sudo journalctl -t ai-tools-relabel-agent _UID=0)${C_RST}"
                  fi
                  return 1 ;;
         # Nothing to label: a DAC-only host, or an agent the toolchain has not provisioned yet. Neither is a fault,
@@ -8997,10 +8997,19 @@ require_sudo_access() {
         advice+=( "    atr ${COMMAND}${rest}" )
     fi
     # The trail is written to journald as well, which many hosts let an ordinary account read -- a partial view
-    # (the file sink is the authoritative one) but one the operator reads unaided.
-    [[ "${COMMAND}" == audit ]] && advice+=( "" \
-        "Some of the same events reach the journal, readable without root on many hosts:" "" \
-        "    journalctl -p notice --since '7 days ago' | grep ai-tools" )
+    # (the file sink is the authoritative one) but one the operator reads unaided. The records have two writers, root
+    # and the sandbox account, and a tag alone does not tell them apart (logging.rule.md), so each has a query of its
+    # own; one query over both uids would print a line the sandbox account forged beside root's.
+    if [[ "${COMMAND}" == audit ]]; then
+        local sandbox_uid
+        advice+=( "" \
+            "Some of the same events reach the journal, readable without root on many hosts." \
+            "What root recorded:" "" \
+            "    journalctl _UID=0 -p notice --since '7 days ago' | grep ai-tools" )
+        sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null)" || sandbox_uid=""
+        [[ -z "${sandbox_uid}" ]] || advice+=( "" "Warnings and launch refusals recorded by the sandbox account:" "" \
+            "    journalctl -t ai-tools-run _UID=${sandbox_uid} -p warning --since '7 days ago'" )
+    fi
 
     printf '\n' >&2
     printf '  %s\n' "${advice[@]}" >&2
