@@ -79,8 +79,9 @@ Two things are worth knowing before reaching for `restorecon` yourself:
 - Each agent's entrypoint and config directory are labelled from rules
   **that agent's own manifest** declares,
   so `atr admin system entrypoints relabel` —
-  or `sudo selinux/install-selinux.sh relabel` from a checkout — applies them
-  in the right order.
+  or `sudo selinux/install-selinux.sh relabel` from a checkout that no agent
+  session can modify ([Install from source](../install/from-source.md)) —
+  applies them in the right order.
 - After a relabel of the whole host — an autorelabel boot, `fixfiles` — run
   `atr admin system entrypoints relabel`. Each name an agent's package gives
   its entrypoint has a rule of its own, so such a relabel leaves the entrypoint

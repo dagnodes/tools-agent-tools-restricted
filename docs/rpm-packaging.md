@@ -356,8 +356,9 @@ integration whose manifest declares one, the integration's own `bootstrap`
 loads it too, and the integration's `%postun` unloads it on final erase.
 The **experimental** groups are unaudited drafts and are **not** packaged:
 `ai-tools-admin` refuses them and directs the operator to compile and verify
-one from a source checkout first (`install-selinux.sh enable-group` +
-the `avc/` loop). Which groups are stable is read from the host,
+one first, from a source checkout that no agent session can modify ([Install
+from source](install/from-source.md)): `install-selinux.sh enable-group` +
+the `avc/` loop. Which groups are stable is read from the host,
 with `atr admin selinux groups`; the packaged set follows the registry
 in `selinux-groups.lib.sh` and the integration manifests, derived
 by `selinux/policy/shipped-modules.sh` at build time. `%postun` on final erase
