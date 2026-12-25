@@ -5,11 +5,12 @@
 # without its measurement: a probe of what the sandbox account may do, a command it must be refused, the control
 # a boundary file opens with, and the function a test reads out of a program as text.
 #
-# Each case is a small test file of its own, run in a shell of its own, so what is asserted is what a run of the suite
-# reads: the result lines, the summary's counts and the exit status. `runuser` is a shell function there that answers
-# by the probed path's name and otherwise runs the command as the caller, so the cases need neither root
-# nor the account. A row that a caller of either identity must read as denied names a path that does not exist, since
-# root writes whatever the mode says.
+# Each case is a small test of its own, run in a shell of its own, so what is asserted is what a run of the suite reads:
+# the result lines, the summary's counts and the exit status. Its text is handed to that shell as an argument: root runs
+# it, and a file in the testdir is one more path to hold (tests.rule.md, ref-section-j9n3). `runuser` is a shell
+# function there that answers by the probed path's name and otherwise runs the command as the caller, so the cases need
+# neither root nor the account. A row that a caller of either identity must read as denied names a path
+# that does not exist, since root writes whatever the mode says.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -17,27 +18,26 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 HARNESS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 mktestdir
 
-# run_case <body>: run <body> as a test file under the stubbed account switch, and set case_out and case_rc.
-run_case() {
-    {
-        printf '#!/usr/bin/env bash\nsource %q\n' "${HARNESS}"
-        cat <<'STUBS'
-runuser() {
+# The account switch each case runs under.
+# shellcheck disable=SC2016  # the case's shell expands these
+STUBS='runuser() {
     local path="${*: -1}"
     case "${path}" in
         *switch-exits-*) return "${path##*-}" ;;
-        *odd-word*)      printf 'perhaps'; return 0 ;;
-        *late-status*)   printf 'denied'; return 1 ;;
+        *odd-word*)      printf perhaps; return 0 ;;
+        *late-status*)   printf denied; return 1 ;;
     esac
     shift 3     # -u <account> --
     "$@"
 }
-id() { if [[ "$*" == "-u ${SANDBOX_USER}" ]]; then printf '%s\n' "${EUID}"; else command id "$@"; fi; }
-STUBS
-        printf '%s\nfinish\n' "$1"
-    } > "${TESTDIR}/case.sh"
+id() { if [[ "$*" == "-u ${SANDBOX_USER}" ]]; then printf "%s\n" "${EUID}"; else command id "$@"; fi; }'
+# run_case <body>: run <body> as a test under the stubbed account switch, and set case_out and case_rc. The result words
+# are read uncoloured, whatever the run this file is part of prints.
+run_case() {
     case_rc=0
-    case_out="$(FIXTURES="${TESTDIR}" bash "${TESTDIR}/case.sh" 2>&1)" || case_rc=$?
+    # shellcheck disable=SC2016  # the case's shell expands these
+    case_out="$(AI_TOOLS_TEST_COLOR=0 FIXTURES="${TESTDIR}" bash -c 'source "$1"; eval "$2"; eval "$3"; finish' \
+        "${BASH_SOURCE[0]}" "${HARNESS}" "${STUBS}" "$1" 2>&1)" || case_rc=$?
 }
 # expect_case <what> <exit-status> <counts> [<line>...]: PASS where the case exited so, printed the counts and holds
 # each line.
@@ -88,22 +88,13 @@ if (( closed )); then pass "cannot write any of them"; fi'
 expect_case "one path of a loop that was not measured fails the row over the loop" 1 "0 passed, 1 failed, 0 skipped" \
     "FAIL  not measured: test -w ${TESTDIR}/switch-exits-126"
 
-# The execute fixture needs a directory where a 0755 file reads as executable, which a noexec mount does not give.
-EXECUTABLE_DIR="${TESTDIR}"
-printf '#!/bin/sh\n' > "${EXECUTABLE_DIR}/runs"; chmod 0755 "${EXECUTABLE_DIR}/runs"
-if [[ ! -x "${EXECUTABLE_DIR}/runs" ]]; then
-    mk_fixture_dir EXECUTABLE_DIR "${PROJECTS_HOME}" harness 2>/dev/null || EXECUTABLE_DIR=""
-    if [[ -n "${EXECUTABLE_DIR}" ]]; then
-        printf '#!/bin/sh\n' > "${EXECUTABLE_DIR}/runs"; chmod 0755 "${EXECUTABLE_DIR}/runs"
-    fi
-fi
-if [[ -z "${EXECUTABLE_DIR}" || ! -x "${EXECUTABLE_DIR}/runs" ]]; then
-    skip "a path the account can execute" "no directory here reports a 0755 file as executable (a noexec mount)"
-else
-    run_case "assert_agent_access denied x '${EXECUTABLE_DIR}/runs' 'cannot run it' 'can run it -- the state the row guards against'"
-    expect_case "a path the account can execute fails a row that expects a denial, with the row's own text" 1 \
-        "0 passed, 1 failed, 0 skipped" "FAIL  can run it -- the state the row guards against"
-fi
+# The execute permission is read on a directory, which a noexec mount does not refuse, and on a program of the host's.
+mkdir "${TESTDIR}/entered"; chmod 0755 "${TESTDIR}/entered"
+for path in "${TESTDIR}/entered" /usr/bin/true; do
+    run_case "assert_agent_access denied x '${path}' 'cannot reach it' 'can reach it -- the state the row guards against'"
+    expect_case "${path##*/}, which the account can execute, fails a row that expects a denial, with the row's own text" 1 \
+        "0 passed, 1 failed, 0 skipped" "FAIL  can reach it -- the state the row guards against"
+done
 
 section "harness: a command the account must be refused passes on the refusal's own text (unit)"
 
@@ -192,13 +183,14 @@ else
     fail "an absent name: ${absent}"
 fi
 
-run_case "read_functions both '${PROGRAM}' one_line between
+# The two that run are the harness's own, so what the case evals is the checkout's text.
+run_case "read_functions both '${HARNESS}' is_listed perm
 eval \"\${both}\"
-if [[ \"\$(one_line x) \$(between)\" == 'x} between' ]]; then pass 'the two run'; fi"
+if is_listed b a b && [[ \"\$(perm /)\" =~ ^[0-7]+\$ ]]; then pass 'the two run'; fi"
 expect_case "two functions read together run (control)" 0 "1 passed, 0 failed, 0 skipped"
-run_case "if read_functions both '${PROGRAM}' renamed between; then pass 'a row over the two'; fi
+run_case "if read_functions both '${HARNESS}' renamed is_listed; then pass 'a row over the two'; fi
 if [[ -z \"\${both}\" ]]; then pass 'no part of the text is left'; fi"
 expect_case "an absent name beside a present one is a failure that names it, and leaves no text to run" 1 \
-    "1 passed, 1 failed, 0 skipped" "FAIL  ${PROGRAM} does not define renamed()" "PASS  no part of the text is left"
+    "1 passed, 1 failed, 0 skipped" "FAIL  ${HARNESS} does not define renamed()" "PASS  no part of the text is left"
 
 finish
