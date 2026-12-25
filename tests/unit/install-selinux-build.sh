@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/install-selinux-build.sh
-# Hermetic check of what selinux/install-selinux.sh's compile leaves in the checkout it runs over. The functions are
-# read out of the checkout as text (extract_function) and run in a fresh bash over a fixture policy directory,
-# as install-selinux-walks.sh runs the walks.
+# Hermetic check of what selinux/install-selinux.sh's compile leaves in the checkout it runs over, and of the stage
+# that reads the set of modules to compile. The functions are read out of the checkout as text (extract_function)
+# and run in a fresh bash over a fixture policy directory, as install-selinux-walks.sh runs the walks.
 #
 # Unprivileged, and reads the checkout alone; skips outside one.
 
@@ -70,6 +70,64 @@ for module in plain linked; do
         fail "the ${module} .fc: expected one make call and no other, recorded: ${calls//$'\n'/ | }"
     fi
 done
+
+# ── The stage over the derivation of the shipped set ─────────────────────────────────────────
+# The real _shipped_modules and die over a fixture shipped-modules.sh, with the compile and install recorded.
+# A derivation that fails after it printed a name is the case: its message is printed whether or not the stage goes
+# on, so the rows read the exit status and the recorders.
+section "install-selinux.sh: the stage ends where the shipped set cannot be derived (unit)"
+read_functions die _list _shipped_modules stage_shipped_modules
+mkdir -p "${TESTDIR}/stage"
+# run_stage <derivation> : stage_shipped_modules over a shipped-modules.sh holding <derivation>. stage_out holds both
+#   streams, stage_status the exit status, and calls one line for each compile and each installed file.
+# shellcheck disable=SC2016  # the inner shell expands these, not this one
+run_stage() {
+    printf '%s\n' "$1" > "${TESTDIR}/stage/shipped-modules.sh"
+    : > "${TESTDIR}/calls"
+    stage_status=0
+    stage_out="$(bash -c '
+        set -euo pipefail
+        IFS=$'\''\n\t'\''
+        eval "$1"
+        C_RED="" C_RST="" POLICY_DIR="$2/stage" calls="$2/calls"
+        AI_TOOLS_SELINUX_GROUPS__PACKAGE_DIR="$2/packages" AI_TOOLS_INSTALL_SELINUX__INTERFACE_PATH="$2/include/ai_tools.if"
+        ok() { :; }
+        ensure_pp() { printf "compile %s\n" "$1" >> "${calls}"; }
+        install()   { printf "install %s\n" "${*: -1}" >> "${calls}"; }
+        stage_shipped_modules
+    ' _ "${functions_text}" "${TESTDIR}" 2>&1)" || stage_status=$?
+    calls="$(<"${TESTDIR}/calls")"
+}
+run_stage $'printf "ai_tools\\nai_tools_acme\\n"'
+expected="compile ai_tools.pp
+compile ai_tools_acme.pp
+install ${TESTDIR}/packages
+install ${TESTDIR}/packages/ai_tools.pp
+install ${TESTDIR}/packages/ai_tools_acme.pp
+install ${TESTDIR}/include/ai_tools.if"
+if [[ "${stage_status}" -eq 0 && "${calls}" == "${expected}" ]]; then
+    pass "control: a derivation that exits 0 has each module compiled and staged, and the interface staged"
+else
+    fail "control: the stage exited ${stage_status} and recorded: ${calls//$'\n'/ | }: ${stage_out}"
+fi
+run_stage $'printf "ai_tools\\n"\nexit 1'
+if [[ "${stage_status}" -ne 0 && -z "${calls}" ]]; then
+    pass "a derivation that prints a name and exits 1 ends the stage with no module compiled and no file staged"
+else
+    fail "a derivation that failed: the stage exited ${stage_status} and recorded: ${calls//$'\n'/ | }"
+fi
+if [[ "$(grep -c '^MSG-' <<<"${stage_out}")" -eq 1 ]]; then
+    assert_msg MSG-E2A4 "${stage_out}" "a derivation that failed is named"
+else
+    fail "a derivation that failed printed other than one coded message: ${stage_out}"
+fi
+run_stage ':'
+assert_msg MSG-Q3Q6 "${stage_out}" "control: an empty set is refused under its own code"
+if [[ "${stage_status}" -ne 0 && -z "${calls}" ]]; then
+    pass "control: an empty set ends the stage with no module compiled and no file staged"
+else
+    fail "control: an empty set: the stage exited ${stage_status} and recorded: ${calls//$'\n'/ | }"
+fi
 
 # ── A forced compile and the module's sources ────────────────────────────────────────────────
 # The real refpolicy Makefile over a copy of one module that compiles alone. Its recipe for an .if writes a stub,

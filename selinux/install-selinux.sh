@@ -256,10 +256,13 @@ readonly AI_TOOLS_INSTALL_SELINUX__INTERFACE_PATH="/usr/share/selinux/devel/incl
 # of the RPM's %install, so a checkout host and an RPM host hold the same package directory and the same interface;
 # a group staged here still stays OFF until enabled.
 stage_shipped_modules() {
-    local how="${1:-reuse}" module
+    local how="${1:-reuse}" module shipped
     local -a modules=()
-    mapfile -t modules < <(_shipped_modules)
-    (( ${#modules[@]} )) || die MSG-Q3Q6 "the shipped module set is empty -- is the group registry readable?"
+    # _shipped_modules dies inside the substitution alone, after a derivation that may have printed part of the set,
+    # so its status ends the run here.
+    shipped="$(_shipped_modules)" || exit 1
+    [[ -n "${shipped}" ]] || die MSG-Q3Q6 "the shipped module set is empty -- is the group registry readable?"
+    mapfile -t modules <<<"${shipped}"
     for module in "${modules[@]}"; do
         case "${how}" in
             reuse) ensure_pp "${module}.pp" ;;
