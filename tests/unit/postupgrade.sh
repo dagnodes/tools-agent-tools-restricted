@@ -676,6 +676,24 @@ else
     fail "a merge copy that cannot be rendered (exit ${check_rc}): ${out}"
 fi
 
+# A merge is pending and its merge copy could not be placed, so the merge opens the copy as shipped, and the merge copy
+# an earlier run placed is removed. The prune's line gives a reason that holds there as well: this run does not use it.
+reset_root
+printf 'A=1\n' > "${CONF}"; printf 'A=1\n#B=2\n' > "${CONF}.rpmnew"
+run_pu_rc
+if [[ ! -f "${CONF}.rpmnew-merge" ]]; then
+    fail "setup: the first run placed no merge copy at ${CONF}.rpmnew-merge (exit ${pu_rc}): ${out}"
+else
+    pu_sourced 'mktemp() { [[ "$1" != */.ai-tools-merge.* ]] || return 1; command mktemp "$@"; }'
+    if [[ ! -e "${CONF}.rpmnew-merge" && -f "${CONF}.rpmnew" && "${out}" == *"sudoedit ${CONF} ${CONF}.rpmnew"$'\n'* \
+          && "${out}" == *"• removed ${CONF}.rpmnew-merge -- this run did not use the previous merge copy"* ]]; then
+        assert_msg MSG-D3N7 "${out}" "that run names the merge copy it could not place"
+        pass "beside a pending merge, the earlier merge copy is removed for a reason that holds"
+    else
+        fail "the earlier merge copy beside a failed placement (exit ${check_rc}): ${out}"
+    fi
+fi
+
 # ── (E3) A kept file another package ships: found, reported, and never printed ─────────────────────
 # The registry is base's, so an integration's endpoint file is found by the directory it sits in. It carries a key,
 # so neither its value nor the copy's content may reach the output.
@@ -1398,8 +1416,8 @@ for failing in 1 2; do
         [[ -e "${ROOT}/etc/ai-tools/${merge}" ]] && left+=("${ROOT}/etc/ai-tools/${merge}")
     done
     if [[ "${check_rc}" == 1 && "${#left[@]}" == 1 \
-          && "${out}" == *"could not remove ${left[0]} -- no merge is pending for it; remove it with:"* \
-          && "${out}" == *"sudo rm -f -- ${left[0]}"* && "$(grep -c -- '• removed .*-merge -- no merge is pending' <<< "${out}")" == 1 ]]; then
+          && "${out}" == *"could not remove ${left[0]} -- this run did not use the previous merge copy"*"Remove it manually with:"* \
+          && "${out}" == *"sudo rm -f -- ${left[0]}"* && "$(grep -c -- '• removed .*-merge -- this run did not use the previous merge copy' <<< "${out}")" == 1 ]]; then
         assert_msg MSG-X8S2 "${out}" "a merge copy the prune could not remove is named"
         pass "removal ${failing} of two failing leaves that merge copy named with its removal, the other removed, at exit 1"
     else
@@ -2222,7 +2240,7 @@ SHOWN="${ROOT}/etc/ai-tools/x.json"
 printf '{}\n' > "${SHOWN}"; printf '{"a": 1}\n' > "${SHOWN}.rpmnew"
 printf 'stale\n' > "${SHOWN}.rpmnew-merge"; chmod 600 "${SHOWN}.rpmnew-merge"
 run_pu_rc
-if [[ ! -e "${OTHER_CONF}.rpmnew-merge" && "${out}" == *"• removed ${OTHER_CONF}.rpmnew-merge -- no merge is pending for it"* \
+if [[ ! -e "${OTHER_CONF}.rpmnew-merge" && "${out}" == *"• removed ${OTHER_CONF}.rpmnew-merge -- this run did not use the previous merge copy"* \
       && ! -e "${SHOWN}.rpmnew-merge" && -f "${SHOWN}.rpmnew" \
       && -f "${KV_COPY}-merge" && "$(cat "${KV_COPY}-merge")" != stale ]]; then
     pass "the prune removes a merge copy without its baseline copy and one its compared block did not place, and keeps a placed one"

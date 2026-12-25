@@ -1749,7 +1749,7 @@ _ai_tools_admin__report_changed_entry() {
 # with its removal or its review (MSG-X8S2) and is a failed change, whatever the removals after it do. The caller runs
 # this only where discovery completed, since a run that could not list every copy does not remove one.
 _pu_prune_merge_copies() {
-    local copy_index copy written type owner_uid links baseline_copy removal_request
+    local copy_index copy written type owner_uid links baseline_copy
     for copy_index in "${!_AI_TOOLS_ADMIN__MERGE_COPIES[@]}"; do
         copy="${_AI_TOOLS_ADMIN__MERGE_COPIES[copy_index]}"
         for written in "${_PU_MERGE_WRITTEN[@]+"${_PU_MERGE_WRITTEN[@]}"}"; do
@@ -1769,15 +1769,13 @@ _pu_prune_merge_copies() {
             continue
         fi
         if rm -f -- "${copy}" 2>/dev/null && [[ ! -e "${copy}" && ! -L "${copy}" ]]; then
-            printf '%s• removed %s -- no merge is pending for it%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "${copy}")" "${_PU_RST}"
+            printf '%s• removed %s -- this run did not use the previous merge copy%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "${copy}")" "${_PU_RST}"
             continue
         fi
-        # The line asks for the removal only where a command follows it; the review follows it otherwise.
-        removal_request=""
-        if _ai_tools_admin__can_offer_removal_command "${copy}"; then removal_request="; remove it with:"; fi
-        warn MSG-X8S2 "could not remove $(_ai_tools_admin__sanitize "${copy}") -- no merge is pending for it${removal_request}"
-        if [[ -n "${removal_request}" ]]; then
-            printf '      %s\n' "${_AI_TOOLS_ADMIN__REMOVAL_COMMAND}"
+        warn MSG-X8S2 "could not remove $(_ai_tools_admin__sanitize "${copy}") -- this run did not use the previous merge copy"
+        # The command is offered only where it can be printed safely; the review follows otherwise.
+        if _ai_tools_admin__can_offer_removal_command "${copy}"; then
+            printf '      Remove it manually with:\n          %s\n' "${_AI_TOOLS_ADMIN__REMOVAL_COMMAND}"
         else
             printf '      %s\n      %s\n' "${_AI_TOOLS_ADMIN__REMOVAL_REVIEW_ENTRY}" "${_AI_TOOLS_ADMIN__REMOVAL_REVIEW_TEXT}"
         fi

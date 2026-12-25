@@ -516,8 +516,9 @@ line for that key, written readable by root alone beside the
 .IR .rpmnew ,
 so the comparison shows what the new version changed rather than each value
 you chose.
-It is removed once no merge is pending for it, and kept while the run could
-not compare your file; a merge copy another account owns is left as it is.
+A run that could list every copy removes a merge copy it does not use, and
+keeps one whose file it could not compare; a merge copy another account owns
+is left as it is.
 Where writing the merge copy at that name fails, the merge opens the
 package copy as shipped and the report names why.
 The merge confirms and writes a dated backup before changing anything.
