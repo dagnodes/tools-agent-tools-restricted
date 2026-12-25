@@ -20,6 +20,13 @@ readonly hook="/opt/ai-tools/.claude/post-tool-hook.sh"
 readonly sweep="/opt/ai-tools/.claude/session-hook.sh"
 readonly settings="/opt/ai-tools/.claude/settings.json"
 
+# list_missing_rules <rules> <rule>...: print each <rule> that is not a whole line of <rules>, one a line.
+list_missing_rules() {
+    local rules="$1" rule
+    shift
+    for rule in "$@"; do grep -qxF -- "${rule}" <<<"${rules}" || printf '%s\n' "${rule}"; done
+}
+
 # ── settings.json declares the hooks + Bash deny rules ───────────────────────────
 # perms.sh pins settings.json's owner/mode and access.sh pins that the agent cannot write it, but no case asserts
 # the file still DECLARES the handback hooks and the deny rules -- an install that shipped an empty or stale
@@ -85,18 +92,31 @@ else
     ${filter_ok} && pass "settings.json declares PreToolUse/PostToolUse -> the command-filter hook"
 
     # (0b) The categorical deny rules are present: commands the core posture refuses regardless of arguments or target
-    # (sudo/su under NNP, the manager/journal/audit CLIs, the package managers while pkgmgmt is off, mount/umount,
-    # SELinux management). A tooling hint, not the boundary, but dropping one re-exposes the attempt -- pin them all
-    # (groups and criteria: claude-settings.rule.md).
+    # (sudo/su under NNP, gpg's exec type, the manager/journal/audit CLIs, the package managers while pkgmgmt is
+    # off, mount/umount, SELinux management). A tooling hint, not the boundary, but dropping one re-exposes the attempt
+    # -- pin them all (groups and criteria: claude-settings.rule.md).
     deny="$(jq -r '.permissions.deny[]?' "${settings}" 2>/dev/null)"
-    deny_ok=true
-    for rule in 'Bash(sudo)' 'Bash(sudo *)' 'Bash(su)' 'Bash(su *)' 'Bash(journalctl *)' \
-                'Bash(systemctl *)' 'Bash(ausearch *)' 'Bash(auditctl *)' 'Bash(aureport *)' \
-                'Bash(dnf *)' 'Bash(yum *)' 'Bash(mount *)' 'Bash(umount *)' \
-                'Bash(setenforce *)' 'Bash(semodule *)' 'Bash(semanage *)'; do
-        grep -qxF "${rule}" <<<"${deny}" || { fail "settings.json deny list is missing '${rule}'"; deny_ok=false; }
+    # The shipped list holds a command's bare form beside the starred one, and each is pinned; setenforce ships starred
+    # alone, and bare mount belongs to the host-survey group.
+    categorical=('Bash(sudo)' 'Bash(sudo *)' 'Bash(su)' 'Bash(su *)' 'Bash(gpg)' 'Bash(gpg *)' \
+                 'Bash(journalctl)' 'Bash(journalctl *)' 'Bash(systemctl)' 'Bash(systemctl *)' \
+                 'Bash(ausearch)' 'Bash(ausearch *)' 'Bash(auditctl)' 'Bash(auditctl *)' \
+                 'Bash(aureport)' 'Bash(aureport *)' 'Bash(dnf)' 'Bash(dnf *)' 'Bash(yum)' 'Bash(yum *)' \
+                 'Bash(mount *)' 'Bash(umount)' 'Bash(umount *)' 'Bash(setenforce *)' \
+                 'Bash(semodule)' 'Bash(semodule *)' 'Bash(semanage)' 'Bash(semanage *)')
+    misread=""
+    for rule in "${categorical[@]}"; do
+        others="$(for other in "${categorical[@]}"; do [[ "${other}" == "${rule}" ]] || printf '%s\n' "${other}"; done)"
+        [[ "$(list_missing_rules "${others}" "${categorical[@]}")" == "${rule}" ]] || misread+=" ${rule}"
     done
-    ${deny_ok} && pass "settings.json denies the categorical dead-ends (sudo/su, manager/audit CLIs, pkg, mount, SELinux mgmt)"
+    [[ -z "${misread}" ]] && pass "control: a deny list without one categorical entry is reported with that entry alone" \
+        || fail "control: a deny list without one of these entries is not reported with it alone:${misread}"
+    missing="$(list_missing_rules "${deny}" "${categorical[@]}")"
+    if [[ -z "${missing}" ]]; then
+        pass "settings.json denies the categorical dead-ends (sudo/su, gpg, manager/audit CLIs, pkg, mount, SELinux mgmt)"
+    else
+        while IFS= read -r rule; do fail "settings.json deny list is missing '${rule}'"; done <<<"${missing}"
+    fi
 
     # (0b-ii) The irreversible-VCS deny group is present. Unlike the categorical group, these commands SUCCEED
     # if attempted -- the deny is the only thing between the agent and a force-push, a hard reset, or a forced clean,
