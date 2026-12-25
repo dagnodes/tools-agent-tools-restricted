@@ -2532,7 +2532,7 @@ for relabel in /bin/true /bin/false; do
     el_out="$(env -u AI_TOOLS_POSTUPGRADE_ROOT bash -c '
         eval "$(sed -n "/^_pu_kind_migrate() {/,/^}/p; /^_ai_tools_admin__open_kind_block() {/,/^}/p" "$1")"
         RELABEL_ENTRYPOINT_BIN="$2"; PROVIDERS_LIB=x
-        _ai_tools_admin__check_live_file() { return 0; }; _pu_say() { printf "%s %s\n" "$1" "$2"; }
+        _ai_tools_admin__check_comparison_file() { return 0; }; _pu_say() { printf "%s %s\n" "$1" "$2"; }
         _ai_tools_admin__record_failed_change() { echo FAILED; }; _ai_tools_admin__record_left_item() { :; }; ai_tools_msg__headline() { :; }; _pu_kind_noun() { :; }
         ai_tools_providers__migrate_kinds() { printf "rewritten\tAI_TOOLS_AGENTS\tacme\tagent-acme\n"; }
         _pu_kind_migrate /' _ "${HELPER}" "${relabel}" 2>&1)" || true

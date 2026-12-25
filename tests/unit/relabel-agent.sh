@@ -23,9 +23,9 @@ section "relabel-agent: closing a run over the library's status lines (unit)"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HELPER="/usr/local/libexec/ai-tools/ai-tools-relabel-agent"
-# The deployed helper is current when it defines _ai_tools_relabel_agent__end_on_verification_failure, the last
+# The deployed helper is current when it defines _ai_tools_relabel_agent__exit_on_verification_failure, the last
 # of the closing functions to arrive.
-if [[ ! -r "${HELPER}" ]] || ! command grep -q '^_ai_tools_relabel_agent__end_on_verification_failure() {' "${HELPER}"; then
+if [[ ! -r "${HELPER}" ]] || ! command grep -q '^_ai_tools_relabel_agent__exit_on_verification_failure() {' "${HELPER}"; then
     HELPER="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-relabel-agent.sh"
 fi
 note "the closing functions" "read from ${HELPER}"
@@ -34,7 +34,7 @@ mktestdir
 
 # The functions a case runs, in the order the helper defines them; every one must come out of the helper non-empty.
 functions=(say warn _ai_tools_relabel_agent__report_error die report_agent_unlabel_outcome
-           _ai_tools_relabel_agent__end_on_verification_failure render_label_report record_label_outcomes)
+           _ai_tools_relabel_agent__exit_on_verification_failure render_label_report record_label_outcomes)
 extracted="${TESTDIR}/closing.sh"
 : > "${extracted}"
 missing=()
@@ -68,7 +68,7 @@ if [[ -z "${status_close}" ]] || ! command grep -qxF '(( labelling_failed == 0 )
     finish; exit
 fi
 # shellcheck disable=SC2016  # the probe expands these, not this shell
-printf 'report="$2"; status="${3:-0}"; pin_failures="${4:-0}"; _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT="${4:-0}"; entrypoint_verify_loaded="${5-yes}"\nENTRYPOINT_VERIFY_LIB=/fixture/entrypoint-verify.lib.sh\n%s\n' \
+printf 'report="$2"; status="${3:-0}"; _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT="${4:-0}"; _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT="${4:-0}"; entrypoint_verify_loaded="${5-yes}"\nENTRYPOINT_VERIFY_LIB=/fixture/entrypoint-verify.lib.sh\n%s\n' \
     "${status_close}" >> "${probe}"
 
 # close_run <status-lines> [library-status] [failed-pin-steps] [verifier-loaded] : sets OUT (both streams) and RC.
@@ -131,7 +131,7 @@ fi
 # The DAC-only branch returns before the closing block, so its order is read as source: the end of a pin failure
 # precedes its exit 0, and the labelling runs ahead of the first end call.
 dac_branch="$(sed -n '/^if (( status == 2 )); then$/,/^fi$/p' "${HELPER}")"
-end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
+end_line="$(command grep -n '_ai_tools_relabel_agent__exit_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
 exit_line="$(command grep -n '^    exit 0$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
 if [[ -n "${end_line}" && -n "${exit_line}" ]] && (( end_line < exit_line )); then
     pass "the branch without the SELinux layer ends on a failed pin step before its exit 0"
@@ -139,9 +139,9 @@ else
     fail "the branch without the SELinux layer does not end on a failed pin step before its exit 0"
 fi
 label_line="$(command grep -n '^report="\$(ai_tools_relabel__label_agent_paths)"' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
-first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
+first_end="$(command grep -n '^ *_ai_tools_relabel_agent__exit_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
 if [[ -n "${label_line}" && -n "${first_end}" ]] && (( label_line < first_end )) \
-        && ! command grep -q '^(( pin_failures == 0 ))' "${HELPER}"; then
+        && ! command grep -q '^(( _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT == 0 ))' "${HELPER}"; then
     pass "the labelling runs ahead of the first end call, and no top-level pin check precedes it"
 else
     fail "the labelling (line ${label_line:-?}) does not precede the first end call (line ${first_end:-?})"
@@ -197,7 +197,7 @@ if read_functions pin_functions "${HELPER}" say warn _ai_tools_relabel_agent__re
         _ai_tools_relabel_agent__print_reinstall_remedy _ai_tools_relabel_agent__report_changed_under_same_version \
         _ai_tools_relabel_agent__record_unverified_release_stale_mark \
         observe_agent_entrypoint pin_agent_entrypoint _installed_agent_version \
-        _ai_tools_relabel_agent__end_on_verification_failure \
+        _ai_tools_relabel_agent__exit_on_verification_failure \
         && read_functions verdict_functions "${ROOT}/src/usr/local/lib/ai-tools/entrypoint-verify.lib.sh" \
         ai_tools_entrypoint_verify__evaluate_observed_pin \
         ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark; then
@@ -229,9 +229,9 @@ if read_functions pin_functions "${HELPER}" say warn _ai_tools_relabel_agent__re
             printf "the signature did not verify\n" >&2; return 1; }'
     # shellcheck disable=SC2016  # the probe expands these, not this shell
     printf '%s\n' 'set -uo pipefail' "${pin_functions//@SANDBOX_USER@/${SANDBOX_USER}}" "${verdict_functions}" "${pin_stubs}" \
-        'entrypoint_verify_loaded=yes; ENTRYPOINT_VERIFY_LIB=/fixture/entrypoint-verify.lib.sh; pin_failures=0; _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT=0' \
-        'for agent in "$@"; do pin_agent_entrypoint "${agent}" || pin_failures=$(( pin_failures + 1 )); done' \
-        '_ai_tools_relabel_agent__end_on_verification_failure' > "${pin_script_path}"
+        'entrypoint_verify_loaded=yes; ENTRYPOINT_VERIFY_LIB=/fixture/entrypoint-verify.lib.sh; _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT=0; _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT=0' \
+        'for agent in "$@"; do pin_agent_entrypoint "${agent}" || _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT=$(( _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT + 1 )); done' \
+        '_ai_tools_relabel_agent__exit_on_verification_failure' > "${pin_script_path}"
     # The installed bytes against the pin, read through the same stubs ahead of the runs that depend on them.
     # shellcheck disable=SC2016  # the fresh shell expands these
     pin_matches="$(bash -c 'eval "$1"; shift

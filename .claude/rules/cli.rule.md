@@ -121,7 +121,7 @@ grants (which the launch wrapper needs and which does require a fresh login). Th
 (`--help`/`--version`/`projects list`/`providers`) stay open, so an unenrolled user can still read usage and inspect
 the host.
 
-A third gate, `require_sudo_access`, refuses a verb whose root helper the caller does not hold a sudo grant
+A third gate, `_ai_tools__require_helper_access`, refuses a verb whose root helper the caller does not hold a sudo grant
 for, and names the command that reaches it instead (see [The caller with no sudo
 grant](#the-caller-with-no-sudo-grant)). A fourth, `require_runas_target`, refuses a `--for` run
 when `sudo -n -l -u <target>` reports a filesystem step the caller may not run **as** the target (the *runas seam*).
@@ -145,10 +145,10 @@ is a supported shape — it is what `--for` exists for — and it is distinct fr
 A plain `projects push`, `enable`, `disable` and `list`, `status`, `providers` and the bare `stop` do not need it,
 and neither does `projects remove` of a clone, whose one `sudo` call reports a failure as a warning.
 
-`sudo` authenticates before it decides whether a rule matches. `require_sudo_access` answers that question ahead of it,
-before the run's first `sudo` — the same ordering `require_for_target` follows — so a caller holding a password
-is never asked for it on a verb no rule lets them run. Each verb is probed on the **first** helper it reaches (a `--for`
-run on `ai-tools-allowlist`, whose snapshot precedes the verb's own helper), so a host granting some helpers
+`sudo` authenticates before it decides whether a rule matches. `_ai_tools__require_helper_access` answers that question
+ahead of it, before the run's first `sudo` — the same ordering `require_for_target` follows — so a caller holding
+a password is never asked for it on a verb no rule lets them run. Each verb is probed on the **first** helper it reaches
+(a `--for` run on `ai-tools-allowlist`, whose snapshot precedes the verb's own helper), so a host granting some helpers
 and not others is answered accurately rather than through one representative. On a plain run, `projects push`,
 `projects remove` of a clone, `projects enable`, `projects disable` and the informational verbs reach no helper that can
 refuse the command, and are not probed; a `--for` run of a verb `FOR_ALLOWED_VERBS` names is probed
@@ -783,12 +783,12 @@ that names a further directory prints its own pair, and each grant stays until t
 as that account; the sandbox account does not hold a sudo rule and runs under `PR_SET_NO_NEW_PRIVS`, which drops sudo's
 SUID bit, so the seam is out of its reach.
 
-It is nonetheless a **distinct sudoers question** from the helper grants `require_sudo_access` probes: a host can grant
-every `ai-tools-*` helper and still restrict `Runas` to root. `require_runas_target` asks it up front — probing each
-command the run will execute, not one representative, for the reason that gate gives — because the alternative is
-failing at the worst moment: a create after making the directory and before claiming it, a remove after unregistering
-the project and before deleting it. Like every refusal in this family it precedes the `--for` snapshot, which is
-the run's first sudo.
+It is nonetheless a **distinct sudoers question** from the helper grants `_ai_tools__require_helper_access` probes:
+a host can grant every `ai-tools-*` helper and still restrict `Runas` to root. `require_runas_target` asks it up front —
+probing each command the run will execute, not one representative, for the reason that gate gives — because
+the alternative is failing at the worst moment: a create after making the directory and before claiming it, a remove
+after unregistering the project and before deleting it. Like every refusal in this family it precedes the `--for`
+snapshot, which is the run's first sudo.
 
 `projects claim` and `projects create` are probed on the CLI's own file, which the owner-side read executes
 as the target: without that read the claim ends with no step applied, so a `Runas` grant the host withholds is refused
@@ -1498,19 +1498,19 @@ by the sandbox account, so a bare ✓ over it would tell the operator access was
 target the unclaim asks to re-enable it first, since the helpers do not act under a `%` line; declining does not abort.
 **Wherever a wanted hand-back did not run** — the re-enable declined, a line covering the project, `sudo` or the group
 missing, a helper that failed, root steps stopped — the registry reversal disables the line (`%`, in place; a line
-already `%` stays) rather than dropping it, and `unclaim_one` prints the reason and this unclaim again with its own
-options (`--for`, `--full`, `--group`), composed by `format_projects_command`, as the command that completes it once
-the cause is cleared: a dropped line would leave the remedy without the entry the hand-back resolves its owner from.
-A hand-back declined at the group prompt is a choice rather than a failure, and drops the line as usual. A registry line
-the unclaim could not change ends it non-zero as well, in a `--for` run as in a plain one, since the line is the launch
-gate: a drop that did not apply refuses (`unreg_allow`), naming the line or the helper command that removes it,
-and a disable that did not apply closes with the entry reported still enabled and no ✓. A label reversal that failed,
-that left hardlinked paths, or whose walker could not run closes the same way, without the ✓ and non-zero,
-after the hand-back and the registry reversal have run: a path the step did not revert keeps the type it carries,
-and the close names the command that reverts them, or for a partial reversal the `find` that lists the hardlinked files.
-It says that the entry was removed and not that no session can launch there: the entry is the path's own, and an entry
-on an enclosing directory can still cover it. A failed root step follows the per-verb table under [Claim
-in place](#claim-in-place). The filesystem effect per mode is
+already `%` stays) rather than dropping it, and `_ai_tools__unclaim_project` prints the reason and this unclaim again
+with its own options (`--for`, `--full`, `--group`), composed by `format_projects_command`, as the command
+that completes it once the cause is cleared: a dropped line would leave the remedy without the entry the hand-back
+resolves its owner from. A hand-back declined at the group prompt is a choice rather than a failure, and drops the line
+as usual. A registry line the unclaim could not change ends it non-zero as well, in a `--for` run as in a plain one,
+since the line is the launch gate: a drop that did not apply refuses (`unreg_allow`), naming the line or the helper
+command that removes it, and a disable that did not apply closes with the entry reported still enabled and no ✓. A label
+reversal that failed, that left hardlinked paths, or whose walker could not run closes the same way, without the ✓
+and non-zero, after the hand-back and the registry reversal have run: a path the step did not revert keeps the type it
+carries, and the close names the command that reverts them, or for a partial reversal the `find` that lists
+the hardlinked files. It says that the entry was removed and not that no session can launch there: the entry is
+the path's own, and an entry on an enclosing directory can still cover it. A failed root step follows the per-verb table
+under [Claim in place](#claim-in-place). The filesystem effect per mode is
 [ref-table-b5v7](ownership-and-hooks.rule.md#ref-table-b5v7).
 
 ## Sandbox clone <a id="ref-section-u9a9"></a>

@@ -18,12 +18,12 @@
 #
 # The preflight gates run before dispatch, in this order: require_bootstrap (provisioned install);
 # for the operator-acting commands (OPERATOR_VERBS), require_operator -- the invoking user must be in OPERATORS
-# in operator.conf, since the root helpers resolve the caller's identity from that list; require_sudo_access,
-# which refuses a verb whose root helper this caller does not hold a sudo grant for, before sudo prompts for a password
-# it will then reject; require_runas_target, which refuses a --for run whose filesystem steps sudo will not run
-# as the target; and require_for_target, which validates a --for run and re-points the registry at its target. A help
-# request is answered after the principal guards and ahead of all of them, from help.lib.sh; `--version`,
-# `projects list` and `providers list` stay open to any user.
+# in operator.conf, since the root helpers resolve the caller's identity from that list;
+# _ai_tools__require_helper_access, which refuses a verb whose root helper this caller does not hold a sudo grant
+# for, before sudo prompts for a password it will then reject; require_runas_target, which refuses a --for run
+# whose filesystem steps sudo will not run as the target; and require_for_target, which validates a --for run
+# and re-points the registry at its target. A help request is answered after the principal guards and ahead of all
+# of them, from help.lib.sh; `--version`, `projects list` and `providers list` stay open to any user.
 #
 # The principal guard refuses the sandbox account outright and allows root only the verbs that write no operator state
 # (ROOT_ALLOWED_VERBS): the reports -- `audit` needs root by construction, since the trail it reads is 700 root:root --
@@ -664,7 +664,7 @@ fi
 # drop-in holds their list) is reached by a plain sudo, which assumes the operator ALSO holds a general grant.
 # An ai-ops-only account does not -- and sudo authenticates BEFORE it refuses, so such an operator is asked
 # for a password and turned away after supplying it, for a decision that was knowable without asking.
-# require_sudo_access answers it up front instead, and probes with -n so the probe itself never prompts.
+# _ai_tools__require_helper_access answers it up front instead, and probes with -n so the probe itself never prompts.
 #
 # THE PROBE IS NOT A SECURITY GATE and is deliberately fail-OPEN, against the project's usual direction. sudo remains
 # the thing that decides; this only replaces a refusal that was going to happen anyway with one that says what to do
@@ -5648,7 +5648,7 @@ resolve_verb_target() {
     say "projects ${verb}: ${d} (the project the current directory is in)" >&2
     printf '%s' "${d}"
 }
-# unclaim_one <dir> <group|""> <hint> <retry-command> [helper-flag...]  -- revert one claimed project.
+# _ai_tools__unclaim_project <dir> <group|""> <hint> <retry-command> [helper-flag...] -- revert one claimed project.
 # Order matters: revert the SELinux label first (keeps the invariant "labelled => allowlisted"), then run the filesystem
 # hand-back WHILE THE ALLOWLIST ENTRY IS STILL PRESENT (ai-tools-unclaim refuses a target the registry does not name),
 # and only then drop the two registries. <group> empty means "unregister only, leave permissions"; <hint> `1` marks
@@ -5664,7 +5664,7 @@ resolve_verb_target() {
 # and the registry reversal, which run either way (cli.rule.md, ref-section-m5n5): a reversal that did not apply prints
 # the helper's re-run, which acts on a path no entry names. Neither of those two closes says that no session can launch
 # here: the entry dropped is this path's own, and one on an enclosing directory can still cover it.
-unclaim_one() {
+_ai_tools__unclaim_project() {
     local d="$1" group="$2" hint="$3" retry="$4"; shift 4
     local stopped=false handback_missing=false label_revert_outcome=""
 
@@ -6082,7 +6082,7 @@ cmd_project_unclaim() {
     # line is read first, so the re-enable is not offered where that line decides the outcome whatever the answer.
     # Declining, or a covering line, does not abort: the hand-back alone is given up, the line is left disabled,
     # and the close names the reason and this unclaim run again as what completes the reversal, with a non-zero exit
-    # (unclaim_one, cli.rule.md).
+    # (_ai_tools__unclaim_project, cli.rule.md).
     local -A handback_hint=()
     for target in "${targets[@]}"; do
         read_path_class "${target}"
@@ -6128,11 +6128,11 @@ cmd_project_unclaim() {
 
     local incomplete=0
     for target in "${targets[@]}"; do
-        # A target whose exclusion was left standing takes the registry-only path: no group means unclaim_one skips
-        # the hand-back, and the hint is what it prints in its place.
+        # A target whose exclusion was left standing takes the registry-only path: no group means
+        # _ai_tools__unclaim_project skips the hand-back, and the hint is what it prints in its place.
         local target_group="${hb_group}" target_hint="${hb_hint}"
         if [[ -n "${handback_hint[${target}]:-}" ]]; then target_group=""; target_hint="${handback_hint[${target}]}"; fi
-        unclaim_one "${target}" "${target_group}" "${target_hint}" \
+        _ai_tools__unclaim_project "${target}" "${target_group}" "${target_hint}" \
             "$(format_projects_command unclaim "${target}" "${retry_options[@]}")" "${helper_flags[@]}" \
             || incomplete=$(( incomplete + 1 ))
         report_excluded_paths_kept "${target}"
@@ -8455,8 +8455,8 @@ cmd_project_list() {
     local raw entry excl kind safe sd project_root_mode shown=0
     local -a cleanup=()
 
-    # _is_labelled <dir>  -- 0 when SELinux is active and <dir> carries ai_tools_project_t.
-    _is_labelled() {
+    # _ai_tools__has_project_label <dir>  -- 0 when SELinux is active and <dir> carries ai_tools_project_t.
+    _ai_tools__has_project_label() {
         command -v getenforce >/dev/null 2>&1 \
             && [[ "$(getenforce 2>/dev/null)" != "Disabled" ]] || return 1
         local context
@@ -8524,7 +8524,7 @@ cmd_project_list() {
                 "          $(format_registry_line_removal "${raw}" project "${e}")" )
             ${sdy} && cleanup+=( "          sudo ${SAFEDIR_BIN} --remove $(_quote_path "${e}")" )
             # The relabel helper refuses a protected path in both directions, so the label is named and no revert is.
-            _is_labelled "${e}" && cleanup+=( "      This path has the SELinux project type ai_tools_project_t. Review the label:" \
+            _ai_tools__has_project_label "${e}" && cleanup+=( "      This path has the SELinux project type ai_tools_project_t. Review the label:" \
                 "          ls -Zd $(_quote_path "${e}")" )
             return 0                                    # trailing conditionals above return 1; don't kill the loop
         fi
@@ -8668,7 +8668,7 @@ cmd_project_list() {
             cleanup+=( "  ${safedir_entry}" \
                 "      ${C_YEL}held by the sandbox account${C_RST}; no line of this registry names it, and a claim accepts that owner for any operator, so remove it only if the tree is yours:" \
                 "          sudo ${SAFEDIR_BIN} --remove $(_quote_path "${safedir_entry}")" )
-            _is_labelled "${safedir_entry}" && cleanup+=( "          sudo ${RELABEL_BIN} --remove $(_quote_path "${safedir_entry}")" )
+            _ai_tools__has_project_label "${safedir_entry}" && cleanup+=( "          sudo ${RELABEL_BIN} --remove $(_quote_path "${safedir_entry}")" )
             continue
         fi
         if [[ "${safedir_entry_owner}" != "${OWNER_USER}" ]]; then
@@ -8677,7 +8677,7 @@ cmd_project_list() {
         cleanup+=( "  ${safedir_entry}" \
             "      ${C_YEL}git safe.directory with no allowlist entry${C_RST} (orphaned); remove it:" \
             "          sudo ${SAFEDIR_BIN} --remove $(_quote_path "${safedir_entry}")" )
-        _is_labelled "${safedir_entry}" && cleanup+=( "          sudo ${RELABEL_BIN} --remove $(_quote_path "${safedir_entry}")" )
+        _ai_tools__has_project_label "${safedir_entry}" && cleanup+=( "          sudo ${RELABEL_BIN} --remove $(_quote_path "${safedir_entry}")" )
         continue
     done <<< "${safedir_entries}"
     if ! ${safedir_readable}; then
@@ -8884,8 +8884,8 @@ handover_target() {
     printf '%s' "${first_named:-${PWD}}"
 }
 
-# require_sudo_access [verb-args...] -- refuse COMMAND when this caller does not hold a sudo grant for the root helper
-# it reaches, and say who can run it instead.
+# _ai_tools__require_helper_access [verb-args...] -- refuse COMMAND when this caller does not hold a sudo grant
+# for the root helper it reaches, and say who can run it instead.
 #
 # The case it exists for is an ai-ops-only account: in the operators group, in no sudoers rule. That is a supported
 # shape, not a misconfiguration -- it is what --for was built for -- and it is NOT the same as having no password.
@@ -8897,7 +8897,7 @@ handover_target() {
 # that grants some helpers and not others is then answered accurately rather than by a single representative.
 # The refusal precedes the run's first sudo, which is the same ordering require_for_target follows: a command that is
 # going to be refused must not prompt first.
-require_sudo_access() {
+_ai_tools__require_helper_access() {
     local bin="" what="" delegable=false
     # A `--for` run's first helper is the registry READER (`ai-tools-allowlist --print`), ahead of the verb's own
     # and whatever the verb, so every `--for` run is probed on it: the case names what the run does, and no arm returns
@@ -9022,20 +9022,20 @@ require_sudo_access() {
 # helper.
 #
 # `projects create` and `projects remove` build and destroy a tree as an OWNER, through run_as_owner i.e.
-# `sudo -u <target>`. That is a different sudoers question from the one require_sudo_access asks: a host can grant every
-# ai-tools helper and still restrict Runas to root, and there each verb would fail at the worst moment -- the create
-# after making the directory and before claiming it, the remove after unregistering the project and before deleting it.
-# Probing first is what keeps "refused before anything changes" true on such a host.
+# `sudo -u <target>`. That is a different sudoers question from the one _ai_tools__require_helper_access asks: a host
+# can grant every ai-tools helper and still restrict Runas to root, and there each verb would fail at the worst moment
+# -- the create after making the directory and before claiming it, the remove after unregistering the project
+# and before deleting it. Probing first is what keeps "refused before anything changes" true on such a host.
 #
 # `projects claim` reads the tree as its owner by running this file as `projects inspect` through run_as_owner,
 # and a create runs the claim, so each is probed on that file too: without the read the claim ends 5 with no step
 # applied, and the probe answers that before the first prompt. The claim's other owner-run steps, the traverse ACL
 # and the core.filemode pin, each warn and continue on their own.
 #
-# Each command the run executes is probed rather than one representative, for the reason require_sudo_access gives:
-# a sudoers permitting some and not others is then answered accurately. `sudo -n -l -u <target> <cmd>` cannot prompt,
-# so this costs the caller no password, and it runs before require_for_target's snapshot -- the run's first real sudo --
-# like every other refusal here.
+# Each command the run executes is probed rather than one representative, for the reason
+# _ai_tools__require_helper_access gives: a sudoers permitting some and not others is then answered accurately.
+# `sudo -n -l -u <target> <cmd>` cannot prompt, so this costs the caller no password, and it runs
+# before require_for_target's snapshot -- the run's first real sudo -- like every other refusal here.
 require_runas_target() {
     [[ -n "${FOR_OPERATOR}" ]] || return 0
     local -a needed=()
@@ -9197,7 +9197,7 @@ if verb_in "${COMMAND}" "${OPERATOR_VERBS[@]}"; then require_operator; fi
 
 # Refuse a verb whose root helper this caller has no sudo grant for, ahead of a --for run's snapshot, its first sudo.
 # Every gate keeps the same ordering rule: a command that is going to be refused must not prompt for a password first.
-require_sudo_access "$@"
+_ai_tools__require_helper_access "$@"
 
 # And refuse a --for run that cannot perform its filesystem steps AS the target -- a separate sudoers question
 # from the helper grants, and one that would otherwise surface partway through building a tree. Same ordering rule:

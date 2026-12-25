@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/admin-operator-add.sh
-# Unit test for report_operator_role -- the lines `ai-tools-admin operators add` prints to say whether sudo permits
-# the enrolled account the first helper a claim checks, and where it does not, the command another operator claims
-# for it with.
+# Unit test for _ai_tools_admin__report_operator_permissions -- the lines `ai-tools-admin operators add` prints to say
+# whether sudo permits the enrolled account the first helper a claim checks, and where it does not, the command another
+# operator claims for it with.
 #
 # Worth pinning because the verdict is read out of sudo, the class that was already wrong once in this stack: `sudo -l`
 # refuses SILENTLY (non-zero, no output), so a reading of it that matched a refusal MESSAGE matched a message sudo
@@ -24,7 +24,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The installed copy where it defines the function, then the source tree. The only substitution the install applies
 # to this file is the sandbox account name, which this function does not read.
 HELPER="/usr/local/libexec/ai-tools/ai-tools-admin"
-grep -qs '^report_operator_role() {' "${HELPER}" \
+grep -qs '^_ai_tools_admin__report_operator_permissions() {' "${HELPER}" \
     || HELPER="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-admin.sh"
 
 section "ai-tools-admin operators add: the sudo-grant report (unit)"
@@ -35,14 +35,15 @@ if [[ ! -r "${HELPER}" ]]; then
 fi
 
 # run_report <command-probe-rc> <list-probe-rc> -- source the helper in a fresh shell with sudo stubbed, drive
-# report_operator_role for one account, and echo everything it said. The stub keys on the claim helper's path, which is
-# the operand of the first probe and absent from the second, so the two probes are answered independently.
+# _ai_tools_admin__report_operator_permissions for one account, and echo everything it said. The stub keys on the claim
+# helper's path, which is the operand of the first probe and absent from the second, so the two probes are answered
+# independently.
 run_report() {
     bash -c '
         set -euo pipefail
         # shellcheck source=/dev/null
         source "$1"
-        declare -F report_operator_role >/dev/null 2>&1 || { printf "NO SUCH FUNCTION\n"; exit 0; }
+        declare -F _ai_tools_admin__report_operator_permissions >/dev/null 2>&1 || { printf "NO SUCH FUNCTION\n"; exit 0; }
         CMD_RC="$2"; LIST_RC="$3"
         sudo() {
             local arg
@@ -51,13 +52,13 @@ run_report() {
             done
             return "${LIST_RC}"
         }
-        report_operator_role svc-op
+        _ai_tools_admin__report_operator_permissions svc-op
     ' _ "${HELPER}" "$1" "$2" 2>&1 || true
 }
 
 out="$(run_report 0 0)"
 if [[ "${out}" == *"NO SUCH FUNCTION"* ]]; then
-    fail "sourcing ${HELPER} did not define report_operator_role"
+    fail "sourcing ${HELPER} did not define _ai_tools_admin__report_operator_permissions"
     finish; exit
 fi
 
@@ -104,7 +105,7 @@ out="$(bash -c '
     # Emptied only after the helper is loaded, so the shell itself still started: what is
     # under test is the branch that runs when sudo cannot be found, not a shell without a PATH.
     PATH="$2"
-    report_operator_role svc-op
+    _ai_tools_admin__report_operator_permissions svc-op
 ' _ "${HELPER}" "${TESTDIR:-/nonexistent}/no-such-bin-dir" 2>&1 || true)"
 if [[ "${out}" == *"svc-op is enrolled, but sudo is not installed"*"Install sudo before operators can claim projects or launch agent sessions"* ]]; then
     pass "no sudo on PATH reports that no operator can claim or launch, not a verdict about the account"

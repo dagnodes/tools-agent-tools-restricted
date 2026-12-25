@@ -415,7 +415,7 @@ _installed_agent_version() {
     ai_tools_entrypoint_verify__read_installed_version "${1:-}"
 }
 
-pin_failures=0
+_AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT=0
 # The agents whose recovery commands this run printed, which is the count MSG-W6V4 closes on.
 _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT=0
 enabled_agents=()
@@ -424,10 +424,10 @@ if declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1; then
         [[ -n "${pin_agent}" ]] || continue
         enabled_agents+=( "${pin_agent}" )
         [[ -n "${entrypoint_verify_loaded}" ]] || continue
-        pin_agent_entrypoint "${pin_agent}" || pin_failures=$(( pin_failures + 1 ))
+        pin_agent_entrypoint "${pin_agent}" || _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT=$(( _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT + 1 ))
     done < <(ai_tools_providers__list_enabled_agents 2>/dev/null)
 fi
-# _ai_tools_relabel_agent__end_on_verification_failure : end the run under MSG-H9M5 where the verifier did not load,
+# _ai_tools_relabel_agent__exit_on_verification_failure : end the run under MSG-H9M5 where the verifier did not load,
 #   and under MSG-W6V4 where a pin step failed, whatever the labelling returned. A failed pin step does not stop
 #   the labelling: every enabled agent is labelled, its record filed and the reconcile run first, so one agent's changed
 #   binary does not leave every other agent unlabelled and every launch on an enforcing host refused as mislabelled.
@@ -436,10 +436,10 @@ fi
 #   changed over a release the run could not verify is one, and alone it does not end the run here -- and points
 #   at those lines without a verdict of its own: a signature that did not verify fails a pin step over a binary that can
 #   still match its pin, which launches, and the remedy is one command or several with the package directory.
-_ai_tools_relabel_agent__end_on_verification_failure() {
+_ai_tools_relabel_agent__exit_on_verification_failure() {
     [[ -n "${entrypoint_verify_loaded}" ]] \
         || die MSG-H9M5 "the entrypoint verifier ${ENTRYPOINT_VERIFY_LIB} did not load, so no entrypoint was verified or pinned and no label record was written -- atr status and atr admin status report an earlier run's records; reinstall ai-tools-base (sudo dnf reinstall ai-tools-base), then rerun: atr admin system entrypoints relabel"
-    (( pin_failures > 0 )) || return 0
+    (( _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT > 0 )) || return 0
     local entrypoints=entrypoints
     if (( _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT == 1 )); then entrypoints=entrypoint; fi
     die MSG-W6V4 "Verification failed for ${_AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT} agent ${entrypoints}. Treat the toolchain as tampered until you have investigated each failure. Review the findings and recovery commands printed for each affected agent."
@@ -472,7 +472,7 @@ if (( status == 2 )); then
         [[ -n "${label_agent}" ]] || continue
         record_label_outcome "${label_agent}" skipped selinux-inactive
     done
-    _ai_tools_relabel_agent__end_on_verification_failure
+    _ai_tools_relabel_agent__exit_on_verification_failure
     exit 0
 fi
 
@@ -613,7 +613,7 @@ elif (( status != 0 )); then
 fi
 
 if (( labelling_failed == 0 && labelled > 0 )); then
-    if (( pin_failures == 0 )); then
+    if (( _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT == 0 )); then
         say "all ${labelled} path(s) labelled -- exit any running session and relaunch"
     else
         say "all ${labelled} path(s) labelled"
@@ -622,5 +622,5 @@ if (( labelling_failed == 0 && labelled > 0 )); then
 elif (( labelling_failed == 0 )) && [[ -z "${report}" ]]; then
     say "no enabled agent declares a file-context rule -- nothing to label"
 fi
-_ai_tools_relabel_agent__end_on_verification_failure
+_ai_tools_relabel_agent__exit_on_verification_failure
 (( labelling_failed == 0 )) || exit 1
