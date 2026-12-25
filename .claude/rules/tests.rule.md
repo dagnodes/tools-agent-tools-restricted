@@ -1069,9 +1069,10 @@ and holds what a compile leaves in the checkout: a plain one, a forced one and o
 do not call `chown` or `chmod`, whether the module's `.fc` is a file or a link. With the real refpolicy Makefile
 over a copy of one module, a forced compile and one after a module-version mismatch write the `.pp` and the interface
 collection again and leave each source with the bytes and the modification time it had, behind a control that a plain
-second build does not write the `.pp`; where the Makefile is absent, that section is a skip. The stage is driven
-over a fixture derivation of the shipped set: one that prints a name and exits 1 ends it with no module compiled
-and no file staged, beside one that exits 0 and an empty one as the controls.
+second build does not write the `.pp`; where the Makefile is absent, or in a confined session with the `tmpmap` group
+off, that section is a skip. The stage is driven over a fixture derivation of the shipped set: one that prints a name
+and exits 1 ends it with no module compiled and no file staged, beside one that exits 0 and an empty one
+as the controls.
 
 `spec-selinux-erase.sh` runs the `ai-tools-selinux` `%postun` the same way, its body read as RPM parses it (`rpmspec -P`
 where the host has it) and run under `/bin/sh` with the session reader and the store tools stubbed as recorders:

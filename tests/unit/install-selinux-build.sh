@@ -212,6 +212,10 @@ place_sources
 run_build 0
 if [[ "${build_status}" -eq 0 && "${pp_written}" == yes && -s "${POLICY}/tmp/all_interfaces.conf" ]]; then
     pass "control: a first build writes the .pp and the interface collection"
+elif grep -qE 'semodule_package: +Failed to mmap .*Permission denied$' <<<"${build_out}"; then
+    # semodule_package maps the files it packs, which a confined session may do under /tmp with the tmpmap group alone.
+    skip "the forced compile" "this session may not map a file under /tmp (the tmpmap SELinux group is off)"
+    finish; exit
 else
     fail "control: a first build exited ${build_status}, .pp written: ${pp_written}: ${build_out}"
     finish; exit
