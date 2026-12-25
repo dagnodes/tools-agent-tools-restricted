@@ -538,9 +538,10 @@ being the authoritative one.
   a **Suggested cleanup** section flagging inconsistent hand-edited lines, each with a copy-paste remediation carrying
   the full absolute path (an anchored `sed` line-deletion, plus `ai-tools-safedir --remove` /
   `ai-tools-relabel --remove` where they apply, or `atr projects claim` to finish a partial claim). It flags, in both
-  directions: a protected system path the tools refuse to touch; a stale enabled or disabled line, or a stale non-glob
-  excluded line, whose path no longer exists; a project listed but not fully claimed; and — the reverse direction —
-  a git `safe.directory` with **no** registry entry, skipping the deliberately-registered control-plane paths
+  directions: a protected system path the tools refuse to touch, its SELinux project type named for review where it
+  carries one, since `ai-tools-relabel` refuses the path; a stale enabled or disabled line, or a stale non-glob excluded
+  line, whose path no longer exists; a project listed but not fully claimed; and — the reverse direction — a git
+  `safe.directory` with **no** registry entry, skipping the deliberately-registered control-plane paths
   the protected-paths backstop already covers. A row whose directory the invoker reads at an owner-only mode carries
   that mode and that no session can start there, and takes no *listed but not fully claimed* entry, since the claim
   refuses such a root; a mode the invoker cannot read leaves the row as it was. `safe.directory` is one list every

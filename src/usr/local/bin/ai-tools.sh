@@ -8520,7 +8520,9 @@ cmd_project_list() {
                 "      ${C_YEL}protected system path${C_RST} -- the tools refuse to operate on it; remove it:" \
                 "          $(format_registry_line_removal "${raw}" project "${e}")" )
             ${sdy} && cleanup+=( "          sudo ${SAFEDIR_BIN} --remove $(_quote_path "${e}")" )
-            _is_labelled "${e}" && cleanup+=( "          sudo ${RELABEL_BIN} --remove $(_quote_path "${e}")" )
+            # The relabel helper refuses a protected path in both directions, so the label is named and no revert is.
+            _is_labelled "${e}" && cleanup+=( "      This path has the SELinux project type ai_tools_project_t. Review the label:" \
+                "          ls -Zd $(_quote_path "${e}")" )
             return 0                                    # trailing conditionals above return 1; don't kill the loop
         fi
         [[ "${k}" == project ]] || return 0            # a sandbox clone takes the clone kind of `projects remove`
