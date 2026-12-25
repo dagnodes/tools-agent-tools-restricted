@@ -6014,8 +6014,8 @@ cmd_project_unclaim() {
         die_usage MSG-P4D2 "--yes has no effect with --dry-run, which neither changes a path nor asks"
     fi
     if ${dry} && ! ${force}; then
-        die "--dry-run applies to --force only" \
-            "       a registered project's unclaim previews itself: it lists what it will do and asks before acting"
+        die MSG-Y8U7 "--dry-run requires --force." \
+            "For a registered project, run unclaim without --dry-run and review the confirmation before proceeding."
     fi
 
     [[ -n "${path}" ]] || die_path_required unclaim

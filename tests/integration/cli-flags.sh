@@ -1526,8 +1526,12 @@ drive_rows() {
     expect "unclaim refuses --keep-entry as an unknown option, exit 2, no helper" quiet_rc 2
     expect "the refused unclaim leaves the entry"                     st_is "${R}/pa" enabled
     cli_stub_reset; drive cli ai-tools.projects.unclaim "$(f dry-run)" "${R}/pa"
-    expect "--dry-run without --force is refused"                     rc_not0
+    expect "--dry-run without --force is refused with exit 1"         rc_is 1
+    assert_msg MSG-Y8U7 "${out}" "that refusal carries its code"
     expect "that refusal reaches no helper"                           cli_log_empty
+    cli_stub_reset; drive cli ai-tools.projects.unclaim "$(f dry-run)" "$(f yes)" "${R}/pa"
+    expect "control: --dry-run --yes is refused ahead of it, with exit 2, no helper" quiet_rc 2
+    assert_msg MSG-P4D2 "${out}" "that refusal is the conflicting options' own"
     cli_stub_reset; drive cli ai-tools.projects.unclaim "$(f force)" "$(f yes)" "${R}/pa"
     expect "--force on a registered project is refused"               rc_not0
     expect "the refused --force reaches no helper"                    cli_log_empty
