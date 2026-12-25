@@ -4,9 +4,9 @@
 # for audit2allow. RUN AS THE AGENT (claude, the ai-tools UID) from inside an approved project dir -- the kernel
 # only attributes AVCs to ai_tools_t when the calling process is in that domain.
 #
-# Pairs with selinux/avc/avc-analyze.sh, which you run as root afterwards to turn the logged denials into policy,
-# from the checkout you install from, with the start time this script prints. Root does not run the copy beside this
-# script, which the session can modify.
+# Pairs with selinux/avc/avc-analyze.sh, which you run as root afterwards to sort the logged denials, from the checkout
+# you install from, with the start time this script prints. Root does not run the copy beside this script,
+# which the session can modify.
 #
 # Flow:
 #   1. (in an approved project, inside a confined claude)  bash selinux/avc/avc-testsuite.sh
@@ -329,7 +329,7 @@ exercise_group podman   podman       "podman info"            podman info
 # that could not be created or written among them, means the mapping was not exercised, and fails without a statement
 # on the group.
 note "tmpmap: exercising a shared mapping of a /tmp file"
-tmpmap_reading="$(python3 -I -c '
+_AI_TOOLS_AVC_TESTSUITE__TMPMAP_RESULT="$(python3 -I -c '
 import mmap, os, tempfile
 try:
     fd, path = tempfile.mkstemp(dir="/tmp")
@@ -347,13 +347,13 @@ try:
     print(born, answer)
 except Exception as error:
     print("%s: %s" % (type(error).__name__, error))' 2>&1)"
-case "${tmpmap_reading}" in
+case "${_AI_TOOLS_AVC_TESTSUITE__TMPMAP_RESULT}" in
   "ai_tools_tmp_t mapped")
     pass "tmpmap: a /tmp file was mapped shared" ;;
   "ai_tools_tmp_t refused")
     fail "tmpmap: the shared mapping of a /tmp file was denied -- dotnet build and git in a /tmp working tree need it (enable-group tmpmap)" ;;
   *)
-    fail "the shared mapping of an ai_tools_tmp_t file was not exercised (the probe answered '${tmpmap_reading:-no output}')" ;;
+    fail "the shared mapping of an ai_tools_tmp_t file was not exercised (the probe answered '${_AI_TOOLS_AVC_TESTSUITE__TMPMAP_RESULT:-no output}')" ;;
 esac
 
 # memfdexec: the double-mapped W^X JIT path -- write generated code through a read-write mapping of an anonymous memfd,
@@ -577,14 +577,13 @@ echo
 note "DONE. Exercised: create, modify, temp(+assert/detect), git(+mv), secret-quarantine, net allow/deny, user-manager bus, ptys."
 cat <<EOF
 
-Next -- as <you> (root), turn the logged denials into policy. In the checkout
-you install from, which no agent session can modify:
+Next -- as <you> (root), sort the logged denials. In the checkout you install
+from, which no agent session can modify:
 
     sudo bash selinux/avc/avc-analyze.sh -ts ${START}
 
-  or equivalently, by hand:
-
-    sudo ausearch -m AVC -su ai_tools_t -ts ${START} | audit2allow -R
+  Only a denial it lists under NEW is a candidate for ai_tools.te. One
+  under EXPECTED GROUP-DISABLED belongs to an optional group.
 
   The secret-quarantine NOTICE lands at THIS turn's end (Stop sweep), so let the
   turn finish before analysing. Re-run this script + analyze until avc-analyze.sh

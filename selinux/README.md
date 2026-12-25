@@ -205,35 +205,33 @@ read the log but should not be the one acting as the agent:
 bash selinux/avc/avc-testsuite.sh     # create, modify, git (+ git mv), private temp,
                                   # secret-quarantine, allowed + denied network
 
-# 2. AS <you> (root), once the turn ends (so the Stop sweep's NOTICE is logged too):
-sudo bash selinux/avc/avc-analyze.sh  # splits denials into NEW vs EXPECTED BOUNDARY
+# 2. AS <you> (root), in the checkout you install from, once the turn ends (so the
+#    Stop sweep's NOTICE is logged too), with the start time the suite printed:
+sudo bash selinux/avc/avc-analyze.sh -ts 12/25/2026 10:15:00
 ```
 
 `avc-testsuite.sh` **aborts unless it is running in `ai_tools_t`** — running it
 unconfined would log no denial and the empty result would look like success. It
-writes a start marker (`selinux/avc/.avc-last-run`); `avc-analyze.sh` reads it
-so `ausearch -ts` starts at exactly the right instant. The analyzer classifies
-each denial: **EXPECTED BOUNDARY** ones (the `user_home_t` / `config_home_t` /
-non-`http_port_t` accesses `ai_tools.te` already `dontaudit`s) must stay
-denied, and only the **NEW** ones are candidates to fold in.
+prints its start time, and `-ts` makes the search begin there. Without `-ts`
+the analyzer takes the start from the marker of the last run in its own
+checkout (`selinux/avc/.avc-last-run`), or searches today where there is none.
+The analyzer classifies each denial: **EXPECTED BOUNDARY** ones
+(the `user_home_t` / `config_home_t` / non-`http_port_t` accesses `ai_tools.te`
+already `dontaudit`s) must stay denied, **EXPECTED GROUP-DISABLED** ones belong
+to an optional group and not to the core, and only the **NEW** ones are
+candidates to fold in.
 
-The marker is read beside the analyzer. Where you run it from another checkout
-than the session's, pass the start time the suite prints:
-
-```bash
-sudo bash selinux/avc/avc-analyze.sh -ts 12/25/2026 10:15:00
-```
-
-The same thing by hand:
+Add `--suggest` for the rules `audit2allow -R` proposes:
 
 ```bash
-sudo ausearch -m AVC -su ai_tools_t -ts recent              # inspect raw denials
-sudo ausearch -m AVC -su ai_tools_t -ts recent | audit2allow -R   # suggested rules
+sudo bash selinux/avc/avc-analyze.sh --suggest -ts 12/25/2026 10:15:00
 ```
 
-Fold the suggested allows into the **BRING-UP** section of `ai_tools.te`
-(prefer the refpolicy interfaces `audit2allow -R` suggests over raw `allow`
-lines), then rebuild and reload:
+The proposal covers every denial in the window, the boundary's and the disabled
+groups' included: folded in whole, it would give every session what a group
+exists to keep optional. Take only the rules that answer a **NEW** denial you
+reviewed into the **BRING-UP** section of `ai_tools.te` (prefer the refpolicy
+interfaces it suggests over raw `allow` lines), then rebuild and reload:
 
 ```bash
 sudo ./install-selinux.sh rebuild     # recompile from source + reload (still permissive)
@@ -244,9 +242,9 @@ and re-applies labels — the loop step after every source edit. (`install`
 rebuilds the same way when a source is newer than the build, and it re-offers
 the optional groups.)
 
-Repeat exercise → `audit2allow` → fold-in → reload until `ausearch` shows
-**no new `ai_tools_t` denials** across a full session including git push
-and an update run.
+Repeat exercise → analyze → fold-in → reload until the analyzer lists
+**no denial under NEW** across a full session including git push and an update
+run.
 
 One class of proposal is never folded in: anything that would let the domain
 reach root. `ai_tools_t` holds no `sudo_exec_t` execute,
