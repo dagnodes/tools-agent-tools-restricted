@@ -59,21 +59,35 @@ else
             verify_judge "verify ${u}" "${out}"
         fi
     done
-    # User units verify against the `--user manager` context, so run as the sandbox account with its runtime dir.
+    # User units verify against the `--user manager` context, so run as the sandbox account with a runtime dir.
     # `systemd-analyze --user` as root has no XDG_RUNTIME_DIR and fails the RuntimeDirectory lookup -- that is
-    # the caller's missing context, not a unit defect.
+    # the caller's missing context, not a unit defect. The directory is this file's own: systemd-analyze 257 binds
+    # a socket at systemd/private in it (systemd issue 36540), and over the live one it leaves the running manager
+    # without the name `systemctl --user` reaches it by, until the manager re-executes. The row after the verifies holds
+    # the live name to the socket it had.
     if [[ -z "${SANDBOX_UID}" || ! -d "/run/user/${SANDBOX_UID}" ]]; then
         skip "verify nvm-update user units" "${SANDBOX_USER}'s --user instance not reachable"
     else
+        live_socket="/run/user/${SANDBOX_UID}/systemd/private"
+        live_socket_before="$(stat -c '%i %W' "${live_socket}" 2>/dev/null || true)"
+        verify_runtime=""; mk_fixture_dir verify_runtime /run verify-runtime
+        chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${verify_runtime}"
         for u in "${SHIPPED_USER_UNITS[@]}"; do
             if out="$(sudo -u "${SANDBOX_USER}" \
-                          XDG_RUNTIME_DIR="/run/user/${SANDBOX_UID}" \
+                          XDG_RUNTIME_DIR="${verify_runtime}" \
                           systemd-analyze --user verify "${USERUNITDIR}/${u}" 2>&1)"; then
                 pass "verify ${u} (--user)"
             else
                 verify_judge "verify ${u} (--user)" "${out}"
             fi
         done
+        if [[ -z "${live_socket_before}" ]]; then
+            skip "the verify leaves the live manager its socket" "${SANDBOX_USER}'s manager has no socket at ${live_socket}"
+        elif [[ "$(stat -c '%i %W' "${live_socket}" 2>/dev/null || true)" == "${live_socket_before}" ]]; then
+            pass "the verify leaves the live manager the socket systemctl --user reaches it by"
+        else
+            fail "the verify replaced ${live_socket}, so systemctl --user no longer reaches ${SANDBOX_USER}'s manager -- run: sudo systemctl --user -M ${SANDBOX_USER}@.host daemon-reexec"
+        fi
     fi
 fi
 
