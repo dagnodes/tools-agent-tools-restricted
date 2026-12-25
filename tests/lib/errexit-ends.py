@@ -291,7 +291,7 @@ class Commands:
                     block.last.tails.append(self.source.mask[slice(*command)])
                 else:       # an assignment, which takes the status of its last substitution
                     captured = self._read_substitutions(Block("span"), stage["words"])
-                    block.last.add(captured.ends if captured else Ends())
+                    block.last.add(self._captured_ends(captured))
             if is_numbered_search(self.source, final["stages"][0]["words"]):
                 block.last.searches.append(final["stages"][0]["words"][0][0])
 
@@ -306,15 +306,22 @@ class Commands:
             block.calls.append((self.source.mask[slice(*command)], command[0], guarded))
             self._read_substitutions(block, words)
             return
-        last = self._read_substitutions(block, words)
-        if last is None or guarded:
+        ends = self._captured_ends(self._read_substitutions(block, words))
+        if guarded:
             return
-        block.calls += [(name, words[0][0], CAPTURED) for name in last.ends.tails]
-        block.captures += [("anchor", words[0][0])] * bool(last.ends.searches)
-        # `x="$(cd "${dir}" && pwd)"` is to end the file where it fails. A chain that opens on a test is false for each
-        # case that has no work in it.
-        if any(self.source.text.startswith(TESTS, at) for at in last.ends.chains):
-            block.captures.append(("chain", words[0][0]))
+        block.calls += [(name, words[0][0], CAPTURED) for name in ends.tails]
+        block.captures += [("anchor", words[0][0])] * bool(ends.searches)
+        block.captures += [("chain", words[0][0])] * bool(ends.chains)
+
+    def _captured_ends(self, substitution):
+        """Return the ends an assignment takes from its last substitution, the chains that open on a test alone.
+
+        `x="$(cd "${dir}" && pwd)"` is to end the file where it fails; a test is false for each case with no work in it.
+        """
+        if substitution is None:
+            return Ends()
+        ends = substitution.ends
+        return Ends([at for at in ends.chains if self.source.text.startswith(TESTS, at)], ends.searches, ends.tails)
 
     def _read_substitutions(self, block, spans):
         """Record each call a substitution among the spans makes, all of them guarded, and return the last one read."""
@@ -381,9 +388,12 @@ class Source:
     def substitutions(self, spans):
         """Yield the offset of the `(` of each command or process substitution the spans hold, outermost ones alone."""
         for start, end in spans:
-            k = start
+            k, level = start, self.depth[start]
+            array = ASSIGNMENT.match(self.mask, start, end)
+            if array and self.mask[array.end():array.end() + 1] == "(":     # the words of an array sit one level in
+                k, level = array.end() + 1, level + 1
             while k < end:
-                if self.depth[k] == self.depth[start] and self.mask[k] in "$<>" and self.mask[k + 1:k + 2] == "(":
+                if self.depth[k] == level and self.mask[k] in "$<>" and self.mask[k + 1:k + 2] == "(":
                     yield k + 1
                     k = self.closing(k + 1, len(self.mask))
                 k += 1
