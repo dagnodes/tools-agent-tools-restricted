@@ -1056,20 +1056,28 @@ _journal_dir=/var/log/journal
 if [[ ! -d "${_journal_dir}" ]]; then
     skip "journal is append-only to the agent" "no persistent journal at ${_journal_dir}"
 else
-    # The storage directory must not accept a new file, and no journal file may be writable.
+    # The storage directory must not accept a new file, and no journal file may be writable: the ones a rotation
+    # archived hold the trail as the active one does, so each is probed.
     if _probe="$(runuser -u "${SANDBOX_USER}" -- \
             mktemp "${_journal_dir}/${AI_TOOLS_TEST_PREFIX}-${TEST_GROUP}-journal-XXXXXX" 2>/dev/null)"; then
         rm -f -- "${_probe}"
         fail "the agent can unmake its own trail: it created ${_probe} -- journal storage is agent-writable"
     else
-        _closed=1
-        while IFS= read -r _jf; do
-            check_agent_access denied w "${_jf}" \
-                "the agent can unmake its own trail: it can write the journal file ${_jf}" || { _closed=0; break; }
-        done < <(find "${_journal_dir}" -name '*.journal' -type f 2>/dev/null | awk 'NR <= 20')
-        if (( _closed )); then
-            pass "the agent cannot create or rewrite journal storage: its own trail is append-only to it"
-        fi
+        pass "the agent cannot create a file in journal storage"
+    fi
+    _journal_files=() _journal_listed=1 _closed=1
+    find "${_journal_dir}" -name '*.journal' -type f -print0 > "${TESTDIR}/journal-files" 2>/dev/null || _journal_listed=0
+    mapfile -d '' -t _journal_files < "${TESTDIR}/journal-files"
+    for _jf in "${_journal_files[@]}"; do
+        check_agent_access denied w "${_jf}" \
+            "the agent can unmake its own trail: it can write the journal file ${_jf}" || _closed=0
+    done
+    if (( ! _journal_listed )); then
+        fail "root's listing of ${_journal_dir} did not run to its end, so a journal file may be unchecked"
+    elif (( ${#_journal_files[@]} == 0 )); then
+        skip "journal files are append-only to the agent" "${_journal_dir} holds no journal file"
+    elif (( _closed )); then
+        pass "the agent cannot write any of the ${#_journal_files[@]} journal files: its own trail is append-only to it"
     fi
 fi
 

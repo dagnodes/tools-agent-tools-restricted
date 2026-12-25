@@ -161,11 +161,17 @@ while IFS=$'\t' read -r agent agent_dir; do
 done < <(bash -c 'source /usr/local/lib/ai-tools/control-plane.lib.sh 2>/dev/null || exit 0
     ai_tools_control_plane__list_agent_asset_dirs skills_dir; ai_tools_control_plane__list_agent_asset_dirs subagents_dir' 2>/dev/null)
 
-# The verbs that write AI_TOOLS_ASSETS refuse a caller that is not root before they read an input.
-if runuser -u "${SANDBOX_USER}" -- /usr/local/sbin/ai-tools-admin assets reconcile >/dev/null 2>&1; then
-    fail "ai-tools-admin assets reconcile ran as ${SANDBOX_USER}"
+# The verbs that write AI_TOOLS_ASSETS refuse a caller that is not root before they read an input: the root-only helper
+# directory denies the exec, or the helper's own root check ends it. Root reads the link first, since a command
+# that is not there exits non-zero as well.
+admin=/usr/sbin/ai-tools-admin
+if [[ ! -L "${admin}" || ! -x "${admin}" ]]; then
+    fail "${admin} is not an executable link as root, so the reconcile's refusal is not probed -- reinstall ai-tools-base"
 else
-    pass "ai-tools-admin assets reconcile is refused as ${SANDBOX_USER}"
+    assert_agent_refused '^MSG-D7D4$|ai-tools-admin: Permission denied$' \
+        "ai-tools-admin assets reconcile is refused as ${SANDBOX_USER}" \
+        "ai-tools-admin assets reconcile ran as ${SANDBOX_USER}" \
+        "${admin}" assets reconcile
 fi
 
 section "Asset-set signing inputs ship at the modes the verifier requires"
