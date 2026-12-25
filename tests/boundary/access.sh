@@ -1050,7 +1050,8 @@ fi
 # account, so it must be able to) but cannot go back and remove a line it would rather an operator did not read. That is
 # what makes journald a usable sink for a record of the agent's own actions, where the session transcript --
 # which the agent owns -- is not. Probe the two ways a line could be unmade: the journal's own storage, and journalctl's
-# destructive verbs. Both are DAC facts, which is what this vantage sees.
+# destructive verbs. Both are DAC facts, which is what this vantage sees, and each is read by itself: a host
+# with a volatile journal has no storage directory to probe and has the verbs.
 _journal_dir=/var/log/journal
 if [[ ! -d "${_journal_dir}" ]]; then
     skip "journal is append-only to the agent" "no persistent journal at ${_journal_dir}"
@@ -1070,15 +1071,26 @@ else
             pass "the agent cannot create or rewrite journal storage: its own trail is append-only to it"
         fi
     fi
+fi
 
-    # journalctl's destructive verbs must fail for the agent. `--vacuum-time` would discard the trail wholesale; it is
-    # the single most valuable call an agent covering its tracks could make. (Bash(journalctl *) is denied
-    # in settings.json too, but that is a tooling hint -- this asserts the floor underneath it.)
-    if runuser -u "${SANDBOX_USER}" -- journalctl --vacuum-time=99999d >/dev/null 2>&1; then
-        fail "the agent can run 'journalctl --vacuum-time' -- it can discard the trail it is recorded in"
-    else
-        pass "the agent cannot vacuum or rotate the journal (destructive journalctl verbs refused)"
-    fi
+# journalctl's destructive verbs must be refused to the agent. `--vacuum-time` would discard the trail wholesale; it is
+# the single most valuable call an agent covering its tracks could make. `--rotate` archives the active file,
+# and a vacuum removes archived files alone. (Bash(journalctl *) is denied in settings.json too, but that is a tooling
+# hint -- this asserts the floor underneath it.) Each verb is held to the text of its refusal, as systemd prints it:
+# a vacuum opens the journal's files, and a rotation connects to journald's socket, where a stopped daemon is an error
+# too. A rotation that is not refused changes the host's journal, so no success control runs here; unit/harness.sh
+# drives the reading over stubs.
+if ! command -v journalctl >/dev/null || ! systemctl is-active --quiet systemd-journald 2>/dev/null; then
+    skip_required "journalctl's destructive verbs refused to the agent" "journalctl is not installed or systemd-journald is not active"
+else
+    assert_agent_refused 'insufficient permissions' \
+        "the agent cannot vacuum the journal: journalctl --vacuum-time is refused the journal's files" \
+        "the agent can run 'journalctl --vacuum-time' -- it can discard the trail it is recorded in" \
+        journalctl --vacuum-time=99999d
+    assert_agent_refused '^Failed to connect to .*: Permission denied$' \
+        "the agent cannot rotate the journal: journalctl --rotate is refused journald's socket" \
+        "the agent can run 'journalctl --rotate' -- it can archive the trail for a vacuum to remove" \
+        journalctl --rotate
 fi
 
 # ── The two project verbs that write the filesystem as an owner ─────────────────

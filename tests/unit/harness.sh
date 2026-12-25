@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/harness.sh
 # Unit test of the harness's own readers (tests/lib/harness.sh), each in the direction that would let a row pass
-# without its measurement: a probe of what the sandbox account may do, and the control a boundary file opens with.
+# without its measurement: a probe of what the sandbox account may do, a command it must be refused, and the control
+# a boundary file opens with.
 #
 # Each case is a small test file of its own, run in a shell of its own, so what is asserted is what a run of the suite
 # reads: the result lines, the summary's counts and the exit status. `runuser` is a shell function there that answers
@@ -103,6 +104,34 @@ else
     expect_case "a path the account can execute fails a row that expects a denial, with the row's own text" 1 \
         "0 passed, 1 failed, 0 skipped" "FAIL  can run it -- the state the row guards against"
 fi
+
+section "harness: a command the account must be refused passes on the refusal's own text (unit)"
+
+# The two texts are journalctl's: its refusal of a rotation, and what it prints where journald's socket has no listener.
+REFUSED='Failed to connect to Varlink socket: Permission denied'
+UNANSWERED='Failed to connect to Varlink socket: Connection refused'
+ROW="assert_agent_refused '^Failed to connect to .*: Permission denied\$' 'the verb is refused' 'the agent can run the verb'"
+# run_refusal_case <stub-body>: the row over a command `verb` with that body, exported to the account's shell.
+run_refusal_case() { run_case "verb() { $1; }; export -f verb"$'\n'"${ROW} verb --rotate"; }
+
+run_refusal_case "echo '${REFUSED}' >&2; return 1"
+expect_case "a command that exits 1 with the refusal passes (control)" 0 "1 passed, 0 failed, 0 skipped"
+run_refusal_case "echo '${UNANSWERED}' >&2; return 1"
+expect_case "the same exit with a connection error is not measured, and prints the status and the text" 1 \
+    "0 passed, 1 failed, 0 skipped" \
+    "FAIL  not measured: 'verb --rotate' as ${SANDBOX_USER} exited 1 without a refusal of access: ${UNANSWERED}"
+run_refusal_case "return 0"
+expect_case "a command that succeeds fails the row with the row's own text" 1 "0 passed, 1 failed, 0 skipped" \
+    "FAIL  the agent can run the verb"
+run_refusal_case "echo '${REFUSED}' >&2; return 0"
+expect_case "a command that prints the refusal and exits 0 fails the row as well" 1 "0 passed, 1 failed, 0 skipped" \
+    "FAIL  the agent can run the verb"
+run_case "${ROW} ai-tools-test-absent-command"
+expect_case "a command that is not installed is not measured" 1 "0 passed, 1 failed, 0 skipped" \
+    "FAIL  not measured: 'ai-tools-test-absent-command' as ${SANDBOX_USER} exited 127 without a refusal of access"
+run_case "runuser() { printf 'exited 1\n${REFUSED}'; return 1; }"$'\n'"${ROW} verb"
+expect_case "an account switch that failed is not measured, whatever it printed" 1 "0 passed, 1 failed, 0 skipped" \
+    "FAIL  not measured: 'verb' as ${SANDBOX_USER} did not report its exit (runuser status 1)"
 
 section "harness: a boundary file proves the account switch ahead of its first probe (unit)"
 

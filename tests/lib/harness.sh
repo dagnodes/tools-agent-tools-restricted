@@ -193,6 +193,29 @@ assert_agent_access() {
     if check_agent_access "$1" "$2" "$3" "$5"; then pass "$4"; fi
 }
 
+# assert_agent_refused <refusal> <pass-text> <fail-text> <command> [<arg>...]: the row of a command the sandbox account
+# must be refused. The account's shell runs it under LC_ALL=C and hands back its status and stderr. PASS needs
+# a non-zero status and a line of stderr matching <refusal>, an extended regular expression; status 0 is <fail-text>,
+# and any other result is `not measured`, since a command also exits non-zero where what it asks is not running.
+assert_agent_refused() {
+    local refusal="$1" pass_text="$2" fail_text="$3" status=0 answer message=""
+    shift 3
+    # shellcheck disable=SC2016  # the account's shell expands these
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c '
+        message="$(LC_ALL=C "$@" 2>&1 >/dev/null </dev/null)"
+        printf "exited %s\n%s" "$?" "${message}"' _ "$@" 2>/dev/null)" || status=$?
+    [[ "${answer}" != *$'\n'* ]] || message="${answer#*$'\n'}"
+    if [[ "${status}" != 0 || ! "${answer%%$'\n'*}" =~ ^exited\ ([0-9]+)$ ]]; then
+        fail "not measured: '$*' as ${SANDBOX_USER} did not report its exit (runuser status ${status})"
+    elif [[ "${BASH_REMATCH[1]}" == 0 ]]; then
+        fail "${fail_text}"
+    elif grep -qE -- "${refusal}" <<<"${message}"; then
+        pass "${pass_text}"
+    else
+        fail "not measured: '$*' as ${SANDBOX_USER} exited ${BASH_REMATCH[1]} without a refusal of access: ${message%%$'\n'*}"
+    fi
+}
+
 # toml_python: print the name of an interpreter that parses TOML -- tomllib in the standard library (Python 3.11+),
 # or the tomli backport it was taken from (python3-tomli in EL9's AppStream, for the 3.9 there) -- trying the stock
 # python3 first, then the versioned interpreters EL9 ships beside it; fail without output where none can. Two checks
