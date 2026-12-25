@@ -17,11 +17,15 @@ section "every enabled agent's entrypoint is held to the entry type (unit)"
 # A case's state: the enabled agents, the file each launcher resolves to, the files each agent's pattern finds,
 # and the live and the mapped type of a file where it is not the entry type.
 declare -A STUB_LAUNCHED=() STUB_FOUND=() STUB_LIVE=() STUB_MAPPED=()
-STUB_AGENTS="" STUB_EMPTY="" STUB_FAILED_WALK=""
+STUB_AGENTS="" STUB_EMPTY="" STUB_FAILED_WALK="" STUB_UNDECLARED=""
 ai_tools_providers__list_enabled_agents() { local name; for name in ${STUB_AGENTS}; do printf '%s\tpkg\t%s\n' "${name}" "${name}"; done; }
 ai_tools_providers__evaluate_empty_agents() { printf '%b\n' "${STUB_EMPTY}"; }
 ai_tools_relabel__resolve_agent_entrypoint_path() { [[ -n "${STUB_LAUNCHED[$1]:-}" ]] && printf '%s\n' "${STUB_LAUNCHED[$1]}"; }
-_ai_tools_relabel__read_entrypoint_patterns() { local -n _stub_patterns="$2"; _stub_patterns=("$1"); }
+_ai_tools_relabel__read_entrypoint_patterns() {
+    local -n _stub_patterns="$2"
+    _stub_patterns=("$1")
+    [[ "$1" != "${STUB_UNDECLARED}" ]] || _stub_patterns=()
+}
 _ai_tools_relabel__find_entrypoint_paths() {
     local file
     for file in ${STUB_FOUND[$1]:-}; do printf '%s\n' "${file}"; done
@@ -32,7 +36,7 @@ _ai_tools_relabel__read_live_type() { printf '%s\n' "${STUB_LIVE[$1]:-ai_tools_e
 
 # reset_host: two agents, each launched from its v2 file, acme with a copy kept in v1.
 reset_host() {
-    STUB_AGENTS="acme beta" STUB_EMPTY="" STUB_FAILED_WALK="" STUB_LIVE=() STUB_MAPPED=()
+    STUB_AGENTS="acme beta" STUB_EMPTY="" STUB_FAILED_WALK="" STUB_UNDECLARED="" STUB_LIVE=() STUB_MAPPED=()
     STUB_LAUNCHED=([acme]=/v2/acme [beta]=/v2/beta)
     STUB_FOUND=([acme]="/v1/acme /v2/acme" [beta]="/v2/beta")
 }
@@ -42,7 +46,8 @@ expect_report() {
     local what="$1" got want
     shift
     want="$(printf '%s\n' "$@")"
-    got="$(report_entrypoint_labels 2>&1 | sed -E 's/^ +//; s/  +/ /g; s/ -- .*//; s/\. Fix.*//; s/ +$//')"
+    # The check runs in this subshell, so its result words are read uncoloured whatever this run prints.
+    got="$(_C_PASS="" _C_FAIL="" _C_SKIP="" _C_OFF=""; report_entrypoint_labels 2>&1 | sed -E 's/^ +//; s/  +/ /g; s/ -- .*//; s/\. Fix.*//; s/ +$//')"
     if [[ "${got}" == "${want}" ]]; then pass "${what}"; else fail "${what}: printed ${got}"; fi
 }
 
@@ -80,6 +85,10 @@ expect_report "an agent with no launcher and no installed copy is a skip that na
 reset_host; STUB_AGENTS="beta" STUB_LAUNCHED[beta]="" STUB_FOUND[beta]="" STUB_FAILED_WALK=beta
 expect_report "a walk that did not complete is a failure and not an agent without a copy" \
     "FAIL beta: the walk for beta did not complete, so an installed copy may be unchecked"
+
+reset_host; STUB_AGENTS="beta" STUB_LAUNCHED[beta]="" STUB_UNDECLARED=beta
+expect_report "a manifest without a usable pattern is a failure and not an agent without a copy" \
+    "FAIL beta: its manifest declares no entrypoint pattern the relabel accepts, so no installed copy is looked for"
 
 reset_host; STUB_AGENTS="" STUB_EMPTY='none\tAI_TOOLS_AGENTS is empty'
 expect_report "an enabled set the operator left empty is a skip" \

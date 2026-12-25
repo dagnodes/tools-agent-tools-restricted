@@ -19,6 +19,10 @@ report_entrypoint_labels() {
         launched="$(ai_tools_relabel__resolve_agent_entrypoint_path "${agent}" 2>/dev/null || true)"
         [[ -z "${launched}" ]] || files=("${launched}")
         _ai_tools_relabel__read_entrypoint_patterns "${agent}" patterns
+        if (( ${#patterns[@]} == 0 )); then
+            fail "${agent}: its manifest declares no entrypoint pattern the relabel accepts, so no installed copy is looked for"
+            walked=0
+        fi
         for pattern in "${patterns[@]}"; do
             if ! discovered="$(_ai_tools_relabel__find_entrypoint_paths "${pattern}")"; then
                 fail "${agent}: the walk for ${pattern} did not complete, so an installed copy may be unchecked"
