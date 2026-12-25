@@ -25,7 +25,8 @@ fi
 # and set block_out and block_rc.
 drive_block() {
     block_rc=0
-    block_out="$(AI_TOOLS_TEST_STRICT="$1" bash -c 'source "$1"
+    # shellcheck disable=SC2016  # the driven shell expands these
+    block_out="$(AI_TOOLS_TEST_COLOR=0 AI_TOOLS_TEST_STRICT="$1" bash -c 'source "$1"
         eval "$2"
         pass "a row ahead of it"
         eval "$3"
@@ -46,12 +47,12 @@ expect_block() {
 
 # ── A status a function returns ──────────────────────────────────────────────
 module_block="$(sed -n '/module_loaded || ml=/,/^fi$/p' "${SELINUX_TEST}")"
-permissive_block="$(sed -n '/perm_list=.* || pl=/,/^fi$/p' "${SELINUX_TEST}")"
-if [[ -z "${module_block}" || -z "${permissive_block}" ]]; then
+permissive_block="$(sed -n '/^permissive_reader=()$/,/^# (4)/p' "${SELINUX_TEST}")"
+if [[ -z "${module_block}" || "${permissive_block}" != *perm_status* ]]; then
     fail "the module and the permissive-domain reads are no longer where this reads them in ${SELINUX_TEST}"
 else
-    # returning <status>: the stubs of the two readers.
-    returning() { printf 'module_loaded() { return %s; }; list_permissive() { return %s; }; selinux_note() { :; }' "$1" "$1"; }
+    # returning <status>: the stubs of the module read.
+    returning() { printf 'module_loaded() { return %s; }; selinux_note() { :; }' "$1"; }
     drive_block 0 "$(returning 0)" "${module_block}"
     expect_block "a loaded module lets the file go on (control)" 0 "2 passed, 0 failed, 0 skipped"
     drive_block 0 "$(returning 1)" "${module_block}"
@@ -66,11 +67,21 @@ else
     else
         fail "control: the bare form exited ${block_rc} and printed ${block_out}"
     fi
-    drive_block 0 "$(returning 0)" "${permissive_block}"
+
+    # The row passes where the listing holds neither domain, so each way a listing is not made has to miss that branch.
+    drive_block 0 'semanage() { echo "Builtin Permissive Types"; echo other_t; }' "${permissive_block}"
     expect_block "a listing without the domains passes its row (control)" 0 "3 passed, 0 failed, 0 skipped"
-    drive_block 0 "$(returning 2)" "${permissive_block}"
+    drive_block 0 'semanage() { echo ai_tools_t; }' "${permissive_block}"
+    expect_block "a listing with a domain fails it (control)" 1 "2 passed, 1 failed, 0 skipped" "is permissive"
+    drive_block 0 'command() { return 1; }' "${permissive_block}"
     expect_block "a host with no tool to list permissive types is a skip" 0 "2 passed, 0 failed, 1 skipped" \
         "neither semanage nor seinfo available"
+    for case in "1|1 and no output|:" "1|1 after a part of the list|echo other_t" "2|2, the tool's own|:"; do
+        IFS='|' read -r status what body <<<"${case}"
+        drive_block 0 "semanage() { ${body}; echo 'cannot read the policy store' >&2; return ${status}; }" "${permissive_block}"
+        expect_block "a listing that exits ${what}, is a failure with its status" 1 "2 passed, 1 failed, 0 skipped" \
+            "could not be listed: semanage permissive -l exited ${status}"
+    done
 fi
 
 # ── The session-context section's guard ──────────────────────────────────────

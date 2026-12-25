@@ -83,18 +83,19 @@ fi
 # (3) Neither confinement domain may be individually marked permissive -- that exempts the domain from enforcement even
 # while the system is globally Enforcing (same bypass, narrower blast radius). Prefer `semanage permissive -l`; fall
 # back to `seinfo --permissive`.
-list_permissive() {
-    if command -v semanage >/dev/null 2>&1; then
-        semanage permissive -l 2>/dev/null
-    elif command -v seinfo >/dev/null 2>&1; then
-        seinfo --permissive 2>/dev/null
-    else
-        return 2
-    fi
-}
-pl=0; perm_list="$(list_permissive)" || pl=$?
-if [[ ${pl} -eq 2 ]]; then
+permissive_reader=()
+if command -v semanage >/dev/null 2>&1; then
+    permissive_reader=(semanage permissive -l)
+elif command -v seinfo >/dev/null 2>&1; then
+    permissive_reader=(seinfo --permissive)
+fi
+perm_list="" perm_status=0
+(( ${#permissive_reader[@]} == 0 )) || perm_list="$("${permissive_reader[@]}" 2>&1)" || perm_status=$?
+if (( ${#permissive_reader[@]} == 0 )); then
     skip "confinement domains not permissive" "neither semanage nor seinfo available to list permissive types"
+elif (( perm_status != 0 )); then
+    # The row passes on an absence, so a listing that failed, whatever part of it was printed, is not read.
+    fail "the permissive domains could not be listed: ${permissive_reader[*]} exited ${perm_status}: ${perm_list%%$'\n'*}"
 else
     perm_hit="$(printf '%s\n' "${perm_list}" | grep -Ew 'ai_tools_t|ai_tools_handback_t' || true)"
     if [[ -z "${perm_hit}" ]]; then
