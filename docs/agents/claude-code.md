@@ -25,11 +25,24 @@ A session's configuration comes from these places:
 Claude Code merges these by precedence: managed policy > command line > local
 project > project > user. The control-plane `settings.json` is the **user**
 layer, so a project layer overrides its single-valued keys (`env`,
-`modelSettings`) but cannot remove its merged-set keys (`permissions.deny`,
-`hooks`). One exception: `"auto"` as a project or local layer's starting mode
-does not take effect, so only the user layer can start sessions in auto mode.
-See
+`modelSettings`) but cannot remove an entry of its merged-set keys
+(`permissions.deny`, `hooks`). One exception: `"auto"` as a project or local
+layer's starting mode does not take effect, so only the user layer can start
+sessions in auto mode. See
 [`.claude/rules/claude-settings.rule.md`](../../.claude/rules/claude-settings.rule.md).
+
+A project layer can switch the hooks off together.
+With `"disableAllHooks": true` in a project's `.claude/settings.json`
+or `.claude/settings.local.json`, a session started in that project
+does not hand its files back, record its tool calls or filter command output.
+What it may reach does not change. A file it creates stays the sandbox
+account's until a session with hooks starts or resumes in a directory
+that covers it, or you run `atr projects handback`. Each passes
+over directories such as `node_modules`; `--full` takes those back too ([Take
+agent-written files back](../projects/handback.md)). A file of yours that it
+edits in place stays yours. Where the hooks run, the sandbox account writes
+the record of tool calls, so it is the session's own account of what it did,
+apart from what root records ([Logs](../system/logs.md)).
 
 An edit to `/opt/ai-tools/.claude/settings.json` survives an upgrade:
 the package keeps an edited file, and `atr admin system post-upgrade` adds

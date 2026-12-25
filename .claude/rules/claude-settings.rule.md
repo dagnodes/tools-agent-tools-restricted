@@ -300,8 +300,17 @@ a higher-precedence **project** layer (`.claude/settings.local.json`, then `.cla
 and that layer lives in the agent-writable project tree. The layers compose differently per setting:
 
 - The **deny rules** and **hook declarations** merge additively across every layer — a deny from any source wins
-  over any allow, and project hooks add to rather than replace these — so a project layer cannot remove them. They hold
-  for the whole session.
+  over any allow, and project hooks add to rather than replace these — so a project layer cannot remove an entry
+  of either. The deny rules hold for the whole session. The hooks hold unless a project layer switches them
+  off together: under `"disableAllHooks": true` in the project's `.claude/settings.json`
+  or `.claude/settings.local.json`, a session started there does not run any declared hook, so its files are not handed
+  back, its tool calls are not recorded and its commands are not filtered. That does not change what the session may
+  reach. A file such a session creates stays the sandbox account's until a pass that reaches it hands it back:
+  `atr projects handback`, or the `SessionStart` pass of a session with hooks that starts or resumes in a directory
+  covering it. Each of these passes applies the skip list, so a file under a skip-listed directory waits
+  for `atr projects handback --full`. A file of the operator's that the session edits in place keeps its owner.
+  With the hooks on, the record of the tool calls is still the sandbox account's own, apart from what root records
+  ([logging](logging.rule.md)).
 - The **`env` block**, the **observability defaults**, the tuning keys, and **`permissions.defaultMode`** are
   single-valued: a higher-precedence project layer overrides them per key, short of the modes
   [`permissions.defaultMode`](#permissionsdefaultmode--manual-mode) names — control-plane defaults, not locks. None is
