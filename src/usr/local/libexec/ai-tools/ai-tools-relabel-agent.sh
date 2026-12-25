@@ -7,7 +7,7 @@
 #              launch shim compares against (entrypoint-verify.lib.sh). Runs on every host,
 #              including the DAC-only one where step 2 has no label to apply. A refusal to
 #              re-record leaves the pin standing -- that staleness is what refuses the next
-#              launch -- so it also files the mark both status reports read, and prints the two
+#              launch -- so it also files the mark both status reports read, and prints the
 #              commands that replace the binary. A new release it could not verify leaves the pin
 #              standing too, and files the mark with the reason the launch's refusal words.
 #   2. LABEL -- apply the SELinux file-context rules each agent declares and restore the labels on
@@ -220,17 +220,20 @@ report_entrypoint_refusal() {
     _ai_tools_relabel_agent__print_reinstall_remedy "${agent}" "${entrypoint}"
 }
 
-# _ai_tools_relabel_agent__print_reinstall_remedy <agent> <entrypoint> : print the commands that replace a changed
-#   binary.
+# _ai_tools_relabel_agent__print_reinstall_remedy <agent> <entrypoint> : name the agent and print the commands
+#   that replace its binary, each on a line of its own. On stderr, as the finding they answer: the agent packages'
+#   scriptlets discard this helper's stdout, and MSG-W6V4 closes the run by pointing at these lines.
 _ai_tools_relabel_agent__print_reinstall_remedy() {
-    local remedy
-    remedy="$(reinstall_remedy "$1" "$2")"
+    local agent="$1" remedy
+    remedy="$(reinstall_remedy "${agent}" "$2")"
     if [[ "${remedy}" == '  atr admin system bootstrap' ]]; then
-        say "the entrypoint's package directory could not be determined safely -- reprovision the toolchain:"
+        printf "ai-tools-relabel-agent: %s: the entrypoint's package directory could not be determined safely -- reprovision the toolchain:\n" "${agent}" >&2
     else
-        say "replace the binary and reprovision -- reprovisioning alone reinstalls nothing at an unchanged version:"
+        printf 'ai-tools-relabel-agent: %s: replace the binary, then reprovision the toolchain\n' "${agent}" >&2
+        printf 'Reprovisioning alone does not reinstall an unchanged version.\n' >&2
     fi
-    say "${remedy}"
+    printf '%s\n' "${remedy}" >&2
+    _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT=$(( _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT + 1 ))
     return 0
 }
 
@@ -413,6 +416,8 @@ _installed_agent_version() {
 }
 
 pin_failures=0
+# The agents whose recovery commands this run printed, which is the count MSG-W6V4 closes on.
+_AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT=0
 enabled_agents=()
 if declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1; then
     while IFS=$'\t' read -r pin_agent _ _; do
@@ -427,12 +432,17 @@ fi
 #   the labelling: every enabled agent is labelled, its record filed and the reconcile run first, so one agent's changed
 #   binary does not leave every other agent unlabelled and every launch on an enforcing host refused as mislabelled.
 #   The changed agent's launch refuses at its pin whatever its label, and the refusal prints each binary's remedy as it
-#   is found, so this line closes the run as its last.
+#   is found, so this line closes the run as its last. It counts the agents whose commands were printed -- a binary
+#   changed over a release the run could not verify is one, and alone it does not end the run here -- and points
+#   at those lines without a verdict of its own: a signature that did not verify fails a pin step over a binary that can
+#   still match its pin, which launches, and the remedy is one command or several with the package directory.
 _ai_tools_relabel_agent__end_on_verification_failure() {
     [[ -n "${entrypoint_verify_loaded}" ]] \
         || die MSG-H9M5 "the entrypoint verifier ${ENTRYPOINT_VERIFY_LIB} did not load, so no entrypoint was verified or pinned and no label record was written -- atr status and atr admin status report an earlier run's records; reinstall ai-tools-base (sudo dnf reinstall ai-tools-base), then rerun: atr admin system entrypoints relabel"
-    (( pin_failures == 0 )) \
-        || die MSG-W6V4 "treat the toolchain as tampered: ${pin_failures} agent entrypoint(s) no longer match the checksum recorded for the installed version; the pin is left as it was, so their sessions refuse to start -- replace each binary with the two commands printed above, and investigate before launching a session"
+    (( pin_failures > 0 )) || return 0
+    local entrypoints=entrypoints
+    if (( _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT == 1 )); then entrypoints=entrypoint; fi
+    die MSG-W6V4 "Verification failed for ${_AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT} agent ${entrypoints}. Treat the toolchain as tampered until you have investigated each failure. Review the findings and recovery commands printed for each affected agent."
 }
 
 # Collect the report first, so the lib's return code survives (2 = the SELinux layer is not active here, which is

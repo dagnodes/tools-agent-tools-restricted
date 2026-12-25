@@ -10,7 +10,7 @@
 #
 #   fresh                       -> a pin is written, KIND=observed
 #   the same version, new bytes -> REFUSED: the pin is left byte-identical, a stale mark is filed beside it,
-#                                  and the output names the two commands that replace the binary
+#                                  and the output names the commands that replace the binary
 #   a new version, new bytes    -> re-pinned, and the stale mark is cleared
 #
 # A fourth case switches the agent to the verified tier with a release manifest it cannot fetch: the pin stays,
