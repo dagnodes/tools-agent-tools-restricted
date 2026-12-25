@@ -93,13 +93,13 @@ out="$(refusal_left 700 false /other)"
     || fail "the refusal changed another directory's leftover-directory name: $(_san "${out}")"
 
 section "ai-tools projects claim: a root whose ACL holds another account's masked entry is refused (unit)"
-# _ai_tools_ai_tools__require_project_root_without_masked_entry over the owner-side read's verdicts for the project
-# root: `none` passes (the control), and `entry` and `unread` are refused under one code for a root no registry line
-# names and another for a listed one, each with exit 1 and its reason; the leftover-directory name of projects create is
+# _ai_tools__require_project_root_without_masked_entry over the owner-side read's verdicts for the project root: `none`
+# passes (the control), and `entry` and `unread` are refused under one code for a root no registry line names
+# and another for a listed one, each with exit 1 and its reason; the leftover-directory name of projects create is
 # cleared for that root alone.
-masked_root_text="$(extract_function "${CLI}" _ai_tools_ai_tools__require_project_root_without_masked_entry)"
+masked_root_text="$(extract_function "${CLI}" _ai_tools__require_project_root_without_masked_entry)"
 if [[ -z "${masked_root_text}" ]]; then
-    fail "ai-tools.sh does not define _ai_tools_ai_tools__require_project_root_without_masked_entry() in the form this file reads"
+    fail "ai-tools.sh does not define _ai_tools__require_project_root_without_masked_entry() in the form this file reads"
 else
     # masked_root_run <verdict> <detail> <has-entry> <create-left-tree> : the stubbed die's arguments, one per line,
     #   where it refuses, then `left=<CREATE_LEFT_TREE>` and `rc=<status>`.
@@ -111,7 +111,7 @@ else
             ai_tools_log__sanitize() { printf "%s" "$1"; }
             die() { printf "%s\n" "$@"; printf "left=%s\n" "${CREATE_LEFT_TREE}"; exit 1; }
             eval "$1"
-            rc=0; ( _ai_tools_ai_tools__require_project_root_without_masked_entry /p "$2" "$3" "$4" ) || rc=$?
+            rc=0; ( _ai_tools__require_project_root_without_masked_entry /p "$2" "$3" "$4" ) || rc=$?
             printf "rc=%s\n" "${rc}"
         ' _ "${masked_root_text}" "$1" "$2" "$3" "$4" 2>/dev/null
     }
@@ -141,14 +141,14 @@ else
 fi
 
 section "ai-tools projects claim: the root's verdict is read from the root's own record (unit)"
-# _ai_tools_ai_tools__read_claim_acl_review over a stubbed reader that returns a whole reading: a reading
-# without a record of the project root leaves the root `unread`, and the masked-entry refusal takes that verdict
-# under MSG-F3Q3; the root's ACL record and its `skip` record each read as `none`, the controls; and a record whose ACL
-# text does not parse reads `unread` and leaves the scan incomplete. The checkout's project-permissions.lib.sh supplies
+# _ai_tools__read_claim_acl_review over a stubbed reader that returns a whole reading: a reading without a record
+# of the project root leaves the root `unread`, and the masked-entry refusal takes that verdict under MSG-F3Q3;
+# the root's ACL record and its `skip` record each read as `none`, the controls; and a record whose ACL text
+# does not parse reads `unread` and leaves the scan incomplete. The checkout's project-permissions.lib.sh supplies
 # the calculation; the walk runs over an empty fixture directory.
-review_text="$(extract_function "${CLI}" _ai_tools_ai_tools__read_claim_acl_review)"
+review_text="$(extract_function "${CLI}" _ai_tools__read_claim_acl_review)"
 if [[ -z "${review_text}" || -z "${masked_root_text:-}" ]]; then
-    fail "ai-tools.sh does not define _ai_tools_ai_tools__read_claim_acl_review() in the form this file reads"
+    fail "ai-tools.sh does not define _ai_tools__read_claim_acl_review() in the form this file reads"
 else
     review_dir="${TESTDIR}/review"; mkdir -p "${review_dir}"
     # review_run <root-record> : the verdict, its detail and the scan's status, one per line, for a reading holding
@@ -165,8 +165,8 @@ else
             ai_tools_conf__is_path_excluded() { return 1; }
             claim_write_list() { :; }
             drift_walk_failure() { :; }
-            _ai_tools_ai_tools__build_scan_covering_lines() { local -n _covering_out="$1"; _covering_out=(); }
-            _ai_tools_ai_tools__is_secret_drift_path() { return 1; }
+            _ai_tools__build_scan_covering_lines() { local -n _covering_out="$1"; _covering_out=(); }
+            _ai_tools__is_secret_drift_path() { return 1; }
             ai_tools_project_permissions__read_project_acl_records() {
                 local -n _records_out="$7"
                 _records_out=()
@@ -182,7 +182,7 @@ else
             local_paths=() status=0
             declare -A local_kinds=() local_details=()
             root_verdict="" root_detail="" scan_detail=""
-            _ai_tools_ai_tools__read_claim_acl_review "$4" "$4" local_paths local_kinds local_details root_verdict \
+            _ai_tools__read_claim_acl_review "$4" "$4" local_paths local_kinds local_details root_verdict \
                 root_detail scan_detail || status=$?
             printf "%s\n%s\n%s\n" "${root_verdict}" "${root_detail}" "${status}"
         ' _ "${ROOT}/src/usr/local/lib/ai-tools/project-permissions.lib.sh" "${review_text}" "$1" "${review_dir}" 2>&1
@@ -211,14 +211,14 @@ else
 fi
 
 section "ai-tools projects claim: the registered projects under the target are read in the claim's own shell (unit)"
-# _ai_tools_ai_tools__read_nested_registry_entries over fixture registries, read through the checkout's conf.lib.sh:
-# the entries under the target, a disabled one among them, in file order; a target with none; a registry
-# that does not exist; a registry the readers refuse, which ends the claim through die_registry_refused rather
-# than reading as no project; and a count that is not the classifier's, under MSG-Q4V7.
-nested_text="$(extract_function "${CLI}" _ai_tools_ai_tools__read_nested_registry_entries)"
+# _ai_tools__read_nested_registry_entries over fixture registries, read through the checkout's conf.lib.sh: the entries
+# under the target, a disabled one among them, in file order; a target with none; a registry that does not exist;
+# a registry the readers refuse, which ends the claim through die_registry_refused rather than reading as no project;
+# and a count that is not the classifier's, under MSG-Q4V7.
+nested_text="$(extract_function "${CLI}" _ai_tools__read_nested_registry_entries)"
 conf_lib="${ROOT}/src/usr/local/lib/ai-tools/conf.lib.sh"
 if [[ -z "${nested_text}" ]]; then
-    fail "ai-tools.sh does not define _ai_tools_ai_tools__read_nested_registry_entries() in the form this file reads"
+    fail "ai-tools.sh does not define _ai_tools__read_nested_registry_entries() in the form this file reads"
 elif [[ ! -r "${conf_lib}" ]]; then
     fail "conf.lib.sh not readable at ${conf_lib}"
 else
@@ -239,7 +239,7 @@ else
             die_registry_refused() { printf "registry-refused\n"; exit 1; }
             eval "$1"
             entries=()
-            rc=0; _ai_tools_ai_tools__read_nested_registry_entries "$3" entries || rc=$?
+            rc=0; _ai_tools__read_nested_registry_entries "$3" entries || rc=$?
             printf "%s\n" "${entries[@]}"
             printf "rc=%s\n" "${rc}"
         ' _ "${nested_text}" "$1" "$2" "$3" "${conf_lib}" 2>/dev/null || true
@@ -264,22 +264,22 @@ else
 fi
 
 section "ai-tools projects claim: the traverse grant is not offered where it widens an entry inside a project (unit)"
-# _ai_tools_ai_tools__read_traverse_grant over fixture directories and registries, read through the checkout's
-# conf.lib.sh and project-permissions.lib.sh. Inside a registered project, at its root, and inside a disabled one,
-# a named entry that the grant's search bit brings into effect is named with the project and both masks, and so is
-# the owning group's entry where the directory's group is another group; the same ACL outside every project, an entry
-# without search, a mask that already holds it, a directory without a mask, and the owning group being the sandbox group
-# each leave the grant offered. An ACL that does not read, a text holding a named entry without a mask, and a registry
-# the readers refuse are status 2, and a valid base ACL is an offer. The sandbox group's id is answered by a getent
-# stub, so the owning-group rows do not depend on the groups of the account running the file. find_blocking_ancestors is
-# then run with the traverse and safe-paths readings stubbed: the conflict ends the walk at the directory with no grant
+# _ai_tools__read_traverse_grant over fixture directories and registries, read through the checkout's conf.lib.sh
+# and project-permissions.lib.sh. Inside a registered project, at its root, and inside a disabled one, a named entry
+# that the grant's search bit brings into effect is named with the project and both masks, and so is the owning group's
+# entry where the directory's group is another group; the same ACL outside every project, an entry without search,
+# a mask that already holds it, a directory without a mask, and the owning group being the sandbox group each leave
+# the grant offered. An ACL that does not read, a text holding a named entry without a mask, and a registry the readers
+# refuse are status 2, and a valid base ACL is an offer. The sandbox group's id is answered by a getent stub,
+# so the owning-group rows do not depend on the groups of the account running the file. find_blocking_ancestors is then
+# run with the traverse and safe-paths readings stubbed: the conflict ends the walk at the directory with no grant
 # listed, and the same walk outside a project lists it. grant_ancestor_traversal over a reading that changed
 # after the review -- an offer at the review, then a blocking entry or a text that does not validate -- does not write,
 # names the directory and the reason, does not print a setfacl command, and returns non-zero
 # with TRAVERSAL_GRANT_WITHOUT_COMMAND set, the step the claim counts.
 pp_lib="${ROOT}/src/usr/local/lib/ai-tools/project-permissions.lib.sh"
-if ! read_functions traverse_text "${CLI}" _ai_tools_ai_tools__read_traverse_grant find_blocking_ancestors \
-        grant_ancestor_traversal _ai_tools_ai_tools__warn_traverse_grant_not_applied join_words; then
+if ! read_functions traverse_text "${CLI}" _ai_tools__read_traverse_grant find_blocking_ancestors \
+        grant_ancestor_traversal _ai_tools__warn_traverse_grant_not_applied join_words; then
     : # each absent function is reported by name
 elif ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&1; then
     skip "the traverse grant's conflict reading" "setfacl or getfacl is not on this host"
@@ -314,7 +314,7 @@ else
             [[ "${stub_mode}" != getfacl-fails ]] || getfacl() { return 1; }
             [[ "${stub_mode}" != text=* ]] || getfacl() { tr "," "\n" <<<"${stub_mode#text=}"; }
             eval "$1"
-            rc=0; _ai_tools_ai_tools__read_traverse_grant "$3" || rc=$?
+            rc=0; _ai_tools__read_traverse_grant "$3" || rc=$?
             printf "rc=%s project=%s entry=%s masks=%s:%s\n" "${rc}" "${TRAVERSE_GRANT_BLOCKED_PROJECT:-}" \
                 "${TRAVERSE_GRANT_BLOCKED_ENTRY:-}" "${TRAVERSE_GRANT_BLOCKED_CURRENT_MASK:-}" \
                 "${TRAVERSE_GRANT_BLOCKED_PROPOSED_MASK:-}"
@@ -443,8 +443,8 @@ section "ai-tools projects: a path under a directory the operator cannot enter n
 # per line, the sanitizer an identity, grantable_ancestor answering the case's status and getfacl printing the case's
 # ACL for the blocked directory, its accounts by id under `-n` and by name otherwise, with id and getent answering
 # for the fixture's accounts.
-read_functions unreachable_text "${CLI}" join_words _quote_path _ai_tools_ai_tools__format_current_command \
-    _ai_tools_ai_tools__read_traverse_grant _ai_tools_ai_tools__plan_traverse_restore refuse_unreachable_path \
+read_functions unreachable_text "${CLI}" join_words _quote_path _ai_tools__format_current_command \
+    _ai_tools__read_traverse_grant _ai_tools__plan_traverse_restore refuse_unreachable_path \
     || { finish; exit 1; }
 # unreachable_run <command> <for-operator> <grant-status> <acl|-> : the refusal of /home/svc/a dir/p
 #   under /home/svc/.config, whose ACL is <acl> with `,` between entries; `-` makes getfacl fail.
@@ -562,9 +562,9 @@ if command -v setfacl >/dev/null 2>&1 && command -v getfacl >/dev/null 2>&1; the
             claim_load_libraries() { source "${stub_pp_lib}"; }
             eval "$1"
             restore_argv=()
-            _ai_tools_ai_tools__read_traverse_grant "${dir}" "${invoker}"
+            _ai_tools__read_traverse_grant "${dir}" "${invoker}"
             grant_argv=("${TRAVERSE_GRANT_ARGV[@]}")
-            _ai_tools_ai_tools__plan_traverse_restore "${dir}" "${invoker}" restore_argv
+            _ai_tools__plan_traverse_restore "${dir}" "${invoker}" restore_argv
             setfacl "${grant_argv[@]}" -- "${dir}"
             granted="$(getfacl -p -c -E -- "${dir}")"
             grep -qx "user:${invoker}:--x" <<<"${granted}" || { printf "grant not applied: %s\n" "${granted}"; exit 0; }
@@ -630,12 +630,12 @@ else
 fi
 
 section "ai-tools projects claim and create: a path overlapping an operator's ai-tools configuration is refused (unit)"
-# _ai_tools_ai_tools__require_outside_operator_config read as text over the checkout's safe-paths.lib.sh, whose reader
-# makes the decision, with OPERATORS stubbed to the case's list, getent answering from a table, the list read failing
+# _ai_tools__require_outside_operator_config read as text over the checkout's safe-paths.lib.sh, whose reader makes
+# the decision, with OPERATORS stubbed to the case's list, getent answering from a table, the list read failing
 # with CONFIG_READ_STATUS or marked invalid with CONFIG_LIST_INVALID where set -- `gone` absent (exit 2), `broken`
 # a failed lookup (exit 1), `relative` a home that is not an absolute path, `linked` a home in the testdir whose .config
 # is a symbolic link -- and die printing its code.
-read_functions config_text "${CLI}" _ai_tools_ai_tools__require_outside_operator_config || { finish; exit 1; }
+read_functions config_text "${CLI}" _ai_tools__require_outside_operator_config || { finish; exit 1; }
 mkdir -p "${TESTDIR}/linked-home" "${TESTDIR}/elsewhere/ai-tools/project"
 ln -s "${TESTDIR}/elsewhere" "${TESTDIR}/linked-home/.config"
 # config_run <path> [<operator>...] : prints the stubbed die's code where the guard refuses, then `rc=<status>`.
@@ -660,7 +660,7 @@ config_run() {
         ai_tools_log__sanitize() { printf "%s" "$1"; }
         die() { printf "%s\n" "$1"; exit 1; }
         eval "$1"
-        rc=0; ( _ai_tools_ai_tools__require_outside_operator_config "$2" claim ) || rc=$?
+        rc=0; ( _ai_tools__require_outside_operator_config "$2" claim ) || rc=$?
         printf "rc=%s\n" "${rc}"
     ' _ "${config_text}" "$1" "${TESTDIR}/linked-home" "${ROOT}/src/usr/local/lib/ai-tools/safe-paths.lib.sh" "${@:2}" \
         2>/dev/null

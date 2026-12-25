@@ -75,8 +75,9 @@ call_script() {
 # shellcheck disable=SC2016  # the $1 is for the inner `bash -c`, not this shell -- do not expand here
 if ! runuser -u "${PROJECTS_USER}" -- bash -c \
         'source "$1" >/dev/null 2>&1; declare -F sandbox_default_branch >/dev/null 2>&1 \
-            && declare -F sandbox_resolve_base >/dev/null 2>&1' _ "${CLI}"; then
-    skip "sandbox create-flow helpers" "CLI not sourceable or helpers absent (partial install?)"
+            && declare -F sandbox_resolve_base >/dev/null 2>&1 \
+            && declare -F _ai_tools__find_clone_opening_conflict >/dev/null 2>&1' _ "${CLI}"; then
+    skip "sandbox create-flow helpers" "CLI not sourceable or helpers absent (a partial install, or one older than this checkout?)"
     finish; exit
 fi
 
@@ -1169,7 +1170,7 @@ else
     # gr_plan <name>: print the widened entries the plan names for a fixture, one per line.
     gr_plan() {
         # shellcheck disable=SC2016  # the expansions are the inner shell's
-        call_script '_ai_tools_ai_tools__read_traverse_grant "${args[0]}" || exit 3
+        call_script '_ai_tools__read_traverse_grant "${args[0]}" || exit 3
             printf "%s\n" "${TRAVERSE_GRANT_WIDENED[@]}"' "${ct_work}/$1" 2>/dev/null
     }
     # gr_apply <name>: run the grant over a fixture as the projects user; the function reads its list from the global.
@@ -1287,7 +1288,7 @@ finalize_order='
     drop_lockdown_guard()  { printf "drop_lockdown_guard " >&3; }
     clear_lockdown_guard() { printf "clear_lockdown_guard " >&3; }
     clone_is_private()     { [[ "${stub_private}" == yes ]]; }
-    _ai_tools_ai_tools__find_clone_opening_conflict() {
+    _ai_tools__find_clone_opening_conflict() {
         printf "opening_check " >&3
         [[ "${stub_opening}" == ok ]] && return 0
         CLONE_OPENING_KIND=entry CLONE_OPENING_PATH="$1/f" CLONE_OPENING_DETAIL=user:65533:rw-
@@ -1347,7 +1348,7 @@ fi
 # and, once the area carries a default ACL, a directory's default entry the area's default mask would widen reads
 # under the default set. A walk that failed, a record that did not read, and an area whose default ACL did not read each
 # stop it with their own kind.
-section "_ai_tools_ai_tools__find_clone_opening_conflict: the opening is read ahead of its first write (unit)"
+section "_ai_tools__find_clone_opening_conflict: the opening is read ahead of its first write (unit)"
 # The fixture clone is in the sandbox group, as a fresh clone is in the clone area, under a fixture area; the area is
 # read once for the template the merge writes. The rows: an entry the chmod would bring into effect, a locked path left
 # out, a directory's default entry under a narrower template mask, a path in another group whatever its bits, a template
@@ -1360,7 +1361,7 @@ chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${op_clone}"; chown "${PROJECTS_US
 chmod 0755 "${op_area}"; chmod 0700 "${op_clone}" "${op_clone}/sub"; chmod 0600 "${op_clone}/f" "${op_clone}/sub/g"
 # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
 opening_case='
-    declare -F _ai_tools_ai_tools__find_clone_opening_conflict >/dev/null || exit 98
+    declare -F _ai_tools__find_clone_opening_conflict >/dev/null || exit 98
     case "${args[1]}" in
         area-unread) getfacl() { local a; for a in "$@"; do [[ "${a}" != -d ]] || return 1; done; command getfacl "$@"; } ;;
         area-invalid) getfacl() {
@@ -1378,7 +1379,7 @@ opening_case='
                 return 1
             } ;;
     esac
-    rc=0; _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" "${args[@]:2}" >/dev/null 2>&1 || rc=$?
+    rc=0; _ai_tools__find_clone_opening_conflict "${args[0]}" "${args[@]:2}" >/dev/null 2>&1 || rc=$?
     printf "rc=%s kind=%s path=%s detail=%s set=%s current=%s proposed=%s template=%s\n" "${rc}" "${CLONE_OPENING_KIND}" \
         "${CLONE_OPENING_PATH}" "${CLONE_OPENING_DETAIL}" "${CLONE_OPENING_MASK_SET}" "${CLONE_OPENING_CURRENT_MASK}" \
         "${CLONE_OPENING_PROPOSED_MASK}" "${CLONE_OPENING_TEMPLATE}"
@@ -1477,7 +1478,7 @@ else
     setfacl -m "d:g:${SANDBOX_GROUP}:r-x" "${op_area}"
     # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
     merge_case='
-        _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" >/dev/null 2>&1 || { echo "check=stopped"; exit 0; }
+        _ai_tools__find_clone_opening_conflict "${args[0]}" >/dev/null 2>&1 || { echo "check=stopped"; exit 0; }
         case "${args[1]}" in
             differ) getfacl() { local a; for a in "$@"; do [[ "${a}" != -d ]] || { printf "user::rwx\ngroup::r-x\nuser:65534:rwx\nmask::rwx\nother::---\n"; return 0; }; done; command getfacl "$@"; } ;;
             fail)   getfacl() { local a; for a in "$@"; do [[ "${a}" != -d ]] || return 1; done; command getfacl "$@"; } ;;
@@ -1759,7 +1760,7 @@ else
         chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${cg_clone}/.env"; chmod 0600 "${cg_clone}/.env"
         # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
         cg_out="$(call_script "${cg_rows}"'
-            _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" "${args[0]}/.env" >/dev/null 2>&1 \
+            _ai_tools__find_clone_opening_conflict "${args[0]}" "${args[0]}/.env" >/dev/null 2>&1 \
                 || printf "opening=%s %s\n" "${CLONE_OPENING_KIND}" "${CLONE_OPENING_PATH}"
             normalize_clone "${args[0]}" "${CLONE_OPENING_TEMPLATE}" "${args[0]}/.env" >/dev/null 2>&1
             cg_rows
@@ -1887,7 +1888,7 @@ else
         # The opening's own reading over the same clone, with the clone area's default ACL as the layout installs it:
         # clean while every path is in the sandbox group, and stopped at the one path moved to the operator's group.
         # shellcheck disable=SC2016  # the script runs inside the sourced CLI's shell; its expansions are that shell's
-        fc_opening='rc=0; _ai_tools_ai_tools__find_clone_opening_conflict "${args[0]}" >/dev/null 2>&1 || rc=$?
+        fc_opening='rc=0; _ai_tools__find_clone_opening_conflict "${args[0]}" >/dev/null 2>&1 || rc=$?
             printf "rc=%s kind=%s path=%s\n" "${rc}" "${CLONE_OPENING_KIND}" "${CLONE_OPENING_PATH}"'
         fc_before="$(call_script "${fc_opening}" "${fc_clone}" 2>/dev/null || true)"
         runuser -u "${PROJECTS_USER}" -- chgrp -- "${PROJECTS_GROUP}" "${fc_clone}/plain.txt"
@@ -1907,7 +1908,7 @@ else
 fi
 
 
-section "_ai_tools_ai_tools__is_secret_drift_path: the claim's [secret] mark reads the '!' exemptions (unit)"
+section "_ai_tools__is_secret_drift_path: the claim's [secret] mark reads the '!' exemptions (unit)"
 # The mark the owner-side read puts on a drift path: a path under a secret-named directory, or secret-named itself, is
 # marked, and one a '!' line exempts, or that sits under an exempt directory, is not. Driven over the operator's own
 # file shape through the loader's file hook; the unmarked plain path is the control that the mark is not on every path.
@@ -1919,7 +1920,7 @@ chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mark_root}" "${mark_patterns}"
 mark_result="$(call_script '
     source "${SECRET_PATTERNS_LIB}" && AI_TOOLS_SECRET_PATTERNS_FILE="${args[0]}" ai_tools_secret_patterns__load || exit 98
     for p in .env secrets/notes.md fixtures/.env fixtures/secrets/key.txt src/main.c; do
-        if _ai_tools_ai_tools__is_secret_drift_path "${args[1]}" "${args[1]}/${p}"; then echo "marked ${p}"; else echo "open ${p}"; fi
+        if _ai_tools__is_secret_drift_path "${args[1]}" "${args[1]}/${p}"; then echo "marked ${p}"; else echo "open ${p}"; fi
     done' "${mark_patterns}" "${mark_root}" 2>&1)" || true
 mark_want=$'marked .env\nmarked secrets/notes.md\nopen fixtures/.env\nopen fixtures/secrets/key.txt\nopen src/main.c'
 if [[ "${mark_result}" == "${mark_want}" ]]; then
