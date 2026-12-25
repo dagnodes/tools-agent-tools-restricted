@@ -2386,11 +2386,11 @@ Nothing was stopped
 .TP
 .B MSG-K2T7
 ERROR.
-This host has no cgroup v2 hierarchy, so sessions cannot be enumerated or stopped reliably.
+Could not locate a cgroup v2 hierarchy. Sessions cannot be listed or stopped reliably.
 .TP
 .B MSG-Q9Y2
 ERROR.
-This host cannot resolve the uid of ${SANDBOX_USER}, so no cgroup can be located
+Cannot resolve the UID of ${SANDBOX_USER}. The stop helper cannot locate its session cgroups.
 .TP
 .B MSG-W7D3
 ERROR.
@@ -2402,7 +2402,7 @@ The ${SANDBOX_USER} user manager did not start. New agent sessions cannot start 
 .TP
 .B MSG-Z5W3
 ERROR.
-This command must run as root: stopping a session means signalling ${SANDBOX_USER}'s cgroups
+Stopping sessions requires root privileges to signal the sandbox account's cgroups.
 .SS ai-tools-unclaim
 .TP
 .B MSG-B7A8

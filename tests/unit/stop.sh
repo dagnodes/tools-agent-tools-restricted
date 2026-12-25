@@ -1433,6 +1433,49 @@ else
     fail "uncoded emit changed: $(tr '\n' '|' <<< "${uncoded_out}")"
 fi
 
+# A refusal that hands a command to the reader states the condition in the frame and prints the command on a line of its
+# own under it, since the frame wraps every line it is given. Each is rendered in a fresh shell with the box forced
+# and the alert width set ahead of the library's load, which is the checkout's where none is installed, and the command
+# is held to one exact line after the frame's last: a search for its text alone passes over a command that happened
+# to fit a line of the frame. render_stop_refusal <stubs> <function> : print what the refusal <function> reaches prints
+# with <stubs> defined, then its exit status on a line.
+render_stop_refusal() {
+    local status=0
+    env -u SUDO_USER -u SUDO_UID AI_TOOLS_MSG_BOX=1 AI_TOOLS_MSG_ALERT_WIDTH=46 bash -c '
+        # shellcheck source=/dev/null
+        [[ -r /usr/local/lib/ai-tools/msg.lib.sh ]] || source "$4"
+        # shellcheck source=/dev/null
+        source "$1"; log_event() { :; }; CALLER=root; eval "$2"; "$3"' _ "${HELPER_COPY}" "$1" "$2" \
+        "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/src/usr/local/lib/ai-tools/msg.lib.sh" 2>&1 || status=$?
+    printf 'exit %s\n' "${status}"
+}
+# assert_framed_refusal <command> <code> <output> : pass where <output> ends on exit 5, a frame line carries <code>,
+# and the one line holding <command> follows the frame's last line and holds the command alone. The command comes first,
+# so the reference index reads the code as a citation.
+assert_framed_refusal() {
+    local command_line="$1" code="$2" output="$3" last_frame_line command_lines
+    last_frame_line="$(grep -n '^#' <<< "${output}" | tail -n 1 | cut -d: -f1 || true)"
+    command_lines="$(grep -nF -- "${command_line}" <<< "${output}" || true)"
+    if [[ "$(tail -n 1 <<< "${output}")" == "exit 5" ]] && grep -qE "^#.*ERROR ${code}" <<< "${output}" \
+            && [[ "${command_lines}" == "${command_lines%%:*}:    ${command_line}" ]] \
+            && (( ${command_lines%%:*} > ${last_frame_line:-0} )); then
+        pass "${code} exits 5, states its condition in the frame and prints '${command_line}' on one line under it"
+    else
+        fail "${code}: '${command_line}' is not one line under the frame at exit 5: $(tr '\n' '|' <<< "${output}")"
+    fi
+}
+# The account as the copy names it, which is the unsubstituted token where the copy is the checkout's.
+# shellcheck disable=SC2016  # the fresh shell expands this
+sandbox_user="$(bash -c 'source "$1"; printf "%s" "${SANDBOX_USER}"' _ "${HELPER_COPY}" 2>/dev/null || true)"
+# shellcheck disable=SC2016  # the fresh shell expands these
+{
+assert_framed_refusal "atr stop" MSG-Z5W3 "$(render_stop_refusal 'id() { echo 1000; }' resolve_run_context)"
+assert_framed_refusal "atr admin system bootstrap" MSG-Q9Y2 \
+    "$(render_stop_refusal 'id() { [[ "$*" == -u ]] && { echo 0; return 0; }; return 1; }' resolve_run_context)"
+assert_framed_refusal "sudo systemctl --user -M ${sandbox_user}@.host list-units" MSG-K2T7 \
+    "$(render_stop_refusal 'cgroup2_mount() { return 1; }' resolve_cgroup_layout)"
+}
+
 # ── Usage contract ────────────────────────────────────────────────────────────────────────────
 section "usage"
 
