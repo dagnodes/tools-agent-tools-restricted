@@ -127,7 +127,7 @@ resolve_nvm_version() {
 require_msg_lib() {
     local msglib=/usr/local/lib/ai-tools/msg.lib.sh
     [[ -r "${msglib}" ]] || die MSG-H3H3 "control plane present but ${msglib} missing -- reinstall ai-tools"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/msg.lib.sh
     source "${msglib}"
 }
 
@@ -471,13 +471,13 @@ seed_managed_assets_step() {
         || { log "managed assets: control plane not present yet -- install it, then re-run to seed agents/skills"; return 0; }
     [[ -r "${lib}" && -r "${msglib}" && -r "${conflib}" ]] \
         || die MSG-D9D3 "control plane present but the managed-asset libs are missing -- reinstall ai-tools"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/msg.lib.sh
     source "${msglib}"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
     source "${conflib}"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/managed-assets.lib.sh
     source "${lib}"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/control-plane.lib.sh
     source "${cplib}"
     declare -F ai_tools_control_plane__list_agent_config_dirs >/dev/null 2>&1 \
         || die MSG-H9S6 "control plane present but ${cplib} does not resolve the agents' config dirs"

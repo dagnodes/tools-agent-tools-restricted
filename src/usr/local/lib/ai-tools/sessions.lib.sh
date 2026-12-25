@@ -137,7 +137,6 @@ _ai_tools_sessions__is_plumbing() {
     relative_slashes="${relative//[!\/]/}"
     for pattern in "${AI_TOOLS_SESSIONS__PLUMBING_UNIT_PATTERNS[@]}"; do
         pattern_slashes="${pattern//[!\/]/}"
-        # shellcheck disable=SC2053  # the pattern is this file's constant, matched as a glob
         [[ "${relative}" == ${pattern} && "${relative_slashes}" == "${pattern_slashes}" ]] && return 0
     done
     return 1

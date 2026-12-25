@@ -447,7 +447,6 @@ ai_tools_cache_cleanup__read_active_session_count() {
     # the library is sourced into a script that sets IFS to newline and tab, where the whole line would read
     # as the name.
     while IFS=$' \t' read -r unit _ active _; do
-        # shellcheck disable=SC2053  # the glob is the caller's constant, matched as a pattern
         [[ -n "${unit}" && "${unit}" == ${unit_glob} && "${active}" != inactive && "${active}" != failed ]] \
             && count=$(( count + 1 ))
     done <<<"${units}"
