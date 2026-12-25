@@ -19,6 +19,17 @@ if [[ ! -r "${INSTALLER}" ]]; then
     finish; exit
 fi
 mktestdir
+# The fixture rule (tests.rule.md, ref-section-j9n3) ahead of the first entry: under root this file runs a script it
+# writes in the testdir, and make over files there.
+umask 077
+testdir_unprotected="$(find_unprotected_path_component "${TESTDIR}" 0 "${PROJECTS_UID}")"
+if [[ -z "${testdir_unprotected}" ]] && ! clear_default_acl "${TESTDIR}"; then
+    testdir_unprotected="${TESTDIR} (its default ACL could not be removed or read)"
+fi
+if [[ -n "${testdir_unprotected}" ]]; then
+    fail "the testdir: another account could replace or write an entry in ${testdir_unprotected}, so no fixture is written there"
+    finish; exit 1
+fi
 
 # read_functions <name>... : set functions_text to the installer's definition of each function, or fail the file
 #   where one is not in the form this file reads.
@@ -37,39 +48,49 @@ read_functions() {
 
 # ── The owner and the mode of a module's .fc ─────────────────────────────────────────────────
 # chown and chmod are recorders that succeed, so a call is seen whichever account runs this file, and the second
-# of a pair is reached. The .fc is a regular file for one module and a link for the other.
+# of a pair is reached. The .fc is a regular file for one module and a link for the other, and each is compiled in each
+# way build_pp reaches make: plainly, by `force`, and over a .pp of a module version this host does not read.
 read_functions build_pp
 mkdir -p "${TESTDIR}/handover"
 : > "${TESTDIR}/handover/plain.fc"
 : > "${TESTDIR}/decoy"
 ln -s "${TESTDIR}/decoy" "${TESTDIR}/handover/linked.fc"
-# run_handover <module> : build_pp over <module>.pp with make a recorder; calls takes one line for each make, chown
-#   and chmod.
+# run_handover <module> <version verdict> [force] : build_pp over <module>.pp, which exists, with make a recorder
+#   and the module-version reader returning <version verdict>; calls takes one line for each make, chown and chmod,
+#   and one for the warning a version this host does not read gets.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
 run_handover() {
     : > "${TESTDIR}/calls"
+    : > "${TESTDIR}/handover/$1.pp"
     bash -c '
         set -euo pipefail
         IFS=$'\''\n\t'\''
         eval "$1"
-        POLICY_DIR="$2/handover" PROJECTS_USER=op calls="$2/calls"
-        require_devel() { :; }; log() { :; }; warn() { :; }; indented() { cat; }
-        ai_tools_selinux_groups__is_compiled_module_loadable() { return 2; }
+        POLICY_DIR="$2/handover" PROJECTS_USER=op calls="$2/calls" version_verdict="$4"
+        require_devel() { :; }; log() { :; }; indented() { cat; }
+        warn() { printf "warn %s\n" "$1" >> "${calls}"; }
+        ai_tools_selinux_groups__is_compiled_module_loadable() { return "${version_verdict}"; }
         make()  { printf "make\n" >> "${calls}"; }
         chown() { printf "chown %s\n" "${*: -1}" >> "${calls}"; }
         chmod() { printf "chmod %s\n" "${*: -1}" >> "${calls}"; }
-        build_pp "$3.pp"
-    ' _ "${functions_text}" "${TESTDIR}" "$1" || printf 'build_pp exited %s\n' "$?" >> "${TESTDIR}/calls"
+        build_pp "$3.pp" ${5:+"$5"}
+    ' _ "${functions_text}" "${TESTDIR}" "$@" || printf 'build_pp exited %s\n' "$?" >> "${TESTDIR}/calls"
 }
-for module in plain linked; do
-    run_handover "${module}"
-    calls="$(<"${TESTDIR}/calls")"
-    if [[ "${calls}" == make ]]; then
-        pass "the ${module} .fc: the compile ran, and did not call chown or chmod"
-    else
-        fail "the ${module} .fc: expected one make call and no other, recorded: ${calls//$'\n'/ | }"
-    fi
-done
+while IFS='|' read -r way verdict how expected; do
+    for module in plain linked; do
+        run_handover "${module}" "${verdict}" ${how:+"${how}"}
+        calls="$(<"${TESTDIR}/calls")"
+        if [[ "${calls//$'\n'/ }" == "${expected}" ]]; then
+            pass "${way}, the ${module} .fc: the compile ran, and did not call chown or chmod"
+        else
+            fail "${way}, the ${module} .fc: expected '${expected}' and no other call, recorded: ${calls//$'\n'/ | }"
+        fi
+    done
+done <<'WAYS'
+a plain compile|0||make
+a forced compile|0|force|make
+a module version this host does not read|1||warn MSG-F2V5 make
+WAYS
 
 # ── The stage over the derivation of the shipped set ─────────────────────────────────────────
 # The real _shipped_modules and die over a fixture shipped-modules.sh, with the compile and install recorded.
