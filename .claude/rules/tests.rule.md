@@ -23,16 +23,16 @@ selftest stays lenient because SELinux is legitimately absent there, so `selinux
 limitation, not a broken prerequisite.
 
 `tests/run.sh -j N` runs up to N files at once, 4 by default, the CPU count of a GitHub-hosted runner, while
-the container selftest passes the count `nproc` reads inside the container; `-j 1` runs them one after another with each
-file's output streamed live. The pool takes every file that does not carry the line `# run.sh: serial` in its header,
-largest first, each writing to a transcript of its own, and reports each file on one line as it finishes. The serial
-pass then runs the marked files one at a time, and a file carrying `# run.sh: serial last`, where one does,
-after the rest. A file carries the marker when it touches host state another file reads — the policy's file-context
-rules, which `integration/selinux.sh`'s walk rows add, a fixed path in the live toolchain or launcher directory,
-the live daemon, the live units, the installed layout, the cgroup root — and names that state in the paragraph after it.
-Every other file works inside its testdir and the fixture names [Fixture names and the residue
-sweep](#fixture-names-and-the-residue-sweep) gives it, which is what lets it run beside any other. The run prints each
-failed file's transcript at the end and keeps the directory `tests/run.sh`'s header names.
+the container selftest and `install.sh`'s test phase pass the count `nproc` reads where they run; `-j 1` runs them one
+after another with each file's output streamed live. The pool takes every file that does not carry the line
+`# run.sh: serial` in its header, largest first, each writing to a transcript of its own, and reports each file on one
+line as it finishes. The serial pass then runs the marked files one at a time, and a file carrying
+`# run.sh: serial last`, where one does, after the rest. A file carries the marker when it touches host state another
+file reads — the policy's file-context rules, which `integration/selinux.sh`'s walk rows add, a fixed path in the live
+toolchain or launcher directory, the live daemon, the live units, the installed layout, the cgroup root — and names
+that state in the paragraph after it. Every other file works inside its testdir and the fixture names [Fixture names
+and the residue sweep](#fixture-names-and-the-residue-sweep) gives it, which is what lets it run beside any other.
+The run prints each failed file's transcript at the end and keeps the directory `tests/run.sh`'s header names.
 
 Every run closes with its NOTE, SKIP and FAIL rows grouped by file, in that order, so the failures sit beside
 the overall line. Each CI selftest leg uploads the transcripts as one zip named for its distribution, the runner image
