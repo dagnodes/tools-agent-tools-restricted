@@ -308,7 +308,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | t4b9 | [MSG-T4B9](../src/usr/local/bin/ai-tools.sh) | this path already exists: ${d} | src/usr/local/bin/ai-tools.sh | tests/integration/cli-flags.sh, tests/integration/cli.sh | die |
 | k7d9 | [MSG-K7D9](../src/usr/local/bin/ai-tools.sh) | projects $1 needs the directory it acts on; it does not take the current directory | src/usr/local/bin/ai-tools.sh | packaging/ai-tools.spec, tests/integration/cli-state-machine.sh, tests/integration/cli.sh | die_usage |
 | k8r8 | [MSG-K8R8](../src/usr/local/bin/ai-tools.sh) | projects ${verb} without a directory acts on the project the current directory is in, and $(pwd -P) is in none | src/usr/local/bin/ai-tools.sh | tests/integration/cli-state-machine.sh | die_usage |
-| w3s4 | [MSG-W3S4](../src/usr/local/bin/ai-tools.sh) | this project is disabled: ${d} | src/usr/local/bin/ai-tools.sh | tests/integration/cli-state-machine.sh | die |
+| w3s4 | [MSG-W3S4](../src/usr/local/bin/ai-tools.sh) | this project is disabled: ${d} | src/usr/local/bin/ai-tools.sh | tests/integration/cli-state-machine.sh, tests/manual/verify-live-flows.sh | die |
 | j3k5 | [MSG-J3K5](../src/usr/local/bin/ai-tools.sh) | not a claimed project: ${d} | src/usr/local/bin/ai-tools.sh | tests/integration/cli-state-machine.sh, tests/integration/cli.sh | die |
 | p8w2 | [MSG-P8W2](../src/usr/local/bin/ai-tools.sh) | nothing to unclaim here: ${d} | src/usr/local/bin/ai-tools.sh | tests/integration/cli-state-machine.sh, tests/integration/cli.sh | die |
 | f7j9 | [MSG-F7J9](../src/usr/local/bin/ai-tools.sh) | unknown projects unclaim option: ${a} | src/usr/local/bin/ai-tools.sh | tests/integration/cli.sh | die_usage |
