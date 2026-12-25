@@ -5,30 +5,34 @@
 A test file runs under `set -e` and prints its counts in `finish`, so a command that ends it early leaves neither
 a failure nor a count behind. The two shapes read as harmless (ref-section-c3u9 states the shell's side):
 
-  chain    a function whose last command is an `&&` chain, called as a command of its own or captured by
-           an assignment: a false chain is the function's status, the assignment takes it, and it ends the file.
-           The finding names the chain's line and the first such call.
-  anchor   an assignment that captures a pipeline opening with a numbered `grep`: the anchor that does not match ends
-           the file ahead of the `[[ -z ... ]]` that would name it.
+  chain    a function that can end on an `&&` chain, called as a command of its own or captured by an assignment:
+           a false chain is the function's status, the assignment takes it, and it ends the file. A chain that opens
+           on a test and is captured without a function is one too; `"$(cd "${dir}" && pwd)"` is not.
+  anchor   a pipeline that opens with a numbered `grep`, captured by an assignment, or the last command of a function
+           called or captured so: the anchor that does not match ends the file ahead of the `[[ -z ... ]]` that would
+           name it.
 
-`tests/unit/errexit-ends.sh` runs this over the test sources and holds the fixture that proves each shape on known
+A finding in a function names the line the function ends on and the first call whose status ends the file.
+
+`tests/unit/errexit-ends.sh` runs this over the test sources and holds the fixtures that prove each shape on known
 input. The quoting and nesting are read by `pipefail-readers.py`, imported from beside this file.
 
 Prints one line per finding, `<file>:<line>: <shape>: <what>`, and exits 1 when it printed any, else 0. A file whose
 quoting the scanner does not follow to its end is itself a finding (`unparsed`). An error of the scanner's own exits 2.
 
 What is read: each file that sets errexit, sources the harness, which sets it, or sits in `lib/`, whose files are
-sourced under it. A function is known in its own file and in each file whose `source` line names that file.
+sourced under it. A function is known in its own file and in each file whose `source` line names that file; where two
+scanned files share the name, the one in a `lib` directory is meant, and every one of them where none is.
 
 What counts as guarded, and is not reported: a command under `if`, `elif`, `while`, `until` or `!`, one with a `&&`
 or `||` after it, one in the background, one inside a command or process substitution, and one after `set +e`, each
 for a command inside a group or a compound that is guarded as well. A chain ending in `|| ...` takes the status of
 that last command and is not reported. A function every call of which is guarded runs without errexit, so what
-its body holds is not reported.
+its body holds is not reported. Each branch of a compound a function ends on is read, and not which one a call takes.
 
 What it does not follow, so a clean report is not a proof: a status the command after a bare call reads (`f; rc=$?`),
 a function called by a name held in a variable, through a trap or from a `bash -c` body, a `source` of a name held in
-a variable, and control flow. `set +e` is read by position in the file.
+a variable, a `coproc`, and control flow. `set +e` is read by position in the file.
 """
 import importlib.util
 import os
@@ -42,75 +46,138 @@ pipefail_readers = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pipefail_readers)
 
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
-FUNCTION = re.compile(r"(?:function[ \t]+)?([A-Za-z_][A-Za-z0-9_:.-]*)[ \t]*\([ \t]*\)[ \t\n]*")
+FUNCTION = re.compile(r"(?:function[ \t]+([A-Za-z0-9_:.-]+)[ \t]*(?:\([ \t]*\))?|([A-Za-z_][A-Za-z0-9_:.-]*)[ \t]*\([ \t]*\))"
+                      r"[ \t\n]*(?=[{(])")
+REDIRECTION = re.compile(r"(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9]+)?(?:<<<|<<-?|<>|>>|>\||[<>]&|[<>](?!\())|&>>?")
 SETS_ERREXIT = re.compile(r"set[ \t]+(?:-[a-z]*e[a-z]*|-o[ \t]+errexit)(?![a-z])")
 CLEARS_ERREXIT = re.compile(r"set[ \t]+(?:\+[a-z]*e[a-z]*|\+o[ \t]+errexit)(?![a-z])")
 SOURCED = re.compile(r"^[ \t]*(?:source|\.)[ \t].*?([A-Za-z0-9_.-]+\.sh)", re.M)
 NUMBERED = re.compile(r"-[A-Za-z]*n|--line-number$")
+TESTS = ("[[ ", "[ ", "test ", "((")
 CAPTURED = "captured"
-CLOSERS = {"fi": "if", "done": "loop", "esac": "case", "}": "group"}
+CLOSERS = ("fi", "done", "esac", "}")
+
+
+class Ends:
+    """What the status of a list, a compound or a function can come from: the offsets of the chains and the numbered
+    searches it can end on, and the names of the commands it can end with."""
+
+    def __init__(self, chains=(), searches=(), tails=()):
+        self.chains, self.searches, self.tails = list(chains), list(searches), list(tails)
+
+    def add(self, other):
+        self.chains += other.chains
+        self.searches += other.searches
+        self.tails += other.tails
+
+
+class Block:
+    """The state of one group, compound or function body while its commands are read."""
+
+    def __init__(self, kind, name=None):
+        self.kind, self.name = kind, name
+        self.condition = self.pattern = self.negated = False
+        self.closed = False         # a compound has ended and only its redirections may follow
+        self.awaiting = False       # a `|` was read, so a line feed does not end the list
+        self.stages, self.pipelines = [], []
+        self.last = Ends()          # the last list of the branch being read
+        self.ends = Ends()          # the last lists of the branches read
+        self.calls, self.captures = [], []
+
+    def end_branch(self):
+        self.ends.add(self.last)
+        self.last = Ends()
 
 
 class Commands:
-    """The commands of one span at one nesting level: what each list ends on, and the commands errexit applies to."""
+    """The commands of one span at one nesting level: what it can end on, and the commands errexit applies to."""
 
     def __init__(self, source, start, end, level):
         self.source = source
         self.calls = []         # (name, offset, function, guarded): each command word, and the function it sits in;
                                 # guarded is CAPTURED for a call whose status an unguarded assignment takes
-        self.anchors = []       # (offset, function): each unguarded assignment that captures a numbered grep
-        self.functions = {}     # name -> offset of the chain its body ends on, or None
-        self.last = None        # the last list: {"chain": offset or None, "pipeline": the words of its last pipeline}
+        self.captures = []       # ((shape, offset), function): each unguarded assignment of a substitution ending on one
+        self.functions = {}     # name -> Ends
+        self.ends = Ends()
         self._read(start, end, level)
 
     def _read(self, start, end, level):
         mask, depth = self.source.mask, self.source.depth
-        blocks = [new_block("span", None)]
-        words, i = [], start
+        blocks = [Block("span")]
+        words, operands, i = [], [], start
+
+        def is_word_end(at):
+            return depth[at] == level and (mask[at] in " \t\n;&|" or mask[at] in "<>" and mask[at + 1:at + 2] != "(")
 
         def end_command():
-            if words and not blocks[-1]["closed"]:      # the words after a compound are its redirections
-                blocks[-1]["stages"].append({"words": words[:], "compound": None})
+            block = blocks[-1]
+            if block.closed:
+                block.stages[-1]["operands"] += operands
+            elif words or operands:
+                block.stages.append({"words": words[:] or operands[:1], "operands": operands[:], "compound": None})
+            if words or operands or block.closed:
+                block.awaiting = False
             words.clear()
-            blocks[-1]["closed"] = False
+            operands.clear()
+            block.closed = False
 
         def end_pipeline(operator):
             end_command()
             block = blocks[-1]
-            if block["stages"]:
-                block["pipelines"].append({"stages": block["stages"], "negated": block["negated"], "then": operator})
-            block["stages"], block["negated"] = [], False
+            if block.stages:
+                block.pipelines.append({"stages": block.stages, "negated": block.negated, "then": operator})
+            block.stages, block.negated = [], False
 
         def end_list(background=False):
             end_pipeline(None)
             block = blocks[-1]
-            if block["pipelines"]:
+            if block.pipelines:
                 self._close_list(block, background)
-            block["pipelines"] = []
+            block.pipelines = []
 
-        def open_block(kind, name=None):
-            blocks.append(new_block(kind, name))
+        def add_compound(block):
+            end_command()
+            blocks[-1].stages.append({"words": [], "operands": [], "compound": block})
+            blocks[-1].closed = True
 
         def close_block():
             end_list()
             block = blocks.pop()
-            if block["kind"] == "function":
-                self.functions[block["name"]] = block["last"]["chain"] if block["last"] else None
-                self._keep(block, block["name"])
-                return
-            blocks[-1]["stages"].append({"words": [], "compound": block})
-            blocks[-1]["closed"] = True
+            block.end_branch()
+            if block.kind == "function":
+                self.functions[block.name] = block.ends
+                self._keep(block, block.name)
+            else:
+                add_compound(block)
+
+        def read_subshell(block, opening):
+            """Read the `( ... )` at `opening` into `block`, and return the offset after it."""
+            close = self.source.closing(opening, end)
+            inner = Commands(self.source, opening + 1, close, level + 1)
+            self.functions.update(inner.functions)
+            block.ends = inner.ends
+            block.calls = [(name, at, guarded) for name, at, _, guarded in inner.calls]
+            block.captures = [at for at, _ in inner.captures]
+            return close + 1
 
         while i < end:
             c = mask[i]
+            block = blocks[-1]
             if i in self.source.heredocs:
                 i = self.source.heredocs[i]
                 continue
-            if depth[i] == level and not words:
+            if depth[i] == level and not words and not block.pattern:
                 m = FUNCTION.match(mask, i)
-                if m and mask[m.end():m.end() + 1] == "{":
-                    open_block("function", m.group(1))
-                    i = m.end() + 1
+                if m:
+                    name = m.group(1) or m.group(2)
+                    if mask[m.end()] == "{":
+                        blocks.append(Block("function", name))
+                        i = m.end() + 1
+                    else:
+                        body = Block("function", name)
+                        i = read_subshell(body, m.end())
+                        self.functions[name] = body.ends
+                        self._keep(body, name)
                     continue
             if depth[i] == level and c in " \t":
                 i += 1
@@ -119,161 +186,166 @@ class Commands:
                 while i < end and mask[i] != "\n":      # a comment; a quoted `#` opens on its quote
                     i += 1
                 continue
+            m = REDIRECTION.match(mask, i) if depth[i] == level else None
+            if m:
+                i = m.end()
+                while i < end and mask[i] in " \t":
+                    i += 1
+                operand = i
+                while i < end and not is_word_end(i):
+                    i += 1
+                operands.append((operand, i))
+                continue
             if depth[i] == level and c in "\n;&|":
                 two = mask[i:i + 2]
                 if two in ("&&", "||"):
                     end_pipeline(two)
                     i += 2
-                elif two == ";;" or two == ";&":
+                elif two in (";;", ";&"):
                     end_list()
-                    blocks[-1]["pattern"] = blocks[-1]["kind"] == "case"
+                    block.end_branch()
+                    block.pattern = block.kind == "case"
                     i += 2
                 elif c == "|":
                     end_command()
+                    block.awaiting = True
                     i += 1 + (two == "|&")
                 elif c == ";" and self.source.text[i] == ")":
                     words.clear()               # the words before it are a case arm's pattern
-                    blocks[-1]["pattern"] = False
+                    block.pattern = False
                     i += 1
-                elif c == "\n" and not words and not blocks[-1]["stages"]:
+                elif c == "\n" and (block.pattern or not words and not operands and (block.awaiting or not block.stages)):
                     i += 1                      # a blank line, or the line feed after `&&`, `||` or `|`
-                elif c == "\n" and blocks[-1]["pattern"]:
-                    i += 1
                 else:
                     end_list(background=c == "&")
                     i += 1
                 continue
             if depth[i] == level and c == "(" and not words:
-                close = self.source.closing(i, end)
-                inner = Commands(self.source, i + 1, close, level + 1)
-                self.functions.update(inner.functions)
-                group = new_block("group", None)
-                group.update(last=inner.last, anchors=[at for at, _ in inner.anchors],
-                             calls=[(name, at, guarded) for name, at, _, guarded in inner.calls])
-                blocks[-1]["stages"].append({"words": [], "compound": group})
-                blocks[-1]["closed"] = True
-                i = close + 1
+                group = Block("group")
+                i = read_subshell(group, i)
+                add_compound(group)
                 continue
             word_start = i
-            while i < end and not (depth[i] == level and mask[i] in " \t\n;&|"):
-                if mask[i] == "&" or (mask[i] in "<>" and mask[i + 1:i + 2] == "&"):
-                    i += 1                      # a descriptor's `>&2`
+            while i < end and not is_word_end(i):
                 i += 1
-                if i < end and mask[i] == "&" and mask[i - 1] in "<>":
-                    i += 1
             word = mask[word_start:i]
-            if not words and not blocks[-1]["pattern"]:
+            if not words and not block.pattern:
                 if word == "!":
-                    blocks[-1]["negated"] = True
+                    block.negated = not block.negated
                     continue
-                if word in ("time", "function"):
+                if word == "time":
                     continue
-                if word in ("if", "while", "until", "for", "select"):
-                    open_block("if" if word == "if" else "loop")
-                    blocks[-1]["condition"] = True
+                if word in ("if", "while", "until", "for", "select", "case", "{"):
+                    opened = Block("group" if word == "{" else word)
+                    opened.condition = word not in ("case", "{")
+                    opened.pattern = word == "case"
+                    blocks.append(opened)
                     continue
                 if word in ("then", "do"):
                     end_list()
-                    blocks[-1]["condition"] = False
+                    block.condition = False
                     continue
                 if word in ("else", "elif"):
                     end_list()
-                    blocks[-1]["condition"] = word == "elif"
+                    block.end_branch()
+                    block.condition = word == "elif"
                     continue
-                if word == "case":
-                    open_block("case")
-                    blocks[-1]["pattern"] = True
-                    continue
-                if word == "{":
-                    open_block("group")
-                    continue
-            if word in CLOSERS and (not words or blocks[-1]["pattern"]) and len(blocks) > 1:
+            if word in CLOSERS and (not words or block.pattern) and len(blocks) > 1:
                 words.clear()
-                blocks[-1]["pattern"] = False
+                block.pattern = False
                 close_block()
                 continue
             words.append((word_start, i))
         while len(blocks) > 1:
             close_block()
         end_list()
-        self.last = blocks[0]["last"]
+        blocks[0].end_branch()
+        self.ends = blocks[0].ends
         self._keep(blocks[0], None)
 
     def _close_list(self, block, background):
-        """Read one list: record what errexit applies to in it, and what the block ends on."""
-        pipelines = block["pipelines"]
-        for pipeline in pipelines:
-            guarded = background or block["condition"] or pipeline["negated"] or pipeline["then"] is not None
+        """Read one list: record what errexit applies to in it, and what the branch ends on."""
+        for pipeline in block.pipelines:
+            guarded = background or block.condition or pipeline["negated"] or pipeline["then"] is not None
             for stage in pipeline["stages"]:
+                self._read_substitutions(block, stage["operands"])
                 if stage["compound"] is not None:
                     inner = stage["compound"]
-                    block["calls"] += [(name, at, True if guarded else inside) for name, at, inside in inner["calls"]]
-                    block["anchors"] += [] if guarded else inner["anchors"]
+                    block.calls += [(name, at, True if guarded else inside) for name, at, inside in inner.calls]
+                    block.captures += [] if guarded else inner.captures
                 else:
-                    unread = guarded or self.source.is_errexit_off(stage["words"][0][0])
-                    self._read_command(block, stage["words"], unread)
-        if block["condition"]:
+                    self._read_command(block, stage["words"], guarded or self.source.is_errexit_off(stage["words"][0][0]))
+        if block.condition:
             return
-        final = pipelines[-1]
-        chain = None
-        if len(pipelines) > 1 and pipelines[-2]["then"] == "&&":
-            chain = first_offset(pipelines[0])
-        elif len(final["stages"]) == 1 and final["stages"][0]["compound"] is not None:
-            last = final["stages"][0]["compound"]["last"]
-            chain = last["chain"] if last else None
-        block["last"] = {"chain": chain, "pipeline": final}
+        block.last = Ends()
+        final = block.pipelines[-1]
+        if len(block.pipelines) > 1 and block.pipelines[-2]["then"] == "&&":
+            block.last.chains.append(first_offset(block.pipelines[0]))
+        elif not background and not final["negated"]:
+            # Under pipefail a pipeline takes the status of any stage that failed.
+            for stage in final["stages"]:
+                command = self._command_word(stage["words"])
+                if stage["compound"] is not None:
+                    block.last.add(stage["compound"].ends)
+                elif command:
+                    block.last.tails.append(self.source.mask[slice(*command)])
+                else:       # an assignment, which takes the status of its last substitution
+                    captured = self._read_substitutions(Block("span"), stage["words"])
+                    block.last.add(captured.ends if captured else Ends())
+            if is_numbered_search(self.source, final["stages"][0]["words"]):
+                block.last.searches.append(final["stages"][0]["words"][0][0])
+
+    def _command_word(self, words):
+        """Return the span of the word that names the command, or None for assignments alone."""
+        return next((span for span in words if not ASSIGNMENT.match(self.source.mask, *span)), None)
 
     def _read_command(self, block, words, guarded):
-        """Record the command `words` calls, or the numbered search an assignment captures."""
-        spans = [span for span in words if not ASSIGNMENT.match(self.source.mask, *span)]
-        if spans:
-            start, end = spans[0]
-            block["calls"].append((self.source.mask[start:end], start, guarded))
+        """Record the command `words` calls, or what an assignment captures."""
+        command = self._command_word(words)
+        if command:
+            block.calls.append((self.source.mask[slice(*command)], command[0], guarded))
+            self._read_substitutions(block, words)
             return
-        captured = self.source.last_substitution(words)
-        if captured is None:
+        last = self._read_substitutions(block, words)
+        if last is None or guarded:
             return
-        inner = Commands(self.source, *captured)
-        stages = inner.last["pipeline"]["stages"] if inner.last and not guarded else []
-        statuses = {stage["words"][0][0] for stage in stages if stage["words"]}
-        block["calls"] += [(name, at, CAPTURED if at in statuses else True) for name, at, _, _ in inner.calls]
-        if not guarded and inner.last and is_numbered_search(self.source, inner.last["pipeline"]):
-            block["anchors"].append(words[0][0])
+        block.calls += [(name, words[0][0], CAPTURED) for name in last.ends.tails]
+        block.captures += [("anchor", words[0][0])] * bool(last.ends.searches)
+        # `x="$(cd "${dir}" && pwd)"` is to end the file where it fails. A chain that opens on a test is false for each
+        # case that has no work in it.
+        if any(self.source.text.startswith(TESTS, at) for at in last.ends.chains):
+            block.captures.append(("chain", words[0][0]))
+
+    def _read_substitutions(self, block, spans):
+        """Record each call a substitution among the spans makes, all of them guarded, and return the last one read."""
+        last = None
+        for opening in self.source.substitutions(spans):
+            last = Commands(self.source, opening + 1, self.source.closing(opening, len(self.source.mask)),
+                            self.source.depth[opening + 1])
+            block.calls += [(name, at, True) for name, at, _, _ in last.calls]
+        return last
 
     def _keep(self, block, function):
-        self.calls += [(name, at, function, guarded) for name, at, guarded in block["calls"]]
-        self.anchors += [(at, function) for at in block["anchors"]]
-
-
-def new_block(kind, name):
-    """Return the state of one group, compound or function body."""
-    return {"kind": kind, "name": name, "condition": False, "pattern": False, "negated": False, "closed": False,
-            "stages": [], "pipelines": [], "last": None, "calls": [], "anchors": []}
+        self.calls += [(name, at, function, guarded) for name, at, guarded in block.calls]
+        self.captures += [(at, function) for at in block.captures]
 
 
 def first_offset(pipeline):
-    """Return the offset a pipeline starts at; a compound has no word of its own, so its last chain's stands in."""
-    for stage in pipeline["stages"]:
-        if stage["words"]:
-            return stage["words"][0][0]
-        last = stage["compound"]["last"]
-        if last:
-            return last["chain"] if last["chain"] is not None else first_offset(last["pipeline"])
-    return 0
+    """Return the offset a pipeline starts at; a compound has no word of its own, so its first call's stands in."""
+    stage = pipeline["stages"][0]
+    if stage["words"]:
+        return stage["words"][0][0]
+    return min([at for _, at, _ in stage["compound"].calls], default=0)
 
 
-def is_numbered_search(source, pipeline):
-    """Succeed when the pipeline opens with `grep` and an option that prints line numbers."""
-    words = [source.text[start:end] for start, end in pipeline["stages"][0]["words"]]
+def is_numbered_search(source, spans):
+    """Succeed when the command is `grep` with an option that prints line numbers."""
+    words = [source.text[start:end] for start, end in spans]
     while words and (words[0] in ("command", "builtin") or ASSIGNMENT.match(words[0])):
         words.pop(0)
     if not words or words[0].rsplit("/", 1)[-1] not in pipefail_readers.GREP_NAMES:
         return False
-    options = []
-    for word in words[1:]:
-        if word == "--":
-            break
-        options.append(word)
+    options = words[1:words.index("--")] if "--" in words else words[1:]
     return any(NUMBERED.match(word) for word in options)
 
 
@@ -287,11 +359,12 @@ class Source:
         self.mask, self.depth, _ = pipefail_readers.mask_shell(self.text, mask_newlines=True, heredocs=spans)
         self.heredocs = dict(spans)
         self.path = path
-        self.sourced = {name for name in SOURCED.findall(self.text)}
+        self.is_library = os.path.basename(os.path.dirname(os.path.abspath(path))) == "lib"
+        self.sourced = set(SOURCED.findall(self.text))
         self.switches = sorted([(m.start(), False) for m in SETS_ERREXIT.finditer(self.mask)]
                                + [(m.start(), True) for m in CLEARS_ERREXIT.finditer(self.mask)])
         self.runs_under_errexit = (any(not off for _, off in self.switches) or "harness.sh" in self.sourced
-                                   or os.path.basename(os.path.dirname(os.path.abspath(path))) == "lib")
+                                   or self.is_library)
         self.commands = Commands(self, 0, len(self.text), 0)
 
     def is_errexit_off(self, at):
@@ -305,19 +378,15 @@ class Source:
             k += 1
         return k
 
-    def last_substitution(self, words):
-        """Return (start, end, level) of the last `$(...)` among an assignment's words, whose status it takes."""
-        found = None
-        level = self.depth[words[0][0]]
-        for start, end in words:
+    def substitutions(self, spans):
+        """Yield the offset of the `(` of each command or process substitution the spans hold, outermost ones alone."""
+        for start, end in spans:
             k = start
             while k < end:
-                if self.depth[k] == level and self.mask.startswith("$(", k):
-                    close = self.closing(k + 1, end)
-                    found = (k + 2, close, level + 1)
-                    k = close
+                if self.depth[k] == self.depth[start] and self.mask[k] in "$<>" and self.mask[k + 1:k + 2] == "(":
+                    yield k + 1
+                    k = self.closing(k + 1, len(self.mask))
                 k += 1
-        return found
 
     def line(self, at):
         return self.text.count("\n", 0, at) + 1
@@ -326,56 +395,70 @@ class Source:
         return " ".join(self.text[at:self.text.find("\n", at)].split())[:120]
 
 
+def resolve_functions(source, sources):
+    """Return {function: [the file defining it, ...]} for the functions `source` can call."""
+    known = {}
+    for name in source.sourced:
+        named = [other for other in sources if other is not source and os.path.basename(other.path) == name]
+        for library in [other for other in named if other.is_library] or named:
+            for function in library.commands.functions:
+                known.setdefault(function, []).append(library)
+    known.update({function: [source] for function in source.commands.functions})
+    return known
+
+
 def find_ends(sources):
     """Yield (path, line, shape, what) for each finding over the files, read together."""
-    by_name = {os.path.basename(source.path): source for source in sources}
-    called = {}         # (path, function) -> [guarded, ...] over every file that knows the function
-    bare = {}           # (path, function) -> its first call whose status ends the file
+    uses = {}           # (path, function) -> [(source, function it is called in, guarded, offset), ...]
+    known = {source.path: resolve_functions(source, sources) for source in sources}
+    functions = {(source.path, name): (source, ends) for source in sources
+                 for name, ends in source.commands.functions.items()}
     for source in sources:
-        known = {}
-        for name in source.sourced:
-            if name in by_name and by_name[name] is not source:
-                known.update({function: by_name[name] for function in by_name[name].commands.functions})
-        known.update({function: source for function in source.commands.functions})
-        source.known = known
         for name, at, function, guarded in source.commands.calls:
-            if name in known:
-                called.setdefault((known[name].path, name), []).append((source, function, guarded, at))
-    reached = set()     # functions errexit applies in: called bare, or never called where the scan reads
+            for definer in known[source.path].get(name, ()):
+                uses.setdefault((definer.path, name), []).append((source, function, guarded, at))
+    # Functions errexit applies in: called as a command of their own where it applies, or not called in what is read.
+    reached = {key for key in functions if key not in uses}
 
-    def applies(source, function):
-        return function is None or (source.path, function) in reached
+    def is_live(use):
+        source, function, guarded, _ = use
+        return guarded is not True and source.runs_under_errexit and (function is None or (source.path, function) in reached)
 
-    for source in sources:
-        reached |= {(source.path, function) for function in source.commands.functions
-                    if (source.path, function) not in called}
     growing = True
     while growing:
-        growing = False
-        for key, uses in called.items():
-            live = [use for use in uses if use[2] is not True and use[0].runs_under_errexit and applies(use[0], use[1])]
-            if key not in reached and any(use[2] is False for use in live):     # errexit is off in a substitution
-                reached.add(key)
-                growing = True
-            if live and key not in bare:
-                bare[key] = live[0]
+        found = {key for key in functions if any(use[2] is False and is_live(use) for use in uses.get(key, ()))}
+        growing = not found <= reached
+        reached |= found
+    ending = {}         # (path, function) -> the first call whose status ends the file
+    for key in functions:
+        live = [use for use in uses.get(key, ()) if is_live(use)]
+        if live:
+            ending.setdefault(key, live[0])
+            # A captured function's status is that of the function it ends with, where errexit is off.
+            pending, seen = [(key, use) for use in live if use[2] == CAPTURED], {key}
+            while pending:
+                (path, name), use = pending.pop()
+                for tail in functions[(path, name)][1].tails:
+                    for definer in known[path].get(tail, ()):
+                        if (definer.path, tail) not in seen:
+                            seen.add((definer.path, tail))
+                            ending.setdefault((definer.path, tail), use)
+                            pending.append(((definer.path, tail), use))
+    for (path, name), (source, _, _, at) in ending.items():
+        definer, ends = functions[(path, name)]
+        call = f"{name} ends on it and is not guarded at {source.path}:{source.line(at)}"
+        for shape, offsets in (("chain", ends.chains), ("anchor", ends.searches)):
+            for offset in offsets:
+                yield path, definer.line(offset), shape, f"{call}: {definer.snippet(offset)}"
     for source in sources:
-        if not source.runs_under_errexit:
-            continue
-        for function, chain in source.commands.functions.items():
-            use = bare.get((source.path, function))
-            if chain is not None and use is not None:
-                call = f"{use[0].path}:{use[0].line(use[3])}"
-                yield (source.path, source.line(chain), "chain",
-                       f"{function} ends on it and is not guarded at {call}: {source.snippet(chain)}")
-        for at, function in source.commands.anchors:
-            if applies(source, function):
-                yield source.path, source.line(at), "anchor", source.snippet(at)
+        for (shape, at), function in source.commands.captures:
+            if source.runs_under_errexit and (function is None or (source.path, function) in reached):
+                yield source.path, source.line(at), shape, source.snippet(at)
 
 
 def main(paths):
     findings, sources = [], []
-    for path in paths:
+    for path in sorted(set(paths)):
         try:
             sources.append(Source(path))
         except (OSError, pipefail_readers.Unparsed) as error:

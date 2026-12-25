@@ -79,6 +79,18 @@ in_an_arm() {
         *) (( $# > 1 )) && pass "several" ;;             # chain
     esac
 }
+in_an_earlier_branch() {
+    if [[ "$1" == x ]]; then
+        [[ -n "$2" ]] && pass "x"             # chain
+    else :; fi
+}
+in_an_earlier_branch x ""
+in_an_earlier_arm() { case "$1" in x) [[ -n "$2" ]] && pass "x" ;; *) : ;; esac; }       # chain
+in_an_earlier_arm x "" &>/dev/null
+in_a_subshell() (
+    [[ -n "$1" ]] && pass "$1"             # chain
+)
+in_a_subshell "" 2>/dev/null
 called_in_a_function() { in_an_arm y; return 0; }
 called_in_a_function
 is_x() { [[ -n "$1" ]] && [[ "$1" == x ]]; }
@@ -92,6 +104,14 @@ answer="$(is_x y)" || answer=""
 print_if_x() { for word in "$@"; do [[ "${word}" == x ]] && { printf 'x'; return 0; }; done; }       # chain
 answer="$(print_if_x y)"
 echo "$(is_x y)"
+option="$([[ -n "$1" ]] && echo "$1")"       # chain
+directory="$(cd "$1" && pwd)"
+is_x y |
+    cat || true
+is_x y &>/dev/null || true
+is_x y &
+returns_after() { if [[ -n "$1" ]]; then [[ "$1" == x ]] && pass "x"; fi; return 0; }
+returns_after y
 ends_on_fail() { [[ -n "$1" ]] && pass "$1" || fail "$1"; }
 ends_on_fail ""
 ends_on_return() { [[ -n "$1" ]] && pass "$1"; return 0; }
@@ -122,8 +142,8 @@ FIXTURE
 want="$({ reported_lines "${chains}" chain; echo "8 chain"; } | sort -n)"
 scan "${chains}"
 if (( scan_rc == 1 )) && [[ "${report}" == "${want}" ]]; then
-    pass "the scanner reports each function that ends on a false chain and is called bare: on one line, continued, in the last branch, loop, group or arm, from a pipeline, from another function, captured by an assignment"
-    pass "and leaves alone a predicate under if, while and !, a call with || or && after it, a chain ending in || fail, a last command that is no chain, a function not called, a call after set +e"
+    pass "the scanner reports each function that ends on a false chain and is called bare: on one line, continued, in the last branch, loop, group or arm, from a pipeline, from another function, captured by an assignment, in a branch or an arm ahead of the last, in a subshell body"
+    pass "and leaves alone a predicate under if, while and !, a call with || or && after it, a chain ending in || fail, a last command that is no chain, a function not called, a call after set +e, a guard after a pipe that ends its line, a return after the branch"
 else
     fail "the chain fixture: rc=${scan_rc}, want: $(tr '\n' ',' <<<"${want}") report: ${raw}"
 fi
@@ -142,6 +162,8 @@ first=1 at="$(grep -n 'x' "${file}")"       # anchor
 if [[ -r "${file}" ]]; then
     at="$(grep -n 'x' "${file}" \
         | cut -d: -f1)"
+    at="$(grep -n 'x' "${file}" |
+        cut -d: -f1)"
 fi
 read_anchor() {
     local at
@@ -149,6 +171,15 @@ read_anchor() {
     [[ -n "${at}" ]] || fail "no x"
 }
 read_anchor
+at="$(grep -n 'x' "${file}")" 2>/dev/null       # anchor
+line_of() { grep -n -m1 -F -- "$1" "${file}" | cut -d: -f1; }       # anchor
+at="$(line_of 'x')"
+line_through() { line_of "$1"; }
+at="$(line_through 'x')"
+line_or_none() { grep -n 'x' "${file}" || true; }
+at="$(line_or_none)"
+guarded_line() { grep -n 'x' "${file}"; }
+at="$(guarded_line)" || at=""
 at="$(grep -n 'x' "${file}" | cut -d: -f1 || true)"
 at="$(grep -n 'x' "${file}" | cut -d: -f1)" || true
 at="$(grep -n 'x' "${file}" | cut -d: -f1)" || at=""
@@ -166,25 +197,29 @@ printf '%s\n' 'at="$(grep -n x f)"'
 # at="$(grep -n x f)"
 ( at="$(grep -n 'x' "${file}")" ) || true
 FIXTURE
-# The continued one opens where a comment would break it.
-want="$({ reported_lines "${anchors}" anchor; echo "11 anchor"; } | sort -n)"
+# The continued ones open where a comment would break them.
+want="$({ reported_lines "${anchors}" anchor; printf '%s anchor\n' 11 13; } | sort -n)"
 scan "${anchors}"
 if (( scan_rc == 1 )) && [[ "${report}" == "${want}" ]]; then
-    pass "the scanner reports each numbered search captured bare: in either option order, over a file or a here-string, with stages after it or none, behind command, in a function called bare"
+    pass "the scanner reports each numbered search captured bare: in either option order, over a file or a here-string, with stages after it or none, over a line that ends on the pipe, behind command, with a redirection after it, in a function called bare, as the last command of a captured one"
     pass "and leaves alone one guarded inside or outside the substitution, one in a condition, a count, a search that is not numbered, one a substitution runs, quoted text"
 else
     fail "the anchor fixture: rc=${scan_rc}, want: $(tr '\n' ',' <<<"${want}") report: ${raw}"
 fi
 
-# A function a test sources from tests/lib is known in the file that names it, and a file without errexit is not read.
-mkdir -p "${TESTDIR}/lib"
+# A function a test sources from tests/lib is known in the file that names it, whatever other file has its name
+# (tests/unit/harness.sh has the harness's), and a file without errexit is not read.
+mkdir -p "${TESTDIR}/lib" "${TESTDIR}/unit"
+printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'own_row() { return 0; }' 'own_row' > "${TESTDIR}/unit/shared.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'shared() { [[ -n "$1" ]] && pass "$1"; }' > "${TESTDIR}/lib/shared.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'source "${here}/lib/shared.sh"' 'shared ""' > "${TESTDIR}/caller.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'set -uo pipefail' 'row() { [[ -n "" ]] && pass; }' 'row' \
     'at="$(grep -n x f)"' > "${TESTDIR}/lenient.sh"
-scan "${TESTDIR}/lib/shared.sh" "${TESTDIR}/caller.sh" "${TESTDIR}/lenient.sh"
-if (( scan_rc == 1 )) && [[ "${report}" == "2 chain" && "${raw}" == "${TESTDIR}/lib/shared.sh:2:"*"${TESTDIR}/caller.sh:4:"* ]]; then
-    pass "a function of a sourced library is reported at its chain with the file that calls it, and a file without errexit is not read"
+scan "${TESTDIR}/unit/shared.sh" "${TESTDIR}/lib/shared.sh" "${TESTDIR}/caller.sh" "${TESTDIR}/lenient.sh"
+library_raw="${raw}"
+scan "${TESTDIR}/lib/shared.sh" "${TESTDIR}/caller.sh" "${TESTDIR}/lenient.sh" "${TESTDIR}/unit/shared.sh"
+if [[ "${raw}" == "${library_raw}" ]] && (( scan_rc == 1 )) && [[ "${report}" == "2 chain" && "${raw}" == "${TESTDIR}/lib/shared.sh:2:"*"${TESTDIR}/caller.sh:4:"* ]]; then
+    pass "a function of a sourced library is reported at its chain with the file that calls it, beside a file of the library's name and in either order, and a file without errexit is not read"
 else
     fail "the library fixture: rc=${scan_rc}, report: ${raw}"
 fi

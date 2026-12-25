@@ -804,7 +804,7 @@ fi
 # ── the script's text ─────────────────────────────────────────────────────────────────────────
 section "the installed library is read first, and no restorecon crosses an account-writable tree"
 
-read_line_number() { grep -n -m1 -F -- "$1" "${INSTALLER}" | cut -d: -f1; }
+read_line_number() { grep -n -m1 -F -- "$1" "${INSTALLER}" | cut -d: -f1 || true; }
 exec_lib_line="$(read_line_number 'source "${SANDBOX_EXEC_LIB}"')"
 relabel_lib_line="$(read_line_number 'source "${RELABEL_LIB}"')"
 sessions_lib_line="$(read_line_number 'source "${SESSIONS_LIB}"')"
