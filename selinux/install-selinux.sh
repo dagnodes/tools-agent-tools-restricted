@@ -256,10 +256,13 @@ readonly AI_TOOLS_INSTALL_SELINUX__INTERFACE_PATH="/usr/share/selinux/devel/incl
 # of the RPM's %install, so a checkout host and an RPM host hold the same package directory and the same interface;
 # a group staged here still stays OFF until enabled.
 stage_shipped_modules() {
-    local how="${1:-reuse}" module
+    local how="${1:-reuse}" module shipped
     local -a modules=()
-    mapfile -t modules < <(_shipped_modules)
-    (( ${#modules[@]} )) || die MSG-Q3Q6 "the shipped module set is empty -- is the group registry readable?"
+    # _shipped_modules dies inside the substitution alone, after a derivation that may have printed part of the set,
+    # so its status ends the run here.
+    shipped="$(_shipped_modules)" || exit 1
+    [[ -n "${shipped}" ]] || die MSG-Q3Q6 "the shipped module set is empty -- is the group registry readable?"
+    mapfile -t modules <<<"${shipped}"
     for module in "${modules[@]}"; do
         case "${how}" in
             reuse) ensure_pp "${module}.pp" ;;
@@ -365,38 +368,35 @@ _groups_needed_by() {
     printf '%s' "${out}"
 }
 
-# build_pp <module.pp> [force]: compile the named policy module from its .te/.fc source via the refpolicy Makefile, then
-# restore the .fc stub's ownership to the repo owner (the Makefile creates it as root). make reads mtimes alone,
-# so a .pp already in policy/ is read first: one built for a module version outside this host's range -- a copy
-# of the checkout from another distribution, where the .pp is newer than every source -- is compiled unconditionally
-# (`make -B`, since the intermediate under tmp/ carries the same version), with a warning naming both versions;
-# a version that cannot be read is left to make. `force` compiles unconditionally regardless, for the actions
-# that promise a recompile from source.
+# build_pp <module.pp> [force]: compile the named policy module from its .te/.fc source via the refpolicy Makefile. make
+# reads mtimes alone, so a .pp already in policy/ is read first: one built for a module version outside this host's
+# range -- a copy of the checkout from another distribution, where the .pp is newer than every source -- is compiled
+# unconditionally, with a warning naming both versions; a version that cannot be read is left to make. `force` compiles
+# unconditionally regardless, for the actions that promise a recompile from source. An unconditional compile removes
+# the module's .pp and tmp/, which holds the interfaces and intermediates of the host that built them, and runs make
+# as an ordinary build does. `make -B` is not used: the refpolicy Makefile has a recipe that writes a stub for an absent
+# .if or .fc of any .te in the directory, and `make -B` runs it over the sources that are there.
 build_pp() {
-    local pp="$1" how="${2:-}" reading="" verdict=0
-    local -a flags=()
+    local pp="$1" how="${2:-}" reading="" verdict=0 from_source=0
     require_devel "${pp}"
     if [[ "${how}" == force ]]; then
-        flags=( -B )
-        log "make -B ${pp} (recompiled from source)"
+        from_source=1
+        log "make ${pp} (recompiled from source)"
     else
         if [[ -f "${POLICY_DIR}/${pp}" ]]; then
             reading="$(ai_tools_selinux_groups__is_compiled_module_loadable "${POLICY_DIR}/${pp}")" || verdict=$?
         fi
         if (( verdict == 1 )); then
             warn MSG-F2V5 "compiled module ${pp} was built for policy module version ${reading%% *}, and this host reads ${reading#* }: recompiling it from source"
-            flags=( -B )
+            from_source=1
         else
             log "make ${pp} (rebuilt when a .te/.if/.fc is newer than the build)"
         fi
     fi
-    make -C "${POLICY_DIR}" -f /usr/share/selinux/devel/Makefile "${flags[@]}" "${pp}" 2>&1 | indented
-    # The refpolicy Makefile creates *.fc stubs as root. Fix ownership so the source file remains readable/commitable
-    # by the repo owner.
-    local base="${POLICY_DIR}/${pp%.pp}"
-    if [[ -f "${base}.fc" ]] && chown "${PROJECTS_USER}:ai-tools" "${base}.fc" 2>/dev/null; then
-        chmod 664 "${base}.fc" 2>/dev/null || true
+    if (( from_source )); then
+        rm -rf -- "${POLICY_DIR}/tmp" "${POLICY_DIR}/${pp:?}"
     fi
+    make -C "${POLICY_DIR}" -f /usr/share/selinux/devel/Makefile "${pp}" 2>&1 | indented
 }
 
 # Group validity/loaded predicates (ai_tools_selinux_groups__is_valid / _loaded) come from selinux-groups.lib.sh, shared

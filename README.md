@@ -279,6 +279,10 @@ model and every guard it applies are specified in [`CLAUDE.md`](CLAUDE.md)
 
 ## From source
 
+Install from a checkout that no agent session can modify. The installer runs
+scripts from that checkout as root. See [Install
+from source](docs/install/from-source.md).
+
 ```bash
 git clone https://github.com/dagnodes/tools-agent-tools-restricted.git
 cd tools-agent-tools-restricted

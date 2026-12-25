@@ -4,12 +4,13 @@
 # for audit2allow. RUN AS THE AGENT (claude, the ai-tools UID) from inside an approved project dir -- the kernel
 # only attributes AVCs to ai_tools_t when the calling process is in that domain.
 #
-# Pairs with selinux/avc/avc-analyze.sh, which you run as root afterwards to turn the logged denials into policy (it
-# reads the start marker this script writes).
+# Pairs with selinux/avc/avc-analyze.sh, which you run as root afterwards to sort the logged denials, from the checkout
+# you install from, with the start time this script prints. Root does not run the copy beside this script,
+# which the session can modify.
 #
 # Flow:
 #   1. (in an approved project, inside a confined claude)  bash selinux/avc/avc-testsuite.sh
-#   2. (as <you>, root)                                       sudo selinux/avc/avc-analyze.sh
+#   2. (as <you>, root)                                       the avc-analyze.sh command this script prints last
 #
 # PREFLIGHT GUARD: if this process is NOT in ai_tools_t the script ABORTS. Running it unconfined produces ZERO
 # ai_tools_t AVCs, so `ausearch -su ai_tools_t` would come back empty and you'd wrongly conclude the policy is complete.
@@ -284,7 +285,7 @@ fi
 #    is logged, which is the point of the pass, and under enforcing the access fails and the report names the group
 #    that grants it.
 #
-#    A STABLE group asserts (memfdexec, localipc, buildexec): its rule set is exercised against a workload the
+#    A STABLE group asserts (tmpmap, memfdexec, localipc, buildexec): its rule set is exercised against a workload the
 #    project supports, so a denial is a finding worth a FAIL line. An EXPERIMENTAL group reports: it is off by
 #    default and most hosts want it off, so a host running without all four would otherwise tally four failures
 #    every run for a configuration it chose.
@@ -321,6 +322,39 @@ exercise_group systemd  journalctl   "a journal read"         journalctl --no-pa
 exercise_group pkgmgmt  rpm          "rpm -qa"                rpm -qa --queryformat '%{NAME}\n'
 exercise_group netadmin firewall-cmd "firewall-cmd zone list" firewall-cmd --get-zones
 exercise_group podman   podman       "podman info"            podman info
+
+# tmpmap: a shared mapping of a file the session creates under /tmp, without PROT_EXEC, as `dotnet build` and git
+# in a /tmp working tree make. The probe prints the type the file was born with and what mmap(2) answered. A refusal
+# of that call on an ai_tools_tmp_t file reads the group as off; any other type and any other error, a file
+# that could not be created or written among them, means the mapping was not exercised, and fails without a statement
+# on the group.
+note "tmpmap: exercising a shared mapping of a /tmp file"
+_AI_TOOLS_AVC_TESTSUITE__TMPMAP_RESULT="$(python3 -I -c '
+import mmap, os, tempfile
+try:
+    fd, path = tempfile.mkstemp(dir="/tmp")
+    try:
+        os.write(fd, b"x" * 4096)
+        born = os.getxattr(fd, "security.selinux").rstrip(b"\0").decode().split(":")[2]
+        try:
+            mmap.mmap(fd, 4096, mmap.MAP_SHARED, mmap.PROT_READ).close()
+            answer = "mapped"
+        except PermissionError:
+            answer = "refused"
+    finally:
+        os.close(fd)
+        os.unlink(path)
+    print(born, answer)
+except Exception as error:
+    print("%s: %s" % (type(error).__name__, error))' 2>&1)"
+case "${_AI_TOOLS_AVC_TESTSUITE__TMPMAP_RESULT}" in
+  "ai_tools_tmp_t mapped")
+    pass "tmpmap: a /tmp file was mapped shared" ;;
+  "ai_tools_tmp_t refused")
+    fail "tmpmap: the shared mapping of a /tmp file was denied -- dotnet build and git in a /tmp working tree need it (enable-group tmpmap)" ;;
+  *)
+    fail "the shared mapping of an ai_tools_tmp_t file was not exercised (the probe answered '${_AI_TOOLS_AVC_TESTSUITE__TMPMAP_RESULT:-no output}')" ;;
+esac
 
 # memfdexec: the double-mapped W^X JIT path -- write generated code through a read-write mapping of an anonymous memfd,
 # then execute it from a second PROT_EXEC mapping. Probed directly rather than through a toolchain, so the section runs
@@ -543,13 +577,13 @@ echo
 note "DONE. Exercised: create, modify, temp(+assert/detect), git(+mv), secret-quarantine, net allow/deny, user-manager bus, ptys."
 cat <<EOF
 
-Next -- as <you> (root), turn the logged denials into policy:
+Next -- as <you> (root), sort the logged denials. In the checkout you install
+from, which no agent session can modify:
 
-    sudo ${DIR}/avc-analyze.sh
+    sudo bash selinux/avc/avc-analyze.sh -ts ${START}
 
-  or equivalently, by hand:
-
-    sudo ausearch -m AVC -su ai_tools_t -ts "${START}" | audit2allow -R
+  Only a denial it lists under NEW is a candidate for ai_tools.te. One
+  under EXPECTED GROUP-DISABLED belongs to an optional group.
 
   The secret-quarantine NOTICE lands at THIS turn's end (Stop sweep), so let the
   turn finish before analysing. Re-run this script + analyze until avc-analyze.sh

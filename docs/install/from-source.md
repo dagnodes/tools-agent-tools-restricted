@@ -8,6 +8,33 @@ install (see the README) automates all of it; `install.sh` automates everything
 from step 4 on, and `atr admin system bootstrap`, which it deploys, provisions
 the toolchain in step 3.
 
+**Use a separate, trusted checkout for installation.**
+
+Install, reinstall and uninstall from a checkout that no agent session can
+modify. This also applies when building packages locally.
+
+The installer runs scripts and compiles SELinux policy as root. Locally built
+packages also carry scripts that run as root. An agent that can modify
+the checkout can therefore influence what root executes.
+
+If you develop in a claimed project, create a separate clone outside all
+claimed projects.
+
+```bash
+git clone https://github.com/dagnodes/tools-agent-tools-restricted.git ~/ai-tools-install
+cd ~/ai-tools-install
+```
+
+Before subsequent installations, update the trusted clone.
+
+```bash
+git -C ~/ai-tools-install pull
+```
+
+**Why a separate clone?** A linked Git worktree shares configuration
+with the claimed checkout. A directory copy can carry over that configuration
+and the permissions granted to agents. A fresh clone avoids both problems.
+
 Use one route per host. On a host that has the `ai-tools-*` packages,
 `install.sh` warns before it writes: each package file it replaces then reads
 as content drift in `rpm -V` and in `atr admin system layout`, and the next
@@ -25,11 +52,6 @@ older than the published release of the same version. The packages are
 unsigned, so `--nogpgcheck` lets this one transaction install them on a host
 that checks signatures on local files. `dnf upgrade` replaces only the packages
 the host already has.
-
-```bash
-git clone https://github.com/dagnodes/tools-agent-tools-restricted.git
-cd tools-agent-tools-restricted
-```
 
 Set the recurring identities once, in the shell you run these steps
 in, so every command pastes verbatim (the full naming spec is in [Naming
@@ -250,9 +272,6 @@ version's hook declarations, and the next `atr admin system post-upgrade`
 compares each kept file with the older version's copy, listing what the newer
 one had added as the file's own. `sudo ./install.sh check-tree` prints both
 verdicts without installing.
-
-Whether the checkout is registered as a project is the CLI's business,
-and the install leaves that entry as it finds it.
 
 Enrol each further login user as an operator (ai-ops membership, project
 registry seed):

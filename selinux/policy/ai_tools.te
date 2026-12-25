@@ -637,7 +637,8 @@ dontaudit ai_tools_t unconfined_t:unix_stream_socket connectto;
 #   - Resolve uid/gid (auth_use_nsswitch)
 #
 # ENFORCING. The bring-up loop confirmed the rule set on the live box; there is no `permissive ai_tools_handback_t;`
-# line. The domain transition runs under NNP (see the nnp_transition grant), forced by the unit's SystemCallFilter.
+# line. The domain transition runs under NNP (see the nnp_transition grant), forced by the unit's NoNewPrivileges=yes
+# and SystemCallFilter=.
 ########################################
 
 # init_daemon_domain sets up the init_t -> ai_tools_handback_t transition on exec of the ai_tools_handback_exec_t

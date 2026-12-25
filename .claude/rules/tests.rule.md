@@ -133,7 +133,8 @@ run or one without an exit status read as clean. A tool bash's PATH search did n
 reads as permitted from the reader's own output, and a failed D-Bus call as denied, or absent, from the bus name's
 owner, with `busctl` a shell function serving each reply shape. A copy of `avc-analyze.sh` runs over one fixture record
 at a time: each of the probe's deliberate attempts files as a probe under `--probe-run` and as NEW without it,
-and a record differing in its command or its permission stays NEW under the flag.
+and a record differing in its command or its permission stays NEW under the flag. The window start the root half hands
+the analyzer is held, under a day-first locale, to the instant its own search of the audit log starts at.
 
 ## What a test asserts about a message
 
@@ -1062,6 +1063,16 @@ fail direction: a module the store still lists after the transaction is a refusa
 `permissive_<domain>` module must be named with its removal and a longer name must not read as it, and the script's text
 is held to capturing the listing in `_list_loaded_ai_tools_modules` alone. The `list-groups` arm, read
 out of the script's dispatch, is run over the same kind of listing and must report the loaded core and a loaded group.
+
+`install-selinux-build.sh` beside it runs the script's compile, extracted the same way, over a fixture policy directory,
+and holds what a compile leaves in the checkout: a plain one, a forced one and one after a module-version mismatch
+do not call `chown` or `chmod`, whether the module's `.fc` is a file or a link. With the real refpolicy Makefile
+over a copy of one module, a forced compile and one after a module-version mismatch write the `.pp` and the interface
+collection again and leave each source with the bytes and the modification time it had, behind a control that a plain
+second build does not write the `.pp`; where the Makefile is absent, or in a confined session with the `tmpmap` group
+off, that section is a skip. The stage is driven over a fixture derivation of the shipped set: one that prints a name
+and exits 1 ends it with no module compiled and no file staged, beside one that exits 0 and an empty one
+as the controls.
 
 `spec-selinux-erase.sh` runs the `ai-tools-selinux` `%postun` the same way, its body read as RPM parses it (`rpmspec -P`
 where the host has it) and run under `/bin/sh` with the session reader and the store tools stubbed as recorders:

@@ -9,6 +9,13 @@ and withdraw it, so a host seeds it once and links it into every agent.
 ```bash
 mkdir src/usr/share/ai-tools/skills/ai-tools-<name>
 $EDITOR src/usr/share/ai-tools/skills/ai-tools-<name>/SKILL.md
+```
+
+Before installing, make sure your reviewed changes are present in a checkout
+that no agent session can modify. Run the installation command
+from that checkout. See [Install from source](../install/from-source.md).
+
+```bash
 sudo ./install.sh install
 ```
 
