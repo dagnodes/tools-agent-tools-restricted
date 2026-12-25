@@ -1499,8 +1499,10 @@ drive_rows() {
     seed "@ ${R}/pe"; cli_stub_reset; cli_stub_fail_status ai-tools-relabel 4
     drive cli ai-tools.projects.unclaim "$(f yes)" "${R}/pe"
     expect "an unclaim whose revert left hardlinked paths exits non-zero" rc_not0
-    expect "that unclaim says the label was not reverted on every path" out_has_text "was not reverted on every path"
+    expect "that unclaim says some labels could not be reverted" out_has_text "Some SELinux labels could not be reverted"
     expect "that unclaim does not print a revert to run"              out_lacks_text "ai-tools-relabel --remove"
+    expect "that unclaim says the entry was removed"                  out_has_text "Removed ${R}/pe from "
+    expect "that unclaim does not say what can launch there"          out_lacks_text "no session can launch"
     expect "that unclaim still hands the tree back"                   cli_called ai-tools-unclaim "^${R}/pe${T}"
     expect "that unclaim still drops the entry"                       st_is "${R}/pe" absent
     seed "@ ${R}/pe"; cli_stub_reset; cli_stub_fail_status ai-tools-relabel 6
@@ -1508,9 +1510,41 @@ drive_rows() {
     expect "an unclaim whose tree walker could not run exits non-zero" rc_not0
     expect "that unclaim says the walker could not run"               out_has_text "the tree walker could not run"
     expect "that unclaim prints the helper's re-run"                  out_has_text "ai-tools-relabel --remove ${R}/pe"
-    expect "that unclaim does not read as a partial revert"           out_lacks_text "was not reverted on every path"
+    expect "that unclaim does not read as a partial revert"           out_lacks_text "Some SELinux labels could not be reverted"
+    expect "that unclaim says the entry was removed"                  out_has_text "Removed ${R}/pe from "
+    expect "that unclaim says the revert did not complete"            out_has_text "The SELinux label revert did not complete"
+    expect "that close names the retry it means"                      out_has_text "run the ai-tools-relabel --remove command shown above"
+    expect "that unclaim does not say what can launch there"          out_lacks_text "no session can launch"
     expect "that unclaim still hands the tree back"                   cli_called ai-tools-unclaim "^${R}/pe${T}"
     expect "that unclaim still drops the entry"                       st_is "${R}/pe" absent
+    # A safe.directory removal that fails prints a command of its own after the revert's, so the close names the one it
+    # means.
+    seed "@ ${R}/pe"; seed_gc "${R}/pe"; cli_stub_reset
+    cli_stub_fail_status ai-tools-relabel 6; cli_stub_fail ai-tools-safedir
+    drive cli ai-tools.projects.unclaim "$(f yes)" "${R}/pe"
+    expect "an unclaim whose revert and safe.directory removal fail exits non-zero" rc_not0
+    expect "it prints the revert's command"                           out_has_text "ai-tools-relabel --remove ${R}/pe"
+    expect "it prints the safe.directory removal's command"           out_has_text "ai-tools-safedir --remove ${R}/pe"
+    expect "its close names the revert's command as the one to run"   out_has_text "run the ai-tools-relabel --remove command shown above"
+    expect "it still drops the entry"                                 st_is "${R}/pe" absent
+    # A project nested in another one stays covered by the enclosing entry once its own is dropped, and a batch
+    # over an ancestor closes each project by itself, so neither close says what can launch.
+    local relabel_exit_status
+    for relabel_exit_status in 4 6; do
+        seed "@ ${R}/parent" "@ ${R}/parent/p1"; cli_stub_reset; cli_stub_fail_status ai-tools-relabel "${relabel_exit_status}"
+        drive cli ai-tools.projects.unclaim "$(f yes)" "${R}/parent/p1"
+        expect "a nested unclaim over relabel status ${relabel_exit_status} exits non-zero" rc_not0
+        expect "it drops the nested entry"                            st_is "${R}/parent/p1" absent
+        expect "control: the enclosing entry stays enabled"           st_is "${R}/parent" enabled
+        expect "it says the nested entry was removed"                 out_has_text "Removed ${R}/parent/p1 from "
+        expect "it does not say that no session can launch there"     out_lacks_text "no session can launch"
+    done
+    seed "@ ${R}/parent/p1" "@ ${R}/parent/p2"; cli_stub_reset; cli_stub_fail_status ai-tools-relabel 6
+    drive cli ai-tools.projects.unclaim "$(f yes)" "${R}/parent"
+    expect "an ancestor unclaim over a failed revert exits non-zero"  rc_not0
+    expect "it says the first project's entry was removed"            out_has_text "Removed ${R}/parent/p1 from "
+    expect "it says the second project's entry was removed"           out_has_text "Removed ${R}/parent/p2 from "
+    expect "it does not say that no session can launch at either"     out_lacks_text "no session can launch"
     RUN_EXTRA_ENV=()
 
     # A hand-back that did not run leaves the entry disabled rather than dropped, so the unclaim that completes

@@ -5656,14 +5656,15 @@ resolve_verb_target() {
 # a hand-back that was wanted and cannot run, whose reason is already on the screen, and other text is that reason
 # (a `%` or a covering line the hand-back cannot run under). The allowlist line is dropped, except where a hand-back
 # that was wanted did not run, whatever the reason: that leaves the line disabled, and <retry-command> -- the unclaim
-# that completes the reversal once the reason is cleared -- is printed: disabling ends with no session able to start
-# here, as a drop does, and keeps the line that run hands back under, where a dropped line would leave
-# `projects enable`, `projects handback` and ai-tools-unclaim each refusing a path the registry no longer names.
-# Best-effort except for the allowlist line: every other step warns and the pass goes on, while a drop
-# that did not apply refuses (unreg_allow) and a disable that did not apply returns 1 without the ✓, since either leaves
-# a session able to start here. A label reversal that did not apply, or that left hardlinked paths at their type,
-# returns 1 without the ✓ as well, after the hand-back and the registry reversal, which run either way (cli.rule.md,
-# ref-section-m5n5): a reversal that did not apply prints the helper's re-run, which acts on a path no entry names.
+# that completes the reversal once the reason is cleared -- is printed: a `%` line refuses every launch here, and keeps
+# the line that run hands back under, where a dropped line would leave `projects enable`, `projects handback`
+# and ai-tools-unclaim each refusing a path the registry no longer names. Best-effort except for the allowlist line:
+# every other step warns and the pass goes on, while a drop that did not apply refuses (unreg_allow) and a disable
+# that did not apply returns 1 without the ✓, since either leaves a session able to start here. A label reversal
+# that did not apply, or that left hardlinked paths at their type, returns 1 without the ✓ as well, after the hand-back
+# and the registry reversal, which run either way (cli.rule.md, ref-section-m5n5): a reversal that did not apply prints
+# the helper's re-run, which acts on a path no entry names. Neither of those two closes says that no session can launch
+# here: the entry dropped is this path's own, and one on an enclosing directory can still cover it.
 unclaim_one() {
     local d="$1" group="$2" hint="$3" retry="$4"; shift 4
     local stopped=false handback_missing=false label_revert_outcome=""
@@ -5696,9 +5697,9 @@ unclaim_one() {
     fi
 
     # The filesystem hand-back is the step that revokes the agent's access to the FILES, so a failure here is the one
-    # an operator must not be able to miss: everything else this function does is registry work, which stops the agent
-    # launching here but leaves the tree group-owned by it. Recorded rather than merely warned about, and reported
-    # in the close.
+    # an operator must not be able to miss: everything else this function does is registry work, which takes this path's
+    # own launch permission away and leaves the tree group-owned by the agent. Recorded rather than merely warned
+    # about, and reported in the close.
     if [[ -n "${group}" ]]; then
         if ${stopped}; then
             handback_missing=true
@@ -5722,19 +5723,18 @@ unclaim_one() {
     fi
 
     # The registry drops run REGARDLESS of the hand-back decision, and that is the difference from a claim: dropping
-    # them is what moves to LESS access -- the agent can no longer launch here -- so stopping short of them would be
-    # the unsafe direction. Only the safe.directory removal, which is cleanup and needs its own authentication, is
-    # skipped once the operator has said to stop; `atr projects` reports the entry it leaves behind.
+    # them is what moves to LESS access -- this path's own entry no longer permits a launch -- so stopping short of them
+    # would be the unsafe direction. Only the safe.directory removal, which is cleanup and needs its own authentication,
+    # is skipped once the operator has said to stop; `atr projects` reports the entry it leaves behind.
     ${stopped} || unreg_safedir "${d}" || note_root_failure || true
-    # The allowlist line is dropped, and either disposition ends with no session able to start here. A hand-back
+    # The allowlist line is dropped, which leaves the path to whatever enclosing entry covers it. A hand-back
     # that did not run disables the line instead, so the unclaim that completes the reversal resolves its owner
     # through it, and a line already disabled (a declined re-enable) is left as it is. Both run AFTER the hand-back:
     # the helpers resolve this path's owner through the allowlist, and an exclusion stops them as surely as a missing
     # entry.
-    local disposition=drop entry_active=false entry_word="out of the project registry"
+    local disposition=drop entry_active=false
     ${handback_missing} && disposition=disable
     if [[ "${disposition}" == disable ]]; then
-        entry_word="disabled in ${REGISTRY_DISPLAY_PATH}"
         if [[ "$(allow_state "${d}")" == disabled ]]; then
             say "    registry: left disabled"
         else
@@ -5759,23 +5759,24 @@ unclaim_one() {
     fi
     if ${handback_missing}; then
         headline_warn "WARNING: disabled, but the files were not handed back" \
-            "${d} is ${entry_word}, so no session can launch there, and its line stays for the unclaim that completes the reversal. Its files still carry group ${SANDBOX_GROUP}, so an agent session that can reach the path keeps its access to them. The command above completes the reversal."
+            "${d} is disabled in ${REGISTRY_DISPLAY_PATH}, so no session can launch there, and its line stays for the unclaim that completes the reversal. Its files still carry group ${SANDBOX_GROUP}, so an agent session that can reach the path keeps its access to them. The command above completes the reversal."
         ai_tools_log__structured warning \
             "unclaim of ${d} incomplete (registry entry disabled; filesystem hand-back did NOT run)" \
             "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"
         return 1
     fi
     if [[ "${label_revert_outcome}" == partial ]]; then
-        headline_warn "WARNING: the SELinux label was not reverted on every path" \
-            "${d} is ${entry_word}, so no session can launch there. The hardlinked paths keep their current type: through another name each may belong to another tree, so the walk does not write them. The helper's line above names up to 20, and its find command lists the hardlinked files the tree holds now."
+        headline_warn "WARNING: Some SELinux labels could not be reverted" \
+            "Removed ${d} from ${REGISTRY_DISPLAY_PATH}. Hardlinked files keep their current type because another name may belong to a different project." \
+            "The helper lists up to 20 affected paths above. Use its find command to list all hardlinked files in the tree."
         ai_tools_log__structured warning \
             "unclaimed ${d} (registries dropped; SELinux label NOT reverted on hardlinked paths)" \
             "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"
         return 1
     fi
     if [[ -n "${label_revert_outcome}" ]]; then
-        headline_warn "WARNING: the SELinux label was not reverted" \
-            "${d} is ${entry_word}, so no session can launch there. It still carries the type the agent reads and writes. The command above reverts it."
+        headline_warn "WARNING: The SELinux label revert did not complete" \
+            "Removed ${d} from ${REGISTRY_DISPLAY_PATH}. Fix the reported problem, then run the ai-tools-relabel --remove command shown above."
         ai_tools_log__structured warning \
             "unclaimed ${d} (registries dropped; SELinux label NOT reverted)" \
             "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=failed"

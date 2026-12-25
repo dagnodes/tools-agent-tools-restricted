@@ -1127,7 +1127,7 @@ does:
 | verb | on a failed root step | why |
 |---|---|---|
 | `projects claim` | stops, reports what is pending, exits 1 | fewer steps applied is *less* access, and a re-run is idempotent |
-| `projects unclaim` | applies the registry reversal **anyway**, then reports — dropping the entry, or disabling it where the hand-back did not run | either disposition ends with no session able to start there; stopping short would leave the project launchable |
+| `projects unclaim` | applies the registry reversal **anyway**, then reports — dropping the entry, or disabling it where the hand-back did not run | either disposition takes the project's own launch permission away; stopping short would leave it |
 | `projects remove` | deletes **anyway**, notes the cleanup that did not run | the leftovers point at a path that no longer exists; refusing to delete would leave the tree |
 | `projects clone` | reports the clone is not ready, exits 1 | a clone exists for the agent to run git in, and without the sandbox group, the setgid bits or `safe.directory` it cannot |
 
@@ -1492,23 +1492,25 @@ so the CLI is never the only thing between a caller and a tree; the helper's hea
 tree resolves its owner.
 
 **An unclaim whose hand-back did not run says so, and exits non-zero.** That step is what revokes the agent's access
-to the files; the registry work stops a session launching there but leaves the tree group-owned by the sandbox account,
-so a bare ✓ over it would tell the operator access was removed when it was not. On a disabled target the unclaim asks
-to re-enable it first, since the helpers do not act under a `%` line; declining does not abort. **Wherever a wanted
-hand-back did not run** — the re-enable declined, a line covering the project, `sudo` or the group missing, a helper
-that failed, root steps stopped — the registry reversal disables the line (`%`, in place; a line already `%` stays)
-rather than dropping it, and `unclaim_one` prints the reason and this unclaim again with its own options (`--for`,
-`--full`, `--group`), composed by `format_projects_command`, as the command that completes it once the cause is cleared:
-a dropped line would leave the remedy without the entry the hand-back resolves its owner from. A hand-back declined
-at the group prompt is a choice rather than a failure, and drops the line as usual. A registry line the unclaim
-could not change ends it non-zero as well, in a `--for` run as in a plain one, since the line is the launch gate: a drop
-that did not apply refuses (`unreg_allow`), naming the line or the helper command that removes it, and a disable
-that did not apply closes with the entry reported still enabled and no ✓. A label reversal that failed, that left
-hardlinked paths, or whose walker could not run closes the same way, without the ✓ and non-zero, after the hand-back
-and the registry reversal have run: the project type stays on the paths the step did not revert, on a tree no entry
-names, and the close names the command that reverts them, or for a partial reversal the `find` that lists the hardlinked
-files. A failed root step follows the per-verb table under [Claim in place](#claim-in-place). The filesystem effect
-per mode is [ref-table-b5v7](ownership-and-hooks.rule.md#ref-table-b5v7).
+to the files; the registry work takes the path's own launch permission away and leaves the tree group-owned
+by the sandbox account, so a bare ✓ over it would tell the operator access was removed when it was not. On a disabled
+target the unclaim asks to re-enable it first, since the helpers do not act under a `%` line; declining does not abort.
+**Wherever a wanted hand-back did not run** — the re-enable declined, a line covering the project, `sudo` or the group
+missing, a helper that failed, root steps stopped — the registry reversal disables the line (`%`, in place; a line
+already `%` stays) rather than dropping it, and `unclaim_one` prints the reason and this unclaim again with its own
+options (`--for`, `--full`, `--group`), composed by `format_projects_command`, as the command that completes it once
+the cause is cleared: a dropped line would leave the remedy without the entry the hand-back resolves its owner from.
+A hand-back declined at the group prompt is a choice rather than a failure, and drops the line as usual. A registry line
+the unclaim could not change ends it non-zero as well, in a `--for` run as in a plain one, since the line is the launch
+gate: a drop that did not apply refuses (`unreg_allow`), naming the line or the helper command that removes it,
+and a disable that did not apply closes with the entry reported still enabled and no ✓. A label reversal that failed,
+that left hardlinked paths, or whose walker could not run closes the same way, without the ✓ and non-zero,
+after the hand-back and the registry reversal have run: a path the step did not revert keeps the type it carries,
+and the close names the command that reverts them, or for a partial reversal the `find` that lists the hardlinked files.
+It says that the entry was removed and not that no session can launch there: the entry is the path's own, and an entry
+on an enclosing directory can still cover it. A failed root step follows the per-verb table under [Claim
+in place](#claim-in-place). The filesystem effect per mode is
+[ref-table-b5v7](ownership-and-hooks.rule.md#ref-table-b5v7).
 
 ## Sandbox clone <a id="ref-section-u9a9"></a>
 

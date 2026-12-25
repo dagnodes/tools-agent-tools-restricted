@@ -17,8 +17,10 @@ atr projects unclaim ~/src/api
 Drops the project from your project registry and from git's `safe.directory`
 list, reverts its label, and — behind its own confirm, default Yes — hands
 the tree back to your group with the agent's write access removed.
-The directory stays on disk. Dropping the entry is what stops sessions: none
-starts there afterwards, and the ownership handback stops with it.
+The directory stays on disk. Without the entry no new session starts there
+and the ownership handback stops, unless your registry has an enabled entry
+for a directory enclosing this one, which still covers the path. A session
+already running there is not ended ([Stop sessions](../sessions/stop.md)).
 
 ## It normalizes; it does not restore
 
@@ -140,13 +142,14 @@ to use, and a run with no terminal takes the invoking user's group.
 ## An unclaim that could not hand the files back says so
 
 The hand-back is the step that takes the agent's access off the *files*;
-the registry steps stop a session from launching there and leave the tree as it
-was. When the hand-back did not run — a declined password round, a helper
-that failed, a disabled project whose `%` you kept, or a line covering
-the project — the command disables the project's line instead of deleting it,
-so the entry the hand-back needs is still there, reports why, and exits
-non-zero; it does not print a clean `unclaimed`. It prints this unclaim again,
-with the options you gave it, as the command that completes it:
+the registry steps take away the project's own launch permission and leave
+the files as they were. When the hand-back did not run — a declined password
+round, a helper that failed, a disabled project whose `%` you kept, or a line
+covering the project — the command disables the project's line instead
+of deleting it, so no session starts there and the entry the hand-back needs is
+still there. It reports why and exits non-zero; it does not print a clean
+`unclaimed`. It prints this unclaim again, with the options you gave it,
+as the command that completes it:
 
 ```text
       the entry stays disabled; once that is cleared, complete the unclaim with:
