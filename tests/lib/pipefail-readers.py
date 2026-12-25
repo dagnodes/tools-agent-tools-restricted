@@ -58,13 +58,17 @@ class Unparsed(Exception):
     """The scanner reached the end of the text inside a quote, a substitution or a here-document."""
 
 
-def mask_shell(text):
+def mask_shell(text, mask_newlines=False, heredocs=None):
     """Return (mask, depth, bodies) for shell source `text`.
 
     mask[i] is text[i] where that character is shell syntax and MASKED where it is quoted, a comment,
     arithmetic, a here-document body, or an operator of a `case` pattern or of `[[ ]]`; depth[i] is
     the number of open substitutions and subshells at i; bodies lists (offset, source) for each
     `bash -c '...'` argument, its quoted pieces joined with their quotes removed. Raises Unparsed.
+
+    A line feed inside quotes stays one in the mask unless `mask_newlines`, for a caller that reads
+    the mask's line feeds as the ends of commands. `heredocs`, a list, takes the (start, end) of
+    each here-document's body with its delimiter line.
     """
     n = len(text)
     mask = list(text)
@@ -111,7 +115,7 @@ def mask_shell(text):
 
     def hide(a, b):
         for k in range(a, min(b, n)):
-            if mask[k] != "\n":
+            if mask[k] != "\n" or mask_newlines:
                 mask[k] = MASKED
 
     while i < n:
@@ -122,6 +126,7 @@ def mask_shell(text):
             # The bodies of the here-documents this line opened, in order, each up to its delimiter line.
             j = i + 1
             for delimiter, strip_tabs in pending:
+                body_start = j
                 while True:
                     if j >= n:
                         raise Unparsed(f"here-document {delimiter} is not closed")
@@ -132,6 +137,8 @@ def mask_shell(text):
                     j = end + 1
                     if (line.lstrip("\t") if strip_tabs else line) == delimiter:
                         break
+                if heredocs is not None:
+                    heredocs.append((body_start, min(j, n)))
             pending = []
             i = j
             continue

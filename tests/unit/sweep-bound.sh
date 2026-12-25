@@ -682,8 +682,8 @@ else
         else
             fail "control: the session-start pass's calls: $(_san "$(cat "${ss_calls}")")"
         fi
-        ss_setgid_line="$(command grep -nxF "SETGID ${SS_PROJECT}" "${ss_calls}" | cut -d: -f1 | awk 'NR == 1')"
-        ss_chown_line="$(command grep -nxF "CHOWN ${SS_PROJECT}/masked" "${ss_calls}" | cut -d: -f1 | awk 'NR == 1')"
+        ss_setgid_line="$(command grep -nxF "SETGID ${SS_PROJECT}" "${ss_calls}" | cut -d: -f1 | awk 'NR == 1' || true)"
+        ss_chown_line="$(command grep -nxF "CHOWN ${SS_PROJECT}/masked" "${ss_calls}" | cut -d: -f1 | awk 'NR == 1' || true)"
         if command grep -qxF "SETGID-STATUS 0" "${ss_calls}" && (( ${ss_setgid_line:-0} > 0 \
                 && ${ss_chown_line:-0} > ${ss_setgid_line:-0} )); then
             pass "the group pass exits 0, ahead of the directory's handback"

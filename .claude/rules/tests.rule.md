@@ -105,6 +105,7 @@ tests/
   lib/layout-fixture.sh the layout tests' fixture: the layout library substituted, a tree built from the table
   lib/prose-findings.sh  the one reading of the prose checker the width gate and the filler tests assert on
   lib/pipefail-readers.py  the scanner `unit/pipefail-readers.sh` runs over the shell files of a checkout
+  lib/errexit-ends.py  the scanner `unit/errexit-ends.sh` runs over the test sources
   run.sh           dispatcher; sweeps residue first, then aggregates by exit status
   unit/            hermetic helper-logic tests
   integration/     full-install checks (needs a deployed, running system)
@@ -1978,6 +1979,10 @@ without a verdict fails its row, and a row over several paths passes only where 
   with the harness sourced by its absolute path.
 - **Strict mode fails without a lint warning** in the shapes the shellcheck rule lists
   [ref-section-c3u9](shellcheck.rule.md#ref-section-c3u9), and a test runs under the same mode as the code it drives.
+  There the shape costs the result line: the run reports a file that broke, and not the row. A numbered search read
+  into a variable therefore ends on `|| true` inside its substitution, and the next line fails naming the missing
+  anchor; a function that ends on a `&&` chain is guarded at its call or closes on `return 0`. `unit/errexit-ends.sh`
+  holds `tests/` to this.
 - **A reader that stops early fails the pipeline**, the shape the shellcheck rule states
   [ref-section-d9x2](shellcheck.rule.md#ref-section-d9x2), and every file `run.sh` dispatches runs `set -euo pipefail`.
   `unit/pipefail-readers.sh` holds `tests/` to that rule.

@@ -63,7 +63,7 @@ module_loaded() {
         return 2
     fi
 }
-module_loaded; ml=$?
+ml=0; module_loaded || ml=$?
 if [[ ${ml} -eq 2 ]]; then
     skip "SELinux enforcing" "neither semodule nor seinfo available to detect the ai_tools module"; finish; exit
 elif [[ ${ml} -ne 0 ]]; then
@@ -92,7 +92,7 @@ list_permissive() {
         return 2
     fi
 }
-perm_list="$(list_permissive)"; pl=$?
+pl=0; perm_list="$(list_permissive)" || pl=$?
 if [[ ${pl} -eq 2 ]]; then
     skip "confinement domains not permissive" "neither semanage nor seinfo available to list permissive types"
 else

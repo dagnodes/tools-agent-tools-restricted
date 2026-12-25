@@ -245,8 +245,8 @@ fi
 # ahead of the resolve reads the built-in baseline and never the operator's own file -- a regression the secret case (B)
 # cannot see, since a fixture cannot write the operator's real ~/.config. Read as source order in the installed helper;
 # an anchor no longer found FAILS, since a refactor that moved either call is when this needs re-asserting.
-resolve_line="$(grep -n -m1 -E '^ai_tools_operator__resolve_owner "' "${HELPER}" | cut -d: -f1)"
-load_line="$(grep -n -m1 -F 'ai_tools_secret_patterns__load' "${HELPER}" | cut -d: -f1)"
+resolve_line="$(grep -n -m1 -E '^ai_tools_operator__resolve_owner "' "${HELPER}" | cut -d: -f1 || true)"
+load_line="$(grep -n -m1 -F 'ai_tools_secret_patterns__load' "${HELPER}" | cut -d: -f1 || true)"
 if [[ -z "${resolve_line}" || -z "${load_line}" ]]; then
     fail "the owner resolve or the secret-pattern load is no longer where this reads it (resolve -> ${resolve_line:-none}, load -> ${load_line:-none})"
 elif (( resolve_line < load_line )); then

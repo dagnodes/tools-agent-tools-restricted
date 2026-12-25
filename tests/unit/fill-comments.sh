@@ -304,9 +304,11 @@ fi
 # fills what a diff touched: naming the banner's paragraph alone fills it and leaves the header
 # paragraph as written.
 cp "${TESTDIR}/before.sh" "${f}"
-banner_line="$(grep -n 'A banner is followed' "${f}" | cut -d: -f1)"
-bash "${TOOL}" --width 72 --lines "${banner_line}-${banner_line}" "${f}" >/dev/null 2>&1
-if grep -qxF -- "$(sed -n 4p "${TESTDIR}/before.sh")" "${f}" \
+banner_line="$(grep -n 'A banner is followed' "${f}" | cut -d: -f1 || true)"
+[[ -z "${banner_line}" ]] || bash "${TOOL}" --width 72 --lines "${banner_line}-${banner_line}" "${f}" >/dev/null 2>&1
+if [[ -z "${banner_line}" ]]; then
+    fail "the fixture does not hold the banner's paragraph, so --lines is not driven"
+elif grep -qxF -- "$(sed -n 4p "${TESTDIR}/before.sh")" "${f}" \
         && (( $(awk '/A section banner/ {on=1; next} /^y=2/ {on=0} on' "${f}" | wc -l) > 1 )); then
     pass "--lines fills the named paragraph and leaves the other as written"
 else
@@ -319,10 +321,13 @@ fi
 # paragraphs must come back filled.
 cp "${TESTDIR}/before.sh" "${f}"
 header_line=4
-banner_line="$(grep -n 'A banner is followed' "${f}" | cut -d: -f1)"
-bash "${TOOL}" --width 72 --lines "${header_line}-${header_line},${banner_line}-${banner_line}" \
-    "${f}" >/dev/null 2>&1
-if ! grep -qxF -- "$(sed -n 4p "${TESTDIR}/before.sh")" "${f}" \
+banner_line="$(grep -n 'A banner is followed' "${f}" | cut -d: -f1 || true)"
+[[ -z "${banner_line}" ]] \
+    || bash "${TOOL}" --width 72 --lines "${header_line}-${header_line},${banner_line}-${banner_line}" \
+        "${f}" >/dev/null 2>&1
+if [[ -z "${banner_line}" ]]; then
+    fail "the fixture does not hold the banner's paragraph, so two ranges are not driven"
+elif ! grep -qxF -- "$(sed -n 4p "${TESTDIR}/before.sh")" "${f}" \
         && (( $(awk '/A section banner/ {on=1; next} /^y=2/ {on=0} on' "${f}" | wc -l) > 1 )); then
     pass "two ranges in one run: the fill of the first does not move the second"
 else

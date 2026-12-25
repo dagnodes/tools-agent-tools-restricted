@@ -355,8 +355,8 @@ else
         else
             fail "walk_account_tree over a dangling symlink printed: $(_san "${walk_out}")"
         fi
-        realpath_line="$(grep -m1 -nF 'realpath -e -- "$1"' <<<"${walk_text}")"; realpath_line="${realpath_line%%:*}"
-        walker_line="$(grep -m1 -nF 'ai-tools-relabel-tree -- "${dir}"' <<<"${walk_text}")"; walker_line="${walker_line%%:*}"
+        realpath_line="$(grep -m1 -nF 'realpath -e -- "$1"' <<<"${walk_text}" || true)"; realpath_line="${realpath_line%%:*}"
+        walker_line="$(grep -m1 -nF 'ai-tools-relabel-tree -- "${dir}"' <<<"${walk_text}" || true)"; walker_line="${walker_line%%:*}"
         if [[ -n "${realpath_line}" && -n "${walker_line}" ]] && (( realpath_line < walker_line )); then
             pass "walk_account_tree resolves its tree with realpath -e (line ${realpath_line}) ahead of the walker call (line ${walker_line})"
         else

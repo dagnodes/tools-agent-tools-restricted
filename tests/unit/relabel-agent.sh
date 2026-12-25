@@ -131,15 +131,15 @@ fi
 # The DAC-only branch returns before the closing block, so its order is read as source: the end of a pin failure
 # precedes its exit 0, and the labelling runs ahead of the first end call.
 dac_branch="$(sed -n '/^if (( status == 2 )); then$/,/^fi$/p' "${HELPER}")"
-end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
-exit_line="$(command grep -n '^    exit 0$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1')"
+end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
+exit_line="$(command grep -n '^    exit 0$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
 if [[ -n "${end_line}" && -n "${exit_line}" ]] && (( end_line < exit_line )); then
     pass "the branch without the SELinux layer ends on a failed pin step before its exit 0"
 else
     fail "the branch without the SELinux layer does not end on a failed pin step before its exit 0"
 fi
-label_line="$(command grep -n '^report="\$(ai_tools_relabel__label_agent_paths)"' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
-first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1')"
+label_line="$(command grep -n '^report="\$(ai_tools_relabel__label_agent_paths)"' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
+first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
 if [[ -n "${label_line}" && -n "${first_end}" ]] && (( label_line < first_end )) \
         && ! command grep -q '^(( pin_failures == 0 ))' "${HELPER}"; then
     pass "the labelling runs ahead of the first end call, and no top-level pin check precedes it"
