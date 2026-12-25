@@ -1568,11 +1568,13 @@ _ai_tools_admin__record_incomplete_comparison() {
     _ai_tools_admin__record_incomplete_reading
 }
 
-# _ai_tools_admin__record_unread_comparison <what> <file> <copy> <unread>: the comparison of <what> in <file> and <copy>
-# did not complete because <unread> could not be read -- a path, sanitized, or `a file` where the reader does not say
-# which -- so the copy is kept and the reading is incomplete.
+# _ai_tools_admin__record_unread_comparison <what> <file> <copy> <unread> [<kept>]: the comparison of <what> in <file>
+# and <copy> did not complete because <unread> could not be read -- a path, sanitized, or `a file` where the reader
+# does not say which -- so the reading is incomplete. The line ends on <kept>, which is `the copy is kept` where it
+# is not given; an empty one ends it at the reason, for a file compared with its shipped reference, where no copy waits.
 _ai_tools_admin__record_unread_comparison() {
-    warn MSG-X6N4 "could not compare the $1 in $(_ai_tools_admin__sanitize "$2") and $(_ai_tools_admin__sanitize "$3") because $4 could not be read -- the copy is kept"
+    local kept="${5-the copy is kept}"
+    warn MSG-X6N4 "could not compare the $1 in $(_ai_tools_admin__sanitize "$2") and $(_ai_tools_admin__sanitize "$3") because $4 could not be read${kept:+ -- ${kept}}"
     _ai_tools_admin__record_incomplete_reading
 }
 
@@ -2780,7 +2782,7 @@ _pu_key_gaps() {
         _ai_tools_admin__check_live_file "${reference}" reference || continue
         cmp -s "${live}" "${reference}" && continue
         if ! keys="$(ai_tools_providers__find_managed_file_missing_keys "${live}" "${reference}")"; then
-            _ai_tools_admin__record_incomplete_comparison "${live}" "${reference}" "the keys were not compared: a file could not be read"
+            _ai_tools_admin__record_unread_comparison keys "${live}" "${reference}" "a file" ""
             continue
         fi
         [[ -n "${keys}" ]] || continue
@@ -2795,7 +2797,7 @@ _pu_key_gaps() {
         entry_status=0; _ai_tools_admin__read_entry_description "${rpmnew}" || entry_status=$?
         if (( entry_status != 2 )) && ai_tools_conf__is_root_held_file "${rpmnew}"; then
             if ! lacking="$(ai_tools_providers__find_managed_file_missing_keys "${rpmnew}" "${reference}")"; then
-                _ai_tools_admin__record_incomplete_comparison "${rpmnew}" "${reference}" "the keys were not compared: a file could not be read"
+                _ai_tools_admin__record_unread_comparison keys "${rpmnew}" "${reference}" "a file" "the .rpmnew is kept"
                 continue
             fi
             rpmnew_lacks=()
@@ -3149,7 +3151,7 @@ _pu_read_collector() {
     shift 4
     ai_tools_records_base__read_collector "${_pu_collector_lines_name}" _pu_collector_status "$@"
     (( _pu_collector_status == 0 )) || _pu_write_finding error "${_pu_collector_subject_type}" \
-        "${_pu_collector_subject}" "the ${_pu_collector_source} collector exited ${_pu_collector_status}" \
+        "${_pu_collector_subject}" "the ${_pu_collector_source} collector failed (exit status ${_pu_collector_status})" \
         "${_pu_collector_source}"
 }
 
@@ -3263,7 +3265,7 @@ _pu_run_check() {
     fi
 
     (( _AI_TOOLS_ADMIN__ASSETS_STATUS == 0 )) || _pu_write_finding error directory "${root}/opt/ai-tools" \
-        "the assets collector exited ${_AI_TOOLS_ADMIN__ASSETS_STATUS}" assets
+        "the assets collector failed (exit status ${_AI_TOOLS_ADMIN__ASSETS_STATUS})" assets
     for collector_line in "${_AI_TOOLS_ADMIN__ASSET_LINES[@]+"${_AI_TOOLS_ADMIN__ASSET_LINES[@]}"}"; do
         IFS=$'\t' read -r state stype path detail <<< "${collector_line}"
         if [[ "${state}" == error ]]; then

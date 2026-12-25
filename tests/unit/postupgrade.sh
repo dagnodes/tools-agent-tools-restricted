@@ -1262,6 +1262,13 @@ for index in "${!reader_stubs[@]}"; do
     if [[ "${check_status}" == 5 && "$(out="${check_out}"; count_rows error)" -ge 1 && "${check_rc}" == 5 \
           && -f "${CONF}.rpmnew" && "${out}" != *"Spent and superseded"* && "${check_out}" == *"${reader_details[index]}"* ]]; then
         pass "a reader at status 7 inside the ${reader_rows[index]} collector is an error under --check and exit 5 interactively, the copy kept"
+        [[ "${reader_rows[index]}" != shared-assets ]] || {
+            if grep -qE $'\tthe assets collector failed \\(exit status [0-9]+\\)$' <<< "${check_out}"; then
+                pass "the assets collector's own row gives its exit status"
+            else
+                fail "the assets collector's own row: ${check_out}"
+            fi
+        }
     else
         fail "a reader at status 7 inside the ${reader_rows[index]} collector (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
     fi
@@ -1317,6 +1324,39 @@ if [[ "${check_status}" == 4 ]] && (out="${check_out}"; has_finding MSG-K5H2 "${
     pass "control: the manifest read whole reports the missing key and the pair is removed"
 else
     fail "control: the managed-file reader over a whole manifest (exit ${check_status} and ${pu_rc}): ${check_out} ${out}"
+fi
+# A key list that does not read is a comparison that did not complete, named in the form the options and the comments
+# comparisons take: the two files, and `a file` for the one that did not read, since the reader does not say which.
+# The first case fails every read with no package copy beside the live file, so the line does not say that one is kept;
+# the second fails the read of a waiting copy alone, which the line says is kept and which the run leaves.
+key_reader_stubs=('_ai_tools_providers__read_toml_keys() { return 2; }'
+    'eval "real_$(declare -f _ai_tools_providers__read_toml_keys)"
+     _ai_tools_providers__read_toml_keys() { [[ "$1" != *.rpmnew ]] || return 2; real__ai_tools_providers__read_toml_keys "$@"; }')
+comparison_paths=("${ROOT}/etc/acme/req.toml" "${ROOT}/etc/acme/req.toml.rpmnew")
+comparison_endings=("" " -- the .rpmnew is kept")
+for index in "${!key_reader_stubs[@]}"; do
+    mf_group /etc/acme/req.toml
+    (( index == 0 )) || cp "${ROOT}/etc/acme/req.toml" "${ROOT}/etc/acme/req.toml.rpmnew"
+    waiting_copy=absent; [[ ! -e "${ROOT}/etc/acme/req.toml.rpmnew" ]] || waiting_copy=present
+    pu_sourced "${key_reader_stubs[index]}"
+    copy_after=absent; [[ ! -e "${ROOT}/etc/acme/req.toml.rpmnew" ]] || copy_after=present
+    if [[ "${check_rc}" == 5 && "${out}" != *"keys were not compared"* && "${copy_after}" == "${waiting_copy}" \
+          && "${waiting_copy}" == "$( (( index == 0 )) && printf absent || printf present )" ]] \
+            && grep -qE "could not compare the keys in ${comparison_paths[index]} and ${ROOT}/usr/share/ai-tools/acme/req\.toml because a file could not be read${comparison_endings[index]}\$" <<< "${out}"; then
+        assert_msg MSG-X6N4 "${out}" "the keys comparison of ${comparison_paths[index]##*/} that did not complete is named"
+        pass "a key list that does not read names the two files compared, at exit 5 (${comparison_paths[index]##*/})"
+    else
+        fail "a key list that does not read (${comparison_paths[index]##*/}, exit ${check_rc}): ${out}"
+    fi
+done
+# A collector that fails is one error row naming it and its exit status, in the form a failed cmp takes.
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"
+pu_sourced 'ai_tools_providers__plan_kind_migration() { return 3; }' --check
+if [[ "${check_rc}" == 5 ]] && has_finding MSG-Y3J5 "${CONF}" error "the kind-plan collector failed (exit status 3)" kind-plan; then
+    pass "a provider-name plan that fails is an error row with its exit status"
+else
+    fail "a provider-name plan that fails (exit ${check_rc}): ${out}"
 fi
 # The kept copies' sort is read with its status: the four-key sort at 7 is an error row and exit 5
 # under `--check --all`, with no copy-kept row, and keeps the identical pair interactively at exit 5; with the sort
@@ -2587,7 +2627,7 @@ reg_reset "/srv/p"
 pu_sourced "${read_list_stub}" --check
 check_status="${check_rc}"; check_out="${out}"
 pu_sourced "${read_list_stub}"
-if [[ "${check_status}" == 5 ]] && (out="${check_out}"; has_finding MSG-Y3J5 "${CONF}" error "the registries collector exited 2" registries) \
+if [[ "${check_status}" == 5 ]] && (out="${check_out}"; has_finding MSG-Y3J5 "${CONF}" error "the registries collector failed (exit status 2)" registries) \
         && [[ "${check_rc}" == 5 && -f "${REG_DIR}/allowed-projects" && ! -e "${REG_DIR}/project-registry" ]]; then
     assert_msg MSG-S2N6 "${out}" "a registry listing that did not complete is named"
     pass "an OPERATORS read that does not complete is an error row and a line at exit 5, the registry left as written"
