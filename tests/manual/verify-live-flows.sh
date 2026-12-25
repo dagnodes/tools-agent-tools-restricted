@@ -566,8 +566,11 @@ run_hook "${HDF}"
 check "PostToolUse normalizes a newly created parent to ${OP}:${SBX} 770 (got $(owner_of "${HD}") $(perm_of "${HD}"))" \
     test "$(owner_of "${HD}")" = "${OP}:${SBX}" -a "$(perm_of "${HD}")" = 770
 # (D) The hook does not carry an allowlist pre-check of its own: one the agent cannot satisfy would
-#     silently disable the handback, so enforcement stays with ai-tools-chown.
-if grep -vE '^[[:space:]]*#' "${HOOK}" | grep -q 'ALLOWLIST'; then
+#     silently disable the handback, so enforcement stays with ai-tools-chown. The row passes on an
+#     absence, so the code is read first and a hook without any fails it.
+if ! HOOK_CODE="$(grep -vE '^[[:space:]]*(#|$)' "${HOOK}")"; then
+    say FAIL "no line of code was read from ${HOOK}, so it is not searched for an ALLOWLIST pre-check"
+elif grep -q 'ALLOWLIST' <<<"${HOOK_CODE}"; then
     say FAIL "the hook carries a non-comment ALLOWLIST reference -- the silently disabling pre-check may be back"
 else
     say PASS "the hook code has no ALLOWLIST pre-check (enforcement is ai-tools-chown's)"
@@ -624,9 +627,10 @@ else
         else
             say PASS "a here-doc body never reaches the trail (the record stops at the first line)"
         fi
+        LOGGER_HELP="$(logger --help 2>&1 || true)"
         if grep -qF 'AI_TOOLS_TOOL=Bash' <<<"${REC_ALL}" && grep -qF 'AI_TOOLS_ARGC=4' <<<"${REC_ALL}"; then
             say PASS "the record carries native journald fields (AI_TOOLS_TOOL/ARGC) beside the MESSAGE"
-        elif ! logger --help 2>&1 | grep -q -- --journald; then
+        elif ! grep -q -- --journald <<<"${LOGGER_HELP}"; then
             say SKIP "structured record fields (logger(1) here has no --journald; the plain fallback is expected)"
         else
             say FAIL "the record carries no AI_TOOLS_* journal fields"
