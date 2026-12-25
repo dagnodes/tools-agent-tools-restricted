@@ -365,12 +365,11 @@ _groups_needed_by() {
     printf '%s' "${out}"
 }
 
-# build_pp <module.pp> [force]: compile the named policy module from its .te/.fc source via the refpolicy Makefile, then
-# restore the .fc stub's ownership to the repo owner (the Makefile creates it as root). make reads mtimes alone,
-# so a .pp already in policy/ is read first: one built for a module version outside this host's range -- a copy
-# of the checkout from another distribution, where the .pp is newer than every source -- is compiled unconditionally
-# (`make -B`, since the intermediate under tmp/ carries the same version), with a warning naming both versions;
-# a version that cannot be read is left to make. `force` compiles unconditionally regardless, for the actions
+# build_pp <module.pp> [force]: compile the named policy module from its .te/.fc source via the refpolicy Makefile. make
+# reads mtimes alone, so a .pp already in policy/ is read first: one built for a module version outside this host's
+# range -- a copy of the checkout from another distribution, where the .pp is newer than every source -- is compiled
+# unconditionally (`make -B`, since the intermediate under tmp/ carries the same version), with a warning naming both
+# versions; a version that cannot be read is left to make. `force` compiles unconditionally regardless, for the actions
 # that promise a recompile from source.
 build_pp() {
     local pp="$1" how="${2:-}" reading="" verdict=0
@@ -391,12 +390,6 @@ build_pp() {
         fi
     fi
     make -C "${POLICY_DIR}" -f /usr/share/selinux/devel/Makefile "${flags[@]}" "${pp}" 2>&1 | indented
-    # The refpolicy Makefile creates *.fc stubs as root. Fix ownership so the source file remains readable/commitable
-    # by the repo owner.
-    local base="${POLICY_DIR}/${pp%.pp}"
-    if [[ -f "${base}.fc" ]] && chown "${PROJECTS_USER}:ai-tools" "${base}.fc" 2>/dev/null; then
-        chmod 664 "${base}.fc" 2>/dev/null || true
-    fi
 }
 
 # Group validity/loaded predicates (ai_tools_selinux_groups__is_valid / _loaded) come from selinux-groups.lib.sh, shared

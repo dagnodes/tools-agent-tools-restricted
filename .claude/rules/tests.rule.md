@@ -1063,6 +1063,10 @@ fail direction: a module the store still lists after the transaction is a refusa
 is held to capturing the listing in `_list_loaded_ai_tools_modules` alone. The `list-groups` arm, read
 out of the script's dispatch, is run over the same kind of listing and must report the loaded core and a loaded group.
 
+`install-selinux-build.sh` beside it runs the script's compile, extracted the same way, over a fixture policy directory,
+and holds what a compile leaves in the checkout: it does not call `chown` or `chmod`, whether the module's `.fc` is
+a file or a link.
+
 `spec-selinux-erase.sh` runs the `ai-tools-selinux` `%postun` the same way, its body read as RPM parses it (`rpmspec -P`
 where the host has it) and run under `/bin/sh` with the session reader and the store tools stubbed as recorders:
 a `live` and an `unreadable` reading make no store write, a reading that flips to `live` during the lock wait is the one
