@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/live-flows.sh
 # Unit test of the parts of tests/manual/verify-live-flows.sh a healthy host does not show: a registry that lost a byte,
-# a cleanup whose unclaim did not succeed, and a root step whose fixture was not made or that stopped on the way.
+# a cleanup whose unclaim did not succeed, a root step whose fixture was not made or that stopped on the way,
+# and a trail that was not read back.
 #
 # That script runs as the operator, over the operator's own registry, and run.sh does not dispatch it, so a fault
 # in how it reads a result stands until a host fails under it. The functions are read out of the script as text and run
@@ -162,6 +163,53 @@ else
     else
         fail "a step that stopped on the way: ${live_out}"
     fi
+fi
+
+# ── The tool-call record, read back ──────────────────────────────────────────
+# The root step's own text for it, with the journal's reader and logger shell functions. A session running beside
+# the script leaves calls of its own in the window the second query reads.
+section "verify-live-flows.sh: the record's fields are read from its own event (unit)"
+record_step="$(sed -n '/^if ! command -v journalctl/,/^fi$/p' "${LIVE_FLOWS}")"
+# expect_record <what> <export> <logger --help body> <line>...: PASS where the step prints exactly these verdicts
+# after the first, which reads the record's own line.
+expect_record() {
+    local what="$1" events="$2" help="$3" got want
+    shift 3
+    want="$(printf '%s\n' "PASS PostToolUse records a Bash call as its leading words + argument count" "$@")"
+    # shellcheck disable=SC2016  # the driven shell expands these
+    got="$(EVENTS="${events}" bash -c 'set -uo pipefail
+        SBX=root HOOK=hook; sleep() { :; }; as_agent() { cat >/dev/null; }
+        say() { printf "%s %s\n" "$1" "${2%% (*}"; }
+        check() { local d="$1"; shift; if "$@"; then say PASS "${d}"; else say FAIL "${d}"; fi; }
+        journalctl() {
+            local marker="cwd=/tmp/record-probe-$$"
+            case "$*" in
+                --sync) ;;
+                *"-o export"*) [[ "${EVENTS}" != unread ]] || return 1; printf "%b" "${EVENTS//MARKER/${marker}}" ;;
+                *) printf "cmd=\"cat >\" argc=4 %s\n" "${marker}" ;;
+            esac
+        }
+        eval "logger() { $1; }"; eval "$2"' _ "${help}" "${record_step}" 2>&1)" || true
+    if [[ "${got}" == "${want}" ]]; then pass "${what}"; else fail "${what}: printed ${got}"; fi
+}
+if [[ "${record_step}" != *REC_EVENT* ]]; then
+    fail "the tool-call record's step is no longer where this reads it in ${LIVE_FLOWS}"
+else
+    FIELDS='AI_TOOLS_TOOL=Bash\nAI_TOOLS_ARGC=4\n'
+    BOUND="PASS a here-doc body never reaches the trail"
+    expect_record "the marked event carries its fields (control)" "MESSAGE=x MARKER\n${FIELDS}" 'echo --journald' \
+        "${BOUND}" "PASS the record carries native journald fields"
+    expect_record "another session's fields are not read as the record's" "MESSAGE=x MARKER\n\nMESSAGE=other\n${FIELDS}" \
+        'echo --journald' "${BOUND}" "FAIL the record carries no AI_TOOLS_* journal fields"
+    expect_record "a logger without the option is a skip" "MESSAGE=x MARKER\n" 'echo usage' \
+        "${BOUND}" "SKIP structured record fields"
+    expect_record "a logger whose help did not read is a failure" "MESSAGE=x MARKER\n" 'return 1' \
+        "${BOUND}" "FAIL the record carries no AI_TOOLS_* journal fields, and logger --help could not be read for the reason"
+    for case in "that failed|unread" "without the record's event|MESSAGE=other\n${FIELDS}"; do
+        expect_record "an export ${case%%|*} passes neither row" "${case#*|}" 'echo --journald' \
+            "FAIL the trail's export does not hold the record, so the here-doc body is not searched for" \
+            "FAIL the record carries no AI_TOOLS_* journal fields"
+    done
 fi
 
 finish

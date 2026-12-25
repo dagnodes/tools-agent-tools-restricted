@@ -622,14 +622,21 @@ else
         check "PostToolUse records a Bash call as its leading words + argument count" \
             grep -qF 'cmd="cat >" argc=4' <<<"${REC_LINE}"
         REC_ALL="$(journalctl -t ai-tools-hook _UID="${REC_UID}" --since '2 min ago' -o export --no-pager 2>/dev/null || true)"
-        if grep -qF "${REC_SECRET}" <<<"${REC_ALL}"; then
+        # An export separates its events by an empty line. The window holds the calls of every session running beside
+        # this one, so the fields are read from the marked event alone, and an export without it was not read.
+        REC_EVENT="$(awk -v RS= -v marker="cwd=/tmp/${REC_MARKER}" 'index($0, marker)' <<<"${REC_ALL}")"
+        if [[ -z "${REC_EVENT}" ]]; then
+            say FAIL "the trail's export does not hold the record, so the here-doc body is not searched for"
+        elif grep -qF "${REC_SECRET}" <<<"${REC_ALL}"; then
             say FAIL "the here-doc body reached the trail -- the record's content bound is broken"
         else
             say PASS "a here-doc body never reaches the trail (the record stops at the first line)"
         fi
-        LOGGER_HELP="$(logger --help 2>&1 || true)"
-        if grep -qF 'AI_TOOLS_TOOL=Bash' <<<"${REC_ALL}" && grep -qF 'AI_TOOLS_ARGC=4' <<<"${REC_ALL}"; then
+        LOGGER_HELP="$(logger --help 2>&1)" || LOGGER_HELP=""
+        if grep -qF 'AI_TOOLS_TOOL=Bash' <<<"${REC_EVENT}" && grep -qF 'AI_TOOLS_ARGC=4' <<<"${REC_EVENT}"; then
             say PASS "the record carries native journald fields (AI_TOOLS_TOOL/ARGC) beside the MESSAGE"
+        elif [[ -z "${LOGGER_HELP}" ]]; then
+            say FAIL "the record carries no AI_TOOLS_* journal fields, and logger --help could not be read for the reason"
         elif ! grep -q -- --journald <<<"${LOGGER_HELP}"; then
             say SKIP "structured record fields (logger(1) here has no --journald; the plain fallback is expected)"
         else
