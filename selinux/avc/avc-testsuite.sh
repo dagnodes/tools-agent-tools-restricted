@@ -4,12 +4,13 @@
 # for audit2allow. RUN AS THE AGENT (claude, the ai-tools UID) from inside an approved project dir -- the kernel
 # only attributes AVCs to ai_tools_t when the calling process is in that domain.
 #
-# Pairs with selinux/avc/avc-analyze.sh, which you run as root afterwards to turn the logged denials into policy (it
-# reads the start marker this script writes).
+# Pairs with selinux/avc/avc-analyze.sh, which you run as root afterwards to turn the logged denials into policy,
+# from the checkout you install from, with the start time this script prints. Root does not run the copy beside this
+# script, which the session can modify.
 #
 # Flow:
 #   1. (in an approved project, inside a confined claude)  bash selinux/avc/avc-testsuite.sh
-#   2. (as <you>, root)                                       sudo selinux/avc/avc-analyze.sh
+#   2. (as <you>, root)                                       the avc-analyze.sh command this script prints last
 #
 # PREFLIGHT GUARD: if this process is NOT in ai_tools_t the script ABORTS. Running it unconfined produces ZERO
 # ai_tools_t AVCs, so `ausearch -su ai_tools_t` would come back empty and you'd wrongly conclude the policy is complete.
@@ -576,13 +577,14 @@ echo
 note "DONE. Exercised: create, modify, temp(+assert/detect), git(+mv), secret-quarantine, net allow/deny, user-manager bus, ptys."
 cat <<EOF
 
-Next -- as <you> (root), turn the logged denials into policy:
+Next -- as <you> (root), turn the logged denials into policy. In the checkout
+you install from, which no agent session can modify:
 
-    sudo ${DIR}/avc-analyze.sh
+    sudo bash selinux/avc/avc-analyze.sh -ts ${START}
 
   or equivalently, by hand:
 
-    sudo ausearch -m AVC -su ai_tools_t -ts "${START}" | audit2allow -R
+    sudo ausearch -m AVC -su ai_tools_t -ts ${START} | audit2allow -R
 
   The secret-quarantine NOTICE lands at THIS turn's end (Stop sweep), so let the
   turn finish before analysing. Re-run this script + analyze until avc-analyze.sh

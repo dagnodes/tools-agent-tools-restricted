@@ -526,10 +526,10 @@ and a root half**, because the agent exercises the surface but cannot read `/var
 but does not run in `ai_tools_t`.
 
 `avc-testsuite.sh` (agent) exercises what the agent needs and writes a start marker; `avc-analyze.sh` (root) reads
-that marker so `ausearch -ts` starts at the right instant, and sorts each denial into **NEW**, **EXPECTED BOUNDARY**
-(an access the policy refuses on purpose — `dontaudit`'d by section (4), or left visible by section (6) as a breach
-attempt), **EXPECTED GROUP-DISABLED** (one only an optional group would allow), or **BENIGN PROBE**. Only NEW is
-a candidate to fold in.
+that marker, or takes the printed start as `-ts` where it runs from another checkout, so `ausearch -ts` starts
+at the right instant, and sorts each denial into **NEW**, **EXPECTED BOUNDARY** (an access the policy refuses on purpose
+— `dontaudit`'d by section (4), or left visible by section (6) as a breach attempt), **EXPECTED GROUP-DISABLED** (one
+only an optional group would allow), or **BENIGN PROBE**. Only NEW is a candidate to fold in.
 
 A benign probe is an access whose refusal does not change what the caller does next, and it is classified and **left
 audited** rather than `dontaudit`'d. The classified probes are the login shell's `hostname_exec_t` lookup,
@@ -640,7 +640,9 @@ properties meet at that boundary:
   `%post` writes out. No compiled module is tracked: `.gitignore` covers `*.pp`, `make dist` refuses a tarball carrying
   one, and `tests/unit/selinux-groups.sh` fails on a tracked one, since a tracked binary was built on some other host's
   headers and no review can read it. A source install compiles the same set from the checkout —
-  `install-selinux.sh build`, which `install.sh` runs — and stages it in that same package directory. A `.pp` already
+  `install-selinux.sh build`, which `install.sh` runs — and stages it in that same package directory. It compiles
+  and loads from the checkout as root, so a source install is supported from a checkout that no agent session can modify
+  ([Install from source](../../docs/install/from-source.md)), which the installer does not check. A `.pp` already
   in the checkout is read before `make` decides by mtime: `selinux-groups.lib.sh` reads the module version from its
   header and the range this host's `checkmodule -V` prints, and one outside the range (a checkout copied from a host
   on another distribution) is compiled unconditionally where the toolchain is present and refused with the toolchain

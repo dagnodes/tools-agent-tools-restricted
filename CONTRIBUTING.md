@@ -26,7 +26,8 @@ description, not just the mechanism.
 
 ## Development setup
 
-From a source checkout:
+Run these commands from a checkout that no agent session can modify. See
+[Install from source](docs/install/from-source.md).
 
 ```bash
 sudo ./install.sh install              # the wrapper, helpers, systemd units

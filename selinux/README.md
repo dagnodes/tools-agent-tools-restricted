@@ -26,7 +26,10 @@ from the sources under `policy/`, so a source install needs
 `selinux-policy-devel` (see *Building from source*); the RPM ships the same
 modules compiled at package build, per distribution (the mechanism is
 the confinement rule's *How the policy ships*,
-in `../.claude/rules/confinement.rule.md`). The core loads **enforcing**.
+in `../.claude/rules/confinement.rule.md`). `install-selinux.sh` runs
+the checkout's scripts and compiles its policy as root, so run it
+from a checkout that no agent session can modify ([Install
+from source](../docs/install/from-source.md)). The core loads **enforcing**.
 A missing transition **fails closed**: if an agent's entrypoint loses its label
 (a Node upgrade before the relabel lands), `ai-tools-run` refuses to launch
 rather than start an unconfined session, and names
@@ -214,6 +217,13 @@ each denial: **EXPECTED BOUNDARY** ones (the `user_home_t` / `config_home_t` /
 non-`http_port_t` accesses `ai_tools.te` already `dontaudit`s) must stay
 denied, and only the **NEW** ones are candidates to fold in.
 
+The marker is read beside the analyzer. Where you run it from another checkout
+than the session's, pass the start time the suite prints:
+
+```bash
+sudo bash selinux/avc/avc-analyze.sh -ts 12/25/2026 10:15:00
+```
+
 The same thing by hand:
 
 ```bash
@@ -313,6 +323,13 @@ bash selinux/avc/avc-denials.sh probe --run-id 3f9c0a1b2d4e5f60 --groups tmpmap,
 # 3. back in terminal 1: press Enter   # ausearch + classify, run result,
 #                                      # then -B restores
 ```
+
+Step 1 prints the path of its own copy and reads the probe's log from its own
+`selinux/avc/audits/`. Where the session works in another checkout, it runs its
+own `selinux/avc/avc-denials.sh` with the arguments printed, and you copy
+`avc-denials-*-<run id>.log` from its `selinux/avc/audits/` into yours, created
+with `mkdir -p` where it is absent, before you press Enter. Without the copy
+the root half reports that it found no probe log, and does not pass.
 
 The root half exits 0 only when it confirmed enforcement, searched the window,
 found the denial of the probe's open of the pty it allocated for the window
