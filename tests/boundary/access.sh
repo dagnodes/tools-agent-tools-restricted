@@ -1056,8 +1056,9 @@ _journal_dir=/var/log/journal
 if [[ ! -d "${_journal_dir}" ]]; then
     skip "journal is append-only to the agent" "no persistent journal at ${_journal_dir}"
 else
-    # The storage directory must not accept a new file, and no journal file may be writable: the ones a rotation
-    # archived hold the trail as the active one does, so each is probed.
+    # The storage directory must not accept a new file, and no directory or file in it may be writable: the files
+    # a rotation archived hold the trail as the active one does, and the account could remove or replace one
+    # in a directory it writes. The files sit in a directory named for the machine, so that one is probed with them.
     if _probe="$(runuser -u "${SANDBOX_USER}" -- \
             mktemp "${_journal_dir}/${AI_TOOLS_TEST_PREFIX}-${TEST_GROUP}-journal-XXXXXX" 2>/dev/null)"; then
         rm -f -- "${_probe}"
@@ -1065,19 +1066,17 @@ else
     else
         pass "the agent cannot create a file in journal storage"
     fi
-    _journal_files=() _journal_listed=1 _closed=1
-    find "${_journal_dir}" -name '*.journal' -type f -print0 > "${TESTDIR}/journal-files" 2>/dev/null || _journal_listed=0
-    mapfile -d '' -t _journal_files < "${TESTDIR}/journal-files"
-    for _jf in "${_journal_files[@]}"; do
-        check_agent_access denied w "${_jf}" \
-            "the agent can unmake its own trail: it can write the journal file ${_jf}" || _closed=0
+    _journal_paths=() _journal_listed=1 _closed=1
+    find "${_journal_dir}" \( -type d -o -name '*.journal' -type f \) -print0 > "${TESTDIR}/journal-paths" 2>/dev/null \
+        || _journal_listed=0
+    mapfile -d '' -t _journal_paths < "${TESTDIR}/journal-paths"
+    for _jf in "${_journal_paths[@]}"; do
+        check_agent_access denied w "${_jf}" "the agent can unmake its own trail: it can write ${_jf}" || _closed=0
     done
     if (( ! _journal_listed )); then
         fail "root's listing of ${_journal_dir} did not run to its end, so a journal file may be unchecked"
-    elif (( ${#_journal_files[@]} == 0 )); then
-        skip "journal files are append-only to the agent" "${_journal_dir} holds no journal file"
     elif (( _closed )); then
-        pass "the agent cannot write any of the ${#_journal_files[@]} journal files: its own trail is append-only to it"
+        pass "the agent cannot write any of the ${#_journal_paths[@]} journal directories and files: its own trail is append-only to it"
     fi
 fi
 
