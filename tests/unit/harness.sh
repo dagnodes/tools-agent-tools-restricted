@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# tests/unit/harness.sh
+# Unit test of the harness's own readers (tests/lib/harness.sh), each in the direction that would let a row pass
+# without its measurement: a probe of what the sandbox account may do, and the control a boundary file opens with.
+#
+# Each case is a small test file of its own, run in a shell of its own, so what is asserted is what a run of the suite
+# reads: the result lines, the summary's counts and the exit status. `runuser` is a shell function there that answers
+# by the probed path's name and otherwise runs the command as the caller, so the cases need neither root
+# nor the account. A row that a caller of either identity must read as denied names a path that does not exist, since
+# root writes whatever the mode says.
+
+set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
+
+HARNESS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
+mktestdir
+
+# run_case <body>: run <body> as a test file under the stubbed account switch, and set case_out and case_rc.
+run_case() {
+    {
+        printf '#!/usr/bin/env bash\nsource %q\n' "${HARNESS}"
+        cat <<'STUBS'
+runuser() {
+    local path="${*: -1}"
+    case "${path}" in
+        *switch-exits-*) return "${path##*-}" ;;
+        *odd-word*)      printf 'perhaps'; return 0 ;;
+        *late-status*)   printf 'denied'; return 1 ;;
+    esac
+    shift 3     # -u <account> --
+    "$@"
+}
+id() { if [[ "$*" == "-u ${SANDBOX_USER}" ]]; then printf '%s\n' "${EUID}"; else command id "$@"; fi; }
+STUBS
+        printf '%s\nfinish\n' "$1"
+    } > "${TESTDIR}/case.sh"
+    case_rc=0
+    case_out="$(FIXTURES="${TESTDIR}" bash "${TESTDIR}/case.sh" 2>&1)" || case_rc=$?
+}
+# expect_case <what> <exit-status> <counts> [<line>...]: PASS where the case exited so, printed the counts and holds
+# each line.
+expect_case() {
+    local what="$1" want_rc="$2" counts="$3" line missing=""
+    shift 3
+    for line in "${counts}" "$@"; do
+        grep -qF -- "${line}" <<<"${case_out}" || missing+=" [${line}]"
+    done
+    if [[ "${case_rc}" == "${want_rc}" && -z "${missing}" ]]; then
+        pass "${what}"
+    else
+        fail "${what}: exit ${case_rc}, want ${want_rc}; absent:${missing:- none}; printed: ${case_out}"
+    fi
+}
+
+section "harness: a probe of the account's access reads the child's own verdict (unit)"
+
+: > "${TESTDIR}/writable"
+run_case 'assert_agent_access denied w "${FIXTURES}/absent" "cannot write it" "can write it"
+assert_agent_access granted w "${FIXTURES}/writable" "can write it" "cannot write it"'
+expect_case "a denied and a granted probe that ran each pass (control)" 0 "2 passed, 0 failed, 0 skipped"
+
+run_case 'assert_agent_access denied w "${FIXTURES}/writable" "cannot write it" "can write it -- the state the row guards against"'
+expect_case "a path the account can write fails a row that expects a denial, with the row's own text" 1 \
+    "0 passed, 1 failed, 0 skipped" "FAIL  can write it -- the state the row guards against"
+
+# Each outcome without a verdict, between two probes that ran, for a row expecting a denial and one expecting a grant.
+for fault in "switch-exits-1|status 1, printed ''" "switch-exits-126|status 126, printed ''" \
+        "switch-exits-127|status 127, printed ''" "odd-word|status 0, printed 'perhaps'" \
+        "late-status|status 1, printed 'denied'"; do
+    path="${TESTDIR}/${fault%%|*}"
+    run_case 'assert_agent_access denied w "${FIXTURES}/absent" "before" "can write it"
+assert_agent_access denied w "${FIXTURES}/'"${fault%%|*}"'" "cannot write it" "can write it"
+assert_agent_access granted x "${FIXTURES}/'"${fault%%|*}"'" "can execute it" "cannot execute it"
+assert_agent_access denied w "${FIXTURES}/absent" "after" "can write it"'
+    expect_case "a probe with ${fault##*|} is a failure naming the path and the status, for either expectation" 1 \
+        "2 passed, 2 failed, 0 skipped" \
+        "FAIL  not measured: test -w ${path} as ${SANDBOX_USER} gave no verdict (${fault##*|})" \
+        "FAIL  not measured: test -x ${path} as ${SANDBOX_USER} gave no verdict (${fault##*|})"
+done
+
+run_case 'closed=1
+for path in absent switch-exits-126 absent; do
+    check_agent_access denied w "${FIXTURES}/${path}" "can write ${path}" || closed=0
+done
+if (( closed )); then pass "cannot write any of them"; fi'
+expect_case "one path of a loop that was not measured fails the row over the loop" 1 "0 passed, 1 failed, 0 skipped" \
+    "FAIL  not measured: test -w ${TESTDIR}/switch-exits-126"
+
+# The execute fixture needs a directory where a 0755 file reads as executable, which a noexec mount does not give.
+EXECUTABLE_DIR="${TESTDIR}"
+printf '#!/bin/sh\n' > "${EXECUTABLE_DIR}/runs"; chmod 0755 "${EXECUTABLE_DIR}/runs"
+if [[ ! -x "${EXECUTABLE_DIR}/runs" ]]; then
+    mk_fixture_dir EXECUTABLE_DIR "${PROJECTS_HOME}" harness 2>/dev/null || EXECUTABLE_DIR=""
+    if [[ -n "${EXECUTABLE_DIR}" ]]; then
+        printf '#!/bin/sh\n' > "${EXECUTABLE_DIR}/runs"; chmod 0755 "${EXECUTABLE_DIR}/runs"
+    fi
+fi
+if [[ -z "${EXECUTABLE_DIR}" || ! -x "${EXECUTABLE_DIR}/runs" ]]; then
+    skip "a path the account can execute" "no directory here reports a 0755 file as executable (a noexec mount)"
+else
+    run_case "assert_agent_access denied x '${EXECUTABLE_DIR}/runs' 'cannot run it' 'can run it -- the state the row guards against'"
+    expect_case "a path the account can execute fails a row that expects a denial, with the row's own text" 1 \
+        "0 passed, 1 failed, 0 skipped" "FAIL  can run it -- the state the row guards against"
+fi
+
+section "harness: a boundary file proves the account switch ahead of its first probe (unit)"
+
+run_case 'require_account_switch "the fixture"
+pass "a row after the control"'
+expect_case "a switch that answers lets the file go on (control)" 0 "1 passed, 0 failed, 0 skipped"
+
+for status in 1 126 127; do
+    run_case 'runuser() { return '"${status}"'; }
+require_account_switch "the fixture"
+pass "a row after the control"'
+    expect_case "a switch at status ${status} ends the file with one failure and no row credited" 1 \
+        "0 passed, 1 failed, 0 skipped" \
+        "FAIL  control: runuser did not run a command as ${SANDBOX_USER} (status ${status}, printed ''), so the fixture is not probed"
+done
+run_case 'runuser() { printf "switched to 4294967294"; }
+require_account_switch "the fixture"
+pass "a row after the control"'
+expect_case "a command that ran as another account ends the file the same way" 1 "0 passed, 1 failed, 0 skipped" \
+    "FAIL  control: runuser did not run a command as ${SANDBOX_USER} (status 0"
+
+finish

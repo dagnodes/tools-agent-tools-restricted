@@ -143,6 +143,56 @@ as_sandbox() {
     ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" "$@"
 }
 
+# require_account_switch <subject>: prove, ahead of a boundary file's first probe, that runuser runs a command
+# as the sandbox account. A probe that tries an operation as the account and reads the state after it cannot tell
+# a refusal from a command that did not start, so a file whose switch does not answer reports one failure and ends.
+require_account_switch() {
+    local status=0 answer want
+    want="switched to $(id -u "${SANDBOX_USER}" 2>/dev/null || printf 'no account')"
+    # shellcheck disable=SC2016  # the account's shell expands EUID
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c 'printf "switched to %s" "${EUID}"' 2>/dev/null)" \
+        || status=$?
+    [[ "${status}" != 0 || "${answer}" != "${want}" ]] || return 0
+    fail "control: runuser did not run a command as ${SANDBOX_USER} (status ${status}, printed '${answer:0:80}'), so $1 is not probed"
+    finish || true
+    exit 1
+}
+
+# probe_agent_access <r|w|x> <path>: ask as the sandbox account whether it may read, write or execute <path>, and set
+# AGENT_ACCESS to granted, denied or unmeasured, with the reason for the last in AGENT_ACCESS_FAULT. The child prints
+# its verdict, since the status alone holds two facts: runuser exits 1, 126 or 127 where it did not start the child,
+# and `test` exits 1 for a denial. The result is in globals, so a call inside `$(...)` loses it.
+probe_agent_access() {
+    local status=0 answer
+    # shellcheck disable=SC2016  # the account's shell expands these
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c '
+        test "-$1" "$2"
+        case $? in 0) printf granted ;; 1) printf denied ;; esac' _ "$1" "$2" 2>/dev/null)" || status=$?
+    AGENT_ACCESS=unmeasured
+    AGENT_ACCESS_FAULT="test -$1 $2 as ${SANDBOX_USER} gave no verdict (status ${status}, printed '${answer:0:80}')"
+    [[ "${status}" == 0 && ( "${answer}" == granted || "${answer}" == denied ) ]] || return 0
+    AGENT_ACCESS="${answer}" AGENT_ACCESS_FAULT=""
+}
+
+# check_agent_access <granted|denied> <r|w|x> <path> <fail-text>: succeed where the probe gives the expected verdict.
+# Otherwise report a FAIL, <fail-text> for the other verdict and `not measured` with the reason for none, and return 1,
+# so a row over several probes keeps its PASS for the case in which each one succeeded.
+check_agent_access() {
+    probe_agent_access "$2" "$3"
+    [[ "${AGENT_ACCESS}" != "$1" ]] || return 0
+    if [[ "${AGENT_ACCESS}" == unmeasured ]]; then
+        fail "not measured: ${AGENT_ACCESS_FAULT}"
+    else
+        fail "$4"
+    fi
+    return 1
+}
+
+# assert_agent_access <granted|denied> <r|w|x> <path> <pass-text> <fail-text>: the row of one probe.
+assert_agent_access() {
+    if check_agent_access "$1" "$2" "$3" "$5"; then pass "$4"; fi
+}
+
 # toml_python: print the name of an interpreter that parses TOML -- tomllib in the standard library (Python 3.11+),
 # or the tomli backport it was taken from (python3-tomli in EL9's AppStream, for the 3.9 there) -- trying the stock
 # python3 first, then the versioned interpreters EL9 ships beside it; fail without output where none can. Two checks

@@ -96,7 +96,7 @@ the default, the file does not print a line for it.
 
 ```
 tests/
-  lib/harness.sh   pass/fail/skip/note, assert_msg(), perm(), check_file(), the fixture name rule + the /tmp testdir + dummy-allowlist fixtures, teardown
+  lib/harness.sh   pass/fail/skip/note, assert_msg(), perm(), check_file(), the probes run as the account, the fixture name rule + the /tmp testdir + dummy-allowlist fixtures, teardown
   lib/residue.sh   the pre-run sweep: finds and removes what an earlier run left, by that name rule
   lib/cli-spelling.sh  the one table that spells an ai-tools command or option for a test
   lib/cli-stubs.sh     the `sudo` shim and stub root helpers that record what the CLI asks for
@@ -1948,6 +1948,13 @@ boundary; the SELinux enforcing posture is asserted separately in `integration/s
 alone** enforces is therefore not assertable here, and reads as its DAC answer: the agent's inability to write its own
 entrypoint is one (DAC permits it — the account owns that tree), so it is asserted in `integration/selinux.sh`
 as the layout the policy rests on, one check per swap vector.
+
+A boundary file whose rows run as the account opens with `require_account_switch`, which ends it with one failure
+where `runuser` does not run a command as the account: a probe that tries an operation and reads the state afterwards
+cannot tell a refusal from a command that did not start. A read, write or execute test goes through `probe_agent_access`
+and the two row forms over it, `check_agent_access` and `assert_agent_access` (`lib/harness.sh`), which read the verdict
+the child prints: `runuser` exits 1, 126 or 127 where the child did not start, and a denial exits 1 too. A probe
+without a verdict fails its row, and a row over several paths passes only where each one was measured.
 
 ## Quirks
 

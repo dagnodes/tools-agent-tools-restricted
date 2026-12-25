@@ -24,6 +24,7 @@ section "Provider control surface is not agent-writable (run as the agent)"
 if ! command -v runuser >/dev/null; then
     skip "provider control surface" "runuser not available"; finish; exit
 fi
+require_account_switch "the provider control surface"
 
 # not_writable <path> <what it would let the agent do> PASS when the agent cannot write <path>; FAIL naming
 # the escalation it would allow. A path that is not deployed on this host SKIPs -- the optional integration packages are
@@ -34,11 +35,9 @@ not_writable() {
         skip "${path}" "not deployed on this host"
         return
     fi
-    if runuser -u "${SANDBOX_USER}" -- test -w "${path}" 2>/dev/null; then
-        fail "agent can write ${path} -- it could ${consequence}"
-    else
-        pass "cannot write ${path}: agent cannot ${consequence}"
-    fi
+    assert_agent_access denied w "${path}" \
+        "cannot write ${path}: agent cannot ${consequence}" \
+        "agent can write ${path} -- it could ${consequence}"
 }
 
 # The gating config. Writable, the agent names any installed provider in AI_TOOLS_INTEGRATIONS -- including
@@ -224,10 +223,10 @@ not_writable /opt/ai-tools/integrations/dotnet/tools \
 _nuget=/opt/ai-tools/integrations/dotnet/nuget/packages
 if [[ ! -e "${_nuget}" ]]; then
     skip "${_nuget}" "not deployed on this host"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_nuget}" 2>/dev/null; then
-    pass "can write ${_nuget}: the NuGet restore cache stays agent-writable, as the integration needs"
 else
-    fail "agent cannot write ${_nuget} -- dotnet restore has nowhere to land and every build fails"
+    assert_agent_access granted w "${_nuget}" \
+        "can write ${_nuget}: the NuGet restore cache stays agent-writable, as the integration needs" \
+        "agent cannot write ${_nuget} -- dotnet restore has nowhere to land and every build fails"
 fi
 
 finish
