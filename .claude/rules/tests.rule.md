@@ -133,7 +133,8 @@ run or one without an exit status read as clean. A tool bash's PATH search did n
 reads as permitted from the reader's own output, and a failed D-Bus call as denied, or absent, from the bus name's
 owner, with `busctl` a shell function serving each reply shape. A copy of `avc-analyze.sh` runs over one fixture record
 at a time: each of the probe's deliberate attempts files as a probe under `--probe-run` and as NEW without it,
-and a record differing in its command or its permission stays NEW under the flag.
+and a record differing in its command or its permission stays NEW under the flag. The window start the root half hands
+the analyzer is held, under a day-first locale, to the instant its own search of the audit log starts at.
 
 ## What a test asserts about a message
 

@@ -219,6 +219,11 @@ avc_probe_status() {
   echo "${status}"
 }
 
+# _ai_tools_avc_denials__format_window_start <epoch>: print the window's start for avc-analyze.sh, as an ISO date
+# and time in one word. The analyzer reads it with date(1), which takes the date of a day-first locale's %x as month
+# first, or refuses it.
+_ai_tools_avc_denials__format_window_start() { date -d "@$1" '+%Y-%m-%d %H:%M:%S'; }
+
 ########################################
 # probe -- run AS THE AGENT. Attempt every denied access; all are expected to fail.
 ########################################
@@ -1467,7 +1472,7 @@ signal.pause()' >"${pty_fixture_file}" 2>/dev/null &
   local analyze_rc probe_status probe_logs
   local -a analyze_flags=(--probe-run)
   [[ -n "${login_pty}" ]] && analyze_flags+=(--login-pty "${login_pty}")
-  "${DIR}/avc-analyze.sh" "${analyze_flags[@]}" -ts "${START_DATE}" "${START_TIME}"
+  "${DIR}/avc-analyze.sh" "${analyze_flags[@]}" -ts "$(_ai_tools_avc_denials__format_window_start "${start_epoch}")"
   analyze_rc=$?
 
   # The run passes only when the analysis searched the window and the probe bound to this run finished clean.
