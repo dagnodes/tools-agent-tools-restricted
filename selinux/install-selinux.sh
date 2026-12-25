@@ -368,28 +368,32 @@ _groups_needed_by() {
 # build_pp <module.pp> [force]: compile the named policy module from its .te/.fc source via the refpolicy Makefile. make
 # reads mtimes alone, so a .pp already in policy/ is read first: one built for a module version outside this host's
 # range -- a copy of the checkout from another distribution, where the .pp is newer than every source -- is compiled
-# unconditionally (`make -B`, since the intermediate under tmp/ carries the same version), with a warning naming both
-# versions; a version that cannot be read is left to make. `force` compiles unconditionally regardless, for the actions
-# that promise a recompile from source.
+# unconditionally, with a warning naming both versions; a version that cannot be read is left to make. `force` compiles
+# unconditionally regardless, for the actions that promise a recompile from source. An unconditional compile removes
+# the module's .pp and tmp/, which holds the interfaces and intermediates of the host that built them, and runs make
+# as an ordinary build does. `make -B` is not used: the refpolicy Makefile has a recipe that writes a stub for an absent
+# .if or .fc of any .te in the directory, and `make -B` runs it over the sources that are there.
 build_pp() {
-    local pp="$1" how="${2:-}" reading="" verdict=0
-    local -a flags=()
+    local pp="$1" how="${2:-}" reading="" verdict=0 from_source=0
     require_devel "${pp}"
     if [[ "${how}" == force ]]; then
-        flags=( -B )
-        log "make -B ${pp} (recompiled from source)"
+        from_source=1
+        log "make ${pp} (recompiled from source)"
     else
         if [[ -f "${POLICY_DIR}/${pp}" ]]; then
             reading="$(ai_tools_selinux_groups__is_compiled_module_loadable "${POLICY_DIR}/${pp}")" || verdict=$?
         fi
         if (( verdict == 1 )); then
             warn MSG-F2V5 "compiled module ${pp} was built for policy module version ${reading%% *}, and this host reads ${reading#* }: recompiling it from source"
-            flags=( -B )
+            from_source=1
         else
             log "make ${pp} (rebuilt when a .te/.if/.fc is newer than the build)"
         fi
     fi
-    make -C "${POLICY_DIR}" -f /usr/share/selinux/devel/Makefile "${flags[@]}" "${pp}" 2>&1 | indented
+    if (( from_source )); then
+        rm -rf -- "${POLICY_DIR}/tmp" "${POLICY_DIR}/${pp:?}"
+    fi
+    make -C "${POLICY_DIR}" -f /usr/share/selinux/devel/Makefile "${pp}" 2>&1 | indented
 }
 
 # Group validity/loaded predicates (ai_tools_selinux_groups__is_valid / _loaded) come from selinux-groups.lib.sh, shared
