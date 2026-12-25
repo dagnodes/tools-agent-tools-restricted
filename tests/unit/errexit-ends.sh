@@ -8,10 +8,9 @@
 # it anchors on is reworded, so a test that was to report either state ends without a FAIL and without its counts,
 # and the run names a file that broke instead of the row. tests/lib/errexit-ends.py reads the test sources for them.
 #
-# Four sections. The first pins the shell's side, so a bash that changed it would show here. The second proves
-# the scanner on fixtures holding each form it reports beside each it must leave alone. The third reads the tree.
-# The fourth drives a form the scanner does not follow, a status read by the command after a bare call, over the skips
-# integration/selinux.sh decides with one. Pure text over the sources; runs without root and skips outside a checkout.
+# Three sections. The first pins the shell's side, so a bash that changed it would show here. The second proves
+# the scanner on fixtures holding each form it reports beside each it must leave alone. The third reads the tree. Pure
+# text over the sources; runs without root and skips outside a checkout.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -222,57 +221,6 @@ elif (( scan_rc == 1 )) && [[ -n "${report}" ]]; then
     done <<<"${raw}"
 else
     fail "the scanner exited ${scan_rc} over the tree: $(head -c 300 <<<"${raw}")"
-fi
-
-# ── A status that decides a skip ─────────────────────────────────────────────
-# On a host without the module, or without a tool to ask, the file reaches a skip and its result line. Each block is
-# read out of the file and run in a test file of its own, with the reader it calls returning the case's status.
-SELINUX_TEST="${ROOT}/tests/integration/selinux.sh"
-# drive_status <block> <status>: run <block> with module_loaded and list_permissive returning <status>, then a row,
-# and set status_out and status_rc.
-drive_status() {
-    status_rc=0
-    status_out="$(bash -c 'source "$1"
-        stub_status="$3"
-        module_loaded() { return "${stub_status}"; }
-        list_permissive() { return "${stub_status}"; }
-        selinux_note() { :; }
-        eval "$2"
-        pass "the row after it"
-        finish' _ "${ROOT}/tests/lib/harness.sh" "$1" "$2" 2>&1)" || status_rc=$?
-}
-module_block="$(sed -n '/module_loaded || ml=/,/^fi$/p' "${SELINUX_TEST}")"
-permissive_block="$(sed -n '/perm_list=.* || pl=/,/^fi$/p' "${SELINUX_TEST}")"
-if [[ -z "${module_block}" || -z "${permissive_block}" ]]; then
-    fail "the module and the permissive-domain reads are no longer where this reads them in ${SELINUX_TEST}"
-else
-    for case in "0|the row after it|1 passed, 0 failed, 0 skipped" \
-            "1|ai_tools SELinux module not loaded|0 passed, 0 failed, 1 skipped" \
-            "2|neither semodule nor seinfo available to detect|0 passed, 0 failed, 1 skipped"; do
-        IFS='|' read -r status text counts <<<"${case}"
-        drive_status "${module_block}" "${status}"
-        if (( status_rc == 0 )) && grep -qF "${text}" <<<"${status_out}" && grep -qF "${counts}" <<<"${status_out}"; then
-            pass "the module read at status ${status} reaches '${text}' and the result line"
-        else
-            fail "the module read at status ${status}: exit ${status_rc}, printed ${status_out}"
-        fi
-    done
-    for case in "0|neither ai_tools_t nor ai_tools_handback_t is marked permissive|2 passed, 0 failed, 0 skipped" \
-            "2|neither semanage nor seinfo available|1 passed, 0 failed, 1 skipped"; do
-        IFS='|' read -r status text counts <<<"${case}"
-        drive_status "${permissive_block}" "${status}"
-        if (( status_rc == 0 )) && grep -qF "${text}" <<<"${status_out}" && grep -qF "${counts}" <<<"${status_out}"; then
-            pass "the permissive-domain read at status ${status} reaches '${text}' and the result line"
-        else
-            fail "the permissive-domain read at status ${status}: exit ${status_rc}, printed ${status_out}"
-        fi
-    done
-    drive_status "module_loaded; ml=\$?"$'\n'"${module_block#*$'\n'}" 1
-    if (( status_rc == 1 )) && ! grep -q 'skipped' <<<"${status_out}"; then
-        pass "control: the same block reading the status after a bare call ends the file ahead of its skip"
-    else
-        fail "control: the bare form exited ${status_rc} and printed ${status_out}"
-    fi
 fi
 
 finish

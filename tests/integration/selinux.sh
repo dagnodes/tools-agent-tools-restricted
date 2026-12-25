@@ -1181,6 +1181,12 @@ ctx_mount_options() {
         END { print options }' /proc/self/mountinfo
 }
 
+# The one query every start here goes through, asked ahead of the chain so its own status is what the skip reports. Its
+# stdout is the manager's environment, which is not this file's to print.
+ctx_probe_status=0
+ctx_probe_error="$(ctx_as_account systemctl --user show-environment 2>&1 >/dev/null)" || ctx_probe_status=$?
+ctx_probe_error="${ctx_probe_error%%$'\n'*}"
+
 if [[ "${mode}" != Enforcing ]] || ! module_loaded; then
     skip "a session unit under a named context" "SELinux is ${mode} or the ai_tools module is not loaded"
 elif [[ "${ctx_capability}" != 1 ]]; then
@@ -1191,8 +1197,8 @@ elif [[ "${ctx_manager_domain}" != unconfined_t && "${ctx_manager_domain}" != in
     skip "a session unit under a named context" "the sandbox account's user manager (pid '${ctx_manager_pid}') runs in '${ctx_manager_domain}', which the policy does not cover"
 elif ! grep -q '^ai_tools_confinement__read_session_context()' /usr/local/lib/ai-tools/confinement.lib.sh 2>/dev/null; then
     skip_required "a session unit under a named context" "the installed confinement.lib.sh predates the session-context reader"
-elif ! ctx_as_account systemctl --user show-environment >/dev/null 2>&1; then
-    skip "a session unit under a named context" "the sandbox account's user bus refuses a process root switched into it"
+elif (( ctx_probe_status != 0 )); then
+    skip_required "a session unit under a named context" "systemctl --user show-environment as ${SANDBOX_USER} exited ${ctx_probe_status}: ${ctx_probe_error:-it wrote no line to stderr}"
 else
     pass "control: Enforcing, the module loaded, nnp_nosuid_transition 1, the manager in ${ctx_manager_domain}, and its bus answering the account"
     ctx_dir=""; mk_fixture_dir ctx_dir /opt ctx

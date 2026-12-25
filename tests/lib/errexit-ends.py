@@ -26,9 +26,9 @@ for a command inside a group or a compound that is guarded as well. A chain endi
 that last command and is not reported. A function every call of which is guarded runs without errexit, so what
 its body holds is not reported.
 
-What it does not follow, so a clean report is not a proof: a function called by a name held in a variable, through
-a trap or from a `bash -c` body, a `source` of a name held in a variable, and control flow. `set +e` is read by position
-in the file.
+What it does not follow, so a clean report is not a proof: a status the command after a bare call reads (`f; rc=$?`),
+a function called by a name held in a variable, through a trap or from a `bash -c` body, a `source` of a name held in
+a variable, and control flow. `set +e` is read by position in the file.
 """
 import importlib.util
 import os
@@ -210,7 +210,8 @@ class Commands:
                     block["calls"] += [(name, at, True if guarded else inside) for name, at, inside in inner["calls"]]
                     block["anchors"] += [] if guarded else inner["anchors"]
                 else:
-                    self._read_command(block, stage["words"], guarded or self.source.is_errexit_off(stage["words"][0][0]))
+                    unread = guarded or self.source.is_errexit_off(stage["words"][0][0])
+                    self._read_command(block, stage["words"], unread)
         if block["condition"]:
             return
         final = pipelines[-1]
@@ -364,8 +365,9 @@ def find_ends(sources):
         for function, chain in source.commands.functions.items():
             use = bare.get((source.path, function))
             if chain is not None and use is not None:
+                call = f"{use[0].path}:{use[0].line(use[3])}"
                 yield (source.path, source.line(chain), "chain",
-                       f"{function} ends on it and is not guarded at {use[0].path}:{use[0].line(use[3])}: {source.snippet(chain)}")
+                       f"{function} ends on it and is not guarded at {call}: {source.snippet(chain)}")
         for at, function in source.commands.anchors:
             if applies(source, function):
                 yield source.path, source.line(at), "anchor", source.snippet(at)
