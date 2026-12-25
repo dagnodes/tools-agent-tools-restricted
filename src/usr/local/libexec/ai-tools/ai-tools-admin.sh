@@ -789,14 +789,15 @@ wire_dedup() {
     fi
 }
 
-# report_operator_role <user> -- say which of the two operator shapes this enrolment produced, where the decision is
-# being made rather than where it first fails.
+# report_operator_role <user> -- say whether sudo permits the account the first helper a claim checks,
+# where the enrolment is made rather than where a claim first fails.
 #
 # This command writes both facts that make an operator (ai-ops membership, a name in OPERATORS) and CANNOT write
 # the third thing a claim needs: a general sudo grant, which the host's own sudoers decides. Group membership
 # cannot imply a sudoers rule, so the only way to know is to ask sudo -- and running as root, it can ask on the enrolled
 # account's behalf without a password. The probe names ai-tools-lockdown because the secret gate is a claim's first
-# sudo, so it answers the question the administrator actually has: can this account claim a project?
+# sudo: refused there, the account cannot claim a project. Allowed there, the lines say that sudo permits that helper
+# and no more, since one helper is not a general grant and does not answer for a claim's later steps or for `atr admin`.
 #
 # An account without the grant is a supported shape, not a misconfiguration, so this reports and never refuses: it names
 # the `--for` command that claims on the account's behalf.
@@ -810,21 +811,26 @@ wire_dedup() {
 # reported as undetermined, because a wrong verdict here is acted on immediately.
 report_operator_role() {
     local user="$1"
-    local claim_helper="/usr/local/libexec/ai-tools/ai-tools-lockdown"
+    local lockdown_helper_path="/usr/local/libexec/ai-tools/ai-tools-lockdown"
     if ! command -v sudo >/dev/null 2>&1; then
-        log "${user}: no sudo on this host, so no project can be claimed by anyone -- ${user} can still launch agent sessions"
+        log "${user} is enrolled, but sudo is not installed"
+        log "Install sudo before operators can claim projects or launch agent sessions"
         return 0
     fi
-    if LC_ALL=C sudo -l -U "${user}" "${claim_helper}" >/dev/null 2>&1; then
-        log "${user} holds a general sudo grant: it can claim projects as well as launch sessions"
+    if LC_ALL=C sudo -l -U "${user}" "${lockdown_helper_path}" >/dev/null 2>&1; then
+        log "${user} can launch agent sessions on claimed projects"
+        log "sudo permits ${user} to run ai-tools-lockdown, the first helper checked when claiming a project"
         return 0
     fi
     if ! LC_ALL=C sudo -l -U "${user}" >/dev/null 2>&1; then
         log "${user}: sudo did not answer, so whether ${user} holds a general sudo grant is undetermined -- check with: sudo -l -U ${user}"
         return 0
     fi
-    log "${user} holds no general sudo grant: it can launch agent sessions and read the reports, and cannot claim a project"
-    log "${user}: claim on its behalf from an operator that holds one -- atr projects claim --for ${user} <path>"
+    log "${user} can launch agent sessions but cannot claim projects because sudo denies access to ai-tools-lockdown"
+    log "Claiming projects and administering the host through atr admin require a general sudo grant"
+    log "On Enterprise Linux, the default sudoers policy grants this to members of wheel"
+    log "An operator with that grant can claim a project for ${user}"
+    printf '    %s\n' "atr projects claim --for ${user} <path>"
 }
 
 # require_enrolable_groups <user> -- refuse to enrol <user> under the code and text

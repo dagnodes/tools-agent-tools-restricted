@@ -1222,14 +1222,14 @@ by construction — anything else is untrusted, which is the point — and the d
 through `AI_TOOLS_ADMIN_COMMANDS_DIR`. Its boundary half is in `boundary/providers.sh`: the agent cannot write
 the directory or any fragment in it.
 
-`admin-operator-add.sh` pins the other reported decision that command makes: the line `operators add` closes
-with, naming which of the two operator shapes the enrolment produced. The verdict is read out of `sudo -l -U`,
-so what the file drives is the direction that misleads — a sudo which fails for its own reasons must read
-as *undetermined* rather than as a verdict about the account, since an administrator acts on that line at the moment
-of the decision and a false "no grant" sends them to a `--for` workflow they do not need. `sudo` is stubbed as a shell
-function and the helper is **sourced** rather than run (its root check and its dispatch are guarded for exactly
-that), so one function is driven with no host to administer and no state written anywhere; each case runs in its own
-`bash`, because the helper and the harness both declare `SANDBOX_USER` readonly. Its second section covers
+`admin-operator-add.sh` pins the other reported decision that command makes: the lines `operators add` closes
+with, which say whether sudo permits the account the first helper a claim checks. The answer is read
+out of `sudo -l -U`, so what the file drives is the direction that misleads — a sudo which fails for its own reasons
+must read as *undetermined* rather than as a verdict about the account, since an administrator acts on that line
+at the moment of the decision and a false "no grant" sends them to a `--for` workflow they do not need. `sudo` is
+stubbed as a shell function and the helper is **sourced** rather than run (its root check and its dispatch are guarded
+for exactly that), so one function is driven with no host to administer and no state written anywhere; each case runs
+in its own `bash`, because the helper and the harness both declare `SANDBOX_USER` readonly. Its second section covers
 the enrolment's other edit — the guard line that sources the PATH ordering fragment, which is what ranks the wrapper
 ahead of the nvm shims — by driving `wire_init_file` against fixture files in the testdir. Two of the three assertions
 are about a file the command **creates**: `~/.bash_profile` is what bash reads at login, so the fixture home is run

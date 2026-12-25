@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/admin-operator-add.sh
-# Unit test for report_operator_role -- the lines `ai-tools-admin operators add` prints to say which of the two operator
-# shapes the enrolment just produced: one that can claim projects, or one whose projects another operator claims for it.
+# Unit test for report_operator_role -- the lines `ai-tools-admin operators add` prints to say whether sudo permits
+# the enrolled account the first helper a claim checks, and where it does not, the command another operator claims
+# for it with.
 #
 # Worth pinning because the verdict is read out of sudo, the class that was already wrong once in this stack: `sudo -l`
 # refuses SILENTLY (non-zero, no output), so a reading of it that matched a refusal MESSAGE matched a message sudo
@@ -20,10 +21,11 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/cli-spelling.sh"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# Installed copy first, then the source tree. The only substitution the install applies to this file is the sandbox
-# account name, which this function does not read.
+# The installed copy where it defines the function, then the source tree. The only substitution the install applies
+# to this file is the sandbox account name, which this function does not read.
 HELPER="/usr/local/libexec/ai-tools/ai-tools-admin"
-[[ -r "${HELPER}" ]] || HELPER="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-admin.sh"
+grep -qs '^report_operator_role() {' "${HELPER}" \
+    || HELPER="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-admin.sh"
 
 section "ai-tools-admin operators add: the sudo-grant report (unit)"
 
@@ -59,34 +61,42 @@ if [[ "${out}" == *"NO SUCH FUNCTION"* ]]; then
     finish; exit
 fi
 
-# 1. The grant is there: sudo answers for the claim helper, and the account does not need a further step.
-if [[ "${out}" == *"holds a general sudo grant"* && "${out}" != *"--for"* ]]; then
-    pass "a listed claim helper reports the grant, with no --for advice"
+# 1. sudo permits the first helper a claim checks. The probe asks about that one helper, so the lines name it and do not
+#    say that a claim will succeed, that the account holds a general grant, or that a further step is needed.
+if [[ "${out}" == *"svc-op can launch agent sessions on claimed projects"*"sudo permits svc-op to run ai-tools-lockdown, the first helper checked when claiming a project"* \
+        && "${out}" != *"can claim"* && "${out}" != *"general sudo grant"* && "${out}" != *"--for"* ]]; then
+    pass "a permitted helper is reported as that permission, without a verdict on the claim, a general grant or --for advice"
 else
-    fail "grant present should report the grant alone, got: ${out}"
+    fail "a permitted helper should be reported as that permission alone, got: ${out}"
 fi
 
 # 2. Refused while sudo answers: the ai-ops-only account this report exists for. It is a supported
-#    shape, so the line names the command another operator claims with rather than refusing.
+#    shape, so the lines give the command another operator claims with, on a line of its own, rather than refusing.
 out="$(run_report 1 0)"
-if [[ "${out}" == *"holds no general sudo grant"* \
-        && "${out}" == *"$(cli_cmd_text ai-tools.projects.claim) --for svc-op"* ]]; then
-    pass "a refused claim helper reports no grant and names the --for command"
+if [[ "${out}" == *"svc-op can launch agent sessions but cannot claim projects because sudo denies access to ai-tools-lockdown"* ]] \
+        && grep -qxF "    atr $(cli_cmd_text ai-tools.projects.claim) --for svc-op <path>" <<< "${out}"; then
+    pass "a refused helper is named, and the --for command stands on a line of its own"
 else
-    fail "refusal should report no grant plus the --for command, got: ${out}"
+    fail "refusal should name the refused helper plus the --for command, got: ${out}"
+fi
+if [[ "${out}" == *"Claiming projects and administering the host through atr admin require a general sudo grant"* \
+        && "${out}" == *"On Enterprise Linux, the default sudoers policy grants this to members of wheel"* ]]; then
+    pass "that report names what the grant is needed for and the group that holds it on Enterprise Linux"
+else
+    fail "the report does not name what needs the grant, got: ${out}"
 fi
 
 # 3. sudo failing for its own reasons: indistinguishable from case 2 on the first probe alone, and
 #    the reason the second exists. It must not become a verdict about the account.
 out="$(run_report 1 1)"
-if [[ "${out}" == *"undetermined"* && "${out}" != *"holds no general sudo grant"* ]]; then
+if [[ "${out}" == *"undetermined"* && "${out}" != *"cannot claim"* ]]; then
     pass "a sudo that answers nothing reports undetermined, not a verdict"
 else
     fail "an unanswering sudo must not read as a missing grant, got: ${out}"
 fi
 
-# 4. No sudo at all: no account on the host can claim, which is a statement about the host rather than
-#    about this account, and the enrolment it just did still stands.
+# 4. No sudo at all: no account on the host can claim, and none can launch either, since the launch wrapper runs sudo.
+#    That is a statement about the host rather than about this account, and the enrolment it just did still stands.
 out="$(bash -c '
     set -euo pipefail
     # shellcheck source=/dev/null
@@ -96,8 +106,8 @@ out="$(bash -c '
     PATH="$2"
     report_operator_role svc-op
 ' _ "${HELPER}" "${TESTDIR:-/nonexistent}/no-such-bin-dir" 2>&1 || true)"
-if [[ "${out}" == *"no sudo on this host"* && "${out}" == *"can still launch agent sessions"* ]]; then
-    pass "no sudo on PATH reports the host limit, not a verdict about the account"
+if [[ "${out}" == *"svc-op is enrolled, but sudo is not installed"*"Install sudo before operators can claim projects or launch agent sessions"* ]]; then
+    pass "no sudo on PATH reports that no operator can claim or launch, not a verdict about the account"
 else
     fail "a host without sudo should report the host limit, got: ${out}"
 fi

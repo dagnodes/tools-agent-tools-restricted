@@ -86,9 +86,11 @@ Claiming a project needs a third fact this command cannot write: a general
 .BR sudo (8)
 grant, which the host's own sudoers decides.
 .B "operators add"
-reports which of the two shapes the enrolment produced \(em an account that
-can claim projects as well as launch sessions, or one that launches sessions
-on projects another operator claimed for it with
+asks sudo whether the account may run
+.IR ai\-tools\-lockdown ,
+the first helper checked when claiming a project, and reports the answer.
+Where sudo refuses it, the report gives the command another operator claims
+a project for the account with,
 .BR "atr projects claim \-\-for" .
 .PP
 Group membership applies to new login sessions, so an operator enrolled from
