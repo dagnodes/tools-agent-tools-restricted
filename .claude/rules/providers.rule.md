@@ -966,9 +966,9 @@ Two limits of this seam are deliberate, stated so neither reads as an oversight:
 **The provider namespace is flat.** A name is unique host-wide, not per kind: an agent and an integration both called
 `foo` are one token in two different gating keys and share one fragment, `session-env.d/foo.env.sh`. Every manifest
 and fragment is root-owned, so a collision is a packaging mistake — a provider cannot capture another's fragment
-without root — which makes it a correctness wart rather than a hole, and a naming convention (`ai-tools-agents-<name>` /
-`ai-tools-integration-<name>`, so the clash is visible where it would be made) the lightest mechanism that answers it.
-No enforcement code.
+without root — which makes it a correctness wart rather than a hole, and a naming convention
+(`ai-tools-agents-<name>-restricted` / `ai-tools-integration-<name>`, so the clash is visible where it would be made)
+the lightest mechanism that answers it. No enforcement code.
 
 **An agent is an npm package on the sandbox's Node toolchain.** `npm_package` is in practice required (a manifest
 lacking it does not provision an agent), `ai-tools-bootstrap`/`nvm-update` install it with `npm install -g`,
