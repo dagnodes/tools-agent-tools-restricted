@@ -101,6 +101,7 @@ tests/
   lib/cli-spelling.sh  the one table that spells an ai-tools command or option for a test
   lib/cli-stubs.sh     the `sudo` shim and stub root helpers that record what the CLI asks for
   lib/asset-signing.sh  the signing recipe the asset tests share: a throwaway key, a set signed in the run
+  lib/entrypoint-labels.sh  the label check over every enabled agent's entrypoint and its kept copies
   lib/layout-fixture.sh the layout tests' fixture: the layout library substituted, a tree built from the table
   lib/prose-findings.sh  the one reading of the prose checker the width gate and the filler tests assert on
   lib/pipefail-readers.py  the scanner `unit/pipefail-readers.sh` runs over the shell files of a checkout
@@ -1760,8 +1761,8 @@ to append to, so a file that stops appending or appends to a renamed array fails
 session that agent's environment; claude-code's three by name, with its fragment asserted to carry none of them),
 the shim's sourcing order read as source (the integrations, then every enabled agent's pins, then the launching agent's
 fragment — no refusal the shim can be driven to reveals it), the `settings.json` hook, deny-rule and ask-rule
-declarations, and SELinux labels (the `claude.exe` entrypoint — the one the stable launcher resolves to first, then
-every copy a kept version directory holds — and the handback daemon binary). Every assertion about the shim lives
+declarations, and SELinux labels (each enabled agent's entrypoint — the one its launcher resolves to first, then every
+copy a kept version directory holds — and the handback daemon binary). Every assertion about the shim lives
 in `ai-tools-run.sh` beside it — its input validation, the unit properties it pins, and the session env it sources —
 so a change to the shim has one file to answer to; `handback.sh` keeps the bridge and the entrypoint label. `selinux.sh`
 asserts the confinement layer is enforcing: when the `ai_tools` module is loaded the system is `Enforcing`

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/integration/handback.sh
 # Integration: the handback-bridge + entrypoint regression guards. Pins the labels and DAC that the socket privilege
-# bridge and the SELinux domain-transition depend on: the claude.exe entrypoint type, the socket's owner/mode
+# bridge and the SELinux domain-transition depend on: every enabled agent's entrypoint type, the socket's owner/mode
 # and /run/ai-tools traversability, the socket-unit directives (systemd-252 traps), and a live SYMLINK verb end-to-end
 # as the agent. Unit validity and enablement live in systemd.sh; the session's own confinement properties and env pins
 # live in ai-tools-run.sh, beside the shim that sets them. Run as root.
@@ -14,6 +14,7 @@
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/entrypoint-labels.sh"
 require_root
 
 # The negative section drives real rejections through the live socket; each connection is a transient
@@ -27,12 +28,12 @@ on_teardown systemctl reset-failed 'ai-tools-handback@*'
 
 section "Handback bridge + entrypoint (regression guards)"
 
-# (1) claude.exe must carry ai_tools_exec_t, or the unconfined_t/init_t -> ai_tools_t transition never fires
-# and ai-tools-run's preflight refuses to launch. It is a HARD LINK to the platform-package ELF, so a bulk restorecon
-# can demote the shared inode to lib_t; the entrypoint relabel restores it last, for every copy its pattern matches.
-# Only meaningful when the ai_tools module is installed.
+# (1) Each enabled agent's entrypoint must carry ai_tools_exec_t, or the unconfined_t/init_t -> ai_tools_t transition
+# never fires and ai-tools-run's preflight refuses to launch. A package can install its entrypoint as a hard link,
+# so a bulk restorecon over another of its names can demote the shared inode; the entrypoint relabel restores it last,
+# for every copy its pattern matches. Only meaningful when the ai_tools module is installed.
 #
-# The module supplies the TYPE; the rule that maps this path to it comes from the claude-code manifest and is registered
+# The module supplies the TYPE; the rule that maps a path to it comes from the agent's manifest and is registered
 # by ai-tools-relabel-agent (see providers.rule.md). So the two conditions are checked separately: no module is
 # a legitimate skip (the SELinux layer is optional), but a loaded module whose file-contexts do not map the entrypoint
 # is the broken state ai-tools-run fail-closes on, and it FAILS here rather than skipping quietly.
@@ -40,9 +41,7 @@ section "Handback bridge + entrypoint (regression guards)"
 # Every copy is checked, the one the stable launcher resolves to first: that is the file a launch execs, and the rest
 # are copies in version directories the updater has not pruned yet -- kept while a live session still runs from one --
 # which the relabel covers too, so a copy left on another type is a relabel that did not reach its whole pattern.
-_launched="$(realpath -e /opt/ai-tools/bin/claude 2>/dev/null || true)"
-mapfile -t _exes < <(find /opt/ai-tools/.nvm/versions/node -xdev -path '*/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe' \
-    -type f 2>/dev/null | sort)
+# The outcomes a healthy host does not show are driven in unit/entrypoint-labels.sh.
 _module_loaded=no
 # The listing is captured ahead of the search (ref-section-d9x2).
 _modules=""
@@ -50,27 +49,14 @@ if command -v semodule >/dev/null 2>&1; then
     _modules="$(semodule -l 2>/dev/null || true)"
 fi
 grep -qE '^ai_tools([[:space:]]|$)' <<<"${_modules}" && _module_loaded=yes
-if (( ${#_exes[@]} == 0 )); then
-    skip "claude.exe entrypoint label" "no claude.exe under the nvm tree"
-elif [[ "${_module_loaded}" != yes ]] || ! command -v matchpathcon >/dev/null 2>&1; then
-    skip "claude.exe entrypoint label" "ai_tools SELinux module not installed"
+if [[ "${_module_loaded}" != yes ]] || ! command -v matchpathcon >/dev/null 2>&1; then
+    skip "entrypoint labels" "ai_tools SELinux module not installed"
+elif ! source /usr/local/lib/ai-tools/relabel.lib.sh 2>/dev/null \
+        || ! declare -F _ai_tools_relabel__read_entrypoint_patterns >/dev/null 2>&1 \
+        || ! declare -F ai_tools_providers__evaluate_empty_agents >/dev/null 2>&1; then
+    fail "relabel.lib.sh or the provider library it loads is not usable, so no entrypoint label is checked -- reinstall ai-tools-base"
 else
-    if [[ "${_launched}" != */claude.exe ]]; then
-        fail "/opt/ai-tools/bin/claude resolves to '${_launched:-nothing}', not to a claude.exe -- the launch has no labelled entrypoint to transition on. Fix: sudo ai-tools-admin system entrypoints relabel"
-    else
-        _ordered=("${_launched}")
-        for _exe in "${_exes[@]}"; do [[ "${_exe}" == "${_launched}" ]] || _ordered+=("${_exe}"); done
-        for _exe in "${_ordered[@]}"; do
-            if [[ "${_exe}" == "${_launched}" ]]; then _which="the launched claude.exe"; else _which="the kept copy ${_exe}"; fi
-            if [[ "$(matchpathcon -n "${_exe}" 2>/dev/null)" != *ai_tools_exec_t* ]]; then
-                fail "no file-context maps ${_exe} (${_which}) to ai_tools_exec_t -- the claude-code entrypoint rule is not registered. Fix: sudo ai-tools-admin system entrypoints relabel"
-            elif [[ "$(stat -c '%C' "${_exe}" 2>/dev/null)" == *:ai_tools_exec_t:* ]]; then
-                pass "${_which} is labelled ai_tools_exec_t (${_exe})"
-            else
-                fail "${_which} is '$(stat -c '%C' "${_exe}" 2>/dev/null)', NOT ai_tools_exec_t (${_exe}) -- a launch from it is refused. Fix: sudo ai-tools-admin system entrypoints relabel"
-            fi
-        done
-    fi
+    report_entrypoint_labels
 fi
 
 # (1a) The handback daemon binary must carry ai_tools_handback_exec_t, or the socket-activated service transitions
