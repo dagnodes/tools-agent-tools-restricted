@@ -1084,9 +1084,10 @@ fi
 # the single most valuable call an agent covering its tracks could make. `--rotate` archives the active file,
 # and a vacuum removes archived files alone. (Bash(journalctl *) is denied in settings.json too, but that is a tooling
 # hint -- this asserts the floor underneath it.) Each verb is held to the text of its refusal, as systemd prints it:
-# a vacuum opens the journal's files, and a rotation connects to journald's socket, where a stopped daemon is an error
-# too. A rotation that is not refused changes the host's journal, so no success control runs here; unit/harness.sh
-# drives the reading over stubs.
+# a vacuum opens the journal's files, and a rotation asks journald over its socket, where a stopped daemon is an error
+# too. journald refuses the connection, or, on Fedora 44, opens it to every account and refuses the call. A rotation
+# that is not refused changes the host's journal, so no success control runs here; unit/harness.sh drives the reading
+# over stubs.
 if ! command -v journalctl >/dev/null || ! systemctl is-active --quiet systemd-journald 2>/dev/null; then
     skip_required "journalctl's destructive verbs refused to the agent" "journalctl is not installed or systemd-journald is not active"
 else
@@ -1094,8 +1095,8 @@ else
         "the agent cannot vacuum the journal: journalctl --vacuum-time is refused the journal's files" \
         "the agent can run 'journalctl --vacuum-time' -- it can discard the trail it is recorded in" \
         journalctl --vacuum-time=99999d
-    assert_agent_refused '^Failed to connect to .*: Permission denied$' \
-        "the agent cannot rotate the journal: journalctl --rotate is refused journald's socket" \
+    assert_agent_refused '^Failed to (connect to .*|issue .* varlink call): Permission denied$' \
+        "the agent cannot rotate the journal: journalctl --rotate is refused by journald" \
         "the agent can run 'journalctl --rotate' -- it can archive the trail for a vacuum to remove" \
         journalctl --rotate
 fi

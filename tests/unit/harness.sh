@@ -98,15 +98,28 @@ done
 
 section "harness: a command the account must be refused passes on the refusal's own text (unit)"
 
-# The two texts are journalctl's: its refusal of a rotation, and what it prints where journald's socket has no listener.
+# The texts are journalctl's: a rotation refused at the connection, one refused at the call (Fedora 44), and what each
+# step prints where journald does not answer. The row's pattern is read from the file that uses it.
 REFUSED='Failed to connect to Varlink socket: Permission denied'
+REFUSED_CALL='Failed to issue io.systemd.Journal.Rotate() varlink call: Permission denied'
 UNANSWERED='Failed to connect to Varlink socket: Connection refused'
-ROW="assert_agent_refused '^Failed to connect to .*: Permission denied\$' 'the verb is refused' 'the agent can run the verb'"
+UNANSWERED_CALL='Failed to issue io.systemd.Journal.Rotate() varlink call: Connection reset by peer'
+ROTATE_REFUSAL="$(sed -n "s/^ *assert_agent_refused '\(.*varlink call.*\)' .*/\1/p" "${HARNESS%/lib/*}/boundary/access.sh")"
+if [[ -z "${ROTATE_REFUSAL}" ]]; then
+    fail "the rotation's refusal is not read from boundary/access.sh, so no case below holds its pattern"
+    ROTATE_REFUSAL='no pattern read'    # an empty one matches every text
+fi
+ROW="assert_agent_refused '${ROTATE_REFUSAL}' 'the verb is refused' 'the agent can run the verb'"
 # run_refusal_case <stub-body>: the row over a command `verb` with that body, exported to the account's shell.
 run_refusal_case() { run_case "verb() { $1; }; export -f verb"$'\n'"${ROW} verb --rotate"; }
 
 run_refusal_case "echo '${REFUSED}' >&2; return 1"
 expect_case "a command that exits 1 with the refusal passes (control)" 0 "1 passed, 0 failed, 0 skipped"
+run_refusal_case "echo '${REFUSED_CALL}' >&2; return 1"
+expect_case "a call refused over an open connection passes as well" 0 "1 passed, 0 failed, 0 skipped"
+run_refusal_case "echo '${UNANSWERED_CALL}' >&2; return 1"
+expect_case "a call that was not answered is not measured" 1 "0 passed, 1 failed, 0 skipped" \
+    "FAIL  not measured: 'verb --rotate' as ${SANDBOX_USER} exited 1 without a refusal of access: ${UNANSWERED_CALL}"
 run_refusal_case "echo '${UNANSWERED}' >&2; return 1"
 expect_case "the same exit with a connection error is not measured, and prints the status and the text" 1 \
     "0 passed, 1 failed, 0 skipped" \
