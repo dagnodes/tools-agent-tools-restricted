@@ -6945,10 +6945,14 @@ cmd_project_lockdown() {
     run_lockdown "${d}" "${passthru[@]}" || status=$?
     case "${status}" in
         0)
-            ${dry} || clear_lockdown_guard "${d}"
-            ok "lockdown done: ${d}"
-            ${dry} || ai_tools_log__structured info "locked down secrets in ${d}" \
-                "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
+            if ${dry}; then
+                say "  dry run -- no path was changed"
+            else
+                clear_lockdown_guard "${d}"
+                ok "lockdown done: ${d}"
+                ai_tools_log__structured info "locked down secrets in ${d}" \
+                    "AI_TOOLS_PROJECT=${d}" "AI_TOOLS_RESULT=ok"
+            fi
             ;;
         6)  # the helper's decline: nothing changed, and the exit carries it (ai-tools(1))
             say "  declined -- no path was changed"

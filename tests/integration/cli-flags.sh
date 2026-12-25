@@ -2532,7 +2532,22 @@ EOF
     printf '<!-- ai-tools-lockdown-guard -->\n# guard\n' > "${guard}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${guard}"
     cli_stub_reset; drive cli ai-tools.projects.lockdown "$(f dry-run)" "${R}/pa"
     expect "a dry-run lockdown leaves the guard file"                 test -f "${guard}"
+    # A preview closes with a line of its own, and not with the one an apply closes with. The helper's two previews
+    # print different last lines, a scan that found a path and an empty one, so each is given its own; the run reached
+    # the helper and exited 0 before its close is read, since a refusal lacks the apply's line as well.
+    local lockdown_preview_line
+    for lockdown_preview_line in "ai-tools-lockdown: dry-run: no changes made" \
+            "ai-tools-lockdown: no secret-matching paths, and no owner-only paths to seal, under ${R}/pa"; do
+        cli_stub_reset; cli_stub_output ai-tools-lockdown "${lockdown_preview_line}"
+        drive cli ai-tools.projects.lockdown "$(f dry-run)" "${R}/pa"
+        expect "a preview exits 0"                                    rc_is 0
+        expect "it prints the helper's line: ${lockdown_preview_line}"       out_has_text "${lockdown_preview_line}"
+        expect "it closes saying that no path was changed"            out_has_text "dry run -- no path was changed"
+        expect "it does not close with the line of an apply"          out_lacks_text "lockdown done"
+    done
     cli_stub_reset; drive cli ai-tools.projects.lockdown "${R}/pa"
+    expect "control: an apply closes with its own line"               out_has_text "lockdown done: ${R}/pa"
+    expect "control: an apply does not read as a preview"             out_lacks_text "dry run"
     expect "a completed lockdown clears the guard file"               test ! -e "${guard}"
     cli_stub_reset; drive cli ai-tools.projects.lockdown "${R}/plain"
     expect "lockdown refuses a path outside every project"            rc_not0
