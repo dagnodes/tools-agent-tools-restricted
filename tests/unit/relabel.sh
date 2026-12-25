@@ -1416,7 +1416,6 @@ else
     else
         fail "the directory check does not follow and read the presence read (presence line '${presence_line}', check '${directory_check}')"
     fi
-    revert_body="$(extract_function "${relabel_helper}" report_revert_status)"
     # revert_run <status> <present-at-start> [diagnostics] : report_revert_status <status> over /home/op/proj,
     #   with [diagnostics] as the walk's; prints both streams and the exit status last, as `exit=<n>`.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
@@ -1432,11 +1431,9 @@ else
             report_revert_status "$2"
         ' _ "${revert_body}" "$1" "$2" "${3:-}" 2>&1 && printf 'exit=0\n' || printf 'exit=%s\n' "$?"
     }
-    if [[ -z "${revert_body}" ]]; then
-        fail "ai-tools-relabel does not define report_revert_status() in the form this file reads"
-    else
+    if read_functions revert_body "${relabel_helper}" report_revert_status \
+            && read_functions label_body "${relabel_helper}" report_label_status; then
         # The label's twin: report_label_status over a failure with and without the library's diagnostic.
-        label_body="$(extract_function "${relabel_helper}" report_label_status)"
         # shellcheck disable=SC2016  # the inner shell expands these, not this one
         label_run() {
             bash -c '

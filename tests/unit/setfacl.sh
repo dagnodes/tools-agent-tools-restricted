@@ -316,6 +316,7 @@ mkdir -p "${pin_proj}/real" "${pin_outside}/inside"
 ln -s "${pin_outside}" "${pin_proj}/link"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${pin_proj}" "${pin_outside}"
 chmod 0750 "${pin_proj}" "${pin_proj}/real" "${pin_outside}" "${pin_outside}/inside"
+read_functions safe_setfacl_text "${HELPER}" _safe_setfacl || { finish; exit 1; }
 # drive_safe_setfacl <path> : _safe_setfacl from the installed helper, in a subshell holding the globals it reads.
 drive_safe_setfacl() {
     # shellcheck disable=SC2034  # the extracted function reads the globals set here
@@ -331,7 +332,7 @@ drive_safe_setfacl() {
         _AI_TOOLS_SETFACL__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETFACL__OPERATORS_GROUP_ID=""
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
-        eval "$(extract_function "${HELPER}" _safe_setfacl)"
+        eval "${safe_setfacl_text}"
         _safe_setfacl "$1"
     )
 }
@@ -727,7 +728,7 @@ drive_unread_acl() {
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
         if [[ "$2" == true ]]; then getfacl() { return 1; }; fi
-        eval "$(extract_function "${HELPER}" _safe_setfacl)"
+        eval "${safe_setfacl_text}"
         _safe_setfacl "$1"
     )
 }
@@ -743,13 +744,13 @@ if (( rc == 7 )) && ! g "${mu}/file" && [[ "$(stat -c '%a %G' "${mu}/file")" == 
 else
     fail "an ACL that does not read: rc=${rc}, $(stat -c '%a %G' "${mu}/file") $(getfacl -p "${mu}/file" 2>/dev/null | tr '\n' ' ')"
 fi
+read_functions left_paths_text "${HELPER}" warn _ai_tools_setfacl__report_left_paths || { finish; exit 1; }
 mu_report="$(
     # shellcheck disable=SC2034  # the extracted report reads it
     canonical="${mu}"
     # shellcheck source=/dev/null
     source /usr/local/lib/ai-tools/log.lib.sh 2>/dev/null || ai_tools_log__coded() { :; }
-    eval "$(extract_function "${HELPER}" warn)"
-    eval "$(extract_function "${HELPER}" _ai_tools_setfacl__report_left_paths)"
+    eval "${left_paths_text}"
     _ai_tools_setfacl__report_left_paths "" 0 2 0 1 2>&1
 )"
 assert_msg MSG-E5K8 "${mu_report}" "the paths whose ACL did not read are reported under their own code"
@@ -841,7 +842,7 @@ drive_removal_fd() {
         ACL_SPEC=""
         ai_tools_project_permissions__build_acl_specification ACL_SPEC "${PROJECTS_USER}" "${GROUP}"
         chmod() { [[ "${2:-}" != o-rwx ]] || return 1; command chmod "$@"; }
-        eval "$(extract_function "${HELPER}" _safe_setfacl)"
+        eval "${safe_setfacl_text}"
         rc=0; _safe_setfacl "$1" || rc=$?
         printf 'rc=%s kept=%s removed=%s\n' "${rc}" "${_AI_TOOLS_SETFACL__OTHER_BITS_KEPT}" \
             "${_AI_TOOLS_SETFACL__OTHER_BITS_REMOVED}"

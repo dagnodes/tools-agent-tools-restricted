@@ -20,17 +20,14 @@ if [[ ! -r "${HOOK}" ]]; then skip "PostToolUse reply" "${HOOK} is absent"; fini
 
 mktestdir
 functions="${TESTDIR}/functions.sh"
+read_functions reply_text "${HOOK}" hand_back_path emit_notice_context || { finish; exit 1; }
 {
     printf 'readonly MAX_NOTICE_CONTEXT_LENGTH=%s\n' \
         "$(sed -n 's/^readonly MAX_NOTICE_CONTEXT_LENGTH=//p' "${HOOK}")"
-    extract_function "${HOOK}" hand_back_path
-    extract_function "${HOOK}" emit_notice_context
+    printf '%s' "${reply_text}"
 } > "${functions}"
-# A hook without the two functions or the bound is a hook this file's cases cannot drive: say so and stop, rather
-# than let the first case end the file on an undefined function.
-if ! grep -q '^hand_back_path() {' "${functions}" || ! grep -q '^emit_notice_context() {' "${functions}" \
-        || ! grep -qE '^readonly MAX_NOTICE_CONTEXT_LENGTH=[0-9]+$' "${functions}"; then
-    fail "the hook does not define hand_back_path, emit_notice_context and MAX_NOTICE_CONTEXT_LENGTH"
+if ! grep -qE '^readonly MAX_NOTICE_CONTEXT_LENGTH=[0-9]+$' "${functions}"; then
+    fail "the hook does not define MAX_NOTICE_CONTEXT_LENGTH as a number, so its cases cannot be driven"
     finish; exit
 fi
 

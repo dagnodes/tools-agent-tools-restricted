@@ -447,10 +447,49 @@ export AI_TOOLS_LOG_DIR="${_test_logdir}"
 
 # extract_function <file> <name>: print the definition of the shell function <name> from <file>, for a test that drives
 # one function of an installed helper with the globals it reads set and its collaborators sourced or stubbed. A helper's
-# top level runs its gates and its walk when sourced, so the function is read as text instead: the definition opens
-# with `<name>() {` at column 0 and closes at the first `}` at column 0 after it. The caller evals the result
-# in a subshell.
-extract_function() { sed -n "/^$2() {/,/^}/p" -- "$1"; }
+# top level runs its gates and its walk when sourced, so the function is read as text instead. The definition opens
+# with `<name>()` at column 0 and its `{` on the same line, and ends at the first `}` of that line, or at the start
+# of a later one, up to which bash parses the text as whole. A name the file does not define so prints nothing
+# and returns 0, since a failed assignment would end the caller ahead of its own report: the caller tests each text
+# for empty before it joins or evals one, or takes read_functions, which does.
+extract_function() {
+    local line text="" rest
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        if [[ -z "${text}" ]]; then
+            rest="${line}"
+            while [[ "${rest}" == *'}'* ]]; do
+                text+="${rest%%'}'*}}" rest="${rest#*'}'}"
+                if bash -n <<<"${text}" 2>/dev/null; then printf '%s\n' "${text}"; return 0; fi
+            done
+            text="${line}"
+        elif [[ "${line}" == '}'* ]] && bash -n <<<"${text}"$'\n}' 2>/dev/null; then
+            printf '%s\n}\n' "${text}"
+            return 0
+        else
+            text+=$'\n'"${line}"
+        fi
+    done < <(sed -n "/^$2()[[:space:]]*{/,\$p" -- "$1")
+    return 0
+}
+
+# read_functions <var> <file> <name>...: set <var> to the definitions of the named functions, one after another, ready
+# for an eval. Each name <file> does not define is a FAIL that names it, and <var> is then empty and the status 1:
+# a text joined from two extractions is not empty where one of them is. Assigned and not printed, as mk_fixture_dir is.
+read_functions() {
+    local -n _functions_into="$1"
+    local _functions_file="$2" _functions_name _functions_text _functions_missing=0
+    shift 2
+    _functions_into=""
+    for _functions_name in "$@"; do
+        _functions_text="$(extract_function "${_functions_file}" "${_functions_name}")"
+        if [[ -z "${_functions_text}" ]]; then
+            fail "${_functions_file} does not define ${_functions_name}() in the form extract_function reads, so what it does is not driven"
+            _functions_missing=1
+        fi
+        _functions_into+="${_functions_text}"$'\n'
+    done
+    (( _functions_missing == 0 )) || { _functions_into=""; return 1; }
+}
 
 # mktestdir: create THE dedicated /tmp boundary for this test (named by the fixture rule, with the file's stem as its
 # thing) and register it for teardown. Mode 0755 so a `runuser -u ai-tools` boundary check can traverse in to a fixture

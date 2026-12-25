@@ -299,8 +299,7 @@ else
     ln -s "${TESTDIR}" "${TESTDIR}/alias"
     ln -s "${TESTDIR}/absent-target" "${TESTDIR}/dangling"
     fake_walk_text="${walk_text//\"\$(\/usr\/local\/libexec\/ai-tools\/ai-tools-relabel-tree -- /\"\$(fake_walker -- }"
-    # log is a one-line definition, which extract_function's `^}` range does not end on.
-    emitters_text="$(grep -E '^log\(\)[[:space:]]+\{.*\}$' "${INSTALLER}" || true)"$'\n'"$(extract_function "${INSTALLER}" warn)"
+    read_functions emitters_text "${INSTALLER}" log warn || { finish; exit 1; }
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     walk_run() {
         bash -c '
@@ -312,7 +311,7 @@ else
             walk_account_tree "${named}"
         ' _ "${emitters_text}" "${fake_walk_text}" "$1" "$2" "${WALK_DIR}" "${3:-}" 2>&1; printf 'exit=%s\n' "$?"
     }
-    if [[ "${fake_walk_text}" == *'"$(fake_walker -- "${dir}"'* && "${emitters_text}" == 'log()'*'warn() {'* ]]; then
+    if [[ "${fake_walk_text}" == *'"$(fake_walker -- "${dir}"'* ]]; then
         walk_out="$(walk_run 0 "")"
         if grep -qF "SELinux: labelled ${WALK_DIR}" <<<"${walk_out}" && ! grep -q '^MSG-' <<<"${walk_out}" \
                 && grep -qx 'exit=0' <<<"${walk_out}"; then
@@ -363,7 +362,7 @@ else
             fail "walk_account_tree does not resolve its tree ahead of the walker call (realpath: '${realpath_line}', walker: '${walker_line}')"
         fi
     else
-        fail "the walker call in walk_account_tree could not be replaced by a fixture, or log and warn were not read, so its statuses are not driven"
+        fail "the walker call in walk_account_tree could not be replaced by a fixture, so its statuses are not driven"
     fi
 fi
 
@@ -521,8 +520,9 @@ if [[ -n "${group_call_line}" && -n "${group_write_line}" ]] && (( group_call_li
 else
     fail "do_install does not call require_enrolable_groups ahead of its install log's directory (call ${group_call_line:-none}, write ${group_write_line:-none})"
 fi
-if grep -qE 'read_enrolment_group_refusal|require_enrolable_groups' \
-        <<<"$(extract_function "${INSTALLER}" operator_refusal)"; then
+if ! read_functions refusal_text "${INSTALLER}" operator_refusal; then
+    : # reported by name; the search below passes over an empty text
+elif grep -qE 'read_enrolment_group_refusal|require_enrolable_groups' <<<"${refusal_text}"; then
     fail "operator_refusal, which every action asks, makes the group check, so uninstall and the checks refuse an affected operator"
 else
     pass "operator_refusal, which every action asks, leaves the group check to the install action"
@@ -1072,8 +1072,7 @@ fi
 # emitters; do_install's text is read for the trap set ahead of the first write and the flag cleared ahead
 # of the closing section, whose verification reports a failure of its own.
 section "install.sh: a stopped install names the step and the re-run (unit)"
-abort_text="$(extract_function "${INSTALLER}" report_install_abort)"$'\n'"$(extract_function "${INSTALLER}" err)"
-abort_text+=$'\n'"$(grep -E '^say\(\)[[:space:]]+\{.*\}$' "${INSTALLER}" || true)"
+read_functions abort_text "${INSTALLER}" report_install_abort err say || { finish; exit 1; }
 run_abort() {  # run_abort <INSTALL_REPORT_INCOMPLETE> <status> : the report for one state, stdout and stderr together
     bash -c '
         set -euo pipefail
@@ -1160,15 +1159,13 @@ settings_report() {
         C_YEL="" C_RST="" C_GRN="" C_DIM="" C_RED=""
         # shellcheck source=/dev/null
         source "${ROOT}/src/usr/local/lib/ai-tools/settings-merge.lib.sh" || exit 3
-        eval "$(grep -E '^(ok|log)\(\)[[:space:]]+\{.*\}$' "${INSTALLER}")"
-        local name
-        for name in warn _ai_tools_install__report_files_ahead_of_clock reconcile_hook_declarations report_settings_gaps; do
-            eval "$(extract_function "${INSTALLER}" "${name}")"
-        done
+        eval "${settings_text}"
         [[ -z "${with_merge}" ]] || reconcile_hook_declarations "${deployed}" "${shipped}"
         report_settings_gaps "${deployed}" "${shipped}"
     ) 2>&1
 }
+read_functions settings_text "${INSTALLER}" ok log warn _ai_tools_install__report_files_ahead_of_clock \
+    reconcile_hook_declarations report_settings_gaps || { finish; exit 1; }
 # has_code <code> <output>: <output> carries <code> on a line of its own, where install.sh's warn puts it.
 has_code() { grep -qxF -- "$1" <<<"$2"; }
 SHIPPED_SETTINGS="${ROOT}/src/opt/ai-tools/agents/claude-code/settings.json"
@@ -1254,7 +1251,8 @@ if [[ "${closing_lines}" == *'claimed projects${C_RST}           group ownership
 else
     fail "the closing list does not name the claimed projects and docs/install/from-source.md"
 fi
-stop_function="$(extract_function "${INSTALLER}" _ai_tools_install__stop_agent_sessions)"
+read_functions stop_function "${INSTALLER}" _ai_tools_install__stop_agent_sessions || { finish; exit 1; }
+read_functions stop_emitters "${INSTALLER}" warn log || { finish; exit 1; }
 stop_path=/usr/local/libexec/ai-tools/ai-tools-stop
 if [[ "${stop_function}" != *"helper=${stop_path}"* ]]; then
     fail "install.sh does not define _ai_tools_install__stop_agent_sessions() in the form this file reads"
@@ -1266,7 +1264,7 @@ else
         stop_out="$(bash -c 'set -euo pipefail
             C_RED="" C_RST="" C_YEL="" C_DIM=""
             eval "$1"; _ai_tools_install__stop_agent_sessions; printf "status=%s\n" "$?"' _ \
-            "$(extract_function "${INSTALLER}" warn)"$'\n'"$(grep -m1 '^log()' "${INSTALLER}")"$'\n'"${stop_function//"${stop_path}"/"$1"}" 2>&1)" || stop_out+=$'\n'"exit=$?"
+            "${stop_emitters}${stop_function//"${stop_path}"/"$1"}" 2>&1)" || stop_out+=$'\n'"exit=$?"
     }
     stop_lead="  + stopping all agent sessions on this host, across all agents and operators"
     run_uninstall_stop "${TESTDIR}/absent-stop"

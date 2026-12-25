@@ -156,18 +156,13 @@ fi
 # tree, which sources the integration, the pins and the fragment in order; each untrusted fixture's mode is read back
 # before its run. The boundary half is boundary/providers.sh's session-env.d rows.
 [[ -n "${TESTDIR:-}" ]] || mktestdir
-crun_session_env_functions="$(extract_function "${CRUN}" refuse; extract_function "${CRUN}" source_session_env_fragment
-    extract_function "${CRUN}" _ai_tools_run__prepare_session_env_file
-    extract_function "${CRUN}" _ai_tools_run__resolve_session_env_manifest_path
-    extract_function "${CRUN}" _ai_tools_run__format_package_remedy
-    extract_function "${CRUN}" _ai_tools_run__refuse_unknown_session_env_declaration
-    extract_function "${CRUN}" _ai_tools_run__refuse_missing_session_env_file
-    extract_function "${CRUN}" _ai_tools_run__refuse_untrusted_session_env
-    extract_function "${CRUN}" _ai_tools_run__refuse_unreadable_session_env
-    extract_function "${CRUN}" _ai_tools_run__refuse_missing_session_env_dir
-    extract_function "${CRUN}" _ai_tools_run__source_session_env)"
-if [[ "$(grep -c '^}$' <<< "${crun_session_env_functions}")" != 11 ]]; then
-    fail "ai-tools-run's session-env functions are not where this reads them -- an installed shim older than this checkout reads this way until a reinstall"
+if ! read_functions crun_session_env_functions "${CRUN}" refuse source_session_env_fragment \
+        _ai_tools_run__prepare_session_env_file _ai_tools_run__resolve_session_env_manifest_path \
+        _ai_tools_run__format_package_remedy _ai_tools_run__refuse_unknown_session_env_declaration \
+        _ai_tools_run__refuse_missing_session_env_file _ai_tools_run__refuse_untrusted_session_env \
+        _ai_tools_run__refuse_unreadable_session_env _ai_tools_run__refuse_missing_session_env_dir \
+        _ai_tools_run__source_session_env; then
+    note "the session-env functions" "an installed shim older than this checkout reads this way until a reinstall"
 else
     crun_env_dir="${TESTDIR}/session-env.d"
     install -d -o root -g root -m 0755 "${crun_env_dir}"

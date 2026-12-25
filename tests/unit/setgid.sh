@@ -219,6 +219,7 @@ mkdir -p "${pin_proj}/real" "${pin_outside}/inside"
 ln -s "${pin_outside}" "${pin_proj}/link"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${pin_proj}" "${pin_outside}"
 chmod 0750 "${pin_proj}" "${pin_proj}/real" "${pin_outside}" "${pin_outside}/inside"
+read_functions safe_setgid_text "${HELPER}" _safe_setgid || { finish; exit 1; }
 # drive_safe_setgid <dir> [unreadable-acl] : _safe_setgid from the installed helper, in a subshell holding the globals
 # it reads; `unreadable-acl` makes getfacl a function that fails, since the helper's fixed PATH keeps a stub from it.
 drive_safe_setgid() {
@@ -235,7 +236,7 @@ drive_safe_setgid() {
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"; GROUP="${SANDBOX_GROUP}"
         _AI_TOOLS_SETGID__SANDBOX_GID="$(getent group "${SANDBOX_GROUP}" | cut -d: -f3)" _AI_TOOLS_SETGID__OPERATORS_GROUP_ID=""
         if [[ "${2:-}" == unreadable-acl ]]; then getfacl() { return 1; }; fi
-        eval "$(extract_function "${HELPER}" _safe_setgid)"
+        eval "${safe_setgid_text}"
         _safe_setgid "$1"
     )
 }

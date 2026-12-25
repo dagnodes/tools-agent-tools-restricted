@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/harness.sh
 # Unit test of the harness's own readers (tests/lib/harness.sh), each in the direction that would let a row pass
-# without its measurement: a probe of what the sandbox account may do, a command it must be refused, and the control
-# a boundary file opens with.
+# without its measurement: a probe of what the sandbox account may do, a command it must be refused, the control
+# a boundary file opens with, and the function a test reads out of a program as text.
 #
 # Each case is a small test file of its own, run in a shell of its own, so what is asserted is what a run of the suite
 # reads: the result lines, the summary's counts and the exit status. `runuser` is a shell function there that answers
@@ -152,5 +152,53 @@ require_account_switch "the fixture"
 pass "a row after the control"'
 expect_case "a command that ran as another account ends the file the same way" 1 "0 passed, 1 failed, 0 skipped" \
     "FAIL  control: runuser did not run a command as ${SANDBOX_USER} (status 0"
+
+section "harness: a function is read out of a program whole and alone (unit)"
+
+# Each form a program here writes a definition in, with top-level text and another function between them. The multi-line
+# one holds a `}` at column 0 that does not end it, in a here-document.
+PROGRAM="${TESTDIR}/program.sh"
+cat > "${PROGRAM}" <<'TEXT'
+#!/usr/bin/env bash
+one_line() { printf '%s\n' "${1:-}}"; }  # a closing brace in the text of it
+first_setting=1
+aligned()  { printf 'aligned\n'; }
+between() {
+    printf 'between\n'
+}
+second_setting=2
+spread() {   # a comment on the opening line
+    cat <<LIST
+}
+LIST
+    { printf 'spread\n'; }
+}
+third_setting=3
+TEXT
+# expect_function <what> <name> <text>: PASS where extract_function prints exactly <text> for <name>.
+expect_function() {
+    local got
+    got="$(extract_function "${PROGRAM}" "$2")"
+    if [[ "${got}" == "$3" ]]; then pass "$1"; else fail "$1: extracted ${got}"; fi
+}
+expect_function "a definition on one line ends on that line, past a brace its text quotes" one_line \
+    'one_line() { printf '"'%s\\n'"' "${1:-}}"; }'
+expect_function "a definition with aligned spaces ahead of its brace is read" aligned "aligned()  { printf 'aligned\\n'; }"
+expect_function "a definition over several lines ends at its own brace, past one in a here-document" spread \
+    "$(sed -n '/^spread() {/,/^    { printf/p' "${PROGRAM}")"$'\n}'
+if absent="$(extract_function "${PROGRAM}" first_setting)" && [[ -z "${absent}" ]]; then
+    pass "a name the program does not define as a function prints nothing and returns 0"
+else
+    fail "an absent name: ${absent}"
+fi
+
+run_case "read_functions both '${PROGRAM}' one_line between
+eval \"\${both}\"
+if [[ \"\$(one_line x) \$(between)\" == 'x} between' ]]; then pass 'the two run'; fi"
+expect_case "two functions read together run (control)" 0 "1 passed, 0 failed, 0 skipped"
+run_case "if read_functions both '${PROGRAM}' renamed between; then pass 'a row over the two'; fi
+if [[ -z \"\${both}\" ]]; then pass 'no part of the text is left'; fi"
+expect_case "an absent name beside a present one is a failure that names it, and leaves no text to run" 1 \
+    "1 passed, 1 failed, 0 skipped" "FAIL  ${PROGRAM} does not define renamed()" "PASS  no part of the text is left"
 
 finish

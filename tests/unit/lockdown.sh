@@ -388,6 +388,7 @@ mkdir -p "${pin_proj}/real" "${pin_outside}/inside"
 ln -s "${pin_outside}" "${pin_proj}/link"
 chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${pin_proj}" "${pin_outside}"
 chmod 0750 "${pin_proj}" "${pin_proj}/real" "${pin_outside}" "${pin_outside}/inside"
+read_functions safe_apply_text "${HELPER}" _safe_apply || { finish; exit 1; }
 # drive_safe_apply <dir> : _safe_apply from the installed helper, in a subshell holding the globals it reads.
 drive_safe_apply() {
     # shellcheck disable=SC2034  # the extracted function reads the globals set here
@@ -401,7 +402,7 @@ drive_safe_apply() {
         ai_tools_log__structured() { :; }
         ai_tools_log__sanitize() { printf '%s' "$1"; }
         OWNER="${PROJECTS_USER}:${PROJECTS_GROUP}"; GATE=false
-        eval "$(extract_function "${HELPER}" _safe_apply)"
+        eval "${safe_apply_text}"
         _safe_apply "$1" 2>/dev/null
     )
 }
@@ -763,7 +764,7 @@ failed_err="$(
     warn() { printf '%s\n' "$*"; }
     ai_tools_owner_only__lock_fd() { AI_TOOLS_OWNER_ONLY__LOCK_MODE=600; return 1; }
     OWNER="${PROJECTS_USER}:${PROJECTS_GROUP}"
-    eval "$(extract_function "${HELPER}" _safe_apply)"
+    eval "${safe_apply_text}"
     _safe_apply "${failed_name}" 2>/dev/null || printf 'status %d\n' "$?"
 )" || true
 if [[ "${failed_err}" == "MSG-Y5H5 could not lock $(as_printed "${failed_name}") to ${PROJECTS_USER}:${PROJECTS_GROUP} 600"$'\n'"status 1" ]]; then
@@ -836,12 +837,13 @@ drive_hit_report() {  # <status>
         hits=("${pv_locked}/id_rsa") target="${pv_locked}" scan_mode=" (dry-run)" DRY_RUN=true GATE=false
         declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_TYPES=()
         declare -a _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
-        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__read_hit_attributes)"
-        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__report_hits)"
+        eval "${hit_report_text}"
         _ai_tools_lockdown__read_hit_attributes
         _ai_tools_lockdown__report_hits 2>&1
     )
 }
+read_functions hit_report_text "${HELPER}" _ai_tools_lockdown__read_hit_attributes _ai_tools_lockdown__report_hits \
+    || { finish; exit 1; }
 report="$(drive_hit_report 0)" || true
 if [[ "${report}" == *$'\n'"  [file] ${pv_locked}/id_rsa  (already locked)"$'\n'"ai-tools-lockdown: 1 of 1 secret-matching path(s) are already locked" ]]; then
     pass "control: a reading that returns 0 marks the extracted list's line locked and counts it"
@@ -875,8 +877,7 @@ drive_swapped_report() {  # <path> <swap: none, to-directory or to-file>
         hits=("$1") target="${1%/*}" scan_mode=" (dry-run)" DRY_RUN=true GATE=false
         declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_TYPES=()
         declare -a _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
-        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__read_hit_attributes)"
-        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__report_hits)"
+        eval "${hit_report_text}"
         _ai_tools_lockdown__read_hit_attributes
         case "$2" in
             to-directory) rm -f -- "$1"; mkdir -m 0755 -- "$1" ;;
@@ -1110,10 +1111,11 @@ drive_root_line() {  # <root> <the scan matched it: true or false>
         source /usr/local/lib/ai-tools/log.lib.sh
         # shellcheck disable=SC2034  # read by the helper's function this subshell extracts
         target="$1" _AI_TOOLS_LOCKDOWN__ROOT_SEALED="$2"
-        eval "$(extract_function "${HELPER}" _ai_tools_lockdown__print_owner_only_root)"
+        eval "${root_line_text}"
         _ai_tools_lockdown__print_owner_only_root 2>&1
     )
 }
+read_functions root_line_text "${HELPER}" _ai_tools_lockdown__print_owner_only_root || { finish; exit 1; }
 root_line="ai-tools-lockdown: ${cl} is itself owner-only, so the owner-only paths under it are not listed"
 chmod 0755 "${cl}"
 if [[ "$(drive_root_line "${cl}" true)" == "${root_line}" ]]; then

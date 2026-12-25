@@ -370,7 +370,7 @@ fi
 # A pid that exits between the readability test and the read reaches a read that fails; its error stays off the table
 # the operator reads. The function's text is run with the readability line removed and its /proc path pointed
 # at an absent file, the state the read meets after that exit, under the helper's own `set -u` without `set -e`.
-start_time_text="$(extract_function "${STOP_HELPER}" pid_start_time)"
+read_functions start_time_text "${STOP_HELPER}" pid_start_time || { finish; exit 1; }
 start_time_text="${start_time_text//\[\[ -r \"\/proc\/\$1\/stat\" \]\] || return 1/:}"
 start_time_text="${start_time_text//\/proc\/\$1\/stat/\$1}"
 # shellcheck disable=SC2016  # the inner shell expands these, not this one

@@ -92,11 +92,12 @@ rmdir "${OUTSIDE}"
 DOTNET_COMMAND="${ROOT}/src/usr/local/lib/ai-tools/admin-commands.d/dotnet.sh"
 DOTNET_STATE="${fixture_root}${CP_INTEGRATIONS}/dotnet"; DOTNET_NUGET="${DOTNET_STATE}/nuget"
 OUTSIDE="${TESTDIR}/outside-nuget"
+read_functions state_rows_text "${DOTNET_COMMAND}" read_state_rows_refusal || { finish; exit 1; }
 # dotnet_state_check: run read_state_rows_refusal over the fixture's state tree; prints its refusal, or `passed`.
 dotnet_state_check() {
     ( STATE_DIR="${DOTNET_STATE}" NUGET_DIR="${DOTNET_NUGET}" CLI_HOME_DIR="${DOTNET_STATE}/cli"
       TOOLS_DIR="${DOTNET_STATE}/tools" LAYOUT_LIB="${TESTDIR}/lib/layout.lib.sh"
-      eval "$(extract_function "${DOTNET_COMMAND}" read_state_rows_refusal)"
+      eval "${state_rows_text}"
       read_state_rows_refusal && printf 'passed\n' ) 2>&1 || true
 }
 out="$(dotnet_state_check)"

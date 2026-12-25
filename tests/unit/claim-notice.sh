@@ -277,15 +277,10 @@ section "ai-tools projects claim: the traverse grant is not offered where it wid
 # after the review -- an offer at the review, then a blocking entry or a text that does not validate -- does not write,
 # names the directory and the reason, does not print a setfacl command, and returns non-zero
 # with TRAVERSAL_GRANT_WITHOUT_COMMAND set, the step the claim counts.
-traverse_text=""
-for fn in _ai_tools_ai_tools__read_traverse_grant find_blocking_ancestors grant_ancestor_traversal \
-          _ai_tools_ai_tools__warn_traverse_grant_not_applied; do
-    traverse_text+="$(extract_function "${CLI}" "${fn}")"$'\n'
-done
-traverse_text+="join_words() { local IFS=' '; printf '%s' \"\$*\"; }"$'\n'
 pp_lib="${ROOT}/src/usr/local/lib/ai-tools/project-permissions.lib.sh"
-if [[ "${traverse_text}" != *"_ai_tools_ai_tools__read_traverse_grant()"*"find_blocking_ancestors()"* ]]; then
-    fail "ai-tools.sh does not define the traverse grant's conflict reading in the form this file reads"
+if ! read_functions traverse_text "${CLI}" _ai_tools_ai_tools__read_traverse_grant find_blocking_ancestors \
+        grant_ancestor_traversal _ai_tools_ai_tools__warn_traverse_grant_not_applied join_words; then
+    : # each absent function is reported by name
 elif ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&1; then
     skip "the traverse grant's conflict reading" "setfacl or getfacl is not on this host"
 else
@@ -447,13 +442,10 @@ section "ai-tools projects: a path under a directory the operator cannot enter n
 # refuse_unreachable_path and the functions it calls, read as text and run with die stubbed to print its arguments one
 # per line, the sanitizer an identity, grantable_ancestor answering the case's status and getfacl printing the case's
 # ACL for the blocked directory, its accounts by id under `-n` and by name otherwise, with id and getent answering
-# for the fixture's accounts. join_words is a one-line definition, which extract_function would read on past, so it is
-# defined here as written.
-unreachable_text="join_words() { local IFS=' '; printf '%s' \"\$*\"; }"$'\n'
-for fn in _quote_path _ai_tools_ai_tools__format_current_command _ai_tools_ai_tools__read_traverse_grant \
-          _ai_tools_ai_tools__plan_traverse_restore refuse_unreachable_path; do
-    unreachable_text+="$(extract_function "${CLI}" "${fn}")"$'\n'
-done
+# for the fixture's accounts.
+read_functions unreachable_text "${CLI}" join_words _quote_path _ai_tools_ai_tools__format_current_command \
+    _ai_tools_ai_tools__read_traverse_grant _ai_tools_ai_tools__plan_traverse_restore refuse_unreachable_path \
+    || { finish; exit 1; }
 # unreachable_run <command> <for-operator> <grant-status> <acl|-> : the refusal of /home/svc/a dir/p
 #   under /home/svc/.config, whose ACL is <acl> with `,` between entries; `-` makes getfacl fail.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
@@ -608,7 +600,7 @@ fi
 section "ai-tools projects: a path that does not exist names the listing to a verb that acts on a registered project (unit)"
 # resolve_existing_path read as text, with the walk finding no directory the operator cannot enter, die printing its
 # arguments and format_projects_command the composer's own text.
-missing_text="$(extract_function "${CLI}" resolve_existing_path)"$'\n'"$(extract_function "${CLI}" format_projects_command)"
+read_functions missing_text "${CLI}" resolve_existing_path format_projects_command || { finish; exit 1; }
 # missing_run <command> <for-operator> : the refusal of /nonexistent/p.
 # shellcheck disable=SC2016  # the inner shell expands these, not this one
 missing_run() {
@@ -643,7 +635,7 @@ section "ai-tools projects claim and create: a path overlapping an operator's ai
 # with CONFIG_READ_STATUS or marked invalid with CONFIG_LIST_INVALID where set -- `gone` absent (exit 2), `broken`
 # a failed lookup (exit 1), `relative` a home that is not an absolute path, `linked` a home in the testdir whose .config
 # is a symbolic link -- and die printing its code.
-config_text="$(extract_function "${CLI}" _ai_tools_ai_tools__require_outside_operator_config)"
+read_functions config_text "${CLI}" _ai_tools_ai_tools__require_outside_operator_config || { finish; exit 1; }
 mkdir -p "${TESTDIR}/linked-home" "${TESTDIR}/elsewhere/ai-tools/project"
 ln -s "${TESTDIR}/elsewhere" "${TESTDIR}/linked-home/.config"
 # config_run <path> [<operator>...] : prints the stubbed die's code where the guard refuses, then `rc=<status>`.

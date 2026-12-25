@@ -154,19 +154,12 @@ fi
 # helper carries the account as the token install.sh substitutes, so the probe takes the same substitution.
 section "the remedy names the provisioning command alone where no package directory is derived"
 remedy_probe="${TESTDIR}/remedy.sh"
-{
-    extract_function "${HELPER}" say
-    extract_function "${HELPER}" reinstall_remedy | sed "s/@SANDBOX_USER@/${SANDBOX_USER}/g"
-    extract_function "${HELPER}" _ai_tools_relabel_agent__print_reinstall_remedy
+if read_functions remedy_text "${HELPER}" say reinstall_remedy _ai_tools_relabel_agent__print_reinstall_remedy; then
+    printf '%s\n' "${remedy_text//@SANDBOX_USER@/${SANDBOX_USER}}" > "${remedy_probe}"
     # shellcheck disable=SC2016  # the probe expands these, not this shell
     printf '%s\n' 'ai_tools_providers__read_agent_manifest_field() { printf "@acme/cli"; }' \
         'ai_tools_entrypoint_verify__find_package_dir() { case "${1:-}" in /fixture/pkg/*) printf /fixture/pkg ;; "/fixture/a b/"*) printf "/fixture/a b" ;; esac; return 0; }' \
-        '_ai_tools_relabel_agent__print_reinstall_remedy acme "$1"'
-} > "${remedy_probe}"
-if ! command grep -q '^reinstall_remedy() {' "${remedy_probe}" \
-        || ! command grep -q '^_ai_tools_relabel_agent__print_reinstall_remedy() {' "${remedy_probe}"; then
-    fail "${HELPER} does not define the remedy functions, so the remedy cannot be driven"
-else
+        '_ai_tools_relabel_agent__print_reinstall_remedy acme "$1"' >> "${remedy_probe}"
     OUT="$(bash "${remedy_probe}" /fixture/pkg/bin/acme 2>&1)" || true
     if command grep -qxF "  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/pkg" <<< "${OUT}" \
             && ! command grep -qF 'sudo rm' <<< "${OUT}" && command grep -qF 'atr admin system bootstrap' <<< "${OUT}"; then

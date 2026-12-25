@@ -394,7 +394,7 @@ clone_area="${TESTDIR}/clones"
 mkdir -p "${clone_area}/ok/.git" "${clone_area}/no-head/.git" "${clone_area}/linked" "${clone_area}/target-git"
 : > "${clone_area}/ok/.git/HEAD"; : > "${clone_area}/target-git/HEAD"
 ln -s "${clone_area}/target-git" "${clone_area}/linked/.git"
-clone_read_function="$(extract_function "${CLI}" require_sandbox_clone_path)"$'\n'"$(extract_function "${CLI}" require_sandbox_clone_shape)"
+read_functions clone_read_function "${CLI}" require_sandbox_clone_path require_sandbox_clone_shape || { finish; exit 1; }
 # clone_read <dir> <owner-user> [<canned-readings-file>]: run require_sandbox_clone_shape over <dir> with OWNER_USER
 # set, and print its output, then rc=<status>.
 clone_read() {

@@ -469,6 +469,7 @@ mkdir -p "${pin_proj}/real" "${pin_outside}/inside"
 ln -s "${pin_outside}" "${pin_proj}/link"
 chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${pin_proj}" "${pin_outside}"
 chmod 2770 "${pin_proj}" "${pin_proj}/real" "${pin_outside}" "${pin_outside}/inside"
+read_functions safe_unclaim_text "${HELPER}" _safe_unclaim || { finish; exit 1; }
 # drive_safe_unclaim <dir> : _safe_unclaim from the installed helper, in a subshell holding the globals it reads.
 drive_safe_unclaim() {
     # shellcheck disable=SC2034  # the extracted function reads the globals set here
@@ -478,7 +479,7 @@ drive_safe_unclaim() {
         source /usr/local/lib/ai-tools/safe-paths.lib.sh
         SANDBOX_UID="$(id -u "${SANDBOX_USER}")"
         TARGET_GROUP="${PROJECTS_GROUP}"; UNLISTED=false
-        eval "$(extract_function "${HELPER}" _safe_unclaim)"
+        eval "${safe_unclaim_text}"
         _safe_unclaim "$1"
     )
 }
@@ -537,10 +538,11 @@ drive_is_residue() {
             printf '%s\n' 'user::rwx' "${listed_entry}"
             for (( i = 0; i < 30000; i++ )); do printf 'user:%d:r--\n' "$(( 100000 + i ))"; done
         }
-        eval "$(extract_function "${HELPER}" _is_residue)"
+        eval "${is_residue_text}"
         _is_residue 0 other-uid other-gid
     )
 }
+read_functions is_residue_text "${HELPER}" _is_residue || { finish; exit 1; }
 rc=0; drive_is_residue "group:${SANDBOX_GROUP}:rwx" || rc=$?
 if (( rc == 0 )); then
     pass "the sandbox group's entry ahead of a listing longer than a pipe reads as residue"
