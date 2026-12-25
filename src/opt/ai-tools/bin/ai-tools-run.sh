@@ -228,6 +228,8 @@ if (( ${#agent_name_by_launcher[@]} == 0 )); then
                'enable one in /etc/ai-tools/operator.conf (AI_TOOLS_AGENTS), then provision it:' \
                '  atr admin system bootstrap'
     fi
+    # The code is the wrapper's, cited here so both tiers of one situation carry one token (messaging.rule.md).
+    printf '%s\n' MSG-V4U4 >&2
     refuse 'the enabled agents could not be resolved' \
            "${empty_reason:-the classification of the empty set printed nothing}" \
            'repair the input named there, then launch again'
