@@ -111,6 +111,10 @@ the exit status) and a suspected line is tried alone in `bash -c 'set -euo pipef
   and `read -ra list` leave a space-separated line whole in the first field. A library's splitting `read` names its
   separator on the command (`IFS=' ' read -ra …`), or the function its reads run beneath declares `local IFS`
   (`sessions.lib.sh`'s reader entry, `ai_tools_msg__wrap`).
+- **`!` does not invert a compound command whose own redirection failed.** `if ! { :; } > /dev/tty; then` skips its
+  `then` where there is no terminal, as it does where there is one, since bash 5.2 leaves the status of the failed
+  redirection as it is. `if { :; } > /dev/tty; then … else … fi` tells the two apart, and so does `!` over a simple
+  command.
 - **An `EXIT` trap runs after the function that set it returns.** A trap expanding that function's `local` then aborts
   under `set -u`, at cleanup and before the cleanup runs, so a path a trap removes is a script global.
 
