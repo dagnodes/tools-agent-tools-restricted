@@ -207,6 +207,16 @@ not_writable /usr/local/lib/ai-tools/safe-paths.lib.sh \
     "remove the protected-paths backstop from every caller that loads it"
 not_writable /usr/local/lib/ai-tools/msg.lib.sh \
     "answer the confirmations an operator is asked, in their own process"
+# The two it sources in that process for its notices ahead of the drop: the units' health, and the build configuration
+# a project's ancestors hold. Base ships them, so an absent one is a failure here and not a package left out.
+for library in services.lib.sh ancestor-config.lib.sh; do
+    if [[ ! -f "/usr/local/lib/ai-tools/${library}" ]]; then
+        fail "/usr/local/lib/ai-tools/${library} is not installed, so its write boundary is not probed -- reinstall ai-tools-base"
+    else
+        not_writable "/usr/local/lib/ai-tools/${library}" \
+            "place code in the notices every launch prints, in a process owned by the operator"
+    fi
+done
 
 # The integration state root itself: base-owned, one directory per integration inside it. A writable root would let
 # the agent create or replace an integration's whole state tree.
