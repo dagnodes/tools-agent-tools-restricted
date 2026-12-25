@@ -1568,7 +1568,31 @@ for variant in link dangling foreign hardlink; do
         fail "the interactive run over a live ${variant} (exit ${pu_rc}): ${out}"
     fi
 done
-rm -f "${SETTINGS}" "${ROOT}/second-name"
+# A managed file's shipped reference that is not root's alone is a package's file without baseline copies: its row
+# and its line say that the keys were not compared and name the reinstall, and the interactive line has a code of its
+# own. The live settings.json refused by the cases before this one is the control for the other wording.
+mf_group /etc/acme/req.toml
+ln "${ROOT}/usr/share/ai-tools/acme/req.toml" "${ROOT}/second-name"
+reference="${ROOT}/usr/share/ai-tools/acme/req.toml"
+run_check; check_status="${check_rc}"; check_out="${out}"; reference_detail="$(row_detail error "${reference}")"
+if [[ "${check_status}" == 5 && "$(count_rows key-missing)" == 0 && "${check_out}" != *"Baseline copies"* \
+      && "${reference_detail}" == *" -- 2 hard links -- file not read, keys not compared. Reinstall the agent's package." ]]; then
+    pass "a refused shipped reference is an error row naming the reinstall and no baseline copy, at exit 5"
+else
+    fail "a refused shipped reference under --check (exit ${check_status}): ${check_out}"
+fi
+run_pu_rc
+if [[ "${pu_rc}" == 5 && "${out}" == *"shipped reference ${reference}: ${reference_detail}"* && "${out}" != *"Baseline copies"* ]] \
+        && ! grep -qxF MSG-E8S4 <<< "${out}"; then
+    assert_msg MSG-G5E9 "${out}" "the interactive run names the refused reference under its own code"
+    pass "the interactive line over a refused shipped reference says the same and does not name a live file"
+else
+    fail "the interactive run over a refused shipped reference (exit ${pu_rc}): ${out}"
+fi
+rm -f "${ROOT}/second-name"
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"
+cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
 run_check
 if [[ "${check_rc}" == 4 ]] && has_finding MSG-K8D2 "${SETTINGS}.rpmnew" rpmnew-orphan "the file it belongs to is gone"; then
     pass "a live name with no entry leaves its accepted .rpmnew an orphan, at exit 4"

@@ -1893,36 +1893,39 @@ _ai_tools_admin__read_entry_description() {
     return "${status}"
 }
 
-# _ai_tools_admin__format_entry_refusal <path> <copy|live>: the line naming an entry ai_tools_conf__is_root_held_file
-# refused -- its type and owner, the reason, and what the run does not do with it -- or, where its metadata could not be
-# read, that failure. A copy reads "<type>, owner <user>:<group> -- baseline copy refused (<reason>) -- contents
-# not read"; a live file reads "<type>, owner <user>:<group> -- <reason> -- file not read, merged or migrated. Baseline
-# copies kept."
+# _ai_tools_admin__format_entry_refusal <path> <copy|live|reference>: the line naming an entry
+# ai_tools_conf__is_root_held_file refused -- its type and owner, the reason, and what the run does not do with it --
+# or, where its metadata could not be read, that failure. A copy reads "<type>, owner <user>:<group> -- baseline copy
+# refused (<reason>) -- contents not read"; a live file reads "<type>, owner <user>:<group> -- <reason> -- file
+# not read, merged or migrated. Baseline copies kept."; a managed file's shipped reference, which has no baseline copies
+# and is the package's to restore, ends "-- file not read, keys not compared. Reinstall the agent's package."
 _ai_tools_admin__format_entry_refusal() {
-    local path="$1" form="$2" status=0 reason
+    local path="$1" file_role="$2" status=0 reason
+    local outcome="file not read, merged or migrated. Baseline copies kept."
+    [[ "${file_role}" != reference ]] || outcome="file not read, keys not compared. Reinstall the agent's package."
     _ai_tools_admin__read_entry_description "${path}" || status=$?
     if [[ -z "${_AI_TOOLS_ADMIN__ENTRY_OWNER}" ]]; then
-        if [[ "${form}" == copy ]]; then
+        if [[ "${file_role}" == copy ]]; then
             printf 'baseline copy refused: %s -- contents not read' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT:-the entry could not be read}"
         else
-            printf '%s -- file not read, merged or migrated. Baseline copies kept.' \
-                "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT:-the entry could not be read}"
+            printf '%s -- %s' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT:-the entry could not be read}" "${outcome}"
         fi
         return 0
     fi
     ai_tools_conf__is_root_held_file "${path}" || true
     reason="$(_ai_tools_admin__sanitize "${AI_TOOLS_CONF__ROOT_HELD_REFUSAL:-refused}")"
-    if [[ "${form}" == copy ]]; then
+    if [[ "${file_role}" == copy ]]; then
         printf '%s, owner %s -- baseline copy refused (%s) -- contents not read' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT}" \
             "$(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__ENTRY_OWNER}")" "${reason}"
     else
-        printf '%s, owner %s -- %s -- file not read, merged or migrated. Baseline copies kept.' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT}" \
-            "$(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__ENTRY_OWNER}")" "${reason}"
+        printf '%s, owner %s -- %s -- %s' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT}" \
+            "$(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__ENTRY_OWNER}")" "${reason}" "${outcome}"
     fi
 }
 
-# _ai_tools_admin__check_live_file <path>: the test every read of a live file takes first -- the file a copy stands
-# beside, operator.conf, settings.json for its ask entries, an agent's managed file and its shipped reference. Returns 0
+# _ai_tools_admin__check_live_file <path> [live|reference]: the test every read of a live file takes first -- the file
+# a copy stands beside, operator.conf, settings.json for its ask entries, an agent's managed file and, as `reference`,
+# its shipped reference, whose refusal is worded for a package's file and carries a code of its own. Returns 0
 # where ai_tools_conf__is_root_held_file accepts it, 2 where lstat does not find an entry at its name, and 1 otherwise:
 # a link, a dangling one included, another owner, a writable or hardlinked file, a name under a directory another
 # account can rename, or a read that failed. A refused file is reported once a run, whichever reader meets it first:
@@ -1931,20 +1934,24 @@ _ai_tools_admin__format_entry_refusal() {
 declare -A _AI_TOOLS_ADMIN__LIVE_FILE_STATUS=()
 _AI_TOOLS_ADMIN__POST_UPGRADE_MODE=report
 _ai_tools_admin__check_live_file() {
-    local path="$1" status=0 detail subject_type
+    local path="$1" file_role="${2:-live}" status=0 detail subject_type
     if [[ -n "${_AI_TOOLS_ADMIN__LIVE_FILE_STATUS[${path}]+set}" ]]; then return "${_AI_TOOLS_ADMIN__LIVE_FILE_STATUS[${path}]}"; fi
     _ai_tools_admin__read_entry_description "${path}" || status=$?
     if (( status == 2 )); then _AI_TOOLS_ADMIN__LIVE_FILE_STATUS["${path}"]=2; return 2; fi
     if (( status == 0 )) && ai_tools_conf__is_root_held_file "${path}"; then _AI_TOOLS_ADMIN__LIVE_FILE_STATUS["${path}"]=0; return 0; fi
     _AI_TOOLS_ADMIN__LIVE_FILE_STATUS["${path}"]=1
-    detail="$(_ai_tools_admin__format_entry_refusal "${path}" live)"
+    detail="$(_ai_tools_admin__format_entry_refusal "${path}" "${file_role}")"
     if [[ "${_AI_TOOLS_ADMIN__POST_UPGRADE_MODE}" == check ]]; then
         subject_type="${_AI_TOOLS_ADMIN__ENTRY_TYPE:-file}"
         _pu_write_finding error "${subject_type}" "${path}" "${detail}" live-file
     else
         _PU_NAME="$(_ai_tools_admin__sanitize "${path##*/}")"
         ai_tools_msg__headline "${_PU_NAME} -- not compared" 1 "$(_ai_tools_admin__sanitize "${path}")"
-        warn MSG-E8S4 "live file $(_ai_tools_admin__sanitize "${path}"): ${detail}"
+        if [[ "${file_role}" == reference ]]; then
+            warn MSG-G5E9 "shipped reference $(_ai_tools_admin__sanitize "${path}"): ${detail}"
+        else
+            warn MSG-E8S4 "live file $(_ai_tools_admin__sanitize "${path}"): ${detail}"
+        fi
         _ai_tools_admin__record_incomplete_reading
     fi
     return 1
@@ -2772,7 +2779,7 @@ _pu_key_gaps() {
     for pair_line in "${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]+"${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]}"}"; do
         IFS=$'\t' read -r live reference <<< "${pair_line}"
         _ai_tools_admin__check_live_file "${live}" || continue
-        _ai_tools_admin__check_live_file "${reference}" || continue
+        _ai_tools_admin__check_live_file "${reference}" reference || continue
         cmp -s "${live}" "${reference}" && continue
         if ! keys="$(ai_tools_providers__find_managed_file_missing_keys "${live}" "${reference}")"; then
             _ai_tools_admin__record_incomplete_comparison "${live}" "${reference}" "the keys were not compared: a file could not be read"
@@ -3241,7 +3248,7 @@ _pu_run_check() {
         for collector_line in "${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]+"${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]}"}"; do
             IFS=$'\t' read -r live reference <<< "${collector_line}"
             _ai_tools_admin__check_live_file "${live}" || continue
-            _ai_tools_admin__check_live_file "${reference}" || continue
+            _ai_tools_admin__check_live_file "${reference}" reference || continue
             cmp -s "${live}" "${reference}" && continue
             if line="$(ai_tools_providers__find_managed_file_missing_keys "${live}" "${reference}")"; then
                 entries=()
