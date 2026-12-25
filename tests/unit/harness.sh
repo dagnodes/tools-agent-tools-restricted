@@ -183,8 +183,10 @@ else
     fail "an absent name: ${absent}"
 fi
 
-# The two that run are the harness's own, so what the case evals is the checkout's text.
+# The two that run are the harness's own, so what the case evals is the checkout's text. The case's shell holds them
+# already, so it drops them ahead of the eval.
 run_case "read_functions both '${HARNESS}' is_listed perm
+unset -f is_listed perm
 eval \"\${both}\"
 if is_listed b a b && [[ \"\$(perm /)\" =~ ^[0-7]+\$ ]]; then pass 'the two run'; fi"
 expect_case "two functions read together run (control)" 0 "1 passed, 0 failed, 0 skipped"
