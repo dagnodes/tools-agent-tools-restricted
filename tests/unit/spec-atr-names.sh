@@ -380,5 +380,10 @@ done
 [[ -n "${preamble}" && -z "${missing}" ]] \
     && pass "ai-tools-base declares coreutils, gzip and sed under Requires(pre)" \
     || fail "ai-tools-base lacks Requires(pre) for:${missing:- (the preamble was not read)}"
+# base's own code runs cmp and diff, so the package that ships them is a requirement of base and not of what brings it
+# in today.
+[[ -n "${preamble}" ]] && grep -qE '^Requires:[[:space:]]+diffutils$' <<< "${preamble}" \
+    && pass "ai-tools-base requires diffutils, which ships the cmp and diff it runs" \
+    || fail "ai-tools-base does not require diffutils"
 
 finish

@@ -131,14 +131,28 @@ require_msg_lib() {
     source "${msglib}"
 }
 
-# configure_git_identity: offer to set the sandbox git identity -- the name/email the agent authors commits with --
-# in the shared control-plane gitconfig. install.sh / the RPM %post seed a safe default (ai-tools@<domain-or-hostname>);
-# this is the one interactive point both install flows share (an RPM %post cannot prompt), so the operator can adopt
-# their own git identity, keep the default, or edit the file by hand. Runs only when the control plane is present
-# (the gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig to configure and skips. Past that gate
-# msg.lib is deployed, so it is REQUIRED like every other prompting consumer (a missing lib is a broken install
-# and dies, not a silent skip); an unattended run keeps the default via msg.lib's no-tty path.
-configure_git_identity() {
+# _ai_tools_bootstrap__read_git_config_error <file>: print the first line git prints where it cannot read <file>,
+# and nothing where it can. The file is listed whole, since a lookup of one key exits 1 for an absent key and for a file
+# git may not open alike.
+_ai_tools_bootstrap__read_git_config_error() {
+    local output
+    local -i status=0
+    output="$(git config --file "$1" --list 2>&1 >/dev/null)" || status=$?
+    (( status != 0 )) || return 0
+    output="${output%%$'\n'*}"
+    printf '%s\n' "${output:-git exited ${status}}"
+}
+
+# _ai_tools_bootstrap__configure_git_identity: offer to set the sandbox git identity -- the name/email the agent authors
+# commits with -- in the shared control-plane gitconfig. install.sh / the RPM %post seed a safe default
+# (ai-tools@<domain-or-hostname>); this is the one interactive point both install flows share (an RPM %post
+# cannot prompt), so the operator can adopt their own git identity, keep the default, or edit the file by hand. Runs
+# only when the control plane is present (the gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig
+# to configure and skips. Past that gate msg.lib is deployed, so it is REQUIRED like every other prompting consumer
+# (a missing lib is a broken install and dies, not a silent skip); an unattended run keeps the default via msg.lib's
+# no-tty path. A gitconfig git cannot read ends the step before the question, with no write: the identity in it
+# is not known.
+_ai_tools_bootstrap__configure_git_identity() {
     local gc="${SANDBOX_HOME}/.gitconfig"
     command -v git >/dev/null 2>&1 \
         || { log "git not found -- set the sandbox commit identity in ${gc} by hand"; return 0; }
@@ -149,7 +163,13 @@ configure_git_identity() {
     # prompting consumer -- a missing lib is a broken install, not a skip.
     require_msg_lib
 
-    local cur_name cur_email
+    local read_error cur_name cur_email
+    read_error="$(_ai_tools_bootstrap__read_git_config_error "${gc}")"
+    if [[ -n "${read_error}" ]]; then
+        warn MSG-Y6J7 "git identity: git cannot read ${gc}, and the identity was not changed -- ${read_error}"
+        warn "correct that file, then re-run: atr admin system bootstrap"
+        return 0
+    fi
     cur_name="$(git config --file "${gc}" user.name  2>/dev/null || true)"
     cur_email="$(git config --file "${gc}" user.email 2>/dev/null || true)"
 
@@ -653,18 +673,32 @@ preflight_toolchain_ownership() {
     return 1
 }
 
-# preflight_network <url>... -- return 0 when every URL answers over HTTPS within the timeout, whatever its status,
-# and 1 after warning which did not. An answer of any status proves the route; a resolve failure, a refused connection
-# or a timeout is what an offline host reports, and each is one curl exit status short of an HTTP reply. The caller
-# decides what an offline run still does.
-preflight_network() {
-    local url
-    local -a unreachable=()
+# _ai_tools_bootstrap__check_download_hosts <url>... -- return 0 when every URL answers over HTTPS within the timeout,
+# whatever its status, and 1 after a warning for each that did not, carrying the first line curl printed. An answer
+# of any status proves the route; a resolve failure, a refused connection or a timeout is what an offline host reports.
+# A TLS negotiation or a certificate check that failed (curl 35, 60) follows a connection that was made, so its warning
+# names the host's crypto policy, which decides what this host accepts from a server. The caller decides what an offline
+# run still does.
+_ai_tools_bootstrap__check_download_hosts() {
+    local url curl_output curl_error tls_failure
+    local -i curl_status failed_count=0
     for url in "$@"; do
-        curl -sS -o /dev/null --head --max-time 10 "${url}" >/dev/null 2>&1 || unreachable+=("${url}")
+        curl_status=0
+        curl_output="$(curl -sS -o /dev/null --head --max-time 10 "${url}" 2>&1)" || curl_status=$?
+        (( curl_status != 0 )) || continue
+        failed_count+=1
+        curl_error="${curl_output%%$'\n'*}"; curl_error="${curl_error:-curl exited ${curl_status}}"
+        case "${curl_status}" in
+            35) tls_failure="TLS negotiation failed" ;;
+            60) tls_failure="certificate verification failed" ;;
+            *)  warn "network: no answer from ${url} -- ${curl_error}"; continue ;;
+        esac
+        warn MSG-Z8Q9 "network: ${tls_failure} for ${url} -- ${curl_error}"
+        warn "check this host's crypto policy: update-crypto-policies --show"
     done
-    (( ${#unreachable[@]} == 0 )) && return 0
-    warn MSG-S8B6 "network: no answer from ${unreachable[*]} -- this run applies what needs no download (the account and its home, the launcher links, the labels, the units, the managed assets) and skips the nvm, Node and npm install; connect this host and re-run to install or update the toolchain"
+    (( failed_count > 0 )) || return 0
+    warn MSG-S8B6 "network: this run skips installing or updating nvm, Node, npm and the agents' packages"
+    warn "fix the connection, then re-run: atr admin system bootstrap"
     return 1
 }
 
@@ -779,7 +813,7 @@ preflight_toolchain_ownership "${SANDBOX_HOME}" "${SANDBOX_USER}" "${SANDBOX_GRO
 _network_urls=(https://registry.npmjs.org/ https://nodejs.org/dist/)
 [[ -s "${NVM_DIR}/nvm.sh" ]] || _network_urls+=(https://raw.githubusercontent.com/nvm-sh/nvm/)
 _online=1
-preflight_network "${_network_urls[@]}" || _online=0
+_ai_tools_bootstrap__check_download_hosts "${_network_urls[@]}" || _online=0
 (( _ownership_ok )) || die "the toolchain's ownership must be restored before this run can read it (see above) -- no package was installed or removed"
 
 # 1. Sandbox account + home. `--system`: no aging, low uid; /sbin/nologin + locked password:
@@ -802,6 +836,11 @@ chmod 2751 "${SANDBOX_HOME}"
 for _sub in .nvm .cache .npm; do
     install -d -o "${SANDBOX_USER}" -g "${SANDBOX_GROUP}" -m 0750 "${SANDBOX_HOME}/${_sub}"
 done
+
+# The two directories that hold the account's unit directory are not rows of the layout, and the reconcile creates
+# a missing directory under an existing parent alone, so they come first, as step 5 makes them: without them the first
+# run on a host refuses the rows under them. A name there that is not a directory ends the run here.
+install -d -o root -g "${SANDBOX_GROUP}" -m 2750 "${SANDBOX_HOME}/.config" "${SANDBOX_HOME}/.config/systemd"
 
 # `.local` heads the unit search path chain, which root owns; the layout reconcile creates it with the rest
 # of the installed layout, the timer-stamp directory at its end among them.
@@ -855,8 +894,9 @@ fi
 #    passed via `env`, never by this script. PROFILE=/dev/null directs nvm's installer to append
 #    its init lines to a discard sink instead of the root-owned home profile. Existing nvm/Node
 #    are reused (idempotent); all writes land within the pre-created .nvm/.npm subtrees. An offline
-#    run (preflight_network read no route) reuses a toolchain that is installed as it is, and ends
-#    here where none is: the download is the one step this command cannot make without the network.
+#    run (_ai_tools_bootstrap__check_download_hosts read no route) reuses a toolchain that is installed
+#    as it is, and ends here where none is: the download is the one step this command cannot make without
+#    the network.
 #    npm's cache is emptied first, inside the same step, through the cache remover.
 _cache_cleanup_lib=/usr/local/lib/ai-tools/cache-cleanup.lib.sh
 if (( ! _online )); then
@@ -878,7 +918,12 @@ fi
     bash -s <<'EOSU'
 set -euo pipefail
 if [ ! -s "${NVM_DIR}/nvm.sh" ]; then
-    curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" | bash
+    # Fetched whole, then run: piped to bash, the part of a transfer that was cut short runs. It goes to a file, which
+    # curl truncates before a retry. The installer does not read input, and this shell's stdin holds the lines after it.
+    nvm_installer="$(mktemp)"
+    trap 'rm -f -- "${nvm_installer}"' EXIT
+    curl -fsSL --retry 3 -o "${nvm_installer}" "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh"
+    bash "${nvm_installer}" < /dev/null
 fi
 # shellcheck source=/dev/null
 . "${NVM_DIR}/nvm.sh"
@@ -1145,7 +1190,7 @@ report_required_dac_only_state
 
 # Sandbox git commit identity (control-plane gitconfig). Offered here as the shared interactive step; skipped cleanly
 # when the control plane is not yet in place.
-configure_git_identity
+_ai_tools_bootstrap__configure_git_identity
 
 # 6. Say which enrolled operators a `claude` typed in their shell does not reach the sandbox
 #    through. Last, so the reading covers the wrapper and the agents this run has just installed.

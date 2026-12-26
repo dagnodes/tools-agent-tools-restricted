@@ -846,6 +846,9 @@ Exits 4 when anything is reported and 5 when a source could not be read (see
 so it can be run unattended from a cron job or a login banner without parsing its
 output; an incomplete run names the reading it could not make instead of reporting
 a clean window.
+The launch refusals and the kernel's records are each read up to a limit, oldest
+first; a section that stopped there prints the command that reads its whole window,
+and the run exits 4, or 5 where a source could not be read.
 .RS
 .PP
 A third section reports what the kernel recorded: an agent's binary started from
@@ -1200,7 +1203,8 @@ every elevated helper refuses it, whatever the project registry says.
 .B 4
 A report read every source and found something that needs attention
 .RB ( status ", " audit ),
-or
+.B audit
+stopped a section at its limit, or
 .B "projects claim"
 left a file that drifted as it was, or stopped a scan at 200 files.
 The codes 4 and 5 are the ones

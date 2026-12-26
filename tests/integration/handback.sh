@@ -135,15 +135,33 @@ fi
 # (4b) SYMLINK_REMOVE for an ENABLED agent's link, as the agent, through the live bridge: the boundary half
 # of the removal form. The helper accepts a removal only for an installed agent the enabled set does not carry, so this
 # request is refused and the link stays -- the enabled set cannot be narrowed from the sandbox side by this route.
+# The refusal is the helper's own code in what the client prints: a client that did not reach the daemon exits non-zero
+# over an unchanged link too.
 _link="/opt/ai-tools/bin/${_tgt##*/}"
+# removal_verdict <status> <output> <link> <target>: PRINT `accepted`, `changed` where the link is not what it was,
+# `refused` where the helper refused, or `unanswered`.
+removal_verdict() {
+    if (( $1 == 0 )); then printf 'accepted'
+    elif [[ ! -L "$3" || "$(readlink "$3")" != "$4" ]]; then printf 'changed'
+    elif grep -qxF 'MSG-U2A7' <<<"$2"; then printf 'refused'
+    else printf 'unanswered'; fi
+}
 if [[ "${_symlink_ok:-0}" != 1 ]]; then
     skip "handback SYMLINK_REMOVE refused for an enabled agent" "live SYMLINK verb did not run"
-elif runuser -u "${SANDBOX_USER}" -- "${_client}" SYMLINK_REMOVE "${_link}" >/dev/null 2>&1; then
-    fail "handback SYMLINK_REMOVE removed an ENABLED agent's launcher link through the bridge"
-elif [[ -L "${_link}" && "$(readlink "${_link}")" == "${_tgt}" ]]; then
-    pass "handback SYMLINK_REMOVE is refused for an enabled agent's link, which stays as it was"
 else
-    fail "handback SYMLINK_REMOVE was refused yet ${_link} changed"
+    _stub_out="$(bash -c 'echo "ai-tools-handback-client: cannot reach the handback socket" >&2; exit 1' 2>&1)" && _stub_rc=0 || _stub_rc=$?
+    if [[ "$(removal_verdict "${_stub_rc}" "${_stub_out}" "${_link}" "${_tgt}")" == unanswered ]]; then
+        pass "control: a client that exits ${_stub_rc} without the helper's code is not read as a refusal"
+    else
+        fail "control: a client that did not reach the daemon reads as $(removal_verdict "${_stub_rc}" "${_stub_out}" "${_link}" "${_tgt}")"
+    fi
+    _remove_out="$(runuser -u "${SANDBOX_USER}" -- "${_client}" SYMLINK_REMOVE "${_link}" 2>&1)" && _remove_rc=0 || _remove_rc=$?
+    case "$(removal_verdict "${_remove_rc}" "${_remove_out}" "${_link}" "${_tgt}")" in
+        refused)  pass "handback SYMLINK_REMOVE is refused under MSG-U2A7 for an enabled agent's link, which stays as it was" ;;
+        accepted) fail "handback SYMLINK_REMOVE was accepted for an ENABLED agent's launcher link through the bridge" ;;
+        changed)  fail "handback SYMLINK_REMOVE exited ${_remove_rc} yet ${_link} changed" ;;
+        *)        fail "handback SYMLINK_REMOVE exited ${_remove_rc} without the helper's refusal: ${_remove_out}" ;;
+    esac
 fi
 
 # (4a) The served request must leave a line in the daemon's own trail (/var/log/ai-tools/handback.log, root-only,

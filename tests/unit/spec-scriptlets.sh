@@ -108,6 +108,22 @@ else
     pass "${checked} scriptlet section(s) call a library function and were checked"
 fi
 
+# A journal query a scriptlet prints pairs the tag with the uid that writes the records, which is root in every
+# scriptlet: a tag alone also selects a line another account logged under it.
+query_count=0 unscoped_queries=()
+for sec in "${sections[@]}"; do
+    while IFS= read -r query; do
+        [[ -n "${query}" ]] || continue
+        query_count=$(( query_count + 1 ))
+        [[ "${query}" == *' _UID=0' ]] || unscoped_queries+=("${sec%%$'\n'*}: ${query}")
+    done < <(grep -vE '^[[:space:]]*#' <<< "${sec}" | grep -oE 'journalctl -t [a-z-]+( _UID=[0-9]+)?' || true)
+done
+if (( query_count > 0 && ${#unscoped_queries[@]} == 0 )); then
+    pass "each of the ${query_count} journal queries the scriptlets print names root's uid beside its tag"
+else
+    fail "journal queries without root's uid, of ${query_count} read: ${unscoped_queries[*]:-none was found}"
+fi
+
 section "the erase scriptlets keep the helper's stderr and gate the store on the sessions (unit)"
 
 # ai-tools-relabel-agent --remove prints its deferred-cleanup warning on stderr (the config directory left labelled
@@ -436,7 +452,7 @@ else
             fail "${package}: exit ${agent_status}, calls [${agent_calls//$'\n'/; }], printed [${agent_out//$'\n'/ | }]"
         fi
         run_agent_post "${package}" 1 0
-        expected="${package}: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent"
+        expected="${package}: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent _UID=0"
         expected+=$'\n'"${package}: fix the reported problem, then run: atr admin system entrypoints relabel"
         if [[ "${agent_status}" == 1 && "${agent_out}" == "${expected}" && "${agent_calls}" == *"admin assets reconcile" ]]; then
             pass "${package}: a failed relabel prints the shared wording, the reconcile still runs, and the exit is the relabel's"

@@ -12,16 +12,17 @@
 # and how this sweep relates to ai-tools-chown's per-write quarantine, are secret-handling.rule.md's.
 #
 # Run by YOU, as root via sudo, on an allowed project named by its argument or, without one, by the working directory
-# (usage() states the options); a '!'-excluded target is refused, and so is one whose own name is secret-named.
-# The argument adds a way to name the target and does not widen a predicate: root resolves it, the registry decides
-# whose project it is, and the backstop still refuses a system directory, as for the working directory. A caller
-# that cannot enter the project passes the path, which is why the claim's gate does. A declined confirmation exits 6,
-# so a caller tells a decline from a lockdown that ran. `--gate` is the claim's and the clone's secret gate in one call
-# -- the CLI's calling contract, so not in usage(): one sudo, so a host whose sudo asks for the password on every
-# invocation asks once. It lists each path relative to the project, asks with a default of yes (the answer
-# without a terminal), summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout,
-# which does not carry any other byte. `--dry-run` makes both scans, prints what they read on stderr and does not change
-# a path; what each line of the preview states is secret-handling.rule.md's.
+# (usage() states the options); a '!'-excluded target is refused, and so is a project's own directory where that is
+# secret-named. A secret-named directory inside a project is a target like any other, and is locked. The argument adds
+# a way to name the target and does not widen a predicate: root resolves it, the registry decides whose project it is,
+# and the backstop still refuses a system directory, as for the working directory. A caller that cannot enter
+# the project passes the path, which is why the claim's gate does. A declined confirmation exits 6, so a caller tells
+# a decline from a lockdown that ran. `--gate` is the claim's and the clone's secret gate in one call -- the CLI's
+# calling contract, so not in usage(): one sudo, so a host whose sudo asks for the password on every invocation asks
+# once. It lists each path relative to the project, asks with a default of yes (the answer without a terminal),
+# summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout, which does not carry
+# any other byte. `--dry-run` makes both scans, prints what they read on stderr and does not change a path; what each
+# line of the preview states is secret-handling.rule.md's.
 #
 # The walk does not take a skip list: a secret under a heavy tree such as `.venv` is reached through the project root's
 # traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree
@@ -247,6 +248,50 @@ _is_allowed() {
     return 1
 }
 
+# The enabled projects of every enrolled operator, and the operator of each, in two parallel arrays. Every registry is
+# read, since the one this run took its owner from need not be the one that names a path: a project can be registered
+# inside another, and by another operator. A registry no reader accepts does not put a project in force; its refusal is
+# on stderr once already, from the owner's resolution.
+declare -a _AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES=() _AI_TOOLS_LOCKDOWN__PROJECT_OPERATORS=()
+_ai_tools_lockdown__read_registered_projects() {
+    local operator directory position=primary
+    # shellcheck disable=SC2034  # filled through its name by the conf.lib.sh loader
+    local -a registered_directories=() registered_exclusions=()
+    for operator in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do
+        ai_tools_conf__load_allowlist "$(ai_tools_operator__get_allowlist_path "${operator}" "${position}")" \
+            registered_directories registered_exclusions 2>/dev/null || true
+        position=secondary
+        for directory in ${registered_directories[@]+"${registered_directories[@]}"}; do
+            _AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES+=("${directory}")
+            _AI_TOOLS_LOCKDOWN__PROJECT_OPERATORS+=("${operator}")
+        done
+    done
+}
+
+# _ai_tools_lockdown__is_project_directory <abs-path>: 0 if the path is a project's own directory, whoever registered
+# it.
+_ai_tools_lockdown__is_project_directory() {
+    local directory
+    for directory in ${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[@]+"${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[@]}"}; do
+        [[ "$1" == "${directory}" ]] && return 0
+    done
+    return 1
+}
+
+# _ai_tools_lockdown__find_other_operator_project <abs-path>: print the first project under the path that an operator
+# other than the one this run locks for registered, as `<directory> of the operator <name>`, and return 0; 1 when none
+# is.
+_ai_tools_lockdown__find_other_operator_project() {
+    local index
+    for index in ${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[@]+"${!_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[@]}"}; do
+        [[ "${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[index]}" == "$1/"* \
+            && "${_AI_TOOLS_LOCKDOWN__PROJECT_OPERATORS[index]}" != "${PROJECTS_USER}" ]] || continue
+        printf '%s of the operator %s' "${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[index]}" "${_AI_TOOLS_LOCKDOWN__PROJECT_OPERATORS[index]}"
+        return 0
+    done
+    return 1
+}
+
 _is_allowed  "${target}" || die MSG-V7Y7 "not an allowed project: ${target} (see ${ALLOWLIST})"
 _is_excluded "${target}" && die MSG-J3F9 "excluded in the project registry: ${target}; nothing to do"
 
@@ -283,12 +328,28 @@ _ai_tools_lockdown__is_secret_path() {
     return "${secret_rc}"
 }
 
-# A project directory whose own name is secret-named is refused before the scan, with no mode changed: the lock pass
-# would seal the root itself, and every claim walk skips it, so no claim grants a path under it
-# (secret-handling.rule.md). A '!' line for the directory passes it.
-if _ai_tools_lockdown__is_secret_path "${target}"; then
-    die MSG-X6F8 "refused: the project directory ${target} is named like a secret -- its name matches a pattern of the secret-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai-tools/secret-patterns, which opens every path under it to the agent, or rename the directory"
-fi
+# _ai_tools_lockdown__check_secret_target: end the run, before the scan and with no mode changed, over a secret-named
+# target a lockdown does not seal (secret-handling.rule.md). A project's own directory: the lock pass would seal
+# the root itself, and every claim walk skips it, so no claim grants a path under it; a '!' line for the directory
+# passes it, and the target of `--gate` is one by its calling contract, so there the refusal does not wait
+# on a registry. One of the `.git` subtrees the walk prunes: the run would find no path and exit 0. A directory
+# that holds another operator's project: the lock would close it to that operator.
+_ai_tools_lockdown__check_secret_target() {
+    local other_project
+    _ai_tools_lockdown__is_secret_path "${target}" || return 0
+    _ai_tools_lockdown__read_registered_projects
+    if ${GATE} || _ai_tools_lockdown__is_project_directory "${target}"; then
+        die MSG-X6F8 "refused: the project directory ${target} is named like a secret -- its name matches a pattern of the secret-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai-tools/secret-patterns, which opens every path under it to the agent, or rename the directory"
+    fi
+    case "${target}" in
+        */.git/objects|*/.git/refs|*/.git/logs)
+            die MSG-F3R7 "refused: $(ai_tools_log__sanitize "${target}") matches a secret pattern, but lockdown skips .git/objects, .git/refs and .git/logs -- no path was locked or changed; check who can read this directory, and keep secrets outside the claimed tree" ;;
+    esac
+    if other_project="$(_ai_tools_lockdown__find_other_operator_project "${target}")"; then
+        die MSG-R8D5 "refused: $(ai_tools_log__sanitize "${target}") holds the project $(ai_tools_log__sanitize "${other_project}"), and locking it for ${PROJECTS_USER} would block that operator's access -- no path was locked or changed; lock individual secret files outside that project by name: atr projects secrets lock <file>"
+    fi
+}
+_ai_tools_lockdown__check_secret_target
 
 # _scan <list-file> <find-arg...>: run find into <list-file> with its stderr apart, and die when find does not exit 0
 # or writes to stderr. A walk that could not read part of the tree has not found every secret in it, and a scan read

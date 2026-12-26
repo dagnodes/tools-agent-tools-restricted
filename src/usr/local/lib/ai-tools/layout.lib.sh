@@ -1956,7 +1956,7 @@ _ai_tools_layout__apply_entry_fields() {
         _ai_tools_layout__report_error "${_layout_apply_path}" identity "the entry could not be opened"
         return 1
     fi
-    if ! read -r _layout_apply_pinned_identity _layout_apply_link_count _layout_apply_stat_type \
+    if ! IFS=' ' read -r _layout_apply_pinned_identity _layout_apply_link_count _layout_apply_stat_type \
             < <(LC_ALL=C stat -L -c '%d:%i %h %F' "/proc/self/fd/${_layout_apply_fd}" 2>/dev/null); then
         exec {_layout_apply_fd}<&-
         _ai_tools_layout__report_error "${_layout_apply_path}" identity "the pinned entry could not be read"
@@ -2033,6 +2033,8 @@ _ai_tools_layout__reconcile_entry() {
     local -a entry_fields=( "${@:2}" ) initial_findings=() repair_findings=() final_findings=() finding_fields=()
     local -a drifted_fields=() fields_to_repair=()
     local is_missing=0 is_mismatch=0 content_drift=0 unreadable=0 created=0
+    # The field lists here and in the repair are matched as words of a joined list, which takes a space from IFS.
+    local IFS=$' \t\n'
     path="${entry_fields[0]:-}"
     if (( ${#entry_fields[@]} != 8 )) || [[ -z "${path}" ]]; then
         _ai_tools_layout__report_error "${path:-layout.lib.sh}" entry "the entry did not decode"

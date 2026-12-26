@@ -156,4 +156,58 @@ layout_fixture_has_observation "${out}" refused "${PKGS}/ai-tools" type && [[ "$
     || fail "missing parent: $(layout_fixture_brief "${out}")"
 install -d -o root -g root -m 0755 "${PKGS}" "${PKGS}/ai-tools"
 
+# A first run on a host: `.config` and `.config/systemd` are not rows, so a reconcile over a home without them refuses
+# the unit directories under them, the control. The bootstrap's own step, read out of the checkout's helper
+# from the home it creates to its first reconcile and run over this tree, makes the two directories ahead
+# of that reconcile, which then creates both rows; the timer stamp is written on the line after it.
+BOOTSTRAP="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-bootstrap.sh"
+FIXTURE_HOME="${fixture_root}${CP_HOME}"
+UNIT_DIR="${FIXTURE_HOME}/.config/systemd/user"; WANTS_DIR="${UNIT_DIR}/timers.target.wants"
+home_step="$(awk 'index($0, "install -d \"${SANDBOX_HOME}\"") == 1 {open=1} open; open && $0 == "reconcile_layout" {exit}' "${BOOTSTRAP}")"
+# run_home_step: the step over the fixture home, its reconcile the library's with a line that says it ran.
+run_home_step() {
+    ( set -euo pipefail
+      # shellcheck disable=SC2030  # the step's own variables, in its own shell
+      SANDBOX_HOME="${FIXTURE_HOME}"
+      reconcile_layout() { echo "reconcile ran"; layout_fixture_reconcile; }
+      eval "${home_step}" ) 2>&1
+}
+if [[ "${home_step}" != *$'\n'reconcile_layout ]]; then
+    fail "the bootstrap's home step is no longer where this reads it"
+else
+    rm -r "${FIXTURE_HOME}/.config"
+    out="$(layout_fixture_reconcile)"
+    grep -q "^refused	${UNIT_DIR}	" <<<"${out}" && grep -q "^refused	${WANTS_DIR}	" <<<"${out}" && [[ ! -e "${FIXTURE_HOME}/.config" ]] \
+        && pass "control: a reconcile over a home without .config refuses the unit directories' rows" \
+        || fail "a home without .config: $(layout_fixture_brief "${out}")"
+    out="$(run_home_step)" || true
+    if grep -qx 'reconcile ran' <<<"${out}" \
+            && layout_fixture_has_observation "${out}" changed "${UNIT_DIR}" type "absent	directory" \
+            && layout_fixture_has_observation "${out}" changed "${WANTS_DIR}" type "absent	directory" \
+            && ! grep -q '^refused' <<<"${out}" && [[ "$(layout_fixture_status "${out}")" == rc=0 ]]; then
+        pass "the bootstrap's first reconcile runs over that home, creates both unit directories and refuses no row"
+    else
+        fail "the bootstrap's first reconcile: $(layout_fixture_brief "${out}")"
+    fi
+    if [[ "$(stat -c '%U:%G %a' "${FIXTURE_HOME}/.config" "${FIXTURE_HOME}/.config/systemd" "${UNIT_DIR}" "${WANTS_DIR}" 2>&1 | sort -u)" == "root:${SANDBOX_GROUP} 2750" ]]; then
+        pass "the two directories above them and the unit directories are root's at 2750"
+    else
+        fail "the unit directories' chain: $(stat -c '%n %U:%G %a' "${FIXTURE_HOME}/.config" "${FIXTURE_HOME}/.config/systemd" "${UNIT_DIR}" "${WANTS_DIR}" 2>&1 | tr '\n' ';')"
+    fi
+    rm -rf -- "${FIXTURE_HOME}/.config"; printf 'an operator file\n' > "${FIXTURE_HOME}/.config"
+    config_before="$(stat -c '%U:%G %a' "${FIXTURE_HOME}/.config") $(cksum < "${FIXTURE_HOME}/.config")"
+    # A process of its own: errexit, which ends the step here as it ends the bootstrap, is off in a function
+    # whose status the caller reads.
+    # shellcheck disable=SC2016  # expands in the run's own shell
+    step_status=0; out="$(env SANDBOX_HOME="${FIXTURE_HOME}" SANDBOX_USER="${SANDBOX_USER}" SANDBOX_GROUP="${SANDBOX_GROUP}" bash -c '
+        set -euo pipefail; reconcile_layout() { echo "reconcile ran"; }; eval "$1"' _ "${home_step}" 2>&1)" || step_status=$?
+    if (( step_status != 0 )) && ! grep -qx 'reconcile ran' <<<"${out}" && grep -qF "${FIXTURE_HOME}/.config" <<<"${out}" \
+            && [[ "$(stat -c '%U:%G %a' "${FIXTURE_HOME}/.config") $(cksum < "${FIXTURE_HOME}/.config")" == "${config_before}" ]]; then
+        pass "a file at .config ends the step ahead of the reconcile, names the path, and is left as it was"
+    else
+        fail "a file at .config: exit ${step_status}, $(layout_fixture_brief "${out}")"
+    fi
+    rm -rf -- "${FIXTURE_HOME}/.config"
+fi
+
 finish

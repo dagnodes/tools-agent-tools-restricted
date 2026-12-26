@@ -1408,6 +1408,10 @@ no operators configured \-\- run: atr admin operators add <user>
 NOTICE.
 no audit daemon on this host, so an agent started from inside a session leaves no kernel record
 .TP
+.B MSG-F5J6
+WARNING.
+scan\-capped: the audit stopped reading $1 at its limit of ${_AI_TOOLS_AUDIT__MATCH_CAP} \-\- later ones in this window are not listed
+.TP
 .B MSG-H2B5
 WARNING.
 an agent entrypoint was started from inside a running session, which no launch gate saw
@@ -1543,7 +1547,7 @@ offline, and no toolchain is installed under ${NVM_DIR}: the nvm and Node downlo
 .TP
 .B MSG-S8B6
 WARNING.
-network: no answer from ${unreachable[*]} \-\- this run applies what needs no download (the account and its home, the launcher links, the labels, the units, the managed assets) and skips the nvm, Node and npm install; connect this host and re\-run to install or update the toolchain
+network: this run skips installing or updating nvm, Node, npm and the agents' packages
 .TP
 .B MSG-T3P5
 ERROR.
@@ -1589,9 +1593,17 @@ no agent chosen \-\- provisioning Node alone; set AI_TOOLS_AGENTS in ${AI_TOOLS_
 ERROR.
 run as root (sudo)
 .TP
+.B MSG-Y6J7
+WARNING.
+git identity: git cannot read ${gc}, and the identity was not changed \-\- ${read_error}
+.TP
 .B MSG-Y7B6
 ERROR.
 \-\-agents takes names separated by commas, without brackets: \-\-agents agent\-claude\-code,agent\-codex \-\- nothing was written
+.TP
+.B MSG-Z8Q9
+WARNING.
+network: ${tls_failure} for ${url} \-\- ${curl_error}
 .SS ai-tools-chown
 .TP
 .B MSG-A6D8
@@ -1685,6 +1697,10 @@ cannot resolve $(ai_tools_log__sanitize "${target}")
 ERROR.
 run with sudo
 .TP
+.B MSG-F3R7
+ERROR.
+refused: $(ai_tools_log__sanitize "${target}") matches a secret pattern, but lockdown skips .git/objects, .git/refs and .git/logs \-\- no path was locked or changed; check who can read this directory, and keep secrets outside the claimed tree
+.TP
 .B MSG-F6D9
 ERROR.
 cannot source ${LOG_LIB}
@@ -1728,6 +1744,10 @@ must be run by you, not ai\-tools
 .B MSG-Q7C6
 ERROR.
 cannot source ${SECRET_PATTERNS_LIB}
+.TP
+.B MSG-R8D5
+ERROR.
+refused: $(ai_tools_log__sanitize "${target}") holds the project $(ai_tools_log__sanitize "${other_project}"), and locking it for ${PROJECTS_USER} would block that operator's access \-\- no path was locked or changed; lock individual secret files outside that project by name: atr projects secrets lock <file>
 .TP
 .B MSG-T2J8
 ERROR.

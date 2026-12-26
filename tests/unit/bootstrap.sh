@@ -684,10 +684,19 @@ stub_curl() {  # stub_curl <substring-of-an-unreachable-url> : record every call
     printf 'curl() { printf "%%s\\n" "$*" >> "%s"; [[ -n "%s" && "${*: -1}" == *"%s"* ]] && return 7; return 0; }\n' \
         "${CURL_LOG}" "$1" "$1"
 }
+# stub_curl_errors: a curl that fails as the real one does for each host -- a handshake the policy refused,
+# a certificate it did not accept, with the lines curl prints after the first, a name that did not resolve --
+# and answers elsewhere.
+# shellcheck disable=SC2016  # expands in the run's own shell
+stub_curl_errors='curl() { case "${*: -1}" in
+    *npmjs*) printf "curl: (35) TLS connect error: handshake failure\n" >&2; return 35 ;;
+    *github*) printf "curl: (60) SSL certificate problem: EE certificate key too weak\nMore details here: https://curl.se/docs/sslcerts.html\n" >&2; return 60 ;;
+    *nodejs*) printf "curl: (6) Could not resolve host: nodejs.org\n" >&2; return 6 ;;
+    *) return 0 ;; esac; }'
 rm -f "${CURL_LOG}"
-out="$(run_preflight "$(stub_curl "")" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/)"
+out="$(run_preflight "$(stub_curl "")" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/)"
 if [[ "${out}" == *"NO SUCH FUNCTION"* ]]; then
-    fail "the helper does not define preflight_network when sourced"
+    fail "the helper does not define _ai_tools_bootstrap__check_download_hosts when sourced"
 elif grep -qx 'rc=0' <<<"${out}" && ! grep -q 'MSG-S8B6' <<<"${out}"; then
     pass "every host answering passes the network check in silence"
 else
@@ -700,17 +709,39 @@ else
     fail "the probe's shape: $(tr '\n' '|' < "${CURL_LOG}")"
 fi
 rm -f "${CURL_LOG}"
-out="$(run_preflight "$(stub_curl nodejs.org)" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/)"
+out="$(run_preflight "$(stub_curl nodejs.org)" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/)"
 assert_msg MSG-S8B6 "${out}" "a host that does not answer is reported under the offline code"
-if grep -qx 'rc=1' <<<"${out}" && grep -q 'no answer from https://nodejs.org/dist/ --' <<<"${out}"; then
-    pass "the offline warning names the host that did not answer alone, and returns 1"
+if grep -qx 'rc=1' <<<"${out}" && ! grep -qF 'registry.npmjs.org' <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: no answer from https://nodejs.org/dist/ -- curl exited 7' <<<"${out}"; then
+    pass "the host that did not answer is named alone, with curl's status where curl printed no line, and the check returns 1"
 else
     fail "offline warning: ${out}"
 fi
-if grep -qF 'skips the nvm, Node and npm install' <<<"${out}" && grep -qF 'applies what needs no download' <<<"${out}"; then
-    pass "the offline warning states what the run still applies and what it skips"
+out="$(run_preflight "${stub_curl_errors}" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/ \
+    https://raw.githubusercontent.com/nvm-sh/nvm/ https://answers.example/)"
+if [[ "$(grep -cx 'MSG-Z8Q9' <<<"${out}")" == 2 && "$(grep -cF 'update-crypto-policies --show' <<<"${out}")" == 2 ]] \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: TLS negotiation failed for https://registry.npmjs.org/ -- curl: (35) TLS connect error: handshake failure' <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: certificate verification failed for https://raw.githubusercontent.com/nvm-sh/nvm/ -- curl: (60) SSL certificate problem: EE certificate key too weak' <<<"${out}"; then
+    pass "a TLS negotiation and a certificate check that failed are each named, with curl's first line and the crypto-policy check"
 else
-    fail "the offline warning does not state the offline run's scope: ${out}"
+    fail "a TLS failure: ${out}"
+fi
+if grep -qxF 'ai-tools-bootstrap: warn: network: no answer from https://nodejs.org/dist/ -- curl: (6) Could not resolve host: nodejs.org' <<<"${out}" \
+        && ! grep -qF 'More details here' <<<"${out}" && ! grep -qF 'answers.example' <<<"${out}"; then
+    pass "beside it a name that does not resolve reads as no answer, a host that answers is not named, and curl's later lines are left out"
+else
+    fail "a mix of failures: ${out}"
+fi
+if [[ "$(grep -cx 'MSG-S8B6' <<<"${out}")" == 1 ]] && grep -qx 'rc=1' <<<"${out}"; then
+    pass "a run that met either failure goes offline once, under the offline code"
+else
+    fail "the offline return over a mix of failures: ${out}"
+fi
+if grep -qxF "ai-tools-bootstrap: warn: network: this run skips installing or updating nvm, Node, npm and the agents' packages" <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: fix the connection, then re-run: atr admin system bootstrap' <<<"${out}"; then
+    pass "the offline warning states what the run skips and the command to run once the connection is fixed"
+else
+    fail "the offline warning does not state what the run skips: ${out}"
 fi
 
 # ── remove_residue: the order it runs in ─────────────────────────────────────────────────────
@@ -749,7 +780,7 @@ else
     # The two preflight checks sit after the refusal and before the residue step, which reads the tree as the account;
     # the install step is gated on the network check's answer.
     ownership_line="$(grep -n -m1 -E '^preflight_toolchain_ownership ' "${SCRIPT}" | cut -d: -f1)" || true
-    network_line="$(grep -n -m1 -E '^preflight_network ' "${SCRIPT}" | cut -d: -f1)" || true
+    network_line="$(grep -n -m1 -E '^_ai_tools_bootstrap__check_download_hosts ' "${SCRIPT}" | cut -d: -f1)" || true
     install_line="$(grep -n -m1 -E '^\(\( _online \)\) && ai_tools_sandbox_exec__run_as_sandbox ' "${SCRIPT}" | cut -d: -f1)" || true
     if [[ -z "${ownership_line}" || -z "${network_line}" || -z "${install_line}" ]]; then
         fail "the ownership check, the network check or the gated install is no longer where this reads it (ownership -> ${ownership_line:-none}, network -> ${network_line:-none}, install -> ${install_line:-none})"
@@ -895,14 +926,14 @@ else
     fi
 fi
 
-# ── configure_git_identity: the gitconfig's attributes after the identity write ─────────────────────────────────
+# ── _ai_tools_bootstrap__configure_git_identity: the gitconfig's attributes after the identity write ──────────────────
 # The write is `git config --file` over /opt/ai-tools/.gitconfig, a readonly path this file cannot redirect,
 # so the order is read from the function's text: the control-plane applier follows the last write, and no bare chown
 # or chmod is left to restore owner and mode without the label. The applier itself is driven in unit/control-plane.sh.
 section "ai-tools-admin system bootstrap: the git identity write restores the gitconfig's label (unit)"
 if [[ ! -d "${ROOT}/.git" || ! -r "${SCRIPT}" ]]; then
     skip "the identity write's applier" "not a checkout, so the helper cannot be read from the repository"
-elif read_functions identity_body "${SCRIPT}" configure_git_identity; then
+elif read_functions identity_body "${SCRIPT}" _ai_tools_bootstrap__configure_git_identity; then
     # The patterns are the function's own text, so the expansions in them are literal (SC2016).
     # shellcheck disable=SC2016
     email_line="$(grep -n -m1 -F 'git config --file "${gc}" user.email' <<<"${identity_body}" | cut -d: -f1)" || true
@@ -917,9 +948,133 @@ elif read_functions identity_body "${SCRIPT}" configure_git_identity; then
         fail "the applier (${restore_line}) runs before the identity write (${email_line})"
     fi
     if grep -qE '^[[:space:]]*(chown|chmod)[[:space:]].*"\$\{gc\}"' <<<"${identity_body}"; then
-        fail "configure_git_identity still sets the gitconfig's owner or mode itself, apart from the applier"
+        fail "_ai_tools_bootstrap__configure_git_identity still sets the gitconfig's owner or mode itself, apart from the applier"
     else
-        pass "configure_git_identity leaves owner and mode to the applier"
+        pass "_ai_tools_bootstrap__configure_git_identity leaves owner and mode to the applier"
+    fi
+fi
+
+# ── _ai_tools_bootstrap__configure_git_identity: a gitconfig git cannot read ──────────────────────────────────────────
+# Driven over a fixture copy of the function, its library load and its question stubbed: the question answers "adopt",
+# the choice that writes, so a step that went on past a failed read would change the fixture. A file without the keys is
+# the control that reaches the question.
+section "ai-tools-admin system bootstrap: a gitconfig git cannot read ends the identity step (unit)"
+if read_functions identity_functions "${HELPER}" _ai_tools_bootstrap__read_git_config_error _ai_tools_bootstrap__configure_git_identity warn log sanitize_message_text; then
+    # Root reads a file of any mode, so a run of the suite drives the step as the projects user.
+    identity_runner=()
+    if (( EUID == 0 )); then identity_runner=(runuser -u "${PROJECTS_USER}" --); fi
+    if [[ "$(${identity_runner[@]+"${identity_runner[@]}"} bash -c 'echo "${EUID}"')" == "${PROJECTS_UID}" && "${PROJECTS_UID}" != 0 ]]; then
+        pass "control: the identity step is driven as the projects user, uid ${PROJECTS_UID}"
+    else
+        fail "control: the identity step is not driven as the projects user, so the case of a file git may not open shows nothing"
+    fi
+    # drive_identity <gitconfig text, or - for no file> [<mode>]: the step over that file, under the C locale, since
+    # the cases read git's own line. IDENTITY_OUT holds what it printed, with a line where it asked,
+    # and IDENTITY_CHANGED whether the file changed: git writes a new inode.
+    drive_identity() {
+        local home="${TESTDIR}/identity" before
+        rm -rf -- "${TESTDIR}/identity"; mkdir -p "${home}/op"
+        [[ "$1" == - ]] || { printf '%b' "$1" > "${home}/.gitconfig"; chmod "${2:-0644}" "${home}/.gitconfig"; }
+        printf '[user]\n\tname = Op\n\temail = op@example.org\n' > "${home}/op/.gitconfig"
+        chmod 0644 "${home}/op/.gitconfig"
+        (( EUID != 0 )) || chown -R "${PROJECTS_USER}:" "${home}"
+        before="$(stat -c '%i %a %s' "${home}/.gitconfig" 2>&1)" || true
+        # shellcheck disable=SC2016  # expands in the run's own shell
+        IDENTITY_OUT="$("${identity_runner[@]}" env LC_ALL=C SUDO_USER=op bash -c 'set -euo pipefail
+            eval "$1"; SANDBOX_HOME="$2" SANDBOX_GROUP=ai-tools
+            require_msg_lib() { :; }; getent() { printf "op:x:1:1::%s/op:/bin/bash\n" "${SANDBOX_HOME}"; }
+            ai_tools_msg__block() { :; }; ai_tools_msg__pick() { echo ASKED >&2; echo 1; }
+            ai_tools_control_plane__restore_file_attributes() { :; }
+            _ai_tools_bootstrap__configure_git_identity; echo "rc=$?"' _ "${identity_functions}" "${home}" 2>&1)" || IDENTITY_OUT+=" ended $?"
+        IDENTITY_CHANGED=yes
+        if [[ "$(stat -c '%i %a %s' "${home}/.gitconfig" 2>&1 || true)" == "${before}" ]]; then IDENTITY_CHANGED=no; fi
+    }
+    drive_identity '[user\nname = x\n'
+    assert_msg MSG-Y6J7 "${IDENTITY_OUT}" "a gitconfig git cannot parse is reported under its code"
+    if grep -qF "git cannot read ${TESTDIR}/identity/.gitconfig" <<<"${IDENTITY_OUT}" && grep -qF 'bad config line 1' <<<"${IDENTITY_OUT}" \
+            && ! grep -qx ASKED <<<"${IDENTITY_OUT}" && [[ "${IDENTITY_CHANGED}" == no ]] && grep -qx 'rc=0' <<<"${IDENTITY_OUT}"; then
+        pass "it names the file and git's own line, does not ask, leaves the file as it was, and the run goes on"
+    else
+        fail "a gitconfig git cannot parse (changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    # A file git may not open: a lookup of one key exits 1 there, as it does for an absent key, so the step reads
+    # the file
+    # whole.
+    drive_identity '[user]\n\tname = Kept\n' 0000
+    key_status=0; "${identity_runner[@]}" env LC_ALL=C git config --file "${TESTDIR}/identity/.gitconfig" user.name >/dev/null 2>&1 || key_status=$?
+    if grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}" && grep -qF 'Permission denied' <<<"${IDENTITY_OUT}" && ! grep -qx ASKED <<<"${IDENTITY_OUT}" \
+            && [[ "${key_status}" == 1 && "${IDENTITY_CHANGED}" == no ]] && grep -qx 'rc=0' <<<"${IDENTITY_OUT}"; then
+        pass "a gitconfig git may not open, where a key lookup exits 1 as for an absent key, is reported the same way and left as it was"
+    else
+        fail "a gitconfig git may not open (key lookup exit ${key_status}, changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    drive_identity '[safe]\n\tdirectory = /x\n'
+    if grep -qx ASKED <<<"${IDENTITY_OUT}" && ! grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}" && [[ "${IDENTITY_CHANGED}" == yes ]] \
+            && [[ "$(git config --file "${TESTDIR}/identity/.gitconfig" user.email)" == op@example.org ]]; then
+        pass "control: a gitconfig without the keys reaches the question, and the answer is written"
+    else
+        fail "a gitconfig without the keys (changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    drive_identity -
+    if grep -qF 'not present yet' <<<"${IDENTITY_OUT}" && ! grep -qx ASKED <<<"${IDENTITY_OUT}" && ! grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}"; then
+        pass "control: a host without the gitconfig is told that it is not there yet, and is not asked"
+    else
+        fail "a host without the gitconfig: ${IDENTITY_OUT}"
+    fi
+fi
+
+# ── The nvm installer's fetch ────────────────────────────────────────────────────────────────────────────────────────
+# The lines are read out of the install step and run in a shell of their own, with curl a function that answers
+# as the real one does: a transient failure is retried only where `--retry` asks for it, a failed transfer leaves
+# the part that arrived, and `-o` names a file. The installer's text writes one marker on its first line and one on its
+# last.
+section "ai-tools-admin system bootstrap: the nvm installer runs whole or not at all (unit)"
+fetch_step="$(awk 'index($0, "if [ ! -s \"${NVM_DIR}/nvm.sh\" ]; then") == 1 {open=1} open; open && /^fi$/ {exit}' "${SCRIPT}" 2>/dev/null)" || fetch_step=""
+if [[ ! -r "${SCRIPT}" ]]; then
+    skip "the nvm installer's fetch" "not a checkout, so the install step cannot be read from the repository"
+elif [[ "${fetch_step}" != *install.sh* ]]; then
+    fail "the install step's fetch is no longer where this reads it"
+else
+    FETCH_DIR="${TESTDIR}/fetch"
+    # drive_fetch <failures before an answer>: the lines over that curl, fed on stdin as the step feeds its shell.
+    # FETCH_RAN names the markers the run left, `step-went-on` where the line after the fetch was reached.
+    drive_fetch() {
+        rm -rf -- "${TESTDIR}/fetch"; mkdir -p "${FETCH_DIR}"
+        # shellcheck disable=SC2016  # expands in the run's own shell
+        printf '%s\n' 'set -euo pipefail
+curl() {
+    local retries=0 output=/dev/stdout attempt first=": > \"${FETCH_DIR}/first\"" rest="cat > /dev/null; : > \"${FETCH_DIR}/last\""
+    while (( $# )); do case "$1" in --retry) retries="$2"; shift ;; -o) output="$2"; shift ;; esac; shift; done
+    for (( attempt = 0; attempt <= retries; attempt++ )); do
+        (( attempt < FAILURES )) || { printf "%s\n" "${first}" "${rest}" > "${output}"; return 0; }
+        printf "%s\n" "${first}" > "${output}"
+    done
+    return 22
+}' "${fetch_step}" ': > "${FETCH_DIR}/step-went-on"' > "${FETCH_DIR}/step"
+        FETCH_STATUS=0
+        env FETCH_DIR="${FETCH_DIR}" FAILURES="$1" NVM_DIR="${FETCH_DIR}/nvm" NVM_VERSION=v0.0.0 TMPDIR="${FETCH_DIR}" \
+            bash -s < "${FETCH_DIR}/step" > "${FETCH_DIR}/out" 2>&1 || FETCH_STATUS=$?
+        FETCH_RAN=""
+        for marker in first last step-went-on; do
+            if [[ -e "${FETCH_DIR}/${marker}" ]]; then FETCH_RAN+="${marker} "; fi
+        done
+    }
+    drive_fetch 1
+    if [[ "${FETCH_STATUS}" == 0 && "${FETCH_RAN}" == "first last step-went-on " ]]; then
+        pass "a fetch that fails once and then answers runs the whole installer, and the step goes on"
+    else
+        fail "a fetch that fails once: exit ${FETCH_STATUS}, ran [${FETCH_RAN}]: $(tr '\n' '|' < "${FETCH_DIR}/out")"
+    fi
+    if [[ -z "$(find "${FETCH_DIR}" -name 'tmp.*')" ]]; then
+        pass "the fetched file is removed when the step ends"
+    else
+        fail "the fetched file is left behind"
+    fi
+    drive_fetch 99
+    if [[ "${FETCH_STATUS}" != 0 && -z "${FETCH_RAN}" ]]; then
+        pass "a fetch that fails throughout ends the step, and no line of the installer runs"
+    else
+        fail "a fetch that fails throughout: exit ${FETCH_STATUS}, ran [${FETCH_RAN}]"
     fi
 fi
 

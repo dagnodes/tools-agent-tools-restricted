@@ -142,12 +142,14 @@ allowlist + exclusion + secret re-validation as any sweep), so `.git` ownership 
 consistent with the work tree, and so the operator's access survives an ACL-unaware copy (an `rsync`/`tar` that drops
 ACLs preserves owner). It runs on the once-per-session `session-start` pass (which also covers a killed prior session's
 leftovers) and the `session-end` pass (graceful-exit convergence), never the per-turn `Stop` sweep, so it never flips
-ownership mid-turn under a live `git` command. The other skipped trees (`node_modules`, `.venv`, …) stay agent-owned,
-which is safe as an ownership outcome — the files are world-readable, so the owner field does not decide access to them,
-and the tree is regenerable. That is a claim about ownership alone: no sweep inspects what a tree holds. The operator's
-on-demand counterpart is `atr projects handback [--full]` (the `ai-tools-reclaim` helper, which walks a project
-and delegates to the same `ai-tools-chown`; see [cli](cli.rule.md)) — e.g. before a backup, with `--full` to include
-the skipped heavy trees.
+ownership mid-turn under a live `git` command. The `session-end` pass is best-effort: each agent ends a hook that runs
+at its exit within a few seconds, whatever paths are left, and the project's next `session-start` pass is
+where the ownership converges. The other skipped trees (`node_modules`, `.venv`, …) stay agent-owned, which is safe
+as an ownership outcome — the files are world-readable, so the owner field does not decide access to them, and the tree
+is regenerable. That is a claim about ownership alone: no sweep inspects what a tree holds. The operator's on-demand
+counterpart is `atr projects handback [--full]` (the `ai-tools-reclaim` helper, which walks a project and delegates
+to the same `ai-tools-chown`; see [cli](cli.rule.md)) — e.g. before a backup, with `--full` to include the skipped heavy
+trees.
 
 ### Clean-exit marker
 

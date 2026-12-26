@@ -1334,7 +1334,7 @@ _ai_tools_assets__read_agent_lists() {
 _ai_tools_assets__read_roots() {
     local root
     local -a roots=()
-    read -r -a roots <<< "${AI_TOOLS_ASSETS_ROOTS}"
+    IFS=$' \t\n' read -r -a roots <<< "${AI_TOOLS_ASSETS_ROOTS}"
     for root in "${roots[@]}"; do
         root="${root%/}"
         _AI_TOOLS_ASSETS__ROOT_LIST+=( "${root}" )
@@ -2804,7 +2804,7 @@ _ai_tools_assets__write_list_report() {
 ai_tools_assets__is_set_installed() {
     local root
     local -a roots=()
-    read -r -a roots <<< "${AI_TOOLS_ASSETS_ROOTS}"
+    IFS=$' \t\n' read -r -a roots <<< "${AI_TOOLS_ASSETS_ROOTS}"
     for root in "${roots[@]:0:2}"; do
         root="${root%/}"
         if ai_tools_conf__is_trusted "${root}" && [[ -d "${root}" && -f "${root}/$1/set.conf" && ! -L "${root}/$1/set.conf" ]]; then
