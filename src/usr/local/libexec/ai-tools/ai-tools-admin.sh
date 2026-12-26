@@ -789,14 +789,15 @@ wire_dedup() {
     fi
 }
 
-# report_operator_role <user> -- say which of the two operator shapes this enrolment produced, where the decision is
-# being made rather than where it first fails.
+# _ai_tools_admin__report_operator_permissions <user> -- say whether sudo permits the account the first helper a claim
+# checks, where the enrolment is made rather than where a claim first fails.
 #
 # This command writes both facts that make an operator (ai-ops membership, a name in OPERATORS) and CANNOT write
 # the third thing a claim needs: a general sudo grant, which the host's own sudoers decides. Group membership
 # cannot imply a sudoers rule, so the only way to know is to ask sudo -- and running as root, it can ask on the enrolled
 # account's behalf without a password. The probe names ai-tools-lockdown because the secret gate is a claim's first
-# sudo, so it answers the question the administrator actually has: can this account claim a project?
+# sudo: refused there, the account cannot claim a project. Allowed there, the lines say that sudo permits that helper
+# and no more, since one helper is not a general grant and does not answer for a claim's later steps or for `atr admin`.
 #
 # An account without the grant is a supported shape, not a misconfiguration, so this reports and never refuses: it names
 # the `--for` command that claims on the account's behalf.
@@ -808,23 +809,28 @@ wire_dedup() {
 # enrolled, since the %ai-ops rules apply to the membership written moments earlier (sudo reads the group database,
 # not a cached credential). Only a first probe refused while the second answers is read as "no grant"; anything else is
 # reported as undetermined, because a wrong verdict here is acted on immediately.
-report_operator_role() {
+_ai_tools_admin__report_operator_permissions() {
     local user="$1"
-    local claim_helper="/usr/local/libexec/ai-tools/ai-tools-lockdown"
+    local lockdown_helper_path="/usr/local/libexec/ai-tools/ai-tools-lockdown"
     if ! command -v sudo >/dev/null 2>&1; then
-        log "${user}: no sudo on this host, so no project can be claimed by anyone -- ${user} can still launch agent sessions"
+        log "${user} is enrolled, but sudo is not installed"
+        log "Install sudo before operators can claim projects or launch agent sessions"
         return 0
     fi
-    if LC_ALL=C sudo -l -U "${user}" "${claim_helper}" >/dev/null 2>&1; then
-        log "${user} holds a general sudo grant: it can claim projects as well as launch sessions"
+    if LC_ALL=C sudo -l -U "${user}" "${lockdown_helper_path}" >/dev/null 2>&1; then
+        log "${user} can launch agent sessions on claimed projects"
+        log "sudo permits ${user} to run ai-tools-lockdown, the first helper checked when claiming a project"
         return 0
     fi
     if ! LC_ALL=C sudo -l -U "${user}" >/dev/null 2>&1; then
         log "${user}: sudo did not answer, so whether ${user} holds a general sudo grant is undetermined -- check with: sudo -l -U ${user}"
         return 0
     fi
-    log "${user} holds no general sudo grant: it can launch agent sessions and read the reports, and cannot claim a project"
-    log "${user}: claim on its behalf from an operator that holds one -- atr projects claim --for ${user} <path>"
+    log "${user} can launch agent sessions but cannot claim projects because sudo denies access to ai-tools-lockdown"
+    log "Claiming projects and administering the host through atr admin require a general sudo grant"
+    log "On Enterprise Linux, the default sudoers policy grants this to members of wheel"
+    log "An operator with that grant can claim a project for ${user}"
+    printf '    %s\n' "atr projects claim --for ${user} <path>"
 }
 
 # require_enrolable_groups <user> -- refuse to enrol <user> under the code and text
@@ -898,7 +904,7 @@ op_add() {
 
     wire_dedup "${user}"
     log "operator ${user} added"
-    report_operator_role "${user}"
+    _ai_tools_admin__report_operator_permissions "${user}"
     # ai-ops membership applies to NEW login sessions; an already-open shell keeps the credential set it had at login,
     # and the launch wrapper gates on that live set. Name the activation step so the operator's first claude launch
     # does not hit the stale-session refusal.
@@ -1223,9 +1229,9 @@ entrypoints_relabel() {
 # (_ai_tools_admin__can_act_on_copies).
 #
 # A copy is read only where ai_tools_conf__is_root_held_file accepts it, and the file beside it only where the same test
-# holds (_ai_tools_admin__check_live_file): `.claude` is sticky and sandbox-group-writable, so the sandbox account can
-# create an entry under a copy's name there, or put an entry of its own where the file is. Each such entry is reported,
-# and the file is compared with the newest copy the test accepts, or with none.
+# holds (_ai_tools_admin__check_comparison_file): `.claude` is sticky and sandbox-group-writable, so the sandbox account
+# can create an entry under a copy's name there, or put an entry of its own where the file is. Each such entry is
+# reported, and the file is compared with the newest copy the test accepts, or with none.
 #
 # The treatment follows the file's CONTENT, rather than one generic merge covering all three:
 #   json    hook DECLARATIONS merge additively -- they are control plane, and a declaration the
@@ -1562,11 +1568,13 @@ _ai_tools_admin__record_incomplete_comparison() {
     _ai_tools_admin__record_incomplete_reading
 }
 
-# _ai_tools_admin__record_unread_comparison <what> <file> <copy> <unread>: the comparison of <what> in <file> and <copy>
-# did not complete because <unread> could not be read -- a path, sanitized, or `a file` where the reader does not say
-# which -- so the copy is kept and the reading is incomplete.
+# _ai_tools_admin__record_unread_comparison <what> <file> <copy> <unread> [<kept>]: the comparison of <what> in <file>
+# and <copy> did not complete because <unread> could not be read -- a path, sanitized, or `a file` where the reader
+# does not say which -- so the reading is incomplete. The line ends on <kept>, which is `the copy is kept` where it
+# is not given; an empty one ends it at the reason, for a file compared with its shipped reference, where no copy waits.
 _ai_tools_admin__record_unread_comparison() {
-    warn MSG-X6N4 "could not compare the $1 in $(_ai_tools_admin__sanitize "$2") and $(_ai_tools_admin__sanitize "$3") because $4 could not be read -- the copy is kept"
+    local kept="${5-the copy is kept}"
+    warn MSG-X6N4 "could not compare the $1 in $(_ai_tools_admin__sanitize "$2") and $(_ai_tools_admin__sanitize "$3") because $4 could not be read${kept:+ -- ${kept}}"
     _ai_tools_admin__record_incomplete_reading
 }
 
@@ -1743,7 +1751,7 @@ _ai_tools_admin__report_changed_entry() {
 # with its removal or its review (MSG-X8S2) and is a failed change, whatever the removals after it do. The caller runs
 # this only where discovery completed, since a run that could not list every copy does not remove one.
 _pu_prune_merge_copies() {
-    local copy_index copy written type owner_uid links baseline_copy removal_request
+    local copy_index copy written type owner_uid links baseline_copy
     for copy_index in "${!_AI_TOOLS_ADMIN__MERGE_COPIES[@]}"; do
         copy="${_AI_TOOLS_ADMIN__MERGE_COPIES[copy_index]}"
         for written in "${_PU_MERGE_WRITTEN[@]+"${_PU_MERGE_WRITTEN[@]}"}"; do
@@ -1763,15 +1771,13 @@ _pu_prune_merge_copies() {
             continue
         fi
         if rm -f -- "${copy}" 2>/dev/null && [[ ! -e "${copy}" && ! -L "${copy}" ]]; then
-            printf '%s• removed %s -- no merge is pending for it%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "${copy}")" "${_PU_RST}"
+            printf '%s• removed %s -- this run did not use the previous merge copy%s\n' "${_PU_DIM}" "$(_ai_tools_admin__sanitize "${copy}")" "${_PU_RST}"
             continue
         fi
-        # The line asks for the removal only where a command follows it; the review follows it otherwise.
-        removal_request=""
-        if _ai_tools_admin__can_offer_removal_command "${copy}"; then removal_request="; remove it with:"; fi
-        warn MSG-X8S2 "could not remove $(_ai_tools_admin__sanitize "${copy}") -- no merge is pending for it${removal_request}"
-        if [[ -n "${removal_request}" ]]; then
-            printf '      %s\n' "${_AI_TOOLS_ADMIN__REMOVAL_COMMAND}"
+        warn MSG-X8S2 "could not remove $(_ai_tools_admin__sanitize "${copy}") -- this run did not use the previous merge copy"
+        # The command is offered only where it can be printed safely; the review follows otherwise.
+        if _ai_tools_admin__can_offer_removal_command "${copy}"; then
+            printf '      Remove it manually with:\n          %s\n' "${_AI_TOOLS_ADMIN__REMOVAL_COMMAND}"
         else
             printf '      %s\n      %s\n' "${_AI_TOOLS_ADMIN__REMOVAL_REVIEW_ENTRY}" "${_AI_TOOLS_ADMIN__REMOVAL_REVIEW_TEXT}"
         fi
@@ -1887,58 +1893,65 @@ _ai_tools_admin__read_entry_description() {
     return "${status}"
 }
 
-# _ai_tools_admin__format_entry_refusal <path> <copy|live>: the line naming an entry ai_tools_conf__is_root_held_file
-# refused -- its type and owner, the reason, and what the run does not do with it -- or, where its metadata could not be
-# read, that failure. A copy reads "<type>, owner <user>:<group> -- baseline copy refused (<reason>) -- contents
-# not read"; a live file reads "<type>, owner <user>:<group> -- <reason> -- file not read, merged or migrated. Baseline
-# copies kept."
+# _ai_tools_admin__format_entry_refusal <path> <copy|live|reference>: the line naming an entry
+# ai_tools_conf__is_root_held_file refused -- its type and owner, the reason, and what the run does not do with it --
+# or, where its metadata could not be read, that failure. A copy reads "<type>, owner <user>:<group> -- baseline copy
+# refused (<reason>) -- contents not read"; a live file reads "<type>, owner <user>:<group> -- <reason> -- file
+# not read, merged or migrated. Baseline copies kept."; a managed file's shipped reference, which has no baseline copies
+# and is the package's to restore, ends "-- file not read, keys not compared. Reinstall the agent's package."
 _ai_tools_admin__format_entry_refusal() {
-    local path="$1" form="$2" status=0 reason
+    local path="$1" file_role="$2" status=0 reason
+    local outcome="file not read, merged or migrated. Baseline copies kept."
+    [[ "${file_role}" != reference ]] || outcome="file not read, keys not compared. Reinstall the agent's package."
     _ai_tools_admin__read_entry_description "${path}" || status=$?
     if [[ -z "${_AI_TOOLS_ADMIN__ENTRY_OWNER}" ]]; then
-        if [[ "${form}" == copy ]]; then
+        if [[ "${file_role}" == copy ]]; then
             printf 'baseline copy refused: %s -- contents not read' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT:-the entry could not be read}"
         else
-            printf '%s -- file not read, merged or migrated. Baseline copies kept.' \
-                "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT:-the entry could not be read}"
+            printf '%s -- %s' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT:-the entry could not be read}" "${outcome}"
         fi
         return 0
     fi
     ai_tools_conf__is_root_held_file "${path}" || true
     reason="$(_ai_tools_admin__sanitize "${AI_TOOLS_CONF__ROOT_HELD_REFUSAL:-refused}")"
-    if [[ "${form}" == copy ]]; then
+    if [[ "${file_role}" == copy ]]; then
         printf '%s, owner %s -- baseline copy refused (%s) -- contents not read' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT}" \
             "$(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__ENTRY_OWNER}")" "${reason}"
     else
-        printf '%s, owner %s -- %s -- file not read, merged or migrated. Baseline copies kept.' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT}" \
-            "$(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__ENTRY_OWNER}")" "${reason}"
+        printf '%s, owner %s -- %s -- %s' "${_AI_TOOLS_ADMIN__ENTRY_TYPE_TEXT}" \
+            "$(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__ENTRY_OWNER}")" "${reason}" "${outcome}"
     fi
 }
 
-# _ai_tools_admin__check_live_file <path>: the test every read of a live file takes first -- the file a copy stands
-# beside, operator.conf, settings.json for its ask entries, an agent's managed file and its shipped reference. Returns 0
-# where ai_tools_conf__is_root_held_file accepts it, 2 where lstat does not find an entry at its name, and 1 otherwise:
-# a link, a dangling one included, another owner, a writable or hardlinked file, a name under a directory another
-# account can rename, or a read that failed. A refused file is reported once a run, whichever reader meets it first:
-# an `error` row under `--check`, a block of its own interactively, and the run's exit is 5 either way. The verdicts are
-# kept for the run, so a reader in a pipeline's subshell reads the one the main shell made.
-declare -A _AI_TOOLS_ADMIN__LIVE_FILE_STATUS=()
+# _ai_tools_admin__check_comparison_file <path> [live|reference]: the test every read of a live file takes first --
+# the file a copy stands beside, operator.conf, settings.json for its ask entries, an agent's managed file
+# and, as `reference`, its shipped reference, whose refusal is worded for a package's file and carries a code of its
+# own. Returns 0 where ai_tools_conf__is_root_held_file accepts it, 2 where lstat does not find an entry at its name,
+# and 1 otherwise: a link, a dangling one included, another owner, a writable or hardlinked file, a name
+# under a directory another account can rename, or a read that failed. A refused file is reported once a run, whichever
+# reader meets it first: an `error` row under `--check`, a block of its own interactively, and the run's exit is 5
+# either way. The verdicts are kept for the run, so a reader in a pipeline's subshell reads the one the main shell made.
+declare -A _AI_TOOLS_ADMIN__COMPARISON_FILE_STATUS=()
 _AI_TOOLS_ADMIN__POST_UPGRADE_MODE=report
-_ai_tools_admin__check_live_file() {
-    local path="$1" status=0 detail subject_type
-    if [[ -n "${_AI_TOOLS_ADMIN__LIVE_FILE_STATUS[${path}]+set}" ]]; then return "${_AI_TOOLS_ADMIN__LIVE_FILE_STATUS[${path}]}"; fi
+_ai_tools_admin__check_comparison_file() {
+    local path="$1" file_role="${2:-live}" status=0 detail subject_type
+    if [[ -n "${_AI_TOOLS_ADMIN__COMPARISON_FILE_STATUS[${path}]+set}" ]]; then return "${_AI_TOOLS_ADMIN__COMPARISON_FILE_STATUS[${path}]}"; fi
     _ai_tools_admin__read_entry_description "${path}" || status=$?
-    if (( status == 2 )); then _AI_TOOLS_ADMIN__LIVE_FILE_STATUS["${path}"]=2; return 2; fi
-    if (( status == 0 )) && ai_tools_conf__is_root_held_file "${path}"; then _AI_TOOLS_ADMIN__LIVE_FILE_STATUS["${path}"]=0; return 0; fi
-    _AI_TOOLS_ADMIN__LIVE_FILE_STATUS["${path}"]=1
-    detail="$(_ai_tools_admin__format_entry_refusal "${path}" live)"
+    if (( status == 2 )); then _AI_TOOLS_ADMIN__COMPARISON_FILE_STATUS["${path}"]=2; return 2; fi
+    if (( status == 0 )) && ai_tools_conf__is_root_held_file "${path}"; then _AI_TOOLS_ADMIN__COMPARISON_FILE_STATUS["${path}"]=0; return 0; fi
+    _AI_TOOLS_ADMIN__COMPARISON_FILE_STATUS["${path}"]=1
+    detail="$(_ai_tools_admin__format_entry_refusal "${path}" "${file_role}")"
     if [[ "${_AI_TOOLS_ADMIN__POST_UPGRADE_MODE}" == check ]]; then
         subject_type="${_AI_TOOLS_ADMIN__ENTRY_TYPE:-file}"
         _pu_write_finding error "${subject_type}" "${path}" "${detail}" live-file
     else
         _PU_NAME="$(_ai_tools_admin__sanitize "${path##*/}")"
         ai_tools_msg__headline "${_PU_NAME} -- not compared" 1 "$(_ai_tools_admin__sanitize "${path}")"
-        warn MSG-E8S4 "live file $(_ai_tools_admin__sanitize "${path}"): ${detail}"
+        if [[ "${file_role}" == reference ]]; then
+            warn MSG-G5E9 "shipped reference $(_ai_tools_admin__sanitize "${path}"): ${detail}"
+        else
+            warn MSG-E8S4 "live file $(_ai_tools_admin__sanitize "${path}"): ${detail}"
+        fi
         _ai_tools_admin__record_incomplete_reading
     fi
     return 1
@@ -2005,8 +2018,8 @@ _ai_tools_admin__record_order_failure() {
 # from a walk of each directory in POSTUPGRADE_DIRS and the copy names of each registry file, read NUL-separated
 # so a name holding a line feed or a `|` is one path; a name outside the copy grammar
 # (ai_tools_conf__parse_baseline_copy_name) is left out. A file beside a copy takes the live test
-# (_ai_tools_admin__check_live_file), and its copies are the order ai_tools_conf__read_baseline_copies reads. A registry
-# file keeps its treatment and label; any other takes `keyval` for a `*.conf` and `show` otherwise.
+# (_ai_tools_admin__check_comparison_file), and its copies are the order ai_tools_conf__read_baseline_copies reads.
+# A registry file keeps its treatment and label; any other takes `keyval` for a `*.conf` and `show` otherwise.
 _ai_tools_admin__collect_baseline_copies() {
     local root="$1" entry file kind label dir list status candidate line
     local -a found=() candidates=() copies=() pair_collector_lines=()
@@ -2038,7 +2051,7 @@ _ai_tools_admin__collect_baseline_copies() {
     done
     for file in "${candidates[@]}"; do
         [[ -n "${has_copy[${file}]+set}" ]] || continue
-        status=0; _ai_tools_admin__check_live_file "${file}" || status=$?
+        status=0; _ai_tools_admin__check_comparison_file "${file}" || status=$?
         case "${status}" in
             2)  ai_tools_conf__is_root_held_file "${file}.rpmnew" && _AI_TOOLS_ADMIN__ORPHAN_COPIES+=("${file}.rpmnew")
                 continue ;;
@@ -2079,7 +2092,7 @@ _ai_tools_admin__collect_baseline_copies() {
     fi
     # The asset collector's agent resolver reads operator.conf's agent list, so an operator.conf that fails the live
     # test holds the collector back, interactively and under `--check`; the file's own refusal is its one reading.
-    status=0; _ai_tools_admin__check_live_file "$(_ai_tools_admin__get_registry_operator_conf_path "${root}")" || status=$?
+    status=0; _ai_tools_admin__check_comparison_file "$(_ai_tools_admin__get_registry_operator_conf_path "${root}")" || status=$?
     (( status == 1 )) && return 0
     ai_tools_records_base__read_collector _AI_TOOLS_ADMIN__ASSET_LINES _AI_TOOLS_ADMIN__ASSETS_STATUS _pu_assets "${root}"
     (( _AI_TOOLS_ADMIN__ASSETS_STATUS == 0 )) || _AI_TOOLS_ADMIN__DISCOVERY_FAILURE_COUNT=$(( _AI_TOOLS_ADMIN__DISCOVERY_FAILURE_COUNT + 1 ))
@@ -2664,7 +2677,7 @@ _ai_tools_admin__report_walk_failure() {
 _pu_ask_gaps() {
     local settings="$1/opt/ai-tools/.claude/settings.json" gaps line
     local -a entries=() fix=()
-    _ai_tools_admin__check_live_file "${settings}" || return 0
+    _ai_tools_admin__check_comparison_file "${settings}" || return 0
     if ! gaps="$(ai_tools_settings_merge__find_ask_gaps "${settings}" "$1")"; then
         warn MSG-B2E6 "the ask entries in $(_ai_tools_admin__sanitize "${settings}") were not checked -- jq is missing or the file is not valid JSON"
         _ai_tools_admin__record_incomplete_reading
@@ -2765,11 +2778,11 @@ _pu_key_gaps() {
     local -a missing=() rpmnew_lacks=()
     for pair_line in "${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]+"${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]}"}"; do
         IFS=$'\t' read -r live reference <<< "${pair_line}"
-        _ai_tools_admin__check_live_file "${live}" || continue
-        _ai_tools_admin__check_live_file "${reference}" || continue
+        _ai_tools_admin__check_comparison_file "${live}" || continue
+        _ai_tools_admin__check_comparison_file "${reference}" reference || continue
         cmp -s "${live}" "${reference}" && continue
         if ! keys="$(ai_tools_providers__find_managed_file_missing_keys "${live}" "${reference}")"; then
-            _ai_tools_admin__record_incomplete_comparison "${live}" "${reference}" "the keys were not compared: a file could not be read"
+            _ai_tools_admin__record_unread_comparison keys "${live}" "${reference}" "a file" ""
             continue
         fi
         [[ -n "${keys}" ]] || continue
@@ -2784,7 +2797,7 @@ _pu_key_gaps() {
         entry_status=0; _ai_tools_admin__read_entry_description "${rpmnew}" || entry_status=$?
         if (( entry_status != 2 )) && ai_tools_conf__is_root_held_file "${rpmnew}"; then
             if ! lacking="$(ai_tools_providers__find_managed_file_missing_keys "${rpmnew}" "${reference}")"; then
-                _ai_tools_admin__record_incomplete_comparison "${rpmnew}" "${reference}" "the keys were not compared: a file could not be read"
+                _ai_tools_admin__record_unread_comparison keys "${rpmnew}" "${reference}" "a file" "the .rpmnew is kept"
                 continue
             fi
             rpmnew_lacks=()
@@ -3138,7 +3151,7 @@ _pu_read_collector() {
     shift 4
     ai_tools_records_base__read_collector "${_pu_collector_lines_name}" _pu_collector_status "$@"
     (( _pu_collector_status == 0 )) || _pu_write_finding error "${_pu_collector_subject_type}" \
-        "${_pu_collector_subject}" "the ${_pu_collector_source} collector exited ${_pu_collector_status}" \
+        "${_pu_collector_subject}" "the ${_pu_collector_source} collector failed (exit status ${_pu_collector_status})" \
         "${_pu_collector_source}"
 }
 
@@ -3218,7 +3231,7 @@ _pu_run_check() {
     done
 
     file="${root}/opt/ai-tools/.claude/settings.json"
-    if _ai_tools_admin__check_live_file "${file}"; then
+    if _ai_tools_admin__check_comparison_file "${file}"; then
         if line="$(ai_tools_settings_merge__find_ask_gaps "${file}" "${root}" 2>/dev/null)"; then
             entries=()
             [[ -n "${line}" ]] && mapfile -t entries <<< "${line}"
@@ -3234,8 +3247,8 @@ _pu_run_check() {
             "$(_ai_tools_admin__format_managed_pairs_failure)" managed-pairs
         for collector_line in "${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]+"${_AI_TOOLS_ADMIN__MANAGED_PAIR_LINES[@]}"}"; do
             IFS=$'\t' read -r live reference <<< "${collector_line}"
-            _ai_tools_admin__check_live_file "${live}" || continue
-            _ai_tools_admin__check_live_file "${reference}" || continue
+            _ai_tools_admin__check_comparison_file "${live}" || continue
+            _ai_tools_admin__check_comparison_file "${reference}" reference || continue
             cmp -s "${live}" "${reference}" && continue
             if line="$(ai_tools_providers__find_managed_file_missing_keys "${live}" "${reference}")"; then
                 entries=()
@@ -3252,7 +3265,7 @@ _pu_run_check() {
     fi
 
     (( _AI_TOOLS_ADMIN__ASSETS_STATUS == 0 )) || _pu_write_finding error directory "${root}/opt/ai-tools" \
-        "the assets collector exited ${_AI_TOOLS_ADMIN__ASSETS_STATUS}" assets
+        "the assets collector failed (exit status ${_AI_TOOLS_ADMIN__ASSETS_STATUS})" assets
     for collector_line in "${_AI_TOOLS_ADMIN__ASSET_LINES[@]+"${_AI_TOOLS_ADMIN__ASSET_LINES[@]}"}"; do
         IFS=$'\t' read -r state stype path detail <<< "${collector_line}"
         if [[ "${state}" == error ]]; then
@@ -3386,7 +3399,7 @@ _pu_settings_findings() {
 _pu_kind_findings() {
     local file="$1/etc/ai-tools/operator.conf" verdict key old new plan_line
     local -a plan_lines=()
-    _ai_tools_admin__check_live_file "${file}" || return 0
+    _ai_tools_admin__check_comparison_file "${file}" || return 0
     if ! declare -F ai_tools_providers__plan_kind_migration >/dev/null 2>&1 \
             || ! declare -F ai_tools_providers__is_list_invalid >/dev/null 2>&1; then
         declare -F ai_tools_conf__find_unmigrated_items >/dev/null 2>&1 && [[ -n "$(ai_tools_conf__find_unmigrated_items "${file}")" ]] \
@@ -3429,7 +3442,7 @@ _pu_registry_list() {
     local root="$1" user home uid state path conf read_status=0 account account_status
     local -a operators=()
     conf="$(_ai_tools_admin__get_registry_operator_conf_path "${root}")"
-    _ai_tools_admin__check_live_file "${conf}" || return 0
+    _ai_tools_admin__check_comparison_file "${conf}" || return 0
     ai_tools_conf__read_list operators "${conf}" OPERATORS 2>/dev/null || read_status=$?
     (( read_status != 1 )) || return 0
     (( read_status == 0 )) || return "${read_status}"
@@ -3468,7 +3481,7 @@ _pu_read_registry_refusal() {
 _pu_registry_findings() {
     local root="$1" user uid state path kind owner mode reason refusal rc registry_line
     local -a registry_lines=()
-    _ai_tools_admin__check_live_file "$(_ai_tools_admin__get_registry_operator_conf_path "${root}")" || return 0
+    _ai_tools_admin__check_comparison_file "$(_ai_tools_admin__get_registry_operator_conf_path "${root}")" || return 0
     _pu_read_collector registry_lines file "${root}/etc/ai-tools/operator.conf" registries _pu_registry_list "${root}"
     for registry_line in "${registry_lines[@]}"; do
         IFS=$'\t' read -r user uid state path <<< "${registry_line}"
@@ -3639,7 +3652,7 @@ _pu_kind_migrate() {
     local left_as_written=0
     # shellcheck disable=SC2034  # set through its name by _ai_tools_admin__open_kind_block
     local opened=0
-    _ai_tools_admin__check_live_file "${file}" || return 0
+    _ai_tools_admin__check_comparison_file "${file}" || return 0
     if ! declare -F ai_tools_providers__migrate_kinds >/dev/null 2>&1; then
         declare -F ai_tools_conf__find_unmigrated_items >/dev/null 2>&1 && [[ -n "$(ai_tools_conf__find_unmigrated_items "${file}")" ]] \
             || return 0
@@ -3703,7 +3716,7 @@ _pu_registry_migrate() {
     local root="$1" user uid state path verdict number raw hint sidecar rc scratch notes registry registry_line
     local registry_status=0
     local -a registry_lines=()
-    _ai_tools_admin__check_live_file "$(_ai_tools_admin__get_registry_operator_conf_path "${root}")" || return 0
+    _ai_tools_admin__check_comparison_file "$(_ai_tools_admin__get_registry_operator_conf_path "${root}")" || return 0
     ai_tools_records_base__read_collector registry_lines registry_status _pu_registry_list "${root}"
     for registry_line in "${registry_lines[@]+"${registry_lines[@]}"}"; do
         IFS=$'\t' read -r user uid state path <<< "${registry_line}"

@@ -18,7 +18,11 @@ and can predate a just-published release, so a plain `dnf upgrade` may report
 "Nothing to do" on a stale cache even when `dnf list` — reading a newer cache —
 already shows the new version. The command moves every **installed** ai-tools
 package to the new version, and a host running `dnf-automatic` does the same
-unattended once its cache refreshes on schedule.
+unattended once its cache refreshes on schedule. To stay on the installed
+version, hold the packages with `dnf`'s `versionlock` plugin
+or an `excludepkgs` line in `/etc/dnf/dnf.conf`. A hold does not cover Node
+and the agents' npm packages, which [update on their
+own](#the-agent-toolchain-updates-on-its-own).
 
 ## What an upgrade leaves for you
 

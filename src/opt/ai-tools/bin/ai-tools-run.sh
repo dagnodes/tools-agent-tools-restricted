@@ -29,7 +29,8 @@
 #
 # Operating notes:
 #   * The session appears as @SANDBOX_USER@-<agent>-<pid>.service in `systemctl --user`. Its
-#     stdout/stderr go to the terminal (`--pty`), so the per-unit journal is empty on a clean run.
+#     stdout/stderr go to the terminal (`--pty`) and not to the journal, where the unit selects
+#     the lines the session's hooks write.
 #   * Every launch logs its confinement inputs, the toolchain versions, and any refusal under the
 #     `ai-tools-run` syslog tag -- where the useful records are:
 #       ```bash
@@ -227,6 +228,8 @@ if (( ${#agent_name_by_launcher[@]} == 0 )); then
                'enable one in /etc/ai-tools/operator.conf (AI_TOOLS_AGENTS), then provision it:' \
                '  atr admin system bootstrap'
     fi
+    # The code is the wrapper's, cited here so both tiers of one situation carry one token (messaging.rule.md).
+    printf '%s\n' MSG-V4U4 >&2
     refuse 'the enabled agents could not be resolved' \
            "${empty_reason:-the classification of the empty set printed nothing}" \
            'repair the input named there, then launch again'
@@ -949,10 +952,11 @@ declare -a working_directory_option=()
 [[ -n "${session_working_directory}" ]] \
     && working_directory_option=( "--working-directory=${session_working_directory}" )
 
-# Point the operator at the `ai-tools-run` tag rather than at _SYSTEMD_USER_UNIT, which shows "No entries"
-# for the reason the operating notes give. The read needs sudo because the sandbox account is deliberately
-# not in systemd-journal. `-n 50 --no-pager` shows the recent records plainly -- `-e` (jump to end) leaves the pager
-# padding the screen around short output with `~`, which reads as confusing blank lines.
+# Point the operator at the `ai-tools-run` tag rather than at the session's unit: this shim writes the launch line
+# from its own process, outside the unit, so a query by `_SYSTEMD_USER_UNIT` does not select it. The read needs sudo
+# because the sandbox account is deliberately not in systemd-journal. `-n 50 --no-pager` shows the recent records
+# plainly -- `-e` (jump to end) leaves the pager padding the screen around short output with `~`, which reads
+# as confusing blank lines.
 if [[ -t 1 ]]; then
     printf 'Running as unit: %s\n' "${session_unit_name}"
     printf '%s  launch log: sudo journalctl -t ai-tools-run _UID=%s -n 50 --no-pager%s\n\n' \

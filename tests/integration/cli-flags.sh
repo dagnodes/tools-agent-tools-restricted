@@ -1499,8 +1499,10 @@ drive_rows() {
     seed "@ ${R}/pe"; cli_stub_reset; cli_stub_fail_status ai-tools-relabel 4
     drive cli ai-tools.projects.unclaim "$(f yes)" "${R}/pe"
     expect "an unclaim whose revert left hardlinked paths exits non-zero" rc_not0
-    expect "that unclaim says the label was not reverted on every path" out_has_text "was not reverted on every path"
+    expect "that unclaim says some labels could not be reverted" out_has_text "Some SELinux labels could not be reverted"
     expect "that unclaim does not print a revert to run"              out_lacks_text "ai-tools-relabel --remove"
+    expect "that unclaim says the entry was removed"                  out_has_text "Removed ${R}/pe from "
+    expect "that unclaim does not say what can launch there"          out_lacks_text "no session can launch"
     expect "that unclaim still hands the tree back"                   cli_called ai-tools-unclaim "^${R}/pe${T}"
     expect "that unclaim still drops the entry"                       st_is "${R}/pe" absent
     seed "@ ${R}/pe"; cli_stub_reset; cli_stub_fail_status ai-tools-relabel 6
@@ -1508,9 +1510,41 @@ drive_rows() {
     expect "an unclaim whose tree walker could not run exits non-zero" rc_not0
     expect "that unclaim says the walker could not run"               out_has_text "the tree walker could not run"
     expect "that unclaim prints the helper's re-run"                  out_has_text "ai-tools-relabel --remove ${R}/pe"
-    expect "that unclaim does not read as a partial revert"           out_lacks_text "was not reverted on every path"
+    expect "that unclaim does not read as a partial revert"           out_lacks_text "Some SELinux labels could not be reverted"
+    expect "that unclaim says the entry was removed"                  out_has_text "Removed ${R}/pe from "
+    expect "that unclaim says the revert did not complete"            out_has_text "The SELinux label revert did not complete"
+    expect "that close names the retry it means"                      out_has_text "run the ai-tools-relabel --remove command shown above"
+    expect "that unclaim does not say what can launch there"          out_lacks_text "no session can launch"
     expect "that unclaim still hands the tree back"                   cli_called ai-tools-unclaim "^${R}/pe${T}"
     expect "that unclaim still drops the entry"                       st_is "${R}/pe" absent
+    # A safe.directory removal that fails prints a command of its own after the revert's, so the close names the one it
+    # means.
+    seed "@ ${R}/pe"; seed_gc "${R}/pe"; cli_stub_reset
+    cli_stub_fail_status ai-tools-relabel 6; cli_stub_fail ai-tools-safedir
+    drive cli ai-tools.projects.unclaim "$(f yes)" "${R}/pe"
+    expect "an unclaim whose revert and safe.directory removal fail exits non-zero" rc_not0
+    expect "it prints the revert's command"                           out_has_text "ai-tools-relabel --remove ${R}/pe"
+    expect "it prints the safe.directory removal's command"           out_has_text "ai-tools-safedir --remove ${R}/pe"
+    expect "its close names the revert's command as the one to run"   out_has_text "run the ai-tools-relabel --remove command shown above"
+    expect "it still drops the entry"                                 st_is "${R}/pe" absent
+    # A project nested in another one stays covered by the enclosing entry once its own is dropped, and a batch
+    # over an ancestor closes each project by itself, so neither close says what can launch.
+    local relabel_exit_status
+    for relabel_exit_status in 4 6; do
+        seed "@ ${R}/parent" "@ ${R}/parent/p1"; cli_stub_reset; cli_stub_fail_status ai-tools-relabel "${relabel_exit_status}"
+        drive cli ai-tools.projects.unclaim "$(f yes)" "${R}/parent/p1"
+        expect "a nested unclaim over relabel status ${relabel_exit_status} exits non-zero" rc_not0
+        expect "it drops the nested entry"                            st_is "${R}/parent/p1" absent
+        expect "control: the enclosing entry stays enabled"           st_is "${R}/parent" enabled
+        expect "it says the nested entry was removed"                 out_has_text "Removed ${R}/parent/p1 from "
+        expect "it does not say that no session can launch there"     out_lacks_text "no session can launch"
+    done
+    seed "@ ${R}/parent/p1" "@ ${R}/parent/p2"; cli_stub_reset; cli_stub_fail_status ai-tools-relabel 6
+    drive cli ai-tools.projects.unclaim "$(f yes)" "${R}/parent"
+    expect "an ancestor unclaim over a failed revert exits non-zero"  rc_not0
+    expect "it says the first project's entry was removed"            out_has_text "Removed ${R}/parent/p1 from "
+    expect "it says the second project's entry was removed"           out_has_text "Removed ${R}/parent/p2 from "
+    expect "it does not say that no session can launch at either"     out_lacks_text "no session can launch"
     RUN_EXTRA_ENV=()
 
     # A hand-back that did not run leaves the entry disabled rather than dropped, so the unclaim that completes
@@ -1526,8 +1560,12 @@ drive_rows() {
     expect "unclaim refuses --keep-entry as an unknown option, exit 2, no helper" quiet_rc 2
     expect "the refused unclaim leaves the entry"                     st_is "${R}/pa" enabled
     cli_stub_reset; drive cli ai-tools.projects.unclaim "$(f dry-run)" "${R}/pa"
-    expect "--dry-run without --force is refused"                     rc_not0
+    expect "--dry-run without --force is refused with exit 1"         rc_is 1
+    assert_msg MSG-Y8U7 "${out}" "that refusal carries its code"
     expect "that refusal reaches no helper"                           cli_log_empty
+    cli_stub_reset; drive cli ai-tools.projects.unclaim "$(f dry-run)" "$(f yes)" "${R}/pa"
+    expect "control: --dry-run --yes is refused ahead of it, with exit 2, no helper" quiet_rc 2
+    assert_msg MSG-P4D2 "${out}" "that refusal is the conflicting options' own"
     cli_stub_reset; drive cli ai-tools.projects.unclaim "$(f force)" "$(f yes)" "${R}/pa"
     expect "--force on a registered project is refused"               rc_not0
     expect "the refused --force reaches no helper"                    cli_log_empty
@@ -1716,6 +1754,17 @@ drive_rows() {
     expect "and the refusal is read by its code" out_has_text MSG-R4J2
     cli_stub_reset; drive cli ai-tools.projects.list "$(f for)" "${FOR_USER}"
     expect "control: with the grant, the listing --for reaches the snapshot" cli_called ai-tools-allowlist "^--operator${T}${FOR_USER}${T}--print$"
+    # An audit without a grant names the journal's part of the trail, one query for each account that writes it, since
+    # a query over a tag alone reads a line either one could have written.
+    cli_stub_reset; cli_stub_no_grant ai-tools-audit
+    drive cli ai-tools.audit
+    expect "an audit without a grant for its helper exits 1 before any helper" quiet_rc 1
+    expect "it says what root's query reads"                          out_has_text "What root recorded:"
+    expect "it names the query for what root recorded, by root's uid" out_has_text "journalctl _UID=0 -p notice --since '7 days ago' | grep ai-tools"
+    expect "it says what the sandbox account's query reads"           out_has_text "Warnings and launch refusals recorded by the sandbox account:"
+    expect "it names the query for those warnings, by the sandbox account's uid" \
+        out_has_text "journalctl -t ai-tools-run _UID=$(id -u "${SANDBOX_USER}") -p warning --since '7 days ago'"
+    expect "it prints no journal query without a uid"                 test "$(grep -F journalctl <<< "${out}" | grep -cvF _UID=)" = 0
     # The removal a `--for` listing names for a stale entry edits the target's registry through the helper; an excluded
     # line keeps the sed form, since the helper's removal leaves an excluded line standing, and so does an entry
     # whose `realpath -m` the helper's backstop refuses, though its written path is not protected. An excluded line
@@ -2494,7 +2543,22 @@ EOF
     printf '<!-- ai-tools-lockdown-guard -->\n# guard\n' > "${guard}"; chown "${PROJECTS_USER}:${PROJECTS_USER}" "${guard}"
     cli_stub_reset; drive cli ai-tools.projects.lockdown "$(f dry-run)" "${R}/pa"
     expect "a dry-run lockdown leaves the guard file"                 test -f "${guard}"
+    # A preview closes with a line of its own, and not with the one an apply closes with. The helper's two previews
+    # print different last lines, a scan that found a path and an empty one, so each is given its own; the run reached
+    # the helper and exited 0 before its close is read, since a refusal lacks the apply's line as well.
+    local lockdown_preview_line
+    for lockdown_preview_line in "ai-tools-lockdown: dry-run: no changes made" \
+            "ai-tools-lockdown: no secret-matching paths, and no owner-only paths to seal, under ${R}/pa"; do
+        cli_stub_reset; cli_stub_output ai-tools-lockdown "${lockdown_preview_line}"
+        drive cli ai-tools.projects.lockdown "$(f dry-run)" "${R}/pa"
+        expect "a preview exits 0"                                    rc_is 0
+        expect "it prints the helper's line: ${lockdown_preview_line}"       out_has_text "${lockdown_preview_line}"
+        expect "it closes saying that no path was changed"            out_has_text "dry run -- no path was changed"
+        expect "it does not close with the line of an apply"          out_lacks_text "lockdown done"
+    done
     cli_stub_reset; drive cli ai-tools.projects.lockdown "${R}/pa"
+    expect "control: an apply closes with its own line"               out_has_text "lockdown done: ${R}/pa"
+    expect "control: an apply does not read as a preview"             out_lacks_text "dry run"
     expect "a completed lockdown clears the guard file"               test ! -e "${guard}"
     cli_stub_reset; drive cli ai-tools.projects.lockdown "${R}/plain"
     expect "lockdown refuses a path outside every project"            rc_not0

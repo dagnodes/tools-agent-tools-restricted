@@ -368,6 +368,8 @@ else
         fail "a failed live-session record was not counted (rc ${rc}): $(head -c 300 <<<"${out}" | tr '\n' '|')"
     fi
     says "that fault names the generic retry" 'retry: sudo systemctl start ai-tools-relabel\.service' "${out}"
+    says "and the query for that run pairs the helper's tag with root's uid" \
+        'then: sudo journalctl -t ai-tools-relabel-agent _UID=0)' "${out}"
 fi
 rm -f "${LABELS}"/*
 

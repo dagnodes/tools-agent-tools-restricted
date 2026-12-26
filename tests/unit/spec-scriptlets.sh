@@ -406,21 +406,24 @@ else
         > "${TESTDIR}/relabel-stub.sh"
     # shellcheck disable=SC2016
     printf '%s\n' 'echo "admin $*" >> "${AGENT_CALLS}"; exit "${RECONCILE_STATUS}"' > "${TESTDIR}/agent-admin-stub.sh"
-    # run_agent_post <package> <relabel status> <reconcile status>: run the package's %post, its output in agent_out,
-    # its exit in agent_status and the helpers it called in agent_calls. Fails without a run on a leftover host path.
+    # run_agent_post <package> <relabel status> <reconcile status> [<library directory> <setup function>]: run
+    # the package's %post, its output in agent_out, its exit in agent_status and the helpers it called in agent_calls.
+    # The setup runs over the tree after it is emptied; without a library directory the asset steps do not run. Fails
+    # without a run on a leftover host path.
     run_agent_post() {
-        local body leftover
+        local body leftover library_dir="${4:-${TESTDIR}/absent-library}" setup_function="${5:-:}"
         body="$(awk -v header="%post -n $1" '$0 == header {open=1; next} /^%[a-z]/{open=0} open' <<< "${parsed}")"
         body="${body//"-x /usr/local/libexec/ai-tools/ai-tools-relabel-agent"/"-r ${TESTDIR}/relabel-stub.sh"}"
         body="${body//"/usr/local/libexec/ai-tools/ai-tools-relabel-agent"/"bash ${TESTDIR}/relabel-stub.sh"}"
         body="${body//"/usr/local/libexec/ai-tools/ai-tools-admin"/"bash ${TESTDIR}/agent-admin-stub.sh"}"
-        body="${body//"/usr/local/lib/ai-tools"/"${TESTDIR}/absent-library"}"
+        body="${body//"/usr/local/lib/ai-tools"/"${library_dir}"}"
         body="${body//"/opt/ai-tools"/"${AGENT_TREE}"}"
         body="${body//"/etc/codex"/"${AGENT_TREE}/etc-codex"}"
         body="${body//"/usr/share/ai-tools"/"${AGENT_TREE}/share"}"
         leftover="$(grep -vE '^[[:space:]]*#' <<< "${body}" | sed "s#${TESTDIR}##g" | grep -E '/(usr/local|opt|etc)/' || true)"
         [[ -n "${body}" && -z "${leftover}" ]] || { agent_out="not run: ${leftover:-no %post}" agent_status=-1 agent_calls=""; return; }
         rm -rf "${AGENT_TREE}"; mkdir -p "${AGENT_TREE}/.codex" "${AGENT_TREE}/.claude"; : > "${AGENT_CALLS}"
+        "${setup_function}"
         agent_status=0
         agent_out="$(RELABEL_STATUS="$2" RECONCILE_STATUS="$3" AGENT_CALLS="${AGENT_CALLS}" sh -c "${body}" 2>&1)" || agent_status=$?
         agent_calls="$(cat "${AGENT_CALLS}")"
@@ -447,6 +450,34 @@ else
             fail "${package}: a failed reconcile exits ${agent_status}, calls [${agent_calls//$'\n'/; }]"
         fi
     done
+
+    # codex's %post links the shared skills at /etc/codex/skills, over the checkout's library, reached
+    # through a directory of the testdir. It prints a line where it places the link or meets one of the host's, and none
+    # over the link an earlier transaction placed.
+    ln -s "${ROOT}/src/usr/local/lib/ai-tools" "${TESTDIR}/library"
+    codex_skills_path="${AGENT_TREE}/etc-codex/skills"
+    create_codex_skills_fixture() { mkdir -p "${AGENT_TREE}/skills/ai-tools-one" "${AGENT_TREE}/etc-codex"; }
+    create_codex_shared_link_fixture() { create_codex_skills_fixture; ln -s "${AGENT_TREE}/skills" "${codex_skills_path}"; }
+    create_codex_host_link_fixture() { create_codex_skills_fixture; mkdir -p "${AGENT_TREE}/host-skills"; ln -s "${AGENT_TREE}/host-skills" "${codex_skills_path}"; }
+    # assert_codex_skills_link <what> <setup function> <link target> <output>: run the %post over the seeded tree
+    # and hold its exit, the link's target and everything it printed.
+    assert_codex_skills_link() {
+        local actual_link_target
+        run_agent_post ai-tools-agents-codex-restricted 0 0 "${TESTDIR}/library" "$2"
+        actual_link_target="$(readlink -- "${codex_skills_path}" 2>/dev/null || echo none)"
+        if [[ "${agent_status}" == 0 && "${actual_link_target}" == "$3" && "${agent_out}" == "$4" ]]; then
+            pass "$1"
+        else
+            fail "$1: exit ${agent_status}, link to ${actual_link_target}, printed [${agent_out//$'\n'/ | }]"
+        fi
+    }
+    assert_codex_skills_link "codex's %post places the skills link and prints one line naming it" create_codex_skills_fixture \
+        "${AGENT_TREE}/skills" "ai-tools: ${codex_skills_path} linked -> ${AGENT_TREE}/skills"
+    assert_codex_skills_link "codex's %post prints no line over a skills link that did not change" create_codex_shared_link_fixture \
+        "${AGENT_TREE}/skills" ""
+    assert_codex_skills_link "codex's %post keeps a skills link of the host's and prints one line naming it" \
+        create_codex_host_link_fixture "${AGENT_TREE}/host-skills" \
+        "ai-tools: kept ${codex_skills_path} -> ${AGENT_TREE}/host-skills -- the host's existing link takes precedence"
 fi
 
 section "each agent package's %preun ends every session ahead of its removal (unit)"
@@ -563,12 +594,14 @@ else
         note_out="$(NOTE_STATUS="$1" NOTE_STREAM="${NOTE_STREAM}" NOTE_CALLS="${NOTE_CALLS}" \
             bash -c "${2:-${note_script}}" 2>&1 <<< "/etc/ai-tools/operator.conf")" || note_out+=$'\n'"(exit $?)"
     }
-    # write_note_stream <severity> <subject> [<severity> <subject>]...: write NOTE_STREAM through the checkout's own
-    # writer, one row per pair, so the trigger reads the encoding the helper prints.
+    # write_note_stream <severity>[:<finding>] <subject> [<severity>[:<finding>] <subject>]...: write NOTE_STREAM
+    # through the checkout's own writer, one row per pair, so the trigger reads the encoding the helper prints.
+    # The finding is `fixture` where a pair does not name one.
     write_note_stream() {
         bash -c 'source "$1"; shift; ai_tools_records_base__begin_report
                  while (( $# )); do
-                     ai_tools_records_tsv__write_record "" TEST-ROW "$1" fixture file "" "" "$2" "a detail"; shift 2
+                     finding="${1#*:}"; [[ "$1" == *:* ]] || finding=fixture
+                     ai_tools_records_tsv__write_record "" TEST-ROW "${1%%:*}" "${finding}" file "" "" "$2" "a detail"; shift 2
                  done' _ "${ROOT}/src/usr/local/lib/ai-tools/records-tsv.lib.sh" "$@" > "${NOTE_STREAM}"
     }
     # expect_note <what> <line>...: pass when the run printed the layout line, then exactly the lines given.
@@ -647,6 +680,23 @@ else
         write_note_stream "${rows[@]}" attention /etc/ai-tools/9.conf attention /etc/ai-tools/10.conf; run_note 4
         expect_note "more subjects than the bound print the first eight and the count of the rest" \
             "ai-tools: left to review after this transaction: ${names#, } and 2 more -- run: ${note_command}"
+
+        # The stream lists the copies another account wrote ahead of the kept files. The note names the kept files
+        # first, each once and in the stream's order, so names that account chose fill the end of the line alone. Two
+        # kept files after more untrusted ones than the bound tell this order from moving the last subject first.
+        rows=() names=""
+        for number in 1 2 3 4 5 6 7 8 9; do
+            rows+=(attention:copy-untrusted "/opt/ai-tools/.claude/${number}.rpmnew")
+            (( number > 6 )) || names+=", /opt/ai-tools/.claude/${number}.rpmnew"
+        done
+        write_note_stream "${rows[@]}" attention:rule-missing "${settings}" attention:value-differs "${operator_conf}" \
+            attention:hook-missing "${settings}"
+        run_note 4
+        expect_note "kept files listed after nine untrusted copies are named first, once each, and the rest counted" \
+            "ai-tools: left to review after this transaction: ${settings}, ${operator_conf}${names} and 3 more -- run: ${note_command}"
+        write_note_stream "${rows[@]}" unreadable:error "${settings}"; run_note 5
+        expect_note "control: exit 5 names the subject it could not assess alone, beside untrusted copies" \
+            "ai-tools: could not check ${settings} -- for the reason, run: ${note_command}"
     fi
 fi
 

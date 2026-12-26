@@ -225,6 +225,28 @@ a path being reported again. The label step types the whole tree, those paths
 included; what a `!` line keeps out, and what it does not take back, is
 `man 5 ai-tools-project-registry`.
 
+## A .NET tree you and the agent both build
+
+```text
+# /etc/ai-tools/operator.conf
+SKIP_ARTIFACT_DIRS=[bin, obj]
+```
+
+A build can fail with `MSB3374` on a `*.Up2Date` file under `obj/`
+that the other of you owns: MSBuild sets that file's time, which only its owner
+may do. The handback makes the agent's files yours, so without the setting
+the agent's next build meets them. With it, the handback passes over `bin`
+and `obj`, and what the agent's commands create there stays the sandbox
+account's; a file the agent writes there with its own file tools still comes
+back to you, unless the project [switches the hooks
+off](../agents/claude-code.md). A marker your own build left can fail
+the agent's build either way, until you delete it or the output.
+
+A build you run in a claimed project executes the project and MSBuild files
+the agent can write, with your privileges. Who owns the output, and when, is
+[ref-section-f7p3](../../.claude/rules/dotnet.rule.md#ref-section-f7p3);
+`atr projects handback --full` takes it back ([Handback](handback.md)).
+
 ## Re-claiming
 
 ```bash

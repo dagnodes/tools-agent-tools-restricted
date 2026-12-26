@@ -3,8 +3,8 @@ policy_module(ai_tools_podman, 0.1.0)
 
 # ai_tools OPTIONAL GROUP: podman  [DEFAULT: DISABLED]
 #
-# Grants ai_tools_t permission to execute the podman/buildah container runtime (container_runtime_exec_t) and read
-# container image and layer storage (container_file_t, which the core module dontaudits to keep its log quiet).
+# Grants ai_tools_t permission to execute the podman/buildah container runtime (container_runtime_exec_t) and to search
+# and read container storage typed container_var_lib_t.
 #
 # This grant is necessary and not sufficient: rootless podman creates user, mnt, pid, ipc, net and uts namespaces,
 # and every session runs under a seccomp filter that blocks namespace creation outright, so podman stays blocked
@@ -25,8 +25,7 @@ require {
 # and evaluate the wider capability set it grants.
 container_runtime_exec(ai_tools_t)
 
-# Read container image and layer storage (container_file_t). This overrides the dontaudit in the core module: when this
-# group is loaded the allow takes effect; when it is not, the dontaudit keeps the denial silent rather than
-# log-spamming.
+# Search and read container storage of the type both interfaces grant on, container_var_lib_t. The core module's
+# dontaudit is on container_file_t, which this group does not grant, so it stays in force with the group loaded.
 container_search_lib(ai_tools_t)
 container_read_lib_files(ai_tools_t)

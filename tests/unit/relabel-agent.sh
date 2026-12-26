@@ -23,9 +23,9 @@ section "relabel-agent: closing a run over the library's status lines (unit)"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HELPER="/usr/local/libexec/ai-tools/ai-tools-relabel-agent"
-# The deployed helper is current when it defines _ai_tools_relabel_agent__end_on_verification_failure, the last
+# The deployed helper is current when it defines _ai_tools_relabel_agent__exit_on_verification_failure, the last
 # of the closing functions to arrive.
-if [[ ! -r "${HELPER}" ]] || ! command grep -q '^_ai_tools_relabel_agent__end_on_verification_failure() {' "${HELPER}"; then
+if [[ ! -r "${HELPER}" ]] || ! command grep -q '^_ai_tools_relabel_agent__exit_on_verification_failure() {' "${HELPER}"; then
     HELPER="${ROOT}/src/usr/local/libexec/ai-tools/ai-tools-relabel-agent.sh"
 fi
 note "the closing functions" "read from ${HELPER}"
@@ -34,7 +34,7 @@ mktestdir
 
 # The functions a case runs, in the order the helper defines them; every one must come out of the helper non-empty.
 functions=(say warn _ai_tools_relabel_agent__report_error die report_agent_unlabel_outcome
-           _ai_tools_relabel_agent__end_on_verification_failure render_label_report record_label_outcomes)
+           _ai_tools_relabel_agent__exit_on_verification_failure render_label_report record_label_outcomes)
 extracted="${TESTDIR}/closing.sh"
 : > "${extracted}"
 missing=()
@@ -68,7 +68,7 @@ if [[ -z "${status_close}" ]] || ! command grep -qxF '(( labelling_failed == 0 )
     finish; exit
 fi
 # shellcheck disable=SC2016  # the probe expands these, not this shell
-printf 'report="$2"; status="${3:-0}"; pin_failures="${4:-0}"; entrypoint_verify_loaded="${5-yes}"\nENTRYPOINT_VERIFY_LIB=/fixture/entrypoint-verify.lib.sh\n%s\n' \
+printf 'report="$2"; status="${3:-0}"; _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT="${4:-0}"; _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT="${4:-0}"; entrypoint_verify_loaded="${5-yes}"\nENTRYPOINT_VERIFY_LIB=/fixture/entrypoint-verify.lib.sh\n%s\n' \
     "${status_close}" >> "${probe}"
 
 # close_run <status-lines> [library-status] [failed-pin-steps] [verifier-loaded] : sets OUT (both streams) and RC.
@@ -131,7 +131,7 @@ fi
 # The DAC-only branch returns before the closing block, so its order is read as source: the end of a pin failure
 # precedes its exit 0, and the labelling runs ahead of the first end call.
 dac_branch="$(sed -n '/^if (( status == 2 )); then$/,/^fi$/p' "${HELPER}")"
-end_line="$(command grep -n '_ai_tools_relabel_agent__end_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
+end_line="$(command grep -n '_ai_tools_relabel_agent__exit_on_verification_failure$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
 exit_line="$(command grep -n '^    exit 0$' <<< "${dac_branch}" | cut -d: -f1 | awk 'NR == 1' || true)"
 if [[ -n "${end_line}" && -n "${exit_line}" ]] && (( end_line < exit_line )); then
     pass "the branch without the SELinux layer ends on a failed pin step before its exit 0"
@@ -139,9 +139,9 @@ else
     fail "the branch without the SELinux layer does not end on a failed pin step before its exit 0"
 fi
 label_line="$(command grep -n '^report="\$(ai_tools_relabel__label_agent_paths)"' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
-first_end="$(command grep -n '^ *_ai_tools_relabel_agent__end_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
+first_end="$(command grep -n '^ *_ai_tools_relabel_agent__exit_on_verification_failure$' "${HELPER}" | cut -d: -f1 | awk 'NR == 1' || true)"
 if [[ -n "${label_line}" && -n "${first_end}" ]] && (( label_line < first_end )) \
-        && ! command grep -q '^(( pin_failures == 0 ))' "${HELPER}"; then
+        && ! command grep -q '^(( _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT == 0 ))' "${HELPER}"; then
     pass "the labelling runs ahead of the first end call, and no top-level pin check precedes it"
 else
     fail "the labelling (line ${label_line:-?}) does not precede the first end call (line ${first_end:-?})"
@@ -174,12 +174,123 @@ if read_functions remedy_text "${HELPER}" say reinstall_remedy _ai_tools_relabel
         fail "the removal of a directory holding a space: ${OUT//$'\n'/ | }"
     fi
     OUT="$(bash "${remedy_probe}" /fixture/elsewhere/acme 2>&1)" || true
-    if command grep -qxF 'ai-tools-relabel-agent:   atr admin system bootstrap' <<< "${OUT}" \
-            && command grep -qF "package directory could not be determined safely" <<< "${OUT}" \
+    if command grep -qxF '  atr admin system bootstrap' <<< "${OUT}" \
+            && command grep -qF "acme: the entrypoint's package directory could not be determined safely" <<< "${OUT}" \
             && ! command grep -qF 'rm -rf' <<< "${OUT}"; then
         pass "without a package directory the remedy is the provisioning command alone, saying the directory was not determined"
     else
         fail "the remedy without a package directory: ${OUT//$'\n'/ | }"
+    fi
+fi
+
+# ── What the close says of a failed pin step ─────────────────────────────────────────────────
+# Two failures of different meaning end on one line: a changed binary, whose launch refuses at its pin, and a signature
+# that did not verify over a binary that still matches its pin, which launches. The pin step itself is run for each,
+# from the helper's text with the library's own verdict functions, and with the readers and the verifier stubbed. Its
+# stderr alone is read, which is what an agent package's scriptlet leaves on the terminal: the close is held to its
+# whole text -- the count, the warning and the pointer -- and the lines it points at have to be there, each agent named
+# with every command of its remedy.
+section "the close of a failed pin step gives the count and points at each agent's lines"
+pin_script_path="${TESTDIR}/pin-step.sh"
+if read_functions pin_functions "${HELPER}" say warn _ai_tools_relabel_agent__report_error die reinstall_remedy \
+        _ai_tools_relabel_agent__record_stale_mark report_entrypoint_refusal \
+        _ai_tools_relabel_agent__print_reinstall_remedy _ai_tools_relabel_agent__report_changed_under_same_version \
+        _ai_tools_relabel_agent__record_unverified_release_stale_mark \
+        observe_agent_entrypoint pin_agent_entrypoint _installed_agent_version \
+        _ai_tools_relabel_agent__exit_on_verification_failure \
+        && read_functions verdict_functions "${ROOT}/src/usr/local/lib/ai-tools/entrypoint-verify.lib.sh" \
+        ai_tools_entrypoint_verify__evaluate_observed_pin \
+        ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark; then
+    # Each agent's name selects its tier and its outcome: `changed` does not declare a release manifest and hashes
+    # otherwise than its pin; `unsigned` declares one whose signature does not verify, over a binary that matches its
+    # pin; `offline` declares one that could not be fetched, over a binary that matches its pin, and `offline-changed`
+    # over one that does not. `changed-bare` is a launcher outside every package, as a copy that followed npm's link
+    # leaves one: it has neither a version nor a package directory, so its pin holds the version `unknown` and its
+    # remedy is the provisioning command alone.
+    # shellcheck disable=SC2016  # the probe expands these, not this shell
+    pin_stubs='ai_tools_log__info() { :; }; ai_tools_log__warn() { :; }; ai_tools_log__error() { :; }
+        pinned_digest="$(printf "%064d" 1)"; changed_digest="$(printf "%064d" 2)"
+        ai_tools_providers__read_agent_manifest_field() {
+            case "$1:$2" in unsigned*:release_manifest_url|offline*:release_manifest_url) printf "https://vendor.example/{version}" ;;
+                *:npm_package) printf "@acme/cli" ;; esac; }
+        ai_tools_relabel__resolve_agent_entrypoint_path() { printf "/fixture/%s/bin/acme" "$1"; }
+        ai_tools_entrypoint_verify__find_package_dir() { case "$1" in *-bare/*) return 1 ;; esac; printf "%s" "${1%/bin/acme}"; }
+        ai_tools_entrypoint_verify__read_installed_version() { case "$1" in *-bare/*) return 1 ;; esac; printf 1.2.3; }
+        ai_tools_entrypoint_verify__calculate_sha256() {
+            case "$1" in /fixture/changed*|/fixture/offline-changed*) printf "%s" "${changed_digest}" ;; *) printf "%s" "${pinned_digest}" ;; esac; }
+        ai_tools_entrypoint_verify__calculate_inputs_digest() { printf inputs; }
+        ai_tools_entrypoint_verify__read_pin_version() { case "$1" in *-bare) printf unknown ;; *) printf 1.2.3 ;; esac; }
+        ai_tools_entrypoint_verify__read_pin() { printf "%s" "${pinned_digest}"; }
+        ai_tools_entrypoint_verify__read_stale_field() { return 1; }
+        ai_tools_entrypoint_verify__write_stale() { :; }
+        ai_tools_entrypoint_verify__clear_stale() { :; }
+        ai_tools_entrypoint_verify__verify_release() {
+            case "$1" in /fixture/offline*) printf "the release manifest could not be fetched\n" >&2; return 2 ;; esac
+            printf "the signature did not verify\n" >&2; return 1; }'
+    # shellcheck disable=SC2016  # the probe expands these, not this shell
+    printf '%s\n' 'set -uo pipefail' "${pin_functions//@SANDBOX_USER@/${SANDBOX_USER}}" "${verdict_functions}" "${pin_stubs}" \
+        'entrypoint_verify_loaded=yes; ENTRYPOINT_VERIFY_LIB=/fixture/entrypoint-verify.lib.sh; _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT=0; _AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT=0' \
+        'for agent in "$@"; do pin_agent_entrypoint "${agent}" || _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT=$(( _AI_TOOLS_RELABEL_AGENT__FAILED_PIN_COUNT + 1 )); done' \
+        '_ai_tools_relabel_agent__exit_on_verification_failure' > "${pin_script_path}"
+    # The installed bytes against the pin, read through the same stubs ahead of the runs that depend on them.
+    # shellcheck disable=SC2016  # the fresh shell expands these
+    pin_matches="$(bash -c 'eval "$1"; shift
+        for agent in "$@"; do
+            [[ "$(ai_tools_entrypoint_verify__calculate_sha256 "/fixture/${agent}/bin/acme")" == "$(ai_tools_entrypoint_verify__read_pin "${agent}")" ]] \
+                && printf "%s matches\n" "${agent}" || printf "%s differs\n" "${agent}"
+        done' _ "${pin_stubs}" changed changed-bare offline-changed unsigned offline)"
+    if [[ "${pin_matches}" == $'changed differs\nchanged-bare differs\noffline-changed differs\nunsigned matches\noffline matches' ]]; then
+        pass "control: each changed binary differs from its pin, and each other one matches it"
+    else
+        fail "control: the fixtures against their pins: ${pin_matches//$'\n'/ | }"
+    fi
+    # assert_verification_failure_summary <description> <failure-count> <agent>... : run the pin step for the agents
+    # and hold the last line of its stderr to the close. Sets OUT to that stderr, and RC.
+    assert_verification_failure_summary() {
+        local description="$1" expected_failure_count="$2" expected_summary; shift 2
+        RC=0; OUT="$(bash "${pin_script_path}" "$@" 2>&1 >/dev/null)" || RC=$?
+        expected_summary="Verification failed for ${expected_failure_count} agent entrypoint$( (( expected_failure_count == 1 )) || printf s ). Treat the toolchain as tampered until you have investigated each failure. Review the findings and recovery commands printed for each affected agent."
+        if [[ "${RC}" -eq 1 && "$(find_last_message_code)" == MSG-W6V4 && "$(tail -n 1 <<< "${OUT}")" == *": ${expected_summary}" ]]; then
+            pass "${description}"
+        else
+            fail "${description}: exit ${RC}, last code '$(find_last_message_code)', last line '$(tail -n 1 <<< "${OUT}")'"
+        fi
+    }
+    assert_verification_failure_summary "a changed binary closes on the count, the warning and the pointer" 1 changed
+    assert_msg MSG-U6H8 "${OUT}" "control: that run found a binary changed under its version"
+    has_line "its remedy names the agent" "ai-tools-relabel-agent: changed: replace the binary, then reprovision the toolchain"
+    has_line "and says why the replacement comes first" "Reprovisioning alone does not reinstall an unchanged version."
+    has_line "and prints the stop" "  atr stop"
+    has_line "and prints the removal of the package" "  sudo -u ${SANDBOX_USER} rm -rf -- /fixture/changed"
+    has_line "and prints the provisioning command" "  atr admin system bootstrap"
+    assert_verification_failure_summary "a signature that did not verify over a matching binary closes on the same line" 1 unsigned
+    has_line "control: that run failed on the signature" "the signature did not verify"
+    has_line "its remedy names the agent" "ai-tools-relabel-agent: unsigned: replace the binary, then reprovision the toolchain"
+    assert_verification_failure_summary "a changed launcher outside every package closes on the same line" 1 changed-bare
+    has_line "its remedy names the agent and that no package directory was determined" \
+        "ai-tools-relabel-agent: changed-bare: the entrypoint's package directory could not be determined safely -- reprovision the toolchain:"
+    has_line "and prints the provisioning command" "  atr admin system bootstrap"
+    if command grep -qF 'rm -rf' <<< "${OUT}"; then
+        fail "control: a remedy without a package directory prints a removal: ${OUT//$'\n'/ | }"
+    else
+        pass "control: that remedy is the one command"
+    fi
+    assert_verification_failure_summary "a run over several agents counts each failure once" 2 changed unsigned
+    has_line "each failed agent is named, the changed one" "ai-tools-relabel-agent: changed: replace the binary, then reprovision the toolchain"
+    has_line "each failed agent is named, the unverified one" "ai-tools-relabel-agent: unsigned: replace the binary, then reprovision the toolchain"
+    # A release that could not be fetched does not fail the pin step. Over a matching binary no recovery command is
+    # printed, so the count leaves the agent out; over a changed one they are, so the count holds it beside a failed
+    # step, and alone the run ends at 0 without the close (updater.rule.md, ref-section-b3k5).
+    assert_verification_failure_summary "an unfetched release over a matching binary is reported and not counted" 1 changed offline
+    assert_msg MSG-B6H9 "${OUT}" "control: that run could not verify the other agent's release"
+    assert_verification_failure_summary "a binary changed over an unfetched release is counted beside a failed step" 2 changed offline-changed
+    has_line "its remedy names the agent" "ai-tools-relabel-agent: offline-changed: replace the binary, then reprovision the toolchain"
+    RC=0; OUT="$(bash "${pin_script_path}" offline-changed 2>&1 >/dev/null)" || RC=$?
+    assert_msg MSG-U6H8 "${OUT}" "a binary changed over an unfetched release is reported alone"
+    if [[ "${RC}" -eq 0 ]] && ! command grep -qxF MSG-W6V4 <<< "${OUT}"; then
+        pass "and alone it ends the run at 0 without the close"
+    else
+        fail "a binary changed over an unfetched release alone: exit ${RC}: ${OUT//$'\n'/ | }"
     fi
 fi
 

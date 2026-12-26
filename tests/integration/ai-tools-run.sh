@@ -1202,6 +1202,23 @@ if grep -q 'AI_TOOLS_AGENTS acme' <<<"${out}" && grep -q 'system post-upgrade' <
 else
     fail "the refusal does not name the item and post-upgrade: $(head -c 300 <<<"${out}" | tr '\n' '|')"
 fi
+# An enabled set the resolver could not make refuses under the wrapper's MSG-V4U4 and names the input. The control is
+# a set the operator declared empty, which is a choice and not a fault: it keeps its own line, without a code.
+printf 'AI_TOOLS_AGENTS=[agent-ai-tools-test-absent]\n' > "${lists_conf}"
+out="$(run_crun AI_TOOLS_OPERATOR_CONF="${lists_conf}" AI_TOOLS_AGENT_EXEC=/bin/sh)" && rc=0 || rc=$?
+refused "ai-tools-run refuses an enabled set it could not resolve under the wrapper's code" MSG-V4U4 "${rc}" "${out}"
+if grep -qF "AI_TOOLS_AGENTS in ${lists_conf} names ai-tools-test-absent" <<<"${out}"; then
+    pass "that refusal names the list and the agent no manifest carries"
+else
+    fail "that refusal does not name the input: $(head -c 300 <<<"${out}" | tr '\n' '|')"
+fi
+printf 'AI_TOOLS_AGENTS=[]\n' > "${lists_conf}"
+out="$(run_crun AI_TOOLS_OPERATOR_CONF="${lists_conf}" AI_TOOLS_AGENT_EXEC=/bin/sh)" && rc=0 || rc=$?
+if (( rc != 0 )) && grep -qF 'no agent is enabled on this host' <<<"${out}" && ! grep -qxF MSG-V4U4 <<<"${out}"; then
+    pass "control: a set the operator declared empty refuses with its own line and without that code"
+else
+    fail "control: a declared-empty set: exit ${rc}: $(head -c 300 <<<"${out}" | tr '\n' '|')"
+fi
 enabled_items=""
 while IFS=$'\t' read -r enabled_name _; do
     [[ -n "${enabled_name}" ]] && enabled_items+="${enabled_items:+, }agent-${enabled_name}"

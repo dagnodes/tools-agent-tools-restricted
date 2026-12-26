@@ -687,26 +687,29 @@ ai_tools_managed_assets__link_asset_readme_locked() {
 #                                                removes it. The kind's README is linked only under a free name.
 #   * a regular file                          -> kept and reported; no link placed
 # The predicate for a managed link is its target: the shared root itself, or a path under it. Idempotent; a refresh
-# reports a current link as current. The links are root-owned, so a session reads what the operator installed
-# and cannot repoint one; the directory's own owner, mode and label are never rewritten -- a relabel covers the links
-# this run placed and no other entry -- which is what lets an unprivileged caller drive every state (the unit test)
-# and what keeps a host-owned directory the host's.
+# reports a current link as current, and after ai_tools_managed_assets__report_changes_only does not print a line for it
+# and gives <path> in full where a line names it, since a package transaction does not print a heading ahead of it.
+# The links are root-owned, so a session reads what the operator installed and cannot repoint one; the directory's own
+# owner, mode and label are never rewritten -- a relabel covers the links this run placed and no other entry -- which is
+# what lets an unprivileged caller drive every state (the unit test) and what keeps a host-owned directory the host's.
 ai_tools_managed_assets__link_shared_root() {
     local shared_root="$1" path="$2" group="$3" readme_source="${4:-}"
-    local name="${path##*/}" target src entry dst
+    local display_path="${path##*/}" target src entry dst
     local -a placed=()
     [[ -d "${shared_root}" ]] || return 0
+    if (( _AI_TOOLS_MANAGED_ASSETS__CHANGES_ONLY )); then display_path="${path}"; fi
     if [[ -L "${path}" ]]; then
         target="$(readlink -- "${path}")"
         if [[ "${target}" == "${shared_root}" ]]; then
-            _ai_tools_managed_assets__say "${name} current (a link to ${shared_root})"
+            (( _AI_TOOLS_MANAGED_ASSETS__CHANGES_ONLY )) \
+                || _ai_tools_managed_assets__say "${display_path} current (a link to ${shared_root})"
         else
-            _ai_tools_managed_assets__say "${name} kept (the host's own link to ${target}; the shared assets are not linked)"
+            _ai_tools_managed_assets__say "kept ${display_path} -> ${target} -- the host's existing link takes precedence"
         fi
         return 0
     fi
     if [[ -d "${path}" ]]; then
-        _ai_tools_managed_assets__say "${name} is the host's own directory: kept, the shared assets linked into it"
+        _ai_tools_managed_assets__say "${display_path} is the host's own directory: kept, the shared assets linked into it"
         for src in "${shared_root}"/*; do
             [[ -e "${src}" ]] || continue                # no matches -> literal pattern, skip
             entry="${src##*/}"
@@ -750,17 +753,17 @@ ai_tools_managed_assets__link_shared_root() {
         return 0
     fi
     if [[ -e "${path}" ]]; then
-        _ai_tools_managed_assets__say "${name} kept (a file here wins; the shared assets are not linked)"
+        _ai_tools_managed_assets__say "${display_path} kept (a file here wins; the shared assets are not linked)"
         return 0
     fi
     if [[ ! -d "${path%/*}" ]]; then
-        _ai_tools_managed_assets__say "${name} not linked (${path%/*} is absent)"
+        _ai_tools_managed_assets__say "${display_path} not linked (${path%/*} is absent)"
         return 0
     fi
     ln -s "${shared_root}" "${path}"
     chown -h "root:${group}" "${path}" 2>/dev/null || :
     restorecon "${path}" >/dev/null 2>&1 || :
-    _ai_tools_managed_assets__say "${name} linked -> ${shared_root}"
+    _ai_tools_managed_assets__say "${display_path} linked -> ${shared_root}"
     return 0
 }
 

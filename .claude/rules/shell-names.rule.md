@@ -47,6 +47,9 @@ Examples:
 - `ai-tools-run.sh` → `run`
 - `nvm-update.sh` → `nvm_update`
 
+The CLI, `ai-tools.sh`, is the one file named for the project alone, so its names do not take a module part:
+`_ai_tools__<member>` and `_AI_TOOLS__<NAME>`. A search for `_ai_tools__` finds the CLI's names and no other file's.
+
 A module name must be unique among files that can share a shell. Libraries live in one directory. When an executable's
 derived name would match a library it sources, choose a different module name before using the module form.
 

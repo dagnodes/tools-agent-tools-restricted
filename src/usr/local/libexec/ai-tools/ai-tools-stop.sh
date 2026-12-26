@@ -278,8 +278,9 @@ parse_command_line() {
 # Everything here either succeeds or exits; no later step runs on a guess.
 resolve_run_context() {
     if [[ "$(id -u)" != "0" ]]; then
-        say_error MSG-Z5W3 "This command must run as root: stopping a session means signalling ${SANDBOX_USER}'s cgroups" \
-                  "run it as: atr stop"
+        say_error MSG-Z5W3 "Stopping sessions requires root privileges to signal the sandbox account's cgroups." \
+                  "Run the operator command."
+        _ai_tools_stop__print_command_line "atr stop"
         exit 5
     fi
 
@@ -310,9 +311,9 @@ resolve_run_context() {
 
     SANDBOX_UID="$(id -u "${SANDBOX_USER}" 2>/dev/null)"
     if [[ -z "${SANDBOX_UID}" ]]; then
-        say_error MSG-Q9Y2 "This host cannot resolve the uid of ${SANDBOX_USER}, so no cgroup can be located" \
-                  "the sandbox account is missing -- reprovision with:" \
-                  "  atr admin system bootstrap"
+        say_error MSG-Q9Y2 "Cannot resolve the UID of ${SANDBOX_USER}. The stop helper cannot locate its session cgroups." \
+                  "If the sandbox account is missing, provision it."
+        _ai_tools_stop__print_command_line "atr admin system bootstrap"
         log_event error "REFUSED: ${SANDBOX_USER} has no uid; cannot locate any session cgroup"
         exit 5
     fi
@@ -352,8 +353,9 @@ cgroup2_mount() {
 resolve_cgroup_layout() {
     CGROUP2_MOUNT="$(cgroup2_mount)"
     if [[ -z "${CGROUP2_MOUNT}" ]]; then
-        say_error MSG-K2T7 "This host has no cgroup v2 hierarchy, so sessions cannot be enumerated or stopped reliably." \
-                  "Stop them by hand and report the host: sudo systemctl --user -M ${SANDBOX_USER}@.host list-units"
+        say_error MSG-K2T7 "Could not locate a cgroup v2 hierarchy. Sessions cannot be listed or stopped reliably." \
+                  "List the account's units, stop the sessions manually and report the problem to the host administrator."
+        _ai_tools_stop__print_command_line "sudo systemctl --user -M ${SANDBOX_USER}@.host list-units"
         log_event error "REFUSED: no cgroup2 mount; cannot enumerate sessions for ${CALLER}"
         exit 5
     fi

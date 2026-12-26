@@ -676,6 +676,24 @@ else
     fail "a merge copy that cannot be rendered (exit ${check_rc}): ${out}"
 fi
 
+# A merge is pending and its merge copy could not be placed, so the merge opens the copy as shipped, and the merge copy
+# an earlier run placed is removed. The prune's line gives a reason that holds there as well: this run does not use it.
+reset_root
+printf 'A=1\n' > "${CONF}"; printf 'A=1\n#B=2\n' > "${CONF}.rpmnew"
+run_pu_rc
+if [[ ! -f "${CONF}.rpmnew-merge" ]]; then
+    fail "setup: the first run placed no merge copy at ${CONF}.rpmnew-merge (exit ${pu_rc}): ${out}"
+else
+    pu_sourced 'mktemp() { [[ "$1" != */.ai-tools-merge.* ]] || return 1; command mktemp "$@"; }'
+    if [[ ! -e "${CONF}.rpmnew-merge" && -f "${CONF}.rpmnew" && "${out}" == *"sudoedit ${CONF} ${CONF}.rpmnew"$'\n'* \
+          && "${out}" == *"• removed ${CONF}.rpmnew-merge -- this run did not use the previous merge copy"* ]]; then
+        assert_msg MSG-D3N7 "${out}" "that run names the merge copy it could not place"
+        pass "beside a pending merge, the earlier merge copy is removed for a reason that holds"
+    else
+        fail "the earlier merge copy beside a failed placement (exit ${check_rc}): ${out}"
+    fi
+fi
+
 # ── (E3) A kept file another package ships: found, reported, and never printed ─────────────────────
 # The registry is base's, so an integration's endpoint file is found by the directory it sits in. It carries a key,
 # so neither its value nor the copy's content may reach the output.
@@ -1244,6 +1262,13 @@ for index in "${!reader_stubs[@]}"; do
     if [[ "${check_status}" == 5 && "$(out="${check_out}"; count_rows error)" -ge 1 && "${check_rc}" == 5 \
           && -f "${CONF}.rpmnew" && "${out}" != *"Spent and superseded"* && "${check_out}" == *"${reader_details[index]}"* ]]; then
         pass "a reader at status 7 inside the ${reader_rows[index]} collector is an error under --check and exit 5 interactively, the copy kept"
+        [[ "${reader_rows[index]}" != shared-assets ]] || {
+            if grep -qE $'\tthe assets collector failed \\(exit status [0-9]+\\)$' <<< "${check_out}"; then
+                pass "the assets collector's own row gives its exit status"
+            else
+                fail "the assets collector's own row: ${check_out}"
+            fi
+        }
     else
         fail "a reader at status 7 inside the ${reader_rows[index]} collector (exit ${check_status} and ${check_rc}): ${check_out} ${out}"
     fi
@@ -1299,6 +1324,39 @@ if [[ "${check_status}" == 4 ]] && (out="${check_out}"; has_finding MSG-K5H2 "${
     pass "control: the manifest read whole reports the missing key and the pair is removed"
 else
     fail "control: the managed-file reader over a whole manifest (exit ${check_status} and ${pu_rc}): ${check_out} ${out}"
+fi
+# A key list that does not read is a comparison that did not complete, named in the form the options and the comments
+# comparisons take: the two files, and `a file` for the one that did not read, since the reader does not say which.
+# The first case fails every read with no package copy beside the live file, so the line does not say that one is kept;
+# the second fails the read of a waiting copy alone, which the line says is kept and which the run leaves.
+key_reader_stubs=('_ai_tools_providers__read_toml_keys() { return 2; }'
+    'eval "real_$(declare -f _ai_tools_providers__read_toml_keys)"
+     _ai_tools_providers__read_toml_keys() { [[ "$1" != *.rpmnew ]] || return 2; real__ai_tools_providers__read_toml_keys "$@"; }')
+comparison_paths=("${ROOT}/etc/acme/req.toml" "${ROOT}/etc/acme/req.toml.rpmnew")
+comparison_endings=("" " -- the .rpmnew is kept")
+for index in "${!key_reader_stubs[@]}"; do
+    mf_group /etc/acme/req.toml
+    (( index == 0 )) || cp "${ROOT}/etc/acme/req.toml" "${ROOT}/etc/acme/req.toml.rpmnew"
+    waiting_copy=absent; [[ ! -e "${ROOT}/etc/acme/req.toml.rpmnew" ]] || waiting_copy=present
+    pu_sourced "${key_reader_stubs[index]}"
+    copy_after=absent; [[ ! -e "${ROOT}/etc/acme/req.toml.rpmnew" ]] || copy_after=present
+    if [[ "${check_rc}" == 5 && "${out}" != *"keys were not compared"* && "${copy_after}" == "${waiting_copy}" \
+          && "${waiting_copy}" == "$( (( index == 0 )) && printf absent || printf present )" ]] \
+            && grep -qE "could not compare the keys in ${comparison_paths[index]} and ${ROOT}/usr/share/ai-tools/acme/req\.toml because a file could not be read${comparison_endings[index]}\$" <<< "${out}"; then
+        assert_msg MSG-X6N4 "${out}" "the keys comparison of ${comparison_paths[index]##*/} that did not complete is named"
+        pass "a key list that does not read names the two files compared, at exit 5 (${comparison_paths[index]##*/})"
+    else
+        fail "a key list that does not read (${comparison_paths[index]##*/}, exit ${check_rc}): ${out}"
+    fi
+done
+# A collector that fails is one error row naming it and its exit status, in the form a failed cmp takes.
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"
+pu_sourced 'ai_tools_providers__plan_kind_migration() { return 3; }' --check
+if [[ "${check_rc}" == 5 ]] && has_finding MSG-Y3J5 "${CONF}" error "the kind-plan collector failed (exit status 3)" kind-plan; then
+    pass "a provider-name plan that fails is an error row with its exit status"
+else
+    fail "a provider-name plan that fails (exit ${check_rc}): ${out}"
 fi
 # The kept copies' sort is read with its status: the four-key sort at 7 is an error row and exit 5
 # under `--check --all`, with no copy-kept row, and keeps the identical pair interactively at exit 5; with the sort
@@ -1398,8 +1456,8 @@ for failing in 1 2; do
         [[ -e "${ROOT}/etc/ai-tools/${merge}" ]] && left+=("${ROOT}/etc/ai-tools/${merge}")
     done
     if [[ "${check_rc}" == 1 && "${#left[@]}" == 1 \
-          && "${out}" == *"could not remove ${left[0]} -- no merge is pending for it; remove it with:"* \
-          && "${out}" == *"sudo rm -f -- ${left[0]}"* && "$(grep -c -- '• removed .*-merge -- no merge is pending' <<< "${out}")" == 1 ]]; then
+          && "${out}" == *"could not remove ${left[0]} -- this run did not use the previous merge copy"*"Remove it manually with:"* \
+          && "${out}" == *"sudo rm -f -- ${left[0]}"* && "$(grep -c -- '• removed .*-merge -- this run did not use the previous merge copy' <<< "${out}")" == 1 ]]; then
         assert_msg MSG-X8S2 "${out}" "a merge copy the prune could not remove is named"
         pass "removal ${failing} of two failing leaves that merge copy named with its removal, the other removed, at exit 1"
     else
@@ -1568,7 +1626,31 @@ for variant in link dangling foreign hardlink; do
         fail "the interactive run over a live ${variant} (exit ${pu_rc}): ${out}"
     fi
 done
-rm -f "${SETTINGS}" "${ROOT}/second-name"
+# A managed file's shipped reference that is not root's alone is a package's file without baseline copies: its row
+# and its line say that the keys were not compared and name the reinstall, and the interactive line has a code of its
+# own. The live settings.json refused by the cases before this one is the control for the other wording.
+mf_group /etc/acme/req.toml
+ln "${ROOT}/usr/share/ai-tools/acme/req.toml" "${ROOT}/second-name"
+reference="${ROOT}/usr/share/ai-tools/acme/req.toml"
+run_check; check_status="${check_rc}"; check_out="${out}"; reference_detail="$(row_detail error "${reference}")"
+if [[ "${check_status}" == 5 && "$(count_rows key-missing)" == 0 && "${check_out}" != *"Baseline copies"* \
+      && "${reference_detail}" == *" -- 2 hard links -- file not read, keys not compared. Reinstall the agent's package." ]]; then
+    pass "a refused shipped reference is an error row naming the reinstall and no baseline copy, at exit 5"
+else
+    fail "a refused shipped reference under --check (exit ${check_status}): ${check_out}"
+fi
+run_pu_rc
+if [[ "${pu_rc}" == 5 && "${out}" == *"shipped reference ${reference}: ${reference_detail}"* && "${out}" != *"Baseline copies"* ]] \
+        && ! grep -qxF MSG-E8S4 <<< "${out}"; then
+    assert_msg MSG-G5E9 "${out}" "the interactive run names the refused reference under its own code"
+    pass "the interactive line over a refused shipped reference says the same and does not name a live file"
+else
+    fail "the interactive run over a refused shipped reference (exit ${pu_rc}): ${out}"
+fi
+rm -f "${ROOT}/second-name"
+reset_root
+printf 'OPERATORS="root"\n' > "${CONF}"
+cp "${SHIPPED_SETTINGS}" "${SETTINGS}.rpmnew"
 run_check
 if [[ "${check_rc}" == 4 ]] && has_finding MSG-K8D2 "${SETTINGS}.rpmnew" rpmnew-orphan "the file it belongs to is gone"; then
     pass "a live name with no entry leaves its accepted .rpmnew an orphan, at exit 4"
@@ -2198,7 +2280,7 @@ SHOWN="${ROOT}/etc/ai-tools/x.json"
 printf '{}\n' > "${SHOWN}"; printf '{"a": 1}\n' > "${SHOWN}.rpmnew"
 printf 'stale\n' > "${SHOWN}.rpmnew-merge"; chmod 600 "${SHOWN}.rpmnew-merge"
 run_pu_rc
-if [[ ! -e "${OTHER_CONF}.rpmnew-merge" && "${out}" == *"• removed ${OTHER_CONF}.rpmnew-merge -- no merge is pending for it"* \
+if [[ ! -e "${OTHER_CONF}.rpmnew-merge" && "${out}" == *"• removed ${OTHER_CONF}.rpmnew-merge -- this run did not use the previous merge copy"* \
       && ! -e "${SHOWN}.rpmnew-merge" && -f "${SHOWN}.rpmnew" \
       && -f "${KV_COPY}-merge" && "$(cat "${KV_COPY}-merge")" != stale ]]; then
     pass "the prune removes a merge copy without its baseline copy and one its compared block did not place, and keeps a placed one"
@@ -2450,7 +2532,7 @@ for relabel in /bin/true /bin/false; do
     el_out="$(env -u AI_TOOLS_POSTUPGRADE_ROOT bash -c '
         eval "$(sed -n "/^_pu_kind_migrate() {/,/^}/p; /^_ai_tools_admin__open_kind_block() {/,/^}/p" "$1")"
         RELABEL_ENTRYPOINT_BIN="$2"; PROVIDERS_LIB=x
-        _ai_tools_admin__check_live_file() { return 0; }; _pu_say() { printf "%s %s\n" "$1" "$2"; }
+        _ai_tools_admin__check_comparison_file() { return 0; }; _pu_say() { printf "%s %s\n" "$1" "$2"; }
         _ai_tools_admin__record_failed_change() { echo FAILED; }; _ai_tools_admin__record_left_item() { :; }; ai_tools_msg__headline() { :; }; _pu_kind_noun() { :; }
         ai_tools_providers__migrate_kinds() { printf "rewritten\tAI_TOOLS_AGENTS\tacme\tagent-acme\n"; }
         _pu_kind_migrate /' _ "${HELPER}" "${relabel}" 2>&1)" || true
@@ -2545,7 +2627,7 @@ reg_reset "/srv/p"
 pu_sourced "${read_list_stub}" --check
 check_status="${check_rc}"; check_out="${out}"
 pu_sourced "${read_list_stub}"
-if [[ "${check_status}" == 5 ]] && (out="${check_out}"; has_finding MSG-Y3J5 "${CONF}" error "the registries collector exited 2" registries) \
+if [[ "${check_status}" == 5 ]] && (out="${check_out}"; has_finding MSG-Y3J5 "${CONF}" error "the registries collector failed (exit status 2)" registries) \
         && [[ "${check_rc}" == 5 && -f "${REG_DIR}/allowed-projects" && ! -e "${REG_DIR}/project-registry" ]]; then
     assert_msg MSG-S2N6 "${out}" "a registry listing that did not complete is named"
     pass "an OPERATORS read that does not complete is an error row and a line at exit 5, the registry left as written"

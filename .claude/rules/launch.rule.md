@@ -404,7 +404,10 @@ the installed manifests declare (`entrypoint_fcontext`, `entrypoint_link_fcontex
 the one ordinary case — a record carrying a bare `argv0` into an agent's own entrypoint, which is that agent dispatching
 a tool it bundles. Everything else is a finding. The trail is the kernel's, so the session can neither suppress a record
 nor add one, and what the record does **not** establish is who called `execve`: a caller chooses its own `argv0`,
-so the split is a noise filter over evidence that is written either way. The rest is unchanged — the child still runs
+so the split is a noise filter over evidence that is written either way. The record follows the type of the file exec'd:
+the `auditallow` is on `ai_tools_exec_t`, and the domain reads an entrypoint and executes the files of `ai_tools_home_t`
+it writes, so a copy of an entrypoint that a session places in an agent's config directory carries that second type
+and runs without a record, and `atr audit` does not name an agent for it. The rest is unchanged — the child still runs
 in the parent's unit, so the launch line and the handbacks carry the parent's identity. An agent that has met
 the wrapper's refusal in its session declines the real path on the shipped orientation's conduct rule
 ([ref-section-g6c4](../../CLAUDE.md#ref-section-g6c4)); one that has not, runs it. That is conduct, not a control.

@@ -29,7 +29,7 @@ from how the code is organised; they are not a fixed taxonomy and not a one-file
 - One file per component: `<topic>.rule.md`. The `.rule.md` suffix lets tooling and this guideline target every rule
   with the `*.rule.md` glob.
 - **A rule covering one provider is named for its kind and its name**, matching the package taxonomy
-  (`ai-tools-agents-<name>` / `ai-tools-integration-<name>`): `agent-claude-code.rule.md` for an agent,
+  (`ai-tools-agents-<name>-restricted` / `ai-tools-integration-<name>`): `agent-claude-code.rule.md` for an agent,
   and the integration rules by their bare provider name. The generic seam ([providers](providers.rule.md))
   and the generic launch contract ([launch](launch.rule.md)) hold what is true of *every* provider; a provider rule
   holds only what is true of that one, and each side links the other. A fact that would have to be restated

@@ -1076,8 +1076,8 @@ case "${_note_status}" in
     4|5) ;;
     *)   echo "${_note_incomplete}"; exit 0 ;;
 esac
-_note_severity_column="" _note_subject_column="" _note_column_count=0
-_note_names=()
+_note_severity_column="" _note_finding_column="" _note_subject_column="" _note_column_count=0
+_note_names=() _note_untrusted_copy_subjects=()
 declare -A _note_seen=()
 mapfile -t _note_rows <<< "${_note_stream}"
 for _note_row in "${_note_rows[@]}"; do
@@ -1093,10 +1093,12 @@ for _note_row in "${_note_rows[@]}"; do
         for _note_index in "${!_note_values[@]}"; do
             case "${_note_values[_note_index]}" in
                 severity) _note_severity_column="${_note_index}" ;;
+                finding)  _note_finding_column="${_note_index}" ;;
                 subject)  _note_subject_column="${_note_index}" ;;
             esac
         done
-        [[ -n "${_note_severity_column}" && -n "${_note_subject_column}" ]] || { echo "${_note_incomplete}"; exit 0; }
+        [[ -n "${_note_severity_column}" && -n "${_note_finding_column}" && -n "${_note_subject_column}" ]] \
+            || { echo "${_note_incomplete}"; exit 0; }
         continue
     fi
     (( ${#_note_values[@]} == _note_column_count )) || { echo "${_note_incomplete}"; exit 0; }
@@ -1111,8 +1113,15 @@ for _note_row in "${_note_rows[@]}"; do
     _note_seen["x${_note_values[_note_subject_column]}"]=1
     # The sandbox account can choose a subject's name. The field as the stream escapes it holds printable ASCII alone,
     # so a control byte prints as its escape; the shared allowlist holds that whatever the decoder accepted.
-    _note_names+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+    # The stream lists the copies another account wrote ahead of the kept files, so they are named after them: names
+    # that account chooses do not push a kept file into the count at the end of the line.
+    if [[ "${_note_values[_note_finding_column]}" == copy-untrusted ]]; then
+        _note_untrusted_copy_subjects+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+    else
+        _note_names+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+    fi
 done
+_note_names+=("${_note_untrusted_copy_subjects[@]}")
 (( ${#_note_names[@]} > 0 )) || { echo "${_note_incomplete}"; exit 0; }
 printf -v _note_list '%%s, ' "${_note_names[@]:0:_note_name_limit}"
 _note_list="${_note_list%%, }"
@@ -1686,11 +1695,11 @@ chmod 3770 /opt/ai-tools/.codex 2>/dev/null || :
 # The shared skills reach codex through its admin scope, /etc/codex/skills, rather than through a
 # directory inside .codex: a symlink to the live shared root when the path is free. A host that
 # already holds something there keeps it -- a directory of its own gets the shared assets linked
-# into it one per free name, a link elsewhere and a file are left alone -- and each outcome is
-# reported. Reuses the base's seeder lib under an explicit bash (a %%post scriptlet runs under
-# /bin/sh). The install never fails on it.
+# into it one per free name, a link elsewhere and a file are left alone -- and each outcome but
+# an unchanged link is reported. Reuses the base's seeder lib under an explicit bash (a %%post
+# scriptlet runs under /bin/sh). The install never fails on it.
 if [ -d /opt/ai-tools/skills ] && command -v bash >/dev/null 2>&1; then
-    bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__link_shared_root >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__link_shared_root /opt/ai-tools/skills %{_sysconfdir}/codex/skills ai-tools %{_datadir}/ai-tools/skills/README.md" 2>/dev/null || :
+    bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__report_changes_only ai_tools_managed_assets__link_shared_root >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__report_changes_only; ai_tools_managed_assets__link_shared_root /opt/ai-tools/skills %{_sysconfdir}/codex/skills ai-tools %{_datadir}/ai-tools/skills/README.md" 2>/dev/null || :
 fi
 # The shared orientation text, linked under the name THIS agent reads as its global instructions
 # (its manifest's memory_file, AGENTS.md at the root of CODEX_HOME). A real file already there wins.

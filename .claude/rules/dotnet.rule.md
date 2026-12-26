@@ -265,6 +265,25 @@ the operator makes to their own file, and the next session reports that path aga
 And one ancestor serves every project beneath it, so `projects unclaim` would have to refcount a shared rule. The report
 states the reading as it stands at each launch, which is why it ships first.
 
+## A tree the operator and a session both build <a id="ref-section-f7p3"></a>
+
+**A build needs to own its up-to-date markers.** MSBuild's `Touch` task sets an explicit time on the `*.Up2Date` files
+under `obj/`, which POSIX allows the file's owner alone, whatever the ACL grants, so a build fails with `MSB3374`
+on a marker another account owns. Two things leave one there: the handback, which makes the session's markers
+the operator's, and a build the operator ran in the tree. Deleting the marker, or the output, clears it.
+
+**Who owns the output follows the handback.** In a session whose hooks run ([claude-settings](claude-settings.rule.md)),
+a file a `Write` or `Edit` call names is handed back after that call, wherever the file is. A file a shell command
+creates, which is what a build writes, stays the sandbox account's until a sweep reaches it. The artifact skip,
+`SKIP_ARTIFACT_DIRS=[bin, obj]` in `operator.conf`, takes those directories out of the sweeps
+and of `atr projects handback`, so the session's build output stays its own from one build to the next;
+`atr projects handback --full` hands it back. The skip ships empty, since both names are source directories in other
+codebases ([ownership-and-hooks](ownership-and-hooks.rule.md)).
+
+**A build the operator runs in a claimed project executes the MSBuild files the agent can write, with the operator's
+privileges.** The project files, the `.props` and `.targets` they import and the tasks those load are the tree's,
+and the confinement covers the session's own builds alone.
+
 ## Not SELinux
 
 One .NET fix is runtime-env, not policy, and applies on a DAC-only host too: **`MSBUILDDISABLENODEREUSE=1`**

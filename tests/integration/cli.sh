@@ -1283,6 +1283,53 @@ EOF
     else
         pass "ai-tools.projects.list offers no removal for an entry it cannot read"
     fi
+    # The label reading, over a getenforce that reports Enforcing and an `ls` that prints the project type for each path
+    # it is asked about. A listed protected path that carries the type keeps its registry line and its safe.directory
+    # removal and does not take a relabel command, which the helper refuses (MSG-Q6H3); an orphaned tree with the type
+    # is the control, which takes one.
+    label_stubs=""
+    mk_fixture_dir label_stubs "${PROJECTS_HOME}" list-stub 2>/dev/null || label_stubs=""
+    if [[ -n "${label_stubs}" ]]; then
+        printf '#!/bin/sh\necho Enforcing\n' > "${label_stubs}/getenforce"
+        # shellcheck disable=SC2016  # the stub expands these, not this shell
+        printf '#!/bin/sh\n[ "$1" = -Zd ] || exec /usr/bin/ls "$@"\nprintf "system_u:object_r:ai_tools_project_t:s0 %%s\\n" "$2"\n' \
+            > "${label_stubs}/ls"
+        chmod 0755 "${label_stubs}" "${label_stubs}/getenforce" "${label_stubs}/ls"
+        chown -R "${PROJECTS_USER}:${PROJECTS_USER}" "${label_stubs}"
+    fi
+    if [[ -z "${label_stubs}" ]] || ! runuser -u "${PROJECTS_USER}" -- "${label_stubs}/getenforce" >/dev/null 2>&1; then
+        skip_required "ai-tools.projects.list over labelled paths" "no directory in ${PROJECTS_HOME} runs a stub"
+    else
+        labelled_git_config="${TESTDIR}/list-gitconfig-labelled"
+        printf '[safe]\n\tdirectory = /etc\n\tdirectory = %s\n' "${lst}/orphan" > "${labelled_git_config}"
+        chown "${PROJECTS_USER}:${PROJECTS_USER}" "${labelled_git_config}"
+        project_list_output="$(runuser -u "${PROJECTS_USER}" -- env HOME="${PROJECTS_HOME}" \
+                PATH="${label_stubs}:/usr/local/bin:/usr/bin:/bin" AI_TOOLS_OPERATOR_CONF="${oconf}" \
+                AI_TOOLS_ALLOWLIST="${lal}" AI_TOOLS_GITCONFIG="${labelled_git_config}" "${CLI}" "${CLI_ARGV[@]}" 2>&1)" && rc=0 || rc=$?
+        if (( rc == 0 )); then
+            pass "ai-tools.projects.list over labelled paths exits 0"
+        else
+            fail "ai-tools.projects.list over labelled paths exits ${rc}: $(brief "${project_list_output}")"
+        fi
+        protected_path_block="$(awk '$0 == "  /etc" { inside = 1; next } inside && /^  [^ ]/ { exit } inside' <<<"${project_list_output}")"
+        if grep -qF "protected system path" <<<"${protected_path_block}" && grep -qF "sed -i" <<<"${protected_path_block}" \
+                && grep -qF "ai-tools-safedir --remove /etc" <<<"${protected_path_block}"; then
+            pass "a labelled protected path keeps its registry line and its safe.directory removal"
+        else
+            fail "a labelled protected path's cleanup: $(brief "${protected_path_block}")"
+        fi
+        if grep -qF "SELinux project type ai_tools_project_t. Review the label:" <<<"${protected_path_block}" && grep -qxF "          ls -Zd /etc" <<<"${protected_path_block}" \
+                && ! grep -qF "ai-tools-relabel" <<<"${protected_path_block}"; then
+            pass "it names the type, prints the command that shows it, and does not print a relabel command"
+        else
+            fail "a labelled protected path's label line: $(brief "${protected_path_block}" 'label|ls -Zd')"
+        fi
+        if grep -qF "ai-tools-relabel --remove ${lst}/orphan" <<<"${project_list_output}"; then
+            pass "control: a labelled orphan takes the relabel command"
+        else
+            fail "control: the labelled orphan's cleanup: $(brief "${project_list_output}" 'orphan')"
+        fi
+    fi
     # An absent registry is the listing's body, and the safe.directory reconciliation runs over an empty entry set,
     # so a registry removed by hand leaves its entries reported: the stale one with its removal, the sandbox account's
     # named as such, and the two it cannot attribute counted. `lout`, over the fixture registry, is the control.
