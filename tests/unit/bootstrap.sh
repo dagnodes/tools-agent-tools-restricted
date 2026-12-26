@@ -684,6 +684,15 @@ stub_curl() {  # stub_curl <substring-of-an-unreachable-url> : record every call
     printf 'curl() { printf "%%s\\n" "$*" >> "%s"; [[ -n "%s" && "${*: -1}" == *"%s"* ]] && return 7; return 0; }\n' \
         "${CURL_LOG}" "$1" "$1"
 }
+# stub_curl_errors: a curl that fails as the real one does for each host -- a handshake the policy refused,
+# a certificate it did not accept, with the lines curl prints after the first, a name that did not resolve --
+# and answers elsewhere.
+# shellcheck disable=SC2016  # expands in the run's own shell
+stub_curl_errors='curl() { case "${*: -1}" in
+    *npmjs*) printf "curl: (35) TLS connect error: handshake failure\n" >&2; return 35 ;;
+    *github*) printf "curl: (60) SSL certificate problem: EE certificate key too weak\nMore details here: https://curl.se/docs/sslcerts.html\n" >&2; return 60 ;;
+    *nodejs*) printf "curl: (6) Could not resolve host: nodejs.org\n" >&2; return 6 ;;
+    *) return 0 ;; esac; }'
 rm -f "${CURL_LOG}"
 out="$(run_preflight "$(stub_curl "")" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/)"
 if [[ "${out}" == *"NO SUCH FUNCTION"* ]]; then
@@ -702,15 +711,37 @@ fi
 rm -f "${CURL_LOG}"
 out="$(run_preflight "$(stub_curl nodejs.org)" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/)"
 assert_msg MSG-S8B6 "${out}" "a host that does not answer is reported under the offline code"
-if grep -qx 'rc=1' <<<"${out}" && grep -q 'no answer from https://nodejs.org/dist/ --' <<<"${out}"; then
-    pass "the offline warning names the host that did not answer alone, and returns 1"
+if grep -qx 'rc=1' <<<"${out}" && ! grep -qF 'registry.npmjs.org' <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: no answer from https://nodejs.org/dist/ -- curl exited 7' <<<"${out}"; then
+    pass "the host that did not answer is named alone, with curl's status where curl printed no line, and the check returns 1"
 else
     fail "offline warning: ${out}"
 fi
-if grep -qF 'skips the nvm, Node and npm install' <<<"${out}" && grep -qF 'applies what needs no download' <<<"${out}"; then
-    pass "the offline warning states what the run still applies and what it skips"
+out="$(run_preflight "${stub_curl_errors}" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/ \
+    https://raw.githubusercontent.com/nvm-sh/nvm/ https://answers.example/)"
+if [[ "$(grep -cx 'MSG-Z8Q9' <<<"${out}")" == 2 && "$(grep -cF 'update-crypto-policies --show' <<<"${out}")" == 2 ]] \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: TLS negotiation failed for https://registry.npmjs.org/ -- curl: (35) TLS connect error: handshake failure' <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: certificate verification failed for https://raw.githubusercontent.com/nvm-sh/nvm/ -- curl: (60) SSL certificate problem: EE certificate key too weak' <<<"${out}"; then
+    pass "a TLS negotiation and a certificate check that failed are each named, with curl's first line and the crypto-policy check"
 else
-    fail "the offline warning does not state the offline run's scope: ${out}"
+    fail "a TLS failure: ${out}"
+fi
+if grep -qxF 'ai-tools-bootstrap: warn: network: no answer from https://nodejs.org/dist/ -- curl: (6) Could not resolve host: nodejs.org' <<<"${out}" \
+        && ! grep -qF 'More details here' <<<"${out}" && ! grep -qF 'answers.example' <<<"${out}"; then
+    pass "beside it a name that does not resolve reads as no answer, a host that answers is not named, and curl's later lines are left out"
+else
+    fail "a mix of failures: ${out}"
+fi
+if [[ "$(grep -cx 'MSG-S8B6' <<<"${out}")" == 1 ]] && grep -qx 'rc=1' <<<"${out}"; then
+    pass "a run that met either failure goes offline once, under the offline code"
+else
+    fail "the offline return over a mix of failures: ${out}"
+fi
+if grep -qxF "ai-tools-bootstrap: warn: network: this run skips installing or updating nvm, Node, npm and the agents' packages" <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: fix the connection, then re-run: atr admin system bootstrap' <<<"${out}"; then
+    pass "the offline warning states what the run skips and the command to run once the connection is fixed"
+else
+    fail "the offline warning does not state what the run skips: ${out}"
 fi
 
 # ── remove_residue: the order it runs in ─────────────────────────────────────────────────────

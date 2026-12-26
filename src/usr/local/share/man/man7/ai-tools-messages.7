@@ -1547,7 +1547,7 @@ offline, and no toolchain is installed under ${NVM_DIR}: the nvm and Node downlo
 .TP
 .B MSG-S8B6
 WARNING.
-network: no answer from ${unreachable[*]} \-\- this run applies what needs no download (the account and its home, the launcher links, the labels, the units, the managed assets) and skips the nvm, Node and npm install; connect this host and re\-run to install or update the toolchain
+network: this run skips installing or updating nvm, Node, npm and the agents' packages
 .TP
 .B MSG-T3P5
 ERROR.
@@ -1596,6 +1596,10 @@ run as root (sudo)
 .B MSG-Y7B6
 ERROR.
 \-\-agents takes names separated by commas, without brackets: \-\-agents agent\-claude\-code,agent\-codex \-\- nothing was written
+.TP
+.B MSG-Z8Q9
+WARNING.
+network: ${tls_failure} for ${url} \-\- ${curl_error}
 .SS ai-tools-chown
 .TP
 .B MSG-A6D8

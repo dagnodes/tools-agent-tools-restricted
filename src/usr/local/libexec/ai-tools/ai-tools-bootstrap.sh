@@ -654,17 +654,30 @@ preflight_toolchain_ownership() {
 }
 
 # preflight_network <url>... -- return 0 when every URL answers over HTTPS within the timeout, whatever its status,
-# and 1 after warning which did not. An answer of any status proves the route; a resolve failure, a refused connection
-# or a timeout is what an offline host reports, and each is one curl exit status short of an HTTP reply. The caller
-# decides what an offline run still does.
+# and 1 after a warning for each that did not, carrying the first line curl printed. An answer of any status proves
+# the route; a resolve failure, a refused connection or a timeout is what an offline host reports. A TLS negotiation
+# or a certificate check that failed (curl 35, 60) follows a connection that was made, so its warning names the host's
+# crypto policy, which decides what this host accepts from a server. The caller decides what an offline run still does.
 preflight_network() {
-    local url
-    local -a unreachable=()
+    local url curl_output curl_error tls_failure
+    local -i curl_status failed_count=0
     for url in "$@"; do
-        curl -sS -o /dev/null --head --max-time 10 "${url}" >/dev/null 2>&1 || unreachable+=("${url}")
+        curl_status=0
+        curl_output="$(curl -sS -o /dev/null --head --max-time 10 "${url}" 2>&1)" || curl_status=$?
+        (( curl_status != 0 )) || continue
+        failed_count+=1
+        curl_error="${curl_output%%$'\n'*}"; curl_error="${curl_error:-curl exited ${curl_status}}"
+        case "${curl_status}" in
+            35) tls_failure="TLS negotiation failed" ;;
+            60) tls_failure="certificate verification failed" ;;
+            *)  warn "network: no answer from ${url} -- ${curl_error}"; continue ;;
+        esac
+        warn MSG-Z8Q9 "network: ${tls_failure} for ${url} -- ${curl_error}"
+        warn "check this host's crypto policy: update-crypto-policies --show"
     done
-    (( ${#unreachable[@]} == 0 )) && return 0
-    warn MSG-S8B6 "network: no answer from ${unreachable[*]} -- this run applies what needs no download (the account and its home, the launcher links, the labels, the units, the managed assets) and skips the nvm, Node and npm install; connect this host and re-run to install or update the toolchain"
+    (( failed_count > 0 )) || return 0
+    warn MSG-S8B6 "network: this run skips installing or updating nvm, Node, npm and the agents' packages"
+    warn "fix the connection, then re-run: atr admin system bootstrap"
     return 1
 }
 
