@@ -803,6 +803,11 @@ for _sub in .nvm .cache .npm; do
     install -d -o "${SANDBOX_USER}" -g "${SANDBOX_GROUP}" -m 0750 "${SANDBOX_HOME}/${_sub}"
 done
 
+# The two directories that hold the account's unit directory are not rows of the layout, and the reconcile creates
+# a missing directory under an existing parent alone, so they come first, as step 5 makes them: without them the first
+# run on a host refuses the rows under them. A name there that is not a directory ends the run here.
+install -d -o root -g "${SANDBOX_GROUP}" -m 2750 "${SANDBOX_HOME}/.config" "${SANDBOX_HOME}/.config/systemd"
+
 # `.local` heads the unit search path chain, which root owns; the layout reconcile creates it with the rest
 # of the installed layout, the timer-stamp directory at its end among them.
 reconcile_layout
