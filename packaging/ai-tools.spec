@@ -2028,6 +2028,117 @@ fi
 # A released entry cites the message codes live at its release, so the reftags check reads what follows as history.
 # ref-index: history
 %changelog
+* Sat Dec 26 2026 dagnodes <tools@dagnodes.org> - 0.32.0-1
+- NEW: 'atr projects secrets lock <path>...' makes a file or a directory of a claimed project yours
+  alone, and 'atr projects secrets unlock <path>...' opens a locked one to the agent after a list
+  and a question (docs/projects/lock.md, unlock.md). A lock keeps a file's content from the agent,
+  not its name or place in a directory the agent writes.
+- NEW: A '!' line in ~/.config/ai-tools/secret-patterns exempts a path and every path under it from
+  the secret patterns (ai-tools-secret-patterns(5)). The shipped set, installed as
+  /usr/share/ai-tools/secret-patterns to copy from, stops locking paths under node_modules and a
+  venv's site-packages; a path an earlier lockdown locked there stays locked until 'atr projects
+  secrets unlock' opens it. An upgrade does not edit your file.
+- CHANGE: A Claude Code session starts on claude-opus-5-6 at medium effort, where Claude Code chose
+  the model. A settings.json you edited keeps its values, and '/model' picks another for a session.
+- CHANGE: The codex package declares its SessionStart and PostToolUse hooks at 600 s, where they had
+  60 and 30. A host whose /etc/codex/requirements.toml was edited keeps its values: set both
+  timeouts there by hand.
+- CHANGE: A package transaction prints one line naming the configuration files, registries and
+  shared assets that need you, with 'atr admin system post-upgrade' as the command, on each
+  transaction until the state is corrected. That command offers a copy that holds nothing its file
+  lacks for removal in the same run.
+- FIX: 'atr admin system bootstrap' no longer refuses the rows of the user unit directories on a new
+  host's first run, tells a failed TLS connection from a host without a route and names curl's
+  reason, and downloads the nvm installer whole, with retries, before it runs it.
+- FIX: The toolchain update keeps each Node version a launcher link still points into.
+- FIX: In a session, an agent's command such as 'claude' or 'codex' resolves to the launch wrapper in
+  /usr/local/bin. Before, /usr/sbin came ahead of it in the session's PATH, so a host that links
+  /usr/sbin to /usr/bin, as Fedora does, ran a /usr/bin program of the same name instead.
+- FIX: 'atr stop' starts the account's user manager where no process of the account runs, so running
+  it again repairs a host whose manager did not come back, and it names every project to hand back,
+  also where it exits 1.
+- FIX: An upgrade of an agent package labels every enabled agent before it ends on a changed binary,
+  so on an enforcing host the other agents launch, and it shows the commands that replace the
+  changed binary. Before, the transaction hid them and ended on an error that pointed at them.
+- FIX: An asset whose copy fails during an upgrade is reported with its remedy, and sessions keep
+  the version they had. The upgrade rewrites the PATH-ordering line 'atr admin operators add' wrote
+  and leaves every other byte of your shell init file as it was, where a failed write could cut the
+  file short.
+- FIX: The claim's group and ACL walks read file types in the C locale, so a caller whose locale
+  translates them no longer has every directory skipped.
+- FIX: On a source install, 'selinux/install-selinux.sh rebuild' and the other forced recompiles no
+  longer replace selinux/policy/*.if in the checkout with one-line stubs. If 'git status' lists
+  those files as modified, run "git restore 'selinux/policy/*.if'" and install again. The published
+  packages are not affected; a package you built from such a checkout is.
+- FIX: On a host with systemd 257, the test suite, which a source install runs in its test phase,
+  replaced the socket of the sandbox account's user manager, and 'atr status' shows the account's
+  caches overdue until the manager restarts. The suite no longer does; on a host where it ran, 'sudo
+  systemctl --user -M ai-tools@.host daemon-reexec' restores the socket and keeps the running
+  sessions.
+- DOCS: What a project's disableAllHooks switches off, who owns the output of a .NET tree you and
+  the agent both build, how to hold the installed version with dnf, and every package ai-tools-base
+  requires.
+- CHANGE: A launch refuses where it cannot read, load or trust an input, where the session used to
+  start without it: the agent's pin and its verifier, the shared library directory, a session file
+  an enabled provider declares, an endpoint file, an invalid AI_TOOLS_INTEGRATIONS list, and on a
+  confined host a SELinux context the launch cannot obtain. Run 'atr admin system layout' before the
+  upgrade; 'atr admin system layout reconcile' restores a shipped path.
+- CHANGE: The toolchain update and 'atr admin system bootstrap' do not activate an npm toolchain
+  whose registry signatures could not be verified. A host whose updater journal shows 'could not
+  verify npm signatures' stops updating at this release unless /etc/ai-tools/operator.conf sets
+  AI_TOOLS_REQUIRE_NPM_SIGNATURES=no, which declares a registry or mirror that does not sign. An
+  invalid signature refuses at every setting.
+- CHANGE: Removing an agent package, and 'install.sh uninstall', end every running session of every
+  agent first, for every operator on the host, without a question; an upgrade does not end a
+  session. To keep a session's last files, run 'atr stop' and each 'atr projects handback' line it
+  prints before you remove.
+- CHANGE: A ~/.config/ai-tools/secret-patterns that cannot be read or does not validate refuses
+  every launch and every project command that changes a tree until it is corrected. A project whose
+  own directory is named like a secret is refused by a claim, a clone and a lockdown; a '!' line for
+  the directory lets it through. A secret-named file the agent writes is handed back to you at mode
+  600.
+- CHANGE: 'atr projects claim', 'create' and 'clone' do not widen an ACL entry another account or
+  group holds: a claim skips and reports such a path, and a create or a clone stops. A claim whose
+  walk could not write a path, and a handback that failed for a path, exit 1 where earlier releases
+  printed the step as applied. A tree claimed by an earlier release keeps what that claim gave.
+- CHANGE: For scripts and monitors: '--' ends every option of 'atr', '--for' included; 'atr admin
+  system post-upgrade' exits 5 for a reading it could not complete and 1 only where a change it made
+  failed; 'atr audit' reads at most 2000 matches of each source and exits 4 where it stopped there;
+  'atr stop' exits by its last read; and AI_TOOLS_CONSENT in the stop's journal record reads
+  'no-tty' or 'flag' where an unattended stop read 'prompt'.
+- CHANGE: ai-tools-base requires procps-ng and diffutils.
+- SECURITY: Install from source only from a checkout no agent session can modify: 'install.sh' and
+  'selinux/install-selinux.sh' run the checkout's scripts and compile its SELinux policy as root. If
+  you develop in a claimed project, install from a separate clone outside every claimed project
+  (docs/install/from-source.md). The installer does not check this.
+- SECURITY: 'atr admin system post-upgrade' reads a .rpmnew or dated .shipped copy only where it is
+  root's regular file; any other entry under such a name is reported, and is not read or merged.
+  Before, the newest file by that name was merged into the root-owned settings.json once confirmed,
+  whoever wrote it, and the sandbox account can create such a name beside that file.
+- SECURITY: On an enforcing host whose policy labels the agent's entrypoint, a session starts in
+  ai_tools_t or does not start. Before, an entrypoint on a nosuid mount, or a relabel after the
+  launch's last check, could start the session in the user manager's domain.
+- SECURITY: The launch wrapper reads the shipped manifests and /etc/ai-tools/operator.conf whatever
+  AI_TOOLS_AGENTS_DIR, AI_TOOLS_INTEGRATIONS_DIR or AI_TOOLS_OPERATOR_CONF an operator's shell
+  exports. A custom Claude Code endpoint or system prompt configured in an operator.conf, or reached
+  through a directory, that is not root's alone refuses the launch, where the session used to start
+  at the default endpoint.
+- SECURITY: 'atr projects claim', 'create' and 'enable', and the root helpers that grant access,
+  refuse a path that is, sits in or holds an enrolled operator's ~/.config/ai-tools, which holds the
+  registry and the secret patterns the helpers read as trusted input. A project registered at such a
+  path keeps its line, and 'atr projects unclaim' removes it.
+- SECURITY: The session-start group normalization does not regroup a directory inside the project's
+  .git, a secret-named directory or an owner-only one.
+- SECURITY: The refusal for an agent binary that does not match its pin prints the removal of its
+  package directory as a command run as the sandbox account, since the earlier 'sudo rm -rf'
+  followed a link in that account's tree as root. 'atr admin system layout reconcile' names a move
+  to a dated .bak for a file whose name the sandbox account can replace, in place of chown, chmod
+  and setfacl by path.
+- SECURITY: 'atr stop' reads the account's processes again after its first pass and ends what it
+  still finds, such as a session launched meanwhile. On a host without SELinux confinement it ends a
+  process in a cgroup with an unusual name, one nested very deep, or one that moves while the stop
+  reads, which it could miss before.
+
 * Thu Dec 03 2026 dagnodes <tools@dagnodes.org> - 0.31.0-1
 - CHANGE: 0.31.0+ packages now live at pkgs.dagnodes.org and are signed by the DagNodes key (primary
   DA96EBDF01A6A635B1B4C28E4979D56134061DC2). 0.30.x and earlier remain at rpm.dagnode.com and
