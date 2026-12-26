@@ -694,9 +694,9 @@ stub_curl_errors='curl() { case "${*: -1}" in
     *nodejs*) printf "curl: (6) Could not resolve host: nodejs.org\n" >&2; return 6 ;;
     *) return 0 ;; esac; }'
 rm -f "${CURL_LOG}"
-out="$(run_preflight "$(stub_curl "")" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/)"
+out="$(run_preflight "$(stub_curl "")" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/)"
 if [[ "${out}" == *"NO SUCH FUNCTION"* ]]; then
-    fail "the helper does not define preflight_network when sourced"
+    fail "the helper does not define _ai_tools_bootstrap__check_download_hosts when sourced"
 elif grep -qx 'rc=0' <<<"${out}" && ! grep -q 'MSG-S8B6' <<<"${out}"; then
     pass "every host answering passes the network check in silence"
 else
@@ -709,7 +709,7 @@ else
     fail "the probe's shape: $(tr '\n' '|' < "${CURL_LOG}")"
 fi
 rm -f "${CURL_LOG}"
-out="$(run_preflight "$(stub_curl nodejs.org)" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/)"
+out="$(run_preflight "$(stub_curl nodejs.org)" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/)"
 assert_msg MSG-S8B6 "${out}" "a host that does not answer is reported under the offline code"
 if grep -qx 'rc=1' <<<"${out}" && ! grep -qF 'registry.npmjs.org' <<<"${out}" \
         && grep -qxF 'ai-tools-bootstrap: warn: network: no answer from https://nodejs.org/dist/ -- curl exited 7' <<<"${out}"; then
@@ -717,7 +717,7 @@ if grep -qx 'rc=1' <<<"${out}" && ! grep -qF 'registry.npmjs.org' <<<"${out}" \
 else
     fail "offline warning: ${out}"
 fi
-out="$(run_preflight "${stub_curl_errors}" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/ \
+out="$(run_preflight "${stub_curl_errors}" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/ \
     https://raw.githubusercontent.com/nvm-sh/nvm/ https://answers.example/)"
 if [[ "$(grep -cx 'MSG-Z8Q9' <<<"${out}")" == 2 && "$(grep -cF 'update-crypto-policies --show' <<<"${out}")" == 2 ]] \
         && grep -qxF 'ai-tools-bootstrap: warn: network: TLS negotiation failed for https://registry.npmjs.org/ -- curl: (35) TLS connect error: handshake failure' <<<"${out}" \
@@ -780,7 +780,7 @@ else
     # The two preflight checks sit after the refusal and before the residue step, which reads the tree as the account;
     # the install step is gated on the network check's answer.
     ownership_line="$(grep -n -m1 -E '^preflight_toolchain_ownership ' "${SCRIPT}" | cut -d: -f1)" || true
-    network_line="$(grep -n -m1 -E '^preflight_network ' "${SCRIPT}" | cut -d: -f1)" || true
+    network_line="$(grep -n -m1 -E '^_ai_tools_bootstrap__check_download_hosts ' "${SCRIPT}" | cut -d: -f1)" || true
     install_line="$(grep -n -m1 -E '^\(\( _online \)\) && ai_tools_sandbox_exec__run_as_sandbox ' "${SCRIPT}" | cut -d: -f1)" || true
     if [[ -z "${ownership_line}" || -z "${network_line}" || -z "${install_line}" ]]; then
         fail "the ownership check, the network check or the gated install is no longer where this reads it (ownership -> ${ownership_line:-none}, network -> ${network_line:-none}, install -> ${install_line:-none})"
@@ -926,14 +926,14 @@ else
     fi
 fi
 
-# ── configure_git_identity: the gitconfig's attributes after the identity write ──────────────────
+# ── _ai_tools_bootstrap__configure_git_identity: the gitconfig's attributes after the identity write ──────────────────
 # The write is `git config --file` over /opt/ai-tools/.gitconfig, a readonly path this file cannot redirect,
 # so the order is read from the function's text: the control-plane applier follows the last write, and no bare chown
 # or chmod is left to restore owner and mode without the label. The applier itself is driven in unit/control-plane.sh.
 section "ai-tools-admin system bootstrap: the git identity write restores the gitconfig's label (unit)"
 if [[ ! -d "${ROOT}/.git" || ! -r "${SCRIPT}" ]]; then
     skip "the identity write's applier" "not a checkout, so the helper cannot be read from the repository"
-elif read_functions identity_body "${SCRIPT}" configure_git_identity; then
+elif read_functions identity_body "${SCRIPT}" _ai_tools_bootstrap__configure_git_identity; then
     # The patterns are the function's own text, so the expansions in them are literal (SC2016).
     # shellcheck disable=SC2016
     email_line="$(grep -n -m1 -F 'git config --file "${gc}" user.email' <<<"${identity_body}" | cut -d: -f1)" || true
@@ -948,18 +948,18 @@ elif read_functions identity_body "${SCRIPT}" configure_git_identity; then
         fail "the applier (${restore_line}) runs before the identity write (${email_line})"
     fi
     if grep -qE '^[[:space:]]*(chown|chmod)[[:space:]].*"\$\{gc\}"' <<<"${identity_body}"; then
-        fail "configure_git_identity still sets the gitconfig's owner or mode itself, apart from the applier"
+        fail "_ai_tools_bootstrap__configure_git_identity still sets the gitconfig's owner or mode itself, apart from the applier"
     else
-        pass "configure_git_identity leaves owner and mode to the applier"
+        pass "_ai_tools_bootstrap__configure_git_identity leaves owner and mode to the applier"
     fi
 fi
 
-# ── configure_git_identity: a gitconfig git cannot read ──────────────────────────────────────────
+# ── _ai_tools_bootstrap__configure_git_identity: a gitconfig git cannot read ──────────────────────────────────────────
 # Driven over a fixture copy of the function, its library load and its question stubbed: the question answers "adopt",
 # the choice that writes, so a step that went on past a failed read would change the fixture. A file without the keys is
 # the control that reaches the question.
 section "ai-tools-admin system bootstrap: a gitconfig git cannot read ends the identity step (unit)"
-if read_functions identity_functions "${HELPER}" _ai_tools_bootstrap__read_git_config_error configure_git_identity warn log sanitize_message_text; then
+if read_functions identity_functions "${HELPER}" _ai_tools_bootstrap__read_git_config_error _ai_tools_bootstrap__configure_git_identity warn log sanitize_message_text; then
     # Root reads a file of any mode, so a run of the suite drives the step as the projects user.
     identity_runner=()
     if (( EUID == 0 )); then identity_runner=(runuser -u "${PROJECTS_USER}" --); fi
@@ -985,7 +985,7 @@ if read_functions identity_functions "${HELPER}" _ai_tools_bootstrap__read_git_c
             require_msg_lib() { :; }; getent() { printf "op:x:1:1::%s/op:/bin/bash\n" "${SANDBOX_HOME}"; }
             ai_tools_msg__block() { :; }; ai_tools_msg__pick() { echo ASKED >&2; echo 1; }
             ai_tools_control_plane__restore_file_attributes() { :; }
-            configure_git_identity; echo "rc=$?"' _ "${identity_functions}" "${home}" 2>&1)" || IDENTITY_OUT+=" ended $?"
+            _ai_tools_bootstrap__configure_git_identity; echo "rc=$?"' _ "${identity_functions}" "${home}" 2>&1)" || IDENTITY_OUT+=" ended $?"
         IDENTITY_CHANGED=yes
         if [[ "$(stat -c '%i %a %s' "${home}/.gitconfig" 2>&1 || true)" == "${before}" ]]; then IDENTITY_CHANGED=no; fi
     }

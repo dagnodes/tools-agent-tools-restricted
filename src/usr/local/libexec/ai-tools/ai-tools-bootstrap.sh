@@ -143,17 +143,16 @@ _ai_tools_bootstrap__read_git_config_error() {
     printf '%s\n' "${output:-git exited ${status}}"
 }
 
-# configure_git_identity: offer to set the sandbox git identity -- the name/email the agent authors commits with --
-# in the shared control-plane gitconfig. install.sh / the RPM %post seed a safe default (ai-tools@<domain-or-hostname>);
-# this is the one interactive point both install flows share (an RPM %post cannot prompt), so the operator can adopt
-# their own git identity, keep the default, or edit the file by hand. Runs only when the control plane is present
-# (the gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig to configure and skips. Past that gate
-# msg.lib is deployed, so it is REQUIRED like every other prompting consumer (a missing lib is a broken install
-# and dies, not a silent skip); an unattended run keeps the default via msg.lib's no-tty path. A gitconfig git
-# cannot read ends the step before the question, with no write: the identity in it is not known, and a write would fail
-# the same
-# way.
-configure_git_identity() {
+# _ai_tools_bootstrap__configure_git_identity: offer to set the sandbox git identity -- the name/email the agent authors
+# commits with -- in the shared control-plane gitconfig. install.sh / the RPM %post seed a safe default
+# (ai-tools@<domain-or-hostname>); this is the one interactive point both install flows share (an RPM %post
+# cannot prompt), so the operator can adopt their own git identity, keep the default, or edit the file by hand. Runs
+# only when the control plane is present (the gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig
+# to configure and skips. Past that gate msg.lib is deployed, so it is REQUIRED like every other prompting consumer
+# (a missing lib is a broken install and dies, not a silent skip); an unattended run keeps the default via msg.lib's
+# no-tty path. A gitconfig git cannot read ends the step before the question, with no write: the identity in it
+# is not known.
+_ai_tools_bootstrap__configure_git_identity() {
     local gc="${SANDBOX_HOME}/.gitconfig"
     command -v git >/dev/null 2>&1 \
         || { log "git not found -- set the sandbox commit identity in ${gc} by hand"; return 0; }
@@ -674,12 +673,13 @@ preflight_toolchain_ownership() {
     return 1
 }
 
-# preflight_network <url>... -- return 0 when every URL answers over HTTPS within the timeout, whatever its status,
-# and 1 after a warning for each that did not, carrying the first line curl printed. An answer of any status proves
-# the route; a resolve failure, a refused connection or a timeout is what an offline host reports. A TLS negotiation
-# or a certificate check that failed (curl 35, 60) follows a connection that was made, so its warning names the host's
-# crypto policy, which decides what this host accepts from a server. The caller decides what an offline run still does.
-preflight_network() {
+# _ai_tools_bootstrap__check_download_hosts <url>... -- return 0 when every URL answers over HTTPS within the timeout,
+# whatever its status, and 1 after a warning for each that did not, carrying the first line curl printed. An answer
+# of any status proves the route; a resolve failure, a refused connection or a timeout is what an offline host reports.
+# A TLS negotiation or a certificate check that failed (curl 35, 60) follows a connection that was made, so its warning
+# names the host's crypto policy, which decides what this host accepts from a server. The caller decides what an offline
+# run still does.
+_ai_tools_bootstrap__check_download_hosts() {
     local url curl_output curl_error tls_failure
     local -i curl_status failed_count=0
     for url in "$@"; do
@@ -813,7 +813,7 @@ preflight_toolchain_ownership "${SANDBOX_HOME}" "${SANDBOX_USER}" "${SANDBOX_GRO
 _network_urls=(https://registry.npmjs.org/ https://nodejs.org/dist/)
 [[ -s "${NVM_DIR}/nvm.sh" ]] || _network_urls+=(https://raw.githubusercontent.com/nvm-sh/nvm/)
 _online=1
-preflight_network "${_network_urls[@]}" || _online=0
+_ai_tools_bootstrap__check_download_hosts "${_network_urls[@]}" || _online=0
 (( _ownership_ok )) || die "the toolchain's ownership must be restored before this run can read it (see above) -- no package was installed or removed"
 
 # 1. Sandbox account + home. `--system`: no aging, low uid; /sbin/nologin + locked password:
@@ -894,8 +894,9 @@ fi
 #    passed via `env`, never by this script. PROFILE=/dev/null directs nvm's installer to append
 #    its init lines to a discard sink instead of the root-owned home profile. Existing nvm/Node
 #    are reused (idempotent); all writes land within the pre-created .nvm/.npm subtrees. An offline
-#    run (preflight_network read no route) reuses a toolchain that is installed as it is, and ends
-#    here where none is: the download is the one step this command cannot make without the network.
+#    run (_ai_tools_bootstrap__check_download_hosts read no route) reuses a toolchain that is installed
+#    as it is, and ends here where none is: the download is the one step this command cannot make without
+#    the network.
 #    npm's cache is emptied first, inside the same step, through the cache remover.
 _cache_cleanup_lib=/usr/local/lib/ai-tools/cache-cleanup.lib.sh
 if (( ! _online )); then
@@ -918,8 +919,7 @@ fi
 set -euo pipefail
 if [ ! -s "${NVM_DIR}/nvm.sh" ]; then
     # Fetched whole, then run: piped to bash, the part of a transfer that was cut short runs. It goes to a file, which
-    # curl truncates before a retry. The installer does not read input, and this shell's
-    # stdin is the rest of this script.
+    # curl truncates before a retry. The installer does not read input, and this shell's stdin holds the lines after it.
     nvm_installer="$(mktemp)"
     trap 'rm -f -- "${nvm_installer}"' EXIT
     curl -fsSL --retry 3 -o "${nvm_installer}" "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh"
@@ -1190,7 +1190,7 @@ report_required_dac_only_state
 
 # Sandbox git commit identity (control-plane gitconfig). Offered here as the shared interactive step; skipped cleanly
 # when the control plane is not yet in place.
-configure_git_identity
+_ai_tools_bootstrap__configure_git_identity
 
 # 6. Say which enrolled operators a `claude` typed in their shell does not reach the sandbox
 #    through. Last, so the reading covers the wrapper and the agents this run has just installed.
