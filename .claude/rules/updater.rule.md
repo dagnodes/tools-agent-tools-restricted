@@ -73,8 +73,7 @@ and captures the initial control plane in a root-private git repo. It is the one
 command rather than an RPM scriptlet (which must succeed offline). It is idempotent: an existing account, nvm install,
 or Node version is reused. It enables the `nvm-update.timer` in that account's instance (best-effort),
 so the maintenance schedule is live once the toolchain exists. Root starts the timer over the machine transport
-(`systemctl --user -M SANDBOX_USER@.host`), the route the system bus authorizes for root; a `sudo -u` call
-on the account's own bus is refused there even while the manager is healthy ([cli](cli.rule.md)).
+(`systemctl --user -M SANDBOX_USER@.host`), the route the system bus authorizes for root ([cli](cli.rule.md)).
 
 **It offers the entrypoint requirement where confinement is in force** (`offer_launch_requirements`). On a host
 where SELinux is enforcing and the `ai_tools` module is loaded, it asks once, through `ai_tools_msg__confirm` defaulting
@@ -558,13 +557,26 @@ and the listing keep a running session working; the walk is what makes the remov
 -- the account opens the file, so it can -- delays a cleanup by at most the bound or skips it, and reaches only its own
 account's cache, removed without following a link.
 
-**The listing goes through the account's own user bus, which refuses a process root switched into the account.**
-`ai-tools-run` is started through `sudo`, and cannot take the machine transport `install.sh` and the status reports
-reach that manager with, since it runs as the account; on a host whose bus refuses it, every launch reads the listing
-as `unknown` and records each due group `skipped (unknown)`, so the launch-timed caches are not removed and both reports
-show them `overdue`, which does not count toward the exit status. The direction is toward less removal: a launch
-does not remove a cache it could not check, and the nightly removal of npm's content cache does not read the listing.
-`integration/ai-tools-run.sh` records the refusal with the manager's error rather than failing.
+**The listing goes through the account's own user bus.** `ai-tools-run` runs as the account, so it cannot take
+the machine transport `install.sh` and the status reports reach that manager with. What a launch does with it follows
+from the admission lock:
+
+| The lock | The launch |
+|---|---|
+| taken exclusive | asks the bus, and is the cleaner where the count is zero |
+| taken shared | takes the lock as another session, and does not ask |
+| not taken within the bound | does not ask, and does not remove a group |
+
+A launch removes a due group only as the cleaner, so a bus that does not answer costs a removal and never makes one,
+and the nightly removal of npm's content cache does not read the listing. The reason goes into the group's record,
+`sessions` or `unknown`, where the state file could be read and written within the bound. Both reports render the record
+they find, and show a group left in place as `overdue` past the library's attention age.
+
+A bus that does not answer is a fault of the host. `integration/ai-tools-run.sh` asks where the account's bus socket
+exists, and fails over a listing that does not answer. One cause is measured, on an el10 host with systemd 257:
+`systemd/private` under the account's runtime directory had been replaced, the manager and its sessions ran
+on, and `sudo systemctl --user -M SANDBOX_USER@.host daemon-reexec` opened the socket again with the sessions running.
+The test prints that command as the remedy for that cause.
 
 **A link is a finding where its producer writes none** (`MSG-J4Y8`). The declaration records per group whether its
 producer writes links, so a link in a group whose producer writes none was planted or left by a broken copy of the home.
@@ -1204,13 +1216,6 @@ published is the more serious finding, and it is the line the run ends on, after
   itself](#the-run-classifies-itself-ok-skipped-or-failed)).
 
 ## Deferred
-
-**Reading the sessions without the user bus.** The launch-timed cleanup cannot read the listing where the account's user
-bus refuses the shim ([Removing a cache under the sandbox home](#removing-a-cache-under-the-sandbox-home) has
-the effect). Two replacements are weighed: counting the session units' cgroups under the account's `user@<uid>.service`,
-the tree `ai-tools-stop` finds sessions in, which does not need a bus; or moving the launch-timed groups
-to an administrator command that runs as root, refuses while a session runs, and removes through the same remover
-as the sandbox account, which drops the admission lock and the launch step.
 
 **Pinning the registry signing key.** Fetching the keys each run detects a mirror or cache that serves a tampered
 package without the real signature, but not a fully compromised primary registry that serves a forged package,

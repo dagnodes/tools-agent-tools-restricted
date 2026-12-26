@@ -1521,12 +1521,10 @@ fi
 # where the manager answers, it answers with a count, and a glob no unit matches counts none. Which states count is
 # the unit file's table over fixture rows; a unit started to be listed is what no automated file makes.
 #
-# Where the account's own bus refuses a process root switched into it -- the refusal integration/systemd.sh
-# and install.sh reach the manager around with the machine transport, which the shim cannot use, since it runs
-# as the account -- both readings are `unknown`. That is the shipped limitation: every launch then skips
-# the launch-timed caches, a removal does not happen, and the Caches section shows them overdue for information
-# (updater.rule.md). It is recorded with `note` and the manager's error, not failed. Any other reading -- one unknown
-# beside a count, a count for the unmatched glob, an empty reading -- is a reader that disagrees with itself, and fails.
+# A manager that does not answer reads `unknown` twice, and is a failure: the launch that would clean the launch-timed
+# caches then skips them (updater.rule.md). The failure names the manager's error, and the command that ended the one
+# cause met so far, a socket another process had replaced. Any other reading -- one unknown beside a count, a count
+# for the unmatched glob, an empty reading -- is a reader that disagrees with itself.
 crun_sandbox_uid="$(id -u "${SANDBOX_USER}" 2>/dev/null || true)"
 if [[ ! -r /usr/local/lib/ai-tools/cache-cleanup.lib.sh ]]; then
     skip "the live session listing" "cache-cleanup.lib.sh is not installed"
@@ -1548,8 +1546,7 @@ else
             /usr/bin/timeout 5 /usr/bin/systemctl --user list-units --type=service --all --plain --no-legend >/dev/null
             printf " (exit %s)" "$?"' _ "${crun_sandbox_uid}" 2>&1 || true)"
         crun_listing_error="${crun_listing_error//$'\n'/ }"
-        note "the sandbox account's bus refuses the session listing, so no launch cleans the launch-timed caches on this host -- the shipped limitation" \
-            "systemctl --user as the account: ${crun_listing_error:0:300}"
+        fail "the sandbox account's manager does not answer the session listing, so the launch-timed caches are not cleaned: ${crun_listing_error:0:300} -- where the manager's socket was replaced, this opens it again: sudo systemctl --user -M ${SANDBOX_USER}@.host daemon-reexec"
     else
         fail "the live session listing read neither a count and a zero nor a refusal: '${crun_listing}'"
     fi
