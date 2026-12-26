@@ -587,6 +587,173 @@ fi
 export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
 
 
+# ── A secret-named directory inside a project, given as the target ───────────────────────────
+# MSG-X6F8 is for a project's own directory. A secret-named directory under a project is locked as the project's
+# lockdown locks it: the preview lists it and does not change a path, and the apply takes it from the sandbox group's
+# reach to the operator's, the setgid bit and the ACL entries with it. Each path's owner, group, whole mode and ACL are
+# read before and after, so a sibling that took a change fails the case.
+section "ai-tools-lockdown: a secret-named directory inside a project is a target"
+access_of() {  # <path>... : owner, group, whole mode and ACL of each path
+    local path
+    for path in "$@"; do stat -c '%n %U:%G %a' -- "${path}"; getfacl -cp -- "${path}"; done
+}
+# share_tree <root>: the tree as a claim leaves it, in the sandbox group with the setgid bit and the group's ACL
+# entries.
+share_tree() {
+    chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "$1"
+    find "$1" -type d -exec chmod 2770 {} +
+    find "$1" -type f -exec chmod 0660 {} +
+    setfacl -R -m "group:${SANDBOX_GROUP}:rwX" "$1"
+    find "$1" -type d -exec setfacl -d -m "group:${SANDBOX_GROUP}:rwx" {} +
+}
+if ! command -v setfacl >/dev/null 2>&1; then
+    skip_required "a secret-named directory inside a project" "setfacl is not installed"
+else
+    sub="${TESTDIR}/sub-project"
+    mkdir -p "${sub}/secrets" "${sub}/src"
+    : > "${sub}/secrets/.env"; : > "${sub}/secrets/notes.txt"; : > "${sub}/src/app.py"; : > "${sub}/src/.env"
+    share_tree "${sub}"
+    mk_allowlist "@ ${sub}"
+    locked_paths=( "${sub}/secrets" "${sub}/secrets/.env" )
+    kept_paths=( "${sub}" "${sub}/secrets/notes.txt" "${sub}/src" "${sub}/src/app.py" "${sub}/src/.env" )
+    locked_before="$(access_of "${locked_paths[@]}")"; kept_before="$(access_of "${kept_paths[@]}")"
+    probe_agent_access r "${sub}/secrets/.env"
+    if [[ "${AGENT_ACCESS}" == granted && "$(stat -c '%G %a' -- "${sub}/secrets")" == "${SANDBOX_GROUP} 2770" ]]; then
+        pass "control: the sandbox account reads the secret in that directory before the lockdown"
+    else
+        fail "control: the sandbox account's read is ${AGENT_ACCESS} (${AGENT_ACCESS_FAULT:-no fault}) before the lockdown -- the rows below prove nothing"
+    fi
+    run_ld / "${TESTDIR}/sub-dry" --dry-run -- "${sub}/secrets"
+    if (( LD_RC == 0 )) && [[ "$(access_of "${locked_paths[@]}")" == "${locked_before}" && "$(access_of "${kept_paths[@]}")" == "${kept_before}" ]] \
+            && grep -qxF "  [dir]  ${sub}/secrets" "${TESTDIR}/sub-dry" && grep -qxF "  [file] ${sub}/secrets/.env" "${TESTDIR}/sub-dry"; then
+        pass "the preview over a secret-named directory inside a project lists it and changes no owner, mode or ACL"
+    else
+        fail "the preview over ${sub}/secrets: rc=${LD_RC}: $(tr '\n' '|' < "${TESTDIR}/sub-dry")"
+    fi
+    run_ld / "${TESTDIR}/sub-apply" --yes -- "${sub}/secrets"
+    if (( LD_RC == 0 )) && [[ "$(stat -c '%U:%G %a' -- "${locked_paths[@]}")" \
+            == "${PROJECTS_USER}:${PROJECTS_GROUP} 700"$'\n'"${PROJECTS_USER}:${PROJECTS_GROUP} 600" ]] \
+            && ! grep -q "group:${SANDBOX_GROUP}:" <<<"$(access_of "${locked_paths[@]}")"; then
+        pass "the apply seals it at 0700 and the secret-named file in it at 0600, both the operator's, with no setgid bit and no entry of the sandbox group"
+    else
+        fail "the apply over ${sub}/secrets: rc=${LD_RC}, $(access_of "${locked_paths[@]}" | tr '\n' '|'): $(tr '\n' '|' < "${TESTDIR}/sub-apply")"
+    fi
+    probe_agent_access r "${sub}/secrets/.env"
+    if [[ "${AGENT_ACCESS}" == denied ]]; then
+        pass "the sandbox account does not read the secret after it"
+    else
+        fail "the sandbox account's read after the lockdown is ${AGENT_ACCESS} (${AGENT_ACCESS_FAULT:-no fault})"
+    fi
+    if [[ "$(access_of "${kept_paths[@]}")" == "${kept_before}" ]]; then
+        pass "the project, a sibling with a secret of its own and an ordinary file in the target are as they were"
+    else
+        fail "a path the lockdown does not name changed: $(diff <(printf '%s\n' "${kept_before}") <(access_of "${kept_paths[@]}") | tr '\n' '|')"
+    fi
+
+    # A project registered inside another keeps the refusal, in a plain run and under `--gate`: its own line comes
+    # after the line of the project that covers it, so a reading that stops at the first covering line would seal it.
+    # A project whose line names it through a link is the same directory, read by its real path.
+    nested="${sub}/tokens"
+    mkdir -p "${nested}/src" "${TESTDIR}/linked/secrets"
+    : > "${nested}/.env"; : > "${TESTDIR}/linked/secrets/.env"
+    share_tree "${nested}"; share_tree "${TESTDIR}/linked"
+    ln -s "${TESTDIR}/linked/secrets" "${TESTDIR}/linked-project"
+    mk_allowlist "@ ${sub}" "  @ ${nested}" "@ ${TESTDIR}/linked-project"
+    # refused_whole <label> <root> <arg>... : the run exits 1 under the refusal's code with every path under <root>
+    # as it was.
+    refused_whole() {
+        local label="$1" root="$2" root_before; shift 2
+        root_before="$(access_of "${root}" "${root}/.env")"
+        run_ld / "${TESTDIR}/refused-out" "$@" -- "${root}"
+        if (( LD_RC == 1 )) && [[ "$(access_of "${root}" "${root}/.env")" == "${root_before}" ]]; then
+            pass "${label} exits 1 with no owner, mode or ACL changed"
+        else
+            fail "${label}: rc=${LD_RC}, $(access_of "${root}" "${root}/.env" | tr '\n' '|')"
+        fi
+        assert_msg MSG-X6F8 "$(cat "${TESTDIR}/refused-out")" "${label} is refused under the project directory's code"
+    }
+    refused_whole "a secret-named project registered after the project that contains it" "${nested}" --yes
+    refused_whole "the same nested project under --gate" "${nested}" --gate --yes
+    refused_whole "a secret-named project whose line names it through a link" "${TESTDIR}/linked/secrets" --yes
+
+    # A project one operator registers inside another operator's. The owner is resolved from the disk: a directory
+    # the sandbox account holds goes to the operator who owns its parent, whose registry does not name it, so a reading
+    # of the resolved registry alone would seal one operator's project for the other. Both owners are driven over a copy
+    # of the helper whose registry lookup names a fixture file per operator, since a second account's home
+    # is not a fixture.
+    shared="${TESTDIR}/shared"; inner="${shared}/secrets"
+    mkdir -p "${inner}/src"; : > "${inner}/.env"; share_tree "${shared}"
+    second_operator=nobody
+    printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ ${shared}" > "${TESTDIR}/registry-first"
+    printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ ${inner}" > "${TESTDIR}/registry-second"
+    awk -v first="${TESTDIR}/registry-first" -v second="${TESTDIR}/registry-second" '{ print }
+        /^source "\$\{OPERATOR_LIB\}"/ {
+            print "ai_tools_operator__get_allowlist_path() { if [[ \"$2\" == primary ]]; then printf %s \"" first "\"; else printf %s \"" second "\"; fi; }" }' \
+        "${HELPER}" > "${TESTDIR}/lockdown-two-operators"
+    printf 'OPERATORS="%s %s"\n' "${PROJECTS_USER}" "${second_operator}" > "${TESTDIR}/operator.conf"
+    # run_two_operators <arg>... : that copy as root's helper runs, its status in LD_RC and its output in two-out.
+    run_two_operators() {
+        ( cd / && /usr/bin/bash -p "${TESTDIR}/lockdown-two-operators" "$@" ) < /dev/null > "${TESTDIR}/two-out" 2>&1 && LD_RC=0 || LD_RC=$?
+    }
+    for inner_owner in "${second_operator}" "${SANDBOX_USER}"; do
+        chown -R "${inner_owner}:${SANDBOX_GROUP}" "${inner}"
+        chmod 2770 "${inner}" "${inner}/src"
+        inner_before="$(access_of "${inner}" "${inner}/.env")"
+        for run_form in "--yes" "--gate --yes"; do
+            read -ra run_args <<<"${run_form}"
+            run_two_operators "${run_args[@]}" -- "${inner}"
+            if (( LD_RC == 1 )) && grep -qxF MSG-X6F8 "${TESTDIR}/two-out" && [[ "$(access_of "${inner}" "${inner}/.env")" == "${inner_before}" ]]; then
+                pass "another operator's secret-named project, held by ${inner_owner}, is refused under ${run_form} with no owner, mode or ACL changed"
+            else
+                fail "another operator's project held by ${inner_owner} under ${run_form}: rc=${LD_RC}, $(stat -c '%U:%G %a' "${inner}"): $(tr '\n' '|' < "${TESTDIR}/two-out" | cut -c1-300)"
+            fi
+        done
+    done
+    # The same lockdown started at the directory that holds the other operator's project, which no registry names:
+    # the lock would close that directory to the operator whose project is in it.
+    printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ ${inner}/src" > "${TESTDIR}/registry-second"
+    : > "${inner}/src/.env"
+    chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${inner}"; chown -R "${second_operator}:${SANDBOX_GROUP}" "${inner}/src"
+    chmod 2770 "${inner}" "${inner}/src"; chmod 0600 "${inner}/src/.env"
+    inner_before="$(access_of "${inner}" "${inner}/.env" "${inner}/src" "${inner}/src/.env")"
+    run_two_operators --yes -- "${inner}"
+    if (( LD_RC == 1 )) && grep -qxF MSG-R8D5 "${TESTDIR}/two-out" && grep -qF "${inner}/src of the operator ${second_operator}, and locking it for ${PROJECTS_USER} would block that operator's access" "${TESTDIR}/two-out" \
+            && grep -qF 'lock individual secret files outside that project by name: atr projects secrets lock <file>' "${TESTDIR}/two-out" \
+            && [[ "$(access_of "${inner}" "${inner}/.env" "${inner}/src" "${inner}/src/.env")" == "${inner_before}" ]]; then
+        pass "a secret-named directory holding another operator's project is refused naming both, with no owner, mode or ACL changed"
+    else
+        fail "a directory holding another operator's project: rc=${LD_RC}, $(stat -c '%U:%G %a' "${inner}" "${inner}/src/.env" | tr '\n' ' '): $(tr '\n' '|' < "${TESTDIR}/two-out" | cut -c1-300)"
+    fi
+    printf '%s\n' "# ai-tools-project-registry-format: 1.0" "@ ${TESTDIR}/linked" > "${TESTDIR}/registry-second"
+    run_two_operators --yes -- "${inner}"
+    if (( LD_RC == 0 )) && [[ "$(stat -c '%U %a' "${inner}")" == "${PROJECTS_USER} 700" ]]; then
+        pass "control: the same directory, named by neither registry, is locked to the operator who holds the project"
+    else
+        fail "control: a directory neither registry names: rc=${LD_RC}, $(stat -c '%U:%G %a' "${inner}"): $(tr '\n' '|' < "${TESTDIR}/two-out" | cut -c1-300)"
+    fi
+
+    # A target the walk prunes: with a pattern that matches one of git's own directories, the run would find no path
+    # and exit 0 over a directory it left open.
+    mkdir -p "${sub}/.git/logs"; : > "${sub}/.git/logs/HEAD"; share_tree "${sub}/.git"
+    mk_allowlist "@ ${sub}"
+    printf 'logs\nsecrets\n' > "${TESTDIR}/patterns-logs"; export AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/patterns-logs"
+    logs_before="$(access_of "${sub}/.git/logs" "${sub}/.git/logs/HEAD")"
+    run_ld / "${TESTDIR}/logs-out" --yes -- "${sub}/.git/logs"
+    if (( LD_RC == 1 )) && [[ "$(access_of "${sub}/.git/logs" "${sub}/.git/logs/HEAD")" == "${logs_before}" ]]; then
+        pass "a target among the .git directories the walk prunes exits 1, with no owner, mode or ACL changed"
+    else
+        fail "a target the walk prunes: rc=${LD_RC}: $(tr '\n' '|' < "${TESTDIR}/logs-out")"
+    fi
+    assert_msg MSG-F3R7 "$(cat "${TESTDIR}/logs-out")" "that target is refused under a code of its own"
+    if grep -qF 'lockdown skips .git/objects, .git/refs and .git/logs -- no path was locked or changed; check who can read this directory' "${TESTDIR}/logs-out"; then
+        pass "the refusal says what the lockdown skips and what to check"
+    else
+        fail "the refusal of a pruned target: $(tr '\n' '|' < "${TESTDIR}/logs-out")"
+    fi
+    export AI_TOOLS_SECRET_PATTERNS_FILE="${SHIPPED_SET_FILE}"
+fi
+
+
 # ── The apply, its question and `--gate`, byte for byte ────────────────────────────────────
 # What the apply prints, the question it asks and what `--gate` prints are each compared whole with the expected text,
 # with the exit status, so a line the dry run's preview adds does not reach them. The dry run's stdout is compared

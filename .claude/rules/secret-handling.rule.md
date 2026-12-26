@@ -260,12 +260,20 @@ clone and the step that opens the clone to the agent group; a declined or failed
 Which steps count as widening, and how a clone stays private under a guard `CLAUDE.md` until a resume passes the gate,
 are [ref-section-u5h3](cli.rule.md#ref-section-u5h3) and [ref-section-u9a9](cli.rule.md#ref-section-u9a9).
 
-`ai-tools-lockdown` refuses a target that is itself secret-named (`MSG-X6F8`), after its registry checks and before its
-scan, with every mode as it was. The lock scan would otherwise list the root among its matches and seal it, and every
-claim walk skips a secret-named root, so no claim grants a path under it. That one refusal answers every claim, every
-clone and a `--for` claim, since each runs the gate as root with the owner's set, and the claim then ends as it does
-for any failed gate. A `!` line for the directory passes it, and exempts every path under it, which is the operator's
-decision about what the agent may read there; the refusal names that line and a rename.
+**A secret-named target is checked before the scan**, and a refusal leaves every mode as it was:
+
+| The target | Outcome |
+|---|---|
+| a project's own directory, in the registry of any enrolled operator, and every target of `--gate`, which is one by its calling contract | refused (`MSG-X6F8`): the lock scan would list the root among its matches and seal it, and every claim walk skips a secret-named root, so no claim grants a path under it |
+| one of the `.git` subtrees the walk prunes | refused (`MSG-F3R7`): the run would find no path and exit 0 |
+| a directory holding a project another operator registered | refused (`MSG-R8D5`): the lock gives the directory to the operator the run resolved, at `0700`, which blocks the other operator's access to that project |
+| any other directory inside a project | locked, as a lockdown of its project locks it |
+
+The first refusal answers every claim, every clone and a `--for` claim, since each runs the gate as root
+with the owner's set, and the claim then ends as it does for any failed gate. A `!` line for the directory passes it,
+and exempts every path under it, which is the operator's decision about what the agent may read there; the refusal names
+that line and a rename. A target that is not secret-named is not held to the third: a lockdown of a project locks every
+match under it for its own operator, those of a project another operator registered inside it among them.
 
 ## The lock and unlock of named paths: `ai-tools-secrets` <a id="ref-section-h6p4"></a>
 
