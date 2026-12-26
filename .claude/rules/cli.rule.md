@@ -304,6 +304,11 @@ view, the file sink being the authoritative one ([logging](logging.rule.md)).
   The observed absences — no `journalctl`, no sandbox account (`getent` exit 2: no session ran), no audit daemon,
   no SELinux, no `sesearch` — are printed as the reading each is, and leave the exit alone.
 
+  **The two sources a session can fill are read to a cap** ([ref-section-g4k3](records.rule.md#ref-section-g4k3)):
+  the launch refusals and the kernel's records, an agent's ordinary re-exec counted with the rest. A section
+  that stopped there keeps the oldest matches and prints the query that reads its whole window, the page does not call
+  the window clean, and the run exits 4, or 5 where a source also failed.
+
   **It reports events, never current state.** Each line is something that *happened* between two points in time,
   and a condition recorded here may have been resolved since, so the report closes by naming `status`
   (and `atr admin system entrypoints relabel`) as what answers *now* rather than re-verifying a finding itself: knowing

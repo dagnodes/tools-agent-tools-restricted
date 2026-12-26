@@ -44,12 +44,17 @@
 # file, and a record whose timestamp date(1) refuses are each a reading that could not be made. Every such reading is
 # named on the page, the run exits 5, and the clean headline is not printed.
 #
+# THE TWO SOURCES THE SANDBOX ACCOUNT CAN FILL ARE READ TO A CAP. A session writes a journal line for each launch it
+# tries and a kernel record for each tool an agent runs through its own binary, so each of those collectors keeps
+# _AI_TOOLS_AUDIT__MATCH_CAP matches and stops there (records.rule.md, ref-section-g4k3). A section that stopped there
+# says so with the query that reads the whole window, the run exits 4, and the window is not called clean.
+#
 # Usage:  ai-tools-audit [--since <when>]        <when> is anything date(1) parses
 #
 # Exit (ai-tools-records(5), EXIT STATUS):
 #         0 every source was read and the window does not hold a finding
 #         2 usage (an unknown option, or a `--since` value date(1) does not parse)
-#         4 a finding in the window, every source read
+#         4 a finding in the window, or a section that stopped at its cap, every source read
 #         5 a source could not be read, or the caller is not root: the report is incomplete
 #
 # Installed 750 root:root, so only root runs it. Its domain rule is cli.rule.md.
@@ -67,6 +72,12 @@ readonly FINDING_LEVELS='NOTICE|WARNING|ERROR'
 # Default window. Long enough to cover a weekend and a missed morning, short enough that the first run on a long-lived
 # host is not a wall of history the operator stops reading.
 readonly DEFAULT_SINCE='7 days ago'
+
+# How many matches of one source the report keeps. A match costs a few processes to parse, so the cap bounds the run's
+# time as well as its memory. Assigned without readonly, since the unit suite sources this file and lowers it.
+_AI_TOOLS_AUDIT__MATCH_CAP=2000
+# The status of a reading stage that stopped at the cap, which tells that stop from an upstream that ended.
+readonly _AI_TOOLS_AUDIT__STOPPED_AT_CAP=3
 
 readonly SANDBOX_USER='@SANDBOX_USER@'
 
@@ -170,6 +181,53 @@ captured_stderr() {
     ai_tools_log__sanitize "${text:0:200}"
 }
 
+# ── A collector that stops at the cap (records.rule.md, ref-section-g4k3) ─────────────────────
+# _ai_tools_audit__run_upstream <command>... -- run the program a capped collector reads, with SIGPIPE at its default.
+# A run a systemd unit starts inherits the signal ignored, and bash does not restore one it found ignored: the program
+# would then read on to the end of the window after the collector stopped, and the pipeline waits for it.
+_ai_tools_audit__run_upstream() { env --default-signal=PIPE -- "$@"; }
+
+# _ai_tools_audit__copy_lines_to_cap <cap> -- copy stdin's lines to stdout, <cap> + 1 at most, and return
+# _AI_TOOLS_AUDIT__STOPPED_AT_CAP after the last of those. Read under the C locale, since the account that writes
+# the lines chooses their bytes, and under UTF-8 `read` joins a line that ends in an unfinished character to the next.
+_ai_tools_audit__copy_lines_to_cap() {
+    local LC_ALL=C line
+    local -i cap="$1" copied=0
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        printf '%s\n' "${line}"
+        copied+=1
+        (( copied <= cap )) || return "${_AI_TOOLS_AUDIT__STOPPED_AT_CAP}"
+    done
+    return 0
+}
+
+# _ai_tools_audit__evaluate_stage_statuses <status>... -- return what a collector exits with, given the status of each
+# stage of its pipeline, the reading stage last: 0 where every stage exited 0, and where the reading stage stopped
+# at the cap and every stage before it exited 0 or by the closed pipe (141, or 143); otherwise the first status that is
+# neither.
+_ai_tools_audit__evaluate_stage_statuses() {
+    local status stopped=no
+    [[ "${!#}" != "${_AI_TOOLS_AUDIT__STOPPED_AT_CAP}" ]] || stopped=yes
+    for status in "${@:1:$#-1}"; do
+        case "${status}" in
+            0) ;;
+            141|143) [[ "${stopped}" == yes ]] || return "${status}" ;;
+            *) return "${status}" ;;
+        esac
+    done
+    [[ "${stopped}" == no ]] || return 0
+    return "${!#}"
+}
+
+# _ai_tools_audit__report_cut_section <what> <query> -- report the section under way as cut at the cap: <what> names its
+# records, and <query> reads the whole window. The query stays outside the frame, since the wrapping emitter would break
+# it across lines (msg.lib.sh).
+_ai_tools_audit__report_cut_section() {
+    ai_tools_msg__warn MSG-F5J6 \
+        "scan-capped: the audit stopped reading $1 at its limit of ${_AI_TOOLS_AUDIT__MATCH_CAP} -- later ones in this window are not listed"
+    printf '  %s\n    %s\n' "read the whole window with:" "$2"
+}
+
 # resolve_window -- normalize the window once, into CUTOFF_EPOCH and SINCE_DISPLAY. A value date(1) cannot parse is
 # refused rather than silently treated as "everything", which would turn a typo into a reassuring wall of old
 # findings.
@@ -248,13 +306,18 @@ collect_file_findings_from() {
 }
 
 # ── The secondary source: launch refusals, which only journald can hold ──────────────────────
-# list_launch_refusal_lines <sandbox-uid> -- PRINT the lines carrying `REFUSED:` among those ai-tools-run logged
-# under that uid since the cutoff, journalctl's stderr captured. The filter is a stage of the collector, so the reader
-# holds the refusals and not every line the account wrote under the tag; awk reads to the end and exits 0, so under this
-# file's `pipefail` the status is journalctl's.
+# list_launch_refusal_lines <sandbox-uid> <cap> -- PRINT the lines carrying `REFUSED:` among those ai-tools-run logged
+# under that uid since the cutoff, the oldest <cap> + 1 at most, journalctl's stderr captured. The filter is a stage
+# of the collector, so the reader holds the refusals and not every line the account wrote under the tag. It ends at its
+# next match after the stop, so a cut window whose later lines hold none is read to its end, as a window under the cap
+# is; a shell stage reading the journal itself would stop there, and would read every other window hundreds of times
+# slower. Exits as _ai_tools_audit__evaluate_stage_statuses decides, with journalctl's status where it failed.
 list_launch_refusal_lines() {
-    journalctl -q -t ai-tools-run "_UID=$1" --since "@${CUTOFF_EPOCH}" --no-pager --output=short-iso \
-        --output-fields=MESSAGE 2>"${STDERR_CAPTURE}" | LC_ALL=C awk 'index($0, "REFUSED:")'
+    local -a statuses=()
+    _ai_tools_audit__run_upstream journalctl -q -t ai-tools-run "_UID=$1" --since "@${CUTOFF_EPOCH}" --no-pager --output=short-iso \
+        --output-fields=MESSAGE 2>"${STDERR_CAPTURE}" | LC_ALL=C awk 'index($0, "REFUSED:")' \
+        | _ai_tools_audit__copy_lines_to_cap "$2" && statuses=( "${PIPESTATUS[@]}" ) || statuses=( "${PIPESTATUS[@]}" )
+    _ai_tools_audit__evaluate_stage_statuses "${statuses[@]}"
 }
 
 # collect_launch_refusals -- fill LAUNCH_REFUSALS with one `launch|<timestamp>|WARNING|<message>` per REFUSED line
@@ -268,9 +331,10 @@ list_launch_refusal_lines() {
 # exists: each is the reading, and the exit is untouched. A getent that failed for another reason, and a journalctl
 # that exited non-zero, are readings that could not be made. journalctl's short-iso line is
 # `<iso-stamp> <host> <tag>[<pid>]: <message>`; the stamp keeps its `T`, which the renderer splits the date out on.
-# journalctl is read as a collector (records.rule.md).
+# journalctl is read as a collector (records.rule.md) with a cap: past it the section keeps the oldest refusals,
+# and _AI_TOOLS_AUDIT__LAUNCH_REFUSAL_QUERY is set, to the query that reads the whole window.
 collect_launch_refusals() {
-    LAUNCH_REFUSALS=()
+    LAUNCH_REFUSALS=() _AI_TOOLS_AUDIT__LAUNCH_REFUSAL_QUERY=""
     command -v journalctl >/dev/null 2>&1 || return 0
     local sandbox_uid rc line entry_timestamp entry_message
     local -a lines=()
@@ -281,7 +345,11 @@ collect_launch_refusals() {
         *) note_unreadable "the sandbox account ${SANDBOX_USER} could not be resolved (getent exited ${rc}: $(captured_stderr))"
            return 0 ;;
     esac
-    ai_tools_records_base__read_collector lines rc list_launch_refusal_lines "${sandbox_uid}"
+    ai_tools_records_base__read_collector lines rc list_launch_refusal_lines "${sandbox_uid}" "${_AI_TOOLS_AUDIT__MATCH_CAP}"
+    if (( ${#lines[@]} > _AI_TOOLS_AUDIT__MATCH_CAP )); then
+        lines=( "${lines[@]:0:_AI_TOOLS_AUDIT__MATCH_CAP}" )
+        _AI_TOOLS_AUDIT__LAUNCH_REFUSAL_QUERY="sudo journalctl -t ai-tools-run _UID=${sandbox_uid} --since @${CUTOFF_EPOCH}"
+    fi
     for line in "${lines[@]}"; do
         [[ "${line}" =~ ^([^[:space:]]+)[[:space:]]+[^[:space:]]+[[:space:]]+[^:]+:[[:space:]]+(.*)$ ]] || continue
         entry_timestamp="${BASH_REMATCH[1]}"
@@ -535,10 +603,10 @@ avc_line_records_entrypoint_exec() {
     [[ "${line}" =~ (^|[[:space:]])tclass=file($|[[:space:]]) ]]
 }
 
-# parse_entrypoint_exec_records -- read ausearch's output on stdin and print one record per event. Separate
-# from the search so the suite drives the parser and the classification over fixture records, which is the half no test
-# can produce on a host: writing to the kernel trail is the one thing this section's evidence rests on nobody being able
-# to do.
+# parse_entrypoint_exec_records [<cap>] -- read ausearch's output on stdin and print one record per event, with <cap>
+# at most <cap> + 1, returning _AI_TOOLS_AUDIT__STOPPED_AT_CAP after the last of those. Separate from the search
+# so the suite drives the parser and the classification over fixture records, which is the half no test can produce
+# on a host: writing to the kernel trail is the one thing this section's evidence rests on nobody being able to do.
 #
 # Each event is a block of `type=` lines that a `----` separator ends. THE AVC LINE IS THE PREDICATE: a block is
 # a record of this section only where one of its AVC lines passes avc_line_records_entrypoint_exec, whatever else
@@ -552,14 +620,18 @@ avc_line_records_entrypoint_exec() {
 # `<no matches>` line is passed on as a `no-matches|` record, so the consumer can tell an empty window from a search
 # that failed with the same exit status.
 parse_entrypoint_exec_records() {
-    local line exe="" argv0="" pid="" ppid="" timestamp="" avc_path="" matched=no
+    local cap="${1:-}" line exe="" argv0="" pid="" ppid="" timestamp="" avc_path="" matched=no
+    local -i printed=0
     while IFS= read -r line; do
         case "${line}" in
             '<no matches>')
                 printf 'no-matches|\n' ;;
             ----*)
-                [[ "${matched}" == yes ]] \
-                    && emit_entrypoint_exec_record "${exe:-?}" "${argv0}" "${pid}" "${ppid}" "${timestamp}"
+                if [[ "${matched}" == yes ]]; then
+                    emit_entrypoint_exec_record "${exe:-?}" "${argv0}" "${pid}" "${ppid}" "${timestamp}"
+                    printed+=1
+                    [[ -z "${cap}" ]] || (( printed <= cap )) || return "${_AI_TOOLS_AUDIT__STOPPED_AT_CAP}"
+                fi
                 exe=""; argv0=""; pid=""; ppid=""; timestamp=""; matched=no ;;
             type=AVC*)
                 avc_line_records_entrypoint_exec "${line}" || continue
@@ -577,8 +649,12 @@ parse_entrypoint_exec_records() {
                 argv0="$(audit_string_field "${line}" a0)" ;;
         esac
     done
-    [[ "${matched}" == yes ]] \
-        && emit_entrypoint_exec_record "${exe:-?}" "${argv0}" "${pid}" "${ppid}" "${timestamp}"
+    # The last event ends with the input and not with a separator.
+    if [[ "${matched}" == yes ]]; then
+        emit_entrypoint_exec_record "${exe:-?}" "${argv0}" "${pid}" "${ppid}" "${timestamp}"
+        printed+=1
+        [[ -z "${cap}" ]] || (( printed <= cap )) || return "${_AI_TOOLS_AUDIT__STOPPED_AT_CAP}"
+    fi
     return 0
 }
 
@@ -648,8 +724,15 @@ render_entrypoint_section() {
         printf '  %s\n' "the count filters noise and no decision reads it: a caller chooses its own argv0,"
         printf '  %s\n' "and the record is written either way -- it is the record that is evidence"
     fi
+    if [[ -n "${_AI_TOOLS_AUDIT__ENTRYPOINT_EXEC_QUERY}" ]]; then
+        _ai_tools_audit__report_cut_section "entrypoint execs" "${_AI_TOOLS_AUDIT__ENTRYPOINT_EXEC_QUERY}"
+    fi
     if (( ${#ENTRYPOINT_EXEC_FINDINGS[@]} == 0 )); then
-        printf '  %s\n' "no agent entrypoint was started from inside a session in this window"
+        if [[ -n "${_AI_TOOLS_AUDIT__ENTRYPOINT_EXEC_QUERY}" ]]; then
+            printf '  %s\n' "no finding among the first ${_AI_TOOLS_AUDIT__MATCH_CAP} entrypoint execs"
+        else
+            printf '  %s\n' "no agent entrypoint was started from inside a session in this window"
+        fi
         return 0
     fi
     printf '\n'
@@ -663,12 +746,17 @@ render_entrypoint_section() {
     printf '    %s\n' "journalctl -t ai-tools-hook _UID=\$(id -u ${SANDBOX_USER})"
 }
 
-# list_entrypoint_exec_records <since-date> <since-time> -- PRINT parse_entrypoint_exec_records' records for the AVC
-# records ausearch holds from that instant, searched under the C locale and UTC, its stderr captured. The parser is
-# a stage of the collector, so the reader holds the records this section's rule wrote and not every AVC record
-# of the window; it returns 0, so under this file's `pipefail` the status is ausearch's.
+# list_entrypoint_exec_records <since-date> <since-time> <cap> -- PRINT parse_entrypoint_exec_records' records
+# for the AVC records ausearch holds from that instant, <cap> + 1 at most, searched under the C locale and UTC, its
+# stderr captured. The parser is a stage of the collector, so the reader holds the records this section's rule wrote
+# and not every AVC record of the window. Exits as _ai_tools_audit__evaluate_stage_statuses decides, with ausearch's
+# status where the parser read to its end.
 list_entrypoint_exec_records() {
-    LC_ALL=C TZ=UTC ausearch -m AVC -ts "$1" "$2" 2>"${STDERR_CAPTURE}" | parse_entrypoint_exec_records
+    local -a statuses=()
+    LC_ALL=C TZ=UTC _ai_tools_audit__run_upstream ausearch -m AVC -ts "$1" "$2" 2>"${STDERR_CAPTURE}" \
+        | parse_entrypoint_exec_records "$3" \
+        && statuses=( "${PIPESTATUS[@]}" ) || statuses=( "${PIPESTATUS[@]}" )
+    _ai_tools_audit__evaluate_stage_statuses "${statuses[@]}"
 }
 
 # collect_entrypoint_findings -- fill ENTRYPOINT_EXEC_STATE, ENTRYPOINT_EXEC_FINDINGS, the folded count
@@ -690,7 +778,12 @@ list_entrypoint_exec_records() {
 # read as a collector (records.rule.md), its exit beside its output: it exits 1 both for a window without a record
 # and for an argument or read error, so exit 1 is an empty window only where the `<no matches>` line was seen, on either
 # stream; every other non-zero exit is a search that failed.
+#
+# Every record counts toward the cap, an agent's own dispatch among them, since each costs the same to parse. Past it
+# the oldest are kept and _AI_TOOLS_AUDIT__ENTRYPOINT_EXEC_QUERY is set, to the search that reads the whole window,
+# in the words this one passed.
 collect_entrypoint_findings() {
+    _AI_TOOLS_AUDIT__ENTRYPOINT_EXEC_QUERY=""
     ENTRYPOINT_EXEC_FINDINGS=()
     ENTRYPOINT_SELF_EXEC_NAMES=()
     ENTRYPOINT_SELF_EXEC_COUNT=0
@@ -702,11 +795,18 @@ collect_entrypoint_findings() {
     esac
     build_agent_entrypoint_map
     local since_date since_time rc line no_matches=no
+    local -i record_count=0
     local -a lines=()
     since_date="$(LC_ALL=C TZ=UTC date -d "@${CUTOFF_EPOCH}" '+%x')"
     since_time="$(LC_ALL=C TZ=UTC date -d "@${CUTOFF_EPOCH}" '+%X')"
-    ai_tools_records_base__read_collector lines rc list_entrypoint_exec_records "${since_date}" "${since_time}"
+    ai_tools_records_base__read_collector lines rc list_entrypoint_exec_records "${since_date}" "${since_time}" \
+        "${_AI_TOOLS_AUDIT__MATCH_CAP}"
     for line in "${lines[@]}"; do
+        [[ "${line%%|*}" == no-matches ]] || record_count+=1
+        if (( record_count > _AI_TOOLS_AUDIT__MATCH_CAP )); then
+            _AI_TOOLS_AUDIT__ENTRYPOINT_EXEC_QUERY="sudo LC_ALL=C TZ=UTC ausearch -m AVC -ts ${since_date} ${since_time}"
+            break
+        fi
         case "${line%%|*}" in
             self)
                 ENTRYPOINT_SELF_EXEC_COUNT=$(( ENTRYPOINT_SELF_EXEC_COUNT + 1 ))
@@ -728,10 +828,10 @@ collect_entrypoint_findings() {
 }
 
 # main -- read the three sources, then render. The exit is the report state's (ai-tools-records(5), EXIT STATUS): 4
-# where any source holds a finding, 5 where any reading could not be made, whichever findings were read beside it, and 0
-# only where every reading was made and none holds a finding. The clean headline is therefore printed on that one path
-# alone; an incomplete run opens by naming what it could not read, so a section that reads clean after it is not taken
-# for a clean window.
+# where any source holds a finding or was cut at the cap, 5 where any reading could not be made, whichever findings were
+# read beside it, and 0 only where every reading was made and none holds a finding. The clean headline is therefore
+# printed on that one path alone; an incomplete run opens by naming what it could not read, so a section that reads
+# clean after it is not taken for a clean window.
 main() {
     ai_tools_records_base__begin_report
     ensure_stderr_capture
@@ -745,6 +845,10 @@ main() {
     UNREADABLE_COUNT=${#UNREADABLE_READINGS[@]}
     (( FILE_FINDING_COUNT + LAUNCH_REFUSAL_COUNT + ENTRYPOINT_FINDING_COUNT == 0 )) \
         || ai_tools_records_base__accumulate_severity attention
+    local -i cut_count=0
+    [[ -z "${_AI_TOOLS_AUDIT__LAUNCH_REFUSAL_QUERY}" ]] || cut_count+=1
+    [[ -z "${_AI_TOOLS_AUDIT__ENTRYPOINT_EXEC_QUERY}" ]] || cut_count+=1
+    (( cut_count == 0 )) || ai_tools_records_base__accumulate_severity attention
 
     DISTINCT_FINDING_COUNT=0
     if (( FILE_FINDING_COUNT > 0 )); then
@@ -760,6 +864,9 @@ main() {
         printf '    %s\n' "${UNREADABLE_READINGS[@]}"
         (( FILE_FINDING_COUNT + LAUNCH_REFUSAL_COUNT + ENTRYPOINT_FINDING_COUNT == 0 )) \
             || printf '\n  %s\n' "What was read: ${summary}"
+    elif (( cut_count > 0 )); then
+        ai_tools_msg__headline "Audit (cut short)" 1 "${summary}" \
+            "${cut_count} section(s) reached the limit. The report covers only part of the window."
     elif (( FILE_FINDING_COUNT == 0 && LAUNCH_REFUSAL_COUNT == 0 && ENTRYPOINT_FINDING_COUNT == 0 )); then
         ai_tools_msg__headline "Audit" 1 \
             "Nothing refused, rejected, stranded or flagged since ${SINCE_DISPLAY}."
@@ -784,13 +891,19 @@ main() {
         printf '\n  %s\n' "repeats are collapsed; a count above 1 means the same finding recurred"
     fi
 
-    if (( LAUNCH_REFUSAL_COUNT > 0 )); then
+    # A cut section prints without a refusal too: a line of a longer message counts toward the cap and is not one.
+    if (( LAUNCH_REFUSAL_COUNT > 0 )) || [[ -n "${_AI_TOOLS_AUDIT__LAUNCH_REFUSAL_QUERY}" ]]; then
         printf '\n  %s\n' "Launch refusals -- journald, tag ai-tools-run"
         printf '  %s\n' "the session's own account of itself: written by the sandbox account, so"
         printf '  %s\n' "reconcile these against the findings above rather than relying on them alone"
-        printf '\n'
-        printf '  %-7s  %-10s  %-9s %6s  %s\n' "LEVEL" "LAST SEEN" "COMPONENT" "COUNT" "MOST RECENT"
-        render_findings < <(printf '%s\n' "${LAUNCH_REFUSALS[@]}")
+        if (( LAUNCH_REFUSAL_COUNT > 0 )); then
+            printf '\n'
+            printf '  %-7s  %-10s  %-9s %6s  %s\n' "LEVEL" "LAST SEEN" "COMPONENT" "COUNT" "MOST RECENT"
+            render_findings < <(printf '%s\n' "${LAUNCH_REFUSALS[@]}")
+        fi
+        if [[ -n "${_AI_TOOLS_AUDIT__LAUNCH_REFUSAL_QUERY}" ]]; then
+            _ai_tools_audit__report_cut_section "launch refusals" "${_AI_TOOLS_AUDIT__LAUNCH_REFUSAL_QUERY}"
+        fi
     fi
 
     render_entrypoint_section

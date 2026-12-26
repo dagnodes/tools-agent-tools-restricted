@@ -70,6 +70,9 @@ if ! declare -F parse_entrypoint_exec_records >/dev/null 2>&1 \
     fail "sourcing ${AUDIT_HELPER} defined no parser -- the helper is not inert on source:"$'\n'"$(cat "${source_errors}")"
     finish; exit
 fi
+# The upstreams are stubbed as functions, which the program the helper starts them through does not run; the cases
+# over an ignored SIGPIPE take the shipped one.
+_ai_tools_audit__run_upstream() { "$@"; }
 pass "sourcing the helper is inert: it defines the parser and reads no trail"
 unexpected="$(grep -v 'SANDBOX_USER: readonly variable' "${source_errors}" || true)"
 if [[ -z "${unexpected}" ]]; then
@@ -579,6 +582,7 @@ AUDIT_EXITS="${TESTDIR}/audit-exits"
 # A host whose sources all answer: the rule in force, an empty journal, an empty audit window reported as ausearch
 # reports one, and a sandbox account. Each case overrides the one stub it is about.
 STUBS_OK='
+[[ "${SHIPPED_UPSTREAM:-}" == 1 ]] || _ai_tools_audit__run_upstream() { "$@"; }
 journalctl() { return 0; }
 getent() { printf "ai-tools:x:4242:4242::/opt/ai-tools:/sbin/nologin\n"; }
 ausearch() { printf "<no matches>\n" >&2; return 1; }
@@ -687,6 +691,96 @@ audit_case "sesearch failing is unreadable, not no-rule: exit 5" 5 "${AUDIT_EXIT
     'sesearch() { return 1; }' "sesearch exited 1"
 audit_case "kernel auditing switched off is an observed absence: exit 0" 0 "${AUDIT_EXITS}" \
     'auditctl() { printf "enabled 0 failure 1 pid 0\n"; }' "${CLEAN_HEADLINE}"
+
+# ── 8b. The cap: a source that holds more than the cap is reported as cut, and a stop there is not a failure ──────
+# Driven through `main` with the cap lowered to three, each source stubbed to print a count of matches. The cases are
+# the two sides of the cap in each source, a last match that ends with the input, and each way an upstream can end:
+# by the closed pipe where the collector stopped it, by the same signal where it did not, and by a failure of its own.
+section "the cap: a cut section names its query and exits 4, and a stop there is not a failure"
+# shellcheck disable=SC2016  # the stubs expand in the run's own shell
+STUBS_CAP='
+_AI_TOOLS_AUDIT__MATCH_CAP=3
+build_agent_entrypoint_map() { AGENT_NAMES=(acme); AGENT_PATTERNS=("/opt/acme"); }
+refusals() { local i; for (( i = 1; i <= $1; i++ )); do printf "2026-01-02T03:04:%02d+00:00 host ai-tools-run[1]: REFUSED: launch %d\n" "${i}" "${i}"; done; }
+exec_event() { printf "type=AVC msg=audit(1767323045.1:%d): avc:  granted  { execute_no_trans } for  pid=1 path=\"/opt/acme\" scontext=u:r:ai_tools_t:s0 tcontext=u:r:ai_tools_exec_t:s0 tclass=file\ntype=EXECVE msg=audit(1767323045.1:%d): argc=1 a0=\"acme-apply\"\n" "$1" "$1"; }
+execs() { local i; for (( i = 1; i <= $1; i++ )); do printf -- "----\n"; exec_event "${i}"; done; }
+'
+# capped_case <desc> <expected rc> <cut: refusals, execs, both or none> <clean headline: yes or no> <extra stubs> [<must
+# contain>]
+capped_case() {
+    local desc="$1" want="$2" cut="$3" clean="$4" must="${6:-}" refusal_query exec_query problems=()
+    AUDIT_RC=0
+    AUDIT_OUT="$([[ "${IGNORED_SIGPIPE:-}" != 1 ]] || trap '' PIPE
+        env AI_TOOLS_LOG_DIR="${AUDIT_EXITS}" AI_TOOLS_MSG_PLAIN=1 STDERR_CAPTURE="${TESTDIR}/audit-stderr" \
+        SHIPPED_UPSTREAM="${SHIPPED_UPSTREAM:-}" WRITERS="${TESTDIR}/writers" \
+        timeout "${CAPPED_TIMEOUT:-20}" bash -c 'helper="$1"; stubs="$2"; set --; source "${helper}" 2>/dev/null
+                 eval "${stubs}"; SINCE="2026-01-01 00:00:00 UTC"; resolve_window; main' \
+        _ "${AUDIT_HELPER}" "${STUBS_OK}${STUBS_CAP}$5" 2>&1)" || AUDIT_RC=$?
+    refusal_query="    sudo journalctl -t ai-tools-run _UID=4242 --since @1767225600"
+    exec_query="    sudo LC_ALL=C TZ=UTC ausearch -m AVC -ts 01/01/26 00:00:00"
+    [[ "${AUDIT_RC}" == "${want}" ]] || problems+=("exit ${AUDIT_RC}, expected ${want}")
+    case "${cut}" in refusals|both) grep -qxF -- "${refusal_query}" <<<"${AUDIT_OUT}" ;; *) ! grep -qxF -- "${refusal_query}" <<<"${AUDIT_OUT}" ;; esac \
+        || problems+=("the launch refusals' query is wrong for a cut of ${cut}")
+    case "${cut}" in execs|both) grep -qxF -- "${exec_query}" <<<"${AUDIT_OUT}" ;; *) ! grep -qxF -- "${exec_query}" <<<"${AUDIT_OUT}" ;; esac \
+        || problems+=("the execs' query is wrong for a cut of ${cut}")
+    case "${cut}" in none) ! grep -qxF MSG-F5J6 <<<"${AUDIT_OUT}" ;; *) grep -qxF MSG-F5J6 <<<"${AUDIT_OUT}" ;; esac \
+        || problems+=("MSG-F5J6 is wrong for a cut of ${cut}")
+    case "${clean}" in yes) grep -qF "${CLEAN_HEADLINE}" <<<"${AUDIT_OUT}" ;; *) ! grep -qF "${CLEAN_HEADLINE}" <<<"${AUDIT_OUT}" ;; esac \
+        || problems+=("the clean headline is wrong")
+    [[ -z "${must}" ]] || grep -qF -- "${must}" <<<"${AUDIT_OUT}" || problems+=("the page lacks '${must}'")
+    if (( ${#problems[@]} == 0 )); then pass "${desc}"; else fail "${desc}: ${problems[*]}: $(tr '\n' '|' <<<"${AUDIT_OUT}" | cut -c1-900)"; fi
+}
+reset_trail
+capped_case "refusals at the cap are a whole section: exit 4, no cut" 4 none no 'journalctl() { refusals 3; }' "3 launch refusal(s)"
+capped_case "one refusal past the cap: the oldest three, the query, exit 4" 4 refusals no 'journalctl() { refusals 4; }' "3 launch refusal(s)"
+capped_case "a refusal past the cap that ends with the input and not with a line feed is counted" 4 refusals no \
+    'journalctl() { refusals 3; printf "2026-01-02T03:05:00+00:00 host ai-tools-run[1]: REFUSED: launch 4"; }'
+capped_case "lines past the cap that hold no refusal of their own still print the section and its query" 4 refusals no \
+    'journalctl() { local i; for i in 1 2 3 4; do printf "    a later line of one message, REFUSED: x\n"; done; }' "0 launch refusal(s)"
+capped_case "an agent's own execs at the cap are a clean window (control)" 0 none yes 'ausearch() { execs 3; }' "counted, not listed: 3 exec(s)"
+capped_case "an agent's own execs past the cap alone: not a clean window, the query, exit 4" 4 execs no \
+    'ausearch() { execs 4; }' "no finding among the first 3 entrypoint execs"
+if ! grep -qF 'no agent entrypoint was started from inside a session in this window' <<<"${AUDIT_OUT}"; then
+    pass "a cut section does not say that the window holds no such start"
+else
+    fail "a cut section says that the window holds no agent start"
+fi
+capped_case "the two sources cut in one run are each reported with its query" 4 both no 'journalctl() { refusals 9; }; ausearch() { execs 9; }'
+for signal_status in 141 143; do
+    capped_case "an upstream that exits ${signal_status} after the collector stopped it is not a failure" 4 refusals no \
+        "journalctl() { refusals 4; return ${signal_status}; }"
+    capped_case "an upstream that exits ${signal_status} without a stop is one, and is named" 5 none no \
+        "journalctl() { refusals 2; return ${signal_status}; }" "journalctl exited ${signal_status}"
+    capped_case "the same in the kernel's records" 5 none no "ausearch() { execs 2; return ${signal_status}; }" "ausearch exited ${signal_status}"
+done
+capped_case "a source that failed beside one that was cut: exit 5, and each is named" 5 refusals no \
+    'journalctl() { refusals 4; }; ausearch() { return 2; }' "ausearch exited 2"
+capped_case "a source that failed past the cap is reported as cut and as failed: exit 5" 5 execs no \
+    'ausearch() { execs 4; return 2; }' "ausearch exited 2"
+# A run a systemd unit starts has SIGPIPE ignored, and a program that inherits it writes on to its end after the reader
+# is gone. These cases take the shipped way to the upstream with that state inherited, and `env` maps the program's name
+# to an external writer in the testdir, with the option the helper passed: a function would not inherit the signal's
+# disposition as a program does. The control leaves that option out, and does not end by itself.
+mkdir -p "${TESTDIR}/writers"
+printf 'while :; do printf "%%s\\n" "2026-01-02T03:04:05+00:00 host ai-tools-run[1]: REFUSED: launch"; done\n' > "${TESTDIR}/writers/journalctl"
+printf '%s\n' "$(sed -n 's/^\(exec_event() .*\)$/\1/p' <<<"${STUBS_CAP}")" \
+    'while :; do printf -- "----\n"; exec_event 1; done' > "${TESTDIR}/writers/ausearch"
+# shellcheck disable=SC2016  # expands in the run's own shell
+WRITER_ENV='env() { local option="$1"; shift; [[ "$1" != -- ]] || shift; command env "${option}" bash "${WRITERS}/$1"; }'
+IGNORED_SIGPIPE=1 SHIPPED_UPSTREAM=1 capped_case "with SIGPIPE ignored at the start, two programs that do not end are stopped at the cap: exit 4" \
+    4 both no "${WRITER_ENV}"
+printf 'printf "%%s\\n" "2026-01-02T03:04:05+00:00 host ai-tools-run[1]: REFUSED: launch"; exit 7\n' > "${TESTDIR}/writers/journalctl"
+IGNORED_SIGPIPE=1 SHIPPED_UPSTREAM=1 capped_case "a program that fails by itself in that state is a failed reading: exit 5, beside the cut" \
+    5 execs no "${WRITER_ENV}" "journalctl exited 7"
+# shellcheck disable=SC2016  # expands in the run's own shell
+WRITER_ENV='env() { shift; [[ "$1" != -- ]] || shift; bash "${WRITERS}/$1"; }'
+control_rc="$(IGNORED_SIGPIPE=1 SHIPPED_UPSTREAM=1 CAPPED_TIMEOUT=3; pass() { :; }; fail() { :; }
+    capped_case "control" 124 none no "${WRITER_ENV}"; printf '%s' "${AUDIT_RC}")"
+if [[ "${control_rc}" == 124 ]]; then
+    pass "control: without the default disposition the same program holds the run past the cap"
+else
+    fail "control: a program under an ignored SIGPIPE ended the run at ${control_rc}, so the two cases above show nothing"
+fi
 
 # ── 9. The ausearch window is formatted in the locale and zone the search parses it in ────────────────────────
 # ausearch(8) parses `-ts <date> <time>` in the locale's `%x`/`%X` under LC_TIME, with no ISO 8601 input and no offset.

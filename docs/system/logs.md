@@ -19,8 +19,11 @@ a refused launch, an agent started from inside another session. It exits 4
 when anything is reported and 5 when a source could not be read, so it works
 from `cron` or a login banner without its output being parsed; an incomplete
 run names the source it could not read instead of reporting a clean window.
-Findings from the root-only files and refusals from the session's own journald
-tag are reported **separately**, because only the first is a trail the agent
+The launch refusals and the kernel's records are read up to a limit, oldest
+first. A section that stopped there prints the command that reads its whole
+window, and the run exits 4, or 5 where a source could not be read. Findings
+from the root-only files and refusals from the session's own journald tag are
+reported **separately**, because only the first is a trail the agent
 cannot write.
 
 Run it as yourself: it reads the trails through a root-only helper over `sudo`,
