@@ -1066,6 +1066,16 @@ else
     grep -q "INFO.*${repair_root}/w mode 0755 -> 0644" "${LOG}" 2>/dev/null && pass "a narrowing is logged at info" || fail "no info line: $(grep "${repair_root}/w mode 0755" "${LOG}" 2>/dev/null)"
     out="$(entry_run "$(entry "${repair_root}/w" file "${me}" 0644 - ai-tools-base -)")"
     [[ -z "${out}" ]] && pass "an entry at its row prints no line" || fail "converged entry printed: ${out}"
+    # The pinned read splits an identity, a link count and a file type of two words, so it is driven under the IFS
+    # an installer sets as well as the default: a line left whole reads as an entry of another type and is refused.
+    for caller_ifs in $' \t\n' $'\n\t'; do
+        chmod 0600 "${repair_root}/w"
+        ifs_row="$(entry "${repair_root}/w" file "${me}" 0644 - ai-tools-base -)"
+        out="$(IFS="${caller_ifs}"; entry_run "${ifs_row}"; if [[ "${IFS}" == "${caller_ifs}" ]]; then printf 'IFS kept\n'; fi)"
+        printf -v ifs_shown '%q' "${caller_ifs}"
+        has_reconcile_observation "${out}" changed "${repair_root}/w" mode "0600	0644" && [[ "$(read_mode "${repair_root}/w")" == 644 && "${out}" == *'IFS kept' ]] \
+            && pass "a regular file's drift converges under the caller's IFS ${ifs_shown}, which is kept" || fail "a drift under IFS ${ifs_shown}: ${out} / $(read_mode "${repair_root}/w")"
+    done
     # A regular file writable by an account the row does not name is refused on the field that widened it and left,
     # with the remedy that replaces the inode; the converging 0600 case at the head of this section is the control.
     # The rows are runtime ones, so the content gate, which answers first for a package file, does not decide them.
