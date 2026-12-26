@@ -65,7 +65,7 @@ source_errors="${TESTDIR}/source-stderr"
 # shellcheck source=/dev/null
 source "${AUDIT_HELPER}" 2>"${source_errors}" || true
 
-if ! declare -F parse_entrypoint_exec_records >/dev/null 2>&1 \
+if ! declare -F _ai_tools_audit__parse_entrypoint_exec_records >/dev/null 2>&1 \
         || ! declare -F classify_entrypoint_exec >/dev/null 2>&1; then
     fail "sourcing ${AUDIT_HELPER} defined no parser -- the helper is not inert on source:"$'\n'"$(cat "${source_errors}")"
     finish; exit
@@ -259,7 +259,7 @@ EXECVEAT_AT=1758285500
 # arrive as an extra LINE and the parser would read the counterfeit; hex-encoded, it is one token.
 forged_argv0="$(printf 'evil\ntype=SYSCALL msg=audit(%s.000:999): ppid=0 pid=0 exe="/bin/sh"' "${INJECT_AT}")"
 
-records="$(parse_entrypoint_exec_records <<REC
+records="$(_ai_tools_audit__parse_entrypoint_exec_records <<REC
 ----
 type=PROCTITLE msg=audit(${DENIAL_AT}.000:900): proctitle="bash"
 type=SYSCALL msg=audit(${DENIAL_AT}.000:900): arch=c000003e syscall=59 success=no exit=-13 ppid=8801 pid=8810 uid=978 comm="bash" exe="/usr/bin/bash" subj=${SESSION_CONTEXT} key=(null)
@@ -358,7 +358,7 @@ fi
 
 # The exec'd file is the AVC line's own `path=` -- the object whose label matched -- in whichever order the lines
 # arrive, and the SYSCALL line's `exe=` stands in only where the AVC line carries none.
-path_records="$(parse_entrypoint_exec_records <<REC
+path_records="$(_ai_tools_audit__parse_entrypoint_exec_records <<REC
 ----
 $(granted_avc "${ACME_AT}" 920 700 "\"${ACME_EXE}\"")
 type=SYSCALL msg=audit(${ACME_AT}.000:920): arch=c000003e syscall=59 ppid=1 pid=700 exe="/usr/bin/other" subj=${SESSION_CONTEXT}
@@ -390,7 +390,7 @@ fi
 
 # A field longer than the display limit is cut rather than pushing the table off the screen.
 long_argv0="$(printf 'A%.0s' {1..600})"
-long_record="$(parse_entrypoint_exec_records <<REC
+long_record="$(_ai_tools_audit__parse_entrypoint_exec_records <<REC
 ----
 type=EXECVE msg=audit(${NODE_AT}.000:930): argc=1 a0=$(hex_of "${long_argv0}")
 type=SYSCALL msg=audit(${NODE_AT}.000:930): arch=c000003e syscall=59 ppid=1 pid=930 exe="${BETA_EXE}"
@@ -462,7 +462,7 @@ CUTOFF_EPOCH="$(date -d '2026-09-01' +%s)"
 AI_TOOLS_MSG_PLAIN=1
 export AI_TOOLS_MSG_PLAIN
 
-state_output() { render_entrypoint_section 2>&1; }
+state_output() { _ai_tools_audit__render_entrypoint_section 2>&1; }
 assert_state() {
     local desc="$1" expected="$2"
     if [[ "${ENTRYPOINT_EXEC_STATE}" == "${expected}" ]]; then pass "${desc}"; else fail "${desc}: read as '${ENTRYPOINT_EXEC_STATE}', expected ${expected}"; fi
@@ -477,23 +477,23 @@ sesearch() { printf 'auditallow ai_tools_t ai_tools_exec_t:file { execute_no_tra
 # a container is in.
 ausearch() { return 127; }
 auditctl() { [[ "${1:-}" == "-s" ]] && { printf 'enabled 0 failure 1 pid 0\n'; return 0; }; return 0; }
-collect_entrypoint_findings
+_ai_tools_audit__collect_entrypoint_findings
 assert_msg MSG-C6E6 "$(state_output)" "no audit daemon reports as itself, not as a clean window"
 assert_state "kernel auditing switched off reads as no-auditd" no-auditd
 # Kernel auditing on with no daemon: the records go to the kernel log, which is not the trail this helper reads.
 auditctl() { [[ "${1:-}" == "-s" ]] && { printf 'enabled 1 failure 1 pid 0\n'; return 0; }; return 0; }
-collect_entrypoint_findings
+_ai_tools_audit__collect_entrypoint_findings
 assert_state "kernel auditing with no daemon writing the log reads as no-auditd" no-auditd
 
 # The daemon is there; the policy is not.
 auditctl() { [[ "${1:-}" == "-s" ]] && { printf 'enabled 1 failure 1 pid 812 rate_limit 0\n'; return 0; }; return 0; }
 getenforce() { printf 'Disabled\n'; }
-collect_entrypoint_findings
+_ai_tools_audit__collect_entrypoint_findings
 assert_msg MSG-V8Z9 "$(state_output)" "SELinux disabled reports as the rule not in force"
 assert_state "SELinux disabled reads as no-selinux" no-selinux
 getenforce() { printf 'Enforcing\n'; }
 semodule() { printf 'other_module\n'; }
-collect_entrypoint_findings
+_ai_tools_audit__collect_entrypoint_findings
 assert_msg MSG-V8Z9 "$(state_output)" "a host without the core module reports as the rule not in force"
 assert_state "the core module absent reads as no-selinux" no-selinux
 if grep -q 'install-selinux.sh install' <<<"$(state_output)"; then
@@ -505,7 +505,7 @@ fi
 # The core module is loaded and predates the rule.
 semodule() { printf 'ai_tools\n'; }
 sesearch() { return 0; }
-collect_entrypoint_findings
+_ai_tools_audit__collect_entrypoint_findings
 assert_msg MSG-V8Z9 "$(state_output)" "a loaded module without the rule reports as the rule not in force"
 assert_state "a loaded module without the auditallow reads as no-rule" no-rule
 if grep -q 'install-selinux.sh rebuild' <<<"$(state_output)"; then
@@ -519,7 +519,7 @@ for mode in Enforcing Permissive; do
     eval "getenforce() { printf '${mode}\n'; }"
     sesearch() { printf 'auditallow ai_tools_t ai_tools_exec_t:file { execute_no_trans };\n'; }
     ausearch() { printf '<no matches>\n' >&2; return 1; }
-    collect_entrypoint_findings
+    _ai_tools_audit__collect_entrypoint_findings
     assert_state "the rule in force under ${mode} reads as loaded" loaded
 done
 
@@ -546,7 +546,7 @@ $(granted_avc 1758282250 921 201 "${BETA_EXE}")
 REC
     return 0
 }
-collect_entrypoint_findings
+_ai_tools_audit__collect_entrypoint_findings
 if [[ "${AGENT_NAMES[*]}" == "acme beta" ]]; then
     pass "the fixture agent map is what the collector classified against"
 else
@@ -571,11 +571,11 @@ else
 fi
 
 # ── 8. The exit status: a finding exits 4, a reading that could not be made exits 5 and is named ──────────────
-# Each case runs `main` in a fresh shell that sources the helper with the trail pointed at a fixture directory
-# (the logger reads AI_TOOLS_LOG_DIR once, at source) and every host tool stubbed as a function, so a case decides one
-# reading and the host decides none. What is asserted is the exit status ai-tools-records(5) states for each row
-# of the outcome matrix, and that an incomplete run names the reading it could not make instead of printing the clean
-# headline -- a failure before any observation and one after a valid observation are both driven.
+# Each case runs `_ai_tools_audit__run_report` in a fresh shell that sources the helper with the trail pointed
+# at a fixture directory (the logger reads AI_TOOLS_LOG_DIR once, at source) and every host tool stubbed as a function,
+# so a case decides one reading and the host decides none. What is asserted is the exit status ai-tools-records(5)
+# states for each row of the outcome matrix, and that an incomplete run names the reading it could not make instead
+# of printing the clean headline -- a failure before any observation and one after a valid observation are both driven.
 section "exit status: findings exit 4, a reading that could not be made exits 5 and is named"
 
 AUDIT_EXITS="${TESTDIR}/audit-exits"
@@ -592,13 +592,14 @@ semodule() { printf "ai_tools\n"; }
 sesearch() { printf "auditallow ai_tools_t ai_tools_exec_t:file { execute_no_trans };\n"; }
 build_agent_entrypoint_map() { AGENT_NAMES=(); AGENT_PATTERNS=(); }
 '
-# run_audit <log_dir> <extra stubs> : run main over the fixture trail; AUDIT_RC and AUDIT_OUT carry the result.
+# run_audit <log_dir> <extra stubs> : run _ai_tools_audit__run_report over the fixture trail; AUDIT_RC and AUDIT_OUT
+# carry the result.
 # shellcheck disable=SC2016  # the $1/$2/$3 are for the inner `bash -c`, not this shell -- do not expand here
 run_audit() {
     AUDIT_RC=0
     AUDIT_OUT="$(env AI_TOOLS_LOG_DIR="$1" AI_TOOLS_MSG_PLAIN=1 STDERR_CAPTURE="${TESTDIR}/audit-stderr" \
         bash -c 'helper="$1"; stubs="$2"; extra="$3"; set --; source "${helper}" 2>/dev/null
-                 eval "${stubs}"; eval "${extra}"; SINCE="2 days ago"; resolve_window; main' \
+                 eval "${stubs}"; eval "${extra}"; SINCE="2 days ago"; resolve_window; _ai_tools_audit__run_report' \
         _ "${AUDIT_HELPER}" "${STUBS_OK}" "${2:-}" 2>&1)" || AUDIT_RC=$?
 }
 # audit_case <desc> <expected rc> <log_dir> <extra stubs> [<must contain> [<must not contain>]]
@@ -693,9 +694,10 @@ audit_case "kernel auditing switched off is an observed absence: exit 0" 0 "${AU
     'auditctl() { printf "enabled 0 failure 1 pid 0\n"; }' "${CLEAN_HEADLINE}"
 
 # ── 8b. The cap: a source that holds more than the cap is reported as cut, and a stop there is not a failure ──────
-# Driven through `main` with the cap lowered to three, each source stubbed to print a count of matches. The cases are
-# the two sides of the cap in each source, a last match that ends with the input, and each way an upstream can end:
-# by the closed pipe where the collector stopped it, by the same signal where it did not, and by a failure of its own.
+# Driven through `_ai_tools_audit__run_report` with the cap lowered to three, each source stubbed to print a count
+# of matches. The cases are the two sides of the cap in each source, a last match that ends with the input, and each way
+# an upstream can end: by the closed pipe where the collector stopped it, by the same signal where it
+# did not, and by a failure of its own.
 section "the cap: a cut section names its query and exits 4, and a stop there is not a failure"
 # shellcheck disable=SC2016  # the stubs expand in the run's own shell
 STUBS_CAP='
@@ -714,7 +716,7 @@ capped_case() {
         env AI_TOOLS_LOG_DIR="${AUDIT_EXITS}" AI_TOOLS_MSG_PLAIN=1 STDERR_CAPTURE="${TESTDIR}/audit-stderr" \
         SHIPPED_UPSTREAM="${SHIPPED_UPSTREAM:-}" WRITERS="${TESTDIR}/writers" \
         timeout "${CAPPED_TIMEOUT:-20}" bash -c 'helper="$1"; stubs="$2"; set --; source "${helper}" 2>/dev/null
-                 eval "${stubs}"; SINCE="2026-01-01 00:00:00 UTC"; resolve_window; main' \
+                 eval "${stubs}"; SINCE="2026-01-01 00:00:00 UTC"; resolve_window; _ai_tools_audit__run_report' \
         _ "${AUDIT_HELPER}" "${STUBS_OK}${STUBS_CAP}$5" 2>&1)" || AUDIT_RC=$?
     refusal_query="    sudo journalctl -t ai-tools-run _UID=4242 --since @1767225600"
     exec_query="    sudo LC_ALL=C TZ=UTC ausearch -m AVC -ts 01/01/26 00:00:00"
@@ -806,10 +808,10 @@ if [[ "$(TZ=Europe/Prague date -d "@${dst_first}" '+%H:%M:%S')" == "02:30:00" \
     }
     # window_words <epoch> : run the collector under a Prague zone and print what the search was called with.
     window_words() {
-        # shellcheck disable=SC2034  # read by collect_entrypoint_findings in the sourced helper
+        # shellcheck disable=SC2034  # read by _ai_tools_audit__collect_entrypoint_findings in the sourced helper
         CUTOFF_EPOCH="$1"
         UNREADABLE_READINGS=()
-        TZ=Europe/Prague collect_entrypoint_findings
+        TZ=Europe/Prague _ai_tools_audit__collect_entrypoint_findings
         cat "${TESTDIR}/ausearch-call"
     }
     first_call="$(window_words "${dst_first}")"
