@@ -1315,7 +1315,7 @@ if [ "$(getenforce 2>/dev/null)" != "Disabled" ] && command -v semodule >/dev/nu
     # is untouched: a launch refuses on a mislabelled entrypoint on its own. Absent on a host without ai-tools-base.
     if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
         AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null 2>&1 \
-            || echo "ai-tools-selinux: WARNING the entrypoint relabel did not complete; see 'journalctl -t ai-tools-relabel-agent', then re-run: atr admin system entrypoints relabel" >&2
+            || echo "ai-tools-selinux: WARNING the entrypoint relabel did not complete; see 'journalctl -t ai-tools-relabel-agent _UID=0', then re-run: atr admin system entrypoints relabel" >&2
     fi
     if command -v systemctl >/dev/null 2>&1 \
        && systemctl is-active --quiet ai-tools-handback.socket 2>/dev/null; then
@@ -1558,7 +1558,7 @@ fi
 # completes, which is what a weakly-pulled optional integration should do to the rest of the stack.
 if [ -x %{ai_libdir}/admin-commands.d/dotnet ]; then
     %{ai_libdir}/admin-commands.d/dotnet bootstrap >/dev/null || {
-        echo "ai-tools-integration-dotnet: provisioning failed -- the line above names the cause; see also 'journalctl -t ai-tools-dotnet'" >&2
+        echo "ai-tools-integration-dotnet: provisioning failed -- the line above names the cause; see also 'journalctl -t ai-tools-dotnet _UID=0'" >&2
         echo "ai-tools-integration-dotnet: fix the cause and re-run: atr admin dotnet bootstrap" >&2
         exit 1
     }
@@ -1620,7 +1620,7 @@ relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
     AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
         relabel_rc=$?
-        echo "ai-tools-agents-claude-code-restricted: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent" >&2
+        echo "ai-tools-agents-claude-code-restricted: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent _UID=0" >&2
         echo "ai-tools-agents-claude-code-restricted: fix the reported problem, then run: atr admin system entrypoints relabel" >&2
     }
 fi
@@ -1687,7 +1687,7 @@ relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
     AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
         relabel_rc=$?
-        echo "ai-tools-agents-codex-restricted: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent" >&2
+        echo "ai-tools-agents-codex-restricted: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent _UID=0" >&2
         echo "ai-tools-agents-codex-restricted: fix the reported problem, then run: atr admin system entrypoints relabel" >&2
     }
 fi
