@@ -29,10 +29,11 @@ test harness ([Tests](../tests/index.md)).
 Two properties hold across every install:
 
 - **Every dependency comes from the distribution.** The base package requires
-  `systemd`, `sudo`, `acl`, `python3`, `coreutils`, `policycoreutils`,
-  and `shadow-utils`, all of which ship in EL. The stack is served from its own
-  signed repository, every package it depends on comes from the distribution's,
-  and the install does not add a `pip` or a host-level `npm` step.
+  `systemd`, `sudo`, `acl`, `python3`, `coreutils`, `diffutils`, `gnupg2`,
+  `gzip`, `policycoreutils`, `procps-ng`, `sed` and `shadow-utils`, all
+  of which ship in EL. The stack is served from its own signed repository,
+  every package it depends on comes from the distribution's, and the install
+  does not add a `pip` or a host-level `npm` step.
 - **The agent toolchain is installed into the sandbox account,
   not onto the host.** Node and the agent live under `/opt/ai-tools/.nvm`,
   which your own account cannot traverse, so your `PATH` is unchanged
