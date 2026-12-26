@@ -92,6 +92,9 @@ Requires:       policycoreutils
 # procps-ng provides pgrep, which ai-tools-admin's layout reconcile reads the collector's children with before its
 # deadline signals them; without it those children run on past the deadline.
 Requires:       procps-ng
+# diffutils provides cmp and diff, which base compares an installed file with its shipped copy through: the upgrade
+# report, the managed-file readings of both status reports and the seeded assets.
+Requires:       diffutils
 # gnupg2 provides gpgv, the verify-only half assets-verify.lib.sh checks a set's SHA256SUMS.asc with; without it every
 # set is unverified and none links, the fail-closed direction, so the dependency is base's and not an agent package's.
 Requires:       gnupg2
