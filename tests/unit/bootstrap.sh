@@ -926,7 +926,7 @@ else
     fi
 fi
 
-# ── configure_git_identity: the gitconfig's attributes after the identity write ─────────────────────────────────
+# ── configure_git_identity: the gitconfig's attributes after the identity write ──────────────────
 # The write is `git config --file` over /opt/ai-tools/.gitconfig, a readonly path this file cannot redirect,
 # so the order is read from the function's text: the control-plane applier follows the last write, and no bare chown
 # or chmod is left to restore owner and mode without the label. The applier itself is driven in unit/control-plane.sh.
@@ -951,6 +951,75 @@ elif read_functions identity_body "${SCRIPT}" configure_git_identity; then
         fail "configure_git_identity still sets the gitconfig's owner or mode itself, apart from the applier"
     else
         pass "configure_git_identity leaves owner and mode to the applier"
+    fi
+fi
+
+# ── configure_git_identity: a gitconfig git cannot read ──────────────────────────────────────────
+# Driven over a fixture copy of the function, its library load and its question stubbed: the question answers "adopt",
+# the choice that writes, so a step that went on past a failed read would change the fixture. A file without the keys is
+# the control that reaches the question.
+section "ai-tools-admin system bootstrap: a gitconfig git cannot read ends the identity step (unit)"
+if read_functions identity_functions "${HELPER}" _ai_tools_bootstrap__read_git_config_error configure_git_identity warn log sanitize_message_text; then
+    # Root reads a file of any mode, so a run of the suite drives the step as the projects user.
+    identity_runner=()
+    if (( EUID == 0 )); then identity_runner=(runuser -u "${PROJECTS_USER}" --); fi
+    if [[ "$(${identity_runner[@]+"${identity_runner[@]}"} bash -c 'echo "${EUID}"')" == "${PROJECTS_UID}" && "${PROJECTS_UID}" != 0 ]]; then
+        pass "control: the identity step is driven as the projects user, uid ${PROJECTS_UID}"
+    else
+        fail "control: the identity step is not driven as the projects user, so the case of a file git may not open shows nothing"
+    fi
+    # drive_identity <gitconfig text, or - for no file> [<mode>]: the step over that file, under the C locale, since
+    # the cases read git's own line. IDENTITY_OUT holds what it printed, with a line where it asked,
+    # and IDENTITY_CHANGED whether the file changed: git writes a new inode.
+    drive_identity() {
+        local home="${TESTDIR}/identity" before
+        rm -rf -- "${TESTDIR}/identity"; mkdir -p "${home}/op"
+        [[ "$1" == - ]] || { printf '%b' "$1" > "${home}/.gitconfig"; chmod "${2:-0644}" "${home}/.gitconfig"; }
+        printf '[user]\n\tname = Op\n\temail = op@example.org\n' > "${home}/op/.gitconfig"
+        chmod 0644 "${home}/op/.gitconfig"
+        (( EUID != 0 )) || chown -R "${PROJECTS_USER}:" "${home}"
+        before="$(stat -c '%i %a %s' "${home}/.gitconfig" 2>&1)" || true
+        # shellcheck disable=SC2016  # expands in the run's own shell
+        IDENTITY_OUT="$("${identity_runner[@]}" env LC_ALL=C SUDO_USER=op bash -c 'set -euo pipefail
+            eval "$1"; SANDBOX_HOME="$2" SANDBOX_GROUP=ai-tools
+            require_msg_lib() { :; }; getent() { printf "op:x:1:1::%s/op:/bin/bash\n" "${SANDBOX_HOME}"; }
+            ai_tools_msg__block() { :; }; ai_tools_msg__pick() { echo ASKED >&2; echo 1; }
+            ai_tools_control_plane__restore_file_attributes() { :; }
+            configure_git_identity; echo "rc=$?"' _ "${identity_functions}" "${home}" 2>&1)" || IDENTITY_OUT+=" ended $?"
+        IDENTITY_CHANGED=yes
+        if [[ "$(stat -c '%i %a %s' "${home}/.gitconfig" 2>&1 || true)" == "${before}" ]]; then IDENTITY_CHANGED=no; fi
+    }
+    drive_identity '[user\nname = x\n'
+    assert_msg MSG-Y6J7 "${IDENTITY_OUT}" "a gitconfig git cannot parse is reported under its code"
+    if grep -qF "git cannot read ${TESTDIR}/identity/.gitconfig" <<<"${IDENTITY_OUT}" && grep -qF 'bad config line 1' <<<"${IDENTITY_OUT}" \
+            && ! grep -qx ASKED <<<"${IDENTITY_OUT}" && [[ "${IDENTITY_CHANGED}" == no ]] && grep -qx 'rc=0' <<<"${IDENTITY_OUT}"; then
+        pass "it names the file and git's own line, does not ask, leaves the file as it was, and the run goes on"
+    else
+        fail "a gitconfig git cannot parse (changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    # A file git may not open: a lookup of one key exits 1 there, as it does for an absent key, so the step reads
+    # the file
+    # whole.
+    drive_identity '[user]\n\tname = Kept\n' 0000
+    key_status=0; "${identity_runner[@]}" env LC_ALL=C git config --file "${TESTDIR}/identity/.gitconfig" user.name >/dev/null 2>&1 || key_status=$?
+    if grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}" && grep -qF 'Permission denied' <<<"${IDENTITY_OUT}" && ! grep -qx ASKED <<<"${IDENTITY_OUT}" \
+            && [[ "${key_status}" == 1 && "${IDENTITY_CHANGED}" == no ]] && grep -qx 'rc=0' <<<"${IDENTITY_OUT}"; then
+        pass "a gitconfig git may not open, where a key lookup exits 1 as for an absent key, is reported the same way and left as it was"
+    else
+        fail "a gitconfig git may not open (key lookup exit ${key_status}, changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    drive_identity '[safe]\n\tdirectory = /x\n'
+    if grep -qx ASKED <<<"${IDENTITY_OUT}" && ! grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}" && [[ "${IDENTITY_CHANGED}" == yes ]] \
+            && [[ "$(git config --file "${TESTDIR}/identity/.gitconfig" user.email)" == op@example.org ]]; then
+        pass "control: a gitconfig without the keys reaches the question, and the answer is written"
+    else
+        fail "a gitconfig without the keys (changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    drive_identity -
+    if grep -qF 'not present yet' <<<"${IDENTITY_OUT}" && ! grep -qx ASKED <<<"${IDENTITY_OUT}" && ! grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}"; then
+        pass "control: a host without the gitconfig is told that it is not there yet, and is not asked"
+    else
+        fail "a host without the gitconfig: ${IDENTITY_OUT}"
     fi
 fi
 

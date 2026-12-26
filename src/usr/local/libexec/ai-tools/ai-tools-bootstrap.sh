@@ -131,13 +131,28 @@ require_msg_lib() {
     source "${msglib}"
 }
 
+# _ai_tools_bootstrap__read_git_config_error <file>: print the first line git prints where it cannot read <file>,
+# and nothing where it can. The file is listed whole, since a lookup of one key exits 1 for an absent key and for a file
+# git may not open alike.
+_ai_tools_bootstrap__read_git_config_error() {
+    local output
+    local -i status=0
+    output="$(git config --file "$1" --list 2>&1 >/dev/null)" || status=$?
+    (( status != 0 )) || return 0
+    output="${output%%$'\n'*}"
+    printf '%s\n' "${output:-git exited ${status}}"
+}
+
 # configure_git_identity: offer to set the sandbox git identity -- the name/email the agent authors commits with --
 # in the shared control-plane gitconfig. install.sh / the RPM %post seed a safe default (ai-tools@<domain-or-hostname>);
 # this is the one interactive point both install flows share (an RPM %post cannot prompt), so the operator can adopt
 # their own git identity, keep the default, or edit the file by hand. Runs only when the control plane is present
 # (the gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig to configure and skips. Past that gate
 # msg.lib is deployed, so it is REQUIRED like every other prompting consumer (a missing lib is a broken install
-# and dies, not a silent skip); an unattended run keeps the default via msg.lib's no-tty path.
+# and dies, not a silent skip); an unattended run keeps the default via msg.lib's no-tty path. A gitconfig git
+# cannot read ends the step before the question, with no write: the identity in it is not known, and a write would fail
+# the same
+# way.
 configure_git_identity() {
     local gc="${SANDBOX_HOME}/.gitconfig"
     command -v git >/dev/null 2>&1 \
@@ -149,7 +164,13 @@ configure_git_identity() {
     # prompting consumer -- a missing lib is a broken install, not a skip.
     require_msg_lib
 
-    local cur_name cur_email
+    local read_error cur_name cur_email
+    read_error="$(_ai_tools_bootstrap__read_git_config_error "${gc}")"
+    if [[ -n "${read_error}" ]]; then
+        warn MSG-Y6J7 "git identity: git cannot read ${gc}, and the identity was not changed -- ${read_error}"
+        warn "correct that file, then re-run: atr admin system bootstrap"
+        return 0
+    fi
     cur_name="$(git config --file "${gc}" user.name  2>/dev/null || true)"
     cur_email="$(git config --file "${gc}" user.email 2>/dev/null || true)"
 
