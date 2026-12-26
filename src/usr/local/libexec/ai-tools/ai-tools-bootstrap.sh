@@ -917,7 +917,13 @@ fi
     bash -s <<'EOSU'
 set -euo pipefail
 if [ ! -s "${NVM_DIR}/nvm.sh" ]; then
-    curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" | bash
+    # Fetched whole, then run: piped to bash, the part of a transfer that was cut short runs. It goes to a file, which
+    # curl truncates before a retry. The installer does not read input, and this shell's
+    # stdin is the rest of this script.
+    nvm_installer="$(mktemp)"
+    trap 'rm -f -- "${nvm_installer}"' EXIT
+    curl -fsSL --retry 3 -o "${nvm_installer}" "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh"
+    bash "${nvm_installer}" < /dev/null
 fi
 # shellcheck source=/dev/null
 . "${NVM_DIR}/nvm.sh"

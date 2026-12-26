@@ -1023,6 +1023,61 @@ if read_functions identity_functions "${HELPER}" _ai_tools_bootstrap__read_git_c
     fi
 fi
 
+# ── The nvm installer's fetch ────────────────────────────────────────────────────────────────────────────────────────
+# The lines are read out of the install step and run in a shell of their own, with curl a function that answers
+# as the real one does: a transient failure is retried only where `--retry` asks for it, a failed transfer leaves
+# the part that arrived, and `-o` names a file. The installer's text writes one marker on its first line and one on its
+# last.
+section "ai-tools-admin system bootstrap: the nvm installer runs whole or not at all (unit)"
+fetch_step="$(awk 'index($0, "if [ ! -s \"${NVM_DIR}/nvm.sh\" ]; then") == 1 {open=1} open; open && /^fi$/ {exit}' "${SCRIPT}" 2>/dev/null)" || fetch_step=""
+if [[ ! -r "${SCRIPT}" ]]; then
+    skip "the nvm installer's fetch" "not a checkout, so the install step cannot be read from the repository"
+elif [[ "${fetch_step}" != *install.sh* ]]; then
+    fail "the install step's fetch is no longer where this reads it"
+else
+    FETCH_DIR="${TESTDIR}/fetch"
+    # drive_fetch <failures before an answer>: the lines over that curl, fed on stdin as the step feeds its shell.
+    # FETCH_RAN names the markers the run left, `step-went-on` where the line after the fetch was reached.
+    drive_fetch() {
+        rm -rf -- "${TESTDIR}/fetch"; mkdir -p "${FETCH_DIR}"
+        # shellcheck disable=SC2016  # expands in the run's own shell
+        printf '%s\n' 'set -euo pipefail
+curl() {
+    local retries=0 output=/dev/stdout attempt first=": > \"${FETCH_DIR}/first\"" rest="cat > /dev/null; : > \"${FETCH_DIR}/last\""
+    while (( $# )); do case "$1" in --retry) retries="$2"; shift ;; -o) output="$2"; shift ;; esac; shift; done
+    for (( attempt = 0; attempt <= retries; attempt++ )); do
+        (( attempt < FAILURES )) || { printf "%s\n" "${first}" "${rest}" > "${output}"; return 0; }
+        printf "%s\n" "${first}" > "${output}"
+    done
+    return 22
+}' "${fetch_step}" ': > "${FETCH_DIR}/step-went-on"' > "${FETCH_DIR}/step"
+        FETCH_STATUS=0
+        env FETCH_DIR="${FETCH_DIR}" FAILURES="$1" NVM_DIR="${FETCH_DIR}/nvm" NVM_VERSION=v0.0.0 TMPDIR="${FETCH_DIR}" \
+            bash -s < "${FETCH_DIR}/step" > "${FETCH_DIR}/out" 2>&1 || FETCH_STATUS=$?
+        FETCH_RAN=""
+        for marker in first last step-went-on; do
+            if [[ -e "${FETCH_DIR}/${marker}" ]]; then FETCH_RAN+="${marker} "; fi
+        done
+    }
+    drive_fetch 1
+    if [[ "${FETCH_STATUS}" == 0 && "${FETCH_RAN}" == "first last step-went-on " ]]; then
+        pass "a fetch that fails once and then answers runs the whole installer, and the step goes on"
+    else
+        fail "a fetch that fails once: exit ${FETCH_STATUS}, ran [${FETCH_RAN}]: $(tr '\n' '|' < "${FETCH_DIR}/out")"
+    fi
+    if [[ -z "$(find "${FETCH_DIR}" -name 'tmp.*')" ]]; then
+        pass "the fetched file is removed when the step ends"
+    else
+        fail "the fetched file is left behind"
+    fi
+    drive_fetch 99
+    if [[ "${FETCH_STATUS}" != 0 && -z "${FETCH_RAN}" ]]; then
+        pass "a fetch that fails throughout ends the step, and no line of the installer runs"
+    else
+        fail "a fetch that fails throughout: exit ${FETCH_STATUS}, ran [${FETCH_RAN}]"
+    fi
+fi
+
 # ── report_required_dac_only_state: the notice ahead of a launch that would refuse ────────────────────────────────────
 # The step names a host where AI_TOOLS_REQUIRE_SELINUX makes every launch refuse, so it is driven in both directions
 # over a stubbed reader (unit/confinement.sh drives the reader): each state prints the notice under its code
