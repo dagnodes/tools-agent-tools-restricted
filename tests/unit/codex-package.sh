@@ -390,7 +390,13 @@ for r in json.load(sys.stdin):
     fi
     # Each declared event runs the shipped script it names, with the argument the script dispatches on.
     hook_cmd() { toml_get "${REQUIREMENTS}" "hooks.$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(h["command"] for e in d for h in e.get("hooks", [])))'; }
-    hook_timeout() { toml_get "${REQUIREMENTS}" "hooks.$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(str(h.get("timeout","")) for e in d for h in e.get("hooks", [])))'; }
+    # hook_timeout <event> [<file>]: the declared timeout, or `invalid` for a value codex does not take as one, a quoted
+    # number among them.
+    hook_timeout() {
+        toml_get "${2:-${REQUIREMENTS}}" "hooks.$1" | python3 -c 'import json,sys
+def limit(value): return str(value) if type(value) is int and value >= 0 else "invalid"
+print("\n".join(limit(h["timeout"]) if "timeout" in h else "" for e in json.load(sys.stdin) for h in e.get("hooks", [])))'
+    }
     declare -A want_cmd=(
         [SessionStart]="${HOOK_LIVE_DIR}/session-hook.sh session-start"
         [PostToolUse]="${HOOK_LIVE_DIR}/post-tool-hook.sh"
@@ -409,9 +415,74 @@ for r in json.load(sys.stdin):
             && pass "requirements.toml: ${ev}'s script ${script} ships in the package" \
             || fail "requirements.toml: ${ev} names ${script:-nothing}, which the package does not ship"
     done
-    [[ "$(hook_timeout Stop)" == "600" ]] \
-        && pass "requirements.toml: the Stop sweep has the 600 s timeout codex holds a hook to" \
-        || fail "requirements.toml: Stop timeout is '$(hook_timeout Stop)', expected 600"
+    # Each hook that hands paths back is held to one limit, longer than the handback daemon gives one request, since
+    # a pass makes many; codex caps SessionEnd at 3 s whatever is declared.
+    declare -A want_timeout=( [SessionStart]=600 [PostToolUse]=600 [Stop]=600 [SessionEnd]=3 )
+    # hook_timeouts <file>: the four limits in the order of the events, space-separated.
+    hook_timeouts() { local ev; for ev in SessionStart PostToolUse Stop SessionEnd; do printf '%s ' "$(hook_timeout "${ev}" "$1")"; done; }
+    for ev in SessionStart PostToolUse Stop SessionEnd; do
+        [[ "$(hook_timeout "${ev}")" == "${want_timeout[$ev]}" ]] \
+            && pass "requirements.toml: ${ev} has the ${want_timeout[$ev]} s limit" \
+            || fail "requirements.toml: ${ev} timeout is '$(hook_timeout "${ev}")', expected ${want_timeout[$ev]}"
+    done
+
+    sed '0,/^timeout = 600$/s//timeout = "600"/' "${REQUIREMENTS}" > "${TESTDIR}/quoted.toml"
+    [[ "$(hook_timeout SessionStart "${TESTDIR}/quoted.toml") $(hook_timeout Stop "${TESTDIR}/quoted.toml")" == "invalid 600" ]] \
+        && pass "control: a quoted timeout reads as invalid, beside a number that reads as itself" \
+        || fail "control: a quoted timeout reads '$(hook_timeout SessionStart "${TESTDIR}/quoted.toml")', want invalid"
+
+    # A container image carries the package sources without install.sh, so this half runs where it exists.
+    if [[ ! -r "${INSTALLER}" ]]; then
+        skip "install.sh over an earlier release's requirements.toml" "no install.sh in this tree (a package-test image)"
+    else
+        # The installer's decision over an earlier release's file, read out of install.sh as text and run over a fixture
+        # with no terminal, so its question takes the default, keep. Two pairs, since a run refreshes the reference
+        # the next one would compare with: a live file no one edited takes the shipped limits, and one with a value
+        # edited is kept.
+        installer_functions="" installer_loop=""
+        read_functions installer_functions "${INSTALLER}" keep_existing confirm_boxed seed_result log || true
+        installer_loop="$(awk '/^    for _codex_managed in /{open=1} open; open && /^    done$/{exit}' "${INSTALLER}")"
+        # install_pair <dir>: the loop over <dir>/live and <dir>/reference, its output in <dir>/out.
+        install_pair() {
+            local shipped='"${SCRIPT_DIR}/src/etc/codex/' loop="${installer_loop}"
+            loop="${loop//"${shipped}"/@shipped@}"
+            loop="${loop//\/usr\/share\/ai-tools\/codex/$1/reference}"; loop="${loop//\/etc\/codex/$1/live}"
+            # The run is root's in the suite, so a path the rewrite missed would reach the host.
+            if [[ "${loop}" != *@shipped@* ]] || grep -qE '/(etc|usr|opt|var)/' <<<"${loop//"$1"/}"; then
+                printf 'not run: the loop did not read, or names a host path' > "$1/out"; return 0
+            fi
+            loop="${loop//@shipped@/"${shipped}"}"
+            # shellcheck disable=SC2016  # the inner shell expands these
+            setsid -w bash -c 'set -uo pipefail
+                source "$1/msg.lib.sh"; eval "$2"; SCRIPT_DIR="$3"
+                C_DIM="" C_RST="" C_BOLD="" C_GRN="" C_YEL="" C_RED=""
+                install() { shift 4; command install "$@"; }; chown() { :; }
+                eval "$4"' _ "${LIB_DIR}" "${installer_functions}" "${ROOT}" "${loop}" > "$1/out" 2>&1 < /dev/null || true
+        }
+        for pair in unedited edited; do
+            mkdir -p "${TESTDIR}/${pair}/live" "${TESTDIR}/${pair}/reference"
+            perl -0pe 's/(session-start"\ntimeout = )\d+/${1}60/; s/(post-tool-hook\.sh"\ntimeout = )\d+/${1}30/' "${REQUIREMENTS}" \
+                | tee "${TESTDIR}/${pair}/live/requirements.toml" > "${TESTDIR}/${pair}/reference/requirements.toml"
+            tee "${TESTDIR}/${pair}/live/managed_config.toml" > "${TESTDIR}/${pair}/reference/managed_config.toml" < "${MANAGED_CONFIG}"
+        done
+        perl -0pi -e 's/(session-start"\ntimeout = )\d+/${1}45/' "${TESTDIR}/edited/live/requirements.toml"
+        cp "${TESTDIR}/edited/live/requirements.toml" "${TESTDIR}/edited/before"
+        if [[ "$(hook_timeouts "${TESTDIR}/unedited/live/requirements.toml")" == "60 30 600 3 " && "$(hook_timeouts "${TESTDIR}/edited/before")" == "45 30 600 3 " ]]; then
+            pass "control: the two fixtures hold an earlier release's limits, one with a value edited"
+        else
+            fail "control: the fixtures hold '$(hook_timeouts "${TESTDIR}/unedited/live/requirements.toml")' and '$(hook_timeouts "${TESTDIR}/edited/before")'"
+        fi
+        install_pair "${TESTDIR}/unedited"; install_pair "${TESTDIR}/edited"
+        [[ "$(hook_timeouts "${TESTDIR}/unedited/live/requirements.toml")" == "600 600 600 3 " ]] \
+            && pass "install.sh gives a requirements.toml no one edited the shipped limits" \
+            || fail "install.sh over an unedited file leaves '$(hook_timeouts "${TESTDIR}/unedited/live/requirements.toml")': $(tr '\n' '|' < "${TESTDIR}/unedited/out")"
+        cmp -s "${TESTDIR}/edited/live/requirements.toml" "${TESTDIR}/edited/before" && grep -qF 'differs from the shipped copy' "${TESTDIR}/edited/out" \
+            && pass "install.sh keeps an edited requirements.toml as it is, and says that it differs" \
+            || fail "install.sh over an edited file leaves '$(hook_timeouts "${TESTDIR}/edited/live/requirements.toml")': $(tr '\n' '|' < "${TESTDIR}/edited/out")"
+        cmp -s "${TESTDIR}/unedited/reference/requirements.toml" "${REQUIREMENTS}" && cmp -s "${TESTDIR}/edited/reference/requirements.toml" "${REQUIREMENTS}" \
+            && pass "each run leaves the shipped file as the reference" \
+            || fail "a reference is not the shipped requirements.toml"
+    fi
     [[ "$(toml_get "${REQUIREMENTS}" "hooks.SessionStart" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0].get("matcher",""))')" == "startup|resume" ]] \
         && pass "requirements.toml: SessionStart matches startup|resume, the sources the unbounded pass acts on" \
         || fail "requirements.toml: SessionStart's matcher is not startup|resume"

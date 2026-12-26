@@ -280,7 +280,7 @@ PY
             if grep -q "^${verb} " <<<"${codex_rules}"; then
                 codex_survey_present=$((codex_survey_present + 1))
             else
-                note "requirements.toml [rules] does not refuse '${verb}' -- relaxed on this host"
+                note "requirements.toml [rules] does not refuse '${verb}'" "relaxed on this host"
             fi
         done
         if (( codex_survey_present == 0 )); then
@@ -314,7 +314,7 @@ PY
                 fail "requirements.toml does not declare ${what} -- a file predating the key, not a tuned one: copy it from /usr/share/ai-tools/codex/requirements.toml"
                 codex_keys_ok=false
             elif [[ "${got}" != "${shipped}" ]]; then
-                note "requirements.toml ${what} is '${got}', not the shipped '${shipped}' -- tuned on this host"
+                note "requirements.toml ${what} is '${got}', not the shipped '${shipped}'" "tuned on this host"
             fi
         }
         codex_key_row "an approval policy" approval_policies never
@@ -322,22 +322,71 @@ PY
         codex_key_row "the background app-server switch" daemon_auto_start false
         ${codex_keys_ok} && pass "requirements.toml constrains the approval policy, the login method and the background app-server"
         # (c6) Each hook's timeout, which is what bounds the handback that hook drives. An event that does not declare
-        # a timeout runs under codex's own default, so the per-turn sweep can be cut short with no line saying
-        # so; that is the drift this catches, while a value an operator changed is reported. SessionEnd is capped at 3 s
-        # whatever it declares, which is why the sweep hangs off Stop and why a longer value there would mislead
-        # a reader.
-        declare -A want_codex_timeout=( [SessionStart]=60 [PostToolUse]=30 [Stop]=600 [SessionEnd]=3 )
-        codex_timeouts_ok=true
-        for ev in SessionStart PostToolUse Stop SessionEnd; do
-            got="$(decl "${ev}_timeout")"
-            if [[ -z "${got}" ]]; then
-                fail "requirements.toml ${ev} declares no timeout -- the hook runs under codex's default, which can cut its handback short"
-                codex_timeouts_ok=false
-            elif [[ "${got}" != "${want_codex_timeout[$ev]}" ]]; then
-                note "requirements.toml ${ev} timeout is ${got}s, not the shipped ${want_codex_timeout[$ev]}s -- tuned on this host"
-            fi
-        done
-        ${codex_timeouts_ok} && pass "requirements.toml bounds each of the four hooks with a timeout of its own"
+        # a timeout runs under codex's own default, so the per-turn sweep can be cut short with no line saying so.
+        # The shipped values are read from the installed reference, which the install writes and no host edits: a live
+        # value that differs from a current reference is the operator's, and is noted, while a reference that holds
+        # other values is an install that did not land. SessionEnd is capped at 3 s whatever it declares, which is
+        # why the sweep hangs off Stop and why a longer value there would mislead a reader.
+
+        # codex_hook_timeouts <file>: the declared timeouts of the four events in order, `-` where one declares none
+        # and `invalid` for a value codex does not take as one, a quoted number among them.
+        codex_hook_timeouts() {
+            "${TOML_PY}" - "$1" <<'PY'
+import sys
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+def limit(hook):
+    if "timeout" not in hook:
+        return "-"
+    return str(hook["timeout"]) if type(hook["timeout"]) is int and hook["timeout"] >= 0 else "invalid"
+with open(sys.argv[1], "rb") as f:
+    hooks = tomllib.load(f).get("hooks", {})
+print(" ".join("|".join(limit(h) for e in hooks.get(event, []) for h in e.get("hooks", [])) or "-"
+               for event in ("SessionStart", "PostToolUse", "Stop", "SessionEnd")))
+PY
+        }
+        readonly codex_shipped_timeouts="600 600 600 3"
+
+        # codex_timeouts_verdict <live> <reference>: PRINT `undeclared`, `invalid`, `stale` where the reference
+        # is not this release's, `tuned` where the live file alone differs, `shipped`, or `unreadable`.
+        codex_timeouts_verdict() {
+            local live reference
+            live="$(codex_hook_timeouts "$1" 2>/dev/null)" && reference="$(codex_hook_timeouts "$2" 2>/dev/null)" \
+                || { printf 'unreadable'; return 0; }
+            if [[ " ${live} " == *' - '* ]]; then printf 'undeclared'
+            elif [[ "${live}" == *invalid* ]]; then printf 'invalid'
+            elif [[ "${reference}" != "${codex_shipped_timeouts}" ]]; then printf 'stale'
+            elif [[ "${live}" != "${reference}" ]]; then printf 'tuned'
+            else printf 'shipped'; fi
+        }
+        codex_reference=/usr/share/ai-tools/codex/requirements.toml
+
+        # codex_hooks_fixture <SessionStart> <PostToolUse> <Stop> <SessionEnd>: PRINT a file with those timeouts.
+        codex_hooks_fixture() {
+            printf '[[hooks.%s]]\n[[hooks.%s.hooks]]\ntimeout = %s\n' SessionStart SessionStart "$1" PostToolUse PostToolUse "$2" \
+                Stop Stop "$3" SessionEnd SessionEnd "$4"
+        }
+        # The verdict over fixtures first: an unedited pair of an earlier release, an edited live file beside
+        # the current reference, and one whose edit put the number in quotes.
+        fixture_verdicts="$(codex_timeouts_verdict <(codex_hooks_fixture 60 30 600 3) <(codex_hooks_fixture 60 30 600 3))"
+        fixture_verdicts+=" $(codex_timeouts_verdict <(codex_hooks_fixture 45 600 600 3) <(codex_hooks_fixture 600 600 600 3))"
+        fixture_verdicts+=" $(codex_timeouts_verdict <(codex_hooks_fixture '"600"' 600 600 3) <(codex_hooks_fixture 600 600 600 3))"
+        if [[ "${fixture_verdicts}" == "stale tuned invalid" ]]; then
+            pass "control: an earlier release's unedited pair reads as stale, an edited file beside the current reference as tuned, and a quoted number as invalid"
+        else
+            fail "control: the earlier pair, the edited file and the quoted number read '${fixture_verdicts}', want stale, tuned and invalid"
+        fi
+        case "$(codex_timeouts_verdict "${codex_requirements}" "${codex_reference}")" in
+            shipped) pass "requirements.toml bounds each of the four hooks with the shipped timeout" ;;
+            tuned)   pass "requirements.toml bounds each of the four hooks with a timeout of its own, beside the shipped reference"
+                     note "requirements.toml's hook timeouts are $(codex_hook_timeouts "${codex_requirements}"), not the shipped ${codex_shipped_timeouts}" "tuned on this host" ;;
+            undeclared) fail "a hook of requirements.toml declares no timeout ($(codex_hook_timeouts "${codex_requirements}")) -- it runs under codex's default, which can cut its handback short" ;;
+            invalid) fail "a hook of requirements.toml declares a timeout that is not a number of seconds ($(codex_hook_timeouts "${codex_requirements}"))" ;;
+            stale)   fail "${codex_reference} holds the timeouts $(codex_hook_timeouts "${codex_reference}"), not the shipped ${codex_shipped_timeouts} -- the installed reference is another release's" ;;
+            *)       fail "the hook timeouts of ${codex_requirements} or ${codex_reference} could not be read" ;;
+        esac
     fi
 fi
 
