@@ -8,11 +8,12 @@
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "131072"
   },
+  "model": "claude-opus-5-6",
   "modelSettings": {
     "claude-fable-5-2": {
       "effortLevel": "medium"
     },
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
       "effortLevel": "medium"
     }
   },

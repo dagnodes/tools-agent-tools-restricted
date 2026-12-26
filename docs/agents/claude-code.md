@@ -57,7 +57,8 @@ and the next session starts from the file.
 |---|---|---|---|
 | `permissions.defaultMode` | `"default"` | `settings.json` | Sessions start in manual mode. See [Choose the permission mode](#choose-the-permission-mode). |
 | `permissions.ask` | `Edit`, `NotebookEdit`, `Write` | `settings.json` | Each file edit through Claude Code's own file tools asks you first in every mode. See [Stop confirming file edits in auto mode](#stop-confirming-file-edits-in-auto-mode). |
-| `modelSettings.<model>.effortLevel` | `"medium"` for `claude-fable-5-2` and `claude-opus-5-5` | `settings.json` | Starting effort level for each model listed. See [Change the effort level or the compaction window](#change-the-effort-level-or-the-compaction-window). |
+| `model` | `"claude-opus-5-6"` | `settings.json` | The model a session starts on. `/model` picks another for the session, and a `model` key in managed policy outranks this one. |
+| `modelSettings.<model>.effortLevel` | `"medium"` for `claude-opus-5-6` and `claude-fable-5-2` | `settings.json` | Starting effort level for each model listed. See [Change the effort level or the compaction window](#change-the-effort-level-or-the-compaction-window). |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `"1"` | `settings.json` `env` | Opts out of telemetry, error reporting, `/feedback` upload, and the quality survey in one variable. |
 | `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | `"131072"` | `settings.json` `env` | Per-response output-token cap. Shapes response length and cost, not what a session may do. |
 | `showThinkingSummaries` | `true` | `settings.json` | Re-shows the thinking blocks Claude Code hides by default, so the operator confirming an action sees the reasoning behind it. |
@@ -86,19 +87,19 @@ sudoedit /opt/ai-tools/.claude/settings.json
 ```json
 "modelSettings": {
   "claude-fable-5-2": { "effortLevel": "high" },
-  "claude-opus-5-5": { "effortLevel": "high" }
+  "claude-opus-5-6": { "effortLevel": "high" }
 },
 ```
 
-The sandbox ships `medium` effort for Opus 5.5 and Fable 5.2, Claude Code's own
-default for those models, and lists both so you can change them in one place.
+The sandbox ships `medium` effort for Opus 5.6, the model a session starts
+on, and for Fable 5.2, and lists both so you can change them in one place.
 The `high` entries make each model reason longer on every turn, at the cost
 of more tokens per turn. `effortLevel` accepts `low`, `medium`, `high`
 and `xhigh`, the highest level a settings file accepts.
 
-Set effort under `modelSettings`, once per model. A top-level `effortLevel`
-in this file does not apply to Opus 5.5. A model the file does not list starts
-at Claude Code's default for that model.
+Set effort under `modelSettings`, once per model: a top-level `effortLevel`
+in this file does not reach every model, Opus 5.5 among them. A model the file
+does not list starts at Claude Code's default for that model.
 
 To set effort for every Claude Code user on the host instead, put the same keys
 in managed policy, `/etc/claude-code/managed-settings.json`. There, a top-level
