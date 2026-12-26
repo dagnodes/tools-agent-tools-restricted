@@ -70,7 +70,7 @@ out="$(unrun "${path}")"
 ln -s "${TESTDIR}/elsewhere" "${path}"
 out="$(run "${path}")"
 if [[ -L "${path}" && "$(readlink -- "${path}")" == "${TESTDIR}/elsewhere" ]] \
-        && [[ -z "$(ls -A "${TESTDIR}/elsewhere")" ]] && grep -q "skills kept (the host's own link" <<<"${out}"; then
+        && [[ -z "$(ls -A "${TESTDIR}/elsewhere")" ]] && grep -qF "kept skills -> ${TESTDIR}/elsewhere -- the host's existing link takes precedence" <<<"${out}"; then
     pass "a link elsewhere: left pointing where the host pointed it, nothing linked through it, reported"
 else
     fail "a link elsewhere was changed or followed: target '$(readlink -- "${path}")', elsewhere holds '$(ls -A "${TESTDIR}/elsewhere")': ${out}"

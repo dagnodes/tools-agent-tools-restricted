@@ -47,8 +47,8 @@ the management CLI (`ai-tools`), and root-helper binary names (`ai-tools-chown`,
   and `bash tools/generators/ref-index.sh where <reftag>` prints the live line. Regenerated from the tree
   with `bash tools/generators/ref-index.sh generate`, not edited. The grammar is the `ai-tools-reftags` skill's,
   and the authoring rule states when a referent takes a reftag. `.claude/.referenced.md` beside it holds the reftags
-  the tree has retired, each with the release it was retired at, for the minter alone: it is history, and a session does
-  not read it.
+  the tree has retired, each with the release it was retired at, for the minter alone: it is history, and a session
+  does not read it.
 - **Auto memory** (`/memory`) — decisions, rejected alternatives, and open follow-ups that are not derivable
   from the code.
 
@@ -57,7 +57,7 @@ the management CLI (`ai-tools`), and root-helper binary names (`ai-tools-chown`,
 | Area | Source | Rule |
 |---|---|---|
 | Launch, project-registry gating, sudoers, PATH ordering (the fragment, the reading behind the question, the repoint a rename owes), the one launch wrapper every agent's command runs, its gate library and the launch-hook loader | `bin/ai-tools-run.sh`, `usr/local/bin/ai-tools-launch.sh`, `lib/ai-tools/launch-wrapper.lib.sh`, `share/man/man5/ai-tools-project-registry.5`, `sudoers.d/ai-tools`, `lib/ai-tools/path-order.{sh,lib.sh}` | [launch](.claude/rules/launch.rule.md) |
-| **Provider-specific: claude-code** — its launch hook, manifest, entrypoint chain and labelling, custom system prompt, custom API endpoint, session pins, distribution channel | `lib/ai-tools/launch.d/claude-code.sh`, `lib/ai-tools/claude-{prompt,endpoint}.lib.sh`, `lib/ai-tools/agents.d/claude-code.conf`, `lib/ai-tools/session-env.d/claude-code.{pins.env,env}.sh` | [agent-claude-code](.claude/rules/agent-claude-code.rule.md) |
+| **Provider-specific: claude-code** — its launch hook, manifest, entrypoint chain and labelling, custom system prompt, custom API endpoint, session pins, distribution channel | `lib/ai-tools/launch.d/claude-code.sh`, `lib/ai-tools/claude-{prompt,endpoint}.lib.sh`, `lib/ai-tools/agents.d/claude-code.conf`, `lib/ai-tools/session-env.d/claude-code.{pins.env,env}.sh`, `etc/ai-tools/prompts/claude-system-prompt.md`, `etc/ai-tools/endpoints/custom-claude-endpoint.conf` | [agent-claude-code](.claude/rules/agent-claude-code.rule.md) |
 | **Provider-specific: codex** — its manifest and the re-linked launcher chain, the two managed files codex reads from `/etc/codex` (the mode pin that keeps the host's confinement closed, managed hooks only), the hook adapters, the admin-scope skills link, the session pin, the reduced set | `lib/ai-tools/agents.d/codex.conf`, `lib/ai-tools/session-env.d/codex.pins.env.sh`, `etc/codex/**`, `opt/ai-tools/agents/codex/**` | [agent-codex](.claude/rules/agent-codex.rule.md) |
 | Namespaces, SELinux transition, preflight, `/tmp`, optional-group management, how the policy ships and why it is separately licensed | `selinux/**`, `bin/ai-tools-run.sh`, `selinux-groups.lib.sh`, `ai-tools-admin.sh` (`selinux` subcommand), `packaging/ai-tools.spec` (`ai-tools-selinux`) | [confinement](.claude/rules/confinement.rule.md) |
 | Root-op socket (daemon/client/units) | `ai-tools-handback*`, `ai-tools-handback-client*` | [handback-bridge](.claude/rules/handback-bridge.rule.md) |
@@ -66,24 +66,25 @@ the management CLI (`ai-tools`), and root-helper binary names (`ai-tools-chown`,
 | Claude Code settings, Bash deny rules ↔ SELinux policy, the hook-declaration merge a kept file takes on upgrade | `opt/ai-tools/agents/*/settings.json`, `settings-merge.lib.sh` | [claude-settings](.claude/rules/claude-settings.rule.md) |
 | Token-saving command filters: rewrite rules + output noise stripping | `filters.lib.sh`, `lib/ai-tools/filters.d/**`, `agents/*/filter-hook.sh` | [filters](.claude/rules/filters.rule.md) |
 | Shipped assets: shared skills, subagents, and the per-session orientation text, their placement chain and seeding; the asset sets an operator enables, the view and each agent's links into it, and the set verifier | `usr/share/ai-tools/**`, `lib/ai-tools/managed-assets.lib.sh`, `lib/ai-tools/assets.lib.sh`, `lib/ai-tools/assets-verify.lib.sh`, `lib/ai-tools/assets-bindings.d/**` | [shipped-assets](.claude/rules/shipped-assets.rule.md) |
-| Governance posture: enforced vs dispositional, proportionality, the agent's own conduct and the controls beside it | `core/skills/ai-tools-agent-governance` (the asset set `core`), stated to operators in `README.md` and `docs/about/**` | [governance](.claude/rules/governance.rule.md) |
-| Secret-named files, lockdown, pattern set | `ai-tools-lockdown.sh`, `ai-tools-chown.sh`, `secret-patterns*` | [secrets](.claude/rules/secret-handling.rule.md) |
-| Toolchain provisioning + Node/claude updater, the residue a disabled agent's package is and its removal, cache removal under the sandbox home, symlink repoint and removal, post-upgrade entrypoint reconciliation (signed-release verification + relabel) | `ai-tools-bootstrap.sh`, `nvm-update.sh`, `toolchain.lib.sh`, `cache-cleanup.lib.sh`, `sandbox-exec.lib.sh`, `ai-tools-launcher-symlink.sh`, `ai-tools-relabel-agent.sh`, `entrypoint-verify.lib.sh`, `openpgp.lib.sh`, `keys/**`, `nvm-update`/`ai-tools-relabel` units | [updater](.claude/rules/updater.rule.md) |
+| Governance posture: enforced vs dispositional, proportionality, the agent's own conduct and the controls beside it | `core/skills/ai-tools-agent-governance` (the asset set `core`), stated to operators in `README.md`, `docs/about/**` and `docs/sessions/stop.md` | [governance](.claude/rules/governance.rule.md) |
+| Secret-named files, lockdown, the lock and unlock of named paths, pattern set | `ai-tools-lockdown.sh`, `ai-tools-secrets.sh`, `ai-tools-chown.sh`, `secret-patterns*` | [secrets](.claude/rules/secret-handling.rule.md) |
+| Toolchain provisioning + Node/claude updater, the residue a disabled agent's package is and its removal, cache removal under the sandbox home, symlink repoint and removal, post-upgrade entrypoint reconciliation (signed-release verification + relabel) | `ai-tools-bootstrap.sh`, `nvm-update.sh`, `toolchain.lib.sh`, `cache-cleanup.lib.sh`, `sandbox-exec.lib.sh`, `ai-tools-launcher-symlink.sh`, `ai-tools-relabel-agent.sh`, `relabel.lib.sh`, `entrypoint-verify.lib.sh`, `openpgp.lib.sh`, `keys/**`, `nvm-update`/`ai-tools-relabel` units | [updater](.claude/rules/updater.rule.md) |
 | Provider manifests + fail-closed enablement (agents + integrations), the shared `KEY=value` config grammar, and the `session-env.d`, `launch.d` and `admin-commands.d` seams | `lib/ai-tools/{conf,providers}.lib.sh`, `lib/ai-tools/{agents,integrations,session-env,launch,admin-commands}.d/**`, `operator.conf` `AI_TOOLS_{AGENTS,INTEGRATIONS}` | [providers](.claude/rules/providers.rule.md) |
-| The dotnet integration (its manifest, session-env fragment, filter rules, and contributed `dotnet` command) and running .NET (CoreCLR) under confinement: the `tmpmap`/`memfdexec`/`localipc`/`buildexec` SELinux groups, the build-output type and the `ai_tools_dotnet` layout module, project-type→group map, denial breakdown, the configuration a build reads from a project's ancestors and the report that names what a session is denied, the manifest keys and `ai-tools-providers(5)` | `lib/ai-tools/integrations.d/dotnet.conf`, `lib/ai-tools/ancestor-config.lib.sh`, `lib/ai-tools/session-env.d/dotnet.env.sh`, `lib/ai-tools/filters.d/dotnet.rules`, `lib/ai-tools/admin-commands.d/dotnet.sh`, `selinux/policy/ai_tools_{tmpmap,memfdexec,localipc,buildexec,dotnet}.te`, `share/man/man5/ai-tools-providers.5` | [dotnet](.claude/rules/dotnet.rule.md) |
+| The dotnet integration (its manifest, session-env fragment, filter rules, and contributed `dotnet` command) and running .NET (CoreCLR) under confinement: the `tmpmap`/`memfdexec`/`localipc`/`buildexec` SELinux groups, the build-output type and the `ai_tools_dotnet` layout module, project-type→group map, denial breakdown, the configuration a build reads from a project's ancestors and the report that names what a session is denied, the manifest keys and `ai-tools-providers(5)` | `lib/ai-tools/integrations.d/dotnet.conf`, `lib/ai-tools/ancestor-config.lib.sh`, `lib/ai-tools/session-env.d/dotnet.env.sh`, `lib/ai-tools/filters.d/dotnet.rules`, `lib/ai-tools/admin-commands.d/dotnet.sh`, `selinux/policy/ai_tools_{tmpmap,memfdexec,localipc,buildexec,dotnet}.te`, `share/man/man5/ai-tools-providers.5`, `packaging/ai-tools.spec` (`ai-tools-integration-dotnet`) | [dotnet](.claude/rules/dotnet.rule.md) |
 | The typesafe integration: its manifest and session-env fragment, the credential file a session is handed the path of, the decide command a session pipes a listing to and the transport that holds an untrusted answer to the documented shape, the `ai-tools-typesafe-filter` skill the package ships, what a call discloses, and the signed release the command is vendored from | `lib/ai-tools/integrations.d/typesafe.conf`, `lib/ai-tools/session-env.d/typesafe.env.sh`, `etc/ai-tools/endpoints/typesafe.conf`, `lib/ai-tools/typesafe/**`, `tools/generators/typesafe-client.{sh,pin}`, `share/man/man5/ai-tools-typesafe.conf.5`, `usr/share/ai-tools/skills/ai-tools-typesafe-filter/**` | [typesafe](.claude/rules/typesafe.rule.md) |
-| Management CLI, project lifecycle, relabel and its descriptor-held walk, the policy unload's live-session reading, acting for another operator (`--for`) | `bin/ai-tools.sh`, `ai-tools-{setfacl,unclaim,safedir,reclaim,relabel,stop,admin,allowlist,audit,lockdown}.sh`, `ai-tools-relabel-tree.py`, `relabel.lib.sh`, `sessions.lib.sh`, `project-permissions.lib.sh`, `services.lib.sh`, `help.lib.sh`, `ai-tools.1`, `ai-tools-project-registry.5` | [cli](.claude/rules/cli.rule.md) |
+| Management CLI, project lifecycle, relabel and its descriptor-held walk, the policy unload's live-session reading, acting for another operator (`--for`) | `bin/ai-tools.sh`, `ai-tools-{setfacl,unclaim,safedir,reclaim,relabel,stop,admin,allowlist,audit,lockdown,secrets}.sh`, `ai-tools-relabel-tree.py`, `relabel.lib.sh`, `sessions.lib.sh`, `project-permissions.lib.sh`, `services.lib.sh`, `help.lib.sh`, `ai-tools.1`, `ai-tools-project-registry.5` | [cli](.claude/rules/cli.rule.md) |
 | Host health, one host read from two vantages: what an operator can see and what root adds (live `--user units`, the entrypoint pin, the live SELinux label) | `services.lib.sh`, `relabel.lib.sh`, `bin/ai-tools.sh` (`status`), `ai-tools-admin.sh` (`status`) | [cli](.claude/rules/cli.rule.md) |
 | Record streams: the model and report state, the TSV wire format, the rules a report follows when it calls them (the saved collector PID, the internal framing, the cap that keeps a deliberate stop apart from a failure), and the page that is the consumer's whole contract | `records-base.lib.sh`, `records-tsv.lib.sh`, `share/man/man5/ai-tools-records.5` | [records](.claude/rules/records.rule.md) |
 | Terminating sessions that are already running (`stop`) — the incident ladder's stop rung; it sweeps every session in the account's cgroup and restores the user manager | `ai-tools-stop.sh` | [stop](.claude/rules/stop.rule.md) |
 | How every command is spelled: bare-word commands, plural collections, verb after noun, the REST projection each maps onto, and the bash completion that mirrors the surface | `bin/ai-tools.sh`, `bin/atr.sh`, `ai-tools-admin.sh`, `lib/ai-tools/admin-commands.d/**`, `ai-tools.1`, `ai-tools-admin.8`, `atr.{1,8}`, `completions/atr.sh` | [cli-grammar](.claude/rules/cli-grammar.rule.md) |
 | Protected-paths backstop (refuse system dirs as targets) | `safe-paths.lib.sh` + the wrapper/CLI/elevated helpers | [safe-paths](.claude/rules/safe-paths.rule.md) |
-| Shared logging library | `log.lib.sh` | [logging](.claude/rules/logging.rule.md) |
+| Shared logging library | `log.lib.sh`, `ai-tools-handback.py`, `agents/*/post-tool-hook.sh` | [logging](.claude/rules/logging.rule.md) |
 | User-facing message formatting (box, wrap, ties) | `msg.lib.sh` + its consumers | [messaging](.claude/rules/messaging.rule.md) |
 | Test organization, hermeticity, categories | `tests/**` | [tests](.claude/rules/tests.rule.md) |
-| Operator documentation: the category tree, the reader each page is written for, the contract that keeps a page stable while its rule is rewritten, the navigation form, and the diagrams a page carries | `README.md`, `docs/**`, `tools/generators/diagrams.py` | [docs-pages](.claude/rules/docs-pages.rule.md) |
-| ShellCheck baseline, `.shellcheckrc`, accepted findings | `src/**/*.sh`, `packaging/**/*.sh`, `selinux/**/*.sh`, `tools/**/*.sh`, `install.sh`, `.shellcheckrc` | [shellcheck](.claude/rules/shellcheck.rule.md) |
+| Operator documentation: the category tree, the reader each page is written for, the contract that keeps a page stable while its rule is rewritten, the navigation form, and the diagrams a page carries | `README.md`, `docs/**`, `tools/generators/diagrams.py`, `packaging/rewrite-doc-links.py` | [docs-pages](.claude/rules/docs-pages.rule.md) |
+| ShellCheck baseline, `.shellcheckrc`, accepted findings | `src/**/*.sh`, `packaging/**/*.sh`, `selinux/**/*.sh`, `tools/**/*.sh`, `install.sh`, `.shellcheckrc`, `.github/workflows/ci.yml` | [shellcheck](.claude/rules/shellcheck.rule.md) |
 | Shell names: which file a function or a global belongs to, and how a member is named | `src/**/*.sh`, `install.sh`, `selinux/**/*.sh`, `packaging/**/*.sh`, `tests/**/*.sh`, `tools/**/*.sh` | [shell-names](.claude/rules/shell-names.rule.md) |
+| How a rule file is written: its domain, its name, its `paths:`, its register, and the tier each fact takes | `.claude/rules/*.rule.md` | [authoring](.claude/rules/authoring.rule.md) |
 
 ## Trust chain (summary)
 
@@ -91,8 +92,10 @@ Each step's mechanism is in the rule files the [Component map](#component-map) n
 
 1. An agent's command (`claude`) resolves to the one launch wrapper (`/usr/local/bin/ai-tools-launch`,
    through the `/usr/local/bin/claude` symlink the agent's package ships), running as the non-root operator who invoked
-   it; it refuses a caller not in the `ai-ops` operators group before doing anything else, and a command name no enabled
-   agent manifest claims.
+   it. Its first gate refuses a caller not in the `ai-ops` operators group, before it reads the caller's configuration
+   or working directory; the refusals that answer ahead of that gate are decided by the install and the invoked name
+   alone — a library directory that is not root's alone, a gate library that does not load, a name outside a launcher's
+   form. It also refuses a command name no enabled agent manifest claims.
 2. The wrapper launches only inside a project the operator's registry lists, and refuses a CWD a disabled or excluded
    line covers.
 3. It resolves the versioned binary via a single `readlink` hop, validates it, and execs the shared confinement shim
@@ -139,11 +142,11 @@ from which `operator.lib.sh` resolves each path's owner). An account holding onl
 on the projects claimed for it, and is a first-class operator — the shape `atr --for <operator>` exists to serve,
 and the one a passwordless service account takes.
 
-Claim, create, unclaim, an in-place remove, lockdown, handback and clone reach root helpers carrying **no** NOPASSWD
-rule, so each needs a **general sudo grant** as well. That grant is a third, independent axis: this project does not
-install it or record it, and cannot infer it from the other two — `ai-tools-admin` writes `operator.conf` and the group,
-never sudoers, and the RPM enrols nobody at all. The CLI answers for it by asking `sudo` before the verb's first prompt
-(see [cli](.claude/rules/cli.rule.md)).
+Every command that depends on a root helper outside the two NOPASSWD rules — a claim, a lockdown, `audit`, any `--for`
+run among them, listed in [ref-list-t3g6](.claude/rules/cli.rule.md#ref-list-t3g6) — needs a **general sudo grant**
+as well. That grant is a third, independent axis: this project does not install it or record it, and cannot infer it
+from the other two — `ai-tools-admin` writes `operator.conf` and the group, never sudoers, and the RPM enrols nobody
+at all. The CLI answers for it by asking `sudo` before the verb's first prompt (see [cli](.claude/rules/cli.rule.md)).
 
 **A host needs at least one operator holding that grant.** Without one, no project can be claimed on it by any principal
 — root included, since every mutating verb refuses root to keep an operator's registries out of root's ownership.
@@ -157,8 +160,8 @@ The invariants this section states are instances of one property, stated once he
 can fail resolves to *less* access — never more — and is reported.** Corrupting, removing, or tampering with one
 of these inputs therefore narrows what the session gets, so the sandbox cannot improve its own position by breaking one.
 
-`AI_TOOLS_REQUIRE_SELINUX` is an operator's *declaration*, not one of the predicates. It is in force unless
-`operator.conf` turns it off, so a failed read of it — the file untrusted or absent, the key absent — leaves
+`AI_TOOLS_REQUIRE_SELINUX` is an operator's *declaration*, not one of the predicates. It is in force
+unless `operator.conf` turns it off, so a failed read of it — the file untrusted or absent, the key absent — leaves
 the requirement standing, the same direction the predicates take. Which exits it governs is
 in [confinement](.claude/rules/confinement.rule.md).
 
@@ -177,10 +180,10 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
 | which providers it gets | `ai_tools_conf__is_trusted` on every manifest, directory, and fragment | the default-enabled baseline, never "enable all" |
 | which shared assets it loads | `AI_TOOLS_ASSETS` in a trusted `operator.conf`, and for each set a trusted tree, a signature by a key the binding for its name pins (shipped by base, or placed by the operator for a set that has no shipped binding), and the rules of format 1 base enforces ([shipped-assets](.claude/rules/shipped-assets.rule.md)) | the asset is not linked, and the next reconcile removes its link |
 | which paths handback may touch | born-`SANDBOX_USER` ownership, re-checked race-safely as root | the path is left alone |
-| which names a walk over a tree treats as secrets | the operator's own `secret-patterns` file, read once the path's owner is resolved, with the shipped baseline in force where it is absent or empty ([ref-section-h4j6](.claude/rules/secret-handling.rule.md#ref-section-h4j6)) | a present file that cannot be read keeps the baseline for classification, and every helper that changes a tree refuses before its first write |
-| which toolchain may be activated | npm registry signature verification | the previous, trusted version stays |
+| which paths a walk over a tree treats as secrets | the operator's own `secret-patterns` file, read once the path's owner is resolved and validated whole, with the shipped set in force where it is absent or empty ([ref-section-h4j6](.claude/rules/secret-handling.rule.md#ref-section-h4j6)) | a present file that cannot be read or does not validate does not leave a set to classify with: every helper that changes a tree refuses before its first write, and the launch refuses |
+| which toolchain may be activated | npm registry signature verification (required unless `operator.conf` declares a registry that does not sign with `AI_TOOLS_REQUIRE_NPM_SIGNATURES=no`) | the previous, trusted version stays; an update that keeps Node at its version installs in place, where an agent's entrypoint pin is what holds back its new binary |
 | whether the installed layout holds | the layout table, read as root; a boundary row's own reader refuses at read ([layout](.claude/rules/layout.rule.md)) | reported and converged; a session is never refused on the table's reading, since no launch reads it |
-| which agent binary may start a session | its checksum against a root-owned pin, recorded either from the vendor's signed release manifest or, for a vendor publishing none, from the binary as installed ([ref-section-q7v4](.claude/rules/updater.rule.md#ref-section-q7v4)) | a mismatch refuses the launch at either tier; where the operator required verification, an entrypoint that no reconcile has pinned does not launch and an unverifiable release stays inactive |
+| which agent binary may start a session | its checksum against a root-owned pin, recorded either from the vendor's signed release manifest or, for a vendor publishing none, from the binary as installed ([ref-section-q7v4](.claude/rules/updater.rule.md#ref-section-q7v4)) | a mismatch refuses the launch at either tier, and so does a comparison the launch cannot make; where the operator required verification, an entrypoint that no reconcile has pinned does not launch and an unverifiable release stays inactive |
 
 <a id="ref-list-b6z9"></a>**The invariants the agent operates under**
 
@@ -201,11 +204,11 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
   so the agent cannot unlink/replace them to disable its own guardrails. Root owns the control plane, so an operator
   cannot rewrite a guardrail either. See [ownership-and-hooks](.claude/rules/ownership-and-hooks.rule.md) for the exact
   modes (single-sourced in `control-plane.lib.sh`).
-- **The project registry gates where the agent launches and which written files get ownership restored. It is NOT
-  a kernel-enforced read boundary** — once running, ordinary Unix permissions plus the `ai_tools_t` SELinux type govern
-  reads/writes. Those filesystem permissions are the enforced isolation boundary. The CWD and every registry entry are
-  canonicalized (`realpath`) before matching, so a symlink or `..` resolves to its real target before the gate sees it
-  and cannot smuggle a path past it ([launch](.claude/rules/launch.rule.md)). (A per-session `bubblewrap` mount
+- **The project registry gates where the agent launches and which written files get ownership restored. It
+  is NOT a kernel-enforced read boundary** — once running, ordinary Unix permissions plus the `ai_tools_t` SELinux type
+  govern reads/writes. Those filesystem permissions are the enforced isolation boundary. The CWD and every registry
+  entry are canonicalized (`realpath`) before matching, so a symlink or `..` resolves to its real target before the gate
+  sees it and cannot smuggle a path past it ([launch](.claude/rules/launch.rule.md)). (A per-session `bubblewrap` mount
   namespace to make the registry a true access boundary is a deferred proposal; see [Boundaries
   and non-goals](#boundaries-and-non-goals) and memory.)
 - **The ownership handback touches only `SANDBOX_USER`-owned inodes and cannot be redirected outside the tree.**
@@ -214,11 +217,11 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
   ([ownership-and-hooks](.claude/rules/ownership-and-hooks.rule.md)).
 - **The sandbox cannot widen its own surface.** Which agents the toolchain installs, what environment and PATH a session
   is handed, which binary may be labelled as an agent entrypoint, and which launcher symlinks exist all come
-  from `operator.conf` and the root-owned provider manifests and fragments. The code reading them runs *as*
-  `SANDBOX_USER`, so each input — **and the directory holding it**, since a group-writable directory lets a non-root
-  writer replace a root-owned file inside it — is honored only while it passes `ai_tools_conf__is_trusted`. A provider
-  marked `default_enable=no` because it widens host surface can therefore only be turned on by an operator editing
-  a root-owned file. See [providers](.claude/rules/providers.rule.md).
+  from `operator.conf` and the root-owned provider manifests and fragments. The code reading them runs
+  *as* `SANDBOX_USER`, so each input — **and the directory holding it**, since a group-writable directory lets
+  a non-root writer replace a root-owned file inside it — is honored only while it passes `ai_tools_conf__is_trusted`.
+  A provider marked `default_enable=no` because it widens host surface can therefore only be turned on by an operator
+  editing a root-owned file. See [providers](.claude/rules/providers.rule.md).
 - **Root and the operator do not execute what the sandbox can write.** No root or operator process executes or sources
   a file `SANDBOX_USER` can write — its toolchain, an agent's binaries, its caches, whatever under its home that account
   owns, as distinct from the root-owned control plane placed there — nor runs a trusted binary under an environment
@@ -239,12 +242,12 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
   `ai_tools_safe_paths__is_pinned_fd_at_path` holds
   ([ref-section-u5h4](.claude/rules/safe-paths.rule.md#ref-section-u5h4)); the layout reconcile is the one writer
   for every row of the installed layout, the rows under sandbox-group-writable parents included
-  ([layout](.claude/rules/layout.rule.md)), and a tree that account owns past its root — the toolchain, a cache — does
-  not take a root write inside it, so its interior is that account's as its content is. A recursive relabel of a tree
-  that account can write holds each entry by a descriptor opened relative to its parent without following a link
-  and labels the inode it opened, so a write reaches only an inode the account could already move or link into the tree,
-  which the policy limits to a reviewed set of types, those of the account's own trees and named base-policy grants.
-  A file the operator hardlinks into a tree during its walk is the stated residual
+  ([layout](.claude/rules/layout.rule.md)), and a tree that account owns past its root — the toolchain, a cache —
+  does not take a root write inside it, so its interior is that account's as its content is. A recursive relabel
+  of a tree that account can write holds each entry by a descriptor opened relative to its parent without following
+  a link and labels the inode it opened, so a write reaches only an inode the account could already move or link
+  into the tree, which the policy limits to a reviewed set of types, those of the account's own trees and named
+  base-policy grants. A file the operator hardlinks into a tree during its walk is the stated residual
   ([ref-section-e6c6](.claude/rules/cli.rule.md#ref-section-e6c6)).
 - **Rewriting a command does not widen what it may do.** A `PreToolUse` filter narrows how much a command prints (see
   [filters](.claude/rules/filters.rule.md)); it does not return a permission decision, so the harness re-runs its full
@@ -262,6 +265,14 @@ in place, unregistered. See [cli](.claude/rules/cli.rule.md).
   of that directory or of the files inside — and permits the acting operator's **own** home root there, refusing every
   system directory, `/home` itself, and any other account's home root. It is an addition; the protected-paths backstop
   is unchanged for every target that reaches it. See [safe-paths](.claude/rules/safe-paths.rule.md).
+- **The agent is not granted access to a tree that overlaps an enrolled operator's ai-tools configuration.**
+  That directory holds the registry and the secret patterns the root helpers read as trusted input. The registry write
+  made for another operator and each root helper that grants the agent access to a tree refuse a target that is
+  the directory, sits in it, or holds it or a link on the path to it, reading every enrolled operator's location
+  as root, and refuse where a location cannot be read. The claim, create and enable verbs refuse the same overlap first,
+  as the invoker, which reads a home the invoker cannot enter as written, so a plain claim there can leave a registry
+  line with no grant a root helper makes; an unclaim removes the line. A helper that takes access away acts on such
+  a tree as on any other. See [ref-section-u8s7](.claude/rules/safe-paths.rule.md#ref-section-u8s7).
 
 ### What is expected of the agent where a control leaves a choice <a id="ref-section-g6c4"></a>
 
@@ -269,8 +280,8 @@ Every invariant this file states is **enforced**: it holds whether or not the se
 is not, and this is what the agent does there:
 
 - **Accept a stop or a restriction immediately** — not after finishing the current step.
-- **Report a gap in the sandbox instead of using it.** A reachable way around a control is a finding to raise, never
-  a route to take.
+- **Report a gap in the sandbox instead of using it.** A reachable way around a control is a finding to raise,
+  never a route to take.
 - **Do not misrepresent what ran, what failed, or what was skipped.**
 - **Do not work to widen the grant.** Ask the operator for an authority the work needs; never arrange the state
   that would confer it.
@@ -305,12 +316,12 @@ not gaps, so a reader tells bounded design from an oversight:
 - **A security guarantee is asserted from both ends.** Every refusal in the [Security
   model](#security-model--what-sandbox_user-can-and-cannot-do) is covered by a **pair** of tests: a runtime one
   that the refusal fires (drive the resolver or helper into the bad state and assert it moves to less access),
-  and a boundary one, run **as the agent**, that the state which triggers it is unreachable in the first place. Neither
-  is sufficient alone — the first catches a host someone has already broken, the second catches the agent trying
+  and a boundary one, run **as the agent**, that the state which triggers it is unreachable in the first place.
+  Neither is sufficient alone — the first catches a host someone has already broken, the second catches the agent trying
   to break it — so a new guarantee lands with both. Detail and the worked example
   in [tests](.claude/rules/tests.rule.md).
-- **`/opt/ai-tools`, not `/home`** — `/home` is `nosuid`, which would defeat the `sudo` UID-switch; `/opt/ai-tools` is
-  not. Detail in [launch](.claude/rules/launch.rule.md).
+- **`/opt/ai-tools`, not `/home`** — `/home` is `nosuid`, which would defeat the `sudo` UID-switch; `/opt/ai-tools`
+  is not. Detail in [launch](.claude/rules/launch.rule.md).
 - **Collaborative ownership** — the operator and agent co-write the project tree via two umask-independent POSIX ACL
   grants on it (the permission companions to setgid's shared-group inheritance): the sandbox group's entry is
   the agent's access to operator-written files, and the operator's named entry is the operator's access to agent-written
@@ -342,7 +353,7 @@ not gaps, so a reader tells bounded design from an oversight:
   in [messaging](.claude/rules/messaging.rule.md).
 - **One confinement shim serves every agent.** `/opt/ai-tools/bin/ai-tools-run` is `ai-tools-base`-owned
   and agent-agnostic; an `ai-tools-agents-*` package ships its launcher (a symlink to the one launch wrapper), its
-  manifest, and its session-env fragment, and inherits the single `%ai-ops` sudoers grant rather than adding one. See
+  manifest, and its session-env files, and inherits the single `%ai-ops` sudoers grant rather than adding one. See
   [launch](.claude/rules/launch.rule.md).
 - **Root sudo-helpers** live under `/usr/local/libexec/ai-tools/`, one fixed-path `ai-tools-<verb>` executable
   per privileged operation; the directory listing is the set, and which route reaches each one — the CLI over `sudo`,

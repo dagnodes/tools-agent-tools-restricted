@@ -25,11 +25,24 @@ A session's configuration comes from these places:
 Claude Code merges these by precedence: managed policy > command line > local
 project > project > user. The control-plane `settings.json` is the **user**
 layer, so a project layer overrides its single-valued keys (`env`,
-`modelSettings`) but cannot remove its merged-set keys (`permissions.deny`,
-`hooks`). One exception: `"auto"` as a project or local layer's starting mode
-does not take effect, so only the user layer can start sessions in auto mode.
-See
+`modelSettings`) but cannot remove an entry of its merged-set keys
+(`permissions.deny`, `hooks`). One exception: `"auto"` as a project or local
+layer's starting mode does not take effect, so only the user layer can start
+sessions in auto mode. See
 [`.claude/rules/claude-settings.rule.md`](../../.claude/rules/claude-settings.rule.md).
+
+A project layer can switch the hooks off together.
+With `"disableAllHooks": true` in a project's `.claude/settings.json`
+or `.claude/settings.local.json`, a session started in that project
+does not hand its files back, record its tool calls or filter command output.
+What it may reach does not change. A file it creates stays the sandbox
+account's until a session with hooks starts or resumes in a directory
+that covers it, or you run `atr projects handback`. Each passes
+over directories such as `node_modules`; `--full` takes those back too ([Take
+agent-written files back](../projects/handback.md)). A file of yours that it
+edits in place stays yours. Where the hooks run, the sandbox account writes
+the record of tool calls, so it is the session's own account of what it did,
+apart from what root records ([Logs](../system/logs.md)).
 
 An edit to `/opt/ai-tools/.claude/settings.json` survives an upgrade:
 the package keeps an edited file, and `atr admin system post-upgrade` adds
@@ -44,7 +57,8 @@ and the next session starts from the file.
 |---|---|---|---|
 | `permissions.defaultMode` | `"default"` | `settings.json` | Sessions start in manual mode. See [Choose the permission mode](#choose-the-permission-mode). |
 | `permissions.ask` | `Edit`, `NotebookEdit`, `Write` | `settings.json` | Each file edit through Claude Code's own file tools asks you first in every mode. See [Stop confirming file edits in auto mode](#stop-confirming-file-edits-in-auto-mode). |
-| `modelSettings.<model>.effortLevel` | `"medium"` for `claude-fable-5-2` and `claude-opus-5-5` | `settings.json` | Starting effort level for each model listed. See [Change the effort level or the compaction window](#change-the-effort-level-or-the-compaction-window). |
+| `model` | `"claude-opus-5-6"` | `settings.json` | The model a session starts on. `/model` picks another for the session, and a `model` key in managed policy outranks this one. |
+| `modelSettings.<model>.effortLevel` | `"medium"` for `claude-opus-5-6` and `claude-fable-5-2` | `settings.json` | Starting effort level for each model listed. See [Change the effort level or the compaction window](#change-the-effort-level-or-the-compaction-window). |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `"1"` | `settings.json` `env` | Opts out of telemetry, error reporting, `/feedback` upload, and the quality survey in one variable. |
 | `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | `"131072"` | `settings.json` `env` | Per-response output-token cap. Shapes response length and cost, not what a session may do. |
 | `showThinkingSummaries` | `true` | `settings.json` | Re-shows the thinking blocks Claude Code hides by default, so the operator confirming an action sees the reasoning behind it. |
@@ -55,7 +69,7 @@ and the next session starts from the file.
 | `DISABLE_AUTOUPDATER` | `1` | `session-env.d/claude-code.pins.env.sh` | The agent's Node tree is read-only to the session; updates run out-of-band via the toolchain updater. |
 | `HOME`, `SHELL`, `PATH` | sandbox paths | `ai-tools-run` `--setenv` | Structural pins coupled to the sandbox layout — do not override. |
 | `CLAUDE_CONFIG_DIR`, `NODE_COMPILE_CACHE` | sandbox paths | `session-env.d/claude-code.pins.env.sh` | The agent's own structural pins, sourced into every session after the integrations so they win over an integration's — do not override. |
-| `TERM`, `COLORTERM`, `LANG`/`LC_*`, `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, `XDG_RUNTIME_DIR` | forwarded from operator | `ai-tools-run` `--setenv` | Terminal, locale, and outbound-proxy shaping imported by name from the operator's environment. |
+| `TERM`, `COLORTERM`, `LANG`, `LANGUAGE`, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES`, `LC_COLLATE`, `LC_NUMERIC`, `LC_TIME`, `LC_MONETARY`, `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` and their lower-case forms, `XDG_RUNTIME_DIR` | forwarded from operator | `ai-tools-run` `--setenv` | Terminal, locale, and outbound-proxy shaping imported by name from the operator's environment. |
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` subsumes `DISABLE_TELEMETRY`,
 `DISABLE_ERROR_REPORTING`, `DISABLE_FEEDBACK_COMMAND`,
@@ -73,19 +87,19 @@ sudoedit /opt/ai-tools/.claude/settings.json
 ```json
 "modelSettings": {
   "claude-fable-5-2": { "effortLevel": "high" },
-  "claude-opus-5-5": { "effortLevel": "high" }
+  "claude-opus-5-6": { "effortLevel": "high" }
 },
 ```
 
-The sandbox ships `medium` effort for Opus 5.5 and Fable 5.2, Claude Code's own
-default for those models, and lists both so you can change them in one place.
+The sandbox ships `medium` effort for Opus 5.6, the model a session starts
+on, and for Fable 5.2, and lists both so you can change them in one place.
 The `high` entries make each model reason longer on every turn, at the cost
 of more tokens per turn. `effortLevel` accepts `low`, `medium`, `high`
 and `xhigh`, the highest level a settings file accepts.
 
-Set effort under `modelSettings`, once per model. A top-level `effortLevel`
-in this file does not apply to Opus 5.5. A model the file does not list starts
-at Claude Code's default for that model.
+Set effort under `modelSettings`, once per model: a top-level `effortLevel`
+in this file does not reach every model, Opus 5.5 among them. A model the file
+does not list starts at Claude Code's default for that model.
 
 To set effort for every Claude Code user on the host instead, put the same keys
 in managed policy, `/etc/claude-code/managed-settings.json`. There, a top-level
@@ -95,8 +109,8 @@ For one session, `/effort` or `claude --effort <level>` raises or lowers
 the effort level.
 
 The sandbox does not set `autoCompactWindow`, so a session compacts at Claude
-Code's default of 400K tokens, the recommended window. To compact only
-at the full 1M-token window, set the key in managed policy:
+Code's default of 400K tokens, the recommended window. To compact
+only at the full 1M-token window, set the key in managed policy:
 
 ```bash
 sudoedit /etc/claude-code/managed-settings.json
@@ -138,11 +152,11 @@ entries and commands Claude Code classifies as safe reads run without asking.
 ],
 ```
 
-The `Edit`, `NotebookEdit` and `Write` entries are the sandbox's choice, not
-part of Claude Code's auto or accept-edits mode. Remove them, as the example
-does, for fewer interactions in those modes; manual mode asks before each edit
-either way. Keep the `decide` entry: it is the confirmation before a listing
-leaves the host.
+The `Edit`, `NotebookEdit` and `Write` entries are the sandbox's choice,
+not part of Claude Code's auto or accept-edits mode. Remove them,
+as the example does, for fewer interactions in those modes; manual mode asks
+before each edit either way. Keep the `decide` entry: it is the confirmation
+before a listing leaves the host.
 
 The entries cover Claude Code's file tools alone: a file changed by a command,
 such as `sed -i` or a heredoc, does not ask you. A project's own
@@ -190,10 +204,10 @@ background request made without it.
 ## Options an operator MAY add
 
 Set these in a project's `.claude/settings.json` (the `env` block
-for environment variables, top-level for keys) to tune one project without
-altering the shipped control plane. The structural pins the control plane sets
-are the exception — overriding `HOME`/`PATH`/`CLAUDE_CONFIG_DIR` breaks
-the session layout.
+for environment variables, top-level for keys) to tune one project
+without altering the shipped control plane. The structural pins the control
+plane sets are the exception — overriding `HOME`/`PATH`/`CLAUDE_CONFIG_DIR`
+breaks the session layout.
 
 ### Auth and model
 

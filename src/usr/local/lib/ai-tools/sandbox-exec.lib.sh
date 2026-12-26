@@ -49,8 +49,8 @@ _ai_tools_sandbox_exec__warn() {
     return 0
 }
 
-# ai_tools_sandbox_exec__read_sandbox_uid : print the sandbox account's uid, or an empty string where the account does
-# not resolve.
+# ai_tools_sandbox_exec__read_sandbox_uid : print the sandbox account's uid, or an empty string where the account
+# does not resolve.
 ai_tools_sandbox_exec__read_sandbox_uid() {
     local sandbox_uid
     sandbox_uid="$(getent passwd -- "${_AI_TOOLS_SANDBOX_EXEC__ACCOUNT}" 2>/dev/null | cut -d: -f3)"
@@ -67,8 +67,8 @@ ai_tools_sandbox_exec__is_sandbox_account() {
 }
 
 # _ai_tools_sandbox_exec__get_timeout_seconds : print the seconds one run may take: AI_TOOLS_AS_SANDBOX_TIMEOUT where it
-#   is a whole number of seconds, at least one, the default otherwise -- a malformed value narrows to the default, never
-#   to no bound.
+#   is a whole number of seconds, at least one, the default otherwise -- a malformed value narrows to the default,
+#   never to no bound.
 _ai_tools_sandbox_exec__get_timeout_seconds() {
     local timeout_seconds="${AI_TOOLS_AS_SANDBOX_TIMEOUT:-}"
     [[ "${timeout_seconds}" =~ ^[1-9][0-9]*$ ]] || timeout_seconds="${_AI_TOOLS_SANDBOX_EXEC__TIMEOUT_DEFAULT}"
@@ -97,9 +97,9 @@ _ai_tools_sandbox_exec__find_tool_path() {
 # _ai_tools_sandbox_exec__is_scope_available <slice> : return 0 when a transient scope can be opened in <slice>
 #   for a run -- systemd-run and systemctl at their system paths, and the system manager answering a probe run placed
 #   there -- with the answer kept for this process and that slice. A scope is the boundary a descendant cannot leave:
-#   a process that opens a session of its own stays in the scope's cgroup, so ending the scope ends it. A run without
-#   one is refused, since the session setsid opens is a boundary a descendant's own setsid leaves, and so is a run
-#   the manager will not place in the slice. systemd-run expands `${NAME}` in a command's arguments where its
+#   a process that opens a session of its own stays in the scope's cgroup, so ending the scope ends it. A run
+#   without one is refused, since the session setsid opens is a boundary a descendant's own setsid leaves, and so is
+#   a run the manager will not place in the slice. systemd-run expands `${NAME}` in a command's arguments where its
 #   `--expand-environment` switch is on -- off for a scope in the systemd shipped today, on by default in a later
 #   release, its manual says -- which would rewrite a bash snippet this helper carries before privilege drops;
 #   the switch is passed as `no` wherever systemd-run knows it, so the command receives its arguments byte for byte.
@@ -250,8 +250,8 @@ ai_tools_sandbox_exec__run_as_sandbox() {
                     leftover_held_output=1
                     _ai_tools_sandbox_exec__end_scope "${scope_unit}"
                 fi
-                # A sanitizer reaching EOF exits, and is reaped, at any point here, so the kill is allowed to find no
-                # process: a caller under `set -e` would otherwise end on its status before the report below.
+                # A sanitizer reaching EOF exits, and is reaped, at any point here, so the kill is allowed to find
+                # no process: a caller under `set -e` would otherwise end on its status before the report below.
                 kill -TERM "${sanitizer_pid}" 2>/dev/null || true
                 break
             fi

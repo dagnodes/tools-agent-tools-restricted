@@ -15,9 +15,9 @@
 # only a project a session may start in carries the agent-accessible type. The gate reads the project root alone,
 # and the label covers every path under it, an excluded or owner-only path included. Reverting (`--remove`) is lenient
 # -- it cleans up a path that may already have been unregistered or deleted, and the walk only restores the system
-# default context. A path `--remove` names that does not exist when the helper starts has its rules dropped with no
-# walk; a name that stood there at the start and is gone by the walk fails the revert, since the tree it named was moved
-# or deleted with its labels as they were.
+# default context. A path `--remove` names that does not exist when the helper starts has its rules dropped
+# with no walk; a name that stood there at the start and is gone by the walk fails the revert, since the tree it named
+# was moved or deleted with its labels as they were.
 #
 # Runs as root via sudo, invoked by YOU (the projects user) -- not ai-tools:
 #       ```bash
@@ -28,9 +28,9 @@
 # Exits 0 on success, a label that left hardlinked paths at their type included; 5 where this host has no label to apply
 # (SELinux disabled, or no ai_tools policy installed), named on stderr; 4 when a revert left hardlinked paths at their
 # current type, the first 20 named with the count of the rest; 6 when the tree walker could not run, so no path was
-# walked; 3 on a protected target; and 1 on every other refusal or failure, restorecon missing while SELinux is enabled
-# and a tree moved or deleted during a revert among them. The CLI discards this helper's stdout, so every outcome it
-# reads is on stderr.
+# walked; 3 on a protected target, and on a label of a target overlapping an operator's configuration; and 1 on every
+# other refusal or failure, restorecon missing while SELinux is enabled and a tree moved or deleted during a revert
+# among them. The CLI discards this helper's stdout, so every outcome it reads is on stderr.
 #
 # Installed 750 root:root, so only root runs it. Its domain rule is cli.rule.md.
 
@@ -90,8 +90,8 @@ source "${SAFE_PATHS_LIB}"
 
 # Shared allowlist grammar + membership predicate (conf.lib.sh): allowlisted() reads the file through the same parser
 # as the launch wrapper and the CLI, so an entry written with an end-of-line comment or quotes is honored here too.
-# Required, bare-sourced under `set -e`: a missing lib aborts the helper (no label granted -- fail closed), never
-# a raw-line fallback that would silently refuse to (un)label a validly-listed project.
+# Required, bare-sourced under `set -e`: a missing lib aborts the helper (no label granted -- fail closed),
+# never a raw-line fallback that would silently refuse to (un)label a validly-listed project.
 readonly CONF_LIB="/usr/local/lib/ai-tools/conf.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
 source "${CONF_LIB}"
@@ -147,6 +147,9 @@ root_present_at_start=false
 [[ -d "${dir}" ]] || { ${remove} && ! ${root_present_at_start}; } || die MSG-S3E7 "not a directory: ${dir}"
 # Refuse to (un)label a protected system directory.
 ai_tools_safe_paths__assert_safe_target "${dir}" "relabel" || exit 3
+# A label refuses a project overlapping an enrolled operator's ~/.config/ai-tools, or one whose reading is not known,
+# read as root (safe-paths.rule.md, ref-section-u8s7); a revert takes the type away, so it does not read it.
+${remove} || ai_tools_safe_paths__assert_outside_operator_config "${dir}" relabel || exit 3
 
 # Every record past this point is about one project, so it rides as per-run log context (logging.rule.md) instead
 # of being named at each site.
@@ -169,8 +172,9 @@ exit_not_applicable() {
     notice MSG-J5P7 "no SELinux label to apply on ${dir}: $1"
     exit 5
 }
-# SELinux disabled, read the way ai_tools_relabel__is_available reads it, and restorecon missing are two answers that
-# function folds into one status; here the first is a host without a label to apply, and the second a broken toolchain.
+# SELinux disabled, read the way ai_tools_relabel__is_available reads it, and restorecon missing are two answers
+# that function folds into one status; here the first is a host without a label to apply, and the second a broken
+# toolchain.
 [[ "$(getenforce 2>/dev/null)" != "Disabled" ]] || exit_not_applicable "SELinux is disabled on this host"
 command -v restorecon >/dev/null 2>&1 \
     || die MSG-U9R2 "restorecon is not installed while SELinux is enabled -- install policycoreutils"
@@ -212,8 +216,9 @@ report_revert_status() {
            fi
            echo "ai-tools-relabel: dropped the SELinux rules of ${dir}; no tree stands there to revert"
            ai_tools_log__structured info "dropped the rules of absent project ${dir}" "AI_TOOLS_RESULT=ok" ;;
-        # A hardlinked path keeps its current type: through its other name it may be another tree's, so the walk does
-        # not write it, and a path left on a type the agent reads and writes is more access, so the exit is a failure.
+        # A hardlinked path keeps its current type: through its other name it may be another tree's, so the walk
+        # does not write it, and a path left on a type the agent reads and writes is more access, so the exit is
+        # a failure.
         4) quoted_dir="$(printf '%q' "${dir}")"
            err MSG-D2T9 "reverted ${dir} to its default SELinux type except these hardlinked paths, which keep their current type: ${AI_TOOLS_RELABEL__TREE_DIAGNOSTICS}; list the hardlinked files the tree holds now with: find ${quoted_dir} -not -type d -links +1"
            exit 4 ;;

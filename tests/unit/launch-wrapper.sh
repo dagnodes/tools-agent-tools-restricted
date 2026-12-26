@@ -20,8 +20,8 @@
 # runner answers a non-operator before it reads the allowlist.
 #
 # The library reads the allowlist off ${HOME} and the stable launcher symlink under AI_TOOLS_LAUNCHER_DIR, so each is
-# pointed at the testdir; every run is as the account the case is about, through runuser, and detached with setsid so no
-# /dev/tty prompt can fire -- a menu or a confirm then takes its no-terminal outcome, which is the one under test.
+# pointed at the testdir; every run is as the account the case is about, through runuser, and detached with setsid
+# so no /dev/tty prompt can fire -- a menu or a confirm then takes its no-terminal outcome, which is the one under test.
 # The deployed library is driven, not a copy, except where a case breaks a load path on purpose. Run as root via sudo
 # (suite contract); no agent package needs to be installed.
 set -euo pipefail
@@ -80,8 +80,8 @@ link() { rm -f "${links}/claude"; ln -s "$1" "${links}/claude"; }
 # line; the strict mode and IFS are the wrapper's, so the library runs as it does in one. A case that drives a gate
 # downstream of the CWD gate seeds the project directory that gate would have published through FIXTURE_PROJECT_DIR;
 # the residue cases point the resolver's two hooks at fixture manifests through FIXTURE_AGENTS_DIR
-# and FIXTURE_OPERATOR_CONF (empty, each hook takes its deployed default); a locale case sets FIXTURE_LC_ALL,
-# a case reading where a line lands against the frame sets FIXTURE_MSG_BOX=1, which draws the box with no terminal,
+# and FIXTURE_OPERATOR_CONF (empty, each hook takes its deployed default); a locale case sets FIXTURE_LC_ALL, a case
+# reading where a line lands against the frame sets FIXTURE_MSG_BOX=1, which draws the box with no terminal,
 # and the launch-hook cases drive a copy of the library whose hook directory is repointed at a fixture.
 run() {
     local lib="$1" user="$2" cwd="$3"; shift 3
@@ -141,8 +141,8 @@ sed 's#^readonly SAFE_PATHS_LIB=.*#readonly SAFE_PATHS_LIB="/nonexistent/ai-tool
     "${LIB}" > "${broken_safe}"
 broken_conf="${TESTDIR}/launch-noconf.lib.sh"
 sed 's#^readonly CONF_LIB=.*#readonly CONF_LIB="/nonexistent/ai-tools/conf.lib.sh"#' "${LIB}" > "${broken_conf}"
-# A conf.lib.sh that loads and lacks the exclusion matcher, the one function a gate calls whose absence would read as
-# "no match" -- the shape of a library older than the wrapper.
+# A conf.lib.sh that loads and lacks the exclusion matcher, the one function a gate calls whose absence would read
+# as "no match" -- the shape of a library older than the wrapper.
 partial_conf="${TESTDIR}/conf-nomatcher.lib.sh"
 awk '/^ai_tools_conf__find_covering_path\(\) \{/,/^}/ {next} {print}' /usr/local/lib/ai-tools/conf.lib.sh \
     > "${partial_conf}"
@@ -159,8 +159,8 @@ run "${broken_conf}" "${PROJECTS_USER}" "${approved}" true
 refused "init refuses when conf.lib.sh will not load (fail closed)" MSG-C2M7
 run "${broken_matcher}" "${PROJECTS_USER}" "${approved}" true
 refused "init refuses when conf.lib.sh lacks a function a gate calls (fail closed)" MSG-C2M7
-# A conf.lib.sh with every function the init requires and without the glob predicate the matcher calls, and one whose
-# matcher returns a status that is neither "covers" nor "does not cover": the CWD gate refuses rather than reading
+# A conf.lib.sh with every function the init requires and without the glob predicate the matcher calls, and one
+# whose matcher returns a status that is neither "covers" nor "does not cover": the CWD gate refuses rather than reading
 # either as no match, with the deployed library's approved launch as the control.
 noglob_conf="${TESTDIR}/conf-noglob.lib.sh"
 grep -v '^ai_tools_conf__has_glob_characters()' /usr/local/lib/ai-tools/conf.lib.sh > "${noglob_conf}"
@@ -190,8 +190,15 @@ FIXTURE_LAUNCHER='cl;id' run "${LIB}" "${PROJECTS_USER}" "${approved}" true
 refused "a launcher name carrying shell syntax is refused at init" MSG-Z6F8
 FIXTURE_LAUNCHER='../claude' run "${LIB}" "${PROJECTS_USER}" "${approved}" true
 refused "a launcher name carrying a path is refused at init" MSG-Z6F8
-utf8_locale="$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8|C\.utf-?8' | awk 'NR == 1' || true)"
-if [[ -n "${utf8_locale}" ]] && LC_ALL="${utf8_locale}" bash -c '[[ "é" =~ ^[A-Za-z]+$ ]]'; then
+# Each installed candidate is tried: glibc's C.utf8 keeps a bracket range to ASCII while en_US.utf8 does not, so taking
+# the first one listed skips the case on a host that installs C.utf8 ahead of en_US.utf8.
+utf8_locale=""
+utf8_candidates="$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8|C\.utf-?8')" || utf8_candidates=""
+while IFS= read -r utf8_candidate; do
+    [[ -n "${utf8_candidate}" ]] || continue
+    if LC_ALL="${utf8_candidate}" bash -c '[[ "é" =~ ^[A-Za-z]+$ ]]'; then utf8_locale="${utf8_candidate}"; break; fi
+done <<<"${utf8_candidates}"
+if [[ -n "${utf8_locale}" ]]; then
     FIXTURE_LAUNCHER='clé' FIXTURE_LC_ALL="${utf8_locale}" run "${LIB}" "${PROJECTS_USER}" "${approved}" true
     refused "a non-ASCII letter is refused under ${utf8_locale}, where a bracket range matches it" MSG-Z6F8
 else
@@ -270,6 +277,47 @@ chmod 644 "${broken_toolchain}"
 run "${broken_toolchain}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_residue
 refused "the residue gate refuses when toolchain.lib.sh will not load (fail closed)" MSG-U9K8
 
+# ── (1d2) The secret-patterns gate: a file the loader refuses refuses the launch ── The gate loads the operator's own
+# secret-patterns (off ${HOME}) with its status checked: a refused file refuses under the gate's code,
+# after the loader's line, and names the handback of the project; an absent file and a valid one pass. The refusal runs
+# with a PATH that does not find `logger`, read first as the case's setup, since the gate does not depend on it. A copy
+# of the library repointed at a missing secret-patterns library refuses.
+patterns_file="${home}/.config/ai-tools/secret-patterns"
+patterns() {  # patterns <line>... : the operator's secret-patterns, one line per argument; no argument removes it
+    if [[ $# -eq 0 ]]; then rm -f "${patterns_file}"; return; fi
+    printf '%s\n' "$@" > "${patterns_file}"
+    chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${patterns_file}"; chmod 0600 "${patterns_file}"
+}
+no_logger_path="${TESTDIR}/no-logger-path"; mkdir -m 0755 "${no_logger_path}"
+patterns
+FIXTURE_PROJECT_DIR="${approved}" run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_secret_patterns
+passed "control: no secret-patterns file passes the gate"
+patterns '.env*' "!${approved}/web"
+FIXTURE_PROJECT_DIR="${approved}" run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_secret_patterns
+passed "control: a file with a pattern and a valid '!' line passes the gate"
+patterns '.env*' '!node_modules'
+FIXTURE_PROJECT_DIR="${approved}" run "${LIB}" "${PROJECTS_USER}" "${approved}" eval \
+    "PATH=${no_logger_path}; if command -v logger >/dev/null; then exit 96; fi; ai_tools_launch_wrapper__gate_secret_patterns"
+if (( RC == 96 )); then
+    fail "the setup: logger is found on ${no_logger_path} -- the refusal below is not read without it"
+else
+    refused "a relative '!' line refuses the launch, with no logger on PATH" MSG-G3J8
+    assert_msg MSG-R2N8 "${OUT}" "and the loader's line names the '!' line above the refusal"
+    says "and the refusal names the handback of the project" "$(cli_cmd_text ai-tools.projects.handback) ${approved}"
+fi
+patterns "!${approved}/web"
+FIXTURE_PROJECT_DIR="${approved}" run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_secret_patterns
+refused "a file of '!' lines and no pattern refuses the launch" MSG-G3J8
+assert_msg MSG-J7A5 "${OUT}" "and the loader's line names the missing pattern"
+patterns
+broken_patterns="${TESTDIR}/launch-nopatterns.lib.sh"
+sed 's#^readonly SECRET_PATTERNS_LIB=.*#readonly SECRET_PATTERNS_LIB="/nonexistent/ai-tools/secret-patterns.lib.sh"#' \
+    "${LIB}" > "${broken_patterns}"
+chmod 644 "${broken_patterns}"
+FIXTURE_PROJECT_DIR="${approved}" run "${broken_patterns}" "${PROJECTS_USER}" "${approved}" \
+    ai_tools_launch_wrapper__gate_secret_patterns
+refused "the gate refuses when secret-patterns.lib.sh will not load (fail closed)" MSG-Q2K9
+
 # ── (1e) The clock gate: a file this host wrote dated after the clock refuses every launch ── The gate reads the files
 # every host writes at a known moment; the entrypoint pins are the one set a fixture reaches
 # (AI_TOOLS_ENTRYPOINT_PIN_DIR), so a pin dated after now is the fixture. The refusal names the file and the command
@@ -299,6 +347,17 @@ printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_FILTERS=[filter-base, filter-dotn
 FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
     run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
 passed "prefixed provider lists pass the gate"
+# An AI_TOOLS_INTEGRATIONS list the grammar refuses reads as empty as well, and the session would start without its
+# integrations: the gate refuses under MSG-V4Z6 naming the file, with a valid integration list as the control.
+printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_INTEGRATIONS=[integration-widget, integration-gadget]\n' > "${fixture_conf}"
+FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
+    run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
+passed "control: a valid integration list passes the gate"
+printf 'AI_TOOLS_AGENTS=[agent-acme]\nAI_TOOLS_INTEGRATIONS=[integration-widget\n' > "${fixture_conf}"
+FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
+    run "${LIB}" "${PROJECTS_USER}" "${approved}" ai_tools_launch_wrapper__gate_lists
+refused "an integration list the grammar refuses refuses the launch" MSG-V4Z6
+says "and the refusal names the key and the file" "AI_TOOLS_INTEGRATIONS in ${fixture_conf} is not a valid list"
 printf 'AI_TOOLS_AGENTS="agent-acme"\n' > "${fixture_conf}"
 
 # ── (1d) The launcher gate: the name must be an enabled agent's launcher ──────── Every launcher is one program, so
@@ -681,9 +740,11 @@ refused "a declared hook whose file is missing refuses the launch" MSG-G9H2
 hook_file "${appends}"; chmod 0664 "${hooks}/acme.sh"
 hook_run
 refused "a group-writable hook file refuses the launch" MSG-G9H2
+says "and the refusal states the owner and the mode it read" "it is not root's alone (owner=0 mode=664"
 chmod 0644 "${hooks}/acme.sh"; chmod 0775 "${hooks}"
 hook_run
 refused "a group-writable hook directory refuses the launch" MSG-G9H2
+says "and the refusal names the directory with the owner and the mode it read" "its directory ${hooks} is not root's alone (owner=0 mode="
 chmod 0755 "${hooks}"
 hook_file '# defines no hook function'
 hook_run
@@ -691,6 +752,44 @@ refused "a hook that does not define ai_tools_launch_hook__append_args refuses t
 hook_file 'ai_tools_launch_hook__append_args() { return 1; }'
 hook_run
 refused "a hook that returns non-zero refuses the launch" MSG-G5V4
+hook_file "${appends}"
+manifest_hook ''
+if grep -qx 'launch_hook=' "${fixture_agents}/acme.conf"; then
+    hook_run
+    refused "a present, empty launch_hook refuses the launch" MSG-G9H2
+    says "and the refusal names the empty declaration" "an empty launch_hook"
+else
+    fail "the fixture manifest does not carry an empty launch_hook line, so the case would prove nothing"
+fi
+# A manifest the field read cannot take as trusted data, once the launcher gate has accepted it: the probe points
+# the resolver at a second manifest directory after the gate, whose copy of the manifest declares the hook. Root-owned
+# 0644 there, the hook runs, the control; group-writable, the read fails and the launch refuses.
+swapped_agents="${TESTDIR}/agents-swapped.d"
+mkdir -m 0755 "${swapped_agents}"
+printf 'npm_package=@acme/experimental\nlauncher=claude\ndefault_enable=no\nlaunch_hook=yes\n' \
+    > "${swapped_agents}/acme.conf"
+manifest_hook -
+readonly swapped_probe="ai_tools_launch_wrapper__gate_launcher; AI_TOOLS_AGENTS_DIR='${swapped_agents}'; declare -a probe=(); ai_tools_launch_wrapper__append_agent_args probe --typed; printf 'ARGS=%s\n' \"\${probe[*]-}\""
+swapped_run() {
+    FIXTURE_AGENTS_DIR="${fixture_agents}" FIXTURE_OPERATOR_CONF="${fixture_conf}" \
+        run "${hook_lib}" "${PROJECTS_USER}" "${approved}" eval "${swapped_probe}"
+}
+chmod 0644 "${swapped_agents}/acme.conf"
+if [[ "$(stat -c '%u %a' "${swapped_agents}/acme.conf")" == "0 644" ]]; then
+    swapped_run
+    passed "control: a trusted manifest read after the gate declares the hook, and the hook runs"
+    says "control: and its arguments reach the launch" "--hooked"
+else
+    fail "the swapped manifest is not root-owned 0644, so the control would prove nothing"
+fi
+chmod 0664 "${swapped_agents}/acme.conf"
+if [[ "$(stat -c '%u %a' "${swapped_agents}/acme.conf")" == "0 664" ]]; then
+    swapped_run
+    refused "a manifest the field read cannot take as trusted data refuses the launch" MSG-G9H2
+    says "and the refusal says the declaration is unknown" "cannot be read as trusted data"
+else
+    fail "the swapped manifest is not root-owned 0664, so the case would prove nothing"
+fi
 manifest_hook -
 
 # ── (6) Order: the operator gate answers before the allowlist is read ───────────
@@ -754,6 +853,105 @@ else
         fi
     else
         fail "control run did not take the injected code, so the -p run would prove nothing (markers: $(cd "${wdir}" && ls -- *.marker 2>/dev/null | tr '\n' ' '))"
+    fi
+
+    # ── (7b) The library directory is read before the first source ──────────────
+    # A copy with the library directory repointed at a fixture without the gate library. Root-owned 0755, the fixture
+    # passes the check and the launch refuses at the load (MSG-R3Q4), the control; group-writable, owned by the projects
+    # user, or a symlink to the control directory, it refuses at the directory (MSG-T9H5) and the load is not reached.
+    # Each fixture's owner and mode are read back before the run.
+    libdir="${wdir}/lib"
+    mkdir -m 0755 "${libdir}"
+    ln -s "${libdir}" "${wdir}/lib-link"
+    # launch_libdir <dir> : rewrite the copy to read <dir> as its library directory and run it as the projects user.
+    launch_libdir() {
+        sed "s#^readonly _AI_TOOLS_LAUNCH__LIB_DIR=.*#readonly _AI_TOOLS_LAUNCH__LIB_DIR=\"$1\"#" \
+            "${launcher_src}" > "${wdir}/ai-tools-launch"
+        launch_env -p
+    }
+    # libdir_is <owner-uid> <mode> : the fixture directory carries what the case sets, or the case fails as unset up.
+    libdir_is() {
+        local got
+        got="$(stat -c '%u %a' "${libdir}")"
+        if [[ "${got}" == "$1 $2" ]]; then return 0; fi
+        fail "the library-directory fixture is ${got}, not $1 $2, so the case would prove nothing"
+        return 1
+    }
+    if ! grep -qF "readonly _AI_TOOLS_LAUNCH__LIB_DIR=\"${libdir}\"" \
+            <(sed "s#^readonly _AI_TOOLS_LAUNCH__LIB_DIR=.*#readonly _AI_TOOLS_LAUNCH__LIB_DIR=\"${libdir}\"#" \
+                "${launcher_src}"); then
+        fail "the launcher at ${launcher_src} does not name its library directory in _AI_TOOLS_LAUNCH__LIB_DIR"
+    else
+        if libdir_is 0 755; then
+            launch_libdir "${libdir}"
+            refused "control: a root-owned 0755 library directory passes the check and the load refuses" MSG-R3Q4
+            silent "control: and the directory refusal does not fire" 'MSG-T9H5'
+        fi
+        chmod 0775 "${libdir}"
+        if libdir_is 0 775; then
+            launch_libdir "${libdir}"
+            refused "a group-writable library directory refuses the launch" MSG-T9H5
+            says "and the refusal names the mode it read" "mode=775"
+            silent "and the gate library is not loaded" 'MSG-R3Q4'
+        fi
+        chmod 0755 "${libdir}"; chown "${PROJECTS_USER}" "${libdir}"
+        if libdir_is "$(id -u "${PROJECTS_USER}")" 755; then
+            launch_libdir "${libdir}"
+            refused "a library directory another account owns refuses the launch" MSG-T9H5
+            says "and the refusal names the owner it read" "owner=$(id -u "${PROJECTS_USER}")"
+        fi
+        chown root "${libdir}"
+        if libdir_is 0 755 && [[ -L "${wdir}/lib-link" ]]; then
+            launch_libdir "${wdir}/lib-link"
+            refused "a library directory reached through a symlink refuses the launch" MSG-T9H5
+            says "and the refusal says it is a symlink" "is a symlink"
+        fi
+    fi
+
+    # ── (7c) The provider test hooks are cleared before the first source ───────────
+    # The launcher runs through a link named for a fixture agent no host enables, with the three hook names pointing
+    # at a manifest directory and an operator.conf that enable it. The launcher as shipped clears them, so the launcher
+    # gate reads the host's own and refuses the name (MSG-F8N3, or MSG-V4U4 where the host's set is empty). The control
+    # is the same launcher with its unset line removed: the gate takes the fixture and passes, and the launch stops
+    # at the executable resolution, where no stable link carries the fixture's name (MSG-S4B3). The same line clears
+    # the secret-patterns file hook, which the secret-patterns gate reads past the launcher gate this probe stops at.
+    readonly unset_line='unset AI_TOOLS_AGENTS_DIR AI_TOOLS_INTEGRATIONS_DIR AI_TOOLS_OPERATOR_CONF AI_TOOLS_SECRET_PATTERNS_FILE'
+    probe_agents="${wdir}/agents.d"
+    probe_conf="${wdir}/operator.conf"
+    mkdir -m 0755 "${probe_agents}"
+    printf 'npm_package=@acme/probe\nlauncher=acme-probe\ndefault_enable=no\n' > "${probe_agents}/acme-probe.conf"
+    printf 'AI_TOOLS_AGENTS=[agent-acme-probe]\n' > "${probe_conf}"
+    chmod 0644 "${probe_agents}/acme-probe.conf" "${probe_conf}"
+    # launch_hooked <copy> : run <copy> through a link named acme-probe as the projects user with the three hooks set.
+    launch_hooked() {
+        ln -sfn "$1" "${wdir}/acme-probe"
+        RC=0
+        OUT="$(setsid runuser -u "${PROJECTS_USER}" -- env AI_TOOLS_AGENTS_DIR="${probe_agents}" \
+            AI_TOOLS_INTEGRATIONS_DIR="${probe_agents}" AI_TOOLS_OPERATOR_CONF="${probe_conf}" AI_TOOLS_MSG_PLAIN=1 \
+            /usr/bin/bash -p "${wdir}/acme-probe" < /dev/null 2>&1)" || RC=$?
+    }
+    if ! grep -qxF "${unset_line}" "${launcher_src}"; then
+        fail "the launcher at ${launcher_src} does not clear the provider test hooks before its first source"
+    elif [[ "$(stat -c '%u %a' "${probe_agents}" "${probe_agents}/acme-probe.conf" "${probe_conf}" | tr '\n' ' ')" \
+            != "0 755 0 644 0 644 " ]]; then
+        fail "the probe fixtures are not root-owned 0755/0644, so the resolver would refuse them and prove nothing"
+    else
+        grep -vxF "${unset_line}" "${launcher_src}" > "${wdir}/launch-hooks-kept"
+        chmod 0644 "${wdir}/launch-hooks-kept"
+        launch_hooked "${wdir}/launch-hooks-kept"
+        if [[ "${RC}" -ne 0 ]] && grep -qxF 'MSG-S4B3' <<<"${OUT}"; then
+            pass "control: with the hooks kept, the launcher gate takes the fixture and the launch stops at its missing link"
+            cp "${launcher_src}" "${wdir}/launch-hooks-cleared"
+            chmod 0644 "${wdir}/launch-hooks-cleared"
+            launch_hooked "${wdir}/launch-hooks-cleared"
+            if [[ "${RC}" -ne 0 ]] && grep -qxE 'MSG-F8N3|MSG-V4U4' <<<"${OUT}"; then
+                pass "the launcher clears the hooks: the gate reads the host's manifests and refuses the fixture's name"
+            else
+                fail "the launcher gate took the fixture the hooks name: rc ${RC}: $(head -c 300 <<<"${OUT}" | tr '\n' '|')"
+            fi
+        else
+            fail "control: the launcher gate did not take the fixture, so the cleared run would prove nothing: rc ${RC}: $(head -c 300 <<<"${OUT}" | tr '\n' '|')"
+        fi
     fi
 fi
 

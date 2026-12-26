@@ -13,10 +13,10 @@
 # so with that key absent this command ASKS which one installed agent to enable (choose_agents), writes the line,
 # and provisions what it wrote -- ahead of the first network step, so an unattended run that chose none installs Node
 # alone. `--agents NAME[,NAME...]` is the unattended form of the same choice, each NAME written agent-<name> or bare,
-# checked against the installed manifests before anything is written. A present key is the operator's declaration and is
-# not asked about again; one naming more than one agent is answered with a notice, since every agent named shares one
-# sandbox account. With no manifests deployed yet it provisions Node alone; a re-run after an ai-tools-agents-* package
-# is installed asks. An empty set the configuration did not ask for -- an invalid or untrusted line, names none
+# checked against the installed manifests before anything is written. A present key is the operator's declaration
+# and is not asked about again; one naming more than one agent is answered with a notice, since every agent named shares
+# one sandbox account. With no manifests deployed yet it provisions Node alone; a re-run after an ai-tools-agents-*
+# package is installed asks. An empty set the configuration did not ask for -- an invalid or untrusted line, names none
 # of which resolved -- ends the run as a fault before anything is installed or removed (refuse_unresolved_agents).
 # The package of an agent that is installed and NOT in that set is residue: it is removed next, still ahead
 # of the network step, with its launcher link, since every launch refuses while it is in the toolchain (remove_residue).
@@ -127,18 +127,32 @@ resolve_nvm_version() {
 require_msg_lib() {
     local msglib=/usr/local/lib/ai-tools/msg.lib.sh
     [[ -r "${msglib}" ]] || die MSG-H3H3 "control plane present but ${msglib} missing -- reinstall ai-tools"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/msg.lib.sh
     source "${msglib}"
 }
 
-# configure_git_identity: offer to set the sandbox git identity -- the name/email the agent authors commits with --
-# in the shared control-plane gitconfig. install.sh / the RPM %post seed a safe default (ai-tools@<domain-or-hostname>);
-# this is the one interactive point both install flows share (an RPM %post cannot prompt), so the operator can adopt
-# their own git identity, keep the default, or edit the file by hand. Runs only when the control plane is present (the
-# gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig to configure and skips. Past that gate
-# msg.lib is deployed, so it is REQUIRED like every other prompting consumer (a missing lib is a broken install
-# and dies, not a silent skip); an unattended run keeps the default via msg.lib's no-tty path.
-configure_git_identity() {
+# _ai_tools_bootstrap__read_git_config_error <file>: print the first line git prints where it cannot read <file>,
+# and nothing where it can. The file is listed whole, since a lookup of one key exits 1 for an absent key and for a file
+# git may not open alike.
+_ai_tools_bootstrap__read_git_config_error() {
+    local output
+    local -i status=0
+    output="$(git config --file "$1" --list 2>&1 >/dev/null)" || status=$?
+    (( status != 0 )) || return 0
+    output="${output%%$'\n'*}"
+    printf '%s\n' "${output:-git exited ${status}}"
+}
+
+# _ai_tools_bootstrap__configure_git_identity: offer to set the sandbox git identity -- the name/email the agent authors
+# commits with -- in the shared control-plane gitconfig. install.sh / the RPM %post seed a safe default
+# (ai-tools@<domain-or-hostname>); this is the one interactive point both install flows share (an RPM %post
+# cannot prompt), so the operator can adopt their own git identity, keep the default, or edit the file by hand. Runs
+# only when the control plane is present (the gitconfig exists) -- a bootstrap that precedes install.sh has no gitconfig
+# to configure and skips. Past that gate msg.lib is deployed, so it is REQUIRED like every other prompting consumer
+# (a missing lib is a broken install and dies, not a silent skip); an unattended run keeps the default via msg.lib's
+# no-tty path. A gitconfig git cannot read ends the step before the question, with no write: the identity in it
+# is not known.
+_ai_tools_bootstrap__configure_git_identity() {
     local gc="${SANDBOX_HOME}/.gitconfig"
     command -v git >/dev/null 2>&1 \
         || { log "git not found -- set the sandbox commit identity in ${gc} by hand"; return 0; }
@@ -149,7 +163,13 @@ configure_git_identity() {
     # prompting consumer -- a missing lib is a broken install, not a skip.
     require_msg_lib
 
-    local cur_name cur_email
+    local read_error cur_name cur_email
+    read_error="$(_ai_tools_bootstrap__read_git_config_error "${gc}")"
+    if [[ -n "${read_error}" ]]; then
+        warn MSG-Y6J7 "git identity: git cannot read ${gc}, and the identity was not changed -- ${read_error}"
+        warn "correct that file, then re-run: atr admin system bootstrap"
+        return 0
+    fi
     cur_name="$(git config --file "${gc}" user.name  2>/dev/null || true)"
     cur_email="$(git config --file "${gc}" user.email 2>/dev/null || true)"
 
@@ -254,13 +274,13 @@ choose_agents() {
 
     if [[ -n "${requested}" ]]; then
         # An argument takes the plain list form alone: the shell has already split `[a, b]` into words, and an unquoted
-        # `[a,` is a glob that can match a file in the current directory, so a bracket is refused by name rather than
-        # read as part of an agent name.
+        # `[a,` is a glob that can match a file in the current directory, so a bracket is refused by name rather
+        # than read as part of an agent name.
         if [[ "${requested}" == *[\[\]]* ]]; then
             die MSG-Y7B6 "--agents takes names separated by commas, without brackets: --agents agent-claude-code,agent-codex -- nothing was written"
         fi
-        # The shared list grammar (commas and whitespace); split inline where the resolver, and so conf.lib.sh, did not
-        # load, since every name is then unknown and the refusal that follows has to name them.
+        # The shared list grammar (commas and whitespace); split inline where the resolver, and so conf.lib.sh,
+        # did not load, since every name is then unknown and the refusal that follows has to name them.
         if declare -F ai_tools_conf__split >/dev/null 2>&1; then
             ai_tools_conf__split requested_names "${requested}"
         else
@@ -334,8 +354,8 @@ choose_agents() {
 
 # migrate_provider_lists -- rewrite the provider list items operator.conf holds in an earlier release's bare form
 # (ai_tools_providers__migrate_kinds, providers.lib.sh -- the rewrite `system post-upgrade` makes), ahead
-# of choose_agents, so the choice reads a migrated line and `--agents` writes into one. A key holding a name no
-# installed manifest or rule set matches stays as written and is named under the code `system post-upgrade --check`
+# of choose_agents, so the choice reads a migrated line and `--agents` writes into one. A key holding a name
+# no installed manifest or rule set matches stays as written and is named under the code `system post-upgrade --check`
 # reports it with; an AI_TOOLS_AGENTS left that way reads as no agent, which refuse_unresolved_agents then ends the run
 # on. Gated on the resolver having loaded.
 migrate_provider_lists() {
@@ -354,8 +374,8 @@ migrate_provider_lists() {
     return 0
 }
 
-# refuse_unresolved_agents -- end the run when the agent set choose_agents left is empty and the configuration did not
-# ask for that: ai_tools_providers__evaluate_empty_agents classifies it, and anything but `none` -- an invalid
+# refuse_unresolved_agents -- end the run when the agent set choose_agents left is empty and the configuration
+# did not ask for that: ai_tools_providers__evaluate_empty_agents classifies it, and anything but `none` -- an invalid
 # AI_TOOLS_AGENTS, an untrusted or unreadable operator.conf, an untrusted manifest, a list none of whose names resolved
 # -- ends the run here, before the residue removal and the network step, the same fault nvm-update ends on. Provisioning
 # Node alone would report a host as provisioned whose agents are neither maintained nor launchable; the residue readers
@@ -471,13 +491,13 @@ seed_managed_assets_step() {
         || { log "managed assets: control plane not present yet -- install it, then re-run to seed agents/skills"; return 0; }
     [[ -r "${lib}" && -r "${msglib}" && -r "${conflib}" ]] \
         || die MSG-D9D3 "control plane present but the managed-asset libs are missing -- reinstall ai-tools"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/msg.lib.sh
     source "${msglib}"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
     source "${conflib}"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/managed-assets.lib.sh
     source "${lib}"
-    # shellcheck source=/dev/null
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/control-plane.lib.sh
     source "${cplib}"
     declare -F ai_tools_control_plane__list_agent_config_dirs >/dev/null 2>&1 \
         || die MSG-H9S6 "control plane present but ${cplib} does not resolve the agents' config dirs"
@@ -531,13 +551,13 @@ seed_managed_assets_step() {
 
 # offer_launch_requirements -- on a host where SELinux is enforcing and the ai_tools module is loaded, offer the one
 # launch requirement operator.conf does not hold in force by default: AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY refuses
-# an agent binary that does not carry a pin. (AI_TOOLS_REQUIRE_SELINUX is in force unless the file sets it to no,
-# confinement.lib.sh, so there is no posture to offer.) The switch moves a launch toward LESS access, so the confirm
-# defaults to yes and a run with no terminal writes it; a declined offer writes `no`, so the answer is recorded once
-# rather than asked on every run. A key operator.conf already carries, either way, is the operator's declaration and is
-# not asked about. The requirement is offered only while every enabled agent carries a pin -- the relabel ahead of this
-# step writes them -- since it would otherwise refuse that agent's next launch. An untrusted operator.conf is neither
-# asked about nor written, as in choose_agents.
+# an agent binary that does not carry a pin. (AI_TOOLS_REQUIRE_SELINUX is in force unless the file sets it
+# to no, confinement.lib.sh, so there is no posture to offer.) The switch moves a launch toward LESS access,
+# so the confirm defaults to yes and a run with no terminal writes it; a declined offer writes `no`, so the answer is
+# recorded once rather than asked on every run. A key operator.conf already carries, either way, is the operator's
+# declaration and is not asked about. The requirement is offered only while every enabled agent carries a pin --
+# the relabel ahead of this step writes them -- since it would otherwise refuse that agent's next launch. An untrusted
+# operator.conf is neither asked about nor written, as in choose_agents.
 offer_launch_requirements() {
     local conf="${AI_TOOLS_OPERATOR_CONF}" modules agent answer
     local key=AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY pin_lib=/usr/local/lib/ai-tools/entrypoint-verify.lib.sh
@@ -653,18 +673,32 @@ preflight_toolchain_ownership() {
     return 1
 }
 
-# preflight_network <url>... -- return 0 when every URL answers over HTTPS within the timeout, whatever its status,
-# and 1 after warning which did not. An answer of any status proves the route; a resolve failure, a refused connection
-# or a timeout is what an offline host reports, and each is one curl exit status short of an HTTP reply. The caller
-# decides what an offline run still does.
-preflight_network() {
-    local url
-    local -a unreachable=()
+# _ai_tools_bootstrap__check_download_hosts <url>... -- return 0 when every URL answers over HTTPS within the timeout,
+# whatever its status, and 1 after a warning for each that did not, carrying the first line curl printed. An answer
+# of any status proves the route; a resolve failure, a refused connection or a timeout is what an offline host reports.
+# A TLS negotiation or a certificate check that failed (curl 35, 60) follows a connection that was made, so its warning
+# names the host's crypto policy, which decides what this host accepts from a server. The caller decides what an offline
+# run still does.
+_ai_tools_bootstrap__check_download_hosts() {
+    local url curl_output curl_error tls_failure
+    local -i curl_status failed_count=0
     for url in "$@"; do
-        curl -sS -o /dev/null --head --max-time 10 "${url}" >/dev/null 2>&1 || unreachable+=("${url}")
+        curl_status=0
+        curl_output="$(curl -sS -o /dev/null --head --max-time 10 "${url}" 2>&1)" || curl_status=$?
+        (( curl_status != 0 )) || continue
+        failed_count+=1
+        curl_error="${curl_output%%$'\n'*}"; curl_error="${curl_error:-curl exited ${curl_status}}"
+        case "${curl_status}" in
+            35) tls_failure="TLS negotiation failed" ;;
+            60) tls_failure="certificate verification failed" ;;
+            *)  warn "network: no answer from ${url} -- ${curl_error}"; continue ;;
+        esac
+        warn MSG-Z8Q9 "network: ${tls_failure} for ${url} -- ${curl_error}"
+        warn "check this host's crypto policy: update-crypto-policies --show"
     done
-    (( ${#unreachable[@]} == 0 )) && return 0
-    warn MSG-S8B6 "network: no answer from ${unreachable[*]} -- this run applies what needs no download (the account and its home, the launcher links, the labels, the units, the managed assets) and skips the nvm, Node and npm install; connect this host and re-run to install or update the toolchain"
+    (( failed_count > 0 )) || return 0
+    warn MSG-S8B6 "network: this run skips installing or updating nvm, Node, npm and the agents' packages"
+    warn "fix the connection, then re-run: atr admin system bootstrap"
     return 1
 }
 
@@ -712,24 +746,29 @@ cd /
 
 # The provider resolver -- providers.lib.sh, the seam that keeps this toolchain step agent-agnostic: which agents are
 # installed, which are enabled, and what each one's npm package and launcher are, read from the manifests (agents.d)
-# gated by operator.conf AI_TOOLS_AGENTS. The lib is control-plane, so a bootstrap that PRECEDES control-plane install
-# has none yet: Node is provisioned bare and a re-run picks up the agents. Guarded load: providers.lib.sh returns
-# non-zero without defining a resolver when its own dependency (conf.lib.sh, the shared KEY=value grammar) is missing,
-# so probe the resolver rather than assume the source succeeded -- a bare `source` under `set -e` would abort
-# the provision instead of falling back to Node-only.
+# gated by operator.conf AI_TOOLS_AGENTS -- and the npm signature verifier with the requirement reader beside it
+# (npm-verify.lib.sh), which step 2a gates activation on. Both ship in ai-tools-base, which this helper's package
+# requires, so one that does not load is a broken install and the run ends here, before it changes the toolchain.
+# providers.lib.sh returns non-zero without defining a resolver when its own dependency (conf.lib.sh) is missing,
+# so each load is checked by its status and probed by the function it provides.
 _providers_lib=/usr/local/lib/ai-tools/providers.lib.sh
+_verify_lib=/usr/local/lib/ai-tools/npm-verify.lib.sh
 _providers_loaded=0
+_libraries_sourced=1
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/providers.lib.sh
-if source "${_providers_lib}" 2>/dev/null \
-        && declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1; then
-    _providers_loaded=1
-else
-    log "provider resolver unavailable -- provisioning Node only; re-run after the control plane and an ai-tools-agents-* package are installed to provision agents"
+source "${_providers_lib}" 2>/dev/null || _libraries_sourced=0
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/npm-verify.lib.sh
+source "${_verify_lib}" 2>/dev/null || _libraries_sourced=0
+if (( ! _libraries_sourced )) || ! declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 \
+        || ! declare -F ai_tools_npm_verify__verify_signatures >/dev/null 2>&1 \
+        || ! declare -F ai_tools_npm_verify__is_signature_required >/dev/null 2>&1; then
+    die MSG-D6Q3 "cannot provision the toolchain: ${_providers_lib} or ${_verify_lib} did not load -- nothing was installed; reinstall ai-tools-base, then re-run: atr admin system bootstrap"
 fi
+_providers_loaded=1
 
 # The execution boundary (sandbox-exec.lib.sh): ai_tools_sandbox_exec__run_as_sandbox, the one route by which this root
-# helper runs a file the sandbox account can write -- nvm, npm, and what they run -- with no controlling terminal, no
-# inherited descriptor, a clean environment, a bound on its run and its output sanitized; the toolchain library
+# helper runs a file the sandbox account can write -- nvm, npm, and what they run -- with no controlling terminal,
+# no inherited descriptor, a clean environment, a bound on its run and its output sanitized; the toolchain library
 # for the default-alias reader; and the log allowlist every message here passes. REQUIRED: the first is defined whatever
 # the provider requirement inside the toolchain library decides, and without these three a toolchain step would run
 # sandbox code with root's terminal or print its bytes raw, so the run ends.
@@ -774,7 +813,7 @@ preflight_toolchain_ownership "${SANDBOX_HOME}" "${SANDBOX_USER}" "${SANDBOX_GRO
 _network_urls=(https://registry.npmjs.org/ https://nodejs.org/dist/)
 [[ -s "${NVM_DIR}/nvm.sh" ]] || _network_urls+=(https://raw.githubusercontent.com/nvm-sh/nvm/)
 _online=1
-preflight_network "${_network_urls[@]}" || _online=0
+_ai_tools_bootstrap__check_download_hosts "${_network_urls[@]}" || _online=0
 (( _ownership_ok )) || die "the toolchain's ownership must be restored before this run can read it (see above) -- no package was installed or removed"
 
 # 1. Sandbox account + home. `--system`: no aging, low uid; /sbin/nologin + locked password:
@@ -798,6 +837,11 @@ for _sub in .nvm .cache .npm; do
     install -d -o "${SANDBOX_USER}" -g "${SANDBOX_GROUP}" -m 0750 "${SANDBOX_HOME}/${_sub}"
 done
 
+# The two directories that hold the account's unit directory are not rows of the layout, and the reconcile creates
+# a missing directory under an existing parent alone, so they come first, as step 5 makes them: without them the first
+# run on a host refuses the rows under them. A name there that is not a directory ends the run here.
+install -d -o root -g "${SANDBOX_GROUP}" -m 2750 "${SANDBOX_HOME}/.config" "${SANDBOX_HOME}/.config/systemd"
+
 # `.local` heads the unit search path chain, which root owns; the layout reconcile creates it with the rest
 # of the installed layout, the timer-stamp directory at its end among them.
 reconcile_layout
@@ -807,9 +851,9 @@ reconcile_layout
 sudo -u "${SANDBOX_USER}" touch "${SANDBOX_HOME}/${CP_TIMER_STAMP_DIR}/${CP_UPDATE_TIMER_STAMP}" \
     || die "could not write the nvm-update timer stamp in ${SANDBOX_HOME}/${CP_TIMER_STAMP_DIR} as ${SANDBOX_USER} -- see: atr admin system layout, then re-run atr admin system bootstrap"
 
-# Linger, before the first step that runs as the account: each such step is a scope in user-<uid>.slice, which without
-# linger is stopped when a scope ends, and a scope started during that stop is refused (MSG-Q2K6). Linger also keeps
-# the account's `--user manager`, where step 5 starts the timer, running without a login.
+# Linger, before the first step that runs as the account: each such step is a scope in user-<uid>.slice,
+# which without linger is stopped when a scope ends, and a scope started during that stop is refused (MSG-Q2K6). Linger
+# also keeps the account's `--user manager`, where step 5 starts the timer, running without a login.
 _uid="$(id -u "${SANDBOX_USER}")"
 if command -v loginctl >/dev/null 2>&1; then
     _linger_out="$(loginctl enable-linger "${SANDBOX_USER}" 2>&1)" \
@@ -850,8 +894,9 @@ fi
 #    passed via `env`, never by this script. PROFILE=/dev/null directs nvm's installer to append
 #    its init lines to a discard sink instead of the root-owned home profile. Existing nvm/Node
 #    are reused (idempotent); all writes land within the pre-created .nvm/.npm subtrees. An offline
-#    run (preflight_network read no route) reuses a toolchain that is installed as it is, and ends
-#    here where none is: the download is the one step this command cannot make without the network.
+#    run (_ai_tools_bootstrap__check_download_hosts read no route) reuses a toolchain that is installed
+#    as it is, and ends here where none is: the download is the one step this command cannot make without
+#    the network.
 #    npm's cache is emptied first, inside the same step, through the cache remover.
 _cache_cleanup_lib=/usr/local/lib/ai-tools/cache-cleanup.lib.sh
 if (( ! _online )); then
@@ -873,13 +918,18 @@ fi
     bash -s <<'EOSU'
 set -euo pipefail
 if [ ! -s "${NVM_DIR}/nvm.sh" ]; then
-    curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" | bash
+    # Fetched whole, then run: piped to bash, the part of a transfer that was cut short runs. It goes to a file, which
+    # curl truncates before a retry. The installer does not read input, and this shell's stdin holds the lines after it.
+    nvm_installer="$(mktemp)"
+    trap 'rm -f -- "${nvm_installer}"' EXIT
+    curl -fsSL --retry 3 -o "${nvm_installer}" "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh"
+    bash "${nvm_installer}" < /dev/null
 fi
 # shellcheck source=/dev/null
 . "${NVM_DIR}/nvm.sh"
 # No install script runs in this step: npm reads the variable from the environment, so every install here -- nvm's
 # of its default packages included -- lands the package and holds its scripts back until the signature check (2a)
-# has passed, and `npm rebuild` runs them (2b). The same order nvm-update keeps.
+# has passed, and step 2b runs each agent package's own through `npm run`. The same order nvm-update keeps.
 export npm_config_ignore_scripts=true
 nvm install "${NODE_MAJOR}"
 nvm alias default "${NODE_MAJOR}"
@@ -918,41 +968,41 @@ done
 EOSU
 
 # 2a. Verify the installed toolchain's npm registry signatures BEFORE any of its install scripts
-#     runs and before wiring the launcher, so a compromised registry serving a tampered package is
-#     caught before any code of it runs as ${SANDBOX_USER} and before the first launch can use it.
-#     Runs as ${SANDBOX_USER} (the verifier refuses root: it audits the sandbox-owned global tree
-#     and as root would resolve the wrong prefix). nvm is re-sourced so npm/node are on PATH.
-#     Gated on the lib being deployed: a bootstrap that precedes the control plane has no lib yet
-#     -- the nvm-update timer verifies on its first run instead. A tamper aborts the bootstrap
-#     here, leaving the tampered tree installed with none of its scripts run and unwired; an
-#     inability to verify (offline/unsupported) warns and proceeds, matching the check's
-#     best-effort posture.
-_verify_lib=/usr/local/lib/ai-tools/npm-verify.lib.sh
-if [[ -r "${_verify_lib}" ]]; then
-    _vrc=0
-    # shellcheck disable=SC2016  # the inner shell expands these, not this one
-    ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" env \
-        NVM_DIR="${NVM_DIR}" HOME="${SANDBOX_HOME}" VERIFY_LIB="${_verify_lib}" \
-        bash -c '
-            set -euo pipefail
-            . "${NVM_DIR}/nvm.sh" >/dev/null 2>&1
-            nvm use default >/dev/null 2>&1 || true
-            . "${VERIFY_LIB}"
-            ai_tools_npm_verify__verify_signatures
-        ' || _vrc=$?
-    case "${_vrc}" in
-        0) log "npm registry signatures verified for the installed toolchain" ;;
-        1) die MSG-F3Y2 "npm signature verification FAILED (possible registry tampering) -- aborting before any install script of the toolchain runs and before wiring the launcher; the installed package is left unactivated" ;;
-        *) warn MSG-H6A8 "could not verify npm signatures (the npm-verify line states why) -- proceeding; the toolchain is installed but unverified" ;;
-    esac
-else
-    warn MSG-P9Q6 "signature-verification library not deployed yet -- skipping the check; the nvm-update timer verifies on its first run"
-fi
+#     runs and before a launcher is wired, as ${SANDBOX_USER} (the verifier refuses root: as root
+#     it would audit root's global prefix). A tamper ends the run here. An audit that cannot
+#     complete, and a verifier that did not run, hold activation instead: the steps that would run
+#     or wire the new packages (2b, 2c, 3, 3b) are skipped, every other step is applied, and
+#     the run ends non-zero as its last line, so an offline repair still applies what does not
+#     activate a package. AI_TOOLS_REQUIRE_NPM_SIGNATURES=no declares a registry that does not sign,
+#     under which an audit that cannot complete proceeds; updater.rule.md (Toolchain provenance).
+_activation_hold_reason=""
+_vrc=0
+# shellcheck disable=SC2016  # the inner shell expands these, not this one
+ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" env \
+    NVM_DIR="${NVM_DIR}" HOME="${SANDBOX_HOME}" VERIFY_LIB="${_verify_lib}" \
+    bash -c '
+        set -euo pipefail
+        . "${NVM_DIR}/nvm.sh" >/dev/null 2>&1
+        nvm use default >/dev/null 2>&1 || true
+        . "${VERIFY_LIB}"
+        ai_tools_npm_verify__verify_signatures
+    ' || _vrc=$?
+case "${_vrc}" in
+    0) log "npm registry signatures verified for the installed toolchain" ;;
+    1) die MSG-F3Y2 "npm signature verification FAILED (possible registry tampering) -- aborting before any install script of the toolchain runs and before wiring the launcher; the installed package is left unactivated" ;;
+    2) if ai_tools_npm_verify__is_signature_required "${AI_TOOLS_OPERATOR_CONF}"; then
+           _activation_hold_reason=unverified
+           log "the toolchain's signatures could not be verified -- holding its install scripts and launchers back; the run ends on this after its other steps"
+       else
+           warn MSG-H6A8 "could not verify npm signatures (the npm-verify line states why) -- proceeding unverified, as AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} declares a registry that does not sign"
+       fi ;;
+    *) _activation_hold_reason=not-run
+       log "the signature check did not run (status ${_vrc}) -- holding the toolchain's install scripts and launchers back; the run ends on this after its other steps" ;;
+esac
 
-# 2b. The install scripts of the agents' packages, once the verifier has returned verified or
-#     unable to verify (a tamper ended the run in 2a). Every install in step 2 held them back
-#     (npm_config_ignore_scripts); here each agent package's own preinstall, install and
-#     postinstall run through `npm run --if-present` in that package's directory, as
+# 2b. The install scripts of the agents' packages, once 2a has not held activation back. Every
+#     install in step 2 held them back (npm_config_ignore_scripts); here each agent package's own
+#     preinstall, install and postinstall run through `npm run --if-present` in that package's directory, as
 #     ${SANDBOX_USER}, so the packages named are the set whose scripts run and no dependency's
 #     script runs, as at install. `npm rebuild` under `--allow-scripts` does not serve: its gate
 #     reads a package's identity from the registry URL a lockfile records, and a global tree
@@ -961,7 +1011,7 @@ fi
 #     relabel (3b) follow this step. A script that fails ends the run: the package is installed
 #     without it, and a launch of an agent whose entrypoint a script places is refused until a run
 #     completes it. An offline run made no install, so this step has no package to complete.
-if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 ]]; then
+if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" env \
         NVM_DIR="${NVM_DIR}" HOME="${SANDBOX_HOME}" AGENT_PACKAGES="${_agent_packages[*]}" \
@@ -986,8 +1036,8 @@ fi
 #     (launcher_target, ai-tools-providers(5)): npm links bin/<launcher> at the package's entry
 #     file, which for a shim-started agent is not the binary the session runs. Runs as
 #     ${SANDBOX_USER}, the owner of that tree, through the library the resolver came from, after
-#     the rebuild (2b), which rewrites npm's links, and before the stable symlink (3), so each
-#     reads the chain in its final shape. The library reports a refusal and leaves npm's link in
+#     the install scripts (2b), which put the executable it names in place, and before the stable
+#     symlink (3), so each reads the chain in its final shape. The library reports a refusal and leaves npm's link in
 #     place: that agent's launch then fails closed at the label preflight until its manifest and
 #     its package agree. The active Node version is read once here and reused by step 3, as data:
 #     nvm's default alias and the installed version directories
@@ -1000,7 +1050,8 @@ _node_version="$(ai_tools_toolchain__read_nvm_default_version "${NVM_DIR}")"
 # as root, which traverses the 0750 toolchain, through the library the residue step sourced: a run that did not reach
 # that step says nothing here.
 _incomplete_agents=0
-if [[ -n "${_node_version}" ]] && declare -F ai_tools_toolchain__find_incomplete_agents >/dev/null 2>&1; then
+if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] \
+        && declare -F ai_tools_toolchain__find_incomplete_agents >/dev/null 2>&1; then
     _version_dir="${NVM_DIR}/versions/node/${_node_version}"
     while IFS=$'\t' read -r _agent _package; do
         _incomplete_agents=$(( _incomplete_agents + 1 ))
@@ -1009,7 +1060,8 @@ if [[ -n "${_node_version}" ]] && declare -F ai_tools_toolchain__find_incomplete
     done < <(ai_tools_toolchain__find_incomplete_agents "${_version_dir}")
 fi
 
-if [[ -n "${_node_version}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1; then
+if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1
+then
     while IFS=$'\t' read -r _agent _ _launcher; do
         [[ -n "${_agent}" && -n "${_launcher}" ]] || continue
         _launcher_target="$(ai_tools_providers__read_agent_manifest_field "${_agent}" launcher_target || true)"
@@ -1032,7 +1084,7 @@ fi
 #    Agent runtime state is not seeded here: ai-tools-run pins CLAUDE_CONFIG_DIR to the
 #    group-writable .claude dir, where claude creates its own state files (.claude.json
 #    included).
-if [[ ${#_agent_launchers[@]} -gt 0 ]]; then
+if [[ ${#_agent_launchers[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then
     if [[ -n "${_node_version}" ]]; then
         install -d -o root -g "${SANDBOX_GROUP}" -m 0551 "${SANDBOX_HOME}/bin"
         for _launcher in "${_agent_launchers[@]}"; do
@@ -1053,7 +1105,7 @@ fi
 #     DAC-only host; best-effort -- a relabel gap degrades to ai-tools-run's refusal, not a failed
 #     bootstrap. See .claude/rules/updater.rule.md.
 _relabel_helper=/usr/local/libexec/ai-tools/ai-tools-relabel-agent
-if [[ -x "${_relabel_helper}" ]]; then
+if [[ -x "${_relabel_helper}" && -z "${_activation_hold_reason}" ]]; then
     "${_relabel_helper}" \
         || warn MSG-C7C8 "entrypoint relabel did not complete -- run 'atr admin system entrypoints relabel' before launching claude"
     # The same relabel once more through its unit, queued: the unit keeps the result of its last run, which is
@@ -1115,9 +1167,9 @@ ln -sfn /usr/lib/systemd/user/nvm-update.timer \
 sudo -u "${SANDBOX_USER}" touch "${SANDBOX_HOME}/${CP_TIMER_STAMP_DIR}/${CP_UPDATE_TIMER_STAMP}"
 
 # Start the timer now: the manager is running, and the wants symlink alone starts it only when the manager next reaches
-# timers.target. Root drives that manager over the machine transport (`-M <account>@.host`), the route
-# the system bus authorizes for root; `sudo -u` to the account and its own bus is refused there even while the manager
-# is healthy. Capture the output so the warn on a failed start carries systemctl's own error text.
+# timers.target. Root drives that manager over the machine transport (`-M <account>@.host`), the route the system bus
+# authorizes for root; `sudo -u` to the account and its own bus is refused there even while the manager is healthy.
+# Capture the output so the warn on a failed start carries systemctl's own error text.
 if _start_out="$(systemctl --user -M "${SANDBOX_USER}@.host" daemon-reload 2>&1 \
         && systemctl --user -M "${SANDBOX_USER}@.host" start nvm-update.timer 2>&1)"; then
     log "started nvm-update.timer in ${SANDBOX_USER}'s --user instance"
@@ -1125,7 +1177,7 @@ else
     warn MSG-C8M9 "could not start nvm-update.timer (${_start_out:-no output}) -- once the manager runs, start it with: sudo systemctl --user -M ${SANDBOX_USER}@.host start nvm-update.timer"
 fi
 
-log "toolchain ready under ${SANDBOX_HOME}"
+[[ -n "${_activation_hold_reason}" ]] || log "toolchain ready under ${SANDBOX_HOME}"
 
 # Managed agents/skills (control-plane .claude). Seeded/updated here from the pristine datadir copies; skipped cleanly
 # when the control plane is not yet in place.
@@ -1138,7 +1190,7 @@ report_required_dac_only_state
 
 # Sandbox git commit identity (control-plane gitconfig). Offered here as the shared interactive step; skipped cleanly
 # when the control plane is not yet in place.
-configure_git_identity
+_ai_tools_bootstrap__configure_git_identity
 
 # 6. Say which enrolled operators a `claude` typed in their shell does not reach the sandbox
 #    through. Last, so the reading covers the wrapper and the agents this run has just installed.
@@ -1158,6 +1210,14 @@ if [[ -x /usr/local/bin/ai-tools ]]; then
     fi
 else
     log "next: deploy the control plane -- sudo ./install.sh install   (or install the RPM)"
+fi
+
+# A run whose audit held activation ends on it, after every other step: no install script ran and no launcher was
+# pointed at a new package.
+if [[ "${_activation_hold_reason}" == unverified ]]; then
+    die MSG-P4S4 "could not verify the npm registry signatures of the installed toolchain (the npm-verify line above states why) -- no install script ran and no launcher was pointed at a new package; re-run once the registry answers: atr admin system bootstrap, or, where the registry or mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} first"
+elif [[ "${_activation_hold_reason}" == not-run ]]; then
+    die MSG-N5T3 "the npm signature check did not run (status ${_vrc}; the line before it names why) -- no install script ran and no launcher was pointed at a new package; fix what that line names, then re-run: atr admin system bootstrap"
 fi
 
 # An enabled agent whose package npm left without the entrypoint its manifest declares cannot launch, so a run that left

@@ -14,10 +14,10 @@ by an agent's hook system and decided by root-owned rule data.
 
 ## This is token economy, not a boundary
 
-A rewrite decides how verbose a command is, never what the agent may run. The hook returns `updatedInput` and no
-permission decision, so the harness runs its full permission pipeline on the **rewritten** command: an `allow` entry
-must still match it, and a `deny` entry still overrides ([claude-settings](claude-settings.rule.md)). A rules file is
-therefore an input to `settings.json`, never a way around it.
+A rewrite decides how verbose a command is, never what the agent may run. The hook returns `updatedInput`
+and no permission decision, so the harness runs its full permission pipeline on the **rewritten** command: an `allow`
+entry must still match it, and a `deny` entry still overrides ([claude-settings](claude-settings.rule.md)). A rules file
+is therefore an input to `settings.json`, never a way around it.
 
 The refusal directions follow from that. Every way filtering can fail — an untrusted rules file, an unparseable line,
 a command the engine does not fully parse, an absent library, a missing `jq` — ends in **pass-through**: the command
@@ -57,11 +57,11 @@ rule clear of pathspecs, `--`, and subcommand arguments generally.
 
 **The agent's own flag always wins.** A rule cancels itself when any word after the match is one of its blocking words,
 in either the bare or the `word=value` form — so `git log --stat` and `git log --format=%H` run exactly as written.
-A rule that narrows what a command prints lists the flags that control the same thing, and the narrowing applies only
-where the agent expressed no preference.
+A rule that narrows what a command prints lists the flags that control the same thing, and the narrowing applies
+only where the agent expressed no preference.
 
-**The payload is root-owned data and is inserted verbatim**, so it may carry quotes the agent's command may not
-(`--format='%h %ad %an %s'`).
+**The payload is root-owned data and is inserted verbatim**, so it may carry quotes the agent's command
+may not (`--format='%h %ad %an %s'`).
 
 ### What may be rewritten
 
@@ -72,9 +72,10 @@ words into a command the engine has not fully parsed could change what runs.
 
 ### Which rule wins
 
-The applying rule with the most matched words, and on a tie the one loaded **last**. `base.rules` loads first,
-so a provider's set overrides a base rule by matching the same words — the seam a wrapper-style tool uses to take
-a command over from the native rule.
+The applying rule with the most matched words, and on a tie the one loaded **last**. Where every installed set loads
+(the key absent, or `operator.conf` untrusted or unreadable), `base.rules` loads first, so a provider's set overrides
+a base rule by matching the same words — the seam a wrapper-style tool uses to take a command over from the native rule.
+A named list loads in the order it is written.
 
 ## The two hook events
 
@@ -106,14 +107,17 @@ path the agent can reach, and they are deferred until one exists.
 
 - **key absent** → every installed rule set applies. This is the default: filtering leaves the surface unchanged, and it
   neither opens a network path nor ships a binary.
-- **key present** → exactly the named sets, each written `filter-<name>`. An **empty value is the kill switch** — no
-  filtering at all, the switch to reach for when a session's command output looks unexpected. The kill switch covers
+- **key present** → exactly the named sets, each written `filter-<name>`. An **empty value is the kill switch** —
+  no filtering at all, the switch to reach for when a session's command output looks unexpected. The kill switch covers
   both transforms: the rewrite path loads its rule sets only when enabled, and the adapter gates its noise strip
   on the same verdict (`ai_tools_filters__is_enabled`), so a switched-off session's output reaches the model
   byte-identical to what the tool produced. A named list narrows which rule sets load, never the strip. A list
   the reader refuses — one the grammar refuses, or one holding an item without its `filter-` prefix — reads as empty
-  and so as the switch, and its report is dropped here, since the hook runs on every Bash call; the launch gate
-  and `system post-upgrade` report it.
+  and so as the switch, and its report is dropped here, since the hook runs on every Bash call. A list the grammar
+  refuses does not refuse a launch, since filtering trades tokens and does not decide access: `ai-tools-run` writes one
+  journal warning per launch and `system post-upgrade` names it (`list-invalid`). An item without its prefix refuses
+  every launch at both tiers (`MSG-V3Q5`) until `system post-upgrade` rewrites it, and an item the rewrite cannot map
+  onto an installed set stays as written and keeps refusing until the operator edits the line.
 - **untrusted or unreadable `operator.conf`** → the installed sets, which can only ever be root-owned rules.
 
 Rule sets are **not** gated on provider enablement. A rule is inert unless the agent runs the command it matches,
@@ -149,8 +153,8 @@ terse mode they have discards content the agent asked for by running them.
 `dotnet.rules` (`ai-tools-integration-dotnet`) sets `-v q` on `build`, `publish`, `restore`, `run` and `test`. The SDK's
 verbosity has no environment-variable form — the per-project restore chatter and the target summary are MSBuild
 console-logger settings, settable only per invocation. Quiet verbosity keeps errors and warnings, which is
-what the agent acts on. The banner is left to `DOTNET_NOLOGO` (set globally by `session-env.d/dotnet.env.sh`), so no
-rule carries `--nologo`: it is redundant with that variable, and — inserted ahead of a positional — it breaks
+what the agent acts on. The banner is left to `DOTNET_NOLOGO` (set globally by `session-env.d/dotnet.env.sh`),
+so no rule carries `--nologo`: it is redundant with that variable, and — inserted ahead of a positional — it breaks
 `dotnet run <file>.cs`, where .NET 10 stops resolving the file as a file-based app. These rules live
 with the integration for the reason its session-env fragment does: they are .NET knowledge, and they install and are
 removed with the package that has it (see [providers](providers.rule.md)).

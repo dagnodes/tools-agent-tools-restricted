@@ -4,6 +4,7 @@ paths:
   - "selinux/policy/*.fc"
   - "selinux/policy/*.if"
   - "selinux/policy/Makefile"
+  - "selinux/policy/shipped-modules.sh"
   - "selinux/install-selinux.sh"
   - "selinux/avc/*.sh"
   - "packaging/ai-tools.spec"
@@ -22,8 +23,8 @@ and the `/tmp` model. Launch mechanics (env, WorkingDirectory, sudoers) are in [
 ## `RestrictNamespaces=yes` — the namespace filter
 
 `RestrictNamespaces=yes` installs a seccomp filter blocking creation and joining of every namespace type for the entire
-session process tree. This is the minimal allow-list, and the set the agent needs is empty: an unprivileged process (the
-agent holds an empty capability set) can only ever create a *user* namespace by itself, since every other type
+session process tree. This is the minimal allow-list, and the set the agent needs is empty: an unprivileged process
+(the agent holds an empty capability set) can only ever create a *user* namespace by itself, since every other type
 (`cgroup`/`ipc`/`mnt`/`net`/`pid`/`uts`) requires `CAP_SYS_ADMIN`, reachable only *through* a user namespace. Blocking
 `user` blocks all the rest transitively; `=yes` makes that explicit and, unlike a `~user` denylist, fail-closes
 against any namespace type a future kernel adds.
@@ -44,37 +45,71 @@ every sysctl alone, so other workloads are unaffected. One trade-off: `=yes` is 
 The unit sets `NoNewPrivileges=yes` for clarity, and the session runs under `PR_SET_NO_NEW_PRIVS` regardless:
 `RestrictNamespaces=yes` installs its seccomp filter via that flag, and NNP is a precondition for seccomp, not a setting
 the unit can opt out of. The `ai_tools_t` transition completes under NNP because the policy grants
-`process2:nnp_transition` to the authorised source domains (`ai_tools.te`); without that grant, setting NNP (explicitly
-or via the filter) sends the session unconfined.
+`process2:nnp_transition` to the authorised source domains (`ai_tools.te`).
 
-Under NNP the kernel runs `check_nnp_nosuid()` on the computed transition: it tries `process2:nnp_transition`
-where the **`nnp_nosuid_transition` policy capability** is enabled, falls back to `security_bounded_transition()` —
-a `typebounds` rule, which this module does not declare — and returns `-EPERM` when both fail.
-`selinux_bprm_creds_for_exec()` propagates that, so a missing grant **fails the `execve`** and the unit does not start.
+Under NNP, and for an entrypoint on a `nosuid` mount, the kernel runs `check_nnp_nosuid()` on the new context: it tries
+`process2:nnp_transition` (and `nosuid_transition` for the mount) where the **`nnp_nosuid_transition` policy
+capability** is enabled, falls back to `security_bounded_transition()` — a `typebounds` rule, which this module
+does not declare — and refuses where the grant and the fallback both fail. What `selinux_bprm_creds_for_exec()` does
+with that refusal depends on where the new context came from. For a context the policy **computes** from the file's
+type, it keeps the caller's SID, and the exec is then checked as an `execute_no_trans` from the manager's domain:
+where that domain may execute the file, the session starts unconfined. For a context the caller **names** (`setexeccon`,
+which `SELinuxContext=` on a unit sets), it returns the error, so the `execve` fails and the unit does not start.
 
-**That failure direction is what makes the preflight's shape correct.** A denied transition costs the launch, not
-the confinement, so it does not need a probe. The dangerous case is the opposite one: a **mislabelled** entrypoint does
-not compute any transition, `new_sid == old_sid` returns 0 on `check_nnp_nosuid()`'s "no change in credentials" path,
-and the exec succeeds in the manager's domain. Silent, and unconfined — which is the state the label probe refuses
-on, and why the preflight probes the label rather than the transition.
+**A confined launch names its context, so each refusal fails the start.** `ai-tools-run` passes the kernel's answer
+as `SELinuxContext=` on the session unit ([SELinux domain transition](#selinux-domain-transition)), so a transition
+`check_nnp_nosuid()` refuses — an entrypoint on a `nosuid` mount, a base policy with the capability
+off and no `typebounds` — fails the exec with status 203, and so does an entrypoint the `entrypoint` check refuses.
+The label preflight stays: a **mislabelled** entrypoint does not compute a transition, `new_sid == old_sid` returns 0
+on `check_nnp_nosuid()`'s "no change in credentials" path, and the preflight refuses it before a launch, naming
+the relabel, whatever the manager's domain reads. A launch that does not carry the property — an unread manager domain
+without the requirement — takes the transition the policy computes; where `check_nnp_nosuid()` refuses it,
+or an entrypoint relabelled after the launch's last check computes none, the kernel keeps the manager's domain,
+and the session starts there where that domain may execute the file.
 
 The capability is turned on by an explicit `policycap nnp_nosuid_transition;` statement, which stock EL policy carries.
 It was introduced to repair systemd-hardening breakage without lowering security: applying `NoNewPrivileges` to a unit
-left only the `typebounds` path, which is impractical to define per service domain and which reference policy does not
-define at all, so services failed to reach their domains. A `0` therefore indicates an old or custom-built base policy
-rather than a stricter one. Read it with `cat /sys/fs/selinux/policy_capabilities/nnp_nosuid_transition` (expect `1`).
+left only the `typebounds` path, which is impractical to define per service domain and which reference policy
+does not define at all, so services failed to reach their domains. A `0` therefore indicates an old or custom-built base
+policy rather than a stricter one. Read it with `cat /sys/fs/selinux/policy_capabilities/nnp_nosuid_transition` (expect
+`1`).
 
 NNP drops `sudo`'s SUID bit, so the hooks reach root operations through the handback socket bridge rather than `sudo`
 (see [handback-bridge](handback-bridge.rule.md)).
 
 ## SELinux domain transition
 
-In `--pty` service mode the user manager performs the `exec`, so the SELinux transition is keyed on the manager's domain
-— `init_t` on RHEL/Rocky 9 targeted — via `domtrans_pattern(init_t, ai_tools_exec_t, ai_tools_t)` in `ai_tools.te` (an
-`unconfined_t` rule is retained for a direct exec). The live manager domain and its role are verifiable on the box
-(`ps -eZ | grep 'systemd --user'`); the policy authorises both `unconfined_r` and `system_r` for `ai_tools_t`,
-so the transition fires regardless of which role the manager holds. The manager's domain also needs `search`
-on `ai_tools_project_t` for the `WorkingDirectory` chdir.
+In `--pty` service mode the user manager performs the `exec`, so the SELinux transition is keyed on the manager's
+domain. On EL 9, EL 10 and Fedora 44 the sandbox account's manager runs in `unconfined_t` with `unconfined_r`,
+which `domtrans_pattern(unconfined_t, ai_tools_exec_t, ai_tools_t)` in `ai_tools.te` covers; the `init_t` rule beside it
+covers a manager in `init_t`, which no probed host runs. `ai-tools-run` reads the manager's domain on every launch
+and refuses one neither rule covers (`manager-domain`). The policy authorises both `unconfined_r` and `system_r`
+for `ai_tools_t`, so the transition is allowed whichever role the manager holds. The manager's domain also needs
+`search` on `ai_tools_project_t` for the `WorkingDirectory` chdir.
+
+**A confined launch names the session's context on its unit.** Where SELinux is `Enforcing`, the entrypoint maps
+to and carries `ai_tools_exec_t`, and a rule covers the manager's domain
+(`ai_tools_confinement__is_session_context_expected`), `ai-tools-run` asks the kernel which context a process
+the manager starts from the entrypoint gets, and passes the answer as `--property=SELinuxContext=` on `systemd-run`.
+The question is selinuxfs' `create` transaction over the manager's raw context and the entrypoint's raw `secon -R`
+context (`ai_tools_confinement__read_session_context`), so role transitions, range transitions and class defaults
+in the host's policy are in the answer, and a host's context translation is not. The kernel checks
+`security:compute_create` against the caller's domain, so the shim asks before the transition; `ai_tools_t` is refused
+the open, under a `dontaudit`. The answer is a computation, not the exec's outcome: at the exec, the manager's
+`setexeccon` and the kernel's NNP and `nosuid` check, `transition` and `entrypoint` decide against the policy
+of that moment. So on an enforcing host whose systemd applies the property, a launch carrying it starts in the kernel's
+answer or does not start: systemd reports 229 where setting the context fails, and 203 for an exec the kernel refuses
+([`NoNewPrivileges`](#nonewprivileges--explicit-and-always-in-effect)).
+
+A confined launch without an accepted answer refuses as `session-context` (`MSG-R4K2`), at either setting
+of `AI_TOOLS_REQUIRE_SELINUX`: a query that did not answer, an answer outside the context shape, or an answer whose type
+is not `ai_tools_t` (`ai_tools_confinement__evaluate_session_context`). The shape does not accept a systemd specifier
+or a variable. A readable domain no rule covers still refuses as `manager-domain`, whatever the query gave. The one
+confined state that launches without the property is an unread manager domain under `AI_TOOLS_REQUIRE_SELINUX=no`:
+the computed transition decides there, and that launch does not get this guarantee. The property does not show
+that `ai_tools_t` is enforcing, which the requirement's attestation does. The shipped launchers resolve to native
+executables; a script entrypoint would also need its interpreter reachable from the resulting domain, which the property
+does not establish.
 
 The operator's access to the project types is granted to the `ai_tools_operator_domain` attribute in `ai_tools.te`,
 whose shipped member is `unconfined_t`, EL's default login mapping; the account's home and systemd-data types stay
@@ -85,10 +120,12 @@ and `install-selinux.sh build` both install on the policy devel include path, si
 an interface — or a CIL `typeattributeset` statement, and the member gains that file access alone:
 the `domtrans_pattern` and `nnp_transition` grants stay on `unconfined_t` and `init_t`, so membership does not let
 a domain enter `ai_tools_t` by executing the entrypoint. The pre-transition launch path (the sudo drop,
-`systemd-run --user`, the `/proc` read of the manager, the selinuxfs reads) is measured under `unconfined_t` only,
-so a launch from a confined login is unvalidated: a read denied there refuses the launch rather than running the session
-unconfined. **Deferred:** `atr admin selinux operator-domains`, which loads the CIL statement for a declared domain,
-and the measurement of that path for a confined member.
+`systemd-run --user`, the `systemctl show` and `/proc` reads of the manager, the selinuxfs reads and the `create`
+transaction) is measured under `unconfined_t` only, so a launch from a confined login is unvalidated: a read denied
+there refuses the launch rather than running the session unconfined, and a login domain refused
+`security:compute_create` refuses every launch that names the session's context. **Deferred:**
+`atr admin selinux operator-domains`, which loads the CIL statement for a declared domain, and the measurement
+of that path for a confined member.
 
 ### The operator config subtree is mode-gated, not policy-gated
 
@@ -99,8 +136,8 @@ that follow quiet.
 
 Two domains hold the grant. `ai_tools_handback_t` is the load-bearing one — the root helpers read
 `~/.config/ai-tools/project-registry` and `secret-patterns` there on the operator's behalf, and without it ownership
-handback silently no-ops. The confined session domain `ai_tools_t` holds it as well, which sounds like a widening and is
-not: DAC and type enforcement must both allow, and at the shipped `700` directory with `600` files DAC refuses
+handback silently no-ops. The confined session domain `ai_tools_t` holds it as well, which sounds like a widening
+and is not: DAC and type enforcement must both allow, and at the shipped `700` directory with `600` files DAC refuses
 the session before the type is reached.
 
 **The rule is per operator, so it is registered where an operator is made.** A home path belongs to one account, so each
@@ -136,17 +173,21 @@ A session that fails to transition into `ai_tools_t` runs *unconfined*, and beca
 the module cannot forbid that (the ESC-001 base-policy floor; `user_u` was rejected because it breaks
 the `ai-tools`→root sudo). A wrapper cannot observe its successor's post-`exec` domain, so `ai-tools-run` probes
 the transition's inputs *before* launch and logs them on every launch (journald, `ai-tools-run` tag): the entrypoint's
-label (`matchpathcon` vs `stat -c %C`), the `systemd --user manager`'s domain (`/proc/<pid>/attr/current`), and whether
-the core module's **file-contexts are live**.
+label (`matchpathcon` vs `stat -c %C`), the `systemd --user manager`'s domain (`/proc/<pid>/attr/current`
+of the `MainPID` PID 1 records for `user@<uid>.service`, which no process of the account can set), whether the core
+module's **file-contexts are live**, and the session context a confined launch names (`session_context=`). A launch
+that reads no SELinux mode with the requirement off skips the probes, since the verdict launches there whatever they
+read, and still writes the line; a label the launch did not read is logged as `unread`, apart from the `none` of a read
+that found no label.
 
-That last one is probed with `matchpathcon` on a core-owned path (`/opt/ai-tools/.config` resolves to `ai_tools_home_t`
-only when the module is loaded) rather than read from the module store with `semodule -l`, and the reason is
-the account: `ai-tools-run` runs as the sandbox account, which cannot read the root-only store, so that read returns
-a systematic false "no" — which on the unresolved-label branch would fail *open*, launching DAC-only where the module is
-loaded. The `matchpathcon` probe does not need any privilege — it reads the world-readable file-contexts — and the agent
-cannot influence it, file-contexts and the shim both being root-owned. A lookup that fails is an unread input:
-under the requirement it refuses as unattested, and is not read as the absent module, whose refusal names the policy
-install.
+Whether the file-contexts are live is probed with `matchpathcon` on a core-owned path (`/opt/ai-tools/.config` resolves
+to `ai_tools_home_t` only when the module is loaded) rather than read from the module store with `semodule -l`,
+and the reason is the account: `ai-tools-run` runs as the sandbox account, which cannot read the root-only store,
+so that read returns a systematic false "no" — which on the unresolved-label branch would fail *open*, launching
+DAC-only where the module is loaded. The `matchpathcon` probe does not need any privilege — it reads the world-readable
+file-contexts — and the agent cannot influence it, file-contexts and the shim both being root-owned. A lookup that fails
+is an unread input: under the requirement it refuses as unattested, and is not read as the absent module, whose refusal
+names the policy install.
 
 `ai-tools-run` performs that probing and I/O; the launch-vs-refuse decision is the pure `ai_tools_confinement__evaluate`
 (`confinement.lib.sh`), which carries its inputs and the verdict token for each combination as its contract, and is
@@ -161,21 +202,22 @@ The policy that table implements is **fail-closed once confinement is expected**
 and `matchpathcon` resolves the entrypoint to `ai_tools_exec_t`, a live label that is anything else refuses (`mislabel`,
 → `relabel`), as does a manager domain no `domtrans_pattern` in `ai_tools.te` covers (`manager-domain`, a policy change
 the shipped module does not carry, so the refusal asks for a report and names the source-checkout edit; an unreadable
-domain does not block without `AI_TOOLS_REQUIRE_SELINUX`). Where the label does **not** resolve, the verdict splits
-on module presence: **present** means confinement is installed yet the transition is unverifiable, so it refuses
-(`unverifiable`, → `atr admin system entrypoints relabel`, or the policy package reinstalled) rather than launch
-DAC-only and silently drop confinement; **absent** means the SELinux layer was never installed here, which launches
-while `AI_TOOLS_REQUIRE_SELINUX` is `no`, the operator's declaration that the host is DAC-only, and refuses
-under the requirement (`require-policy-absent`). A module state that could not be read launches the same way under `no`,
-and refuses under the requirement (`require-unattested`). Under `no` the check is a no-op where SELinux is not
-enforcing, so DAC-only and permissive hosts launch.
+domain does not block without `AI_TOOLS_REQUIRE_SELINUX`), and a covered one refuses where the session's context
+cannot be named (`session-context`, [SELinux domain transition](#selinux-domain-transition)). Where the label
+does **not** resolve, the verdict splits on module presence: **present** means confinement is installed
+yet the transition is unverifiable, so it refuses (`unverifiable`, → `atr admin system entrypoints relabel`,
+or the policy package reinstalled) rather than launch DAC-only and silently drop confinement; **absent** means
+the SELinux layer was never installed here, which launches while `AI_TOOLS_REQUIRE_SELINUX` is `no`, the operator's
+declaration that the host is DAC-only, and refuses under the requirement (`require-policy-absent`). A module state
+that could not be read launches the same way under `no`, and refuses under the requirement (`require-unattested`).
+Under `no` the check is a no-op where SELinux is not enforcing, so DAC-only and permissive hosts launch.
 
-One residual the `matchpathcon` probe cannot see: a module **staged in the store but with its file-contexts never
-loaded** into the running policy reads as "absent" (the core-owned path resolves to its default type), so that narrow
-half-installed state launches DAC-only rather than refusing. Detecting it requires reading the store, which the sandbox
-account cannot do — no unprivileged probe can — and a normal `semodule -i` loads store and policy together, so it is
-reached only by a half-completed install. `AI_TOOLS_REQUIRE_SELINUX` closes it: the compiled module is on disk
-in that state, which the shim reads, so the launch refuses as `require-inactive`.
+One residual the `matchpathcon` probe cannot see: a module **staged in the store but with its file-contexts
+never loaded** into the running policy reads as "absent" (the core-owned path resolves to its default type),
+so that narrow half-installed state launches DAC-only rather than refusing. Detecting it requires reading the store,
+which the sandbox account cannot do — no unprivileged probe can — and a normal `semodule -i` loads store and policy
+together, so it is reached only by a half-completed install. `AI_TOOLS_REQUIRE_SELINUX` closes it: the compiled module
+is on disk in that state, which the shim reads, so the launch refuses as `require-inactive`.
 
 #### The toolchain is read-only to the confined domain <a id="ref-section-w4z6"></a>
 
@@ -184,11 +226,11 @@ changing it afterwards. `ai_tools.fc` deliberately leaves the whole nvm tree at 
 and `ai_tools.te` grants `manage_*_pattern` only for the types it declares for the agent's own trees —
 `ai_tools_project_t`, `ai_tools_project_build_t` (the build output inside a project, see [dotnet](dotnet.rule.md)),
 `ai_tools_home_t`, `ai_tools_tmp_t`. None of them appears in the exec chain: the versioned launcher symlink is `bin_t`,
-the agent's package directory `lib_t`, and the entrypoint `ai_tools_exec_t`, on which `ai_tools_t` holds
-`execute_no_trans` plus what `application_domain` gives (entrypoint/read/getattr), and no other permission.
-The `execute_no_trans` grant is the one access the module also audits (`auditallow`, beside the grant in `ai_tools.te`):
-an exec through it is an entrypoint started from inside a session, the kernel writes an AVC `granted` record for each,
-and `atr audit` reads those back ([launch](launch.rule.md), [cli](cli.rule.md)).
+the agent's package directory `lib_t`, and the entrypoint `ai_tools_exec_t`, on which the module grants `ai_tools_t`
+`execute_no_trans` plus what `application_domain` gives (`entrypoint`, and `getattr open read map execute ioctl lock`),
+and no write permission. The `execute_no_trans` grant is the one access the module also audits (`auditallow`, beside
+the grant in `ai_tools.te`): an exec through it is an entrypoint started from inside a session, the kernel writes an AVC
+`granted` record for each, and `atr audit` reads those back ([launch](launch.rule.md), [cli](cli.rule.md)).
 
 A vendored helper a package ships beside its entrypoint keeps `lib_t`, which the domain may **execute** — codex's `rg`,
 `zsh` and `bwrap` all start inside a session, as does every `bin_t` file under `corecmd_exec_bin` — so what the entry
@@ -262,15 +304,16 @@ which then refuses every launch that does not show the session will run confined
   or a gating Boolean unread. The refusal names each input it lacked.
 
 A definite fault outranks an unread input, so a refusal names what to change where one is known,
-and `require-unattested` prints one remedy per kind of input it lacked: a tool to install, the selinuxfs read, a Boolean
-the loaded policy does not declare, or the line to fix. The operator's declaration is what closes the "thinks-enforcing"
-family without a store read, and the module file's presence is what closes the staged-but-not-active residual:
-the package and a source install both stage `ai_tools.pp` in the shipped policy directory, so a host holding the file
-with the file-contexts not live refuses as `require-inactive` (`ai_tools_confinement__read_policy_shipped`).
-The per-domain mode and the Booleans are read from selinuxfs by `ai_tools_confinement__read_attestation_records`,
-which does not run an interpreter or a library in the shim's unconfined window before the transition; the shim and both
-status reports take every attestation input through `ai_tools_confinement__read_attestation_inputs`, so they cannot read
-a different set, and module presence through `ai_tools_confinement__read_module_present`.
+and `require-unattested` prints one remedy per kind of input it lacked: a tool to install, the user manager's process,
+the selinuxfs read, a Boolean the loaded policy does not declare, or the line to fix. The operator's declaration is
+what closes the "thinks-enforcing" family without a store read, and the module file's presence is what closes
+the staged-but-not-active residual: the package and a source install both stage `ai_tools.pp` in the shipped policy
+directory, so a host holding the file with the file-contexts not live refuses as `require-inactive`
+(`ai_tools_confinement__read_policy_shipped`). The per-domain mode and the Booleans are read from selinuxfs
+by `ai_tools_confinement__read_attestation_records`, which does not run an interpreter or a library in the shim's
+unconfined window before the transition; the shim and both status reports take every attestation input
+through `ai_tools_confinement__read_attestation_inputs`, so they cannot read a different set, and module presence
+through `ai_tools_confinement__read_module_present`.
 
 **A host without SELinux confinement by its own configuration refuses under the requirement** (`MSG-W2G6`): SELinux
 `Disabled`, and a host whose core module is neither live nor on disk (`ai_tools_confinement__evaluate_dac_only_state`,
@@ -278,16 +321,17 @@ the one predicate the verdict, both status reports and the provisioning notice r
 that confines the host, and then the line that declares it DAC-only, `AI_TOOLS_REQUIRE_SELINUX=no`, which a container
 sets, since `getenforce` reads `Disabled` there; a host runs SELinux enforcing with the policy.
 `atr admin system bootstrap` and `install.sh install` name the state with the same remedies before a launch meets it
-(`MSG-F2X6`), through `ai_tools_confinement__read_required_dac_only_state`, and leave their exit status alone. No
-package scriptlet prints it, since rpm output goes unread on most hosts and both status reports count the state
+(`MSG-F2X6`), through `ai_tools_confinement__read_required_dac_only_state`, and leave their exit status alone.
+No package scriptlet prints it, since rpm output goes unread on most hosts and both status reports count the state
 ([cli](cli.rule.md)).
 
 The requirement is in force unless `operator.conf` sets the key to a no value (`ai_tools_conf__is_no`): an absent key,
 a yes value, and a value in neither set — reported under `MSG-H7N5` and read as yes — each leave it standing, so a host
 runs DAC-only by its operator writing `no`, and the per-domain mode and the Booleans are read under every other value.
 `require` turns launches into refusals and does not turn any refusal into a launch: `mislabel` and `unverifiable` refuse
-at either setting, and `manager-domain` refuses a domain no `domtrans_pattern` covers at either setting, while
-an unreadable manager domain launches without `require` and refuses with it. The `no` is read only while
+at either setting, `manager-domain` refuses a domain no `domtrans_pattern` covers at either setting, while an unreadable
+manager domain launches without `require` and refuses with it, and `session-context` refuses at either setting, ahead
+of `require-permissive`, `require-boolean` and `require-unattested`. The `no` is read only while
 `ai_tools_conf__is_trusted` holds for `operator.conf` (root-owned, non-group/other-writable, not a symlink),
 so the agent cannot clear the requirement; the Boolean files under selinuxfs and the policy store are root's to write
 (`tests/boundary/access.sh`).
@@ -336,8 +380,8 @@ nor configures it, does not assume it is present, and works correctly with or wi
 level gets its own `/tmp` instance bind-mounted into the session's mount namespace, adding per-level isolation.
 Operational notes for that case:
 
-- The instance is slave-propagated and invisible from the host init namespace; root reaches it only
-  via `/proc/<pid>/root/tmp` of a live session (the `/tmp/tmp-inst/<context>_<user>` path does not resolve outside
+- The instance is slave-propagated and invisible from the host init namespace; root reaches it
+  only via `/proc/<pid>/root/tmp` of a live session (the `/tmp/tmp-inst/<context>_<user>` path does not resolve outside
   the namespace).
 - It is keyed by level, not session, so same-level sessions still share one `/tmp` and serialise on `/tmp/claude-<uid>`.
 - It lives in tmpfs and is cleared on reboot.
@@ -359,31 +403,33 @@ rule sets:
   on an enforcing host) are on the **shipped set**: compiled as `ai_tools_<group>.pp` beside the core
   in `/usr/share/selinux/packages/ai-tools/` (how, and by what, is in [How the policy ships](#how-the-policy-ships)),
   where `atr admin selinux groups enable <name>` `semodule`-loads one on an installed host without a source tree
-  or `selinux-policy-devel`, then restores the labels the group's own file contexts decide (the sandbox-clone area).
-  A bare `selinux groups` lists them and `selinux groups disable <name>` rounds it out, working for any loaded group.
-  The spelling these commands take is set by [cli-grammar](cli-grammar.rule.md).
+  or `selinux-policy-devel`, then restores the sandbox-clone area, the tree a group that ships file contexts would type;
+  no shipped group has file contexts of its own, and the layout module is what types that area. A bare `selinux groups`
+  lists them and `selinux groups disable <name>` rounds it out, working for any loaded group. The spelling these
+  commands take is set by [cli-grammar](cli-grammar.rule.md).
 - **Experimental** groups are unaudited drafts and are **off the shipped set**; `atr admin selinux groups enable`
   refuses one and points at the source workflow rather than loading an unaudited module. They are compiled and verified
   from a source checkout — `sudo selinux/install-selinux.sh enable-group <name>` (which compiles from `.te`/`.fc`, then
-  loads, then re-runs the project and clone label sweeps, since a group may ship file contexts of its own;
-  `disable-group` sweeps the same way after the unload) plus the `avc/` bring-up loop. Promoting one to stable means
-  marking it `stable` in the registry: the shipped set is derived from that field, so no packaging file names the group.
+  loads, then re-runs the project and clone label sweeps, a provision for a group that ships file contexts of its own,
+  which no shipped group does; `disable-group` sweeps the same way after the unload) plus the `avc/` bring-up loop.
+  Promoting one to stable means marking it `stable` in the registry: the shipped set is derived from that field,
+  so no packaging file lists the shipped groups; the selinux `%post` writes the former-module rows out, since
+  a scriptlet runs under `/bin/sh` and does not source the registry.
 
 A group is named for the capability it grants, never for a toolchain, so an administrator reads each as the class
 of access it is. What a toolchain needs is its integration manifest's to say (`selinux_groups`, read by the status
 reports to name the groups not loaded) — and where a toolchain's output layout must be typed at creation, its manifest
 names a **layout module** (`selinux_layout_module`, `ai_tools_dotnet` for .NET), a policy module that carries file
-transitions and file contexts and does not add any permission. A layout module is not a group and not a consent point:
-it loads with its integration (the integration's `bootstrap`, the policy package's `%post` for every installed
-integration declaring one, and `install-selinux.sh install`/`rebuild` from source), is unloaded by the integration's
-erase, and is on the shipped set like a stable group, derived from the manifest that declares it. The keys are
-in `ai-tools-providers(5)`; the one layout module and the groups it serves are in [dotnet](dotnet.rule.md).
+transitions and file contexts and does not add any effective permission. A layout module is not a group
+and not a consent point: it loads with its integration (the integration's `bootstrap`, the policy package's `%post`
+for every installed integration declaring one, and `install-selinux.sh install`/`rebuild` from source), is unloaded
+by the integration's erase, and is on the shipped set like a stable group, derived from the manifest that declares it.
+The keys are in `ai-tools-providers(5)`; the one layout module and the groups it serves are in [dotnet](dotnet.rule.md).
 
 Enabling an optional policy group widens what SELinux permits but does not lift the seccomp filter. Of the optional
 groups only `podman` creates namespaces (rootless containers need user+mnt+pid+ipc+net+uts), so `RestrictNamespaces=yes`
 blocks it even with the podman group loaded — the SELinux grant is necessary but not sufficient. Supporting rootless
-podman means re-allowing the user namespace, which *is* ESC-001, so it is not a clean partial relaxation. `ai-tools-run`
-emits an actionable NOTICE at launch when the podman group is loaded while the filter is active.
+podman means re-allowing the user namespace, which *is* ESC-001, so it is not a clean partial relaxation.
 
 After editing policy source, rebuild and reload the loaded module with `sudo selinux/install-selinux.sh rebuild`.
 
@@ -444,8 +490,8 @@ with the terminal boundary; another agent's open by path stays under NEW.
 
 **The ptys it allocates** — a Claude Code background session's terminal, codex's `script` — take `ai_tools_devpts_t`.
 `term_create_pty` grants read and write on `/dev/ptmx` (`ptmx_t`), the listing of `/dev/pts`, and the `type_transition`
-that types the new slave, and the domain holds `rw_term_perms` on that type and on no other pty type: no
-`term_use_all_ptys` and no further user-terminal interface. The grant does not include `setattr`, since glibc's
+that types the new slave, and the domain holds `rw_term_perms` on that type and on no other pty type:
+no `term_use_all_ptys` and no further user-terminal interface. The grant does not include `setattr`, since glibc's
 `grantpt` on devpts does not change the slave's owner or mode. `term_pty` puts the type in `ptynode`, so a domain
 that uses every pty, `unconfined_t` among them, reaches these as well. A background session's daemon and its pty hosts
 talk over unix sockets under `/tmp`, which the `localipc` group grants, so the pty grant alone does not start one:
@@ -480,10 +526,10 @@ and a root half**, because the agent exercises the surface but cannot read `/var
 but does not run in `ai_tools_t`.
 
 `avc-testsuite.sh` (agent) exercises what the agent needs and writes a start marker; `avc-analyze.sh` (root) reads
-that marker so `ausearch -ts` starts at the right instant, and sorts each denial into **NEW**, **EXPECTED BOUNDARY** (an
-access the policy refuses on purpose — `dontaudit`'d by section (4), or left visible by section (6) as a breach
-attempt), **EXPECTED GROUP-DISABLED** (one only an optional group would allow), or **BENIGN PROBE**. Only NEW is
-a candidate to fold in.
+that marker, or takes the printed start as `-ts` where it runs from another checkout, so `ausearch -ts` starts
+at the right instant, and sorts each denial into **NEW**, **EXPECTED BOUNDARY** (an access the policy refuses on purpose
+— `dontaudit`'d by section (4), or left visible by section (6) as a breach attempt), **EXPECTED GROUP-DISABLED** (one
+only an optional group would allow), or **BENIGN PROBE**. Only NEW is a candidate to fold in.
 
 A benign probe is an access whose refusal does not change what the caller does next, and it is classified and **left
 audited** rather than `dontaudit`'d. The classified probes are the login shell's `hostname_exec_t` lookup,
@@ -513,9 +559,9 @@ by any command other than emacs.
 
 **The window is the analyst's to state, because the marker is the exerciser's start** — one turn into the session,
 after the agent's own startup probes. Sweeping a whole session means passing `-ts` from before the launch and `-te`
-after it: every agent session under the account inherits the user manager's audit session id, so `ses=` does not
-separate two agents and only the window does. `ausearch` takes each end as two argv words and exits non-zero both
-for a window it could not parse and for one that did not match any record, so `avc-analyze.sh` keeps its stderr
+after it: every agent session under the account inherits the user manager's audit session id, so `ses=`
+does not separate two agents and only the window does. `ausearch` takes each end as two argv words and exits non-zero
+both for a window it could not parse and for one that did not match any record, so `avc-analyze.sh` keeps its stderr
 and distinguishes the two — a search that never ran would otherwise report as a policy covering everything the suite
 exercised.
 
@@ -525,17 +571,17 @@ would otherwise be indistinguishable from a probe that never ran; a trap restore
 included. The probe reads each attempt's errno rather than its exit status: only `EACCES`/`EPERM` counts as a denial,
 and an attempt that failed for another reason is reported as not exercised and makes the probe exit non-zero, since
 a missing tool or a refused connection says nothing about the policy. A call to a D-Bus service is the exception the bus
-decides: the bus broker enforces the domain's `send_msg` and logs a refusal as `USER_AVC`, which `avc-analyze.sh` does
-not search, and the tool reports it in its own words (`nmcli` prints that NetworkManager is not running), so a failed
-call reads as a refusal while the service's name has an owner on the bus (`NameHasOwner`) and as an absent service while
-it has none. That reading does not tell the policy's refusal from the D-Bus policy's or polkit's. A socket check makes
-a real `connect(2)`, and the write checks open an existing file for append without writing or ask `access(2)`
-of a directory, so a probe run against a broken boundary does not change the host. The loaded groups and the enforcement
-state come from the root half, which prints them into the probe command, because the session can read neither; a failed
-module-store read stops the run, and enforcement is confirmed only from a `seinfo --permissive` query that succeeded
-and printed the listing it documents. The root half also prints a run id, which the probe writes into its trail with its
-start time and exit status, and the run passes only on the one trail carrying that id: the audit log cannot show a probe
-that never ran, or an access that succeeded.
+decides: the bus broker enforces the domain's `send_msg` and logs a refusal as `USER_AVC`, which `avc-analyze.sh`
+does not search, and the tool reports it in its own words (`nmcli` prints that NetworkManager is not running),
+so a failed call reads as a refusal while the service's name has an owner on the bus (`NameHasOwner`) and as an absent
+service while it has none. That reading does not tell the policy's refusal from the D-Bus policy's or polkit's. A socket
+check makes a real `connect(2)`, and the write checks open an existing file for append without writing or ask
+`access(2)` of a directory, so a probe run against a broken boundary does not change the host. The loaded groups
+and the enforcement state come from the root half, which prints them into the probe command, because the session can
+read neither; a failed module-store read stops the run, and enforcement is confirmed only from a `seinfo --permissive`
+query that succeeded and printed the listing it documents. The root half also prints a run id, which the probe writes
+into its trail with its start time and exit status, and the run passes only on the one trail carrying that id: the audit
+log cannot show a probe that never ran, or an access that succeeded.
 
 Both agent halves **abort unless the calling process is in `ai_tools_t`**: run unconfined they log no `ai_tools_t`
 denial at all, and that empty result reads as success. The procedure for running either is in `selinux/README.md` §2
@@ -590,20 +636,23 @@ properties meet at that boundary:
   distribution. `selinux/policy/shipped-modules.sh` derives the set from the registry's `stability` field
   and the `selinux_layout_module` key of each integration manifest under `src/`; `%build`, `%install`, and `%files`
   (through a file list `%install` writes) read that one derivation, so promoting a group or adding a layout module edits
-  the registry or a manifest and no packaging file. No compiled module is tracked: `.gitignore` covers `*.pp`,
-  `make dist` refuses a tarball carrying one, and `tests/unit/selinux-groups.sh` fails on a tracked one, since a tracked
-  binary was built on some other host's headers and no review can read it. A source install compiles the same set
-  from the checkout — `install-selinux.sh build`, which `install.sh` runs — and stages it in that same package
-  directory. A `.pp` already in the checkout is read before `make` decides by mtime: `selinux-groups.lib.sh` reads
-  the module version from its header and the range this host's `checkmodule -V` prints, and one outside the range (a
-  checkout copied from a host on another distribution) is compiled unconditionally where the toolchain is present
-  and refused with the toolchain named where it is not, so `semodule` is not handed a module it refuses; a version
-  or a range that cannot be read leaves the module to `make`. Where SELinux is active and `selinux-policy-devel` is
-  absent, `install.sh` refuses the SELinux step and names the package, so the absent modules are reported at install
-  rather than met later as a launch the preflight refuses. The container self-tests compile in each image and assert
-  the packaged set against the derivation (`rpm -qlp`), so an interface that does not resolve on a distribution fails
-  that distribution's build; they do not load a module (`getenforce` is `Disabled` in a container), so a rule that fails
-  to load is caught on an enforcing host only.
+  the registry or a manifest and no packaging file, unless the group carries a former module, whose row the selinux
+  `%post` writes out. No compiled module is tracked: `.gitignore` covers `*.pp`, `make dist` refuses a tarball carrying
+  one, and `tests/unit/selinux-groups.sh` fails on a tracked one, since a tracked binary was built on some other host's
+  headers and no review can read it. A source install compiles the same set from the checkout —
+  `install-selinux.sh build`, which `install.sh` runs — and stages it in that same package directory. It compiles
+  and loads from the checkout as root, so a source install is supported from a checkout that no agent session can modify
+  ([Install from source](../../docs/install/from-source.md)), which the installer does not check. A `.pp` already
+  in the checkout is read before `make` decides by mtime: `selinux-groups.lib.sh` reads the module version from its
+  header and the range this host's `checkmodule -V` prints, and one outside the range (a checkout copied from a host
+  on another distribution) is compiled unconditionally where the toolchain is present and refused with the toolchain
+  named where it is not, so `semodule` is not handed a module it refuses; a version or a range that cannot be read
+  leaves the module to `make`. Where SELinux is active and `selinux-policy-devel` is absent, `install.sh` refuses
+  the SELinux step and names the package, so the absent modules are reported at install rather than met later
+  as a launch the preflight refuses. The container self-tests compile in each image and assert the packaged set
+  against the derivation (`rpm -qlp`), so an interface that does not resolve on a distribution fails that distribution's
+  build; they do not load a module (`getenforce` is `Disabled` in a container), so a rule that fails to load is caught
+  on an enforcing host only.
 - **Licence.** A compiled `.pp` embeds macro expansions from the SELinux reference policy, so it is `GPL-2.0-or-later`
   while the rest of the stack is `AGPL-3.0-only`. Everything under `selinux/policy/` carries that identifier:
   the `.te`/`.if`/`.fc` sources (they call refpolicy interfaces that expand on compile) and the scripts controlling
@@ -611,12 +660,12 @@ properties meet at that boundary:
   source. The surrounding tooling — `install-selinux.sh`, `selinux/avc/*.sh`, `selinux-groups.lib.sh` — is
   `AGPL-3.0-only`, holding no refpolicy content and loading or reading a module rather than compiling it. The subpackage
   conveys the GPL text via `%license`, and the source tarball carries `selinux/policy/` whole, which is
-  the corresponding source of every `.pp` the RPM built from it conveys; `make dist` refuses a tarball without
-  the policy sources.
-- **Degradation.** The weak dependency is what `ai_tools_confinement__evaluate` already expects: a host without
-  the subpackage has no module in the store, which is the DAC-only state and not the half-installed one: it launches
-  under `AI_TOOLS_REQUIRE_SELINUX=no`, and under the requirement it refuses naming the package install. Dropping
-  the policy costs confinement, and under the shipped requirement every launch.
+  the corresponding source of every `.pp` the RPM built from it conveys; `make dist` refuses a tarball
+  without the policy sources.
+- **Degradation.** The weak dependency is what `ai_tools_confinement__evaluate` already expects: a host
+  without the subpackage has no module in the store, which is the DAC-only state and not the half-installed one: it
+  launches under `AI_TOOLS_REQUIRE_SELINUX=no`, and under the requirement it refuses naming the package install.
+  Dropping the policy costs confinement, and under the shipped requirement every launch.
 
 The load and unload scriptlets live in the subpackage, with the payload, so no cross-subpackage ordering question
 arises. `%post` runs `semodule -i` — into the running kernel policy, not only the module store, since the entrypoint
@@ -648,10 +697,10 @@ the policy loaded and every rule in place and prints the stop and the re-run, th
 refuses in. On a `none` reading it first reverts each installed agent's declared paths while the policy still defines
 their types (`ai_tools_relabel__unlabel_agent_paths`, as the installer's `remove` does), since the walk after the unload
 does not write a hardlinked file and an entrypoint can have a second name. A dropped rule shaped like a project's is
-named with the `restorecon -R` that returns its tree to the default type and not walked, since a scriptlet holds neither
-the protected-paths backstop nor the literal check the installer's `remove` walks a tree under; one an earlier release
-wrote raw is named for review instead. The unload is read back from the store rather than from `semodule`'s exit status,
-and a store that cannot be listed is reported as that and never read as an empty one, since an empty store is
+named with the `restorecon -R` that returns its tree to the default type and not walked, since a scriptlet holds
+neither the protected-paths backstop nor the literal check the installer's `remove` walks a tree under; one an earlier
+release wrote raw is named for review instead. The unload is read back from the store rather than from `semodule`'s exit
+status, and a store that cannot be listed is reported as that and never read as an empty one, since an empty store is
 what `removed` rests on; once the read-back shows every `ai_tools` module gone, the trees the `%post` labels return
 to their default types — the root-owned ones through `restorecon`, the account's through the walker while it is still
 executable and through `restorecon` where the same transaction erased `ai-tools-base`. A walk that left hardlinked paths

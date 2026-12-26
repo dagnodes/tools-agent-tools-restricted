@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-# tools/generators/diagrams.py -- generate the SVG diagrams under docs/static/diagrams/.
-# Each diagram is drawn once by its layout function and written twice, as <name>-light.svg and <name>-dark.svg, so
-# the two themes cannot drift apart. A page embeds the pair through <picture> with a prefers-color-scheme source, and
-# its <img alt> states the diagram's claims in prose, so the alt text changes with a label.
+# tools/generators/diagrams.py -- generate the SVG diagrams under docs/static/diagrams/. Each diagram is drawn once
+# by its layout function and written twice, as <name>-light.svg and <name>-dark.svg, so the two themes cannot drift
+# apart. A page embeds the pair through <picture> with a prefers-color-scheme source, and its <img alt> states
+# the diagram's claims in prose, so the alt text changes with a label.
 #
 #     python3 tools/generators/diagrams.py generate   rewrite every SVG from the layouts
 #     python3 tools/generators/diagrams.py stale      exit 1 when a committed SVG differs from its layout,

@@ -119,8 +119,9 @@ stream() {
 }
 
 # expect <label> <want-status> <want-signing-key> <want-primary> <exit> <key-status> <stream> [<want-reason>] : run
-# the reader once and compare its status, its returned value, both fingerprints and, where given, its reason with
-# the expected ones. A case expected at 1 is recorded for the absorbing check, which re-runs it with CONTROL appended.
+# the reader once and compare its status, its returned value, both fingerprints and, where given, its reason
+# with the expected ones. A case expected at 1 is recorded for the absorbing check, which re-runs it with CONTROL
+# appended.
 MISMATCH_LABELS=() MISMATCH_EXITS=() MISMATCH_KEY_STATUSES=() MISMATCH_STREAMS=()
 expect() {
     local label="$1" want="$2" want_key="$3" want_primary="$4" exit_status="$5" key_status="$6" text="$7"

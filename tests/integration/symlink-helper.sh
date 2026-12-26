@@ -8,9 +8,9 @@
 # and the manifest allowlist (without it, any binary sitting in a versioned bin/ could be given a stable link
 # in the control-plane directory).
 #
-# Refusal cases touch no path; the happy path targets the symlink's CURRENT target, so it is idempotent -- and when no
-# relabel is pending it skips the repoint entirely (reporting "already current") rather than churning the link. Run
-# as root via sudo.
+# Refusal cases touch no path; the happy path targets the symlink's CURRENT target, so it is idempotent --
+# and when no relabel is pending it skips the repoint entirely (reporting "already current") rather than churning
+# the link. Run as root via sudo.
 #
 # run.sh: serial
 #
@@ -118,8 +118,8 @@ else
             "helper refuses a target no enabled manifest's entrypoint_fcontext covers"
     fi
 
-    # (E2) Escapes the version directory: a real, executable target in a version directory the toolchain did not
-    # installed is what a repointed link would look like.
+    # (E2) Escapes the version directory: a real, executable target in a version directory the toolchain
+    # did not installed is what a repointed link would look like.
     ln -sfn /bin/sh "${fake_version_dir}/bin/${launcher}"
     if out="$("${helper}" "${fake_version_dir}/bin/${launcher}" 2>&1)"; then
         fail "helper accepted a target resolving outside its own version directory"
@@ -200,6 +200,56 @@ elif is_versioned_launcher "${cur}" "${ready_launcher}" && [[ -e "${cur}" ]]; th
     fi
 else
     skip "helper happy path" "current symlink target is not a resolvable versioned launcher path"
+fi
+
+# (D2) Whether the idempotency guard reads a relabel as pending (updater.rule.md). Its inputs are host tools
+# and the installed confinement library, so entrypoint_relabel_pending runs out of the installed helper as text, its
+# tools stubbed as functions and PATH holding awk alone, over each state: the ones that answer "pending" are those
+# where a skip would leave a needed relabel unrun.
+section "ai-tools-launcher-symlink: when the repoint guard reads a relabel as pending"
+pending_fn="$(extract_function "${helper}" entrypoint_relabel_pending)"
+pending_lib=/usr/local/lib/ai-tools/confinement.lib.sh
+mktestdir
+mkdir -p "${TESTDIR}/pending-bin"
+ln -s "$(command -v awk)" "${TESTDIR}/pending-bin/awk"
+# pending_case <selinux: absent|on|off> <matchpathcon: yes|no> <module: yes|no|fail|nolib> <want> <have>
+pending_case() {
+    ( PATH="${TESTDIR}/pending-bin"; resolved=/fixture/entry
+      SE="$1" MOD="$3" WANT="$4" HAVE="$5"
+      [[ "${MOD}" == nolib ]] || source "${pending_lib}"
+      eval "${pending_fn}"
+      [[ "${SE}" == absent ]] || selinuxenabled() { [[ "${SE}" == on ]]; }
+      if [[ "$2" == yes ]]; then
+          matchpathcon() {
+              if [[ "$2" != /opt/ai-tools/.config ]]; then printf 'system_u:object_r:%s:s0\n' "${WANT}"; return 0; fi
+              case "${MOD}" in
+                  yes)  printf '%s system_u:object_r:ai_tools_home_t:s0\n' "$2" ;;
+                  no)   printf '%s system_u:object_r:usr_t:s0\n' "$2" ;;
+                  *)    return 1 ;;
+              esac
+          }
+      fi
+      stat() { printf 'system_u:object_r:%s:s0\n' "${HAVE}"; }
+      if entrypoint_relabel_pending; then echo pending; else echo skip; fi )
+}
+if [[ -z "${pending_fn}" || ! -r "${pending_lib}" ]]; then
+    fail "the installed helper has no entrypoint_relabel_pending, or ${pending_lib} does not read"
+else
+    while IFS='|' read -r p_label p_se p_mpc p_mod p_want p_have p_expect; do
+        p_got="$(pending_case "${p_se}" "${p_mpc}" "${p_mod}" "${p_want}" "${p_have}" 2>&1)"
+        if [[ "${p_got}" == "${p_expect}" ]]; then pass "repoint guard: ${p_label} -> ${p_expect}"
+        else fail "repoint guard: ${p_label} -> $(_san "${p_got}") (want ${p_expect})"; fi
+    done <<'TABLE'
+selinuxenabled absent|absent|yes|yes|ai_tools_exec_t|bin_t|skip
+SELinux off|off|yes|yes|ai_tools_exec_t|bin_t|skip
+matchpathcon absent|on|no|yes|ai_tools_exec_t|bin_t|skip
+the core module not loaded|on|yes|no|bin_t|bin_t|skip
+the entrypoint mapped and labelled|on|yes|yes|ai_tools_exec_t|ai_tools_exec_t|skip
+no rule maps the entrypoint yet|on|yes|yes|bin_t|bin_t|pending
+the entrypoint mapped and mislabelled|on|yes|yes|ai_tools_exec_t|bin_t|pending
+the module's state does not read|on|yes|fail|ai_tools_exec_t|ai_tools_exec_t|pending
+the confinement library not loaded|on|yes|nolib|ai_tools_exec_t|ai_tools_exec_t|pending
+TABLE
 fi
 
 # (E) The removal form. `--remove` takes the stable link's own path and removes it only for a launcher an INSTALLED
@@ -298,6 +348,17 @@ else
         pass "a second removal reports the link already absent, at exit 0"
     else
         fail "a second removal did not report already absent at exit 0: ${out}"
+    fi
+fi
+# A link whose destination is a protected directory stays removable: the removal unlinks the link and does not follow
+# it. The accepted removal is the control.
+if [[ "${read_back}" == 1 ]]; then
+    ln -sfn /etc "${fixture_link}"
+    if out="$(env AI_TOOLS_AGENTS_DIR="${remove_agents}" "${helper}" --remove "${fixture_link}" 2>&1)" \
+            && [[ ! -L "${fixture_link}" ]]; then
+        pass "helper --remove removes a link that resolves to a protected directory"
+    else
+        fail "helper --remove on a link to /etc: $(_san "${out}")"
     fi
 fi
 

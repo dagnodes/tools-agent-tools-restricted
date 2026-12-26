@@ -10,8 +10,8 @@
 #   FOR_ALLOWED_VERBS      does `--for` apply -- elsewhere the flag is refused, not ignored
 #
 # The failure this exists for is silent and one-directional: a verb ADDED to the dispatcher and forgotten
-# in OPERATOR_VERBS is one an unenrolled user runs, and no runtime message says so -- the verb simply works, until
-# a root helper refuses it midway. The reverse (a table naming a verb the dispatcher no longer has) is dead
+# in OPERATOR_VERBS is one an unenrolled user runs, and no runtime message says so -- the verb simply works,
+# until a root helper refuses it midway. The reverse (a table naming a verb the dispatcher no longer has) is dead
 # configuration that reads as coverage. So membership is asserted in both directions, and every dispatched verb must be
 # classified one way or the other: the INFORMATIONAL set is the second half of that contract, and adding a verb means
 # naming it in one of the two.
@@ -64,13 +64,15 @@ array_items() {
 }
 
 # dispatch_paths : every command path the dispatch accepts. A top-level arm whose body calls a `<noun>_dispatch`
-# function contributes one path per arm of that function; any other arm is a path of one token.
+# function contributes one path per arm of that function, a sub-collection's verb being one quoted arm of two words; any
+# other arm is a path of one token.
 dispatch_paths() {
     awk '
         /^[a-z_]+_dispatch\(\) \{/ { fn=$1; sub(/\(\).*/, "", fn); infn=fn; next }
         infn && /^}/ { infn=""; next }
-        infn && match($0, /^[ \t]*[a-z][a-z-]*\)/) {
-            verb=$0; sub(/^[ \t]*/, "", verb); sub(/\).*/, "", verb); verbs[infn]=verbs[infn] " " verb; next }
+        infn && match($0, /^[ \t]*("[a-z][a-z -]*"|[a-z][a-z-]*)\)/) {
+            verb=$0; sub(/^[ \t]*/, "", verb); sub(/\).*/, "", verb); gsub(/"/, "", verb)
+            verbs[infn]=verbs[infn] "|" verb; next }
         /^# ── Dispatch/ { top=1; next }
         top && /^esac/ { exit }
         top && match($0, /^[ \t]*[^)#* \t][^)#]*\)/) {
@@ -80,7 +82,7 @@ dispatch_paths() {
             for (i=1; i<=n; i++) {
                 alt=alts[i]; gsub(/"/, "", alt)
                 if (match(body, /[a-z_]+_dispatch/)) {
-                    fn=substr(body, RSTART, RLENGTH); m=split(verbs[fn], vs, " ")
+                    fn=substr(body, RSTART, RLENGTH); m=split(verbs[fn], vs, "|")
                     for (j=1; j<=m; j++) if (vs[j] != "") print alt " " vs[j]
                 } else print alt
             }
@@ -197,9 +199,8 @@ fi
 # ── (4) The help lists exactly the verbs the CLI dispatches ─────────────────────
 # man.sh pins the help rows against ai-tools(1); this pins them against the CODE, so the three surfaces agree
 # transitively. A verb that works but is documented nowhere is as much a defect as the reverse -- an operator cannot run
-# what they cannot find.
-# An INTERNAL verb is the one dispatched path the help leaves out, so it is held to that from both sides: it is
-# dispatched, and the help does not list it.
+# what they cannot find. An INTERNAL verb is the one dispatched path the help leaves out, so it is held
+# to that from both sides: it is dispatched, and the help does not list it.
 PUBLIC_DISPATCH="$(comm -23 <(printf '%s\n' "${DISPATCH}") <(printf '%s\n' "${INTERNAL[@]}" | sort -u))"
 missing_help="$(comm -23 <(printf '%s\n' "${PUBLIC_DISPATCH}") <(printf '%s\n' "$(usage_paths)"))"
 extra_help="$(comm -13 <(printf '%s\n' "${PUBLIC_DISPATCH}") <(printf '%s\n' "$(usage_paths)"))"
@@ -224,16 +225,17 @@ else
 fi
 
 # ── (3b) Every `--for` verb loads the target's registry itself ────────────────────
-# A `--for` run reads the target's registry once the verb has checked its own command line, through
-# load_target_registry_snapshot, so a refusal of that line precedes the password prompt. A verb that forgot the call
-# would read every path as unregistered -- the less-access answer for each verb but the claim -- so each function
-# the dispatch maps a FOR_ALLOWED_VERBS path to is read for the call. The control is a dispatched function that does
-# not take `--for`, which the reader must report as not calling it.
+# A `--for` run reads the target's registry once the verb has checked its own command line,
+# through load_target_registry_snapshot, so a refusal of that line precedes the password prompt. A verb that forgot
+# the call would read every path as unregistered -- the less-access answer for each verb but the claim -- so each
+# function the dispatch maps a FOR_ALLOWED_VERBS path to is read for the call. The control is a dispatched function
+# that does not take `--for`, which the reader must report as not calling it.
 dispatch_function() {  # dispatch_function <verb>: the function projects_dispatch runs for `projects <verb>`
+    # A verb of two words, a sub-collection's, is quoted in its arm.
     awk -v verb="$1" '
         /^projects_dispatch\(\) \{/ { on=1; next }
         on && /^}/ { exit }
-        on && $0 ~ "^[ \t]*" verb "\\)" { sub(/^[^)]*\)[ \t]*/, ""); split($0, words, /[ \t]+/); print words[1]; exit }
+        on && $0 ~ "^[ \t]*\"?" verb "\"?\\)" { sub(/^[^)]*\)[ \t]*/, ""); split($0, words, /[ \t]+/); print words[1]; exit }
     ' "${CLI}"
 }
 calls_loader() {  # calls_loader <function>: the function's body in the CLI source calls load_target_registry_snapshot
@@ -384,15 +386,15 @@ check_spelling_keys
 # require_sandbox_clone_shape and the require_sandbox_clone_path it calls, read out of the CLI source as text and run
 # with their collaborators stubbed: the backstop passes, die prints its code and exits 1, and run_as_owner runs
 # the `stat` it is handed or, for a root another account holds, prints canned readings. The refusals each carry
-# MSG-Z7U6; the accepted shapes are a root the invoker holds and, under `--for`, a root the acting owner holds. git is
-# not on the path the function runs, so a read that ran it fails.
+# MSG-Z7U6; the accepted shapes are a root the invoker holds and, under `--for`, a root the acting owner holds. git
+# is not on the path the function runs, so a read that ran it fails.
 section "cli: the clone kind's .git read, as data (unit)"
 mktestdir
 clone_area="${TESTDIR}/clones"
 mkdir -p "${clone_area}/ok/.git" "${clone_area}/no-head/.git" "${clone_area}/linked" "${clone_area}/target-git"
 : > "${clone_area}/ok/.git/HEAD"; : > "${clone_area}/target-git/HEAD"
 ln -s "${clone_area}/target-git" "${clone_area}/linked/.git"
-clone_read_function="$(extract_function "${CLI}" require_sandbox_clone_path)"$'\n'"$(extract_function "${CLI}" require_sandbox_clone_shape)"
+read_functions clone_read_function "${CLI}" require_sandbox_clone_path require_sandbox_clone_shape || { finish; exit 1; }
 # clone_read <dir> <owner-user> [<canned-readings-file>]: run require_sandbox_clone_shape over <dir> with OWNER_USER
 # set, and print its output, then rc=<status>.
 clone_read() {

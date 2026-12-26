@@ -14,9 +14,9 @@
 # global npm (not the sandbox's, so it could report a false "verified" over the wrong tree) and would turn npm/node
 # execution over agent-controlled files into a root surface. Both callers already invoke it as the sandbox account
 # (nvm-update.sh runs as it directly; ai-tools-bootstrap calls it inside a `sudo -u` sandbox-account step),
-# and ai_tools_npm_verify__verify_signatures refuses to run as root as a fail-closed backstop. This library carries no
-# @-tokens: it is deployed unsubstituted, and it discovers the account's global tree at runtime (`npm root -g`) rather
-# than naming
+# and ai_tools_npm_verify__verify_signatures refuses to run as root as a fail-closed backstop. This library carries
+# no @-tokens: it is deployed unsubstituted, and it discovers the account's global tree at runtime (`npm root -g`)
+# rather than naming
 # it.
 #
 # ── Split: pure verdict + impure probe (mirrors confinement.lib.sh) ──────────
@@ -39,8 +39,8 @@
 #   1  at least one signature is INVALID -- treat as tamper; the caller MUST fail closed
 #      (do NOT repoint the stable launcher symlink / do NOT activate the new toolchain)
 #   2  unable to verify (not root-eligible, npm too old, offline, no global packages, or an
-#      unsigned-registry package) -- not a tamper signal; the caller WARNS and continues,
-#      matching the best-effort posture of the rest of the updater
+#      unsigned-registry package) -- not a tamper signal; what a caller does with it is that
+#      caller's, stated in updater.rule.md (Toolchain provenance)
 # Detail goes to stderr, which both callers route to the journal: the packages that failed, and for each invalid
 # signature (the first 20) npm's own `code`, `keyid`, `integrity` and `message`: the inputs npm checked, which a reader
 # compares with the registry's keys endpoint and the package's published integrity, and npm's account of the failure.
@@ -77,9 +77,9 @@ source "${BASH_SOURCE[0]%/*}/sandbox-exec.lib.sh" 2>/dev/null || true
 # of the toolchain, so the verdict runs under any account without executing what the sandbox account can write. OK
 # requires the shape npm's verifier writes (`lib/utils/verify-signatures.js`: an object whose `invalid` and `missing`
 # are both arrays) with both arrays empty; empty input yields EMPTY, and a parse failure or a document of any other
-# shape -- `{}`, a number, an object whose fields are not arrays -- yields UNKNOWN, so a format change is read as "could
-# not verify" and not as a clean audit. The audit is npm's own report over a tree the sandbox account can rewrite, npm
-# included, so it is not the trusted check against a hostile toolchain: the entrypoint pin is
+# shape -- `{}`, a number, an object whose fields are not arrays -- yields UNKNOWN, so a format change is read
+# as "could not verify" and not as a clean audit. The audit is npm's own report over a tree the sandbox account can
+# rewrite, npm included, so it is not the trusted check against a hostile toolchain: the entrypoint pin is
 # (entrypoint-verify.lib.sh), and this verdict covers the registry-signature question alone.
 ai_tools_npm_verify__evaluate_audit() {
     local audit_json="${1:-}"
@@ -249,4 +249,16 @@ ai_tools_npm_verify__verify_signatures() {
         *)       printf '%s could not read audit output -- unable to verify\n' "${_p}" >&2 ;;
     esac
     return "${rc}"
+}
+
+# ai_tools_npm_verify__is_signature_required <operator-conf> -- return 1 when <operator-conf> passes
+# ai_tools_conf__is_trusted and sets AI_TOOLS_REQUIRE_NPM_SIGNATURES to a no value (ai_tools_conf__is_no), 0 otherwise,
+# so a read that fails leaves the requirement in force. The requirement decides what a caller does with status 2 alone.
+# conf.lib.sh is the caller's to load; without it the requirement stands.
+ai_tools_npm_verify__is_signature_required() {
+    if ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 || ! declare -F ai_tools_conf__is_no >/dev/null 2>&1; then
+        return 0
+    fi
+    ai_tools_conf__is_trusted "$1" 2>/dev/null || return 0
+    ! ai_tools_conf__is_no "$1" AI_TOOLS_REQUIRE_NPM_SIGNATURES
 }

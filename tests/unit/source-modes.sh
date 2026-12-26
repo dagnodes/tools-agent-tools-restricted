@@ -18,18 +18,18 @@
 # noticeable. What it does cause is a file that reads as permanently modified in `git status` once a checkout's mode
 # and the index disagree -- noise that then hides a real change.
 #
-# Only the TRACKED mode is checked, never the mode on disk. A working tree's own modes are collaborative state (the
-# operator and the sandbox account co-write it, 660/770 under umask 0007 and setgid directories), vary per host
+# Only the TRACKED mode is checked, never the mode on disk. A working tree's own modes are collaborative state
+# (the operator and the sandbox account co-write it, 660/770 under umask 0007 and setgid directories), vary per host
 # and per checkout, and are deliberately not what the repository records.
 #
 # WHY THE TWO NUMBERS NEVER MATCH, since a reader meets them side by side and they look like a contradiction: git stores
-# only two modes for a regular file, 100644 and 100755. It records the OWNER EXECUTE BIT alone -- no group bits, no
-# world bits, no setgid. So this tree's collaborative 770 is tracked as 100755 and its 660 as 100644, and `ls -l`
+# only two modes for a regular file, 100644 and 100755. It records the OWNER EXECUTE BIT alone -- no group bits,
+# no world bits, no setgid. So this tree's collaborative 770 is tracked as 100755 and its 660 as 100644, and `ls -l`
 # showing `rwxrwx---` for a file reported as 100755 is agreement, not drift. The remediation is therefore stated
 # as a numeric mode to apply on disk, while the assertion it satisfies is about the tracked bit.
 #
-# Mode and first line are both read from the index (`git ls-files -s`, `git grep --cached`), so an unstaged edit does
-# not change which file is judged. No root, no install dependency, no file execution.
+# Mode and first line are both read from the index (`git ls-files -s`, `git grep --cached`), so an unstaged edit
+# does not change which file is judged. No root, no install dependency, no file execution.
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 
@@ -114,10 +114,11 @@ while IFS= read -r dir; do
         continue
     fi
     majority="$(awk 'NR==1 { print $2 }' <<<"${counts}")"
-    # Remediation is a NUMERIC chmod on the working tree, which git then records as the tracked bit. Numeric, not
-    # `chmod +x`: with no who-clause that means a+x masked by umask, so under the common 0022 it sets the OTHER execute
-    # bit too and turns 660 into 771 -- a world bit this tree does not carry. 770/660 say the whole mode outright
-    # and are umask-independent, matching the collaborative modes the operator and the sandbox account co-write the tree
+    # Remediation is a NUMERIC chmod on the working tree, which git then records as the tracked bit. Numeric,
+    # not `chmod +x`: with no who-clause that means a+x masked by umask, so under the common 0022 it sets the OTHER
+    # execute bit too and turns 660 into 771 -- a world bit this tree does not carry. 770/660 say the whole mode
+    # outright and are umask-independent, matching the collaborative modes the operator and the sandbox account co-write
+    # the tree
     # with.
     if [[ "${majority}" == "100755" ]]; then want=770; else want=660; fi
     while IFS=$'\t' read -r mode _ path; do

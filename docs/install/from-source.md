@@ -8,6 +8,33 @@ install (see the README) automates all of it; `install.sh` automates everything
 from step 4 on, and `atr admin system bootstrap`, which it deploys, provisions
 the toolchain in step 3.
 
+**Use a separate, trusted checkout for installation.**
+
+Install, reinstall and uninstall from a checkout that no agent session can
+modify. This also applies when building packages locally.
+
+The installer runs scripts and compiles SELinux policy as root. Locally built
+packages also carry scripts that run as root. An agent that can modify
+the checkout can therefore influence what root executes.
+
+If you develop in a claimed project, create a separate clone outside all
+claimed projects.
+
+```bash
+git clone https://github.com/dagnodes/tools-agent-tools-restricted.git ~/ai-tools-install
+cd ~/ai-tools-install
+```
+
+Before subsequent installations, update the trusted clone.
+
+```bash
+git -C ~/ai-tools-install pull
+```
+
+**Why a separate clone?** A linked Git worktree shares configuration
+with the claimed checkout. A directory copy can carry over that configuration
+and the permissions granted to agents. A fresh clone avoids both problems.
+
 Use one route per host. On a host that has the `ai-tools-*` packages,
 `install.sh` warns before it writes: each package file it replaces then reads
 as content drift in `rpm -V` and in `atr admin system layout`, and the next
@@ -25,11 +52,6 @@ older than the published release of the same version. The packages are
 unsigned, so `--nogpgcheck` lets this one transaction install them on a host
 that checks signatures on local files. `dnf upgrade` replaces only the packages
 the host already has.
-
-```bash
-git clone https://github.com/dagnodes/tools-agent-tools-restricted.git
-cd tools-agent-tools-restricted
-```
 
 Set the recurring identities once, in the shell you run these steps
 in, so every command pastes verbatim (the full naming spec is in [Naming
@@ -205,8 +227,8 @@ command.
 
 The question is asked once per account. A re-install whose invoking account
 already holds both facts — a name in `OPERATORS` and `ai-ops` membership —
-reports whose host it is working on and re-asserts that enrolment without
-prompting.
+reports whose host it is working on and re-asserts that enrolment
+without prompting.
 
 Name the account up front to skip the question — what an unattended install
 uses, and how to enrol a different account on a host that already has one:
@@ -223,8 +245,8 @@ as well**, which this project does not writes; the host's own sudoers decides
 it. An operator without one launches agent sessions, and another operator
 claims for it with `atr projects claim --for <operator>`. A host needs at least
 one operator holding the grant, so enrol one that does — a service account
-holding none is enrolled after the install with `ai-tools-admin`, rather than
-named at this prompt.
+holding none is enrolled after the install with `ai-tools-admin`, rather
+than named at this prompt.
 
 The script deploys the static `%ai-ops` sudoers drop-in, the helpers
 and the system units, seeds your project registry with its format marker alone,
@@ -236,10 +258,10 @@ before asking to proceed. A checkout with uncommitted changes is listed,
 with the paths the sandbox account wrote marked, and refused, so what root
 deploys is a tree you reviewed and committed. To deploy work in progress while
 developing, say so on the command line:
-`sudo ./install.sh install --allow-uncommitted`. A checkout older than
-the version installed is refused too, as `dnf` refuses a downgrade. The clean
-way down is to remove the installed version with the tool that installed it,
-`sudo dnf remove 'ai-tools-*'` or that version's own
+`sudo ./install.sh install --allow-uncommitted`. A checkout older
+than the version installed is refused too, as `dnf` refuses a downgrade.
+The clean way down is to remove the installed version with the tool
+that installed it, `sudo dnf remove 'ai-tools-*'` or that version's own
 `sudo ./install.sh uninstall`, and then install the older checkout:
 the uninstall keeps `operator.conf`, your `~/.config/ai-tools`, the toolchain
 and the agents' state, moves an edited `settings.json` aside as a dated
@@ -250,9 +272,6 @@ version's hook declarations, and the next `atr admin system post-upgrade`
 compares each kept file with the older version's copy, listing what the newer
 one had added as the file's own. `sudo ./install.sh check-tree` prints both
 verdicts without installing.
-
-Whether the checkout is registered as a project is the CLI's business,
-and the install leaves that entry as it finds it.
 
 Enrol each further login user as an operator (ai-ops membership, project
 registry seed):
@@ -278,18 +297,62 @@ atr projects lockdown /path/to/project    # revoke agent access to secrets (sudo
 vs sandbox clone, what each consent prompt grants (including the traverse-only
 parent grant a home-nested project needs), and every recovery/reversal path.
 
-To remove everything installed by this script: `sudo ./install.sh uninstall`.
-It keeps what you configured, and it keeps Node under `/opt/ai-tools/.nvm`;
-each agent's package leaves that toolchain with the manifest that names it,
-so after a reinstall `atr admin system bootstrap` installs the agents you
-enable again. An agent's managed file you edited — codex's
-`/etc/codex/requirements.toml`, for one — is moved aside
-as `<file>.<YYYYMMDD>-<N>.retired` rather than deleted, and the run names each
-sidecar it wrote; a file still matching the copy the package shipped is
-removed. That is what `rpm -e` does with an edited `%config(noreplace)` file,
-and it matters here for a second reason: such a file points at hook scripts
-under `/opt/ai-tools`, which the same uninstall removes, so leaving it live
-would hand a codex you keep a configuration naming scripts that are gone.
+## Remove the install <a id="ref-section-a3j2"></a>
+
+```bash
+atr stop                                       # end every session, and read which projects it names
+atr projects handback --full /path/to/project  # once for each of them
+sudo ./install.sh uninstall                    # or, for the packages: sudo dnf remove 'ai-tools-*'
+```
+
+`--full` includes the trees the handback passes over by default, such
+as `node_modules`. A session the stop lists as `unknown` has no project named,
+so hand back the projects you know it worked in as well. A project another
+operator claimed takes `--for <operator>`, or that operator runs the line. See
+that each one succeeded before you remove: `atr` goes with the install.
+
+**A removal ends every agent session on the host first**, for every agent
+and every operator, without asking: each session gets up to the ten seconds [a
+stop](../sessions/stop.md) gives it and is then killed. That holds
+for `sudo ./install.sh uninstall` and for removing any one agent's package,
+since a stop does not single out an agent. An upgrade does not end a session.
+Where the stop is unavailable or does not end every session, the removal prints
+a warning and continues.
+
+Stopping first yourself is what leaves your files yours. A stopped session can
+end before it hands its last files back; `atr projects handback` does,
+and `atr` leaves with `ai-tools-base` or the source install. A file nobody
+handed back stays owned by `ai-tools`. You can still open it through the access
+the claim gave you, except where the session created it readable by its owner
+alone.
+
+If you removed first, the way back is a reinstall. The account, your project
+registry and each project's group and ACLs were kept, so the handback works
+once the toolchain is there again:
+
+```bash
+sudo ./install.sh install                # or: sudo dnf install ai-tools
+atr admin system bootstrap
+atr projects handback --full /path/to/project
+```
+
+After removing the packages, enrol yourself again before the last line
+([ref-section-m6e2](../rpm-packaging.md#ref-section-m6e2)). The handback
+returns a secret-named file as yours alone, and leaves two kinds of file
+as they are: one with a second hard link, and one on a path your registry
+excludes.
+
+`sudo ./install.sh uninstall` keeps what you configured, and it keeps Node
+under `/opt/ai-tools/.nvm`; each agent's package leaves that toolchain
+with the manifest that names it, so after a reinstall
+`atr admin system bootstrap` installs the agents you enable again. An agent's
+managed file you edited — codex's `/etc/codex/requirements.toml`, for one — is
+moved aside as `<file>.<YYYYMMDD>-<N>.retired` rather than deleted, and the run
+names each sidecar it wrote; a file still matching the copy the package shipped
+is removed. That is what `rpm -e` does with an edited `%config(noreplace)`
+file, and it matters here for a second reason: such a file points at hook
+scripts under `/opt/ai-tools`, which the same uninstall removes, so leaving it
+live would hand a codex you keep a configuration naming scripts that are gone.
 
 ## Files
 

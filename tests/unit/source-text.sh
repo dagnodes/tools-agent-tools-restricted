@@ -29,8 +29,8 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 # The binary test is git's: a NUL byte within the first 8000 bytes. Reusing it rather than an extension list means
-# an asset a later commit adds is classified the way `git diff` already classifies it, with no list to maintain and no
-# text file silently exempted by its suffix.
+# an asset a later commit adds is classified the way `git diff` already classifies it, with no list to maintain
+# and no text file silently exempted by its suffix.
 offenders="$(cd "${ROOT}" && git ls-files -z | python3 -c '
 import os, sys
 

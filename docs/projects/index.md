@@ -3,8 +3,8 @@
 **Projects** · [Create](create.md) · [Claim](claim.md) · [Clone](clone.md) ·
 [Push](push.md) · [List](list.md) · [Disable](disable.md) · [Enable](enable.md)
 · [Unclaim](unclaim.md) · [Remove](remove.md) · [Lockdown](lockdown.md) ·
-[Handback](handback.md) · [Permissions](permissions.md) — [all
-docs](../index.md)
+[Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md) ·
+[Permissions](permissions.md) — [all docs](../index.md)
 
 How a project enters the agent's reach, which command moves it from one state
 to the next, and where the page for each command takes over from this one.
@@ -31,12 +31,12 @@ locks away before it grants anything.
 
 **Claim in place** when the agent should work your real checkout: shared files,
 shared git history (opt-in), and results that land in your tree. The trade is
-exposure. Once claimed, the whole tree is in the agent's reach except
-for a path that is owner-only. Every path the claim walks loses world access
-and gains the agent, and the world access does not come back at an unclaim
-([Permissions](permissions.md)). An excluded line (`!`) of your project
-registry keeps sessions from starting under it, and does not take back access
-a claim already granted there (`man 5 ai-tools-project-registry`).
+exposure. Once claimed, the whole tree is in the agent's reach
+except for a path that is owner-only. Every path the claim walks loses world
+access and gains the agent, and the world access does not come back
+at an unclaim ([Permissions](permissions.md)). An excluded line (`!`) of your
+project registry keeps sessions from starting under it, and does not take back
+access a claim already granted there (`man 5 ai-tools-project-registry`).
 
 **Create a sandbox clone** when the tree, its history, or its surroundings
 should stay out of reach. The clone is shallow, so the agent does not read
@@ -70,6 +70,8 @@ interactively.
 | [`projects unclaim`](unclaim.md) | how the agent's access comes off a tree whose files you keep | `projects claim` again |
 | [`projects remove`](remove.md) | how a project and its directory are deleted | — |
 | [`projects lockdown`](lockdown.md) | how secret-named files are kept from the agent, on demand | — |
+| [`projects secrets lock`](lock.md) | how one file or directory becomes yours alone, whatever its name | `projects secrets unlock` |
+| [`projects secrets unlock`](unlock.md) | how a locked file or directory is opened to the agent again, and what to check first | `projects secrets lock` |
 | [`projects handback`](handback.md) | how agent-written files become yours again, inside a project that stays claimed | — |
 
 **`projects handback` does not reverse a claim.** `projects unclaim` does,
@@ -81,12 +83,13 @@ yours again, and for `projects unclaim` when you want the agent out.
 ## Where the boundary is
 
 Your project registry, `~/.config/ai-tools/project-registry`, decides
-where a session may start and which written files come back to you; it does not
-decide what a running session may read ([Sessions](../sessions/index.md)). Each
-line is a project, a disabled project (`%`) or an excluded path (`!`),
-and a line the file's grammar refuses stops every session and every `projects`
-command until it is fixed (`man 5 ai-tools-project-registry`). Once a session
-runs, the permissions on the tree and its files are what confine it, which is
-why every command here that grants access locks secret-named files down first,
-and why declining that lockdown stops the command. [The boundary, and what is
+where a session may start and which written files come back to you; it
+does not decide what a running session may read
+([Sessions](../sessions/index.md)). Each line is a project, a disabled project
+(`%`) or an excluded path (`!`), and a line the file's grammar refuses stops
+every session and every `projects` command until it is fixed
+(`man 5 ai-tools-project-registry`). Once a session runs, the permissions
+on the tree and its files are what confine it, which is why every command here
+that grants access locks secret-named files down first, and why declining
+that lockdown stops the command. [The boundary, and what is
 out of scope](../about/scope.md) states it in full.

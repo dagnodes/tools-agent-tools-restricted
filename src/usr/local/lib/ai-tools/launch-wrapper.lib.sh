@@ -8,7 +8,7 @@
 # distinguishes, and the two variables the exec carries through sudo are in launch.rule.md; the wrapper contract each
 # agent package holds to is stated there too.
 #
-# The library reads the operator's project registry off ${HOME} and the stable launcher symlinks
+# The library reads the operator's project registry and secret-patterns off ${HOME} and the stable launcher symlinks
 # under ${AI_TOOLS_LAUNCHER_DIR:-/opt/ai-tools/bin}, the hook ai-tools.sh and relabel.lib.sh already read for the same
 # directory; neither moves an access decision, since the resolved path must still match the versioned shape here
 # and ai-tools-run re-validates it against the enabled manifests after the drop. The residue gate reads the same
@@ -30,6 +30,7 @@ readonly OPERATOR_CONF="/etc/ai-tools/operator.conf"
 readonly MSG_LIB="/usr/local/lib/ai-tools/msg.lib.sh"
 readonly SAFE_PATHS_LIB="/usr/local/lib/ai-tools/safe-paths.lib.sh"
 readonly CONF_LIB="/usr/local/lib/ai-tools/conf.lib.sh"
+readonly SECRET_PATTERNS_LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 readonly TOOLCHAIN_LIB="/usr/local/lib/ai-tools/toolchain.lib.sh"
 readonly PROVIDERS_LIB="/usr/local/lib/ai-tools/providers.lib.sh"
 readonly LAUNCH_HOOK_DIR="/usr/local/lib/ai-tools/launch.d"
@@ -49,10 +50,11 @@ AI_TOOLS_LAUNCH_WRAPPER__AGENT=""
 AI_TOOLS_LAUNCH_WRAPPER__EXEC=""
 AI_TOOLS_LAUNCH_WRAPPER__PROJECT_DIR=""
 
-# ai_tools_launch_wrapper__has_tty -- 0 only when a controlling terminal can be opened. `[[ -r /dev/tty ]]` is NOT
-# a controlling-tty test: the /dev/tty node is mode crw-rw-rw-, so the permission bits read true even with no
-# controlling terminal (e.g. under setsid). Opening it is the only honest probe: with no controlling tty the open fails
-# ENXIO and this returns non-zero, so the prompt guards skip cleanly instead of writing to /dev/tty and aborting.
+# ai_tools_launch_wrapper__has_tty -- 0 only when a controlling terminal can be opened. `[[ -r /dev/tty ]]`
+# is NOT a controlling-tty test: the /dev/tty node is mode crw-rw-rw-, so the permission bits read true even
+# with no controlling terminal (e.g. under setsid). Opening it is the only honest probe: with no controlling tty
+# the open fails ENXIO and this returns non-zero, so the prompt guards skip cleanly instead of writing to /dev/tty
+# and aborting.
 ai_tools_launch_wrapper__has_tty() { { : > /dev/tty; } 2>/dev/null; }
 
 # ai_tools_launch_wrapper__pause_if_tty -- wait for Enter when stdin is a tty, so a refusal is read before the window
@@ -174,12 +176,12 @@ ai_tools_launch_wrapper__init() {
             "       ${SAFE_PATHS_LIB}"
     fi
 
-    # Every function of conf.lib.sh the gates call, and a call a gate gains is added here: the exclusion loop calls
-    # its matcher under `|| continue`, so a library lacking it would read status 127 as "no match" and pass the CWD.
+    # Every function of conf.lib.sh the gates call, and a call a gate gains is added here: the exclusion loop calls its
+    # matcher under `|| continue`, so a library lacking it would read status 127 as "no match" and pass the CWD.
     local -a conf_functions=(
         ai_tools_conf__parse_path_entry ai_tools_conf__find_unmigrated_items ai_tools_conf__find_paths_ahead_of_clock
         ai_tools_conf__resolve_registry ai_tools_conf__load_allowlist ai_tools_conf__find_covering_path
-        ai_tools_conf__has_allowlist_entry ai_tools_conf__is_trusted
+        ai_tools_conf__has_allowlist_entry ai_tools_conf__is_trusted ai_tools_conf__read_untrusted_reason
     )
     local conf_function conf_loaded=no
     # shellcheck source=SCRIPTDIR/conf.lib.sh
@@ -205,8 +207,9 @@ ai_tools_launch_wrapper__init() {
 # set sudo enforces against. The match is on the name between spaces, so a group whose name merely contains "ai-ops"
 # does not satisfy it. A group whose own name holds the word between spaces, which a directory service can deliver,
 # reads as membership here, and sudo's rule, which does not read this listing, then decides the launch. When the live
-# check fails the refusal distinguishes three cases, because the fix differs in each: the sandbox account (which must
-# never be an operator), an operator whose shell predates the grant (a stale session -- re-login), and a genuine
+# check fails the refusal distinguishes three cases, because the fix differs in each: the sandbox account
+# (which must never be an operator), an operator whose shell predates the grant (a stale session -- re-login),
+# and a genuine
 # non-operator.
 ai_tools_launch_wrapper__gate_operator() {
     local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}" user
@@ -233,23 +236,17 @@ ai_tools_launch_wrapper__gate_operator() {
     fi
 }
 
-# ai_tools_launch_wrapper__gate_launcher -- refuse a launcher name that no enabled agent manifest claims, and record
-# the agent that claims it in AI_TOOLS_LAUNCH_WRAPPER__AGENT. Every /usr/local/bin/<launcher> is the one
-# ai-tools-launch, so the name decides which agent this launch is for; ai-tools-run re-derives the agent
-# from the resolved path after the drop, and this gate is the diagnostician that answers before sudo. It reads
-# the enabled set through the provider resolver, whose trust checks refuse an untrusted operator.conf, manifest
-# directory or manifest (reported on stderr), so an input the resolver refuses yields no agent and a refusal here. A set
-# that is empty is classified by ai_tools_providers__evaluate_empty_agents: `none` refuses naming AI_TOOLS_AGENTS
-# (MSG-F8N3), every other verdict refuses naming the input that failed (MSG-V4U4). A set that is not empty and does not
-# claim the name refuses under MSG-F8N3, listing the enabled launchers. The provider library is required: without it no
-# launcher can be matched, and refusing names the missing component.
-ai_tools_launch_wrapper__gate_launcher() {
-    local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}" agent launcher
-    local -a enabled=()
+# _ai_tools_launch_wrapper__require_providers -- load providers.lib.sh, requiring each function the gates call.
+# Without it the enabled agents cannot be read, so no launcher can be matched to one, and the provider lists cannot be
+# read either; refusing names the missing component. The library carries an include guard, so the gates that call this
+# each load it once.
+_ai_tools_launch_wrapper__require_providers() {
+    local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}"
     # shellcheck source=SCRIPTDIR/providers.lib.sh
     if ! source "${PROVIDERS_LIB}" 2>/dev/null \
             || ! declare -F ai_tools_providers__list_enabled_agents >/dev/null 2>&1 \
-            || ! declare -F ai_tools_providers__read_agent_manifest_field >/dev/null 2>&1; then
+            || ! declare -F ai_tools_providers__read_agent_manifest_field >/dev/null 2>&1 \
+            || ! declare -F ai_tools_providers__is_list_invalid >/dev/null 2>&1; then
         command -v logger >/dev/null 2>&1 \
             && logger -t "${name}" -p user.err \
                 "required provider library ${PROVIDERS_LIB} unavailable for $(id -un 2>/dev/null) -- launch refused (fail closed)"
@@ -257,6 +254,22 @@ ai_tools_launch_wrapper__gate_launcher() {
             "${name}: without it the enabled agents cannot be read, so no launcher can be matched to one. Check that /usr/local/lib/ai-tools is traversable and its libraries are present, then reinstall the package if needed. The library is:" \
             "       ${PROVIDERS_LIB}"
     fi
+}
+
+# ai_tools_launch_wrapper__gate_launcher -- refuse a launcher name that no enabled agent manifest claims, and record
+# the agent that claims it in AI_TOOLS_LAUNCH_WRAPPER__AGENT. Every /usr/local/bin/<launcher> is the one
+# ai-tools-launch, so the name decides which agent this launch is for; ai-tools-run re-derives the agent
+# from the resolved path after the drop, and this gate is the diagnostician that answers before sudo. It reads
+# the enabled set through the provider resolver, whose trust checks refuse an untrusted operator.conf, manifest
+# directory or manifest (reported on stderr), so an input the resolver refuses yields no agent and a refusal here. A set
+# that is empty is classified by ai_tools_providers__evaluate_empty_agents: `none` refuses naming AI_TOOLS_AGENTS
+# (MSG-F8N3), every other verdict refuses naming the input that failed (MSG-V4U4). A set that is not empty
+# and does not claim the name refuses under MSG-F8N3, listing the enabled launchers. The provider library is required:
+# without it no launcher can be matched, and refusing names the missing component.
+ai_tools_launch_wrapper__gate_launcher() {
+    local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}" agent launcher
+    local -a enabled=()
+    _ai_tools_launch_wrapper__require_providers
     while IFS=$'\t' read -r agent _ launcher; do
         [[ -n "${agent}" ]] || continue
         if [[ "${launcher}" == "${name}" ]]; then
@@ -289,17 +302,28 @@ ai_tools_launch_wrapper__gate_launcher() {
 # release wrote without its kind prefix (ai_tools_conf__find_unmigrated_items, conf.lib.sh). The list reader reads such
 # a list as empty, so an unmigrated AI_TOOLS_AGENTS would reach the launch as "no agent is enabled", which names
 # the wrong remedy, and an unmigrated AI_TOOLS_INTEGRATIONS or AI_TOOLS_FILTERS would start the session without its
-# integrations or its filters. ai-tools-run refuses under the same code, and this gate is the diagnostician that answers
-# before sudo, naming each item and the command that rewrites it.
+# integrations or its filters. It then refuses an AI_TOOLS_INTEGRATIONS list the grammar refuses
+# (ai_tools_providers__is_list_invalid), which reads as empty for the same reason, and writes that refusal
+# to the journal, since the shim's record of it is not reached. ai-tools-run refuses each under the same code, and this
+# gate is the diagnostician that answers before sudo, naming each item and the command or the form that repairs it.
 ai_tools_launch_wrapper__gate_lists() {
     local conf="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}" key item joined=""
     while IFS=$'\t' read -r key item; do
         [[ -n "${key}" ]] && joined+="${joined:+, }${key} ${item}"
     done < <(ai_tools_conf__find_unmigrated_items "${conf}")
-    [[ -n "${joined}" ]] || return 0
-    ai_tools_launch_wrapper__die MSG-V3Q5 "no session starts while operator.conf names a provider without its kind prefix: ${joined}" \
-        "${AI_TOOLS_LAUNCH_WRAPPER__NAME}: an earlier release wrote these names bare; rewrite them with:" \
-        "         atr admin system post-upgrade"
+    if [[ -n "${joined}" ]]; then
+        ai_tools_launch_wrapper__die MSG-V3Q5 "no session starts while operator.conf names a provider without its kind prefix: ${joined}" \
+            "${AI_TOOLS_LAUNCH_WRAPPER__NAME}: an earlier release wrote these names bare; rewrite them with:" \
+            "         atr admin system post-upgrade"
+    fi
+    _ai_tools_launch_wrapper__require_providers
+    ai_tools_providers__is_list_invalid AI_TOOLS_INTEGRATIONS || return 0
+    command -v logger >/dev/null 2>&1 \
+        && logger -t "${AI_TOOLS_LAUNCH_WRAPPER__NAME}" -p user.err \
+            "AI_TOOLS_INTEGRATIONS in ${conf} is not a valid list for $(id -un 2>/dev/null) -- launch refused (fail closed)"
+    ai_tools_launch_wrapper__die MSG-V4Z6 "no session starts while AI_TOOLS_INTEGRATIONS in ${conf} is not a valid list" \
+        "${AI_TOOLS_LAUNCH_WRAPPER__NAME}: the list would read as empty and the session would start without its integrations; write it as [integration-<name>, integration-<name>] in:" \
+        "       ${conf}"
 }
 
 # ai_tools_launch_wrapper__gate_residue -- refuse every launch while an agent the host installed but did not enable
@@ -314,12 +338,12 @@ ai_tools_launch_wrapper__gate_lists() {
 # wrote (ai_tools_conf__find_paths_ahead_of_clock, conf.lib.sh): every record a session leaves -- the audit lines,
 # the handback stamps, the journal -- would carry a wrong time, and a host with no battery-backed clock boots
 # into an earlier time until it reaches a time source. The files read are the ones every host writes at a known moment
-# and the operator can stat: this library and the wrapper (written at install), the operator's project registry (at
-# the last claim), the updater's last-run stamp (daily on a healthy host), and the entrypoint pins (at the last
+# and the operator can stat: this library and the wrapper (written at install), the operator's project registry
+# (at the last claim), the updater's last-run stamp (daily on a healthy host), and the entrypoint pins (at the last
 # reconcile). The refusal names the file and the command that sets the clock; there is no override, since the fix is
 # the clock itself. ai-tools-run makes the same read as the sandbox account, against the files it can reach,
-# so the boundary does not rest on this diagnostician. A clock that is ahead is not visible this way, and this gate does
-# not claim to see it.
+# so the boundary does not rest on this diagnostician. A clock that is ahead is not visible this way, and this gate
+# does not claim to see it.
 ai_tools_launch_wrapper__gate_clock() {
     local pin_dir="${AI_TOOLS_ENTRYPOINT_PIN_DIR:-/var/opt/ai-tools/state/entrypoint-pin.d}" behind when path registry
     local -a lines=()
@@ -361,9 +385,9 @@ ai_tools_launch_wrapper__gate_residue() {
 # ai_tools_launch_wrapper__resolve_executable -- resolve the stable launcher symlink one hop
 # into AI_TOOLS_LAUNCH_WRAPPER__EXEC. Tests the symlink itself with `-L`, NOT `-e`: `-e` dereferences the full chain
 # (bin/<launcher> -> versioned bin/<launcher> -> the package's own executable), and the package directory is mode 700
-# owned by the sandbox account. The invoking user cannot stat the final target (EACCES), so `-e` would report "not
-# found" on a perfectly valid link. `-L` checks link existence without traversing past the first hop; the readlink +
-# string validation handle correctness, and the binary is only ever reached via sudo as the sandbox account.
+# owned by the sandbox account. The invoking user cannot stat the final target (EACCES), so `-e` would report
+# "not found" on a perfectly valid link. `-L` checks link existence without traversing past the first hop; the readlink
+# + string validation handle correctness, and the binary is only ever reached via sudo as the sandbox account.
 #
 # One hop, never realpath (or `readlink -f`): the versioned bin/<launcher> is itself an npm symlink into the package.
 # Following it fully would require traversing the package directory, which the invoking user cannot enter -- realpath
@@ -407,17 +431,18 @@ ai_tools_launch_wrapper__print_and_exit() {
 }
 
 # ai_tools_launch_wrapper__gate_project -- canonicalize the CWD into AI_TOOLS_LAUNCH_WRAPPER__PROJECT_DIR and refuse it
-# unless approved. The protected-paths backstop runs before the registry is consulted, so a mis-entered registry cannot
-# start a session where the ownership handback would then act. The registry is the file ai_tools_conf__resolve_registry
-# picks in ~/.config/ai-tools -- `~/.config/ai-tools/project-registry`, or `~/.config/ai-tools/allowed-projects` until
-# it is migrated -- read through the shared grammar; an excluded-path (`!`) or disabled-project (`%`) line overrides
-# an allow, exactly as in ai-tools-chown, so a line means the same thing in the launch gate as it does in the ownership
-# hand-back. A canonical CWD holding a control character is refused first, ahead of every message that names it:
-# a session can create such a name inside a project, and the refusals and screens print the CWD to the operator's
-# terminal. `projects claim` refuses the same paths (MSG-V8Z5), so no session could start there. An approved CWD
-# at an owner-only mode is refused next. A CWD that is not approved draws the setup menu (create a sandbox clone, claim
-# here, cancel) on a terminal, and is refused without one; at an owner-only mode the menu leaves out the claim.
-# AI_TOOLS_ALLOWLIST is not read here: the launch gate is the operator's own file.
+# unless approved. The protected-paths backstop runs before the registry is consulted, so a mis-entered registry
+# cannot start a session where the ownership handback would then act. The registry is the file
+# ai_tools_conf__resolve_registry picks in ~/.config/ai-tools -- `~/.config/ai-tools/project-registry`,
+# or `~/.config/ai-tools/allowed-projects` until it is migrated -- read through the shared grammar; an excluded-path
+# (`!`) or disabled-project (`%`) line overrides an allow, exactly as in ai-tools-chown, so a line means the same thing
+# in the launch gate as it does in the ownership hand-back. A canonical CWD holding a control character is refused
+# first, ahead of every message that names it: a session can create such a name inside a project, and the refusals
+# and screens print the CWD to the operator's terminal. `projects claim` refuses the same paths (MSG-V8Z5),
+# so no session could start there. An approved CWD at an owner-only mode is refused next. A CWD that is not approved
+# draws the setup menu (create a sandbox clone, claim here, cancel) on a terminal, and is refused without one;
+# at an owner-only mode the menu leaves out the claim. AI_TOOLS_ALLOWLIST is not read here: the launch gate is
+# the operator's own file.
 ai_tools_launch_wrapper__gate_project() {
     local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}" registry_state allowlist cwd dir pat sel index kind covering
     IFS=$'\t' read -r registry_state allowlist < <(ai_tools_conf__resolve_registry "${HOME}/.config/ai-tools")
@@ -455,13 +480,13 @@ ai_tools_launch_wrapper__gate_project() {
     esac
 
     # Exclusions are checked first and override allows. The match is the shared one (ai_tools_conf__find_covering_path,
-    # which prints the path the line matched); the wording of the refusal is the wrapper's. The kind of the line that
-    # matched decides it, since the way back differs: a `%` line naming this very directory is a project someone
+    # which prints the path the line matched); the wording of the refusal is the wrapper's. The kind of the line
+    # that matched decides it, since the way back differs: a `%` line naming this very directory is a project someone
     # DISABLED -- `atr projects disable`, or the same edit by hand -- and the way back is one command; a `!` line
-    # excludes a subtree deliberately, where the remedy is to edit that line; and a line covering the directory from
-    # an ancestor names the line, with the remedy its kind takes. The first line in file order decides. The matcher's
-    # status 1 alone is "does not cover": any other non-zero status is a match the library did not make, and reading
-    # it as no match would let an enclosing project approve an excluded directory.
+    # excludes a subtree deliberately, where the remedy is to edit that line; and a line covering the directory
+    # from an ancestor names the line, with the remedy its kind takes. The first line in file order decides.
+    # The matcher's status 1 alone is "does not cover": any other non-zero status is a match the library did not make,
+    # and reading it as no match would let an enclosing project approve an excluded directory.
     for index in "${!exclusion_patterns[@]}"; do
         pat="${exclusion_patterns[index]%/}"                    # normalise: strip trailing slash
         kind="${exclusion_kinds[index]}"
@@ -507,10 +532,10 @@ ai_tools_launch_wrapper__gate_project() {
 
     # A directory whose own mode has no group or other bit does not start a session, and the mode is the operator's.
     # A claim leaves an owner-only mode as it is and refuses such a root (MSG-H6J3), so an approved one is refused here,
-    # ahead of the claim guard and its finish-setup screen, and an unapproved one reaches the setup menu without
-    # the claim: `projects clone` does not change the source, so the clone stays on offer. That screen states the mode
-    # and the clone's own requirements, since the clone is then its one remedy and `projects clone` refuses a directory
-    # outside a git repository, one with no remote, and a detached HEAD. A mode stat does not return leaves
+    # ahead of the claim guard and its finish-setup screen, and an unapproved one reaches the setup menu
+    # without the claim: `projects clone` does not change the source, so the clone stays on offer. That screen states
+    # the mode and the clone's own requirements, since the clone is then its one remedy and `projects clone` refuses
+    # a directory outside a git repository, one with no remote, and a detached HEAD. A mode stat does not return leaves
     # the directory to the screens as they are.
     local cwd_mode cwd_is_owner_only=false
     cwd_mode="$(stat -c '%a' "${cwd}" 2>/dev/null || true)"
@@ -541,8 +566,8 @@ ai_tools_launch_wrapper__gate_project() {
         ai_tools_msg__block "Set up this project for the sandboxed agent" "${setup_lines[@]}"
         # No terminal: take Cancel and refuse to launch, without asking. The menu itself has no default (it re-asks,
         # then gives up), so the safe outcome of an unattended or piped run is decided HERE, by the have_tty branch,
-        # rather than by a default index.
-        # The owner-only menu numbers Cancel 2, and is read back onto the full menu's numbering.
+        # rather than by a default index. The owner-only menu numbers Cancel 2, and is read back onto the full menu's
+        # numbering.
         local -a setup_options=("Create sandbox"$'\t'"work in an isolated copy; the session runs there, not here")
         [[ "${cwd_is_owner_only}" == true ]] \
             || setup_options+=("Claim here"$'\t'"work in this directory; its group becomes ${SANDBOX_GROUP}")
@@ -641,8 +666,8 @@ ai_tools_launch_wrapper__guard_claim() {
     grep -qxF "${cwd}" <<<"${safe_directories}" || safe_gap=true
 
     if ${own_gap} || ${label_gap}; then
-        # Severity-based default: the in-place ownership grant is heavy (recursive chgrp), so it defaults NO
-        # and recommends the clone; a label-only gap is cheap and required, so it defaults YES.
+        # Severity-based default: the in-place ownership grant is heavy (recursive chgrp), so it defaults
+        # NO and recommends the clone; a label-only gap is cheap and required, so it defaults YES.
         claim_default='n'
         ${own_gap} || claim_default='y'
         local -a blk2=()
@@ -712,12 +737,39 @@ ai_tools_launch_wrapper__guard_claim() {
     fi
 }
 
+# ai_tools_launch_wrapper__gate_secret_patterns -- load the operator's secret-patterns file as the operator, with its
+# status checked, and refuse the launch on a file the loader refuses or a library that does not load. Every helper
+# that changes a tree refuses on that file, the handback among them, so a session started on it would leave each file it
+# writes sandbox-owned (secret-handling.rule.md). The loader prints the file and the reason under its own code ahead
+# of the refusal, which names the command that hands back what a session wrote while the file was refused. It
+# does not depend on `logger`. The set it loads is what the drift line in _ai_tools_launch_wrapper__print_notices
+# compares.
+ai_tools_launch_wrapper__gate_secret_patterns() {
+    local name="${AI_TOOLS_LAUNCH_WRAPPER__NAME}"
+    # shellcheck source=SCRIPTDIR/secret-patterns.lib.sh
+    if ! source "${SECRET_PATTERNS_LIB}" 2>/dev/null || ! declare -F ai_tools_secret_patterns__load >/dev/null 2>&1; then
+        ai_tools_launch_wrapper__die MSG-Q2K9 "refusing to launch -- the secret-patterns library cannot be loaded: ${SECRET_PATTERNS_LIB}" \
+            "${name}: it decides which files the handback seals, and every helper that changes a tree refuses without it; reinstall ai-tools-base, then start again"
+    fi
+    # The loader resolves the file under PROJECTS_HOME; the wrapper runs as the invoking operator, so it reads their own
+    # ${HOME}. A root helper classifies with the file of the operator the project resolves to, which this read
+    # does not reach where that is another operator.
+    PROJECTS_HOME="${HOME}"
+    if ! ai_tools_secret_patterns__load; then
+        ai_tools_launch_wrapper__die MSG-G3J8 "refusing to launch -- your secret-patterns file is refused" \
+            "${name}: the line above names the file and the reason; every helper that changes a tree refuses on it, the handback included, so files a session wrote would stay sandbox-owned" \
+            "${name}: fix the file, then start again; hand back what a session wrote while it was refused with:" \
+            "         ${CLI_CMD} projects handback $(_ai_tools_launch_wrapper__format_shell_word "${AI_TOOLS_LAUNCH_WRAPPER__PROJECT_DIR}")"
+    fi
+}
+
 # ai_tools_launch_wrapper__run_gates "$@" -- run the gates in the order the security model rests on. The operator gate
 # answers before any other read, the provider-list gate before the launcher gate reads the enabled set (an unmigrated
 # list would read as "not enabled" and name the wrong remedy), the launcher gate before any path is built from the name,
 # the residue gate before the launcher is resolved (a print-and-exit run execs the shim too, which refuses residue
-# on its own), the launcher is resolved before the print-and-exit short-circuit can exec it, and the CWD gates run only
-# for a real project launch. A wrapper calls this once with its arguments and does not reorder or omit a gate.
+# on its own), the launcher is resolved before the print-and-exit short-circuit can exec it, the CWD gates run
+# only for a real project launch, and the secret-patterns gate follows them, since its refusal names the project.
+# A wrapper calls this once with its arguments and does not reorder or omit a gate.
 ai_tools_launch_wrapper__run_gates() {
     ai_tools_launch_wrapper__gate_operator
     ai_tools_launch_wrapper__gate_clock
@@ -727,6 +779,7 @@ ai_tools_launch_wrapper__run_gates() {
     ai_tools_launch_wrapper__resolve_executable
     ai_tools_launch_wrapper__print_and_exit "$@"
     ai_tools_launch_wrapper__gate_project
+    ai_tools_launch_wrapper__gate_secret_patterns
     ai_tools_launch_wrapper__guard_claim
 }
 
@@ -734,18 +787,17 @@ ai_tools_launch_wrapper__run_gates() {
 # gate, so neither ever fails the launch closed: a missing lib skips the report.
 #
 # Service health: warn the operator about a down system service the wrapper owns -- currently the relabel watcher.
-# The handback socket has its own dedicated NOTICE in ai-tools-run (services.lib marks it preflight=shim), so it is NOT
-# repeated here. The print-and-exit path exec'd earlier, so this reaches only a real project launch, and it stays silent
-# on a healthy host. Each down service names its consequence (framed) and its exact remedy (plain, under the box
+# The handback socket has its own dedicated NOTICE in ai-tools-run (services.lib marks it preflight=shim), so it
+# is NOT repeated here. The print-and-exit path exec'd earlier, so this reaches only a real project launch, and it stays
+# silent on a healthy host. Each down service names its consequence (framed) and its exact remedy (plain, under the box
 # so the command stays copy-pasteable -- see messaging.rule.md).
 #
-# Secret-pattern drift, journald only: the operator's own file REPLACES the shipped baseline (secret-handling.rule.md
-# states the cost), and the wrapper is the one point per session where that file is both readable (it runs
-# as the operator, before the drop) and attributable to a launch, so the difference is recorded here -- to the journal,
-# never to the terminal, since it is not a launch decision and the operator did not ask a question. A missing lib
-# or an absent `logger` skips it; an empty or missing file is the baseline in force and does not print a line; a present
-# file the loader cannot read prints a line saying so, since the baseline then classifies for this session while
-# the operator's helpers refuse.
+# Secret-pattern drift, journald only: the operator's own file REPLACES the shipped set (secret-handling.rule.md states
+# the cost), and the wrapper is the one point per session where that file is both readable (it runs as the operator,
+# before the drop) and attributable to a launch, so the difference is recorded here -- to the journal,
+# never to the terminal, since it is not a launch decision and the operator did not ask a question. The file was loaded
+# and validated by ai_tools_launch_wrapper__gate_secret_patterns, which refuses the launch on a file the loader refuses;
+# an absent `logger` skips the line, and an empty or missing file is the shipped set in force and does not print one.
 #
 # Unreadable ancestor configuration: a build toolchain collects configuration from a project's ancestor directories,
 # and a file it opens there that the DAC mode or the SELinux label denies the sandbox account fails the build
@@ -766,13 +818,9 @@ _ai_tools_launch_wrapper__print_notices() {
         done
     fi
 
-    # shellcheck source=SCRIPTDIR/secret-patterns.lib.sh
+    # The set ai_tools_launch_wrapper__gate_secret_patterns loaded, compared with the shipped one.
     if command -v logger >/dev/null 2>&1 \
-            && source /usr/local/lib/ai-tools/secret-patterns.lib.sh 2>/dev/null \
             && declare -F ai_tools_secret_patterns__format_drift >/dev/null 2>&1; then
-        # The loader resolves the config under PROJECTS_HOME; the wrapper runs as the operator, so their own ${HOME} is
-        # the operator whose set this launch will be classified against.
-        PROJECTS_HOME="${HOME}"
         drift="$(ai_tools_secret_patterns__format_drift 2>/dev/null)" || drift=""
         # A plain `[[ ]] && cmd` as the block's last command would exit the wrapper under `set -e` whenever the test is
         # false -- which is the healthy host, every launch.
@@ -799,30 +847,44 @@ _ai_tools_launch_wrapper__print_notices() {
 }
 
 # ai_tools_launch_wrapper__append_agent_args <array> <arg>... -- append the launching agent's own launch arguments
-# to the array named <array>, from the launch hook its manifest declares. An agent that does not declare
-# `launch_hook=yes` takes none, and its launch.d file is not read even where one exists, so a hook is code an agent
-# package ships and its root-owned manifest asks for. A declared hook is sourced only while the file and the directory
-# holding it pass ai_tools_conf__is_trusted, and must define ai_tools_launch_hook__append_args, which appends
-# to the array or refuses through ai_tools_launch_wrapper__die; every other state -- the file missing or untrusted,
-# the function absent, a declaration other than yes or no, the hook returning non-zero -- refuses the launch, since
-# a hook carries an input the operator configured and launching without it would run a session they did not set up.
+# to the array named <array>, from the launch hook its manifest declares. A manifest that does not carry the key,
+# or declares `launch_hook=no`, takes none, and its launch.d file is not read even where one exists, so a hook is code
+# an agent package ships and its root-owned manifest asks for. A declared hook is sourced only while the file
+# and the directory holding it pass ai_tools_conf__is_trusted, and must define ai_tools_launch_hook__append_args,
+# which appends to the array or refuses through ai_tools_launch_wrapper__die; every other state -- a declaration other
+# than yes or no, the empty one included, a manifest the field read cannot take as trusted data, the file missing
+# or untrusted, the function absent, the hook returning non-zero -- refuses the launch, since a hook carries an input
+# the operator configured and launching without it would run a session they did not set up.
 ai_tools_launch_wrapper__append_agent_args() {
     local array_name="$1"; shift
-    local agent="${AI_TOOLS_LAUNCH_WRAPPER__AGENT}" declared hook reason=""
+    local agent="${AI_TOOLS_LAUNCH_WRAPPER__AGENT}" launch_hook_declaration="" manifest_read_status=0 hook reason=""
     # No agent means the gates did not run; ai_tools_launch_wrapper__launch_session refuses that state under its own
     # code.
     [[ -n "${agent}" ]] || return 0
-    declared="$(ai_tools_providers__read_agent_manifest_field "${agent}" launch_hook 2>/dev/null)" || declared=""
-    [[ -z "${declared}" || "${declared}" == no ]] && return 0
+    # The reader's status 1 is a key the manifest does not carry, which reads as no hook. Any other non-zero status is
+    # a manifest it could not read as trusted data: the launcher gate accepted that manifest, so the declaration is
+    # unknown rather than absent, and the launch refuses.
+    launch_hook_declaration="$(ai_tools_providers__read_agent_manifest_field "${agent}" launch_hook 2>/dev/null)" \
+        || manifest_read_status=$?
+    if (( manifest_read_status == 1 )) \
+            || { (( manifest_read_status == 0 )) && [[ "${launch_hook_declaration}" == no ]]; }; then
+        return 0
+    fi
     hook="${LAUNCH_HOOK_DIR}/${agent}.sh"
-    if [[ "${declared}" != yes ]]; then
-        reason="the manifest declares launch_hook=${declared}, and the key takes yes or no"
+    if (( manifest_read_status != 0 )); then
+        reason="its manifest cannot be read as trusted data, so whether it declares a hook is unknown"
+    elif [[ -z "${launch_hook_declaration}" ]]; then
+        reason="the manifest declares an empty launch_hook, and the key takes yes or no"
+    elif [[ "${launch_hook_declaration}" != yes ]]; then
+        reason="the manifest declares launch_hook=${launch_hook_declaration}, and the key takes yes or no"
     elif ! _ai_tools_launch_wrapper__is_name_valid "${agent}"; then
         reason="the agent name is not one a file can carry"
     elif [[ ! -f "${hook}" ]]; then
         reason="the manifest declares it, and the file is missing"
-    elif ! ai_tools_conf__is_trusted "${LAUNCH_HOOK_DIR}" || ! ai_tools_conf__is_trusted "${hook}"; then
-        reason="it or its directory is not root-owned, or is writable by group or other"
+    elif ! ai_tools_conf__is_trusted "${LAUNCH_HOOK_DIR}"; then
+        reason="its directory ${LAUNCH_HOOK_DIR} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${LAUNCH_HOOK_DIR}"))"
+    elif ! ai_tools_conf__is_trusted "${hook}"; then
+        reason="it is not root's alone ($(ai_tools_conf__read_untrusted_reason "${hook}"))"
     else
         # shellcheck source=/dev/null
         source "${hook}" 2>/dev/null || true

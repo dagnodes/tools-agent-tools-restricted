@@ -9,6 +9,8 @@ paths:
   - src/usr/local/lib/ai-tools/session-sweep.lib.sh
   - src/usr/local/libexec/ai-tools/ai-tools-bootstrap.sh
   - src/usr/local/libexec/ai-tools/ai-tools-stop.sh
+  - src/usr/local/libexec/ai-tools/ai-tools-admin.sh
+  - src/usr/local/lib/ai-tools/settings-merge.lib.sh
   - install.sh
   - selinux/install-selinux.sh
   - src/usr/local/share/man/man7/ai-tools-messages.7
@@ -66,21 +68,27 @@ A log line and a one-line notice or warning record an **event**, so they do not 
 clauses where a sentence would take a full stop (`merged -- the previous file is saved as <path>`). A box title
 and a headline are **labels**, and take no stop either. A boxed alert or guidance screen of more than one line is
 **prose**, and keeps sentence punctuation. A trailing `:` reads as a prompt, so a line ends on one only where the next
-line is output it introduces, a diff or a listing. An informational line names the exact path inline, so the reader does
-not need a command on the line after it to find the path.
+line is output it introduces, a diff or a listing. An informational line names the exact path inline, so the reader
+does not need a command on the line after it to find the path.
 
 The suite greps message text as well as codes ([tests](tests.rule.md)), so a reworded message is a code change: grep
 `tests/` for the text before editing it, and a match makes the edit its own commit with a root suite run behind it.
 
-## Message codes: the identity of a situation
+## Message codes: the identity of a situation <a id="ref-section-m8p3"></a>
 
 A message that names a **situation** — a refusal, a warning a test asserts, a guidance screen — carries a code, a reftag
 of the `MSG-` family (the grammar and the minter are the `ai-tools-reftags` skill's; the index is
 `.claude/references.md`). The code is what a test, a document, and a user with the message on their screen identify
 the situation by — the token typed into a search engine — so it stays fixed through every rewording: a rewrite keeps
-the code, and a new code is minted only for a new situation, with the old one retired. A question (`confirm`, `pick`,
-`challenge`) and a `headline` carry none, since a question is not a situation and a headline is flow structure,
-and the outcome a question produces is what the decision audit trail records instead.
+the code, and a new code is minted only for a new situation, with the old one retired. Retirement records an id that may
+have reached a log line, so it applies to a code that is on `develop` or in a release. A code minted on a branch
+and dropped before that branch merges is removed with its message, and does not take a row in `.claude/.referenced.md`:
+`ref-index.sh generate` retires a dropped code only where the index at the merge base of `HEAD` and `develop` holds it,
+and prints the name of each other one. On `develop` that commit is `HEAD`, so a code minted and dropped between two
+commits does not take a row either. Where git does not give that index, the run refuses before it writes a file;
+a repository before its first commit retires each code the tree dropped. A question (`confirm`, `pick`, `challenge`)
+and a `headline` carry none, since a question is not a situation and a headline is flow structure, and the outcome
+a question produces is what the decision audit trail records instead.
 
 The code is an **optional leading argument** to an alert emitter and to `ai_tools_msg__block`, detected by its form
 through `ai_tools_msg__is_code` (`MSG-` and a four-character letter-digit-letter-digit id, anchored on both ends),
@@ -101,11 +109,11 @@ code is one per screen, in the title; the body stays uncoded.
 A code is a reftag, so it resolves through the reference index; runtime output carries a reftag and never a URL,
 a Markdown link, or an HTML anchor — a link is unresolvable in `journalctl` and ages faster than the code,
 and a document cites it once as a `URI-` reftag instead. `bash tools/generators/ref-index.sh messages` reports a message
-string that carries one, and `check` runs it over the tree, so the rule is held from the repository side rather than
-by review: the shipped prose checker skips a quoted span by design and never reads the string this is about (see
+string that carries one, and `check` runs it over the tree, so the rule is held from the repository side rather
+than by review: the shipped prose checker skips a quoted span by design and never reads the string this is about (see
 [tests](tests.rule.md)). `ai_tools_msg__is_code` is the one predicate a leading code is detected with, so a component's
-local `die()`/`warn()` that routes to the emitters (`launch-wrapper.lib.sh`, `ai-tools.sh`, `ai-tools-run`,
-`ai-tools-stop`) recognises a code exactly as the library does.
+local `die()`/`warn()` that routes to the emitters (`launch-wrapper.lib.sh`, `ai-tools.sh`, `ai-tools-run`) recognises
+a code exactly as the library does.
 
 The components that report without the library — the root helpers, the two installers, and each agent's
 `session-hook.sh`, which reports a sweep library it could not load, each with a `printf` `die()`/`warn()` of its own —
@@ -116,15 +124,15 @@ a `--for` with no operator name ahead of every load, through a `refuse_early` ca
 and `install.sh` refuses a valueless `--operator` and a non-root caller through one of its own. A `${VAR:?message}`
 guard is printed by bash itself, so it does not carry a code and a test keeps its prose grep. One shape everywhere is
 what lets the harness's `assert_msg` read a code with a single whole-line match, and what keeps every prose grep
-on a helper's message intact; `tests/unit/msg.sh` holds each inline copy to the library's constant, so a copy cannot
-drift into printing a code as prose.
+on a helper's message intact; `tests/unit/msg.sh` holds each inline copy to the library's constant, so a copy
+cannot drift into printing a code as prose.
 
 `ai-tools-stop` carries that inline matcher for a third reason: its emitters have **two branches**. `say_error`,
-`say_warn` and `say_notice` hand the code to the library where it loaded and render it themselves where it did not,
-since that one helper does not require any library ([cli](cli.rule.md)) — and the branch running without the renderer is
-the branch a reader most needs a searchable token from. The `ai-tools-stop: ` prefix belongs to those emitters,
-so a message text does not carry one of its own: the code identifies the situation, the prefix names the component
-that raised it, and each is stated once.
+`say_warn` and `say_notice` hand the code to the library where it loaded and render it themselves where it
+did not, since that one helper does not require any library ([cli](cli.rule.md)) — and the branch running
+without the renderer is the branch a reader most needs a searchable token from. The `ai-tools-stop: ` prefix belongs
+to those emitters, so a message text does not carry one of its own: the code identifies the situation, the prefix names
+the component that raised it, and each is stated once.
 
 ### The catalog: `ai-tools-messages(7)`
 
@@ -169,12 +177,12 @@ read. One code for the whole family would send a reader searching it to unrelate
 from full-scope provisioning, so its `emit_coded` takes a prefix as well and the warning still names the integration
 the refusal is about.
 
-**A value that is a clause rather than a message takes no code, and its consuming site takes one.** `conf.lib.sh`'s
-`ai_tools_settings_merge__reason` is that shape: each branch sets a fragment (`the deployed file is not valid JSON`)
-that every caller interpolates into a sentence of its own — `install.sh` and `ai-tools-admin` each say what the merge
-did not do, and there is no line the code could lead. The situation a reader searches is the outcome the caller reports,
-so the code is defined there. The test is where the value reaches a terminal: whole, and the factory defines it;
-mid-sentence, and the caller does.
+**A value that is a clause rather than a message takes no code, and its consuming site takes one.**
+`settings-merge.lib.sh`'s `ai_tools_settings_merge__reason` is that shape: each branch sets a fragment
+(`the deployed file is not valid JSON`) that every caller interpolates into a sentence of its own — `install.sh`
+and `ai-tools-admin` each say what the merge did not do, and there is no line the code could lead. The situation
+a reader searches is the outcome the caller reports, so the code is defined there. The test is where the value reaches
+a terminal: whole, and the factory defines it; mid-sentence, and the caller does.
 
 ## Three renderers: alert, headline, block
 
@@ -183,19 +191,20 @@ a multi-word command across lines, so command-bearing prose handed to an emitter
 plain line (the session NOTICE does this: boxed prose, reconcile command printed under the frame).
 
 `ai_tools_msg__headline <title> <fd> <line...>` opens a **self-contained flow block** — the structure the `ai-tools`
-claim/sandbox flows are built from: a wide (80-column) box carrying the block's caller-composed title (verbatim, not
-uppercased: `Claim project (in place)`, `WARNING: interior permission drift`) and its summary prose, with the block's
-details — path lists, per-step results, its confirm prompt — printed **plain and indented under the box** so long paths
-stay copy-pasteable, and a closing `✓` (or a fail-closed error) ending the block. In plain (non-tty) mode the title is
-emitted as a content line — it is block structure, not decoration, so logs and test greps still see which block opened.
+claim/sandbox flows are built from: a wide (80-column) box carrying the block's caller-composed title (verbatim,
+not uppercased: `Claim project (in place)`, `WARNING: interior permission drift`) and its summary prose,
+with the block's details — path lists, per-step results, its confirm prompt — printed **plain and indented
+under the box** so long paths stay copy-pasteable, and a closing `✓` (or a fail-closed error) ending the block. In plain
+(non-tty) mode the title is emitted as a content line — it is block structure, not decoration, so logs and test greps
+still see which block opened.
 
-`ai_tools_msg__block <title> <line...>` is the renderer for a multi-line guidance screen that *contains* commands (the
-launch wrapper's not-yet-claimed screen, in `launch-wrapper.lib.sh`). It frames a titled `#` box but preserves author
-layout: a flush-left line wraps as prose, while an **indented or blank** line is kept **verbatim** — never reflowed —
-so a command stays on one line and the numbering/indentation survives. A verbatim line wider than the box **overflows**
-past the right border intact rather than breaking, so a long, non-separable command is never mangled. Every line still
-begins with `#`, so the block stays a paste-safe comment; a user copying a command selects the command text
-after the `# ` prefix.
+`ai_tools_msg__block <title> <line...>` is the renderer for a multi-line guidance screen that *contains* commands
+(the launch wrapper's not-yet-claimed screen, in `launch-wrapper.lib.sh`). It frames a titled `#` box but preserves
+author layout: a flush-left line wraps as prose, while an **indented or blank** line is kept **verbatim** —
+never reflowed — so a command stays on one line and the numbering/indentation survives. A verbatim line wider
+than the box **overflows** past the right border intact rather than breaking, so a long, non-separable command
+is never mangled. Every line still begins with `#`, so the block stays a paste-safe comment; a user copying a command
+selects the command text after the `# ` prefix.
 
 `ai_tools_msg__pick <default_index|none> <label...>` is the question companion: it draws a numbered menu under a block
 and echoes the chosen 1-based index. It draws on `/dev/tty` and emits only the index on stdout, so the caller reads it
@@ -220,9 +229,9 @@ to its default.
 
 **`none` does not weaken the safe-default rule; it moves where that rule is satisfied.** The guarantee is
 that an unattended run never blocks and never lands on the unsafe side, and a caller using `none` meets it in its own
-`have_tty` branch — `launch-wrapper.lib.sh` decides Cancel there and never reaches the menu, so no terminal means no
-session, decided by the caller rather than by an index. A caller that cannot state that outcome itself has no business
-using `none`.
+`have_tty` branch — `launch-wrapper.lib.sh` decides Cancel there and never reaches the menu, so no terminal means
+no session, decided by the caller rather than by an index. A caller that cannot state that outcome itself
+has no business using `none`.
 
 ## `ai_tools_msg__format_command` — a command the user can type
 
@@ -247,8 +256,8 @@ It draws and reads on `/dev/tty` and returns 0 for yes, 1 for no. Wording rules 
 **positively** (ask about the action, never its negation — a "No" to a negative is a double negative), and give it
 the default that is the **safe** outcome, because Enter *and any run without a terminal* take the default —
 an unattended or piped run never blocks and never lands on the unsafe side. The default is a required, validated
-argument: every call site states which way its question falls, and a missing or invalid value is an error, never
-an assumed answer.
+argument: every call site states which way its question falls, and a missing or invalid value is an error,
+never an assumed answer.
 
 Pre-answering is two distinct mechanisms, by direction:
 
@@ -261,11 +270,11 @@ Pre-answering is two distinct mechanisms, by direction:
 
 ### The stop confirmation defaults YES, and that is the rule, not an exception to it
 
-`atr stop` inverts that direction: its confirmation defaults **YES**, so a bare Enter, a pipe, a cron run and an absent
-`msg.lib.sh` all proceed, and only a deliberate `n` declines. The principle is unchanged — *give it the default that is
-the safe outcome* — and it is **which outcome is safe** that flips: for the one control whose job is to end a session
-already running, declining is the failure. `--dry-run` is how that command is looked at without acting,
-and `AI_TOOLS_ASSUME_YES=1` fast-tracks it like any other default-yes question.
+`atr stop` inverts that direction: its confirmation defaults **YES**, so a bare Enter, a run without a terminal
+and an absent `msg.lib.sh` all proceed, and only a deliberate `n` declines. The principle is unchanged — *give it
+the default that is the safe outcome* — and it is **which outcome is safe** that flips: for the one control whose job is
+to end a session already running, declining is the failure. `--dry-run` is how that command is looked at without acting,
+and `AI_TOOLS_ASSUME_YES=1` fast-tracks it like any other default-yes question, with `msg.lib.sh` and without it.
 
 The inversion is bounded to the *confirmation*, not to argument handling. The same command **refuses** an unexpected
 positional argument (a path) rather than proceeding: defaulting toward action covers a known intent with something
@@ -274,14 +283,15 @@ on the host. Its refusal prints the alternative commands **plain, outside the fr
 break a command across lines (see *Quirks*).
 
 Because the no-terminal path is legitimate here rather than degraded, that helper records **which** path gave consent
-(`flag`, `prompt`, `fallback-prompt`, `no-tty`) rather than only the answer. Full reasoning:
-[ref-section-e8k5](stop.rule.md#ref-section-e8k5).
+(`flag`, `prompt`, `fallback-prompt`, `no-tty`) rather than only the answer, and decides `flag` and `no-tty` itself,
+ahead of `ai_tools_msg__confirm`, so a stop no terminal answered does not write a `confirm:` line to the decision trail.
+Full reasoning: [ref-section-e8k5](stop.rule.md#ref-section-e8k5).
 
 ## `ai_tools_msg__challenge` — the typed-name challenge
 
-`ai_tools_msg__challenge <question> <expected>` draws the question, reads one line from `/dev/tty`, and returns 0 only
-on an **exact** match with `<expected>`. A mismatch, empty input, closed input (Ctrl-D), and **no terminal** all return
-non-zero.
+`ai_tools_msg__challenge <question> <expected>` draws the question, reads one line from `/dev/tty`, and returns 0
+only on an **exact** match with `<expected>`. A mismatch, empty input, closed input (Ctrl-D), and **no terminal** all
+return non-zero.
 
 **It does not take a default, and that is the mechanism rather than an omission.** A confirm exists so that Enter can
 mean something, which is why it must state which way it falls; a challenge exists so the answer costs something a reflex
@@ -332,27 +342,32 @@ the package version `ai-tools --version` reports). The launch banner shows three
 from **`ai-tools-run`**, which runs as the sandbox account so it can read each from the toolchain, and logs them
 (`logger -t ai-tools-run`) as a record of which versions a session ran.
 
-## The library is required — one implementation, no per-consumer fallback
+## The library is required — one implementation, no per-consumer fallback <a id="ref-section-k3m9"></a>
 
-`msg.lib.sh` carries the project's yes/no decisions, not just formatting, so every consumer **requires** it the way they
-require `safe-paths.lib.sh`: a valid install ships the lib (`tests/integration/perms.sh` is the single test asserting
-every deployed library's presence, owner, and mode), and a broken one fails closed rather than running through a private
-re-implementation. Root helpers bare-`source` it under `set -e`; the user-facing entry points (`launch-wrapper.lib.sh`
-for every agent's wrapper, `ai-tools`, `ai-tools-run`) refuse with a reinstall hint; the installers source it
-from the source tree and abort if the checkout is broken. Consumers call the lib's functions directly — no `declare -F`
-probing, no stub branches.
+`msg.lib.sh` carries the project's yes/no decisions, not just formatting, so every consumer but the exceptions this
+section names **requires** it the way they require `safe-paths.lib.sh`: a valid install ships the lib
+(`tests/integration/perms.sh` is the single test asserting every deployed library's presence, owner, and mode),
+and a broken one fails closed rather than running through a private re-implementation. Root helpers bare-`source` it
+under `set -e`, directly or through `safe-paths.lib.sh`, `ai-tools-stop` excepted; the user-facing entry points
+(`launch-wrapper.lib.sh` for every agent's wrapper, `ai-tools`, `ai-tools-run`) refuse with a reinstall hint;
+the installers source it from the source tree and abort if the checkout is broken. Those consumers call the lib's
+functions directly — no `declare -F` probing, no stub branches.
 
-The library carries an **include guard** (`_AI_TOOLS_MSG__LOADED`), so a consumer that sources it directly *and*
-receives it transitively (`safe-paths.lib.sh` requires it too) re-sources a no-op; without the guard the `readonly`
-constants would abort the second source under `set -e`.
+The library carries an **include guard** (`_AI_TOOLS_MSG__LOADED`), so a consumer that sources it directly
+*and* receives it transitively (`safe-paths.lib.sh` requires it too) re-sources a no-op; without the guard
+the `readonly` constants would abort the second source under `set -e`.
 
-One deliberate exception: `session-sweep.lib.sh`, the body of every agent's `session-hook.sh`, keeps a plain-text
-fallback, because it only *emits* (never prompts) and its sweep is itself the safety action — the handback must run even
-on an install broken enough to lose the formatter, so fail-closing there would skip a security sweep. Every consumer
-that *prompts or refuses* fails closed instead — including `ai-tools-bootstrap`, whose git-identity prompt is gated
-on the control plane already being present (the gitconfig exists), where `msg.lib` is deployed too, so it requires
-the lib past that gate rather than carrying a fallback. The emitters still only format: they never change the exit
-status of the operation whose outcome they report.
+The exceptions load it best-effort. `session-sweep.lib.sh`, the body of every agent's `session-hook.sh`, keeps
+a plain-text fallback, because it only *emits* (never prompts) and its sweep is itself the safety action — the handback
+must run even on an install broken enough to lose the formatter, so fail-closing there would skip a security sweep.
+`ai-tools-stop` probes each library function with `declare -F` and renders through its own inline emitters and prompt
+where the library did not load, since its confirmation defaults yes and a stop has to run on an install broken enough
+to lose the library ([ref-section-e8k5](stop.rule.md#ref-section-e8k5)). The claude-code `claude-prompt`
+and `claude-endpoint` libraries only warn, and fall back to a plain stderr line. Every other consumer that *prompts
+or refuses* fails closed instead — including `ai-tools-bootstrap`, whose git-identity prompt is gated on the control
+plane already being present (the gitconfig exists), where `msg.lib` is deployed too, so it requires the lib past
+that gate rather than carrying a fallback. The emitters still only format: they never change the exit status
+of the operation whose outcome they report.
 
 ## Where it is wired
 
@@ -360,11 +375,11 @@ status of the operation whose outcome they report.
   through `ai_tools_msg__error`, so every fatal refusal of a launch is framed at one chokepoint (an agent's launch hook
   refuses through that function, and the one refusal ahead of the load, `ai-tools-launch`'s `refuse_early`, prints its
   one fixed code in the plain form). That chokepoint and the wrapper's warning apply the CLI's indented-line rule
-  ([Quirks](#quirks)), printing a command line, its path in `%q`, under the frame. It frames its `safe.directory`
-  NOTICE and **both** guidance screens with `ai_tools_msg__block`. Titles name the action, not the refusal ("Set up
-  this project for the sandboxed agent", "Finish setting up this project for the agent"), and commands print as bare
-  names through `ai_tools_msg__format_command`. Neither screen repeats paths: the claim/clone commands default
-  to the current directory.
+  ([Quirks](#quirks)), printing a command line, its path in `%q`, under the frame. It frames its `safe.directory` NOTICE
+  and **both** guidance screens with `ai_tools_msg__block`. Titles name the action, not the refusal ("Set up this
+  project for the sandboxed agent", "Finish setting up this project for the agent"), and commands print as bare names
+  through `ai_tools_msg__format_command`. Neither screen repeats paths: the claim/clone commands default to the current
+  directory.
 
   The **setup** screen carries one line of prose, and the owner-only lines this paragraph names, and **no commands**;
   its options live in the `ai_tools_msg__pick none` menu under it, each with the consequence that distinguishes it —
@@ -374,13 +389,13 @@ status of the operation whose outcome they report.
   mode the menu leaves out *Claim here* and the Cancel path its command, since the claim refuses such a root
   ([launch](launch.rule.md)); the block and the Cancel path then state the mode and that the clone needs a git
   repository with a remote and a checked-out branch, the clone being the screen's one remedy. The **finish-setup**
-  screen keeps its per-gap bullets, its embedded `projects clone` command (its prompt is a yes/no confirm offering only
-  the claim, so the alternative has nowhere else to appear), and its severity-based default.
+  screen keeps its per-gap bullets, its embedded `projects clone` command (its prompt is a yes/no confirm offering
+  only the claim, so the alternative has nowhere else to appear), and its severity-based default.
 - **`ai-tools.sh`** routes `die()` and `warn()` through the error/warning emitters, and builds the `projects claim` /
   `projects clone` flows from `ai_tools_msg__headline` blocks, in the run order
   [ref-list-g6f5](cli.rule.md#ref-list-g6f5) states. The flows carry **no sudo-password notices**: the first sudo prompt
   (the secret scan) lands directly under the Secret-lockdown headline, and sudo's own prompt is self-explanatory.
-- **`ai-tools-run.sh`** routes its pre-launch refusals and the podman NOTICE.
+- **`ai-tools-run.sh`** routes its pre-launch refusals and its handback-socket NOTICE.
 - **`session-sweep.lib.sh`**, the body of every agent's `session-hook.sh`, frames the interrupted-session `SessionStart`
   NOTICE (see [ownership-and-hooks](ownership-and-hooks.rule.md)).
 - **`ai-tools-bootstrap.sh`** frames three screens with `ai_tools_msg__block`. Two sit over an `ai_tools_msg__pick`
@@ -407,8 +422,8 @@ status of the operation whose outcome they report.
 
 `ai_tools_msg__block` doubles as the **prompt-context renderer**: it shows the title *as given* (so an action-named
 title like `Existing file` stays title-case, unlike the uppercased severity emitters) and keeps an indented path line
-verbatim. The per-item selection loop in the SELinux installer (optional policy groups) stays a compact inline list, not
-one box per option.
+verbatim. The per-item selection loop in the SELinux installer (optional policy groups) stays a compact inline list,
+not one box per option.
 
 ## Quirks
 
@@ -417,10 +432,10 @@ one box per option.
   NOTICE's reconcile command). `ai-tools.sh`'s `die`, `die_usage` and `warn` apply this rule themselves (`emit_alert`):
   a line that opens with whitespace is printed under the frame, verbatim, so the CLI's indented command line reads
   the same way to the alert and to `ai_tools_msg__block`, which keeps it verbatim inside its frame. Such a line holds
-  one command or one path, and prose stays flush, one argument per paragraph, so the frame wraps it; plain output
-  prints the flush lines first, so a call puts each indented line after them. A multi-line screen
-  whose commands belong *inside* the frame uses `ai_tools_msg__block` instead, which keeps indented command lines
-  verbatim and overflows the long ones.
+  one command or one path, and prose stays flush, one argument per paragraph, so the frame wraps it; plain output prints
+  the flush lines first, so a call puts each indented line after them. A multi-line screen whose commands belong
+  *inside* the frame uses `ai_tools_msg__block` instead, which keeps indented command lines verbatim and overflows
+  the long ones.
 - **Short prompts stay inline.** Yes/no prompts keep the inline hint form with the cursor on the same line; framing
   a one-line question with the cursor under the box reads worse than it helps. The hint is the standard bracketed
   notation with the Enter outcome spelled out — `[Y/n] (default: Yes):` for a yes default, `[y/N] (default: No):`

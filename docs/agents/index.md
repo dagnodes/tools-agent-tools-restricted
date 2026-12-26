@@ -34,15 +34,15 @@ binary inside itself. Read [Scope](../about/scope.md) before naming a second
 agent; the bootstrap says the same once, on a line naming more than one.
 
 The third line is optional and recommended once every enabled agent carries
-a pin: with `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes` an agent binary that no
-reconcile has pinned does not start, a state the launch would otherwise accept
-turned into a refusal that names its fix
+a pin: with `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes` an agent binary
+that no reconcile has pinned does not start, a state the launch would otherwise
+accept turned into a refusal that names its fix
 ([ref-section-z7m9](../system/entrypoint-verification.md#ref-section-z7m9)).
-SELinux confinement is required without a line: a session starts only
-where SELinux is enforcing and the confinement policy is loaded, so a host
+SELinux confinement is required without a line: a session starts
+only where SELinux is enforcing and the confinement policy is loaded, so a host
 whose policy drifted refuses the launch instead of running the session
-unconfined, and a host without SELinux at all refuses every launch until
-SELinux enforces with the policy installed; a container declares itself
+unconfined, and a host without SELinux at all refuses every launch
+until SELinux enforces with the policy installed; a container declares itself
 DAC-only with `AI_TOOLS_REQUIRE_SELINUX=no` ([SELinux
 confinement](../system/selinux.md)).
 

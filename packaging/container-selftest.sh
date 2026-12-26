@@ -9,8 +9,8 @@
 # What a container CAN validate here: package dependency resolution (the ai-tools metapackage pulling every subpackage),
 # the install scriptlets minus SELinux, the bootstrap toolchain, operator enrolment, project claim, the test suite's
 # DAC/systemd parts, and a DAC-confined `claude --version` session. What it CANNOT: SELinux-enforcing confinement.
-# `getenforce` is Disabled in a container, so %post skips `semodule` and the ai_tools_t domain transition is not
-# exercised -- that still needs the enforcing host. Phases note this where relevant.
+# `getenforce` is Disabled in a container, so %post skips `semodule` and the ai_tools_t domain transition
+# is not exercised -- that still needs the enforcing host. Phases note this where relevant.
 #
 # Env (set by the Containerfile, override at `podman run -e`):
 #   OPERATOR      the non-root login user enrolled as the operator (default: tester)
@@ -174,9 +174,10 @@ mkdir -p "${PROJECT}"; chown "${OPERATOR}:${OPERATOR}" "${PROJECT}"
 as_operator "cd '${PROJECT}' && git init -q" || true
 # The project sits inside the operator's home (mode 700), unreachable by the sandbox account. A home ROOT (a direct
 # child of /home) is itself an exact protected path (safe-paths.lib.sh), so reg_reach's blocking-ancestor walk hits it
-# first and always warns-and-skips rather than granting -- this scenario exercises that blocked path, never
-# the grant-apply branch (which needs a blocking ancestor the operator owns that is NOT a home root, e.g. a private dir
-# one level deeper). Either way the claim itself still succeeds; reg_reach's outcome is a warning, not a failure.
+# first and always warns-and-skips rather than granting -- this scenario exercises that blocked path,
+# never the grant-apply branch (which needs a blocking ancestor the operator owns that is NOT a home root, e.g.
+# a private dir one level deeper). Either way the claim itself still succeeds; reg_reach's outcome is a warning,
+# not a failure.
 
 # Drive the claim non-interactively. AI_TOOLS_ASSUME_YES=1 is the CLI's own assume-yes hook, but it only fast-tracks
 # default-YES prompts (here: .git normalization) -- by design (messaging.rule.md), it never pre-answers a default-NO
@@ -248,10 +249,11 @@ fi
 
 # ── the asset view across package transactions ──────────────────────────────
 # ai-tools-base re-resolves the view from two transaction file triggers on /usr/share/ai-tools-assets, and from its own
-# %post. Each case in this section runs a real rpm transaction over a set package and asserts the VIEW it leaves -- not
-# the trigger's arguments: base and a set in one transaction (base's %post runs before the set's files exist), the set
-# upgraded alone, the set erased alone. The set `acme` is signed in the run by a throwaway key, and a test-only binding
-# beside the shipped ones names that key, so the set verifies as a published one would; no secret enters the image.
+# %post. Each case in this section runs a real rpm transaction over a set package and asserts the VIEW it leaves --
+# not the trigger's arguments: base and a set in one transaction (base's %post runs before the set's files exist),
+# the set upgraded alone, the set erased alone. The set `acme` is signed in the run by a throwaway key, and a test-only
+# binding beside the shipped ones names that key, so the set verifies as a published one would; no secret enters
+# the image.
 ASSET_STAGE=/tmp/asset-selftest
 ASSET_BINDING=/usr/local/lib/ai-tools/assets-bindings.d/acme.conf
 ASSET_KEYRING=/usr/local/lib/ai-tools/keys/selftest-acme.gpg
@@ -351,10 +353,60 @@ banner "Remove the selftest set's binding and entries"
 ai-tools-admin assets disable acme/skills/acme-pdf acme/skills/acme-extra >/dev/null || :
 rm -f "${ASSET_BINDING}" "${ASSET_KEYRING}"; rm -rf "${ASSET_STAGE}"
 
+# ── the upgrade note and the seeder's lines across one transaction ──────────
+# Base's transaction file trigger prints one line for every package's kept files, and base's %post and the typesafe
+# package's each seed the same shared roots, so what one transaction over several packages prints is read here
+# and not from any scriptlet alone. The image installed the stack before this runs, so the state is built: the control
+# is the same transaction on the host as the earlier phases left it, which prints neither line, and prints the check's
+# own rows where it does.
+UPGRADE_LOG=/tmp/ai-tools-selftest-upgrade.log
+UPGRADE_NOTE='^ai-tools: (left to review after this transaction|could not check|the post-upgrade check did not complete)'
+UPGRADE_ASSET='^ai-tools: (skills|subagents|orientation)/'
+# reinstall_stack : reinstall base, the typesafe integration and the claude-code agent in one transaction, its output
+# in UPGRADE_LOG. Without rpm's progress bars, which share a line with a scriptlet's first one.
+reinstall_stack() {
+    local install_status=0
+    rpm -Uv --replacepkgs /tmp/ai-repo/ai-tools-base-[0-9]*.rpm /tmp/ai-repo/ai-tools-integration-typesafe-[0-9]*.rpm \
+        /tmp/ai-repo/ai-tools-agents-claude-code-restricted-[0-9]*.rpm > "${UPGRADE_LOG}" 2>&1 || install_status=$?
+    cat "${UPGRADE_LOG}"
+    return "${install_status}"
+}
+transaction_prints_no_note_on_a_clean_host() {
+    reinstall_stack || return 1
+    if grep -qE "${UPGRADE_NOTE}|${UPGRADE_ASSET}" "${UPGRADE_LOG}"; then
+        note "a clean host's transaction printed a note or an asset line; what the check reads there:"
+        ai-tools-admin system post-upgrade --check
+        return 1
+    fi
+}
+# A copy that documents an option operator.conf does not mention stays a finding, since scriptlets do not edit the file,
+# and a live skill at an earlier version is a write base's %post makes and the typesafe package's then finds done.
+transaction_prints_each_line_once() {
+    local skill=/opt/ai-tools/skills/ai-tools-typesafe-filter/SKILL.md
+    local expected_note='ai-tools: left to review after this transaction: /etc/ai-tools/operator.conf -- run: atr admin system post-upgrade'
+    { cat /etc/ai-tools/operator.conf; printf '#AI_TOOLS_SELFTEST_OPTION=value\n'; } > /etc/ai-tools/operator.conf.rpmnew
+    chmod 0644 /etc/ai-tools/operator.conf.rpmnew
+    sed -i 's/^x-ai-tools-version:.*/x-ai-tools-version: 0/' "${skill}"
+    grep -qx 'x-ai-tools-version: 0' "${skill}" || { note "the live skill was not set to an earlier version"; return 1; }
+    reinstall_stack || return 1
+    if [[ "$(grep -cE "${UPGRADE_NOTE}" "${UPGRADE_LOG}")" != 1 ]] || ! grep -qxF "${expected_note}" "${UPGRADE_LOG}"; then
+        note "expected exactly one note: ${expected_note}"; return 1
+    fi
+    if [[ "$(grep -cE "${UPGRADE_ASSET}" "${UPGRADE_LOG}")" != 1 ]] \
+            || ! grep -qE '^ai-tools: skills/ai-tools-typesafe-filter updated \(v0 -> v[0-9]+\)$' "${UPGRADE_LOG}"; then
+        note "expected exactly one asset line, the skill's update"; return 1
+    fi
+}
+phase "upgrade note: one transaction over base, an integration and an agent prints no note and no asset line on a clean host (control)" \
+    transaction_prints_no_note_on_a_clean_host
+phase "upgrade note: with a kept file to review and an older skill, the same transaction prints one note and one asset line" \
+    transaction_prints_each_line_once
+rm -f /etc/ai-tools/operator.conf.rpmnew "${UPGRADE_LOG}"
+
 # ── reachability diagnostic (why can / can't the agent reach the project) ─────
 # ai-tools-run checks `[[ -d AI_TOOLS_PROJECT_DIR ]]` AS the agent, so the agent must traverse every ancestor. Dump each
-# ancestor's perms + ACL and whether the agent can stat the project, so a traverse-grant gap is visible rather than only
-# surfacing as the session error.
+# ancestor's perms + ACL and whether the agent can stat the project, so a traverse-grant gap is visible rather
+# than only surfacing as the session error.
 banner "Reachability diagnostic"
 set -x
 ls -ld /home "/home/${OPERATOR}" "${PROJECT}" 2>&1 || true

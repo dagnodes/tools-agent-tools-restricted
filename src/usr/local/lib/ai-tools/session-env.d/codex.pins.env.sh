@@ -15,10 +15,10 @@
 #                undeletable by the session.
 #
 # Codex does not ship a codex.env.sh beside this file: it has no variable that reaches its own sessions alone.
-# A CODEX_MANAGED_* variable is not carried (the vendor's npm shim sets them, and the binary behaves the same without
-# them), and there is no credential to import by name -- the API-key path is a root-placed auth.json in CODEX_HOME.
-# The defaults a session starts with (the mode pin, the approval policy, the opt-outs, the update check) are codex's own
-# managed files under /etc/codex, which codex reads itself.
+# A CODEX_MANAGED_* variable is not carried (the vendor's npm shim sets them, and the binary behaves the same
+# without them), and there is no credential to import by name -- the API-key path is a root-placed auth.json
+# in CODEX_HOME. The defaults a session starts with (the mode pin, the approval policy, the opt-outs, the update check)
+# are codex's own managed files under /etc/codex, which codex reads itself.
 #
 # Pins contract (see providers.rule.md): a pin is a `--setenv=NAME=value` safe in a session of any agent -- a state
 # directory, an updater switch, a cache -- with no credential, no endpoint and no PATH entry. Append

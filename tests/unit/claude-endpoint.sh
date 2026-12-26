@@ -6,7 +6,8 @@
 # What it pins:
 #   * only valid, present options are injected; a configured-but-invalid option (malformed URL,
 #     model with whitespace, token with control bytes, options with no base URL, a missing/untrusted
-#     file) REFUSES the launch (return 1), never a partial or wrong endpoint;
+#     file, an untrusted operator.conf holding the pointer, an operator.conf or an endpoint file the account
+#     cannot read) REFUSES the launch (return 1), never a partial or wrong endpoint;
 #   * only the four recognised keys are read -- an arbitrary key in the file never becomes session
 #     environment;
 #   * the auth token is imported BY NAME (`--setenv=ANTHROPIC_AUTH_TOKEN`, value not on the command
@@ -128,5 +129,129 @@ expect "missing endpoint file -> refuse" 1 ""
 # 12) Group/other-writable endpoint file -> refuse (untrusted; the token could be swapped).
 _reset; _ep 'ANTHROPIC_BASE_URL=https://x.tld' 'ANTHROPIC_AUTH_TOKEN=sk-x'; chmod 660 "${epfile}"; _resolve
 expect "group-writable endpoint file -> refuse" 1 ""
+
+# 13) A group/other-writable operator.conf holding the pointer -> refuse, naming what the predicate read: the pointer is
+#     no longer root's decision alone. The mode is read back before the run, and case 2 is the trusted control.
+_reset; _ep 'ANTHROPIC_BASE_URL=https://x.tld' 'ANTHROPIC_AUTH_TOKEN=sk-x'; chmod 646 "${conf}"
+if [[ "$(stat -c '%u %a' "${conf}")" != "0 646" ]]; then
+    fail "fixture: operator.conf is not root-owned 646 ($(stat -c '%u %a' "${conf}"))"
+else
+    _resolve
+    expect "world-writable operator.conf with a pointer -> refuse" 1 "" "is not root's alone (owner=0 mode=646"
+fi
+
+# 14) The same operator.conf without the key -> no endpoint, no refusal: an absent pointer is the baseline whatever
+#     the file's trust, the order the prompt resolver takes.
+_reset; : > "${conf}"; chmod 646 "${conf}"; _resolve
+expect "world-writable operator.conf without a pointer -> no args" 0 ""
+
+# 15) An operator.conf the reading account cannot read -> refuse under MSG-U3X7: whether a pointer is configured is
+#     unknown, and starting at the default endpoint could run a session the operator did not set up. Root reads every
+#     file, so the resolver runs as the projects user, the account the trust predicate passes the file for and the read
+#     refuses, the state the sandbox account meets at a 0600 root-owned operator.conf. The same file at 0644 is
+#     the control, with the endpoint file readable to that account.
+# 16) Every directory from the base down to the endpoint file must be root's alone: a group-writable base, and
+#     a group-writable directory between the base and the file's own directory, each refuse naming that directory, with
+#     the same nested file under a 0755 chain as the control. Each mode is read back before the run.
+_reset; nested_dir="${base}/mid/leaf"; install -d -o root -g root -m 755 "${base}/mid" "${nested_dir}"
+nested_ep="${nested_dir}/nested.conf"
+printf 'ANTHROPIC_BASE_URL=http://localhost:8080\n' > "${nested_ep}"; chown root:root "${nested_ep}"; chmod 640 "${nested_ep}"
+printf 'CLAUDE_BASE_URL_FILE=%s\n' "${nested_ep}" > "${conf}"
+_resolve
+expect "control: a nested endpoint under a 0755 chain resolves" 0 "--setenv=ANTHROPIC_BASE_URL=http://localhost:8080"
+for chain_dir in "${base}" "${base}/mid"; do
+    chmod 775 "${chain_dir}"
+    if [[ "$(stat -c '%u %a' "${chain_dir}")" != "0 775" ]]; then
+        fail "fixture: ${chain_dir} is not root-owned 775 ($(stat -c '%u %a' "${chain_dir}"))"
+    else
+        _resolve
+        expect "a group-writable ${chain_dir#"${TESTDIR}/"} on the way to the endpoint file -> refuse" 1 "" \
+            "${chain_dir}, on the way from ${base} to ${nested_ep}, is not root's alone (owner=0 mode=775"
+    fi
+    chmod 755 "${chain_dir}"
+done
+rm -rf "${base}/mid"
+
+# 16b) The chain is the path as CLAUDE_BASE_URL_FILE writes it, read before canonicalization: an untrusted directory
+#     holding a link back into the base, a trusted directory holding that link, and a base reached through a symlink
+#     each refuse, naming the component, where realpath alone would resolve to a trusted chain. The same file named
+#     directly under the base is the control.
+_reset; install -d -o root -g root -m 755 "${base}/safe" "${base}/bad"
+safe_ep="${base}/safe/nested.conf"
+printf 'ANTHROPIC_BASE_URL=http://localhost:8080\n' > "${safe_ep}"; chown root:root "${safe_ep}"; chmod 640 "${safe_ep}"
+ln -s ../safe "${base}/bad/link"
+printf 'CLAUDE_BASE_URL_FILE=%s\n' "${safe_ep}" > "${conf}"; _resolve
+expect "control: the endpoint named directly under the base resolves" 0 "--setenv=ANTHROPIC_BASE_URL=http://localhost:8080"
+chmod 777 "${base}/bad"
+if [[ "$(stat -c '%u %a' "${base}/bad")" != "0 777" ]]; then
+    fail "fixture: ${base}/bad is not root-owned 777 ($(stat -c '%u %a' "${base}/bad"))"
+else
+    printf 'CLAUDE_BASE_URL_FILE=%s\n' "${base}/bad/link/nested.conf" > "${conf}"; _resolve
+    expect "an untrusted directory holding a link back into the base -> refuse, naming it" 1 "" \
+        "${base}/bad, on the way from ${base} to ${base}/bad/link/nested.conf, is not root's alone (owner=0 mode=777"
+fi
+chmod 755 "${base}/bad"; _resolve
+expect "a link inside a trusted directory -> refuse, naming the link" 1 "" \
+    "${base}/bad/link, on the way from ${base} to ${base}/bad/link/nested.conf, is not root's alone (is a symlink)"
+rm -rf "${base}/safe" "${base}/bad"
+ln -s "${base}" "${TESTDIR}/endpoints-link"
+if [[ ! -L "${TESTDIR}/endpoints-link" ]]; then
+    fail "fixture: ${TESTDIR}/endpoints-link is not a symlink"
+else
+    _reset; _ep 'ANTHROPIC_BASE_URL=http://localhost:8080'
+    printf 'CLAUDE_BASE_URL_FILE=%s\n' "${TESTDIR}/endpoints-link/${epfile##*/}" > "${conf}"
+    AI_TOOLS_ENDPOINT_BASE_DIR="${TESTDIR}/endpoints-link" _resolve
+    expect "a base reached through a symlink -> refuse, naming the base" 1 "" \
+        "${TESTDIR}/endpoints-link, on the way from ${TESTDIR}/endpoints-link to ${TESTDIR}/endpoints-link/${epfile##*/}, is not root's alone (is a symlink)"
+fi
+rm -f "${TESTDIR}/endpoints-link"
+
+if ! command -v runuser >/dev/null 2>&1; then
+    skip "unreadable operator.conf" "runuser unavailable"
+else
+    # _resolve_as_user : the resolver as the projects user, leaving $RET and $OUT (stdout and stderr together).
+    _resolve_as_user() {
+        RET=0
+        # shellcheck disable=SC2016  # $1..$3 are the inner shell's positionals, passed after `_`
+        OUT="$(runuser -u "${PROJECTS_USER}" -- bash -c '
+            source "$1" || exit 9
+            export AI_TOOLS_ENDPOINT_BASE_DIR="$2"
+            RESULT=()
+            ai_tools_claude_endpoint__resolve_setenv_args RESULT "$3" || exit $?
+            printf "ARGS=%s\n" "${RESULT[*]-}"' _ "${LIB}" "${base}" "${conf}" 2>&1)" || RET=$?
+    }
+    _reset; _ep 'ANTHROPIC_BASE_URL=http://localhost:8080'; chmod 644 "${epfile}"; chmod 600 "${conf}"
+    if [[ "$(stat -c '%u %a' "${conf}")" != "0 600" ]]; then
+        fail "fixture: operator.conf is not root-owned 600 ($(stat -c '%u %a' "${conf}"))"
+    else
+        _resolve_as_user
+        if [[ "${RET}" -eq 1 ]]; then
+            assert_msg MSG-U3X7 "${OUT}" "an operator.conf the account cannot read refuses the endpoint"
+        else
+            fail "an operator.conf the account cannot read did not refuse (rc ${RET}): ${OUT}"
+        fi
+    fi
+    chmod 644 "${conf}"
+    _resolve_as_user
+    if [[ "${RET}" -eq 0 && "${OUT}" == *"ARGS=--setenv=ANTHROPIC_BASE_URL=http://localhost:8080"* ]]; then
+        pass "control: the same operator.conf at 0644 resolves the endpoint for that account"
+    else
+        fail "control: a readable operator.conf did not resolve (rc ${RET}): ${OUT}"
+    fi
+
+    # 17) An endpoint file the reading account cannot read -> refuse under MSG-Z5R6, where a read taken as an inert
+    #     file would start the session at the default endpoint. The 0644 file of the control above is the control.
+    chmod 600 "${epfile}"
+    if [[ "$(stat -c '%u %a' "${epfile}")" != "0 600" ]]; then
+        fail "fixture: the endpoint file is not root-owned 600 ($(stat -c '%u %a' "${epfile}"))"
+    else
+        _resolve_as_user
+        if [[ "${RET}" -eq 1 ]]; then
+            assert_msg MSG-Z5R6 "${OUT}" "an endpoint file the account cannot read refuses the endpoint"
+        else
+            fail "an endpoint file the account cannot read did not refuse (rc ${RET}): ${OUT}"
+        fi
+    fi
+fi
 
 finish

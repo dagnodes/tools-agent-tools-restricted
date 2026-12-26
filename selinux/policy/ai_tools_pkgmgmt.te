@@ -15,8 +15,8 @@ require {
     type ai_tools_t;
 }
 
-# Execute /usr/bin/rpm (rpm_exec_t) without a domain transition -- rpm runs confined to ai_tools_t rather than
-# transitioning into rpm_t.
+# Execute /usr/bin/rpm (rpm_exec_t) without a domain transition -- rpm runs confined to ai_tools_t rather
+# than transitioning into rpm_t.
 rpm_exec(ai_tools_t)
 
 # Read the RPM database (/var/lib/rpm, rpm_var_lib_t) for `rpm -qa`, `rpm -qi`, and dnf query operations. Write access

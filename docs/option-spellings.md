@@ -4,6 +4,8 @@
 <!-- prose-check: ignore-file -->
 # Option spellings and the commands they run
 
+[All docs](index.md)
+
 `atr` spells a command as a bare word: a collection and its verb (`atr projects claim`), or one word for
 the host (`atr status`), with `--` reserved for an option. That is the preferred form, and the option spelling
 each command had in earlier releases is kept for compatibility: it is rewritten to the command ahead of every check,

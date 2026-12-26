@@ -13,29 +13,34 @@
 # out of install.sh as text (extract_function) and run over a fixture tree through the checkout's layout library
 # under AI_TOOLS_LAYOUT_ROOT. A file at its row needs a root-owned fixture, so that half runs as root and skips
 # otherwise. do_selinux_restore's text is read for every `restorecon -R` naming a root-owned tree and the account's
-# trees going through walk_account_tree, which is driven over the walker's statuses, over a tree named through
-# a symlinked ancestor and over a path realpath cannot resolve, with the walker a shell function.
+# trees going through walk_account_tree, which is driven over the walker's statuses, over a tree named
+# through a symlinked ancestor and over a path realpath cannot resolve, with the walker a shell function.
 #
 # The ACL tools check, require_acl_tools, is driven the same way under a PATH without the tools, and do_install's text
-# is read for the call's place ahead of the first write. ensure_dir is driven over fixtures: a name that is not
-# a directory is refused with the link's target untouched, beside `install -d` following the link as the control;
-# and do_install's text is read for the home, then bin, brought to their rows ahead of the first file written
-# under them. The sysusers fragment the layout declares a payload file of base is read the same way: do_install places
-# it from packaging/ai-tools.sysusers and do_uninstall removes it. The names the short command atr takes are decided
-# by read_atr_entry_state, driven over a fixture tree with rpm a shell function and under a PATH without a decompressor,
-# where a compressed page reads as unreadable, naming its tool, and a plain one as this project's; the stub in gzip,
-# bzip2, xz and zstd reads as this project's, and a page adding lines after the stub's request, a gzip stub whose CRC
-# does not match, a stub in each compression cut before its end, a page past ATR_STUB_MAX_BYTES, and a gzip page
-# under it whose text is past it each read as another's, with the corrupt gzip streams' decompressed .so line read first
-# as the control, and require_atr_entries_replaceable and remove_recognized_atr_entries over the same tree;
-# list_other_atr_commands and require_no_other_atr_command run over a fixture root of the command directories,
-# where another executable named atr is listed once and refuses the install, and this project's own entries
-# and a non-command do not; do_install's text is read for the check ahead of the first write, and do_uninstall's
-# for a removal through remove_recognized_atr_entries alone. report_install_abort is driven out of the text: a run
-# stopped after the first write names its step and the re-run, and do_install's text is read for the trap set ahead
-# of that write and the flag cleared ahead of the closing section. require_enrolable_groups is driven
-# over the checkout's operator.lib.sh with `id` a shell function, each shared group refused under its code beside
-# a control, and do_install's text is read for the call ahead of the first write and operator_refusal's for none.
+# is read for the call's place ahead of the first write. ensure_dir is driven over fixtures: a name
+# that is not a directory is refused with the link's target untouched, beside `install -d` following the link
+# as the control; and do_install's text is read for the home, then bin, brought to their rows ahead of the first file
+# written under them. The sysusers fragment the layout declares a payload file of base is read the same way: do_install
+# places it from packaging/ai-tools.sysusers and do_uninstall removes it. The names the short command atr takes are
+# decided by read_atr_entry_state, driven over a fixture tree with rpm a shell function and under a PATH
+# without a decompressor, where a compressed page reads as unreadable, naming its tool, and a plain one as this
+# project's; the stub in gzip, bzip2, xz and zstd reads as this project's, and a page adding lines after the stub's
+# request, a gzip stub whose CRC does not match, a stub in each compression cut before its end, a page past
+# ATR_STUB_MAX_BYTES, and a gzip page under it whose text is past it each read as another's, with the corrupt gzip
+# streams' decompressed .so line read first as the control, and require_atr_entries_replaceable
+# and remove_recognized_atr_entries over the same tree; list_other_atr_commands and require_no_other_atr_command run
+# over a fixture root of the command directories, where another executable named atr is listed once and refuses
+# the install, and this project's own entries and a non-command do not; do_install's text is read for the check ahead
+# of the first write, and do_uninstall's for a removal through remove_recognized_atr_entries alone. report_install_abort
+# is driven out of the text: a run stopped after the first write names its step and the re-run, and do_install's text is
+# read for the trap set ahead of that write and the flag cleared ahead of the closing section. require_enrolable_groups
+# is driven over the checkout's operator.lib.sh with `id` a shell function, each shared group refused under its code
+# beside a control, and do_install's text is read for the call ahead of the first write and operator_refusal's for none.
+# report_settings_gaps and the merge's refusal are run as root over a kept settings.json: a hook differing in its
+# timeout or its matcher, and a file that is not JSON, each leave the dated .shipped baseline and the line naming system
+# post-upgrade, and a copy dated after the clock leaves none and names the clock. do_uninstall's text is read
+# for the stop of every session ahead of its first removal, and the function that runs it is driven over a helper
+# that succeeds, one that fails and one that is not there.
 #
 # No install and no command of install.sh's but the extracted functions. Skips outside a checkout.
 
@@ -123,8 +128,9 @@ fi
 # The name stays plantable between the reader and the next step, so the keep prompt is reached only inside the branch
 # the reader passed (a file planted after a set-aside is never offered to keep_existing), and the shipped file is
 # installed with `-T`, which replaces a symlink planted at the name and refuses a directory there, where a plain install
-# writes into the directory the link names. settings_keep_shape <file>: print `keep=<nested|flat|none>
-# install=<T|plain|none>`, reading the keep call's indentation against the reader's `if` line as its nesting.
+# writes into the directory the link names. settings_keep_shape <file>: print
+# `keep=<nested|flat|none> install=<T|plain|none>`, reading the keep call's indentation against the reader's `if` line
+# as its nesting.
 settings_keep_shape() {
     local lines reader_line keep_line install_line reader_indent keep_indent keep=none install=none
     lines="$(code_lines "$1")"
@@ -293,8 +299,7 @@ else
     ln -s "${TESTDIR}" "${TESTDIR}/alias"
     ln -s "${TESTDIR}/absent-target" "${TESTDIR}/dangling"
     fake_walk_text="${walk_text//\"\$(\/usr\/local\/libexec\/ai-tools\/ai-tools-relabel-tree -- /\"\$(fake_walker -- }"
-    # log is a one-line definition, which extract_function's `^}` range does not end on.
-    emitters_text="$(grep -E '^log\(\)[[:space:]]+\{.*\}$' "${INSTALLER}" || true)"$'\n'"$(extract_function "${INSTALLER}" warn)"
+    read_functions emitters_text "${INSTALLER}" log warn || { finish; exit 1; }
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     walk_run() {
         bash -c '
@@ -306,7 +311,7 @@ else
             walk_account_tree "${named}"
         ' _ "${emitters_text}" "${fake_walk_text}" "$1" "$2" "${WALK_DIR}" "${3:-}" 2>&1; printf 'exit=%s\n' "$?"
     }
-    if [[ "${fake_walk_text}" == *'"$(fake_walker -- "${dir}"'* && "${emitters_text}" == 'log()'*'warn() {'* ]]; then
+    if [[ "${fake_walk_text}" == *'"$(fake_walker -- "${dir}"'* ]]; then
         walk_out="$(walk_run 0 "")"
         if grep -qF "SELinux: labelled ${WALK_DIR}" <<<"${walk_out}" && ! grep -q '^MSG-' <<<"${walk_out}" \
                 && grep -qx 'exit=0' <<<"${walk_out}"; then
@@ -349,15 +354,15 @@ else
         else
             fail "walk_account_tree over a dangling symlink printed: $(_san "${walk_out}")"
         fi
-        realpath_line="$(grep -m1 -nF 'realpath -e -- "$1"' <<<"${walk_text}")"; realpath_line="${realpath_line%%:*}"
-        walker_line="$(grep -m1 -nF 'ai-tools-relabel-tree -- "${dir}"' <<<"${walk_text}")"; walker_line="${walker_line%%:*}"
+        realpath_line="$(grep -m1 -nF 'realpath -e -- "$1"' <<<"${walk_text}" || true)"; realpath_line="${realpath_line%%:*}"
+        walker_line="$(grep -m1 -nF 'ai-tools-relabel-tree -- "${dir}"' <<<"${walk_text}" || true)"; walker_line="${walker_line%%:*}"
         if [[ -n "${realpath_line}" && -n "${walker_line}" ]] && (( realpath_line < walker_line )); then
             pass "walk_account_tree resolves its tree with realpath -e (line ${realpath_line}) ahead of the walker call (line ${walker_line})"
         else
             fail "walk_account_tree does not resolve its tree ahead of the walker call (realpath: '${realpath_line}', walker: '${walker_line}')"
         fi
     else
-        fail "the walker call in walk_account_tree could not be replaced by a fixture, or log and warn were not read, so its statuses are not driven"
+        fail "the walker call in walk_account_tree could not be replaced by a fixture, so its statuses are not driven"
     fi
 fi
 
@@ -443,17 +448,7 @@ fi
 # its code and end the run; the control passes in silence. do_install's text is read for the call ahead of its first
 # write, and operator_refusal's for no group check, since every action of install.sh asks it.
 section "install.sh: the install action refuses an operator who shares a group with the sandbox account (unit)"
-group_text=""
-for name in die require_enrolable_groups; do
-    body="$(extract_function "${INSTALLER}" "${name}")"
-    if [[ -z "${body}" ]]; then
-        fail "install.sh does not define ${name}() in the form this file reads"
-        group_text=""; break
-    fi
-    group_text+="${body}"$'\n'
-done
-if [[ -n "${group_text}" ]]; then
-    group_text+="$(grep -E '^emit_coded\(\) \{.*\}$' "${INSTALLER}" || true)"$'\n'
+if read_functions group_text "${INSTALLER}" emit_coded die require_enrolable_groups; then
     # group_run <svc-op groups|FAIL> <primary> <sandbox present: yes|no> <sandbox groups|FAIL> <sandbox primary> :
     #   the check for svc-op, SBX standing for the sandbox group.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
@@ -515,8 +510,9 @@ if [[ -n "${group_call_line}" && -n "${group_write_line}" ]] && (( group_call_li
 else
     fail "do_install does not call require_enrolable_groups ahead of its install log's directory (call ${group_call_line:-none}, write ${group_write_line:-none})"
 fi
-if grep -qE 'read_enrolment_group_refusal|require_enrolable_groups' \
-        <<<"$(extract_function "${INSTALLER}" operator_refusal)"; then
+if ! read_functions refusal_text "${INSTALLER}" operator_refusal; then
+    : # reported by name; the search below passes over an empty text
+elif grep -qE 'read_enrolment_group_refusal|require_enrolable_groups' <<<"${refusal_text}"; then
     fail "operator_refusal, which every action asks, makes the group check, so uninstall and the checks refuse an affected operator"
 else
     pass "operator_refusal, which every action asks, leaves the group check to the install action"
@@ -1066,8 +1062,7 @@ fi
 # emitters; do_install's text is read for the trap set ahead of the first write and the flag cleared ahead
 # of the closing section, whose verification reports a failure of its own.
 section "install.sh: a stopped install names the step and the re-run (unit)"
-abort_text="$(extract_function "${INSTALLER}" report_install_abort)"$'\n'"$(extract_function "${INSTALLER}" err)"
-abort_text+=$'\n'"$(grep -E '^say\(\)[[:space:]]+\{.*\}$' "${INSTALLER}" || true)"
+read_functions abort_text "${INSTALLER}" report_install_abort err say || { finish; exit 1; }
 run_abort() {  # run_abort <INSTALL_REPORT_INCOMPLETE> <status> : the report for one state, stdout and stderr together
     bash -c '
         set -euo pipefail
@@ -1139,5 +1134,145 @@ for registry_function in do_install do_uninstall; do
         fail "${registry_function} composes the registry path, or uses it ahead of the resolver"
     fi
 done
+
+section "install.sh: a kept settings.json leaves the baseline a later post-upgrade compares with (unit)"
+# report_settings_gaps reads the hook comparison beside the permission and rest comparisons, so a kept file whose hook
+# differs takes the dated .shipped copy and the line naming system post-upgrade, and a comparison that did not complete
+# leaves the copy too and names the failure. The copy is root's in a directory root holds, the state the readers accept,
+# so this half runs as root. The functions are read out of install.sh and run over the checkout's libraries.
+# settings_report <deployed> <shipped>: run report_settings_gaps, after the merge's refusal where the second argument is
+# `merged`, in a shell of its own, and print what it said.
+settings_report() {
+    local deployed="$1" shipped="$2" with_merge="${3:-}"
+    (
+        # shellcheck disable=SC2034  # read by the extracted emitters
+        C_YEL="" C_RST="" C_GRN="" C_DIM="" C_RED=""
+        # shellcheck source=/dev/null
+        source "${ROOT}/src/usr/local/lib/ai-tools/settings-merge.lib.sh" || exit 3
+        eval "${settings_text}"
+        [[ -z "${with_merge}" ]] || reconcile_hook_declarations "${deployed}" "${shipped}"
+        report_settings_gaps "${deployed}" "${shipped}"
+    ) 2>&1
+}
+read_functions settings_text "${INSTALLER}" ok log warn _ai_tools_install__report_files_ahead_of_clock \
+    reconcile_hook_declarations report_settings_gaps || { finish; exit 1; }
+# has_code <code> <output>: <output> carries <code> on a line of its own, where install.sh's warn puts it.
+has_code() { grep -qxF -- "$1" <<<"$2"; }
+SHIPPED_SETTINGS="${ROOT}/src/opt/ai-tools/agents/claude-code/settings.json"
+if [[ "${EUID}" -ne 0 ]]; then
+    skip "the kept settings.json baseline" "the copies the readers accept are root's: run as root"
+elif ! command -v jq >/dev/null 2>&1 || [[ ! -r "${SHIPPED_SETTINGS}" ]]; then
+    skip "the kept settings.json baseline" "needs jq and the checkout's settings.json"
+else
+    sg_dir="${TESTDIR}/settings-gaps"; mkdir -p "${sg_dir}"; chmod 755 "${sg_dir}"
+    sg_shipped="${sg_dir}/shipped.json"; sg_live="${sg_dir}/settings.json"
+    # The shipped fixture declares a timeout on the handback hook; a kept file without one, or with the hook
+    # under another matcher, holds the declaration otherwise.
+    jq '.hooks.PostToolUse[0].hooks[0].timeout = 600' "${SHIPPED_SETTINGS}" > "${sg_shipped}"
+    for variant in timeout matcher; do
+        rm -f -- "${sg_live}" "${sg_live}".*
+        if [[ "${variant}" == timeout ]]; then
+            jq '.' "${SHIPPED_SETTINGS}" > "${sg_live}"
+        else
+            jq '.hooks.PostToolUse[0].matcher = "Write"' "${sg_shipped}" > "${sg_live}"
+        fi
+        chmod 640 "${sg_live}"
+        out="$(settings_report "${sg_live}" "${sg_shipped}")"
+        shopt -s nullglob; sg_copies=("${sg_live}".*.shipped); shopt -u nullglob
+        if has_code MSG-J8F2 "${out}" \
+                && [[ "${out}" == *"differing attributes: ${variant}"* && "${out}" == *"atr admin system post-upgrade"* ]] \
+                && (( ${#sg_copies[@]} == 1 )) && cmp -s "${sg_copies[0]}" "${sg_shipped}"; then
+            pass "a kept file whose hook differs in its ${variant} takes the baseline copy and the post-upgrade line"
+        else
+            fail "a hook differing in its ${variant}: copies ${sg_copies[*]-none}: $(_san "${out}")"
+        fi
+    done
+    rm -f -- "${sg_live}" "${sg_live}".*
+    printf '{\n' > "${sg_live}"; chmod 640 "${sg_live}"
+    out="$(settings_report "${sg_live}" "${sg_shipped}")"
+    shopt -s nullglob; sg_copies=("${sg_live}".*.shipped); shopt -u nullglob
+    if has_code MSG-A4T5 "${out}" \
+            && [[ "${out}" == *"not valid JSON"* ]] && (( ${#sg_copies[@]} == 1 )); then
+        pass "a kept file that is not JSON takes the baseline copy and names the comparison that did not complete"
+    else
+        fail "a kept file that is not JSON: copies ${sg_copies[*]-none}: $(_san "${out}")"
+    fi
+    # A copy dated after the clock holds back every baseline, the merge's refusal included, which writes one ahead
+    # of report_settings_gaps.
+    rm -f -- "${sg_live}".*
+    printf 'RPM\n' > "${sg_live}.rpmnew"; chmod 640 "${sg_live}.rpmnew"; touch -d '+2 days' "${sg_live}.rpmnew"
+    out="$(settings_report "${sg_live}" "${sg_shipped}" merged)"
+    shopt -s nullglob; sg_copies=("${sg_live}".*.shipped); shopt -u nullglob
+    if has_code MSG-B5V5 "${out}" \
+            && has_code MSG-V7M6 "${out}" && (( ${#sg_copies[@]} == 0 )) \
+            && [[ "${out}" == *"${sg_live}.rpmnew"* ]]; then
+        pass "a copy dated after the clock leaves no baseline from the merge's refusal or the report, and names the clock"
+    else
+        fail "a copy dated after the clock: copies ${sg_copies[*]-none}: $(_san "${out}")"
+    fi
+    rm -rf -- "${sg_dir}"
+fi
+
+# ── the uninstall ends every session first ───────────────────────────────────────────────────────
+# The sessions run on the files the uninstall removes, and the removal is the decision to end them, so do_uninstall runs
+# the stop helper ahead of its first removal and goes on whatever it answers. Read as source order, since do_uninstall
+# acts on the host, and driven for each answer of the helper.
+section "install.sh: the uninstall ends every session ahead of its first removal (unit)"
+# stops_sessions_first <file> : succeed when do_uninstall calls _ai_tools_install__stop_agent_sessions ahead of its
+# first rm, systemctl and removing function.
+stops_sessions_first() {
+    local lines stop_line first_change
+    lines="$(extract_function "$1" do_uninstall | code_lines /dev/stdin)"
+    stop_line="$(grep -m1 -E '^[0-9]+:[[:space:]]+_ai_tools_install__stop_agent_sessions$' <<<"${lines}" || true)"
+    first_change="$(grep -m1 -E '(^|[^[:alnum:]_])(rm|rmdir|systemctl|user_systemctl|retire_managed_files|remove_agent_packages)([[:space:]]|$)' <<<"${lines}" || true)"
+    [[ -n "${stop_line}" && -n "${first_change}" ]] && (( ${stop_line%%:*} < ${first_change%%:*} ))
+}
+printf '%s\n' 'do_uninstall() {' '    rm -f /usr/lib/x' '    _ai_tools_install__stop_agent_sessions' '}' > "${TESTDIR}/stop-order-control.sh"
+if stops_sessions_first "${TESTDIR}/stop-order-control.sh"; then
+    fail "control: the reader accepts a stop after the first removal, so the check below cannot fail"
+else
+    pass "the reader flags a stop after the first removal (control)"
+fi
+stops_sessions_first "${INSTALLER}" && pass "do_uninstall ends every session ahead of its first removal" \
+    || fail "do_uninstall does not call _ai_tools_install__stop_agent_sessions ahead of its first removal"
+closing_lines="$(extract_function "${INSTALLER}" do_uninstall)"
+if [[ "${closing_lines}" == *'claimed projects${C_RST}           group ownership, ACLs and files still owned by ${SANDBOX_USER}"'*'See docs/install/from-source.md for ownership recovery."'* ]]; then
+    pass "the closing list names what a claimed project keeps, and the page that recovers its ownership"
+else
+    fail "the closing list does not name the claimed projects and docs/install/from-source.md"
+fi
+read_functions stop_function "${INSTALLER}" _ai_tools_install__stop_agent_sessions || { finish; exit 1; }
+read_functions stop_emitters "${INSTALLER}" warn log || { finish; exit 1; }
+stop_path=/usr/local/libexec/ai-tools/ai-tools-stop
+if [[ "${stop_function}" != *"helper=${stop_path}"* ]]; then
+    fail "install.sh does not define _ai_tools_install__stop_agent_sessions() in the form this file reads"
+else
+    # run_uninstall_stop <helper path> : the function in a fresh shell under install.sh's strict mode, its output
+    # and `status=<n>` in stop_out.
+    # shellcheck disable=SC2016  # the inner shell expands these, not this one
+    run_uninstall_stop() {
+        stop_out="$(bash -c 'set -euo pipefail
+            C_RED="" C_RST="" C_YEL="" C_DIM=""
+            eval "$1"; _ai_tools_install__stop_agent_sessions; printf "status=%s\n" "$?"' _ \
+            "${stop_emitters}${stop_function//"${stop_path}"/"$1"}" 2>&1)" || stop_out+=$'\n'"exit=$?"
+    }
+    stop_lead="  + stopping all agent sessions on this host, across all agents and operators"
+    run_uninstall_stop "${TESTDIR}/absent-stop"
+    if [[ "${stop_out}" == "${stop_lead}"$'\n'"MSG-P6P3"$'\n'"  ! WARNING: ${TESTDIR}/absent-stop is unavailable. Sessions may still be running. Removal will continue."$'\n'"status=0" ]]; then
+        pass "a stop helper that is not there is one warning, and the uninstall goes on"
+    else
+        fail "an absent stop helper: ${stop_out//$'\n'/ | }"
+    fi
+    # Two programs of the host stand in for the helper, since a stub under a noexec /tmp does not run: echo prints
+    # the argument it was given, and false exits 1.
+    run_uninstall_stop "$(type -P echo)"
+    [[ "${stop_out}" == "${stop_lead}"$'\n'"--yes"$'\n'"status=0" ]] \
+        && pass "the uninstall runs the stop with --yes, after the line that says so" \
+        || fail "the uninstall's stop: ${stop_out//$'\n'/ | }"
+    run_uninstall_stop "$(type -P false)"
+    [[ "${stop_out}" == "${stop_lead}"$'\n'"MSG-R6U3"$'\n'"  ! WARNING: ai-tools-stop exited with status 1. Sessions may still be running. Removal will continue."$'\n'"status=0" ]] \
+        && pass "a stop that exits 1 is one warning naming the status, and the uninstall goes on" \
+        || fail "a failed stop: ${stop_out//$'\n'/ | }"
+fi
 
 finish

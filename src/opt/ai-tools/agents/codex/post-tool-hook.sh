@@ -6,8 +6,9 @@
 # to operator:ai-tools ownership. Codex's payload differs from claude's in the write tool: there is no Write|Edit
 # carrying a `file_path`; a file write is an `apply_patch` whose `tool_input` carries the whole patch text under one
 # of three keys (see PATCH_TOOL_NAME), so the paths are read out of the patch's `*** Add File:` / `*** Update File:` /
-# `*** Delete File:` lines. A `Bash` call carries `tool_input.command`, the same key as claude's, and is recorded alone:
-# a Bash-created file does not name a path here and is swept at turn end (the Stop hook) or at session end (the shim's
+# `*** Delete File:` / `*** Move to:` lines. A `Bash` call carries `tool_input.command`, the same key as claude's,
+# and is recorded alone: a Bash-created file does not name a path here and is swept at turn end (the Stop hook)
+# or at session end (the shim's
 # sweep).
 #
 # Runs as ai-tools. It deliberately does NOT pre-check the operator's project registry: that file lives
@@ -22,8 +23,9 @@
 #
 # Ownership handback is delegated to the socket privilege bridge (/usr/local/bin/ai-tools-handback-client),
 # which connects to ai-tools-handback.socket (a root daemon) and sends a CHOWN request. A `sudo ai-tools-chown` call
-# cannot serve here: the session runs under NNP (PR_SET_NO_NEW_PRIVS, forced by RestrictNamespaces=yes in the session
-# service unit), which drops sudo's SUID bit before it can switch uid, so the call fails silently.
+# cannot serve here: the session runs under NNP (PR_SET_NO_NEW_PRIVS: the session service unit sets NoNewPrivileges=yes,
+# and its RestrictNamespaces=yes implies it in a user manager), which drops sudo's SUID bit before it can switch uid,
+# so the call fails silently.
 #
 # Installed 750 root:ai-tools: the session executes it through the group and cannot rewrite it, which is what keeps
 # the handback it performs out of the agent's control (see ownership-and-hooks.rule.md). Sourced by its unit test
@@ -75,8 +77,8 @@ readonly PATCH_TOOL_NAME="apply_patch"
 # The output is one 0x1F-delimited list: the human-readable MESSAGE first, then zero or more `FIELD=value` pairs
 # for the journal's native structured fields. Both are built here from one parse, so they agree, and both drop control
 # characters (`strip_controls`) -- which is what makes the 0x1F delimiter safe to join on and removes the newline
-# that would truncate a journal field. What each rendering carries, and why the MESSAGE is reduced further than
-# the fields, is in logging.rule.md.
+# that would truncate a journal field. What each rendering carries, and why the MESSAGE is reduced further
+# than the fields, is in logging.rule.md.
 #
 # Two things local to this implementation. `clamp` spells the MESSAGE's narrower allowlist as the ranges that survive
 # it: `!` (0x21), `#`-`<` (0x23-0x3C, excluding space 0x20 and `"` 0x22), and `>`-`~` (0x3E-0x7E, excluding `=` 0x3D).
@@ -136,8 +138,8 @@ format_tool_call_record() {
 # record_tool_call <hook-event-json> -- emit the audit-trail line for this event.
 #
 # An event the parse does not turn into a record is recorded as a gap instead, at WARNING, rather than passed over --
-# logging.rule.md carries why an empty trail is the one ambiguity that matters. The reason is resolved only
-# on the failure path, so the common case does not pay for it, and a missing `jq` is named separately because it
+# logging.rule.md carries why an empty trail is the one ambiguity that matters. The reason is resolved
+# only on the failure path, so the common case does not pay for it, and a missing `jq` is named separately because it
 # degrades every hook in the session (handback and sweeps included) rather than this line alone.
 record_tool_call() {
     local hook_event_json="$1" formatted_record="" failure_reason=""
@@ -215,8 +217,8 @@ hand_back_patch_paths() {
 main() {
     local hook_event_json=""
 
-    # An empty stdin is not a tool call the harness made: it means this hook ran outside the session that feeds it (a
-    # hand invocation, a misconfigured declaration). Say so rather than exiting mute, for the same reason
+    # An empty stdin is not a tool call the harness made: it means this hook ran outside the session that feeds it
+    # (a hand invocation, a misconfigured declaration). Say so rather than exiting mute, for the same reason
     # record_tool_call reports its gaps -- but at the lower level, since no record was lost from the trail here; there
     # was no call to record.
     hook_event_json="$(cat)" || return 0

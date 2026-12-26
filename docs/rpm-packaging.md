@@ -134,7 +134,7 @@ between versions.
 
 | Subpackage | Owns |
 |---|---|
-| `ai-tools-base` | the `ai-tools` user and the `ai-ops` operators group; `/opt/ai-tools` home ROOT and `bin` (plus its default-deny `.gitignore` git guard and `.gitconfig` identity, both `%post`-seeded-if-missing and not rpm-owned, so an erase preserves them); the mode and label contract every agent's config directory carries, but no such directory itself; the shared skills root `/opt/ai-tools/skills` and the pristine skill copies (skills are agent-agnostic, so every agent symlinks into this one place) and `/var/opt/ai-tools` sandbox tree; the static `%ai-ops` sudoers drop-in; the `ai-tools` CLI (project lifecycle); `ai-tools-admin` (operator administration); `atr`, the short command over the two, with its bash completion (`completions/atr` and the links named for the two programs); `ai-tools-launch`, the launch wrapper every agent's command runs; ownership/secret helpers (`ai-tools-chown`, `-setgid`, `-setfacl`, `-unclaim`, `-lockdown`, `-relabel`); the handback socket, daemon, and client; `log.lib.sh`, `msg.lib.sh`, `help.lib.sh`, `relabel.lib.sh`, `skip-dirs.lib.sh`, `safe-paths.lib.sh`, `secret-patterns.lib.sh`, `operator.lib.sh`, `control-plane.lib.sh`, `conf.lib.sh`, `providers.lib.sh`, `ancestor-config.lib.sh`; the asset-set verifier (`assets-verify.lib.sh`, which needs `gpgv` from `gnupg2`) with the dagnodes package-signing key and a root-owned signing binding per shipped set name under `assets-bindings.d`; the assets resolver (`assets.lib.sh`) behind `atr admin assets`, and the two transaction file triggers on `/usr/share/ai-tools-assets` that re-resolve the asset view when a set package is installed, upgraded or erased; the agent-agnostic confinement shim `/opt/ai-tools/bin/ai-tools-run` and the `%ai-ops` sudoers grant that reaches it; the `agents.d`, `integrations.d`, `session-env.d` and `launch.d` provider directories (base owns the dirs at `0755 root:root`; each member package drops only its own manifest or fragment into them) |
+| `ai-tools-base` | the `ai-tools` user and the `ai-ops` operators group; `/opt/ai-tools` home ROOT and `bin` (plus its default-deny `.gitignore` git guard and `.gitconfig` identity, both `%post`-seeded-if-missing and not rpm-owned, so an erase preserves them); the mode and label contract every agent's config directory carries, but no such directory itself; the shared skills root `/opt/ai-tools/skills` (skills are agent-agnostic, so every agent symlinks into this one place) and `/var/opt/ai-tools` sandbox tree; under `/usr/share/ai-tools`, the pristine copies its scriptlets seed from (`orientation/AGENTS.md`, the `README.md` of `skills` and of `subagents`, `gitignore`), the shipped `secret-patterns` set and the example audit rule `audit/ai-tools-cmd.rules.example`; the static `%ai-ops` sudoers drop-in; the `ai-tools` CLI (project lifecycle); `ai-tools-admin` (operator administration); `atr`, the short command over the two, with its bash completion (`completions/atr` and the links named for the two programs); `ai-tools-launch`, the launch wrapper every agent's command runs; ownership/secret helpers (`ai-tools-chown`, `-setgid`, `-setfacl`, `-unclaim`, `-lockdown`, `-relabel`); the handback socket, daemon, and client; `log.lib.sh`, `msg.lib.sh`, `help.lib.sh`, `relabel.lib.sh`, `skip-dirs.lib.sh`, `safe-paths.lib.sh`, `secret-patterns.lib.sh`, `operator.lib.sh`, `control-plane.lib.sh`, `conf.lib.sh`, `providers.lib.sh`, `ancestor-config.lib.sh`; the asset-set verifier (`assets-verify.lib.sh`, which needs `gpgv` from `gnupg2`) with the dagnodes package-signing key and a root-owned signing binding per shipped set name under `assets-bindings.d`; the assets resolver (`assets.lib.sh`) behind `atr admin assets`, and the two transaction file triggers on `/usr/share/ai-tools-assets` that re-resolve the asset view when a set package is installed, upgraded or erased; the agent-agnostic confinement shim `/opt/ai-tools/bin/ai-tools-run` and the `%ai-ops` sudoers grant that reaches it; the `agents.d`, `integrations.d`, `session-env.d` and `launch.d` provider directories (base owns the dirs at `0755 root:root`; each member package drops only its own manifest or fragment into them) |
 | `ai-tools-selinux` | the compiled SELinux policy modules in `/usr/share/selinux/packages/ai-tools/` — the core `ai_tools.pp` (the `ai_tools_t` domain and the handback/helper types), each STABLE optional group, and each integration's layout module, every one compiled at package build against the building distribution's policy headers, and the `ai_tools.if` interface file under `/usr/share/selinux/devel/include/distributed/`; the `%post`/`%postun` scriptlets that load the core and unload every loaded `ai_tools*` module on erase; the GPL licence text |
 | `ai-tools-integration-nodejs` | nvm under `/opt/ai-tools/.nvm`; the per-sandbox-user Node-version auto-update service and timer; `ai-tools-bootstrap`; the symlink-repoint helper (`ai-tools-launcher-symlink`) and the post-upgrade entrypoint relabel (`ai-tools-relabel-agent`) |
 | `ai-tools-integration-dotnet` | the dotnet session-env fragment (`session-env.d/dotnet.env.sh`), manifest (`integrations.d/dotnet.conf`) and the `dotnet` domain of `ai-tools-admin` (`admin-commands.d/dotnet`), which provisions a writable NuGet cache + read-only shared tools under its own `/opt/ai-tools/integrations/dotnet` state root, covered by the base's single fcontext rule for that tree. No .NET runtime — the host's dotnet is used |
@@ -190,8 +190,8 @@ a helper as modified after an operator is added.
 (`/usr/local/libexec/ai-tools/ai-tools-admin`, root, run via `sudo`) manages
 the operators -- the login users (a human or a rootless service account)
 that drive the sandbox through the shared `ai-tools` account. It is a root
-helper rather than an `ai-tools` CLI verb, because it edits host config (the
-`OPERATORS` list, the `ai-ops` group, the sandbox account's linger) while
+helper rather than an `ai-tools` CLI verb, because it edits host config
+(the `OPERATORS` list, the `ai-ops` group, the sandbox account's linger) while
 the CLI is unprivileged and refuses to run as root.
 
 `add [user]` (default `$SUDO_USER`) is accumulating and idempotent:
@@ -276,23 +276,24 @@ the nvm-update timer maintains the tree from then on.
   added to it per host.
 - `%post` runs `%systemd_post ai-tools-handback.socket`, applies
   the shared-area ACLs, and prints the ordered `atr admin system bootstrap`
-  then `atr admin operators add` directives. Loading the SELinux policy is NOT
-  base's job — that scriptlet lives with the payload in `ai-tools-selinux`. It
-  does not bind an operator or provision the toolchain and its update timer —
-  those belong to `atr admin operators add` and `atr admin system bootstrap`.
+  then `atr admin operators add` directives. Loading the SELinux policy
+  is NOT base's job — that scriptlet lives with the payload
+  in `ai-tools-selinux`. It does not bind an operator or provision
+  the toolchain and its update timer — those belong
+  to `atr admin operators add` and `atr admin system bootstrap`.
 - `%preun` runs `%systemd_preun ai-tools-handback.socket`.
 - `%postun` runs `%systemd_postun_with_restart ai-tools-handback.socket`.
 
 `ai-tools-selinux`: `%post` loads the core module into the running policy
 with plain `semodule -i` and relabels the install paths. `%postun`, on final
-erase (`$1 == 0`), unloads every loaded `ai_tools*` module — enumerated, not
-named, so a stable group enabled with `ai-tools-admin` and an experimental
+erase (`$1 == 0`), unloads every loaded `ai_tools*` module — enumerated,
+not named, so a stable group enabled with `ai-tools-admin` and an experimental
 group compiled from a source checkout are both caught. An erase with a session
 of the sandbox account open leaves the policy loaded and prints the stop
-and the re-run, as the `%post` leaves the sandbox trees unwalked. Neither
-scriptlet passes `--noreload`: the store and the running kernel policy must not
-diverge, or an install leaves the entrypoint unlabelled and an erase leaves
-the domain live.
+and the re-run, as the `%post` leaves the sandbox trees unwalked.
+Neither scriptlet passes `--noreload`: the store and the running kernel policy
+must not diverge, or an install leaves the entrypoint unlabelled and an erase
+leaves the domain live.
 
 `ai-tools-integration-nodejs`: `%post`/`%preun`/`%postun` manage the system
 `ai-tools-relabel.path` watcher with the systemd macros. `ai-tools-base`'s
@@ -305,13 +306,15 @@ it has provisioned the toolchain, and the nodejs `%posttrans` reloads
 that instance, so a changed unit is in force after an upgrade without a reboot.
 
 `ai-tools-agents-claude-code-restricted`: `%post` applies the entrypoint
-file-context and, when SELinux is enabled, relabels `/opt/ai-tools/bin`; no
-service of its own.
+file-context and, when SELinux is enabled, relabels `/opt/ai-tools/bin`;
+`%preun` on final erase ends every agent session on the host first, as every
+agent package's does
+([ref-section-a3j2](install/from-source.md#ref-section-a3j2)); no service
+of its own.
 
 `ai-tools-agents-codex-restricted`: `%post` applies its entrypoint file-context
-the same way, links the shared skills into `/etc/codex/skills` where that path
-is free, and names a waiting `.rpmnew` of either managed file, since codex
-reads the live file alone; `%preun` on final erase drops the file-context,
+the same way and links the shared skills into `/etc/codex/skills`
+where that path is free; `%preun` on final erase drops the file-context,
 the skills link, codex's npm package and its launcher link. No service of its
 own.
 
@@ -334,12 +337,12 @@ The `ai_tools.if` interface file ships beside them
 under `%{_datadir}/selinux/devel/include/distributed/`, where a site module
 that declares an operator domain finds `ipp_ai_tools_add_operator_domain`. Each
 distribution's RPM carries modules compiled against that distribution's policy
-headers during its own build (the mechanism is the confinement rule's *How
-the policy ships*, in `.claude/rules/confinement.rule.md`). `ai-tools-selinux`
-`%post` loads the **core module only** and applies file contexts
-when `getenforce` is not `Disabled`, and is a no-op otherwise. The stable
-groups are shipped but stay **off**, toggled per host by an operator who hits
-a boundary:
+headers during its own build (the mechanism is the confinement rule's
+*How the policy ships*, in `.claude/rules/confinement.rule.md`).
+`ai-tools-selinux` `%post` loads the **core module only** and applies file
+contexts when `getenforce` is not `Disabled`, and is a no-op otherwise.
+The stable groups are shipped but stay **off**, toggled per host by an operator
+who hits a boundary:
 
 ```bash
 atr admin selinux groups
@@ -353,22 +356,27 @@ integration whose manifest declares one, the integration's own `bootstrap`
 loads it too, and the integration's `%postun` unloads it on final erase.
 The **experimental** groups are unaudited drafts and are **not** packaged:
 `ai-tools-admin` refuses them and directs the operator to compile and verify
-one from a source checkout first (`install-selinux.sh enable-group` +
-the `avc/` loop). Which groups are stable is read from the host,
+one first, from a source checkout that no agent session can modify ([Install
+from source](install/from-source.md)): `install-selinux.sh enable-group` +
+the `avc/` loop. Which groups are stable is read from the host,
 with `atr admin selinux groups`; the packaged set follows the registry
 in `selinux-groups.lib.sh` and the integration manifests, derived
 by `selinux/policy/shipped-modules.sh` at build time. `%postun` on final erase
 unloads the core **and** any group a host left loaded (the `.pp` is erased
 with the package, but the compiled module persists in the store otherwise).
-Per-project `semanage fcontext` rules are created by project registration, not
-by the package; the erase drops them with the types they name, since the unload
-refuses while one stands, and prints for each project tree the `restorecon -R`
-that returns it to its default type. A later claim writes the rule again.
+Per-project `semanage fcontext` rules are created by project registration,
+not by the package; the erase drops them with the types they name, since
+the unload refuses while one stands, and prints for each project tree
+the `restorecon -R` that returns it to its default type. A later claim writes
+the rule again.
 
-## Preservation on erase
+## Preservation on erase <a id="ref-section-m6e2"></a>
 
-Erasing the packages keeps everything that is operator state or runtime data
-rather than packaged files:
+Erasing an agent package ends every session first, and files a stopped session
+left behind stay owned by `ai-tools`;
+[ref-section-a3j2](install/from-source.md#ref-section-a3j2) gives the order
+that avoids it. Erasing the packages keeps everything that is operator state
+or runtime data rather than packaged files:
 
 - the `ai-tools` user and group, so a reinstall or upgrade never orphans
   `ai-tools`-owned files;
@@ -456,13 +464,13 @@ properties shape the design:
   toolchain that signs matches the one that built — no header-signature
   or macro mismatch. It imports the key from a step-scoped secret
   into a throwaway `GNUPGHOME`, signs with a fully specified non-interactive
-  `%__gpg_sign_cmd` (loopback pinentry, passphrase from a 0600 file, never
-  argv), then verifies every signature against a throwaway rpmdb. Verification
-  requires `rpmkeys -Kv` to print a cryptographic signature line that validates
-  — not merely a zero exit, which `--checksig` also returns for an *unsigned*
-  package, so a silent `rpmsign` no-op cannot ship. Build provenance stays
-  with the project; the packages are immutable once signed. **Signing is
-  mandatory.** The release job requires `GPG_SIGNING_KEY`,
+  `%__gpg_sign_cmd` (loopback pinentry, passphrase from a 0600 file,
+  never argv), then verifies every signature against a throwaway rpmdb.
+  Verification requires `rpmkeys -Kv` to print a cryptographic signature line
+  that validates — not merely a zero exit, which `--checksig` also returns
+  for an *unsigned* package, so a silent `rpmsign` no-op cannot ship. Build
+  provenance stays with the project; the packages are immutable once signed.
+  **Signing is mandatory.** The release job requires `GPG_SIGNING_KEY`,
   `GPG_SIGNING_PASSPHRASE`, and `RPM_REPO_DISPATCH_TOKEN`, and before building
   or publishing anything it runs `sign-rpms.sh --selftest` in each
   distribution's container — signing and verifying a throwaway RPM — so a wrong

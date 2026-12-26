@@ -4,16 +4,19 @@ paths:
   - "src/usr/local/bin/ai-tools-handback-client.py"
   - "src/usr/lib/systemd/system/ai-tools-handback.socket"
   - "src/usr/lib/systemd/system/ai-tools-handback@.service"
+  - "src/usr/lib/systemd/system-preset/85-ai-tools.preset"
 ---
 
 # Handback socket bridge (`ai-tools-handback`)
 
-The session runs under `PR_SET_NO_NEW_PRIVS` (forced by `RestrictNamespaces=yes`, see
-[confinement](confinement.rule.md)), which drops `sudo`'s SUID bit. The `PostToolUse`, `Stop`/`SessionStart` hooks (see
+The session runs under `PR_SET_NO_NEW_PRIVS` (the session unit's own `NoNewPrivileges=yes`, and implied by its
+`RestrictNamespaces=yes` in a user manager, see [confinement](confinement.rule.md)), which drops `sudo`'s SUID bit.
+The `PostToolUse`, `Stop`, `SessionStart` and `SessionEnd` hooks (see
 [ownership-and-hooks](ownership-and-hooks.rule.md)) and `nvm-update.sh` (see [updater](updater.rule.md)) therefore reach
 root operations through an `AF_UNIX SOCK_STREAM` socket (`/run/ai-tools/handback.sock`, `0660 root:SANDBOX_GROUP`)
-served by a systemd `Accept=yes` socket unit started at boot. This is the session's only privilege path; `sudo` is never
-exec'd from inside the session.
+served by a systemd `Accept=yes` socket unit started at boot. `ai-tools-run`'s session-end sweep runs from the shim's
+`EXIT` trap, outside the session unit, and reaches root through the same socket, since the sandbox account does not hold
+any sudo rule. This is the session's only privilege path; `sudo` is never exec'd from inside the session.
 
 The socket unit is **enabled by a shipped preset**, `85-ai-tools.preset` (`enable ai-tools-handback.socket`, read
 before the distro's `90-default.preset`), so a package install brings the handback up by itself. A bare
@@ -59,22 +62,24 @@ dispatches without adding trust of its own.
 ## Logging
 
 The daemon keeps its own operation trail (`_audit`), the socket-layer counterpart to the helpers'
-`chown.log`/`setgid.log`/`symlink.log`. Because it is Python it does not source `log.lib.sh`; it writes the same
-`<ts> <LEVEL> [<pid>] <msg>` format to two sinks: journald (stderr → `StandardError=journal`, with an sd-daemon `<N>`
-priority prefix so `journalctl -t ai-tools-handback -p warning` filters) and the root-only
-`/var/log/ai-tools/handback.log`. It runs as root (and `ai_tools_handback_t` holds `create`/`append`
+`chown.log`/`setgid.log`/`symlink.log`. Because it is Python it does not source `log.lib.sh`; it writes two sinks:
+journald, as one native datagram carrying the record's fields, or over stderr (`StandardError=journal`,
+with an sd-daemon `<N>` priority prefix so `journalctl -t ai-tools-handback _UID=0 -p warning` filters)
+when the datagram cannot be sent, and the root-only `/var/log/ai-tools/handback.log` in the helpers'
+`<ts> <LEVEL> [<pid>] <msg>` format. It runs as root (and `ai_tools_handback_t` holds `create`/`append`
 on `ai_tools_log_t`, so the write succeeds under enforcing), so it is the file's only writer; the agent-side client
 cannot write the `700` dir (DAC) and stays journald-only. Recorded events: rejected peers (`SO_PEERCRED` mismatch,
 `WARNING`), malformed or refused requests (`WARNING`), helper timeouts/exec failures (`ERROR`), and one `INFO` line
 per served request (`verb`, peer pid, arg, helper result) — a non-zero helper exit stays `INFO`, since it is often
-a routine skip (a path outside the allowlist). Both sinks are wrapped in `try`/`except OSError`, so a failed write never
-blocks or fails a handback. See [logging](logging.rule.md).
+a routine skip (a path outside the allowlist). Both sinks are wrapped in `try`/`except OSError`, so a failed write
+never blocks or fails a handback. See [logging](logging.rule.md).
 
 ### The session a root operation was performed for
 
 The journald record carries native fields beside its `MESSAGE` — `AI_TOOLS_SESSION_UNIT`, `AI_TOOLS_VERB`,
-`AI_TOOLS_PATH`, `AI_TOOLS_RESULT`. `AI_TOOLS_SESSION_UNIT` is the field only this daemon can supply: a root helper does
-not run in the session's unit, so the daemon's own record is where a `chown` is tied to the session that asked for one.
+`AI_TOOLS_PATH`, `AI_TOOLS_RESULT`. `AI_TOOLS_SESSION_UNIT` is the field only this daemon can supply: a root helper
+does not run in the session's unit, so the daemon's own record is where a `chown` is tied to the session that asked
+for one.
 
 ```bash
 sudo journalctl _SYSTEMD_USER_UNIT=<unit> + AI_TOOLS_SESSION_UNIT=<unit>
@@ -122,8 +127,8 @@ and a `logger --journald` subprocess would fork and exec a root process holding 
 
 **The fail direction is a missing field, never a delayed handback.** A send that fails — a full journald buffer,
 an absent socket — falls through to the stderr write, so the `MESSAGE` still lands and only the fields are lost;
-`PRIORITY` and `SYSLOG_IDENTIFIER` ride in the datagram, so `journalctl -t ai-tools-handback -p warning` selects this
-daemon's warnings whichever sink wrote them. `Accept=yes` spawns one process per connection, which share no state,
+`PRIORITY` and `SYSLOG_IDENTIFIER` ride in the datagram, so `journalctl -t ai-tools-handback _UID=0 -p warning` selects
+this daemon's warnings whichever sink wrote them. `Accept=yes` spawns one process per connection, which share no state,
 and a datagram is atomic per message, so the daemon does not take a lock.
 
 ## Files

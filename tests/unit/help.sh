@@ -112,8 +112,8 @@ else fail "the status hint carries a note: ${out}"; fi
 
 top="$(lib 'ai_tools_help__render ai-tools')"
 if [[ "${top}" == *"Agent Tools Restricted -- operator commands (ai-tools)"* \
-        && "${top}" == *"  projects [list]                List the registered projects and sandbox clones"* \
-        && "${top}" == *"      --for OPERATOR             Act on another enrolled operator's projects"* ]]; then
+        && "${top}" == *"  projects [list]                  List the projects and the sandbox clones"* \
+        && "${top}" == *"      --for OPERATOR               Act on another enrolled operator's projects"* ]]; then
     pass "the ai-tools help carries its title, the [list] row and the option column the spec states"
 else
     fail "the ai-tools help is not the stated text: ${top}"
@@ -176,6 +176,11 @@ if [[ "${EUID}" -eq 0 ]]; then
         pass "a group-writable fragment beside a trusted one adds the refusal line and its warning"
     else
         fail "the refusal line or its warning is missing: ${admin}"
+    fi
+    if [[ "$(cat "${TESTDIR}/warning")" == *"${fixture}/weak: it is not root's alone (owner=0 mode=770"* ]]; then
+        pass "and the warning states the owner and the mode it read"
+    else
+        fail "the fragment warning does not state what it read: $(cat "${TESTDIR}/warning")"
     fi
     unset MANIFESTS
 else

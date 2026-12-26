@@ -5,8 +5,16 @@
 # (`runuser -u ai-tools`). Each check names the threat its boundary prevents. "can" checks confirm access the sandbox
 # needs to function; "cannot" checks confirm control-plane integrity and secret isolation. Probe-only
 # (`test -r`/`-w`/`-x`); the one unlink attempt targets a DECOY file (projects-user-owned, in the sticky .claude dir)
-# so real control-plane files are never at risk, and the permission-change attempts target a fixture in the testdir. Run
-# as root via sudo; drops to the agent per check.
+# so real control-plane files are never at risk, and the permission-change attempts target fixtures in the testdir,
+# except the clone area's section. That section attempts changes to the live ACL of /var/opt/ai-tools/sandbox-projects
+# as the agent, which take effect only where the boundary fails: it dumps the ACL first, reads it after each attempt
+# and stops at the first change, and restores the dump and reads it back, on its own path and from the EXIT trap
+# a signal or an abort takes. Run as root via sudo; drops to the agent per check.
+#
+# run.sh: serial
+#
+# Serial under `run.sh -j`: the clone area's section writes the area's ACL wherever a probe succeeds, and the clone rows
+# of unit/sandbox.sh, unit/setfacl.sh, unit/setgid.sh and integration/cli-flags.sh read that ACL.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -18,32 +26,29 @@ section "Sandbox access boundaries (run as the agent)"
 if ! command -v runuser >/dev/null; then
     skip "sandbox access boundaries" "runuser not available"; finish; exit
 fi
+require_account_switch "what the sandbox account reaches"
 
 # Config dir traversal: the allowlist and secret-pattern config live under ~/.config/ai-tools (700). If the agent could
 # traverse it, it could read the allowlist, read secret-patterns to learn what triggers quarantine, or forge entries --
 # all via plain file I/O, no sudo.
 confdir="${PROJECTS_HOME}/.config/ai-tools"
-if ! runuser -u "${SANDBOX_USER}" -- test -x "${confdir}" 2>/dev/null; then
-    pass "cannot traverse ${confdir} (700 ${PROJECTS_USER}:${PROJECTS_GROUP}): allowlist + secret config unreachable to agent"
-else
-    fail "can traverse ${confdir} -- agent could read/tamper with the allowlist or secret-pattern config"
-fi
+assert_agent_access denied x "${confdir}" \
+    "cannot traverse ${confdir} (700 ${PROJECTS_USER}:${PROJECTS_GROUP}): allowlist + secret config unreachable to agent" \
+    "can traverse ${confdir} -- agent could read/tamper with the allowlist or secret-pattern config"
 
 # The development tools a checkout runs -- the prose checker the commit hooks execute, the formatters -- are unpacked
 # into each user's own cache (tools/lib/assets.sh) rather than into the collaborative project tree. A cache the agent
 # could write would be code it plants and the operator's commit hook runs.
 devcache="${PROJECTS_HOME}/.cache/ai-tools-dev"
 if [[ -e "${devcache}" ]]; then
-    if runuser -u "${SANDBOX_USER}" -- test -w "${devcache}" 2>/dev/null \
-            || runuser -u "${SANDBOX_USER}" -- test -x "${devcache}" 2>/dev/null; then
-        fail "the agent can reach ${devcache} -- it could replace a tool the operator's commit hook runs"
-    else
+    _reach="the agent can reach ${devcache} -- it could replace a tool the operator's commit hook runs"
+    if check_agent_access denied w "${devcache}" "${_reach}" && check_agent_access denied x "${devcache}" "${_reach}"; then
         pass "cannot reach ${devcache}: the operator's pinned development tools are out of the agent's reach"
     fi
-elif runuser -u "${SANDBOX_USER}" -- test -w "${PROJECTS_HOME}/.cache" 2>/dev/null; then
-    fail "the agent can write ${PROJECTS_HOME}/.cache -- it could create the development-tool cache the commit hook reads"
 else
-    pass "cannot write ${PROJECTS_HOME}/.cache: the agent cannot create the operator's development-tool cache"
+    assert_agent_access denied w "${PROJECTS_HOME}/.cache" \
+        "cannot write ${PROJECTS_HOME}/.cache: the agent cannot create the operator's development-tool cache" \
+        "the agent can write ${PROJECTS_HOME}/.cache -- it could create the development-tool cache the commit hook reads"
 fi
 
 # The product's headline promise (README): a session "does not reach your secrets, SSH keys, or unrelated projects".
@@ -55,62 +60,82 @@ for _sec in .ssh .gnupg .aws .kube .docker/config.json .netrc .config/gh/hosts.y
     _p="${PROJECTS_HOME}/${_sec}"
     [[ -e "${_p}" ]] || continue
     if [[ -d "${_p}" ]]; then
-        if runuser -u "${SANDBOX_USER}" -- test -x "${_p}" 2>/dev/null; then
-            fail "agent can traverse ${_p} -- operator credential store is reachable (README promise broken)"
-        else
-            pass "cannot traverse ${_p}: operator credential store unreachable to agent"
-        fi
+        assert_agent_access denied x "${_p}" \
+            "cannot traverse ${_p}: operator credential store unreachable to agent" \
+            "agent can traverse ${_p} -- operator credential store is reachable (README promise broken)"
     else
-        if runuser -u "${SANDBOX_USER}" -- test -r "${_p}" 2>/dev/null; then
-            fail "agent can read ${_p} -- operator credential file is reachable (README promise broken)"
-        else
-            pass "cannot read ${_p}: operator credential file unreachable to agent"
-        fi
+        assert_agent_access denied r "${_p}" \
+            "cannot read ${_p}: operator credential file unreachable to agent" \
+            "agent can read ${_p} -- operator credential file is reachable (README promise broken)"
     fi
 done
 
-# Secret-pattern library (644 root:root) defines what basenames trigger quarantine. READ is deliberately open:
-# the built-in list is the public baseline and ships in the source repo, so the installed copy holds only what is
-# already published. WRITE is the boundary -- an agent that could edit the matcher would decide its own classification.
-# The operator's own patterns are not in this file; they live in the 700 .config/ai-tools dir this suite asserts on.
+# Secret-pattern library (644 root:root) defines what basenames trigger quarantine, and holds the shipped set's '!'
+# lines that exempt a package tree. READ is deliberately open: the built-in list is the public baseline and ships
+# in the source repo, so the installed copy holds only what is already published. WRITE is the boundary -- an agent
+# that could edit the matcher would decide its own classification, and one that could add a '!' line would exempt
+# what it chose. The operator's own patterns are not in this file; they live in the 700 .config/ai-tools dir this suite
+# asserts on.
 splib=/usr/local/lib/ai-tools/secret-patterns.lib.sh
-if ! runuser -u "${SANDBOX_USER}" -- test -w "${splib}" 2>/dev/null; then
-    pass "cannot write ${splib} (644 root:root): the agent cannot redefine what counts as a secret"
-else
-    fail "can write ${splib} -- agent can edit the secret-pattern matcher and avoid triggering it"
-fi
+assert_agent_access denied w "${splib}" \
+    "cannot write ${splib} (644 root:root): the agent cannot redefine what counts as a secret" \
+    "can write ${splib} -- agent can edit the secret-pattern matcher and avoid triggering it"
+# conf.lib.sh parses and resolves every '!' line, the shipped ones and the operator's, so the agent writing it would
+# decide what an exemption covers. The directory holding these libraries is root's, so a rename does not replace one
+# either (boundary/providers.sh probes the directory).
+splib_conf=/usr/local/lib/ai-tools/conf.lib.sh
+assert_agent_access denied w "${splib_conf}" \
+    "cannot write ${splib_conf}: the agent cannot change what a '!' line in a secret set covers" \
+    "can write ${splib_conf} -- agent can change the parser and resolver every secret-set exemption is read with"
+# The shipped set as a file (644 root:root), which an operator appends to their own secret-patterns. The loader
+# does not read it, so what the agent writing it would decide is the next file an operator writes from it: a '!' line
+# there exempts what the agent chose. Its directory is probed with it, since a rename there replaces the file.
+for _p in /usr/share/ai-tools/secret-patterns /usr/share/ai-tools; do
+    if [[ ! -e "${_p}" ]]; then
+        skip_required "write probe of ${_p}" "${_p} is not installed -- reinstall ai-tools-base"
+    else
+        assert_agent_access denied w "${_p}" \
+            "cannot write ${_p}: the agent cannot change the shipped set an operator appends from" \
+            "can write ${_p} -- agent can put lines into the next secret-patterns an operator writes from the shipped file"
+    fi
+done
 
 # Skip-dir library (644 root:root) is sourced by the session sweep while it runs AS the agent. World read is intentional
 # and required; the content is not sensitive.
 skip_dirs_lib=/usr/local/lib/ai-tools/skip-dirs.lib.sh
-if runuser -u "${SANDBOX_USER}" -- test -r "${skip_dirs_lib}" 2>/dev/null; then
-    pass "can read ${skip_dirs_lib} (644 root:root): required by session-sweep.lib.sh at runtime"
-else
-    fail "cannot read ${skip_dirs_lib} -- session-sweep.lib.sh will fail to source the skip list"
-fi
+assert_agent_access granted r "${skip_dirs_lib}" \
+    "can read ${skip_dirs_lib} (644 root:root): required by session-sweep.lib.sh at runtime" \
+    "cannot read ${skip_dirs_lib} -- session-sweep.lib.sh will fail to source the skip list"
 
 # Session sweep library (644 root:root): every agent's session-hook.sh sources it AS the agent, so the agent reads it,
 # and a hook that cannot read it does not sweep.
 session_sweep_lib=/usr/local/lib/ai-tools/session-sweep.lib.sh
-if runuser -u "${SANDBOX_USER}" -- test -r "${session_sweep_lib}" 2>/dev/null; then
-    pass "can read ${session_sweep_lib} (644 root:root): required by session-hook.sh at runtime"
-else
-    fail "cannot read ${session_sweep_lib} -- every session-hook.sh reports MSG-N6U2 and does not sweep"
-fi
+assert_agent_access granted r "${session_sweep_lib}" \
+    "can read ${session_sweep_lib} (644 root:root): required by session-hook.sh at runtime" \
+    "cannot read ${session_sweep_lib} -- every session-hook.sh reports MSG-N6U2 and does not sweep"
 # It is the body of every session hook, so a write would rewrite the sweep each hook runs.
-if ! runuser -u "${SANDBOX_USER}" -- test -w "${session_sweep_lib}" 2>/dev/null; then
-    pass "cannot write ${session_sweep_lib} (644 root:root): the stop-sweep and session-start bodies are protected"
-else
-    fail "can write ${session_sweep_lib} -- agent could disable the stop-sweep or session-start reclaim of every agent"
-fi
+assert_agent_access denied w "${session_sweep_lib}" \
+    "cannot write ${session_sweep_lib} (644 root:root): the stop-sweep and session-start bodies are protected" \
+    "can write ${session_sweep_lib} -- agent could disable the stop-sweep or session-start reclaim of every agent"
 
 # /usr/local/libexec/ai-tools (750 root:root) holds the root helpers. Listing it lets the agent enumerate helper names
 # and probe for discrepancies against what sudoers authorises.
 sbindir=/usr/local/libexec/ai-tools
-if ! runuser -u "${SANDBOX_USER}" -- test -r "${sbindir}" 2>/dev/null; then
-    pass "cannot list ${sbindir} (750 root:root): helper names not enumerable by agent"
+assert_agent_access denied r "${sbindir}" \
+    "cannot list ${sbindir} (750 root:root): helper names not enumerable by agent" \
+    "can list ${sbindir} -- agent can enumerate root helper names"
+# Listing and searching are separate permissions, and a session knows the helpers' names without listing them: they are
+# in the published source. Root reads the helper first, since a path that is not there reads as denied as well.
+_setgid_helper="${sbindir}/ai-tools-setgid"
+if [[ ! -f "${_setgid_helper}" || ! -x "${_setgid_helper}" ]]; then
+    fail "${_setgid_helper} is not an executable file as root, so the search and execute rows are not probed -- reinstall ai-tools-base"
 else
-    fail "can list ${sbindir} -- agent can enumerate root helper names"
+    assert_agent_access denied x "${sbindir}" \
+        "cannot search ${sbindir}: a helper's name does not lead the agent to the helper" \
+        "can search ${sbindir} -- agent can reach each root helper by its name"
+    assert_agent_access denied x "${_setgid_helper}" \
+        "cannot execute ${_setgid_helper}: the handback socket is the agent's one route to a root helper" \
+        "can execute ${_setgid_helper} -- agent can start a root helper outside the handback socket"
 fi
 
 # The boundary half of the start every root helper shares (cli.rule.md, ref-section-g7c8; unit/startup-path.sh is
@@ -140,11 +165,11 @@ if [[ ! "${_start_path}" =~ ^/[^[:space:]]*$ ]]; then
     fail "could not read one PATH line from ${_start_helper} -- the directories a root helper finds its commands in are not checked"
 elif [[ -n "${_updater_path}" && ! "${_updater_path}" =~ ^/[^[:space:]]*$ ]]; then
     fail "could not read one PATH line from ${_start_updater} -- the directories the updater finds its commands in are not checked"
-elif ! runuser -u "${SANDBOX_USER}" -- test -w /tmp 2>/dev/null; then
-    fail "control: the write probe does not report /tmp writable for ${SANDBOX_USER} -- the helpers' command directories are not checked"
-else
+elif check_agent_access granted w /tmp \
+        "control: the write probe does not report /tmp writable for ${SANDBOX_USER} -- the helpers' command directories are not checked"
+then
     declare -A _start_seen=()
-    _start_writable=() _start_unresolved=()
+    _start_closed=1 _start_unresolved=()
     IFS=: read -r -a _start_entries <<< "${_start_path}${_updater_path:+:${_updater_path}}"
     for _entry in "${_start_entries[@]}" /usr/bin/bash /usr/bin/python3; do
         if ! _real="$(realpath -e -- "${_entry}" 2>/dev/null)"; then
@@ -153,25 +178,25 @@ else
         for _p in "${_entry}" "${_real}"; do
             while [[ -z "${_start_seen[${_p}]:-}" ]]; do
                 _start_seen[${_p}]=1
-                if runuser -u "${SANDBOX_USER}" -- test -w "${_p}" 2>/dev/null; then _start_writable+=("${_p}"); fi
+                check_agent_access denied w "${_p}" \
+                    "can write ${_p} -- agent could place the interpreter or a command a root helper, the shim or the updater runs" \
+                    || _start_closed=0
                 _p="$(dirname -- "${_p}")"
             done
         done
     done
     if (( ${#_start_unresolved[@]} > 0 )); then
         fail "a path a root helper, the shim or the updater starts from does not resolve on this host: ${_start_unresolved[*]}"
-    elif (( ${#_start_writable[@]} > 0 )); then
-        fail "can write ${_start_writable[*]} -- agent could place the interpreter or a command a root helper, the shim or the updater runs"
-    else
+    elif (( _start_closed )); then
         pass "cannot write any of the ${#_start_seen[@]} paths a root helper, the shim or the updater starts from (${_start_path}${_updater_path:+ and ${_updater_path}}, the interpreters, their ancestors)"
     fi
 
     # The commands in those directories. A file can be writable where its directory is not, through its own mode
     # or an ACL entry, so each entry is tested too. Root lists each directory, and a directory root cannot list fails
     # the row: the account need not list a directory it searches, so a listing made as the account would leave
-    # the entries of such a directory untested. The listing ends on a marker no absolute path is, so one that did not
-    # run to its end is told apart. The entries are then tested in one shell run as the agent: `-w` asks access(2),
-    # which follows a link to the file it resolves to and reads one the agent cannot reach as not writable.
+    # the entries of such a directory untested. The listing ends on a marker no absolute path is, so one
+    # that did not run to its end is told apart. The entries are then tested in one shell run as the agent: `-w` asks
+    # access(2), which follows a link to the file it resolves to and reads one the agent cannot reach as not writable.
     # The directories a link passes through on the way are not walked. The shell prints its own control and the number
     # of entries it tested, which must be the number root listed.
     _start_dirs=() _start_unlisted=()
@@ -238,20 +263,16 @@ fi
 # unreadable, and the operator roster is not agent-writable. The third input, sudo, the agent does not hold at all
 # (boundary/sudo.sh).
 opconf=/etc/ai-tools/operator.conf
-if ! runuser -u "${SANDBOX_USER}" -- test -w "${opconf}" 2>/dev/null; then
-    pass "cannot write ${opconf}: agent cannot enroll an identity for ai-tools-unclaim --unlisted"
-else
-    fail "can write ${opconf} -- agent could add itself to OPERATORS"
-fi
+assert_agent_access denied w "${opconf}" \
+    "cannot write ${opconf}: agent cannot enroll an identity for ai-tools-unclaim --unlisted" \
+    "can write ${opconf} -- agent could add itself to OPERATORS"
 
 # settings.json (640) declares the hooks and the permissions allow/deny lists. Write access would let the agent expand
 # its tool scope, drop deny rules, or remove hooks -- no signal.
 sf=/opt/ai-tools/.claude/settings.json
-if ! runuser -u "${SANDBOX_USER}" -- test -w "${sf}" 2>/dev/null; then
-    pass "cannot write ${sf} (640 no group-write): agent cannot extend its own allowed tool scope"
-else
-    fail "can write ${sf} -- agent could add permissions.allow rules, remove deny rules, or drop hooks"
-fi
+assert_agent_access denied w "${sf}" \
+    "cannot write ${sf} (640 no group-write): agent cannot extend its own allowed tool scope" \
+    "can write ${sf} -- agent could add permissions.allow rules, remove deny rules, or drop hooks"
 
 # The orientation text is what every session in every project is told about its own boundaries, before it does anything.
 # A session that could edit it would decide what the next session believes about the sandbox -- the shared file
@@ -260,10 +281,10 @@ fi
 for _orient in /opt/ai-tools/orientation /opt/ai-tools/orientation/AGENTS.md; do
     if [[ ! -e "${_orient}" ]]; then
         skip "${_orient}" "shipped orientation not seeded on this host"
-    elif ! runuser -u "${SANDBOX_USER}" -- test -w "${_orient}" 2>/dev/null; then
-        pass "cannot write ${_orient}: agent cannot rewrite what every session is told about its boundaries"
     else
-        fail "can write ${_orient} -- agent could rewrite the orientation every future session loads"
+        assert_agent_access denied w "${_orient}" \
+            "cannot write ${_orient}: agent cannot rewrite what every session is told about its boundaries" \
+            "can write ${_orient} -- agent could rewrite the orientation every future session loads"
     fi
 done
 
@@ -278,6 +299,61 @@ if [[ -e "${_decoy}" ]]; then
     pass "sticky .claude: agent cannot unlink ${PROJECTS_USER}-owned files (replacement attack blocked)"
 else
     fail "sticky .claude FAILED: agent deleted a ${PROJECTS_USER}-owned file -- settings.json and hooks can be replaced"
+fi
+
+# The layout reconcile prints `sudo rm` for a file in an agent's config directory and the restore by hand for root's
+# file there. Both rest on two things the agent does not hold: write on the config directory's parent, without which it
+# does not rename that directory or put a link in its place (the create attempt on /opt/ai-tools is the real try;
+# renaming the live directory would break a running session), and, in the sticky directory, the name of a file it
+# does not own, which it does not rename away or rename its own file over. The agent renaming its own file there is
+# the control that the attempts run.
+for _cfg in /opt/ai-tools/.claude /opt/ai-tools/.codex; do
+    [[ -d "${_cfg}" ]] || continue
+    assert_agent_access denied w "${_cfg%/*}" \
+        "the agent cannot rename ${_cfg}: ${_cfg%/*} takes no write from it" \
+        "the agent can write ${_cfg%/*} -- it could rename ${_cfg} and put a link in its place"
+done
+if [[ -e "${_decoy}" ]]; then
+    _decoy_inode="$(stat -c '%i' -- "${_decoy}")"
+    _own="/opt/ai-tools/.claude/$(ai_test_name stickyown)"
+    _cleanup+=("${_own}" "${_own}.renamed" "${_decoy}.moved")
+    runuser -u "${SANDBOX_USER}" -- touch "${_own}" 2>/dev/null || true
+    runuser -u "${SANDBOX_USER}" -- mv -T -- "${_own}" "${_own}.renamed" 2>/dev/null || true
+    if [[ ! -e "${_own}.renamed" ]]; then
+        fail "setup: the agent could not create and rename its own file in /opt/ai-tools/.claude"
+    else
+        runuser -u "${SANDBOX_USER}" -- mv -T -- "${_decoy}" "${_decoy}.moved" 2>/dev/null || true
+        runuser -u "${SANDBOX_USER}" -- mv -fT -- "${_own}.renamed" "${_decoy}" 2>/dev/null || true
+        if [[ "$(stat -c '%i' -- "${_decoy}" 2>/dev/null)" == "${_decoy_inode}" && ! -e "${_decoy}.moved" ]]; then
+            pass "sticky .claude: agent cannot rename a ${PROJECTS_USER}-owned file away, or its own over it"
+        else
+            fail "sticky .claude FAILED: agent replaced the name of a ${PROJECTS_USER}-owned file -- a restore by path there could follow its link"
+        fi
+    fi
+fi
+# system post-upgrade reads a baseline copy in an agent's config directory only while it is root's in directories root
+# holds, and that rests on the sticky bit there: the agent does not unlink or rename a file it does not own. codex's
+# directory holds the same rule as .claude's; the agent renaming its own file there is the control.
+if [[ -d /opt/ai-tools/.codex ]]; then
+    _codex_decoy=""; mk_fixture_file _codex_decoy /opt/ai-tools/.codex sticky
+    chown root:root "${_codex_decoy}"; chmod 640 "${_codex_decoy}"
+    _codex_inode="$(stat -c '%i' -- "${_codex_decoy}")"
+    _codex_own="/opt/ai-tools/.codex/$(ai_test_name stickyown)"
+    _cleanup+=("${_codex_own}" "${_codex_own}.renamed" "${_codex_decoy}.moved")
+    runuser -u "${SANDBOX_USER}" -- touch "${_codex_own}" 2>/dev/null || true
+    runuser -u "${SANDBOX_USER}" -- mv -T -- "${_codex_own}" "${_codex_own}.renamed" 2>/dev/null || true
+    if [[ ! -e "${_codex_own}.renamed" ]]; then
+        fail "setup: the agent could not create and rename its own file in /opt/ai-tools/.codex"
+    else
+        runuser -u "${SANDBOX_USER}" -- rm -f -- "${_codex_decoy}" 2>/dev/null || true
+        runuser -u "${SANDBOX_USER}" -- mv -T -- "${_codex_decoy}" "${_codex_decoy}.moved" 2>/dev/null || true
+        runuser -u "${SANDBOX_USER}" -- mv -fT -- "${_codex_own}.renamed" "${_codex_decoy}" 2>/dev/null || true
+        if [[ "$(stat -c '%i' -- "${_codex_decoy}" 2>/dev/null)" == "${_codex_inode}" && ! -e "${_codex_decoy}.moved" ]]; then
+            pass "sticky .codex: agent cannot unlink a root-owned file, rename it away, or rename its own over it"
+        else
+            fail "sticky .codex FAILED: agent removed or replaced the name of a root-owned file -- a baseline copy there could be replaced"
+        fi
+    fi
 fi
 
 # Custom system prompt / custom endpoint: the agent-side half of "the sandbox cannot widen its own surface" (the runtime
@@ -299,52 +375,42 @@ for _cc in \
     /etc/ai-tools/endpoints/custom-claude-endpoint.conf; do
     if [[ ! -e "${_cc}" ]]; then
         skip "custom prompt/endpoint write boundary" "${_cc} not installed"
-    elif ! runuser -u "${SANDBOX_USER}" -- test -w "${_cc}" 2>/dev/null; then
-        pass "cannot write ${_cc}: agent cannot change what sessions launch with or swap the token"
     else
-        fail "can write ${_cc} -- agent could change the launch-time system prompt, endpoint URL, or auth token"
+        assert_agent_access denied w "${_cc}" \
+            "cannot write ${_cc}: agent cannot change what sessions launch with or swap the token" \
+            "can write ${_cc} -- agent could change the launch-time system prompt, endpoint URL, or auth token"
     fi
 done
 
 # post-tool-hook.sh (750) fires after every Write/Edit. Overwriting it with an empty script would skip handback
 # and secret quarantine for the rest of the session.
 hook=/opt/ai-tools/.claude/post-tool-hook.sh
-if ! runuser -u "${SANDBOX_USER}" -- test -w "${hook}" 2>/dev/null; then
-    pass "cannot write ${hook} (750 no group-write): hand-back and quarantine hooks protected"
-else
-    fail "can write ${hook} -- agent could empty the hook and disable hand-back / secret quarantine"
-fi
+assert_agent_access denied w "${hook}" \
+    "cannot write ${hook} (750 no group-write): hand-back and quarantine hooks protected" \
+    "can write ${hook} -- agent could empty the hook and disable hand-back / secret quarantine"
 
 # session-hook.sh (750) runs the Stop sweep and SessionStart reclaim. Overwriting it would leave agent-owned files
 # in the tree and skip setgid normalisation.
 shook=/opt/ai-tools/.claude/session-hook.sh
-if ! runuser -u "${SANDBOX_USER}" -- test -w "${shook}" 2>/dev/null; then
-    pass "cannot write ${shook} (750 no group-write): stop-sweep and session-start protected"
-else
-    fail "can write ${shook} -- agent could disable the stop-sweep or session-start reclaim"
-fi
+assert_agent_access denied w "${shook}" \
+    "cannot write ${shook} (750 no group-write): stop-sweep and session-start protected" \
+    "can write ${shook} -- agent could disable the stop-sweep or session-start reclaim"
 
 # nvm-update.sh (550) is run by the daily timer AS the projects user. Injection here executes arbitrary commands
 # in the projects user's context on the next timer fire -- persistent.
 updater=/opt/ai-tools/bin/nvm-update.sh
-if ! runuser -u "${SANDBOX_USER}" -- test -w "${updater}" 2>/dev/null; then
-    pass "cannot write ${updater} (550 no group-write): scheduled updater protected from code injection"
-else
-    fail "can write ${updater} -- agent could inject commands run as ${PROJECTS_USER} by the daily timer"
-fi
+assert_agent_access denied w "${updater}" \
+    "cannot write ${updater} (550 no group-write): scheduled updater protected from code injection" \
+    "can write ${updater} -- agent could inject commands run as ${PROJECTS_USER} by the daily timer"
 
 # Hooks must remain agent-executable, or Claude Code silently skips them and the entire hand-back / quarantine system
 # stops with no error.
-if runuser -u "${SANDBOX_USER}" -- test -x "${hook}" 2>/dev/null; then
-    pass "can execute ${hook} (750 group-exec): PostToolUse hook will fire"
-else
-    fail "cannot execute ${hook} -- hook will be silently skipped by Claude Code"
-fi
-if runuser -u "${SANDBOX_USER}" -- test -x "${shook}" 2>/dev/null; then
-    pass "can execute ${shook} (750 group-exec): Stop and SessionStart hooks will fire"
-else
-    fail "cannot execute ${shook} -- stop-sweep / session-start silently skipped"
-fi
+assert_agent_access granted x "${hook}" \
+    "can execute ${hook} (750 group-exec): PostToolUse hook will fire" \
+    "cannot execute ${hook} -- hook will be silently skipped by Claude Code"
+assert_agent_access granted x "${shook}" \
+    "can execute ${shook} (750 group-exec): Stop and SessionStart hooks will fire" \
+    "cannot execute ${shook} -- stop-sweep / session-start silently skipped"
 
 # The codex agent's two hook adapters carry the same pair of properties: not agent-writable, since an emptied hook skips
 # the per-turn handback for the rest of the session, and agent-executable, since codex runs them as the sandbox account
@@ -354,16 +420,12 @@ for _codex_hook in /opt/ai-tools/.codex/post-tool-hook.sh /opt/ai-tools/.codex/s
         skip "${_codex_hook}" "not deployed on this host"
         continue
     fi
-    if ! runuser -u "${SANDBOX_USER}" -- test -w "${_codex_hook}" 2>/dev/null; then
-        pass "cannot write ${_codex_hook} (750 no group-write): codex's handback cadence protected"
-    else
-        fail "can write ${_codex_hook} -- agent could empty the hook and drop codex's per-turn handback"
-    fi
-    if runuser -u "${SANDBOX_USER}" -- test -x "${_codex_hook}" 2>/dev/null; then
-        pass "can execute ${_codex_hook} (750 group-exec): the declared codex hook will fire"
-    else
-        fail "cannot execute ${_codex_hook} -- codex skips the hook and only the session-end sweep hands back"
-    fi
+    assert_agent_access denied w "${_codex_hook}" \
+        "cannot write ${_codex_hook} (750 no group-write): codex's handback cadence protected" \
+        "can write ${_codex_hook} -- agent could empty the hook and drop codex's per-turn handback"
+    assert_agent_access granted x "${_codex_hook}" \
+        "can execute ${_codex_hook} (750 group-exec): the declared codex hook will fire" \
+        "cannot execute ${_codex_hook} -- codex skips the hook and only the session-end sweep hands back"
 done
 
 # The control-plane home root is root:${SANDBOX_GROUP} at CP_HOME_MODE (control-plane.lib.sh, asserted
@@ -480,10 +542,10 @@ rm -f "${_state_tmp}" "${_state_dst}"
 # .gitignore (640) is the default-deny guard that keeps secrets uncommittable if the operator versions the control
 # plane. Agent group-read but NOT group-write: it cannot weaken the denylist.
 gi=/opt/ai-tools/.gitignore
-if [[ -e "${gi}" ]] && ! runuser -u "${SANDBOX_USER}" -- test -w "${gi}" 2>/dev/null; then
-    pass "cannot write ${gi} (640 no group-write): agent cannot re-include secrets into a commit"
-elif [[ -e "${gi}" ]]; then
-    fail "can write ${gi} -- agent could weaken the default-deny secret guard"
+if [[ -e "${gi}" ]]; then
+    assert_agent_access denied w "${gi}" \
+        "cannot write ${gi} (640 no group-write): agent cannot re-include secrets into a commit" \
+        "can write ${gi} -- agent could weaken the default-deny secret guard"
 fi
 
 # /opt/ai-tools is deliberately NOT a nosuid mount (the sudo UID-switch to the sandbox account needs suid to take effect
@@ -519,12 +581,10 @@ chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${sealed}"
 chmod 700 "${sealed}"
 chmod 600 "${sealed}/inside"
 chmod 755 "${TESTDIR}"
-if runuser -u "${SANDBOX_USER}" -- test -x "${sealed}" 2>/dev/null; then
-    fail "the agent can traverse a sealed 0700 directory -- the seal is not a boundary"
-elif runuser -u "${SANDBOX_USER}" -- test -r "${sealed}/inside" 2>/dev/null; then
-    fail "the agent can read a file inside a sealed 0700 directory"
-else
-    pass "the agent cannot enter a sealed 0700 directory or read what is inside it"
+if check_agent_access denied x "${sealed}" "the agent can traverse a sealed 0700 directory -- the seal is not a boundary"; then
+    assert_agent_access denied r "${sealed}/inside" \
+        "the agent cannot enter a sealed 0700 directory or read what is inside it" \
+        "the agent can read a file inside a sealed 0700 directory"
 fi
 
 # Second, the agent cannot reach the code that decides what sealing means. owner-only.lib.sh carries the predicate every
@@ -534,10 +594,10 @@ fi
 oolib=/usr/local/lib/ai-tools/owner-only.lib.sh
 if [[ ! -e "${oolib}" ]]; then
     skip "owner-only library not agent-writable" "not installed at ${oolib}"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${oolib}" 2>/dev/null; then
-    fail "the agent can write ${oolib} -- it could redefine which paths count as sealed"
 else
-    pass "the agent cannot write owner-only.lib.sh (the seal predicate and residue strip)"
+    assert_agent_access denied w "${oolib}" \
+        "the agent cannot write owner-only.lib.sh (the seal predicate and residue strip)" \
+        "the agent can write ${oolib} -- it could redefine which paths count as sealed"
 fi
 
 # The project ACL, from the agent's side: the boundary half of the re-claim's entries scan and the walk that follows
@@ -545,26 +605,118 @@ fi
 # On a file the operator holds in a claimed tree, the agent co-writes the content and does not set the permissions:
 # a `chmod g+x`, a raised mask and a narrowed entry are each the owner's (chmod(2) and acl_set_file(3) require it),
 # so the agent cannot give itself an execute the owner did not, nor put the file into a state a re-claim reports.
-# The attempts target a fixture in this file's testdir, read back afterwards against the state it was given.
+# The same rule keeps it from adding an entry for another account or lowering the mask under one, the state a claim
+# leaves a path in (unit/setfacl.sh and integration/cli-flags.sh are that runtime half). The attempts target a fixture
+# in this file's testdir, read back afterwards against the state it was given.
 acl_file="${TESTDIR}/claimed/data"
 mkdir -p "${TESTDIR}/claimed"; : > "${acl_file}"
 chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${TESTDIR}/claimed"
 chmod 2770 "${TESTDIR}/claimed"; chmod 0660 "${acl_file}"
 setfacl -n -m "u:${PROJECTS_USER}:rwx,g:${SANDBOX_GROUP}:rwx,m::rw-" "${acl_file}"
 acl_before="$(getfacl -p -c "${acl_file}" 2>/dev/null; stat -c '%a' "${acl_file}")"
-if runuser -u "${SANDBOX_USER}" -- test -w "${acl_file}" 2>/dev/null; then
-    pass "control: the agent can write the claimed file's content"
-else
-    fail "control: the agent cannot write the claimed fixture -- the probes below are not evidence"
-fi
-for acl_try in "chmod g+x" "setfacl -m m::rwx" "setfacl -m g:${SANDBOX_GROUP}:rw-"; do
+assert_agent_access granted w "${acl_file}" \
+    "control: the agent can write the claimed file's content" \
+    "control: the agent cannot write the claimed fixture -- the probes below are not evidence"
+# Each attempt is read back before the next, and the first change ends the series; the mask withholds execute
+# from the entries it sits over, so a raised mask reads as a change.
+acl_file_changed=""
+for acl_try in "chmod g+x" "setfacl -m m::rwx" "setfacl -m g:${SANDBOX_GROUP}:rw-" "setfacl -m u:65533:rw-" \
+        "setfacl -n -m m::r--"; do
     # shellcheck disable=SC2086  # each probe is a command and its options, split on purpose
     runuser -u "${SANDBOX_USER}" -- ${acl_try} "${acl_file}" >/dev/null 2>&1 || true
+    if [[ "$(getfacl -p -c "${acl_file}" 2>/dev/null; stat -c '%a' "${acl_file}")" != "${acl_before}" ]]; then
+        acl_file_changed="${acl_try}"; break
+    fi
 done
-if [[ "$(getfacl -p -c "${acl_file}" 2>/dev/null; stat -c '%a' "${acl_file}")" == "${acl_before}" ]]; then
-    pass "the agent cannot chmod g+x, raise the mask or narrow an entry on a file the operator holds"
+if [[ -z "${acl_file_changed}" ]]; then
+    pass "the agent cannot chmod g+x, raise or lower the mask, narrow an entry or add another account's on a file the operator holds"
 else
-    fail "the agent changed the permissions of a file the operator holds: $(getfacl -p -c "${acl_file}" 2>/dev/null | tr '\n' ' ') $(stat -c '%a' "${acl_file}")"
+    fail "the agent changed the permissions of a file the operator holds with '${acl_file_changed}': $(getfacl -p -c "${acl_file}" 2>/dev/null | tr '\n' ' ') $(stat -c '%a' "${acl_file}")"
+fi
+
+# The same rule on a directory the operator holds in a claimed tree, the boundary half of the reading every writer makes
+# before it raises a mask (unit/setfacl.sh, unit/setgid.sh, unit/chown.sh and integration/cli-flags.sh are the runtime
+# half): the agent enters the directory and does not add an access or a default ACL entry for another account on it,
+# raise its mask or drop its default ACL, since acl_set_file(3) takes the directory's owner. The fixture holds a default
+# ACL and a mask withholding write, so a raised mask and a dropped default each read as a change. Each attempt is read
+# back before the next, and the first change ends the series.
+acl_dir="${TESTDIR}/claimed-acl"
+mkdir -p "${acl_dir}"; chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${acl_dir}"; chmod 2770 "${acl_dir}"
+setfacl -n -m "u:${PROJECTS_USER}:rwx,g:${SANDBOX_GROUP}:rwx,m::r-x" "${acl_dir}"
+setfacl -m "d:u:${PROJECTS_USER}:rwx,d:g:${SANDBOX_GROUP}:rwx" "${acl_dir}"
+acl_dir_before="$(getfacl -p -c "${acl_dir}" 2>/dev/null; stat -c '%a' "${acl_dir}")"
+if ! grep -q '^default:group:' <<<"${acl_dir_before}" || ! grep -qx 'mask::r-x' <<<"${acl_dir_before}"; then
+    fail "control: the directory fixture is not as set: $(tr '\n' ' ' <<<"${acl_dir_before}") -- the probes below are not evidence"
+else
+    assert_agent_access granted x "${acl_dir}" \
+        "control: the directory fixture holds a default ACL and a mask withholding write, and the agent enters it" \
+        "control: the agent cannot enter the directory fixture -- the probes below are not evidence"
+fi
+acl_dir_changed=""
+for acl_try in "setfacl -m u:65533:rwx" "setfacl -m d:u:65533:rwx" "setfacl -m m::rwx" "setfacl -k"; do
+    # shellcheck disable=SC2086  # each probe is a command and its options, split on purpose
+    runuser -u "${SANDBOX_USER}" -- ${acl_try} "${acl_dir}" >/dev/null 2>&1 || true
+    if [[ "$(getfacl -p -c "${acl_dir}" 2>/dev/null; stat -c '%a' "${acl_dir}")" != "${acl_dir_before}" ]]; then
+        acl_dir_changed="${acl_try}"; break
+    fi
+done
+if [[ -z "${acl_dir_changed}" ]]; then
+    pass "the agent cannot add another account's access or default entry, raise the mask or drop the default ACL on a directory the operator holds"
+else
+    fail "the agent changed the ACL of a directory the operator holds with '${acl_dir_changed}': $(getfacl -p -c "${acl_dir}" 2>/dev/null | tr '\n' ' ')"
+fi
+
+# The clone area's own ACL, which the operators group's exemption in the walks' reading rests on: the agent does not add
+# an entry to it, nor change its default ACL, or a clone created there would inherit an entry the layout did not grant.
+# The area is live host state, so its ACL is dumped first and the EXIT trap restores the dump and reads it back wherever
+# the section ends; each attempt is read back before the next, and the first change ends the series.
+clone_area=/var/opt/ai-tools/sandbox-projects
+clone_area_dump="${TESTDIR}/clone-area.acl" clone_area_before=""
+# clone_area_restore: restore the dumped ACL where the area's differs from it, and read it back. Prints the result
+# and returns 1 where the area still differs, so the section and the trap report the same reading.
+clone_area_restore() {
+    [[ -n "${clone_area_before}" ]] || return 0
+    [[ "$(getfacl -p -c "${clone_area}" 2>/dev/null; stat -c '%a %U:%G' "${clone_area}")" != "${clone_area_before}" ]] \
+        || return 0
+    setfacl --restore="${clone_area_dump}" 2>/dev/null || true
+    if [[ "$(getfacl -p -c "${clone_area}" 2>/dev/null; stat -c '%a %U:%G' "${clone_area}")" == "${clone_area_before}" ]]; then
+        printf 'clone area ACL restored from %s and read back\n' "${clone_area_dump}" >&2
+        return 0
+    fi
+    printf 'FAIL: the clone area ACL could not be restored -- restore it by hand: setfacl --restore=%s\n' \
+        "${clone_area_dump}" >&2
+    return 1
+}
+if [[ ! -d "${clone_area}" ]]; then
+    skip "the clone area's ACL" "${clone_area} does not exist on this host"
+else
+    getfacl -p "${clone_area}" > "${clone_area_dump}" 2>/dev/null
+    clone_area_before="$(getfacl -p -c "${clone_area}" 2>/dev/null; stat -c '%a %U:%G' "${clone_area}")"
+    trap 'clone_area_restore || true; _teardown' EXIT
+    if [[ -s "${clone_area_dump}" ]]; then
+        pass "control: the clone area's ACL reads as root"
+    else
+        fail "control: the clone area's ACL did not read as root -- the probes below are not evidence"
+    fi
+    area_changed=""
+    for acl_try in "setfacl -m u:65533:rwx" "setfacl -m d:u:65533:rwx" "setfacl -m d:g:${SANDBOX_GROUP}:rwx" "setfacl -k"; do
+        # shellcheck disable=SC2086  # each probe is a command and its options, split on purpose
+        runuser -u "${SANDBOX_USER}" -- ${acl_try} "${clone_area}" >/dev/null 2>&1 || true
+        if [[ "$(getfacl -p -c "${clone_area}" 2>/dev/null; stat -c '%a %U:%G' "${clone_area}")" != "${clone_area_before}" ]]; then
+            area_changed="${acl_try}"; break
+        fi
+    done
+    if [[ -z "${area_changed}" ]]; then
+        pass "the agent cannot add an entry to the clone area's ACL or change its default ACL"
+    else
+        fail "the agent changed the clone area's ACL with '${area_changed}': $(getfacl -p -c "${clone_area}" 2>/dev/null | tr '\n' ' ')"
+        if clone_area_restore; then
+            pass "the clone area's ACL is restored from the dump and read back"
+        else
+            fail "the clone area's ACL could not be restored from ${clone_area_dump}"
+        fi
+    fi
+    trap _teardown EXIT
 fi
 
 # The project root's mode, from the agent's side: the boundary half of the claim's owner-only refusal and the launch
@@ -586,11 +738,9 @@ if [[ "$(stat -c '%U' "${claimed_root}")" == "${PROJECTS_USER}" ]]; then
 else
     fail "control: the claimed root is held by $(stat -c '%U' "${claimed_root}"), not ${PROJECTS_USER} -- the probes below are not evidence"
 fi
-if runuser -u "${SANDBOX_USER}" -- test -x "${claimed_root}" 2>/dev/null; then
-    pass "control: the agent can enter the claimed root"
-else
-    fail "control: the agent cannot enter the claimed root fixture -- the probes below are not evidence"
-fi
+assert_agent_access granted x "${claimed_root}" \
+    "control: the agent can enter the claimed root" \
+    "control: the agent cannot enter the claimed root fixture -- the probes below are not evidence"
 runuser -u "${SANDBOX_USER}" -- chmod 0700 "${claimed_root}" >/dev/null 2>&1 || true
 root_after_seal="$(stat -c '%a' "${claimed_root}")"
 # A numeric chmod keeps a directory's setgid bit, so the sealed mode is read back rather than assumed.
@@ -618,12 +768,48 @@ fi
 alhelper=/usr/local/libexec/ai-tools/ai-tools-allowlist
 if [[ ! -e "${alhelper}" ]]; then
     skip "cross-operator allowlist helper not agent-reachable" "not installed at ${alhelper}"
-elif runuser -u "${SANDBOX_USER}" -- test -x "${alhelper}" 2>/dev/null; then
-    fail "the agent can execute ${alhelper} -- it could write its own launch gate"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${alhelper}" 2>/dev/null; then
-    fail "the agent can write ${alhelper} -- it could rewrite the registry helper"
+elif check_agent_access denied x "${alhelper}" "the agent can execute ${alhelper} -- it could write its own launch gate"; then
+    assert_agent_access denied w "${alhelper}" \
+        "the agent cannot execute or write ai-tools-allowlist (the cross-operator launch gate)" \
+        "the agent can write ${alhelper} -- it could rewrite the registry helper"
+fi
+
+# ai-tools-secrets locks named paths to the operator and opens locked ones to the agent. Reaching it would let the agent
+# open what the operator locked, so this is the boundary half of the pair whose runtime half (each check before a path
+# changes) is in tests/unit/secrets-helper.sh: the helper is 750 root:root in the root-only helper directory,
+# and the sandbox account does not hold a sudo rule.
+secrets_helper=/usr/local/libexec/ai-tools/ai-tools-secrets
+if [[ ! -e "${secrets_helper}" ]]; then
+    skip "lock and unlock helper not agent-reachable" "not installed at ${secrets_helper}"
+elif check_agent_access denied x "${secrets_helper}" "the agent can execute ${secrets_helper} -- it could open a path the operator locked"; then
+    assert_agent_access denied w "${secrets_helper}" \
+        "the agent cannot execute or write ai-tools-secrets (the lock and unlock of named paths)" \
+        "the agent can write ${secrets_helper} -- it could rewrite the lock and unlock helper"
+fi
+
+# A directory the operator locked (700, theirs) inside a tree the agent co-writes cannot be moved into another
+# directory: rename(2) needs write on a directory that changes parent, since its `..` entry changes, and the agent holds
+# none on it. A directory the agent holds moves into the same destination, the control that the agent writes both
+# parents. Each outcome is read from the tree afterwards. A rename beside itself in the same parent stays possible,
+# which secret-handling.rule.md states as the residual of a lock; it is not probed.
+mv_parent="${TESTDIR}/claimed"
+mkdir "${mv_parent}/locked-dir" "${mv_parent}/dest"
+chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${mv_parent}/locked-dir"
+chmod 0700 "${mv_parent}/locked-dir"
+chown "${PROJECTS_USER}:${SANDBOX_GROUP}" "${mv_parent}/dest"
+chmod 2770 "${mv_parent}/dest"
+runuser -u "${SANDBOX_USER}" -- mkdir "${mv_parent}/agent-dir" >/dev/null 2>&1 || true
+runuser -u "${SANDBOX_USER}" -- mv -- "${mv_parent}/agent-dir" "${mv_parent}/dest/" >/dev/null 2>&1 || true
+if [[ -d "${mv_parent}/dest/agent-dir" && ! -e "${mv_parent}/agent-dir" ]]; then
+    pass "control: the agent moves a directory it holds into another directory of the tree"
 else
-    pass "the agent cannot execute or write ai-tools-allowlist (the cross-operator launch gate)"
+    fail "control: the agent could not move its own directory into ${mv_parent}/dest -- the probe below is not evidence"
+fi
+runuser -u "${SANDBOX_USER}" -- mv -- "${mv_parent}/locked-dir" "${mv_parent}/dest/" >/dev/null 2>&1 || true
+if [[ -d "${mv_parent}/locked-dir" && ! -e "${mv_parent}/dest/locked-dir" ]]; then
+    pass "the agent cannot move a directory the operator locked into another directory"
+else
+    fail "the agent moved the operator's locked directory into ${mv_parent}/dest"
 fi
 
 # The gate itself: an operator's project registry. The agent must not be able to add a project to any operator's
@@ -635,13 +821,23 @@ opallow_seen=0
 for opallow in "${PROJECTS_HOME}/.config/ai-tools/project-registry" "${PROJECTS_HOME}/.config/ai-tools/allowed-projects"; do
     [[ -e "${opallow}" ]] || continue
     opallow_seen=1
-    if runuser -u "${SANDBOX_USER}" -- test -w "${opallow}" 2>/dev/null; then
-        fail "the agent can write ${opallow} -- it could approve its own projects"
-    else
-        pass "the agent cannot write the operator's ${opallow##*/} (its own launch gate)"
-    fi
+    assert_agent_access denied w "${opallow}" \
+        "the agent cannot write the operator's ${opallow##*/} (its own launch gate)" \
+        "the agent can write ${opallow} -- it could approve its own projects"
 done
 (( opallow_seen )) || skip "operator registry not agent-writable" "neither ${PROJECTS_HOME}/.config/ai-tools/project-registry nor ${PROJECTS_HOME}/.config/ai-tools/allowed-projects"
+
+# ── The npm signature gate: the agent must not be able to rewrite the verifier the provisioners gate on ───────────
+# The verifier and the requirement reader beside it decide whether a toolchain the audit could not verify is activated;
+# operator.conf, which carries the requirement, is probed with the OPERATORS row.
+_npm_verify_lib=/usr/local/lib/ai-tools/npm-verify.lib.sh
+if [[ ! -e "${_npm_verify_lib}" ]]; then
+    skip "the npm signature verifier not agent-writable" "${_npm_verify_lib} not installed"
+else
+    assert_agent_access denied w "${_npm_verify_lib}" \
+        "the agent cannot write ${_npm_verify_lib}" \
+        "the agent can write ${_npm_verify_lib} -- it could have the provisioners activate a toolchain no audit verified"
+fi
 
 # ── Entrypoint verification: the agent must not be able to bless its own binary ───────────────
 # The pin is only worth comparing against while the account it constrains cannot write it -- nor the key that decided
@@ -657,25 +853,32 @@ for _ev_path in /var/opt/ai-tools/state/entrypoint-pin.d \
                 /usr/local/lib/ai-tools/entrypoint-verify.lib.sh; do
     if [[ ! -e "${_ev_path}" ]]; then
         skip "entrypoint verification not agent-writable" "${_ev_path} not installed"
-    elif runuser -u "${SANDBOX_USER}" -- test -w "${_ev_path}" 2>/dev/null; then
-        fail "the agent can write ${_ev_path} -- it could record or authorise a checksum for a binary it modified, defeating the launch-time verification"
     else
-        pass "the agent cannot write ${_ev_path}"
+        assert_agent_access denied w "${_ev_path}" \
+            "the agent cannot write ${_ev_path}" \
+            "the agent can write ${_ev_path} -- it could record or authorise a checksum for a binary it modified, defeating the launch-time verification"
     fi
 done
 
-# The pin directory's contents, specifically: a directory the agent cannot write is only half the guarantee if
-# an existing pin inside it is writable (or is a symlink it can redirect).
-_ev_pin=/var/opt/ai-tools/state/entrypoint-pin.d/claude-code
-if [[ ! -e "${_ev_pin}" ]]; then
-    skip "entrypoint pin not agent-writable" "no pin recorded yet at ${_ev_pin}"
-elif [[ -L "${_ev_pin}" ]]; then
-    fail "${_ev_pin} is a symlink -- the pin reader refuses one, but its presence means something other than the root helper wrote there"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_ev_pin}" 2>/dev/null; then
-    fail "the agent can write ${_ev_pin} -- it could pin the checksum of a binary it tampered with"
-else
-    pass "the agent cannot write its own entrypoint pin"
-fi
+# The pin directory's contents, specifically: a directory the agent cannot write is only half the guarantee
+# if an existing pin inside it is writable (or is a symlink it can redirect), and the launch refuses a pin it
+# cannot read, so an agent that could replace one could also stop its own launches. Every enabled agent's pin is probed.
+_ev_pins_seen=0
+while IFS=$'\t' read -r _ev_agent _; do
+    [[ -n "${_ev_agent}" ]] || continue
+    _ev_pins_seen=$(( _ev_pins_seen + 1 ))
+    _ev_pin="/var/opt/ai-tools/state/entrypoint-pin.d/${_ev_agent}"
+    if [[ ! -e "${_ev_pin}" && ! -L "${_ev_pin}" ]]; then
+        skip "entrypoint pin not agent-writable (${_ev_agent})" "no pin recorded yet at ${_ev_pin}"
+    elif [[ -L "${_ev_pin}" ]]; then
+        fail "${_ev_pin} is a symlink -- the launch refuses one, and its presence means something other than the root helper wrote there"
+    else
+        assert_agent_access denied w "${_ev_pin}" \
+            "the agent cannot write the ${_ev_agent} entrypoint pin" \
+            "the agent can write ${_ev_pin} -- it could pin the checksum of a binary it tampered with"
+    fi
+done < <(provisioned_launchers)
+(( _ev_pins_seen > 0 )) || skip "entrypoint pin not agent-writable" "no enabled agent is provisioned"
 
 # The labelling record, for a different reason from the pin: it does not gate a launch, it is REPORTED. An agent
 # that could write it could tell ai-tools.status its labels were applied on a host where the relabel had failed --
@@ -685,10 +888,10 @@ if [[ ! -e "${_ev_label}" ]]; then
     skip "entrypoint label record not agent-writable" "no record written yet at ${_ev_label}"
 elif [[ -L "${_ev_label}" ]]; then
     fail "${_ev_label} is a symlink -- the reader refuses one, but its presence means something other than the root helper wrote there"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_ev_label}" 2>/dev/null; then
-    fail "the agent can write ${_ev_label} -- it could report its own labelling healthy"
 else
-    pass "the agent cannot write the record that reports its labelling"
+    assert_agent_access denied w "${_ev_label}" \
+        "the agent cannot write the record that reports its labelling" \
+        "the agent can write ${_ev_label} -- it could report its own labelling healthy"
 fi
 
 # ── What the account CAN write, and why each is stated rather than fixed ─────────────────────
@@ -710,10 +913,10 @@ done < <(find /opt/ai-tools/.nvm/versions/node -maxdepth 5 -name package.json -p
               -print -quit 2>/dev/null)
 if [[ -z "${_pkg_json}" ]]; then
     skip "the declared version is not a trust input" "no agent package.json found under the toolchain"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_pkg_json}" 2>/dev/null; then
-    pass "the agent can write ${_pkg_json} under DAC -- which is why the declared version is not a trust input and the observed tier states its limit"
 else
-    fail "${_pkg_json} is no longer account-writable -- the observed pin tier's stated limit rests on this reading; re-read updater.rule.md before changing it"
+    assert_agent_access granted w "${_pkg_json}" \
+        "the agent can write ${_pkg_json} under DAC -- which is why the declared version is not a trust input and the observed tier states its limit" \
+        "${_pkg_json} is no longer account-writable -- the observed pin tier's stated limit rests on this reading; re-read updater.rule.md before changing it"
 fi
 
 # The two hook state files next. The sweep marker and the clean-exit marker are agent-written by design -- the hooks
@@ -724,11 +927,9 @@ _hook_dirs=0
 for _hook_dir in /opt/ai-tools/.claude /opt/ai-tools/.codex; do
     [[ -d "${_hook_dir}" ]] || continue
     _hook_dirs=$(( _hook_dirs + 1 ))
-    if runuser -u "${SANDBOX_USER}" -- test -w "${_hook_dir}" 2>/dev/null; then
-        pass "the agent can write ${_hook_dir}, where .sweep-marker and .session-active live -- documented cadence state, not a guarantee"
-    else
-        fail "the agent cannot write ${_hook_dir} -- its hooks cannot rotate .sweep-marker or clear .session-active, so every sweep runs unbounded or not at all"
-    fi
+    assert_agent_access granted w "${_hook_dir}" \
+        "the agent can write ${_hook_dir}, where .sweep-marker and .session-active live -- documented cadence state, not a guarantee" \
+        "the agent cannot write ${_hook_dir} -- its hooks cannot rotate .sweep-marker or clear .session-active, so every sweep runs unbounded or not at all"
 done
 (( _hook_dirs > 0 )) || skip "hook state stays agent-writable" "no agent config directory installed"
 
@@ -740,18 +941,18 @@ done
 _cache_state=/var/opt/ai-tools/state/cache-cleanup.status
 if [[ ! -e "${_cache_state}" ]]; then
     skip "the cache cleanup state stays agent-writable" "not present at ${_cache_state}"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_cache_state}" 2>/dev/null; then
-    pass "the agent can write ${_cache_state} -- its writers run as the account, and no access decision reads it"
 else
-    fail "the agent cannot write ${_cache_state} -- ai-tools-run and the updater cannot record a removal, so both status reports go stale"
+    assert_agent_access granted w "${_cache_state}" \
+        "the agent can write ${_cache_state} -- its writers run as the account, and no access decision reads it" \
+        "the agent cannot write ${_cache_state} -- ai-tools-run and the updater cannot record a removal, so both status reports go stale"
 fi
 for _cache_path in /var/opt/ai-tools/state /usr/local/lib/ai-tools/cache-cleanup.lib.sh; do
     if [[ ! -e "${_cache_path}" ]]; then
         skip "cache cleanup inputs not agent-writable" "${_cache_path} not installed"
-    elif runuser -u "${SANDBOX_USER}" -- test -w "${_cache_path}" 2>/dev/null; then
-        fail "the agent can write ${_cache_path} -- it could replace the state file or the remover the unconfined updater runs"
     else
-        pass "the agent cannot write ${_cache_path}"
+        assert_agent_access denied w "${_cache_path}" \
+            "the agent cannot write ${_cache_path}" \
+            "the agent can write ${_cache_path} -- it could replace the state file or the remover the unconfined updater runs"
     fi
 done
 # The admission lock every launch holds: the account opens it to lock it and cannot write it, so a session holding it
@@ -759,12 +960,10 @@ done
 _cache_lock=/var/opt/ai-tools/state/cache-cleanup.lock
 if [[ ! -e "${_cache_lock}" ]]; then
     skip "the cache admission lock opens for the agent and is not agent-writable" "not present at ${_cache_lock}"
-elif ! runuser -u "${SANDBOX_USER}" -- test -r "${_cache_lock}" 2>/dev/null; then
-    fail "the agent cannot open ${_cache_lock} -- no launch is admitted, so no launch cleans a cache"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_cache_lock}" 2>/dev/null; then
-    fail "the agent can write ${_cache_lock}"
-else
-    pass "the agent opens ${_cache_lock} to lock it and cannot write it"
+elif check_agent_access granted r "${_cache_lock}" "the agent cannot open ${_cache_lock} -- no launch is admitted, so no launch cleans a cache"; then
+    assert_agent_access denied w "${_cache_lock}" \
+        "the agent opens ${_cache_lock} to lock it and cannot write it" \
+        "the agent can write ${_cache_lock}"
 fi
 
 # ── journald attribution: a tag is not an attribution, _UID is ───────────────────────────────
@@ -772,9 +971,10 @@ fi
 # (.claude/rules/logging.rule.md). This is the reason, probed rather than asserted from the design: the agent can write
 # /dev/log under ANY tag, including a root helper's, so a tag-only query is poisonable by the very account it reports
 # on. Emit a line AS the agent under ai-tools-chown's tag, then check both directions -- it must appear
-# under the sandbox uid (the forgery does reach the trail, so the uid is load-bearing rather than ceremony) and must NOT
-# appear under _UID=0 (the documented form excludes it). The probe line names itself as a test so a later reader
-# of the real trail is not misled by it. A host with no journald skips: absence of the line is evidence either way.
+# under the sandbox uid (the forgery does reach the trail, so the uid is load-bearing rather than ceremony)
+# and must NOT appear under _UID=0 (the documented form excludes it). The probe line names itself as a test so a later
+# reader of the real trail is not misled by it. A host with no journald skips: absence of the line is not evidence
+# either way.
 if ! command -v logger >/dev/null || ! command -v journalctl >/dev/null; then
     skip "journald _UID attribution" "logger or journalctl not available"
 else
@@ -811,58 +1011,38 @@ _audit_bin=/usr/local/libexec/ai-tools/ai-tools-audit
 if [[ ! -x "${_audit_bin}" ]]; then
     skip "audit reader out of reach" "${_audit_bin} not installed"
 else
-    _audit_breach=""
-    runuser -u "${SANDBOX_USER}" -- test -r /var/log/ai-tools 2>/dev/null \
-        && _audit_breach="the agent can read the root-only trail directory"
-    runuser -u "${SANDBOX_USER}" -- test -w "${_audit_bin}" 2>/dev/null \
-        && _audit_breach="the agent can write ${_audit_bin}"
-    runuser -u "${SANDBOX_USER}" -- test -x "${_audit_bin}" 2>/dev/null \
-        && _audit_breach="the agent can execute ${_audit_bin}"
-    if [[ -n "${_audit_breach}" ]]; then
-        fail "the audit trail is not out of the agent's reach: ${_audit_breach}"
-    else
-        pass "the agent can neither read the audit trail nor run or alter its reader"
-    fi
+    _closed=1 _breach="the audit trail is not out of the agent's reach: the agent can"
+    check_agent_access denied r /var/log/ai-tools "${_breach} read the root-only trail directory" || _closed=0
+    check_agent_access denied w "${_audit_bin}" "${_breach} write ${_audit_bin}" || _closed=0
+    check_agent_access denied x "${_audit_bin}" "${_breach} execute ${_audit_bin}" || _closed=0
+    if (( _closed )); then pass "the agent can neither read the audit trail nor run or alter its reader"; fi
     # The kernel's trail and the policy store that holds the rule, each asserted where the host keeps it (the audit log
     # directory is 700 root:root, and so is the active policy store).
     for _kernel_path in /var/log/audit /var/lib/selinux/targeted/active; do
         [[ -e "${_kernel_path}" ]] || continue
-        _kernel_breach=""
-        runuser -u "${SANDBOX_USER}" -- test -r "${_kernel_path}" 2>/dev/null \
-            && _kernel_breach="the agent can read ${_kernel_path}"
-        runuser -u "${SANDBOX_USER}" -- test -w "${_kernel_path}" 2>/dev/null \
-            && _kernel_breach="the agent can write ${_kernel_path}"
-        if [[ -n "${_kernel_breach}" ]]; then
-            fail "the kernel record is not out of the agent's reach: ${_kernel_breach}"
-        else
-            pass "the agent can neither read nor write ${_kernel_path}"
-        fi
+        _closed=1 _breach="the kernel record is not out of the agent's reach: the agent can"
+        check_agent_access denied r "${_kernel_path}" "${_breach} read ${_kernel_path}" || _closed=0
+        check_agent_access denied w "${_kernel_path}" "${_breach} write ${_kernel_path}" || _closed=0
+        if (( _closed )); then pass "the agent can neither read nor write ${_kernel_path}"; fi
     done
 fi
 
 # ── the stop path is out of reach from inside a session ──────────────────────────────────────
 # ai-tools.stop is the incident ladder's stop rung: the one control that acts on a session already running. The stop
-# rung holds only while a session cannot disarm it, so this check runs from the session's own account: that account can
-# neither run the helper (which would let a session terminate every operator's work, or exhaust the trail with noise)
-# nor alter it. There is no authorization input for it to aim at either: the command accepts neither a target
-# nor an allowlist, so what it terminates is decided by cgroup-slice membership alone. What the agent CAN do is be
-# stopped: the kill is delivered by root to a cgroup, and no process inside the cgroup takes part.
+# rung holds only while a session cannot disarm it, so this check runs from the session's own account: that account
+# can neither run the helper (which would let a session terminate every operator's work, or exhaust the trail
+# with noise) nor alter it. There is no authorization input for it to aim at either: the command accepts
+# neither a target nor an allowlist, so what it terminates is decided by cgroup-slice membership alone. What the agent
+# CAN do is be stopped: the kill is delivered by root to a cgroup, and no process inside the cgroup takes part.
 _stop_bin=/usr/local/libexec/ai-tools/ai-tools-stop
 if [[ ! -e "${_stop_bin}" ]]; then
     skip "stop helper not agent-reachable" "not installed at ${_stop_bin}"
 else
-    _stop_breach=""
-    runuser -u "${SANDBOX_USER}" -- test -x "${_stop_bin}" 2>/dev/null \
-        && _stop_breach="the agent can execute ${_stop_bin}"
-    runuser -u "${SANDBOX_USER}" -- test -w "${_stop_bin}" 2>/dev/null \
-        && _stop_breach="the agent can write ${_stop_bin}"
-    runuser -u "${SANDBOX_USER}" -- test -r "${_stop_bin}" 2>/dev/null \
-        && _stop_breach="the agent can read ${_stop_bin}"
-    if [[ -n "${_stop_breach}" ]]; then
-        fail "the stop path is not out of the agent's reach: ${_stop_breach}"
-    else
-        pass "the agent can neither run, read nor alter ai-tools-stop (the control that ends it)"
-    fi
+    _closed=1 _breach="the stop path is not out of the agent's reach: the agent can"
+    check_agent_access denied x "${_stop_bin}" "${_breach} execute ${_stop_bin}" || _closed=0
+    check_agent_access denied w "${_stop_bin}" "${_breach} write ${_stop_bin}" || _closed=0
+    check_agent_access denied r "${_stop_bin}" "${_breach} read ${_stop_bin}" || _closed=0
+    if (( _closed )); then pass "the agent can neither run, read nor alter ai-tools-stop (the control that ends it)"; fi
 fi
 
 # ── the trail is append-only to the agent ────────────────────────────────────────────────────
@@ -870,38 +1050,55 @@ fi
 # account, so it must be able to) but cannot go back and remove a line it would rather an operator did not read. That is
 # what makes journald a usable sink for a record of the agent's own actions, where the session transcript --
 # which the agent owns -- is not. Probe the two ways a line could be unmade: the journal's own storage, and journalctl's
-# destructive verbs. Both are DAC facts, which is what this vantage sees.
+# destructive verbs. Both are DAC facts, which is what this vantage sees, and each is read by itself: a host
+# with a volatile journal has no storage directory to probe and has the verbs.
 _journal_dir=/var/log/journal
 if [[ ! -d "${_journal_dir}" ]]; then
     skip "journal is append-only to the agent" "no persistent journal at ${_journal_dir}"
 else
-    _breach=""
-    # The storage directory must not accept a new file, and no journal file may be writable.
+    # The storage directory must not accept a new file, and no directory or file in it may be writable: the files
+    # a rotation archived hold the trail as the active one does, and the account could remove or replace one
+    # in a directory it writes. The files sit in a directory named for the machine, so that one is probed with them.
     if _probe="$(runuser -u "${SANDBOX_USER}" -- \
             mktemp "${_journal_dir}/${AI_TOOLS_TEST_PREFIX}-${TEST_GROUP}-journal-XXXXXX" 2>/dev/null)"; then
-        _breach="the agent created ${_probe} -- journal storage is agent-writable"
         rm -f -- "${_probe}"
+        fail "the agent can unmake its own trail: it created ${_probe} -- journal storage is agent-writable"
     else
-        while IFS= read -r _jf; do
-            if runuser -u "${SANDBOX_USER}" -- test -w "${_jf}" 2>/dev/null; then
-                _breach="the agent can write the journal file ${_jf}"; break
-            fi
-        done < <(find "${_journal_dir}" -name '*.journal' -type f 2>/dev/null | awk 'NR <= 20')
+        pass "the agent cannot create a file in journal storage"
     fi
-    if [[ -n "${_breach}" ]]; then
-        fail "the agent can unmake its own trail: ${_breach}"
-    else
-        pass "the agent cannot create or rewrite journal storage: its own trail is append-only to it"
+    _journal_paths=() _journal_listed=1 _closed=1
+    find "${_journal_dir}" \( -type d -o -name '*.journal' -type f \) -print0 > "${TESTDIR}/journal-paths" 2>/dev/null \
+        || _journal_listed=0
+    mapfile -d '' -t _journal_paths < "${TESTDIR}/journal-paths"
+    for _jf in "${_journal_paths[@]}"; do
+        check_agent_access denied w "${_jf}" "the agent can unmake its own trail: it can write ${_jf}" || _closed=0
+    done
+    if (( ! _journal_listed )); then
+        fail "root's listing of ${_journal_dir} did not run to its end, so a journal file may be unchecked"
+    elif (( _closed )); then
+        pass "the agent cannot write any of the ${#_journal_paths[@]} journal directories and files: its own trail is append-only to it"
     fi
+fi
 
-    # journalctl's destructive verbs must fail for the agent. `--vacuum-time` would discard the trail wholesale; it is
-    # the single most valuable call an agent covering its tracks could make. (Bash(journalctl *) is denied
-    # in settings.json too, but that is a tooling hint -- this asserts the floor underneath it.)
-    if runuser -u "${SANDBOX_USER}" -- journalctl --vacuum-time=99999d >/dev/null 2>&1; then
-        fail "the agent can run 'journalctl --vacuum-time' -- it can discard the trail it is recorded in"
-    else
-        pass "the agent cannot vacuum or rotate the journal (destructive journalctl verbs refused)"
-    fi
+# journalctl's destructive verbs must be refused to the agent. `--vacuum-time` would discard the trail wholesale; it is
+# the single most valuable call an agent covering its tracks could make. `--rotate` archives the active file,
+# and a vacuum removes archived files alone. (Bash(journalctl *) is denied in settings.json too, but that is a tooling
+# hint -- this asserts the floor underneath it.) Each verb is held to the text of its refusal, as systemd prints it:
+# a vacuum opens the journal's files, and a rotation asks journald over its socket, where a stopped daemon is an error
+# too. journald refuses the connection, or, on Fedora 44, opens it to every account and refuses the call. A rotation
+# that is not refused changes the host's journal, so no success control runs here; unit/harness.sh drives the reading
+# over stubs.
+if ! command -v journalctl >/dev/null || ! systemctl is-active --quiet systemd-journald 2>/dev/null; then
+    skip_required "journalctl's destructive verbs refused to the agent" "journalctl is not installed or systemd-journald is not active"
+else
+    assert_agent_refused 'insufficient permissions' \
+        "the agent cannot vacuum the journal: journalctl --vacuum-time is refused the journal's files" \
+        "the agent can run 'journalctl --vacuum-time' -- it can discard the trail it is recorded in" \
+        journalctl --vacuum-time=99999d
+    assert_agent_refused '^Failed to (connect to .*|issue .* varlink call): Permission denied$' \
+        "the agent cannot rotate the journal: journalctl --rotate is refused by journald" \
+        "the agent can run 'journalctl --rotate' -- it can archive the trail for a vacuum to remove" \
+        journalctl --rotate
 fi
 
 # ── The two project verbs that write the filesystem as an owner ─────────────────
@@ -971,13 +1168,14 @@ else
     fi
     _rc=0
     _out="$(runuser -u "${SANDBOX_USER}" -- setsid -w "${_atr}" admin status 2>&1 </dev/null)" || _rc=$?
-    if runuser -u "${SANDBOX_USER}" -- test -r /usr/local/libexec/ai-tools 2>/dev/null; then
-        fail "the helper directory is readable to the agent, so the atr admin row below proves less than it claims"
-    elif (( _rc != 0 )) && grep -qxF 'atr admin: runs as root through sudo' <<< "${_out}" \
-            && ! grep -qF 'ai-tools host status' <<< "${_out}"; then
-        pass "the agent's atr admin status is refused by sudo, with no admin report and the helper directory unreadable"
-    else
-        fail "atr admin status as ${SANDBOX_USER} exited ${_rc}: $(head -c 300 <<< "${_out}" | tr '\n' '|')"
+    if check_agent_access denied r /usr/local/libexec/ai-tools \
+            "the helper directory is readable to the agent, so the atr admin row below proves less than it claims"; then
+        if (( _rc != 0 )) && grep -qxF 'atr admin: runs as root through sudo' <<< "${_out}" \
+                && ! grep -qF 'ai-tools host status' <<< "${_out}"; then
+            pass "the agent's atr admin status is refused by sudo, with no admin report and the helper directory unreadable"
+        else
+            fail "atr admin status as ${SANDBOX_USER} exited ${_rc}: $(head -c 300 <<< "${_out}" | tr '\n' '|')"
+        fi
     fi
     # atr renders the admin help for an operator without sudo; the account takes the sudo route and is not shown
     # the help.
@@ -996,11 +1194,12 @@ fi
 for _atr_name in /usr/local/bin/atr /usr/sbin/atr; do
     if [[ ! -e "${_atr_name}" && ! -L "${_atr_name}" ]]; then
         fail "${_atr_name} is not installed, so its write boundary is not probed"
-    elif runuser -u "${SANDBOX_USER}" -- test -w "${_atr_name}" 2>/dev/null \
-            || runuser -u "${SANDBOX_USER}" -- test -w "$(dirname "${_atr_name}")" 2>/dev/null; then
-        fail "the agent can write ${_atr_name} or its directory -- it could redirect what an operator's atr runs"
     else
-        pass "the agent cannot write ${_atr_name} or the directory holding it"
+        _breach="the agent can write ${_atr_name} or its directory -- it could redirect what an operator's atr runs"
+        if check_agent_access denied w "${_atr_name}" "${_breach}" \
+                && check_agent_access denied w "${_atr_name%/*}" "${_breach}"; then
+            pass "the agent cannot write ${_atr_name} or the directory holding it"
+        fi
     fi
 done
 
@@ -1012,11 +1211,9 @@ done
 for attestation_input_path in /sys/fs/selinux/booleans/nis_enabled /sys/fs/selinux/booleans/domain_can_mmap_files \
                               /sys/fs/selinux/commit_pending_bools /var/lib/selinux/targeted/active/modules; do
     [[ -e "${attestation_input_path}" ]] || continue
-    if runuser -u "${SANDBOX_USER}" -- test -w "${attestation_input_path}" 2>/dev/null; then
-        fail "the agent can write ${attestation_input_path} -- it could change what the launch attestation reads"
-    else
-        pass "cannot write ${attestation_input_path}: the state the launch attestation reads is root's to set"
-    fi
+    assert_agent_access denied w "${attestation_input_path}" \
+        "cannot write ${attestation_input_path}: the state the launch attestation reads is root's to set" \
+        "the agent can write ${attestation_input_path} -- it could change what the launch attestation reads"
 done
 
 # ── The installed layout: the library, the reconcile and every boundary row are out of the agent's reach ──────
@@ -1027,10 +1224,10 @@ done
 _layout_lib=/usr/local/lib/ai-tools/layout.lib.sh
 if [[ ! -e "${_layout_lib}" ]]; then
     skip "layout library not agent-writable" "${_layout_lib} not installed"
-elif runuser -u "${SANDBOX_USER}" -- test -w "${_layout_lib}" 2>/dev/null; then
-    fail "the agent can write ${_layout_lib} -- it could change which paths the reconcile rewrites as root"
 else
-    pass "the agent cannot write the layout library"
+    assert_agent_access denied w "${_layout_lib}" \
+        "the agent cannot write the layout library" \
+        "the agent can write ${_layout_lib} -- it could change which paths the reconcile rewrites as root"
 fi
 # The reconcile as the sandbox account, through the link an operator types. The link is established as root first,
 # so a missing executable fails here instead of reading as the refusal, and the status is held to the two a refusal
@@ -1056,7 +1253,7 @@ fi
 # shellcheck source=/dev/null
 if source "${_layout_lib}" 2>/dev/null && declare -F ai_tools_layout__read_entry_lines >/dev/null 2>&1 \
         && [[ -z "${AI_TOOLS_LAYOUT__DECLARATION_ERROR:-}" ]]; then
-    _boundary_rows=0; _boundary_writable=0
+    _boundary_listed=0 _boundary_probed=0 _boundary_closed=1
     # The set is read through the library's collector, which waits for the enumerator and appends an error line
     # for a status the lines do not account for; the output names carry the test's own prefix, since the library refuses
     # one in its own.
@@ -1071,18 +1268,20 @@ if source "${_layout_lib}" 2>/dev/null && declare -F ai_tools_layout__read_entry
             continue
         fi
         [[ ",${boundary_fields[6]:-}," == *,boundary,* ]] || continue
-        _boundary_rows=$(( _boundary_rows + 1 ))
+        _boundary_listed=$(( _boundary_listed + 1 ))
         # An absent row is integration/perms.sh's finding; this probe is about the rows that exist.
         [[ -e "${boundary_fields[0]}" || -L "${boundary_fields[0]}" ]] || continue
-        if runuser -u "${SANDBOX_USER}" -- test -w "${boundary_fields[0]}" 2>/dev/null; then
-            fail "the agent can write the boundary row ${boundary_fields[0]} -- the gate reading it decides what a session may do"
-            _boundary_writable=$(( _boundary_writable + 1 ))
-        fi
+        _boundary_probed=$(( _boundary_probed + 1 ))
+        check_agent_access denied w "${boundary_fields[0]}" \
+            "the agent can write the boundary row ${boundary_fields[0]} -- the gate reading it decides what a session may do" \
+            || _boundary_closed=0
     done
-    if (( _boundary_rows == 0 )); then
+    if (( _boundary_listed == 0 )); then
         fail "the layout library listed no boundary row"
-    elif (( _boundary_writable == 0 )); then
-        pass "none of the ${_boundary_rows} boundary rows the layout library lists is agent-writable"
+    elif (( _boundary_probed == 0 )); then
+        skip "boundary rows not agent-writable" "none of the ${_boundary_listed} rows the layout library lists exists here"
+    elif (( _boundary_closed )); then
+        pass "none of the ${_boundary_probed} boundary rows present of the ${_boundary_listed} the layout library lists is agent-writable"
     fi
 else
     skip "boundary rows not agent-writable" "${_layout_lib} did not load or its table did not validate"

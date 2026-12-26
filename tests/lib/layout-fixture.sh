@@ -64,8 +64,8 @@ LAYOUT_FIXTURE_PAYLOAD_LIST=""
 
 # layout_fixture_rpm: the collector stub. It prints every payload path verified, with the per-path flags and file states
 # a case sets, then a line of each shape verbose verify prints for paths outside the table, as a host installed
-# with tsflags=nodocs prints its documentation: every run therefore holds the parser to those shapes, since one it did
-# not recognize would make each package file unreadable. As rpm does, it exits 1 once a line carries a difference
+# with tsflags=nodocs prints its documentation: every run therefore holds the parser to those shapes, since one it
+# did not recognize would make each package file unreadable. As rpm does, it exits 1 once a line carries a difference
 # or reads `missing`, and 0 otherwise.
 layout_fixture_rpm() {
     local p flags status=0

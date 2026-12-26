@@ -51,12 +51,14 @@ is the vendor's; the containment is the host's.
 | field | value | read by |
 |---|---|---|
 | `npm_package` | `@openai/codex` | `ai-tools-bootstrap`, `nvm-update` — what to install |
-| `launcher` | `codex` | `ai-tools-launcher-symlink` (which link it may write), `ai-tools-run` (which executables may start a session) |
+| `launcher` | `codex` | which command name selects the agent, which launcher symlink may be written, and which executables may start a session |
 | `launcher_target` | the vendor binary's path inside the version directory, under `…/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex` | `ai-tools-bootstrap`, `nvm-update` — where `<version-dir>/bin/codex` is re-linked after each install ([providers](providers.rule.md)) |
 | `display_name` | `Codex` | the launch banner, the unit description |
 | `login_command` | `codex login --device-auth` | `ai-tools-run` — the warning after a session ends within seconds of starting, which is how a revoked login ends one (see [Quirks](#quirks)) |
+| `session_pins` | `yes` | `ai-tools-run` — the package ships `session-env.d/codex.pins.env.sh`, sourced into every session; while codex is enabled, the file missing refuses every agent's launch ([providers](providers.rule.md)) |
 | `handback` | `none` | `ai-tools-run` — the shim sweeps the project at session end (see [Handback](#handback-the-shims-sweep-is-the-guarantee-the-hooks-are-the-cadence)) |
 | `config_dir` | `.codex` | the control-plane mode/label set, and `→ ai_tools_home_t`; the pins set `CODEX_HOME` there |
+| `asset_profiles` | `[skills.portable.v1]` | the assets reconcile — the asset formats this agent implements, which decide whether an asset requiring a profile links for it ([shipped-assets](shipped-assets.rule.md)) |
 | `memory_file` | `AGENTS.md` | where the shared orientation text is linked — the global-scope instructions codex reads first ([shipped-assets](shipped-assets.rule.md)) |
 | `skills_root` | `/etc/codex/skills` | the assets reconcile and `atr admin status` — whether that path is the link to the skills view, reported, not written (see [Skills at the admin scope](#skills-at-the-admin-scope-and-the-orientation-text)) |
 | `managed_files` | `/etc/codex/requirements.toml`, `/etc/codex/managed_config.toml` | `atr status` and `atr admin status` — which live files to compare against the pristine copies under `/usr/share/ai-tools/codex/` ([providers](providers.rule.md)) |
@@ -65,11 +67,11 @@ is the vendor's; the containment is the host's.
 
 Not declared, and why: `skills_dir` and `subagents_dir`, because codex reads skills from its admin scope
 (`/etc/codex/skills`, not a directory inside `CODEX_HOME`) and its sub-agent roles are a different shape from the shared
-subagent definitions; and the three release-verification fields, because the npm channel does not publish a signed
-per-release checksum manifest. Root therefore pins the binary as installed, the `observed` tier, which satisfies
+subagent definitions; `session_env`, because every variable codex needs is a pin, so the package does not ship
+a fragment; and the three release-verification fields, because the npm channel does not publish a signed per-release
+checksum manifest. Root therefore pins the binary as installed, the `observed` tier, which satisfies
 `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY` and refuses a later change to the binary without claiming vendor provenance
-([updater](updater.rule.md)). `tests/unit/codex-package.sh`
-asserts each of these.
+([updater](updater.rule.md)). `tests/unit/codex-package.sh` asserts each of these.
 
 ## The resolution chain ends on the vendor binary, by the re-link
 
@@ -128,8 +130,7 @@ of `/usr/local/bin` is reported for this launcher exactly as for `claude` ([laun
 
 Codex reads two root-owned files from a fixed path, and the package ships both as `0644 root:root`,
 `%config(noreplace)`: an operator's edit survives an upgrade, and a newer copy lands beside it as `.rpmnew`,
-which the package's `%post` names. Each carries a header stating the codex release its keys were measured
-against and the contract in [The boundary is
+which the package's `%post` names. Each carries a header stating the contract in [The boundary is
 the host's](#the-boundary-is-the-hosts-codexs-configuration-is-not-a-security-control). Both hold to the config-header
 form ([providers](providers.rule.md)): 72 columns, and every bare key **ahead of the first table header** — a bare key
 written after one is that table's key and is silently ignored, which is how two harness runs measured a pin
@@ -149,13 +150,13 @@ on); and `allow_managed_hooks_only = true` with the `[hooks]` table makes the pa
 
 Its `[rules]` table is the **per-command deny layer**, codex's counterpart to `settings.json`'s deny groups
 ([claude-settings](claude-settings.rule.md)), and it carries **two** of that layer's three groups, held to the same
-criteria. The **irreversible VCS** rows are destruction with no undo, unprivileged, in the operator's own tree, where no
-host control refuses: `git push` with `-f`/`--force`/`--force-with-lease`/`--force-if-includes`, `git reset --hard`,
-and `git clean`. The **host-survey** rows are commands that run as the sandbox account and disclose host state beyond
-the file-read baseline: `id`, `getent`, `rpm`, `ps`, `df`, `du`, `mount`, `readlink`, `getenforce`, `matchpathcon`.
-Thirteen rows, each `decision = "forbidden"` with a justification codex surfaces in the refusal. A requirements rule
-takes `prompt` or `forbidden` and never `allow`, and the most restrictive match wins, so the table narrows a session
-and cannot widen one.
+criteria. The **irreversible VCS** rows are destruction with no undo, unprivileged, in the operator's own tree,
+where no host control refuses: `git push` with `-f`/`--force`/`--force-with-lease`/`--force-if-includes`,
+`git reset --hard`, and `git clean`. The **host-survey** rows are commands that run as the sandbox account and disclose
+host state beyond the file-read baseline: `id`, `getent`, `rpm`, `ps`, `df`, `du`, `mount`, `readlink`, `getenforce`,
+`matchpathcon`. Thirteen rows, each `decision = "forbidden"` with a justification codex surfaces in the refusal.
+A requirements rule takes `prompt` or `forbidden` and never `allow`, and the most restrictive match wins, so the table
+narrows a session and cannot widen one.
 
 The third group, the **categorical dead-ends** (`sudo`, `systemctl`, `dnf`, …), is left out: `NoNewPrivileges`
 and the confined domain refuse those already, so a row would buy a message and no mediation. The survey group is the one
@@ -219,13 +220,14 @@ An unreadable `requirements.toml` refuses the start: the loud direction.
 **A kept file is reported, never overwritten.** The package ships a pristine copy of each managed file
 under `/usr/share/ai-tools/codex/`, the manifest names both in `managed_files`, and the two status reports compare
 the live file against its copy through `ai_tools_providers__evaluate_managed_file` ([providers](providers.rule.md)):
-a file that differs prints the two consequences — codex reads the live file alone, so a key this release adds is not
-in it, and what it declares is the host's — with the copy's path, and is not counted toward the exit status, since
-an edited managed file is a supported state; a missing one is counted, since the package is then broken and a reinstall
-is the remedy. `install.sh` says the same at install time, on the kept file's own line, and gives a live file that is
-still byte-identical to the previous pristine copy this release's copy without asking, as rpm does for an unmodified
-`%config(noreplace)` file: that file was never edited, so no host choice is lost. The report is where an operator learns
-a `.rpmnew` was parked, or a from-source install kept an edit, after the install output has scrolled by.
+a file that differs prints the two consequences — codex reads the live file alone, so a key this release adds
+is not in it, and what it declares is the host's — with the copy's path, and is not counted toward the exit status,
+since an edited managed file is a supported state; a missing one is counted, since the package is then broken
+and a reinstall is the remedy. `install.sh` says the same at install time, on the kept file's own line, and gives a live
+file that is still byte-identical to the previous pristine copy this release's copy without asking, as rpm does
+for an unmodified `%config(noreplace)` file: that file was never edited, so no host choice is lost. The report is
+where an operator learns a `.rpmnew` was parked, or a from-source install kept an edit, after the install output has
+scrolled by.
 
 ## Handback: the shim's sweep is the guarantee, the hooks are the cadence
 
@@ -247,18 +249,18 @@ to codex's write tool:
 
 | event | matcher | runs | what differs from claude |
 |---|---|---|---|
-| `PostToolUse` | `.*` | `post-tool-hook.sh` | one entry for every tool: records the call (a `Bash` call carries `tool_input.command`, as claude's does), and for an `apply_patch` call hands back each file the patch names. Codex has no `Write`/`Edit` carrying a `file_path`; a write is an `apply_patch` whose `tool_input` carries the patch text (read under every spelling the vendor has used — `input`, `patch`, and the `command` key 0.154 sends, shared with `Bash` but reached only on the patch branch), so the paths come from its `*** Add File:` / `*** Update File:` / `*** Delete File:` / `*** Move to:` lines, a relative one joined to the event's `cwd`. The record carries the first path and, past one, the count |
+| `PostToolUse` | `.*` | `post-tool-hook.sh`, `timeout = 600` | one entry for every tool: records the call (a `Bash` call carries `tool_input.command`, as claude's does), and for an `apply_patch` call hands back each file the patch names. Codex has no `Write`/`Edit` carrying a `file_path`; a write is an `apply_patch` whose `tool_input` carries the patch text (read under every spelling the vendor has used — `input`, `patch`, and the `command` key 0.154 sends, shared with `Bash` but reached only on the patch branch), so the paths come from its `*** Add File:` / `*** Update File:` / `*** Delete File:` / `*** Move to:` lines, a relative one joined to the event's `cwd`. The record carries the first path and, past one, the count |
 | `Stop` | — | `session-hook.sh`, `timeout = 600` | the per-turn sweep, sized to the timeout: codex holds a `Stop` hook to its declared timeout and kills it hard past it, with no grace |
-| `SessionStart` | `startup\|resume` | `session-hook.sh session-start`, `timeout = 60` | the unbounded pass, the setgid normalization, the `.git` reclaim; the matcher selects the two sources the pass acts on, and the script holds the same line |
+| `SessionStart` | `startup\|resume` | `session-hook.sh session-start`, `timeout = 600` | the unbounded pass, the setgid normalization, the `.git` reclaim; the matcher selects the two sources the pass acts on, and the script holds the same line |
 | `SessionEnd` | — | `session-hook.sh session-end`, `timeout = 3` | codex caps `SessionEnd` at 3 s whatever is declared, so the clean-exit marker is cleared **first** and the `.git` reclaim is best-effort; the next `session-start` pass and the shim's sweep catch what the cap cut short |
 
-The interrupted-session NOTICE is emitted as `additionalContext` inside the `hookSpecificOutput` envelope, **and in no
-other key**. Codex 0.154 rejects a reply carrying the top-level `additionalContext` its own hook contract names:
-measured one shape per session, the envelope alone reads `SessionStart Completed` while the top-level key — by itself,
-or beside the envelope — reads `SessionStart Failed`, which costs the whole reply rather than the key it did not know.
-So a second spelling does not hold whichever a release reads; it loses the relay, and the shape is re-measured
-when a release moves it. `tests/unit/codex-package.sh` pins the single-key reply and drives both scripts on the payload
-key sets the harness captured; the live chain runs through the package's own path on an installed host.
+The interrupted-session NOTICE is emitted as `additionalContext` inside the `hookSpecificOutput` envelope,
+**and in no other key**. Codex 0.154 rejects a reply carrying the top-level `additionalContext` its own hook contract
+names: measured one shape per session, the envelope alone reads `SessionStart Completed` while the top-level key —
+by itself, or beside the envelope — reads `SessionStart Failed`, which costs the whole reply rather than the key it
+did not know. So a second spelling does not hold whichever a release reads; it loses the relay, and the shape is
+re-measured when a release moves it. `tests/unit/codex-package.sh` pins the single-key reply and drives both scripts
+on the payload key sets the harness captured; the live chain runs through the package's own path on an installed host.
 
 ## Skills at the admin scope, and the orientation text
 
@@ -270,11 +272,11 @@ directory → the host's own skills, kept as they are, with the shared assets li
 name left to the host. Nothing under `/etc/codex` carries a guarantee, so a host-owned entry there can only reduce
 what a session loads, never widen access. Codex lists a skill placed there to the model whether the path is a symlink
 to the shared root, a directory of per-asset symlinks, or a copy — measured, which is why the lightest link ships.
-Erasing the package removes the link to the shared root, or the managed links inside a host-owned directory, and no
-other entry. The link is deliberately not in the package's file list: a listed path would be written over whatever
-a host holds there. The manifest names the path in `skills_root`, so the assets reconcile reports a host-owned entry
-there as `agent-root-foreign` — an enable, a disable or a set upgrade does not reach codex through it — and does not
-write that path ([shipped-assets](shipped-assets.rule.md)).
+Erasing the package removes the link to the shared root, or the managed links inside a host-owned directory,
+and no other entry. The link is deliberately not in the package's file list: a listed path would be written
+over whatever a host holds there. The manifest names the path in `skills_root`, so the assets reconcile,
+which the `%post` ends on, reports a host-owned entry there as `agent-root-foreign` — an enable, a disable or a set
+upgrade does not reach codex through it — and does not write that path ([shipped-assets](shipped-assets.rule.md)).
 
 The orientation text is linked as `/opt/ai-tools/.codex/AGENTS.md`, the global-scope instructions codex reads
 before a project's own `AGENTS.md` files (`ai_tools_managed_assets__link_agent_memory`, the same non-displacing rule).
@@ -287,15 +289,16 @@ a claude-code session included, so a codex child started inside one finds its st
 writes its login (`auth.json`), its session logs and memories, its shell snapshots, and a `tmp/` tree of symlinks to its
 own binary that it appends to a tool's `PATH`. Unpinned it resolves under the `2751` home root, where the directory
 cannot be created; the `3770` config directory grants that write, and its sticky bit keeps the root-placed hooks,
-and a root-placed `auth.json`, undeletable by the session. Codex does not ship a fragment beside its pins: it does not
-carry a `CODEX_MANAGED_*` variable (the binary behaves the same without the shim's) or a credential — the API-key path
-is a root-placed `auth.json`, so there is no token to import by name — and so it has no variable that reaches its own
-sessions alone ([providers](providers.rule.md)). No Node runs in the chain, so there is no compile cache to relocate.
+and a root-placed `auth.json`, undeletable by the session. Codex does not ship a fragment beside its pins: it
+does not carry a `CODEX_MANAGED_*` variable (the binary behaves the same without the shim's) or a credential —
+the API-key path is a root-placed `auth.json`, so there is no token to import by name — and so it has no variable
+that reaches its own sessions alone ([providers](providers.rule.md)). No Node runs in the chain, so there is no compile
+cache to relocate.
 
 `auth.json` is codex's own state in its own home, the standing claude's `.claude.json` has: sandbox-owned and writable
 on the default login path, root-placed `0640 root:SANDBOX_GROUP` on the API-key path, and in neither case confidential
-against a same-UID peer — two agents under one account read each other's state, which is misdirection rather than
-escalation ([CLAUDE.md](../../CLAUDE.md), Boundaries and non-goals).
+against a same-UID peer — two agents under one account read each other's state, which is misdirection rather
+than escalation ([CLAUDE.md](../../CLAUDE.md), Boundaries and non-goals).
 
 ## The config directory's mode is the package's own to pin
 
@@ -326,15 +329,15 @@ the claude chain runs in `tests/manual/verify-live-flows.sh`.
 ## The reduced set
 
 What a codex session does not get, stated as the posture the operator buys: no codex-side sandbox and no unprivileged
-user namespace (the host's confinement is the only one); no MCP servers, no sub-agents, no plugins or marketplaces, no
-image generation; the browser-callback login unavailable (device code and an API key are); telemetry off by disposition;
-and no entrypoint provenance on the npm channel. Egress is not controlled by this package; one identity per host, since
-`auth.json` lives in the shared `CODEX_HOME`.
+user namespace (the host's confinement is the only one); no MCP servers, no sub-agents, no plugins or marketplaces,
+no image generation; the browser-callback login unavailable (device code and an API key are); telemetry
+off by disposition; and no entrypoint provenance on the npm channel. Egress is not controlled by this package; one
+identity per host, since `auth.json` lives in the shared `CODEX_HOME`.
 
 ## Quirks
 
 - **A `.rpmnew` for either managed file leaves a newly shipped key unread.** Codex reads the live file alone;
-  the `%post` names the parked copy, and the operator carries the keys over by hand.
+  the upgrade note of the transaction names the file, and the operator carries the keys over by hand.
   `ai-tools-admin system post-upgrade` names such a copy with the `sudoedit` merge that opens it beside the live file
   and does not merge it itself, since the files are TOML, not the JSON it merges. Whether or not a copy is waiting, it
   also names each key the live file lacks against the shipped copy under `/usr/share/ai-tools/codex`, with a `sudoedit`
@@ -350,8 +353,8 @@ and no entrypoint provenance on the npm channel. Egress is not controlled by thi
   out of all sessions" on chatgpt.com — answers 401 there, so the session exits 1 within seconds
   with `account/read failed during TUI bootstrap: … workspace routing discovery unauthorized (401)`.
   `codex login status` reads the cached token's own expiry alone and still reports a login. The remedy is
-  the device-code login the Codex page documents, which the shim's early-exit warning names from `login_command`; no
-  file of this project's is involved.
+  the device-code login the Codex page documents, which the shim's early-exit warning names from `login_command`;
+  no file of this project's is involved.
 
 ## Deferred
 

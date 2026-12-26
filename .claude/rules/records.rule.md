@@ -3,6 +3,7 @@ paths:
   - "src/usr/local/lib/ai-tools/records-base.lib.sh"
   - "src/usr/local/lib/ai-tools/records-tsv.lib.sh"
   - "tests/unit/records.sh"
+  - "src/usr/local/share/man/man5/ai-tools-records.5"
 ---
 
 # Record streams
@@ -14,8 +15,8 @@ and a reference decoder — is `ai-tools-records(5)`, `src/usr/local/share/man/m
 written from that page alone. This rule holds what the page does not: how the two libraries divide the work,
 and the rules a report follows when it calls them.
 
-Two shared libraries carry it, both `644 root:root`, sourced by every principal that prints a report, and neither
-sourcing `msg.lib.sh`, so a root helper sources the data layer alone:
+Two shared libraries carry it, both `644 root:root`, sourced by every principal that prints a report,
+and neither sourcing `msg.lib.sh`, so a root helper sources the data layer alone:
 
 - **`records-base.lib.sh`** is the model and the report state: the column registry `AI_TOOLS_RECORDS_BASE__COLUMNS`
   (`name:class` in stream order, the one code-side declaration of the header), the severity and subject-type token sets,
@@ -47,10 +48,10 @@ counts, and which it leaves at 0, are in [cli](cli.rule.md).
 
 ## Rules for a report calling the libraries <a id="ref-section-u5t7"></a>
 
-- **State changes run in the report's own shell.** Every `ai_tools_records_base__*` call that changes state —
-  `begin_report`, `accumulate_severity`, `write_record` — is made in the report's own shell, never inside `$(...)`,
-  a pipeline stage or the producer side of `< <(...)`, where it would update a subshell's copy that the exit status
-  never reads.
+- **State changes run in the report's own shell.** Every call that changes the report state —
+  `ai_tools_records_base__begin_report`, `ai_tools_records_base__accumulate_severity`,
+  `ai_tools_records_tsv__write_record` — is made in the report's own shell, never inside `$(...)`, a pipeline stage
+  or the producer side of `< <(...)`, where it would update a subshell's copy that the exit status never reads.
 - **A collector is read through `ai_tools_records_base__read_collector`**, which runs it in a process substitution,
   writes its lines into the caller's array and its exit status into the caller's variable. The consumer loops
   over the array after the call, in the report's own shell, and writes a non-zero status as an `error` row. A `wait`
@@ -63,9 +64,9 @@ counts, and which it leaves at 0, are in [cli](cli.rule.md).
 - **A command that changes the host is not run again.** `system layout reconcile` reads `ai_tools_layout__reconcile`
   under a deadline and prints each line as it arrives, so it keeps its own descriptor: the PID is saved on the statement
   that opens the substitution (`exec {fd}< <(reconcile); pid=$!`) and waited for once the lines are read, since a bare
-  `wait $!` after a loop whose body opened another substitution returns that inner one's status. A status bash did not
-  return reads there as a failed run. `tests/unit/pipefail-readers.sh` fails on any other `wait` its scanner ties
-  to a process substitution's PID and whose status is read; the scanner reads source text, and its header states
+  `wait $!` after a loop whose body opened another substitution returns that inner one's status. A status bash
+  did not return reads there as a failed run. `tests/unit/pipefail-readers.sh` fails on any other `wait` its scanner
+  ties to a process substitution's PID and whose status is read; the scanner reads source text, and its header states
   the forms it does not follow ([tests](tests.rule.md)).
 - **Records cross between a collector and its consumer in the internal framing**, which keeps every field exact: each
   field `ENC`-encoded, fields tab-separated, one record per line feed. The consumer decodes each field
@@ -73,9 +74,8 @@ counts, and which it leaves at 0, are in [cli](cli.rule.md).
   an `error` row. A collector that reads paths reads them NUL-separated (`find -print0`, `read -d ''`), so a name
   holding a line feed reaches the encoder whole. `projects inspect`, the claim's owner-side read, is a collector of this
   kind run as another account: the claim runs the CLI's own file through `sudo -u <owner>` and decodes its stream
-  ([cli](cli.rule.md)). The post-upgrade collectors are the exception: they keep the line
-  and `|` framing the interactive report reads them with, and their header states what a planted name costs — extra
-  rows, which add findings to a run and do not make one read as clean.
+  ([cli](cli.rule.md)). `system post-upgrade` walks its directories NUL-separated in its own shell and keeps each path
+  in an array, so a name holding a line feed or a `|` is one row and one command.
 - **A line an upstream tool prints that the parser does not recognize is an `error` row, not a guess.** Line output
   (`restorecon -v`) is ambiguous for a path holding a line feed, which is why a claim verifies each path it reports
   on its own rather than trusting the scan's text.

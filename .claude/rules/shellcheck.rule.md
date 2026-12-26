@@ -6,6 +6,7 @@ paths:
   - "tools/**/*.sh"
   - "install.sh"
   - ".shellcheckrc"
+  - ".github/workflows/ci.yml"
 ---
 
 # ShellCheck baseline and conventions
@@ -13,6 +14,10 @@ paths:
 Every shell source under `src/`, `packaging/`, `selinux/` and `tools/`, and `install.sh`, is `bash` and lints
 under ShellCheck (0.10) with the repository configuration; CI's `shellcheck` job holds those trees to it. This rule
 states that configuration, the cross-library following it turns on, and the findings the code keeps by idiom.
+
+`bash tools/checkers/shellcheck-baseline.sh` is the job's command and a branch's. It lints every tree of the baseline
+and not the changed files, because the following reports a name one library adds in a consumer the change did not touch,
+and it lints the trees one after another, without a `--severity` override.
 
 `tests/` is outside that baseline. A test file writes an assertion as `condition && pass … || fail …`, which is `SC2015`
 at each one, and hands `bash -c` a quoted body, which is `SC2016`. The early-exit reader rule is held over `tests/`
@@ -42,29 +47,32 @@ by its own checker ([A reader that exits early fails its pipeline](#a-reader-tha
 The `source` directives are lint-only; the runtime load gates. A missing critical library fails closed. `conf.lib.sh`
 shows the three shapes that takes, chosen by what the consumer loses without it: `providers.lib.sh` **requires** it
 (without the shared grammar and the trust predicate it can neither parse a manifest nor tell a trusted input
-from a planted one), so it returns non-zero and does not define any resolver, and each consumer loads it
-as `source … && declare -F <resolver>` and does not resolve any provider on failure — `ai-tools-bootstrap` provisions
-Node alone, `ai-tools-launcher-symlink` refuses to repoint; `operator.lib.sh` fails closed *by consequence* — no parser
-means no operators resolved, and "no owner" already stops a handback; `skip-dirs.lib.sh` fails **soft**, keeping its
-compiled-in defaults, because a skip list is a walk-cost optimization and not an access boundary, so the worst case is
-a slower walk rather than a widened boundary. The launch wrapper and the CLI verify `safe-paths.lib.sh`'s guard
-functions and `die` otherwise; the root helpers bare-`source` it under `set -e`; every helper that changes a tree
-refuses when `secret-patterns.lib.sh` will not load or the operator's pattern file cannot be read, each at the status
-[ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6) states; and `msg.lib.sh` is required the same way — it
-carries the yes/no decisions (`ai_tools_msg__confirm`), so its consumers refuse rather than run through a private
-fallback, with `session-sweep.lib.sh` the one emit-only exception (see [safe-paths](safe-paths.rule.md),
-[secret-handling](secret-handling.rule.md), [messaging](messaging.rule.md), and the fail-closed invariant in the root
-`CLAUDE.md`). The logger (`log.lib.sh`) and the owner resolver (`operator.lib.sh`) carry faithful fallbacks for their
-pure-logging/resolving consumers, because they log or resolve rather than gate — a missing one degrades output or yields
-"no owner" (which stops the operation), never a bypassed security decision. The exception is the three helpers
-that print an agent-named path to a terminal (`ai-tools-chown`, `ai-tools-lockdown`, `ai-tools-reclaim`): there
-`log.lib.sh` also supplies the input sanitizer (`ai_tools_log__sanitize`), a security function, so they require it
-fail-closed (`exit 1` if it will not load) rather than degrade to emitting a path raw — see [logging](logging.rule.md).
+from a planted one), so it returns non-zero and does not define any resolver, and a program that loads it probes
+for a resolver before it resolves a provider — `ai-tools-bootstrap` and `nvm-update` end the run,
+`ai-tools-launcher-symlink` refuses to repoint ([providers](providers.rule.md) names how each program loads it);
+`operator.lib.sh` fails closed *by consequence* — no parser means no operators resolved, and "no owner" already stops
+a handback; `skip-dirs.lib.sh` fails **soft**, keeping its compiled-in defaults, because a skip list is a walk-cost
+optimization and not an access boundary, so the worst case is a slower walk rather than a widened boundary. The launch
+wrapper and the CLI verify `safe-paths.lib.sh`'s guard functions and `die` otherwise; the root helpers bare-`source` it
+under `set -e`; every helper that changes a tree refuses when `secret-patterns.lib.sh` will not load or the operator's
+pattern file cannot be read, each at the status [ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6) states;
+and `msg.lib.sh` is required the same way — it carries the yes/no decisions (`ai_tools_msg__confirm`), so its consumers
+refuse rather than run through a private fallback, apart from the best-effort loads
+[ref-section-k3m9](messaging.rule.md#ref-section-k3m9) names, `session-sweep.lib.sh` and `ai-tools-stop` among them (see
+[safe-paths](safe-paths.rule.md), [secret-handling](secret-handling.rule.md), [messaging](messaging.rule.md),
+and the fail-closed invariant in the root `CLAUDE.md`). The logger (`log.lib.sh`) and the owner resolver
+(`operator.lib.sh`) carry faithful fallbacks for their pure-logging/resolving consumers, because they log or resolve
+rather than gate — a missing one degrades output or yields "no owner" (which stops the operation), never a bypassed
+security decision. A program that prints agent-influenced text to a terminal also needs the input sanitizer `log.lib.sh`
+supplies (`ai_tools_log__sanitize`), a security function: `ai-tools-chown`, `ai-tools-lockdown`, `ai-tools-reclaim`,
+`ai-tools-audit` and `ai-tools-bootstrap` require the library fail-closed (`exit 1` if it will not load), so none
+of them emits a path raw, and `ai-tools-stop` and the CLI load it best-effort and carry a sanitizer inline — see
+[logging](logging.rule.md).
 
 ## Accepted findings
 
-These stay reported and are correct as written; the rationale lives here so the code does not need a per-line disable
-for them.
+These are disabled in `.shellcheckrc` and are correct as written; the rationale lives here so the code does not need
+a per-line disable for them.
 
 - **SC2053** — unquoted right-hand side of `==` in `[[ ]]`. The secret-name and protected-path loops match a value
   against a *pattern* (`[[ "${base}" == ${pat} ]]`), and the operand arrangement is the secure one: the variable,
@@ -88,6 +96,9 @@ the exit status) and a suspected line is tried alone in `bash -c 'set -euo pipef
   `local`'s status and hides the failure instead. `shopt -p <option>` is the common case: it exits non-zero whenever
   the option is off. Where the next line is the check, the substitution ends in `|| true` (`secret-patterns.lib.sh`,
   `nvm-update.sh`'s version lookup).
+- **A function takes the status of its last command.** One that ends on `[[ … ]] && cmd` returns 1 where the test is
+  false, so a call of its own, or an assignment that captures it, ends the script. The function closes on `return 0`,
+  or the call is guarded.
 - **A failed `$(< file)` ends a `set -e` shell whatever follows it.** `x="$(< missing)" || return 1` prints bash's error
   and exits the script before the `||` is read (bash 5.2), where `x="$(cat missing)" || return 1` takes the branch.
   A read that may fail keeps a readability test ahead of it (`ai-tools-stop.sh`'s `pid_start_time`), and one reached
@@ -95,6 +106,15 @@ the exit status) and a suspected line is tried alone in `bash -c 'set -euo pipef
 - **A redirection on a bare `exec` stays in force.** `exec {fd}< file 2>/dev/null` sends the shell's own stderr
   to `/dev/null` for the rest of the script; `{ exec {fd}< file; } 2>/dev/null` scopes it to the open
   (`ai-tools-chown.sh`).
+- **A `read` that splits a line into fields splits on the caller's `IFS`.** A library is sourced into scripts that set
+  `IFS=$'\n\t'` (`ai-tools.sh`, `ai-tools-launch.sh`, `nvm-update.sh`, `install.sh`), where `read -r first second`
+  and `read -ra list` leave a space-separated line whole in the first field. A library's splitting `read` names its
+  separator on the command (`IFS=' ' read -ra …`), or the function its reads run beneath declares `local IFS`
+  (`sessions.lib.sh`'s reader entry, `ai_tools_msg__wrap`).
+- **`!` does not invert a compound command whose own redirection failed.** `if ! { :; } > /dev/tty; then` skips its
+  `then` where there is no terminal, as it does where there is one, since bash 5.2 leaves the status of the failed
+  redirection as it is. `if { :; } > /dev/tty; then … else … fi` tells the two apart, and so does `!` over a simple
+  command.
 - **An `EXIT` trap runs after the function that set it returns.** A trap expanding that function's `local` then aborts
   under `set -u`, at cleanup and before the cleanup runs, so a path a trap removes is a script global.
 
@@ -122,8 +142,8 @@ the bound on a stream that must not be read to its end. `tests/unit/pipefail-rea
   (`>&"${fd}" || true`), so a real write error surfaces (`SC2261` cleared). Following also surfaced set-but-unread
   assignments — the `skip-dirs` fallback stubs and a `relabel` fallback branch — removed at the source.
 - **Rationale is centralized.** The repo-wide settings and the accepted findings are documented here. An inline
-  `# shellcheck disable=` is reserved for a local one-off with its own reason comment: the `safe-paths`-style `SC2034`
-  exports, and the single-quoted `sed` regex in `ai-tools-safedir.sh` whose `$`/`()` are literal metacharacters
-  (`SC2016`).
+  `# shellcheck disable=` is reserved for a local one-off with its own reason comment, such as the `safe-paths`-style
+  `SC2034` exports and the `SC2016` on a single-quoted `jq`, `sed` or inner-shell program whose `$` is the program's
+  own.
 - **A new finding is reviewed, not auto-accepted.** A code outside the accepted set, or an accepted code in a context
   where its rationale does not hold, is a signal to read the code.

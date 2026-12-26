@@ -19,8 +19,11 @@ a refused launch, an agent started from inside another session. It exits 4
 when anything is reported and 5 when a source could not be read, so it works
 from `cron` or a login banner without its output being parsed; an incomplete
 run names the source it could not read instead of reporting a clean window.
-Findings from the root-only files and refusals from the session's own journald
-tag are reported **separately**, because only the first is a trail the agent
+The launch refusals and the kernel's records are read up to a limit, oldest
+first. A section that stopped there prints the command that reads its whole
+window, and the run exits 4, or 5 where a source could not be read. Findings
+from the root-only files and refusals from the session's own journald tag are
+reported **separately**, because only the first is a trail the agent
 cannot write.
 
 Run it as yourself: it reads the trails through a root-only helper over `sudo`,
@@ -40,11 +43,11 @@ sudo ausearch -m AVC -ts today | grep -A8 'granted.*execute_no_trans'   # raw
 ```
 
 The SELinux policy writes the record: the confinement module audits the one
-access such a start takes, so the kernel logs it and your own launches are not
-in it. No audit rule file is installed. `atr audit` names the agent for each
-record and lists them; it also says plainly when it could not make the reading
-— no audit daemon running, the policy not loaded, or a policy older than
-the rule — rather than showing an empty window.
+access such a start takes, so the kernel logs it and your own launches
+are not in it. No audit rule file is installed. `atr audit` names the agent
+for each record and lists them; it also says plainly when it could not make
+the reading — no audit daemon running, the policy not loaded, or a policy older
+than the rule — rather than showing an empty window.
 
 An agent also re-runs its own binary to reach a tool it bundles — Codex
 to apply an edit, Claude Code to search files — and those records are counted
@@ -92,6 +95,7 @@ sudo journalctl -t ai-tools-hook -o json _UID="$(id -u ai-tools)" | jq
 ```bash
 sudo journalctl -t ai-tools-chown _UID=0                  # the ownership-restore helper
 sudo journalctl -t ai-tools-lockdown _UID=0 -p warning    # the secret lockdown
+sudo journalctl -t ai-tools-secrets _UID=0               # a lock or unlock of named paths
 sudo journalctl -t ai-tools-handback _UID=0               # the privilege bridge (one line per request)
 sudo journalctl -t ai-tools-run _UID="$(id -u ai-tools)"  # session launches
 sudo journalctl -t ai-tools _UID="$(id -u)"               # the CLI (project created, sandbox created, …)

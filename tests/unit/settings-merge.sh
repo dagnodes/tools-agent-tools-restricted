@@ -100,8 +100,9 @@ else
     fail "the permission arrays changed -- a merge must not decide what may run"
 fi
 
-# Host tuning is the whole reason the file is kept, so it must survive a merge verbatim: a relaxed deny entry (the
-# documented case, alongside an enabled SELinux group) and an added env key, states an upgrade must not quietly revert.
+# Host tuning is the whole reason the file is kept, so it must survive a merge verbatim: a relaxed deny entry
+# (the documented case, alongside an enabled SELinux group) and an added env key, states an upgrade must not quietly
+# revert.
 tuned="${TESTDIR}/tuned.json"
 mk_stale "${tuned}"
 jq '.permissions.deny -= ["Bash(rpm)"] | .env.SITE_PROXY = "http://proxy.example:3128"' \
@@ -224,6 +225,16 @@ if [[ "${backup_path}" =~ \.[0-9]{8}-[0-9]+\.bak$ ]]; then
     pass "the backup is date-stamped, so successive installs do not overwrite each other"
 else
     fail "the backup is not date-stamped: ${backup_path}"
+fi
+
+# Without that copy the merge does not run: the file keeps its bytes and the refusal names the step.
+unsaved="${TESTDIR}/unsaved.json"; mk_stale "${unsaved}"; original="$(cat "${unsaved}")"
+report="$(ai_tools_conf__write_backup() { return 1; }; merge_report "${unsaved}" "${SHIPPED}"
+    printf 'backup status: %s\n' "${AI_TOOLS_SETTINGS_MERGE__BACKUP_STATUS}")"
+if [[ "${report}" == "refused: no backup of the file could be written"*"backup status: 1" && "$(cat "${unsaved}")" == "${original}" ]]; then
+    pass "a merge whose backup could not be written is refused, the file as it was"
+else
+    fail "a merge without its backup: ${report}"
 fi
 
 # A no-op must not litter: a backup beside an unchanged file would imply an edit that never was.
@@ -350,5 +361,48 @@ an empty ask list|.permissions.ask = []|"ask": [[]
 no permissions object|del(.permissions)|^[{]
 nothing but an empty object|{}|^[{]
 EOF
+
+# The event and the command of each hook the merge adds or removes, and of each it reads as declared otherwise, are two
+# values each, so a command holding a tab or a line feed reaches a caller whole. tab_hooks <command>...: a settings
+# object declaring each command under the PostToolUse matcher X.
+tab_hooks() {
+    jq -n '{hooks: {PostToolUse: [{matcher: "X", hooks: [$ARGS.positional[] | {type: "command", command: .}]}]}}' \
+        --args "$@"
+}
+tab_shipped="${TESTDIR}/tab-shipped.json"; tab_live="${TESTDIR}/tab-live.json"
+tab_hooks $'example\tfirst' $'example\nsecond' > "${tab_shipped}"; printf '{}\n' > "${tab_live}"
+status=0; ai_tools_settings_merge__merge_hook_declarations "${tab_live}" "${tab_shipped}" >/dev/null 2>&1 || status=$?
+if (( status == 0 )) && [[ "${AI_TOOLS_SETTINGS_MERGE__ADDED_EVENTS[*]}" == "PostToolUse PostToolUse" \
+        && "${AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS[0]}" == $'example\tfirst' \
+        && "${AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS[1]}" == $'example\nsecond' ]]; then
+    pass "the merge names each added hook's event and command as two values, a tab and a line feed kept"
+else
+    fail "the added hooks' values (status ${status}): $(printf '%q ' "${AI_TOOLS_SETTINGS_MERGE__ADDED_COMMANDS[@]-}")"
+fi
+tab_hooks example example example > "${tab_live}"; tab_hooks example > "${tab_shipped}"
+status=0; ai_tools_settings_merge__merge_hook_declarations "${tab_live}" "${tab_shipped}" >/dev/null 2>&1 || status=$?
+if (( status == 0 )) && [[ "${#AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS[@]}" == 2 \
+        && "${AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS[*]}" == "example example" ]]; then
+    pass "a command declared three times under one matcher is two removed repeats"
+else
+    fail "the removed repeats (status ${status}): ${AI_TOOLS_SETTINGS_MERGE__REMOVED_COMMANDS[*]-}"
+fi
+jq '.hooks.PostToolUse[0].hooks[] |= . + {timeout: 5}' <(tab_hooks $'example\tfirst' $'example\tsecond') > "${tab_shipped}"
+tab_hooks $'example\tfirst' $'example\tsecond' > "${tab_live}"
+declare -a hook_events=() hook_commands=() hook_details=()
+if ai_tools_settings_merge__find_hook_differences hook_events hook_commands hook_details "${tab_live}" "${tab_shipped}" \
+        && [[ "${#hook_events[@]}" == 2 && "${hook_commands[0]}" == $'example\tfirst' \
+              && "${hook_commands[1]}" == $'example\tsecond' && "${hook_details[0]}" == *"differing attributes: timeout" ]]; then
+    pass "two commands that differ after a tab are two differences, each command whole"
+else
+    fail "the differences of two tabbed commands: $(printf '%q ' "${hook_commands[@]-}")"
+fi
+printf '{\n' > "${tab_live}"
+if ! ai_tools_settings_merge__find_hook_differences hook_events hook_commands hook_details "${tab_live}" "${tab_shipped}" \
+        && (( ${#hook_events[@]} == 0 )); then
+    pass "a file that is not JSON fails the comparison with the arrays empty"
+else
+    fail "a comparison over a file that is not JSON read as complete"
+fi
 
 finish

@@ -10,13 +10,33 @@ by hand, and what the daily toolchain update does to a session already running.
 sudo dnf upgrade --refresh 'ai-tools*'
 ```
 
-Upgrade in place, without a `dnf remove` first. `--refresh` forces a metadata
-refresh: root's DNF cache is separate from your user's and can predate
-a just-published release, so a plain `dnf upgrade` may report "Nothing to do"
-on a stale cache even when `dnf list` — reading a newer cache — already shows
-the new version. The command moves every **installed** ai-tools package
-to the new version, and a host running `dnf-automatic` does the same unattended
-once its cache refreshes on schedule.
+Upgrade in place, without a `dnf remove` first: a removal ends every running
+session, an upgrade
+does not ([ref-section-a3j2](from-source.md#ref-section-a3j2)). `--refresh`
+forces a metadata refresh: root's DNF cache is separate from your user's
+and can predate a just-published release, so a plain `dnf upgrade` may report
+"Nothing to do" on a stale cache even when `dnf list` — reading a newer cache —
+already shows the new version. The command moves every **installed** ai-tools
+package to the new version, and a host running `dnf-automatic` does the same
+unattended once its cache refreshes on schedule. To stay on the installed
+version, hold the packages with `dnf`'s `versionlock` plugin
+or an `excludepkgs` line in `/etc/dnf/dnf.conf`. A hold does not cover Node
+and the agents' npm packages, which [update on their
+own](#the-agent-toolchain-updates-on-its-own).
+
+## What an upgrade leaves for you
+
+```text
+ai-tools: left to review after this transaction: /etc/ai-tools/operator.conf -- run: atr admin system post-upgrade
+```
+
+An upgrade keeps every configuration file you edited, so what the new version
+adds to one waits for you. Once the packages are in place, `dnf` prints one
+line naming each file that needs you, and `atr admin system post-upgrade` shows
+what each one needs and offers the changes it can make. A line that says a file
+could not be checked, or that the check did not complete, names the same
+command, which prints the reason. The line comes back on each `ai-tools`
+transaction until no file needs you.
 
 ## Add a package the upgrade will not
 
@@ -30,6 +50,28 @@ until you add it once:
 rpm -q ai-tools-selinux || sudo dnf install ai-tools-selinux
 ```
 
+## A registry that does not sign after 0.32
+
+```bash
+sudo journalctl _SYSTEMD_USER_UNIT=nvm-update.service _UID="$(id -u ai-tools)" \
+    --grep 'could not verify npm signatures'
+```
+
+From 0.32, the toolchain update and `atr admin system bootstrap` stop
+where the npm registry signatures of the toolchain cannot be verified,
+where an earlier release went on with a warning. A host where that command
+finds the line before the upgrade stops updating at this release: `atr status`
+reports the update skipped and names the reason. Where the registry
+or the mirror the host installs from does not sign its packages, declare it
+in `/etc/ai-tools/operator.conf` before the upgrade:
+
+```text
+AI_TOOLS_REQUIRE_NPM_SIGNATURES=no
+```
+
+A run that stops this way leaves each enabled agent's launcher where it was.
+An invalid signature stops a run at either setting.
+
 ## A host without SELinux confinement after 0.30
 
 ```bash
@@ -41,10 +83,10 @@ with SELinux disabled or without the `ai_tools` policy, where an earlier
 release started the session with file permissions alone and a warning.
 The shipped `/etc/ai-tools/operator.conf` sets `yes`, a file without the key
 reads the same, and an upgrade keeps the file you have. On such a host, enable
-SELinux in enforcing mode and install `ai-tools-selinux`. A container, where
-SELinux reads `Disabled`, declares itself DAC-only instead, with the commands
-in [SELinux confinement](../system/selinux.md); run them before the upgrade,
-and its launches go on without a refusal.
+SELinux in enforcing mode and install `ai-tools-selinux`. A container,
+where SELinux reads `Disabled`, declares itself DAC-only instead,
+with the commands in [SELinux confinement](../system/selinux.md); run them
+before the upgrade, and its launches go on without a refusal.
 
 An `ai-tools` command spelled as an option in an earlier release
 (`--project-claim`) still runs and prints a notice naming the preferred
@@ -88,12 +130,16 @@ The command lists every path the stack installs with the owner, mode, ACL
 and SELinux type it carries now and names each that drifted. An upgrade,
 a source install, the provisioning run and the entrypoint relabel each run
 `atr admin system layout reconcile`, which restores a drifted entry and logs
-every change under the journal tag `ai-tools-layout`. A mode an upgrade
-or a hand edit changed is restored by the next of those runs, without a step
-of yours. A file whose content is not the package's, or that another account
-owns or can write, is reported and left as it is, with the command
-that restores it. `man ai-tools-admin` lists every state the reconcile leaves
-to you.
+every change under the journal tag `ai-tools-layout`. A drifted directory
+or link, and a file whose mode or ACL is narrower than the one the layout
+lists, are restored by the next of those runs, without a step of yours. A file
+whose content is not the package's, that another account owns, or whose mode
+or ACL lets another account write it, is reported and left as it is,
+with the commands that restore or replace it once you have reviewed the file.
+Where the report cannot show that the directories on the file's path are safe
+to act through, or cannot choose a name for the saved copy, it names
+what to review and does not print a command for the file. `man ai-tools-admin`
+lists every state the reconcile leaves to you.
 
 ## 0.24.0: the skills move to the asset set core <a id="ref-section-y5t4"></a>
 
@@ -121,8 +167,8 @@ the merge it offers.
 What the move gives you:
 
 - **A skill update reaches your host on its own.**
-  `sudo dnf upgrade ai-tools-assets-sets-core` brings a newer text without
-  a base release. A host that installed the set under its former name,
+  `sudo dnf upgrade ai-tools-assets-sets-core` brings a newer text
+  without a base release. A host that installed the set under its former name,
   `ai-tools-assets-core`, moves to `ai-tools-assets-sets-core`
   on `sudo dnf upgrade`; the plugin the set carries keeps the name
   `ai-tools-assets-core`.
@@ -158,21 +204,22 @@ so an install runs the enable once ([Install](index.md)).
 Node and each enabled agent's npm package are updated on a daily timer running
 in the sandbox account's own systemd instance. That is a separate mechanism
 from `dnf upgrade`, which moves this project's own packages: the timer moves
-the toolchain they run the agent with. Each run installs the current release
+the toolchain they run the agent with. Each run verifies the npm registry
+signatures of the toolchain in use, installs the current release
 under `/opt/ai-tools` with every package's install scripts held back, verifies
-the toolchain's npm registry signatures, and only once that verification passes
-runs those scripts and repoints each agent's launcher at the new binary —
-so a toolchain that does not verify leaves the previous, verified one in place,
-and no code from the unverified one has run.
+its signatures again, and only once that verification passes runs those scripts
+and repoints each agent's launcher at the new binary — so a run
+that cannot verify leaves each enabled agent's launcher where it was, and none
+of the unverified packages' install scripts has run.
 
 Two consequences reach an operator:
 
-- **A session already running stays on the version it launched with**,
-  for the whole of its lifetime. The next session you start resolves
+- **A session already running stays on the version it launched
+  with**, for the whole of its lifetime. The next session you start resolves
   the repointed launcher and runs the new Node.
-- **A Node version some live process is still running from is kept.** The prune
-  defers it to the next cycle rather than removing a toolchain tree
-  out from under a running session.
+- **A Node version a launcher or a live process still runs from is kept.**
+  The prune keeps it for a later run, so no agent or running session loses
+  the toolchain it runs from.
 
 `atr status` reports when the update last ran and how it ended
 ([System](../system/index.md)).
@@ -186,8 +233,8 @@ ai-tools-selinux: NOTE an agent entrypoint among the paths listed takes its type
 
 An upgrade of `ai-tools-selinux` restores the SELinux labels of the trees it
 covers, the ones the agent's account writes into included: the toolchain, its
-caches, each agent's config directory and the sandbox clones. Sessions do not
-need to end first; the restore runs beside them
+caches, each agent's config directory and the sandbox clones. Sessions
+do not need to end first; the restore runs beside them
 ([ref-section-e6c6](../../.claude/rules/cli.rule.md#ref-section-e6c6)).
 
 The notes name files the restore leaves as they are because each has a second

@@ -59,21 +59,35 @@ else
             verify_judge "verify ${u}" "${out}"
         fi
     done
-    # User units verify against the `--user manager` context, so run as the sandbox account with its runtime dir.
+    # User units verify against the `--user manager` context, so run as the sandbox account with a runtime dir.
     # `systemd-analyze --user` as root has no XDG_RUNTIME_DIR and fails the RuntimeDirectory lookup -- that is
-    # the caller's missing context, not a unit defect.
+    # the caller's missing context, not a unit defect. The directory is this file's own: systemd-analyze 257 binds
+    # a socket at systemd/private in it (systemd issue 36540), and over the live one it leaves the running manager
+    # without the name `systemctl --user` reaches it by, until the manager re-executes. The row after the verifies holds
+    # the live name to the socket it had.
     if [[ -z "${SANDBOX_UID}" || ! -d "/run/user/${SANDBOX_UID}" ]]; then
         skip "verify nvm-update user units" "${SANDBOX_USER}'s --user instance not reachable"
     else
+        live_socket="/run/user/${SANDBOX_UID}/systemd/private"
+        live_socket_before="$(stat -c '%i %W' "${live_socket}" 2>/dev/null || true)"
+        verify_runtime=""; mk_fixture_dir verify_runtime /run verify-runtime
+        chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${verify_runtime}"
         for u in "${SHIPPED_USER_UNITS[@]}"; do
             if out="$(sudo -u "${SANDBOX_USER}" \
-                          XDG_RUNTIME_DIR="/run/user/${SANDBOX_UID}" \
+                          XDG_RUNTIME_DIR="${verify_runtime}" \
                           systemd-analyze --user verify "${USERUNITDIR}/${u}" 2>&1)"; then
                 pass "verify ${u} (--user)"
             else
                 verify_judge "verify ${u} (--user)" "${out}"
             fi
         done
+        if [[ -z "${live_socket_before}" ]]; then
+            skip "the verify leaves the live manager its socket" "${SANDBOX_USER}'s manager has no socket at ${live_socket}"
+        elif [[ "$(stat -c '%i %W' "${live_socket}" 2>/dev/null || true)" == "${live_socket_before}" ]]; then
+            pass "the verify leaves the live manager the socket systemctl --user reaches it by"
+        else
+            fail "the verify replaced ${live_socket}, so systemctl --user no longer reaches ${SANDBOX_USER}'s manager -- run: sudo systemctl --user -M ${SANDBOX_USER}@.host daemon-reexec"
+        fi
     fi
 fi
 
@@ -85,9 +99,9 @@ section "No --user unit carries a mount-namespace option"
 # requires owner 0, so the updater reads root-owned manifests as nobody-owned and resolves NO agent. nvm-update.sh ends
 # that run as a fault, so the state is reported once it exists; this check keeps it from existing.
 #
-# It is a text check rather than a runtime one because the unit starts either way: `systemd-analyze verify` does not
-# report the option, and RestrictNamespaces= does not prevent it (it filters the payload's own unshare/clone/setns,
-# which systemd installs after building the namespace), so the unit file is where it is catchable.
+# It is a text check rather than a runtime one because the unit starts either way: `systemd-analyze verify`
+# does not report the option, and RestrictNamespaces= does not prevent it (it filters the payload's own
+# unshare/clone/setns, which systemd installs after building the namespace), so the unit file is where it is catchable.
 #
 # The check covers EVERY `--user unit` this project ships, not the one where this was found, because the property
 # belongs to the manager rather than to the updater. A unit another package installs beside them is that package's
@@ -128,8 +142,8 @@ section "The updater unit confines its payload"
 
 # NoNewPrivileges=yes and RestrictNamespaces=yes on nvm-update.service: a package install script running as the sandbox
 # account does not gain privilege through a setuid binary and cannot create its own user namespace (providers.rule.md,
-# ref-section-x4z9). A text check, like the mount-namespace check: the manager reads the directives whether or not
-# the payload exercises them.
+# ref-section-x4z9). A text check, like the mount-namespace check: the manager reads the directives
+# whether or not the payload exercises them.
 if [[ ! -f "${USERUNITDIR}/nvm-update.service" ]]; then
     skip "nvm-update.service confines its payload" "not installed in ${USERUNITDIR}"
 else
@@ -146,8 +160,8 @@ section "Enablement in the correct instance"
 
 # (1) Handback socket: enabled AND active in the system instance (the privilege bridge the hooks reach). is-enabled is
 # asserted on its own because the enable comes from the shipped preset (85-ai-tools.preset) -- a package that ships it
-# disabled leaves the handback silently dead (the class of bug where a source install worked but the RPM did not),
-# which this catches even if the socket happens to be started by hand.
+# disabled leaves the handback silently dead (the class of bug where a source install worked but the RPM
+# did not), which this catches even if the socket happens to be started by hand.
 if systemctl is-enabled ai-tools-handback.socket >/dev/null 2>&1; then
     pass "ai-tools-handback.socket is enabled (system, via preset)"
 else

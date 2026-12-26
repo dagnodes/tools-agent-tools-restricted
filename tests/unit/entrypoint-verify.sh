@@ -34,8 +34,8 @@ fi
 source "${LIB}"
 
 # The stamp accessors, which is how ai-tools.status reads the label record this library writes. Loaded here
-# so the round-trip is asserted through the REAL reader rather than a local one: the record and the reader are only
-# worth anything if they agree on the grammar.
+# so the round-trip is asserted through the REAL reader rather than a local one: the record and the reader
+# are only worth anything if they agree on the grammar.
 readonly SERVICES_LIB="/usr/local/lib/ai-tools/services.lib.sh"
 # shellcheck source=/dev/null
 source "${SERVICES_LIB}" 2>/dev/null || true
@@ -57,7 +57,7 @@ done <<EOF
 ${SHA_A}|${SHA_A}|ok|0|matching checksums
 ${SHA_A}|${SHA_B}|mismatch|1|different checksums are the tamper signal
 |${SHA_A}|unpinned|2|nothing has verified this entrypoint yet
-${SHA_A}||unreadable|2|the entrypoint could not be hashed
+${SHA_A}||unreadable|2|the entrypoint could not be hashed, which the launch refuses
 |||unpinned|2|neither side present errs toward unpinned, never mismatch
 notahash|${SHA_A}|unpinned|2|a malformed pin reads as absent, not as a checksum
 ${SHA_A}|notahash|unreadable|2|a malformed observation never compares equal
@@ -184,9 +184,9 @@ for bad in "../../etc/passwd" "a/b" ".." "" "a b"; do
     fi
 done
 
-# A result outside the vocabulary is refused rather than filed: ai-tools.status reports an unrecognised RESULT as "no
-# labelling recorded", so a typo would read as a host that has never relabelled instead of as the outcome it meant
-# to record.
+# A result outside the vocabulary is refused rather than filed: ai-tools.status reports an unrecognised RESULT
+# as "no labelling recorded", so a typo would read as a host that has never relabelled instead of as the outcome it
+# meant to record.
 mktestdir
 AI_TOOLS_ENTRYPOINT_LABEL_DIR="${TESTDIR}/labels"
 for bad_result in "" "OK" "success" "failed;id"; do
@@ -213,8 +213,8 @@ else
         pass "the sandbox account cannot write a label record (root-only by construction)"
     fi
 
-    # Written in the stamp grammar, so ai-tools.status reads it through the same accessors as the pin rather than
-    # a second reader that could drift.
+    # Written in the stamp grammar, so ai-tools.status reads it through the same accessors as the pin rather
+    # than a second reader that could drift.
     if ai_tools_entrypoint_verify__write_label claude-code failed rule-not-registered \
        && [[ "$(ai_tools_services__read_stamp_field "$(ai_tools_entrypoint_verify__get_label_path claude-code)" RESULT)" == failed \
              && "$(ai_tools_services__read_stamp_field "$(ai_tools_entrypoint_verify__get_label_path claude-code)" REASON)" == rule-not-registered \
@@ -246,14 +246,14 @@ fi
 
 # ── Pin reuse: answering from the pin instead of refetching the signed manifest ───────────────
 # The unattended callers (the relabel watcher, the agent package's %post) may skip the fetch and the gpgv when no input
-# that decides the verdict has changed. Every assertion here targets a way that shortcut could answer a question it was
-# not asked -- which is the only way it can fail open, since a reused verdict is indistinguishable from a fresh one
+# that decides the verdict has changed. Every assertion here targets a way that shortcut could answer a question it
+# was not asked -- which is the only way it can fail open, since a reused verdict is indistinguishable from a fresh one
 # to everything downstream.
 section "entrypoint-verify: pin reuse (unit)"
 
 # Asserted only when the deployed library actually carries the predicate. Without this guard an absent function exits
-# 127, which every negative case would read as a correct refusal -- the section would report green while testing no
-# behaviour at all.
+# 127, which every negative case would read as a correct refusal -- the section would report green while testing
+# no behaviour at all.
 if ! declare -F ai_tools_entrypoint_verify__is_pin_reusable >/dev/null 2>&1 \
         || ! declare -F ai_tools_entrypoint_verify__calculate_inputs_digest >/dev/null 2>&1; then
     skip "pin reuse" "the installed ${LIB} carries no pin-reuse predicate -- reinstall to cover it"
@@ -382,9 +382,9 @@ else
 fi
 
 # ── The observed tier: the decision that guards it, and how a pin reports which tier it holds ──────
-# An agent whose vendor publishes no signed manifest is pinned to what is installed, so the one thing that must not
-# happen is re-recording a binary that changed under an unchanged version -- that would bless what the pin exists
-# to catch. The decision is pure, so its table drives without root.
+# An agent whose vendor publishes no signed manifest is pinned to what is installed, so the one thing
+# that must not happen is re-recording a binary that changed under an unchanged version -- that would bless what the pin
+# exists to catch. The decision is pure, so its table drives without root.
 if ! declare -F ai_tools_entrypoint_verify__evaluate_observed_pin >/dev/null 2>&1; then
     skip "observed pin decision" "the installed ${LIB} carries no observe decision -- reinstall to cover it"
 else
@@ -439,8 +439,8 @@ ROWS
     fi
 fi
 
-# ── An unverified release: what the reconcile does about the mark beside the pin it leaves ──
-# The rows are the decision's own table (its header in entrypoint-verify.lib.sh), driven without root.
+# ── An unverified release: what the reconcile does about the mark beside the pin it leaves ── The rows are
+# the decision's own table (its header in entrypoint-verify.lib.sh), driven without root.
 if ! declare -F ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark >/dev/null 2>&1; then
     skip "unverified release decision" "the installed ${LIB} carries no unverified-release decision -- reinstall to cover it"
 else
@@ -621,8 +621,8 @@ ROWS
         fi
     fi
 
-    # A package.json the walk never reaches yields an empty string, which the caller turns into `unknown` rather than
-    # comparing an empty value against a recorded one.
+    # A package.json the walk never reaches yields an empty string, which the caller turns into `unknown` rather
+    # than comparing an empty value against a recorded one.
     deep="${TESTDIR}/pkg/lib/node_modules/deep/a/b/c/d/e/f/g"
     mkdir -p "${deep}"
     : > "${deep}/entry"
@@ -907,7 +907,28 @@ else
 /opt/ai-tools/.nvm/versions/node/v22.20.0/lib/node_modules/x/bin/x|x; rm -rf /|a package name carrying a shell metacharacter
 /opt/ai-tools/.nvm/versions/node/v22.20.0/lib/node_modules/x/bin/x||no package name at all
 |@openai/codex|no entrypoint at all
+/opt/ai-tools/.nvm/versions/node/v22.20.0/x y/lib/node_modules/x/bin/x|x|a directory name carrying a space
+/opt/ai-tools/.nvm/versions/node/v22.20.0/[x]/lib/node_modules/x/bin/x|x|a directory name carrying a glob bracket
+/opt/ai-tools/.nvm/versions/node/v22.20.0/x;id/lib/node_modules/x/bin/x|x|a directory name carrying a shell metacharacter
+/opt/ai-tools/.nvm/versions/node/v22.20.0/é/lib/node_modules/x/bin/x|x|a directory name carrying a byte outside ASCII
 ROWS
+    # The path is matched in the C locale: glibc's C.utf8 keeps a bracket range to ASCII while en_US.utf8
+    # does not, so each installed candidate is tried and the one whose bare range matches the letter is the control.
+    utf8_locale=""
+    utf8_candidates="$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8|C\.utf-?8')" || utf8_candidates=""
+    while IFS= read -r utf8_candidate; do
+        [[ -n "${utf8_candidate}" ]] || continue
+        if LC_ALL="${utf8_candidate}" bash -c '[[ "é" =~ ^[A-Za-z]+$ ]]'; then utf8_locale="${utf8_candidate}"; break; fi
+    done <<<"${utf8_candidates}"
+    if [[ -z "${utf8_locale}" ]]; then
+        skip "a package directory carrying a non-ASCII letter" \
+            "no installed UTF-8 locale whose [A-Za-z] matches a non-ASCII letter"
+    elif LC_ALL="${utf8_locale}" ai_tools_entrypoint_verify__find_package_dir \
+            /opt/ai-tools/.nvm/versions/node/v22.20.0/é/lib/node_modules/x/bin/x x >/dev/null 2>&1; then
+        fail "a package directory carrying a non-ASCII letter was composed under ${utf8_locale}"
+    else
+        pass "a non-ASCII letter is refused under ${utf8_locale}, where a bracket range matches it"
+    fi
 fi
 
 # ── The release manifest's signature ─────────────────────────────────────────────────────────────
@@ -915,6 +936,166 @@ fi
 # verifier, taking its manifest, signature and keyring as files, so it runs here with keys made in the run
 # (tests/lib/asset-signing.sh) and without the vendor's endpoint. A key the keyring holds as expired or revoked is
 # the rotation case, status 2. Each setup is asserted from gpgv's own status lines before the verdict.
+section "entrypoint-verify: the launch-side check over a fixture pin (unit)"
+
+# ai_tools_entrypoint_verify__check is the verdict the launch reads, and the launch starts a session on `ok`,
+# and on `unpinned` unless verification is required (launch.rule.md). Each case drives the check over a pin in a fixture
+# directory and asserts the entrypoint fixture's state before the check reads it; the readable, matching entrypoint is
+# the control.
+mktestdir
+AI_TOOLS_ENTRYPOINT_PIN_DIR="${TESTDIR}/check-pins"
+mkdir -m 0755 "${AI_TOOLS_ENTRYPOINT_PIN_DIR}"
+check_entrypoint="${TESTDIR}/check-entrypoint"
+printf 'an entrypoint fixture\n' > "${check_entrypoint}"
+chmod 0755 "${check_entrypoint}"
+check_sha="$(sha256sum -- "${check_entrypoint}")"
+check_sha="${check_sha%% *}"
+printf 'AGENT=acme\nVERSION=1.2.3\nSHA256=%s\nVERIFIED=1970-01-01T00:00:00Z\n' "${check_sha}" \
+    > "${AI_TOOLS_ENTRYPOINT_PIN_DIR}/acme"
+chmod 0644 "${AI_TOOLS_ENTRYPOINT_PIN_DIR}/acme"
+
+# expect_check <label> <entrypoint> <want-token> <want-status> : the check for agent acme over <entrypoint>.
+expect_check() {
+    local got status
+    got="$(ai_tools_entrypoint_verify__check acme "$2")" && status=0 || status=$?
+    if [[ "${got}" == "$3" && "${status}" == "$4" ]]; then
+        pass "check: $1 -> $3 ($4)"
+    else
+        fail "check: $1 -> got '${got}' (${status}), want $3 ($4)"
+    fi
+}
+
+expect_check "control: a readable entrypoint matching its pin" "${check_entrypoint}" ok 0
+ln -s "${check_entrypoint}" "${TESTDIR}/check-link"
+if [[ -L "${TESTDIR}/check-link" && -r "${TESTDIR}/check-link" ]]; then
+    expect_check "a pinned entrypoint that is a symlink to the matching file" "${TESTDIR}/check-link" unreadable 2
+else
+    fail "setup: ${TESTDIR}/check-link is not a readable symlink"
+fi
+mkdir -m 0755 "${TESTDIR}/check-directory"
+expect_check "a pinned entrypoint that is a directory" "${TESTDIR}/check-directory" unreadable 2
+chmod 0111 "${check_entrypoint}"
+if (( EUID == 0 )); then
+    skip "check: a pinned entrypoint at 0111" "root reads a 0111 file -- run this file unprivileged to cover it"
+elif [[ ! -r "${check_entrypoint}" ]]; then
+    expect_check "a pinned entrypoint at 0111, which this account cannot read" "${check_entrypoint}" unreadable 2
+else
+    fail "setup: ${check_entrypoint} is at $(stat -c '%a' -- "${check_entrypoint}") and this account still reads it"
+fi
+chmod 0755 "${check_entrypoint}"
+
+# A pin present and not read: `unpinned` is a pin confirmed absent alone, and every other pin `read_pin` does not return
+# reads `pin-unreadable`, which the launch refuses. Asserted where the deployed library carries the walk predicate
+# the verdict rests on; without it every case of this branch would read an older verdict.
+if ! declare -F ai_tools_entrypoint_verify__can_read_or_confirm_record_absent >/dev/null 2>&1 \
+        || ! declare -F ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit >/dev/null 2>&1; then
+    skip "check: a pin that does not read" "the installed ${LIB} carries no record-readable predicate -- reinstall to cover it"
+else
+    pin_file="${AI_TOOLS_ENTRYPOINT_PIN_DIR}/acme"
+    pin_good="$(cat -- "${pin_file}")"
+    # restore_pin : the readable, matching pin the control reads.
+    restore_pin() { rm -f -- "${pin_file}"; printf '%s\n' "${pin_good}" > "${pin_file}"; chmod 0644 "${pin_file}"; }
+
+    rm -f -- "${pin_file}"
+    expect_check "control: a pin confirmed absent" "${check_entrypoint}" unpinned 2
+    printf '%s\n' "${pin_good}" > "${TESTDIR}/pin-target"
+    ln -s "${TESTDIR}/pin-target" "${pin_file}"
+    expect_check "a pin that is a symlink to a matching record" "${check_entrypoint}" pin-unreadable 2
+    rm -f -- "${pin_file}"
+    ln -s "${TESTDIR}/absent-target" "${pin_file}"
+    if [[ -L "${pin_file}" && ! -e "${pin_file}" ]]; then
+        expect_check "a pin that is a dangling symlink" "${check_entrypoint}" pin-unreadable 2
+    else
+        fail "setup: ${pin_file} is not a dangling symlink"
+    fi
+    rm -f -- "${pin_file}"
+    printf 'AGENT=acme\nVERSION=1.2.3\nSHA256=%s\n' "${check_sha:0:40}" > "${pin_file}"
+    expect_check "a pin whose SHA256 the field check refuses" "${check_entrypoint}" pin-unreadable 2
+    restore_pin
+    expect_check "control: the restored pin" "${check_entrypoint}" ok 0
+    if (( EUID == 0 )); then
+        skip "check: a pin at 0000 and a pin directory at 0000" "root reads and searches both -- run this file unprivileged to cover them"
+    else
+        chmod 0000 "${pin_file}"
+        if [[ ! -r "${pin_file}" ]]; then
+            expect_check "a pin at 0000, which this account cannot read" "${check_entrypoint}" pin-unreadable 2
+        else
+            fail "setup: this account still reads ${pin_file} at 0000"
+        fi
+        restore_pin
+        chmod 0000 "${AI_TOOLS_ENTRYPOINT_PIN_DIR}"
+        if [[ ! -x "${AI_TOOLS_ENTRYPOINT_PIN_DIR}" ]]; then
+            expect_check "a pin under a directory this account cannot search" "${check_entrypoint}" pin-unreadable 2
+        else
+            fail "setup: this account still searches ${AI_TOOLS_ENTRYPOINT_PIN_DIR} at 0000"
+        fi
+        chmod 0755 "${AI_TOOLS_ENTRYPOINT_PIN_DIR}"
+    fi
+
+    # The walk predicate over its states, each record under a directory this account searches unless the row says so.
+    # expect_can_read_or_confirm_record_absent <label> <path> <want-status>
+    expect_can_read_or_confirm_record_absent() {
+        local status=0
+        ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "$2" || status=$?
+        if [[ "${status}" == "$3" ]]; then
+            pass "can read or confirm record absent: $1 -> ${3}"
+        else
+            fail "can read or confirm record absent: $1 -> got ${status}, want $3"
+        fi
+    }
+    expect_can_read_or_confirm_record_absent "a record confirmed absent" "${TESTDIR}/no-record" 0
+    expect_can_read_or_confirm_record_absent "a record under a missing directory, whose nearest ancestor is searchable" \
+        "${TESTDIR}/no-dir/no-record" 0
+    expect_can_read_or_confirm_record_absent "a readable record" "${pin_file}" 0
+    ln -s "${TESTDIR}/absent-target" "${TESTDIR}/dangling-record"
+    expect_can_read_or_confirm_record_absent "a dangling symlink, present and not readable" "${TESTDIR}/dangling-record" 1
+    expect_can_read_or_confirm_record_absent "an empty path" "" 1
+
+    # The mode predicate the reconcile rewrites a pin by: the writer's 0644 passes; 0600, which root reads
+    # and the launch does not, and a symlink do not. expect_world_readable <label> <want-status>
+    expect_world_readable() {
+        local status=0
+        ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit acme || status=$?
+        if [[ "${status}" == "$2" ]]; then
+            pass "pin world-readable: $1 -> $2"
+        else
+            fail "pin world-readable: $1 -> got ${status}, want $2"
+        fi
+    }
+    expect_world_readable "control: the pin at 0644" 0
+    chmod 0600 "${pin_file}"
+    expect_world_readable "the pin at 0600" 1
+    restore_pin
+    rm -f -- "${pin_file}"
+    ln -s "${TESTDIR}/pin-target" "${pin_file}"
+    expect_world_readable "the pin as a symlink to a 0644 record" 1
+    restore_pin
+
+    # The writer: mktemp creates the file at 0600, so a chmod that fails leaves a record the launch cannot read,
+    # and the write reports it as not made. ROOT ONLY, since the writer refuses any other caller first.
+    if (( EUID != 0 )); then
+        skip "pin write with a failing chmod" "the writer refuses a non-root caller ahead of the chmod"
+    elif ! declare -F ai_tools_entrypoint_verify__write_pin >/dev/null 2>&1; then
+        fail "setup: the library does not define ai_tools_entrypoint_verify__write_pin, so a failed write shows nothing"
+    else
+        rm -f -- "${pin_file}"
+        write_status=0
+        ( chmod() { return 1; }
+          ai_tools_entrypoint_verify__write_pin acme 1.2.3 "${check_sha}" "" ) || write_status=$?
+        if (( write_status == 1 )) && [[ ! -e "${pin_file}" ]] \
+                && [[ -z "$(find "${AI_TOOLS_ENTRYPOINT_PIN_DIR}" -name 'acme.*' -print)" ]]; then
+            pass "a pin write whose chmod fails returns ${write_status} and leaves no record and no temporary file"
+        else
+            fail "a pin write whose chmod fails returned ${write_status}; record present: $([[ -e "${pin_file}" ]] && echo yes || echo no)"
+        fi
+        ai_tools_entrypoint_verify__write_pin acme 1.2.3 "${check_sha}" "" \
+            && [[ "$(stat -c '%a' -- "${pin_file}")" == 644 ]] \
+            && pass "control: the same write with chmod in place records the pin at 0644" \
+            || fail "control: the same write did not record the pin at 0644"
+        restore_pin
+    fi
+fi
+
 section "entrypoint-verify: the release manifest's signature (unit)"
 if ! declare -F _ai_tools_entrypoint_verify__verify_manifest_signature >/dev/null; then
     fail "${LIB} does not define _ai_tools_entrypoint_verify__verify_manifest_signature; reinstall from this checkout"

@@ -103,7 +103,13 @@ Every yes/no question
 states its default in the prompt
 .RB ( "[Y/n] (default: Yes)" );
 plain Enter \(em and any run without a terminal \(em takes the default, which
-always falls on the safe side of the question.
+falls on the safe side of the question.
+The one question that widens the agent's access and defaults to yes is the one
+a claim asks before it shares the repository's
+.BR .git ;
+a project whose history should stay out of the agent's reach is cloned into
+the sandbox area instead
+.RB ( "projects clone" ).
 .SS Operators and the sudo grant
 Being an operator is two facts, both written by
 .BR "atr admin operators add" :
@@ -122,9 +128,11 @@ An operator holding only the two launches agent sessions and reads the reports.
 The commands that reach a root helper need the grant as well: every
 .B projects
 command other than
+.BR "projects push" ,
+the removal of a sandbox clone, whose one
+.B sudo
+call reports a failure as a warning, and the plain form of
 .BR "projects list" ,
-.B "projects push"
-and the plain form of
 .B "projects enable"
 and
 .BR "projects disable" ,
@@ -245,8 +253,11 @@ under a directory you cannot enter is refused, naming that directory; under
 the refusal names a location both accounts reach, the clone area as the
 example, and then the traverse-only
 .B setfacl
-that lets you enter the directory, where it belongs to the other operator
-and is not a protected system directory.
+that lets you enter the directory for this command, where it belongs to the
+other operator and is not a protected system directory, followed by the
+command again, the restore of the directory's ACL, and the
+.B getfacl
+that shows it.
 Every refusal fires before the directory
 is made; a step that fails after it leaves the directory in place, and the run
 names the directory and the
@@ -337,15 +348,32 @@ pin are not checked: each is printed as an
 line with the command that finishes it, and the claim exits 5.
 .IP
 On a disabled project the claim offers the re-enable first, defaulting to no.
-It refuses an excluded path, and a path a disabled, excluded or glob line
-covers.
+It refuses an excluded path, a path a disabled, excluded or glob line
+covers, and an enrolled operator's
+.I ~/.config/ai-tools ,
+a path under it, or a directory holding it, as
+.B "projects create"
+does.
 It refuses a directory whose own mode has no group or other bit, such as 700,
 600 or 500, before it writes anything and before the re-enable offer:
 the claim leaves an owner-only mode as it is and does not add a grant under it,
 and no session starts in an owner-only directory.
-On a listed or disabled project the refusal keeps its registry line.
-A directory with projects under it is claimed as one, and the review names
-the projects it holds.
+It refuses a directory whose own ACL holds an entry for another account or group
+that the claim's mask would bring into effect, or whose ACL does not read, the same
+way. On a listed or disabled project either refusal keeps its registry line.
+.IP
+A path whose ACL holds such an entry is left as it is but for its bits for other
+accounts, and a directory with everything under it: the claim does not give
+the agent access to it. The review lists such paths under a notice, the drift
+questions leave them out, and the claim counts them after it applies.
+.IP
+A directory with projects registered under it and no registry line of its own is
+asked about first, under a warning, with a default of no that neither
+.B \-y
+nor
+.B AI_TOOLS_ASSUME_YES
+answers, so a run without a terminal declines with the tree and the registry as
+they were. A registered directory with projects inside it names them without asking.
 .RS
 .TP
 .B \-\-format tsv
@@ -478,6 +506,11 @@ line becomes an
 line again, keeping its comment, and the whole file is rewritten in canonical
 order.
 Sessions may start there again.
+A path that overlaps an enrolled operator's
+.I ~/.config/ai-tools
+is refused, as
+.B "projects claim"
+refuses it.
 .IP
 It does not grant any access that was not already granted \(em the tree's permissions never
 changed \(em so it does not run a secret scan and does not prompt. A path the registry does
@@ -556,7 +589,10 @@ and opened to the agent. The registry entry the lockdown acts on is written
 ahead of the gate and removed again when the gate or the label fails. A declined or failed lockdown, and a clone
 the SELinux policy could not label, stop fail-closed \(em the clone stays
 private and unregistered; re-run this command on the clone path to resume
-securing it. Where SELinux runs without the ai-tools policy the clone is
+securing it. The opening stops the same way, before its first write, on a path
+holding another account's ACL entry it would widen, a path in a group other than
+the sandbox group, a sandbox area whose default ACL grants another account a permission, and
+an ACL it could not read. Where SELinux runs without the ai-tools policy the clone is
 created unlabelled and the command says so. Opening the clone sets its group
 and permissions through
 .BR sudo ,
@@ -586,13 +622,61 @@ Without
 .I DIRECTORY
 it locks down the project the current directory is in.
 .TP
+.B projects secrets lock \fR[\fB\-\-yes\fR] \fIPATH\fR...
+Make each named file or directory yours alone:
+a file 600, a directory 700, owner and group your own,
+and the agent's group, setgid bit and ACL entries removed.
+A secret-named path, and one already owner-only, is locked without a question.
+Any other path is listed and asked about, with a default of no,
+which
+.B \-\-yes
+answers.
+A path a
+.BR ! " line of your"
+.I secret-patterns
+file covers is refused, naming the line:
+a file saved by rename there is created shared again, and no lockdown locks it.
+Runs via
+.BR sudo ;
+declining exits 6 with no path changed.
+.TP
+.B projects secrets unlock \fIPATH\fR...
+Open each named locked file or directory to the agent,
+with the claim's grant on the owner's permissions:
+a file ends 660 and a directory 2770, and an execute bit the lock removed stays off.
+A path that is not locked is reported and left as it is.
+A secret-named path is opened only where a
+.BR ! " line covers it;"
+otherwise the refusal prints the line to add.
+A path inside a locked directory the run does not name is refused,
+and so is a path whose owner does not hold a permission on it.
+The command lists the paths and asks once, with a default of no.
+No option answers the question, and a run without a terminal refuses.
+Read each file first, with no session running:
+a session can move another file to a locked name.
+Runs via
+.BR sudo ;
+declining exits 6 with no path changed.
+.IP
+For lock and unlock alike,
+each
+.I PATH
+is a file or directory of one claimed, enabled project,
+typed without a symbolic link inside the project,
+and neither the project's own directory nor a path under
+.BR .git .
+Neither walks a directory: a path inside a named directory keeps its mode.
+Both refuse a symbolic link, a hardlinked file and another account's file,
+and change a path only while it is the one they listed.
+.TP
 .B projects handback \fR[\fB\-\-full\fR] [\fIDIRECTORY\fR]
 Take back ownership of the files the agent wrote under the project \(em including
 the
 .B .git
 tree the per-session sweeps skip \(em without unclaiming it: the project stays
-registered and the agent keeps its access. This is the on-demand form of the
-ownership handback. Runs via
+registered. A directory whose ACL mask the handback keeps, where raising it would
+widen another account's entry, can leave the agent unable to go on writing in it.
+This is the on-demand form of the ownership handback. Runs via
 .BR sudo .
 Without
 .I DIRECTORY
@@ -631,7 +715,10 @@ inside the session for that, which lets it run its own session-end handback. Thi
 kills the process tree, so no handback runs and the last turn's writes may still be
 sandbox-owned: it names the
 .B "projects handback"
-to run for each project it terminated.
+to run for each project it ended a session in, the path quoted for a shell, whatever its exit status. A
+session whose project it could not read is listed as
+.B unknown
+and has no such line.
 .IP
 It takes
 .B no path
@@ -650,18 +737,22 @@ not by process tree, so a child that called
 .BR setsid (2)
 or double-forked is still terminated. Each gets 10 seconds to exit on
 .B SIGTERM
-before it is killed.
+before it is killed. The account's processes are then read again, and what is still live, a
+session launched meanwhile among it, is killed without a grace period, for a bounded number of
+rounds.
 .B Nothing is exempt
 \(em not the account's own
 .BR systemd (1)
 manager, whose
 .I init.scope
 is terminated with everything else, because an exemption is a cgroup a session could move
-into. The manager is restarted afterwards, as a separate step reported on its own; if that
+into. The manager is restarted afterwards, as a separate step; if that
 fails the command says so and names the fix, and the next launch needs it before it can
-start a session. Success means every session that existed at enumeration was terminated
-and verified gone from its
-.BR cgroup ;
+start a session. A run that does not find a process of the account starts the manager too, so running
+the command again repairs a host whose manager did not come back. Success means the last read of the
+account's
+.B cgroup
+slice did not find a live process;
 it does not mean none can start afterwards, and it does not describe the manager.
 .IP
 The report lists each agent session's launch scope, the
@@ -688,8 +779,7 @@ manager again. It is idempotent in end state, not in what it prints.
 .IP
 Exit status carries the outcome:
 .B 1
-something survived
-.BR SIGKILL ,
+the final check found a live cgroup or could not verify that every cgroup was empty,
 .B 2
 usage \(em an unknown option, or a path,
 .B 5
@@ -756,6 +846,9 @@ Exits 4 when anything is reported and 5 when a source could not be read (see
 so it can be run unattended from a cron job or a login banner without parsing its
 output; an incomplete run names the reading it could not make instead of reporting
 a clean window.
+The launch refusals and the kernel's records are each read up to a limit, oldest
+first; a section that stopped there prints the command that reads its whole window,
+and the run exits 4, or 5 where a source could not be read.
 .RS
 .PP
 A third section reports what the kernel recorded: an agent's binary started from
@@ -817,8 +910,9 @@ refused, failed, or stopped by an error other than its time bound, and
 a cache holding symbolic links its producer does not write.
 .B OVERDUE
 is informational and does not count: npx's or node's cache that no launch
-has cleaned for two weeks, because another session was always running or
-a launch could not tell whether one was. A launch cleans those two caches
+has cleaned for two weeks, because another session was always running,
+a launch could not tell whether one was, or no launch recorded a cleanup.
+A launch cleans those two caches
 at most once a week, and only while no other session runs.
 .PP
 Exits 4 when anything is reported broken \(em a shadowed launcher
@@ -875,6 +969,8 @@ repair, the secret-lockdown, git-history and ancestor-traversal questions
 still ask. For
 .BR "projects lockdown" :
 skip the confirmation. For
+.BR "projects secrets lock" :
+answer the question about the paths whose names match no secret pattern. For
 .BR stop :
 skip the confirmation.
 For
@@ -893,8 +989,16 @@ For
 .BR stop :
 list the sessions a run would terminate, and terminate none of them. For
 .BR "projects lockdown" :
-report what would be locked, and what would be stripped from the paths you have
-already sealed by mode, without changing anything. For
+list the secret-matching paths, marking each one already locked to you,
+count the secret-named paths each
+.BR ! " line of your"
+.I secret-patterns
+file exempts, and list the paths you have already sealed by mode, with what
+would be stripped from each and the
+.BR ! " line that covers one,"
+without changing anything.
+The preview is text for a person and its wording changes between releases;
+a script reads the exit status. For
 .BR "projects unclaim \-\-force" :
 list every path that would change, with ownership and mode, and apply none of them.
 A registered project's unclaim previews itself, so this pairs with
@@ -965,6 +1069,12 @@ files the agent writes are handed back to
 and
 .IR OPERATOR 's
 own agent launches there without further setup.
+The option is read wherever it stands ahead of a
+.BR \-\- ;
+after it, it is an argument of the command, so
+.B "atr projects secrets lock \-\- \-\-for"
+names a file called
+.BR \-\-for .
 .IP
 This exists for a service account that runs a coding agent but has no password,
 and so cannot authenticate the root helpers a claim of its own would invoke: a
@@ -1011,7 +1121,8 @@ starts rather than partway through.
 Accepted on
 .BR "projects claim" ", " "projects create" ", " "projects unclaim" ,
 .BR "projects remove" ", " "projects enable" ", " "projects disable" ,
-.BR "projects lockdown" ", " "projects handback" ", and " "projects list" ;
+.BR "projects lockdown" ", " "projects handback" ,
+.BR "projects secrets lock" ", " "projects secrets unlock" ", and " "projects list" ;
 refused elsewhere rather than ignored. It cannot be combined with
 .BR "projects unclaim \-\-force" ,
 whose tree has no registry entry naming an owner and is therefore bound to
@@ -1040,8 +1151,7 @@ command refused its path: an excluded path, a path a line blocks, or a path
 without an entry of its own in the state it asks for.
 For
 .B stop
-this is the specific case that a process was still running after the kill:
-re-run it. For
+the final check found a live cgroup or could not verify that every cgroup was empty: re-run it. For
 .B "projects remove"
 it also covers a removal that left paths behind: the project's own entry is
 already removed by then, and the warning names what the files left keep and
@@ -1049,8 +1159,17 @@ the
 .B "rm \-rf"
 that removes them. For
 .B "projects claim"
-it covers a SELinux label step that failed: the other steps applied, and
-a re-run applies the label. For
+it covers a step that did not complete, a walk that could not write a path
+among them: the steps that completed stay applied, and the command each failed
+step printed runs it again, since a re-run schedules its steps from the project
+directory's state and does not repeat a write that failed inside the tree;
+a SELinux label step that failed is one a re-run applies. For
+.B "projects create"
+it also covers a new directory whose ACL, inherited from its parent, would give
+another account a permission once opened, or does not read: the directory is
+removed. For
+.B "projects handback"
+it covers a path whose handback did not complete. For
 .B "projects unclaim"
 it covers a label reversal that failed, or that left hardlinked files at their
 type: the registries and the hand-back applied, and the printed command
@@ -1084,7 +1203,8 @@ every elevated helper refuses it, whatever the project registry says.
 .B 4
 A report read every source and found something that needs attention
 .RB ( status ", " audit ),
-or
+.B audit
+stopped a section at its limit, or
 .B "projects claim"
 left a file that drifted as it was, or stopped a scan at 200 files.
 The codes 4 and 5 are the ones
@@ -1111,6 +1231,10 @@ returns this for a deliberate
 at its prompt; no session was signalled.
 .B projects lockdown
 returns it when you decline to lock the files it found; no file was changed.
+.B projects secrets lock
+and
+.B projects secrets unlock
+return it when you decline at their question, and leave every path as it was.
 .TP
 .B 130
 .B stop

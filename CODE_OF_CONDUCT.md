@@ -44,8 +44,8 @@ in response to any behavior that they deem inappropriate, threatening,
 offensive, or harmful.
 
 Community leaders have the right and responsibility to remove, edit, or reject
-comments, commits, code, wiki edits, issues, and other contributions that are
-not aligned to this Code of Conduct, and will communicate reasons
+comments, commits, code, wiki edits, issues, and other contributions
+that are not aligned to this Code of Conduct, and will communicate reasons
 for moderation decisions when appropriate.
 
 ## Scope
@@ -85,8 +85,8 @@ of why the behavior was inappropriate. A public apology may be requested.
 **Community Impact**: A violation through a single incident or series
 of actions.
 
-**Consequence**: A warning with consequences for continued behavior. No
-interaction with the people involved, including unsolicited interaction
+**Consequence**: A warning with consequences for continued behavior.
+No interaction with the people involved, including unsolicited interaction
 with those enforcing the Code of Conduct, for a specified period of time. This
 includes avoiding interactions in community spaces as well as external channels
 like social media. Violating these terms may lead to a temporary or permanent

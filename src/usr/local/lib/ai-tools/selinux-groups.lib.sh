@@ -4,11 +4,11 @@
 # Single source for the optional SELinux policy-group registry: each group's name, its operator-facing description,
 # the reason it is off by default, and its stability. Sourced by the source-tree authoring tool
 # (selinux/install-selinux.sh, which COMPILES a group from its .te/.fc), by the installed operator helper (atr admin
-# selinux, which LOADS a compiled .pp from the package directory), and by selinux/policy/shipped-modules.sh (which
-# derives the set a release ships from the stability field), so none of them drifts on which groups exist or what they
-# mean. Read-only data plus predicates that read and do not write: the module store through `semodule -l`, a compiled
-# module's header, and the module version range `checkmodule -V` prints; the caller owns semodule/make. Include-guarded,
-# so a double source no-ops.
+# selinux, which LOADS a compiled .pp from the package directory), and by selinux/policy/shipped-modules.sh
+# (which derives the set a release ships from the stability field), so none of them drifts on which groups exist
+# or what they mean. Read-only data plus predicates that read and do not write: the module store through `semodule -l`,
+# a compiled module's header, and the module version range `checkmodule -V` prints; the caller owns semodule/make.
+# Include-guarded, so a double source no-ops.
 #
 # Deploy:
 #   ```bash
@@ -44,9 +44,9 @@ readonly AI_TOOLS_SELINUX_GROUPS__REGISTRY=(
     "systemd|System inspection (systemctl, journalctl, unit files)|systemctl is labelled systemd_systemctl_exec_t; ai_tools_t needs execute + D-Bus access to query PID 1. journalctl is journalctl_exec_t.|experimental"
     "pkgmgmt|Package management (rpm, dnf, RPM database)|/usr/bin/rpm is labelled rpm_exec_t (not bin_t); the RPM database is rpm_var_lib_t. Both need explicit allow rules. dnf is bin_t (already executable) but also reads rpm_var_lib_t.|experimental"
     "netadmin|Network administration (firewall-cmd D-Bus, nmcli D-Bus)|firewall-cmd and nmcli are bin_t (already executable) but send commands to firewalld_t and NetworkManager_t via D-Bus; ai_tools_t lacks the dbus send_msg permission those daemons require.|experimental"
-    "podman|Container operations (podman/buildah exec, image storage reads)|/usr/bin/podman is labelled container_runtime_exec_t; ai_tools_t cannot execute it without this group. Container image storage (container_file_t) is dontaudit'd in the core module and needs explicit read here.|experimental"
+    "podman|Container operations (podman/buildah exec, image storage reads)|/usr/bin/podman is labelled container_runtime_exec_t; ai_tools_t cannot execute it without this group. Container storage is container_var_lib_t, which the core module does not grant, so this adds search and read on it.|experimental"
     "tmpmap|Memory-mapping /tmp files (dotnet build, git/SQLite in /tmp)|Files the agent creates under /tmp are ai_tools_tmp_t; the core module grants file map only on the project and home types, so any mmap of a /tmp file fails EACCES. This adds file map on ai_tools_tmp_t -- mmap only, not execute; /tmp is noexec regardless.|stable"
-    "memfdexec|Executing in-memory code the session generates itself (a .NET apphost/JIT: dotnet run, ASP.NET Core, worker services, xunit.v3, single-file; any W^X JIT emitting into a memfd)|A JIT writes generated native code to an anonymous memfd file and maps it a second time PROT_EXEC; the core grants execmem (anonymous RWX) but not execute on a FILE mapping, so any executable/host project fails to build or run. This gives the memfds the session creates a type of their own (ai_tools_memfd_t, through a tmpfs type_transition) and adds map+execute on that type, so the grant reaches no tmpfs file the session did not create. It permits fileless in-memory execution but grants no new privilege (still ai_tools_t, no entrypoint), and is separate from /tmp, which stays noexec. Library builds and in-process test runners (MSTest) do not need it.|stable"
+    "memfdexec|Executing in-memory code the session generates itself (a .NET apphost/JIT: dotnet run, ASP.NET Core, worker services, xunit.v3, single-file; any W^X JIT emitting into a memfd)|A JIT writes generated native code to an anonymous memfd file and maps it a second time PROT_EXEC; the core grants execmem (anonymous RWX) but not execute on a FILE mapping, so any executable/host project fails to build or run. This gives the memfds the session creates a type of their own (ai_tools_memfd_t, through a tmpfs type_transition) and adds open, read, write, getattr, map and execute on that type, so the grant reaches no tmpfs file the session did not create. It permits fileless in-memory execution but grants no new privilege (still ai_tools_t, no entrypoint), and is separate from /tmp, which stays noexec. Library builds and in-process test runners (MSTest) do not need it.|stable"
     "localipc|Local IPC between the session's own processes (unix sockets and FIFOs under /tmp and the home state, TCP to an unreserved or ephemeral port on any host): Claude Code background sessions (/fork, /background, claude --bg) and messaging between local Claude Code sessions, codex's app-server, dotnet test, multi-node MSBuild, a dev server and its browser, a language server|A socket or FIFO the workload creates under /tmp is born tmp_t, which the base transitions only files, directories and symlinks away from, so it cannot be created; the base also grants no connectto on the domain's own stream sockets and no connect to an ephemeral port. This adds those. Creating sockets and FIFOs in the sandbox's own tmp/home is the same class as the file management the base grants; the connect grants reach further than the workload needs, since SELinux does not check which process listens: connectto reaches any ai_tools_t socket DAC lets the session open, another session's included, and the TCP grant is keyed on the port type, so it permits that port on any address the network allows, not only loopback. Off by default for those connect grants: without the group a Claude Code background session's daemon cannot bind its control socket under /tmp, so /fork and claude --bg print EACCES on control.sock, and a foreground session runs as before.|stable"
     "buildexec|Executing a project's build output (the directories each integration's layout module types -- and any script written there)|Running a native host built in the tree (a .NET apphost, a test host, a ReadyToRun image) needs execute on a project file, which the base grants nowhere. This grants it on ai_tools_project_build_t alone, the type carried by the directories an integration's manifest names as its build output (build_output_dirs, ai-tools-providers(5)), so a built binary runs while a git hook or a project script carrying the project type stays non-executable; the type follows the directory name, so a script written under such a directory runs too, which is why the module is off by default. See .claude/rules/dotnet.rule.md.|stable"
 )
@@ -101,8 +101,8 @@ ai_tools_selinux_groups__is_loaded() { ai_tools_selinux_groups__is_module_loaded
 # about too. `semodule -l` prints one module name per line, and a second column, the checksum, under `--checksum` alone,
 # so the name is matched as a fixed string against the whole line, the form tests/integration/selinux.sh uses
 # for the core: a name that opens another module's does not match it. A listing semodule refuses reads as not loaded,
-# and a caller that tells a refused listing from an absent module reads semodule's status itself. An empty name is not
-# loaded: a here-string of an empty listing is one empty line, which an empty name would match.
+# and a caller that tells a refused listing from an absent module reads semodule's status itself. An empty name
+# is not loaded: a here-string of an empty listing is one empty line, which an empty name would match.
 #
 # The listing is captured first and matched from a here-string (ref-section-d9x2): an ai_tools* name sorts early
 # in a listing of some 400 modules, which semodule delivers in more than one write, so a search piped from it reads
@@ -115,13 +115,13 @@ ai_tools_selinux_groups__is_module_loaded() {
 }
 
 # ai_tools_selinux_groups__read_compiled_module_version <file>: print the policy module version a compiled .pp was built
-# for -- the header field libsepol compares with its own range before it reads the rest -- and succeed; fail without
-# output where <file> is unreadable or not a module package. A module compiled on one distribution and loaded on another
-# fails on this field alone (EL10 builds version 24, EL9 reads up to 21), so a caller reads it ahead of semodule.
-# The policydb section is found by its tag rather than at a fixed offset: the package header before it holds one offset
-# per section, and the section count varies with the module. The magic and the tag length are checked around the tag,
-# so a tag appearing inside a string in some other file does not read as a version. Fields are little-endian, which `od`
-# reads in host order; every host this project supports is little-endian.
+# for -- the header field libsepol compares with its own range before it reads the rest -- and succeed; fail
+# without output where <file> is unreadable or not a module package. A module compiled on one distribution and loaded
+# on another fails on this field alone (EL10 builds version 24, EL9 reads up to 21), so a caller reads it ahead
+# of semodule. The policydb section is found by its tag rather than at a fixed offset: the package header before it
+# holds one offset per section, and the section count varies with the module. The magic and the tag length are checked
+# around the tag, so a tag appearing inside a string in some other file does not read as a version. Fields are
+# little-endian, which `od` reads in host order; every host this project supports is little-endian.
 ai_tools_selinux_groups__read_compiled_module_version() {
     local file="$1" offset magic length version
     [[ -f "${file}" && -r "${file}" ]] || return 1

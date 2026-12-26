@@ -50,8 +50,9 @@ if [[ "${THIRD}" == "${SBX}" || "${THIRD}" == "${PROJECTS_GROUP}" ]]; then THIRD
 mode_of() { stat -c '%a' "$1"; }
 has_acl()  { grep -q "^$1" <<<"$(getfacl -c -- "$2" 2>/dev/null)"; }
 
-# strip <path> <ftype> <group> [operator-group] -- pin the inode and run the strip exactly as the helpers do (through
-# /proc/self/fd), asserting on the way out that the mode never widened. Sets STRIP_RC and STRIP_MODE_BEFORE/AFTER.
+# strip <path> <ftype> <group> [operator-group] -- pin the inode and run the strip exactly as the helpers do
+# (through /proc/self/fd), asserting on the way out that the mode never widened. Sets STRIP_RC
+# and STRIP_MODE_BEFORE/AFTER.
 strip() {
     local p="$1" ftype="$2" grp="$3" opgrp="${4:-}" fd
     STRIP_MODE_BEFORE="$(mode_of "${p}")"
@@ -108,6 +109,45 @@ if ai_tools_owner_only__is_owner_only "" && ai_tools_owner_only__is_owner_only "
     pass "an empty or unparseable mode reads as sealed (fail-closed)"
 else
     fail "an unparseable mode must read as sealed, or a failed stat would grant the path"
+fi
+
+# ── the locked predicate ──────────────────────────────────────────────────────────────────
+# Locked is an owner-only mode and the operator as the owner. The owner half is held from both sides: a path
+# at that mode the sandbox account or root owns is not locked. A reading that failed -- an empty or unparseable mode,
+# an empty owner or operator -- reads as not locked, the direction that does not claim a path is out of the agent's
+# reach.
+if ! declare -F ai_tools_owner_only__is_locked >/dev/null 2>&1; then
+    skip "the locked predicate" "the installed library does not define ai_tools_owner_only__is_locked"
+else
+    operator="${PROJECTS_USER}"
+    if ai_tools_owner_only__is_locked 600 "${operator}" "${operator}" \
+            && ai_tools_owner_only__is_locked 700 "${operator}" "${operator}" \
+            && ai_tools_owner_only__is_locked 400 "${operator}" "${operator}"; then
+        pass "the locked predicate: 600, 700 and 400 owned by the operator read as locked"
+    else
+        fail "an owner-only mode owned by the operator must read as locked"
+    fi
+    locked_ok=true
+    for mode in 640 604 660 770; do
+        if ai_tools_owner_only__is_locked "${mode}" "${operator}" "${operator}"; then
+            fail "mode ${mode} owned by the operator must NOT read as locked"; locked_ok=false
+        fi
+    done
+    for owner in "${SANDBOX_USER}" root; do
+        if ai_tools_owner_only__is_locked 600 "${owner}" "${operator}"; then
+            fail "a 600 path owned by ${owner} must NOT read as locked for ${operator}"; locked_ok=false
+        fi
+    done
+    ${locked_ok} && pass "a mode with a group or other bit, and a 600 path the sandbox account or root owns, read as not locked"
+    if ! ai_tools_owner_only__is_locked "" "${operator}" "${operator}" \
+            && ! ai_tools_owner_only__is_locked not-a-mode "${operator}" "${operator}" \
+            && ! ai_tools_owner_only__is_locked 600 "" "${operator}" \
+            && ! ai_tools_owner_only__is_locked 600 "${operator}" "" \
+            && ! ai_tools_owner_only__is_locked 600 "" ""; then
+        pass "an empty or unparseable mode, and an empty owner or operator, read as not locked"
+    else
+        fail "a failed reading must read as not locked"
+    fi
 fi
 
 # ── sealed file: masked entry removed, everything else preserved ──────────────────────────
@@ -238,5 +278,100 @@ strip "${TESTDIR}/virgin" directory "${PROJECTS_GROUP}" "${PROJECTS_GROUP}"
 [[ "$(stat -c '%a %U:%G' "${TESTDIR}/virgin")" == "${before}" && "${STRIP_RC}" -eq 1 ]] \
     && pass "a path with no sandbox residue is left exactly as found" \
     || fail "a residue-free path was modified: ${before} -> $(stat -c '%a %U:%G' "${TESTDIR}/virgin")"
+
+# ── the lock: owner, mode, read-back and strip on a pinned inode ──────────────────────────
+# ai_tools_owner_only__lock_fd is the lock ai-tools-lockdown and ai-tools-secrets share. A file and a directory each
+# carrying the residue a path created in a claimed tree has must end owner-only, owned by the operator,
+# with that residue gone; a type the lock does not take returns 2 before its first call.
+section "owner-only: the lock on a pinned inode (unit)"
+if ! declare -F ai_tools_owner_only__lock_fd >/dev/null 2>&1; then
+    skip "owner-only lock" "the installed library does not define ai_tools_owner_only__lock_fd"
+else
+    # lock <path> <ftype> -- pin the inode and lock it as the helpers do. Sets LOCK_RC.
+    lock() {
+        local fd
+        exec {fd}< "$1"
+        LOCK_RC=0
+        ai_tools_owner_only__lock_fd "${fd}" "$2" "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}" \
+            || LOCK_RC=$?
+        exec {fd}<&-
+    }
+    : > "${TESTDIR}/lock-file"
+    mkdir "${TESTDIR}/lock-dir"
+    chown "${PROJECTS_USER}:${SBX}" "${TESTDIR}/lock-file" "${TESTDIR}/lock-dir"
+    chmod 0664 "${TESTDIR}/lock-file"
+    chmod 2775 "${TESTDIR}/lock-dir"
+    setfacl -m "g:${SBX}:rwX" "${TESTDIR}/lock-file" 2>/dev/null || true
+    setfacl -m "g:${SBX}:rwX" -m "d:g:${SBX}:rwX" "${TESTDIR}/lock-dir" 2>/dev/null || true
+    lock "${TESTDIR}/lock-file" "regular empty file"
+    if (( LOCK_RC == 0 )) && [[ "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}" == 600 ]] \
+            && [[ "$(stat -c '%a %U:%G' "${TESTDIR}/lock-file")" == "600 ${PROJECTS_USER}:${PROJECTS_GROUP}" ]] \
+            && ! has_acl "group:${SBX}:" "${TESTDIR}/lock-file"; then
+        pass "a file is locked 600 to the operator's own group, its sandbox ACL entry removed"
+    else
+        fail "file lock: rc=${LOCK_RC} mode=${AI_TOOLS_OWNER_ONLY__LOCK_MODE}, $(stat -c '%a %U:%G' "${TESTDIR}/lock-file"), $(getfacl -c -- "${TESTDIR}/lock-file" 2>/dev/null | tr '\n' ',')"
+    fi
+    lock "${TESTDIR}/lock-dir" directory
+    if (( LOCK_RC == 0 )) && [[ "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}" == 700 ]] \
+            && [[ "$(stat -c '%a %U:%G' "${TESTDIR}/lock-dir")" == "700 ${PROJECTS_USER}:${PROJECTS_GROUP}" ]] \
+            && ! has_acl "group:${SBX}:" "${TESTDIR}/lock-dir" \
+            && ! has_acl "default:group:${SBX}:" "${TESTDIR}/lock-dir"; then
+        pass "a directory is locked 700 without its setgid bit, its access and default sandbox entries removed"
+    else
+        fail "directory lock: rc=${LOCK_RC}, $(stat -c '%a %U:%G' "${TESTDIR}/lock-dir"), $(getfacl -c -- "${TESTDIR}/lock-dir" 2>/dev/null | tr '\n' ',')"
+    fi
+    # The strip returns 1 for a path without residue and for a removal that failed, so the read-back decides. A clean
+    # file is the control; setfacl and stat are shell functions that fail, each in its own run over a file carrying
+    # the residue again.
+    : > "${TESTDIR}/lock-clean"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${TESTDIR}/lock-clean"
+    chmod 0644 "${TESTDIR}/lock-clean"
+    lock "${TESTDIR}/lock-clean" "regular empty file"
+    if (( LOCK_RC == 0 )) && [[ "$(stat -c '%a' "${TESTDIR}/lock-clean")" == 600 ]]; then
+        pass "control: a file without residue, which the strip returns 1 for, locks at 0"
+    else
+        fail "control: a clean file: rc=${LOCK_RC}, $(stat -c '%a %U:%G' "${TESTDIR}/lock-clean") -- the refusals below are not evidence"
+    fi
+    # residue_file <path> -- a file in the sandbox group carrying the group's ACL entry.
+    residue_file() {
+        : > "$1"; chown "${PROJECTS_USER}:${SBX}" "$1"; chmod 0664 "$1"; setfacl -m "g:${SBX}:rw" "$1"
+    }
+    residue_file "${TESTDIR}/lock-strip"
+    setfacl() { return 1; }
+    lock "${TESTDIR}/lock-strip" "regular empty file"
+    unset -f setfacl
+    if (( LOCK_RC == 1 )) && has_acl "group:${SBX}:" "${TESTDIR}/lock-strip"; then
+        pass "a removal of the sandbox entry that failed fails the lock, the entry still there under the mask"
+    else
+        fail "a failed strip: rc=${LOCK_RC} (want 1), $(getfacl -c -- "${TESTDIR}/lock-strip" 2>/dev/null | tr '\n' ',')"
+    fi
+    residue_file "${TESTDIR}/lock-read"
+    stat() { [[ "$*" == *'%u'* ]] && return 1; command stat "$@"; }
+    lock "${TESTDIR}/lock-read" "regular empty file"
+    unset -f stat
+    if (( LOCK_RC == 1 )); then
+        pass "a final read that fails fails the lock"
+    else
+        fail "a failed final read: rc=${LOCK_RC} (want 1)"
+    fi
+    # A matcher that errors is not an answer about the entries: grep exits 2 throughout, and the lock still removes
+    # the entry and reads its absence back, since neither step reads a matcher's status.
+    residue_file "${TESTDIR}/lock-matcher"
+    grep() { return 2; }
+    lock "${TESTDIR}/lock-matcher" "regular empty file"
+    unset -f grep
+    if (( LOCK_RC == 0 )) && ! has_acl "group:${SBX}:" "${TESTDIR}/lock-matcher"; then
+        pass "a matcher returning 2 does not decide the strip or its read-back"
+    else
+        fail "a matcher error: rc=${LOCK_RC}, $(getfacl -c -- "${TESTDIR}/lock-matcher" 2>/dev/null | tr '\n' ',')"
+    fi
+    # The type is the caller's read of the pinned inode; the lock refuses one it does not take before its first call.
+    LOCK_RC=0
+    ai_tools_owner_only__lock_fd 0 fifo "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}" || LOCK_RC=$?
+    if (( LOCK_RC == 2 )) && [[ -z "${AI_TOOLS_OWNER_ONLY__LOCK_MODE}" ]]; then
+        pass "a type the lock does not take returns 2 before any change"
+    else
+        fail "a FIFO type: rc=${LOCK_RC}, mode '${AI_TOOLS_OWNER_ONLY__LOCK_MODE}' (want 2 and no mode)"
+    fi
+fi
 
 finish

@@ -12,8 +12,8 @@
 #
 # The real mode writes security.selinux and needs a loaded policy, so it is not driven here.
 #
-# Hermetic: every tree is in the test's own /tmp testdir. Run as root via sudo (the suite's convention); no case
-# needs it.
+# Hermetic: every tree is in the test's own /tmp testdir. Run as root via sudo (the suite's convention); no case needs
+# it.
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 
@@ -49,8 +49,8 @@ done <<< "${out}"
 (( rows > 0 )) || fail "the harness reported no rows"
 
 # ── The real lookup over a name the selinux module refuses ── Prints
-# `<status> <context for the valid name> <context for the invalid one>`, or `load <status>` where the lookup does not
-# open (no libselinux, no file-context database: a host without SELinux).
+# `<status> <context for the valid name> <context for the invalid one>`, or `load <status>` where the lookup
+# does not open (no libselinux, no file-context database: a host without SELinux).
 lookup_out="$(python3 -I - "${WALKER}" <<'PY' 2>&1
 import importlib.util, stat, sys
 spec = importlib.util.spec_from_file_location('relabel_tree', sys.argv[1])

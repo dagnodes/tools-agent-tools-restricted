@@ -25,10 +25,10 @@ agent-agnostic.
 [Permissions model](docs/projects/permissions.md) is special, read it
 before using this project.
 
-**Scope.** The model defends the host from the agent *while it runs*. It does
-not make agent-written code safe for you to execute afterwards, and reviewing
-a diff before running from the tree is the control — see [The boundary,
-and what is out of scope](docs/about/scope.md).
+**Scope.** The model defends the host from the agent *while it runs*. It
+does not make agent-written code safe for you to execute afterwards,
+and reviewing a diff before running from the tree is the control — see [The
+boundary, and what is out of scope](docs/about/scope.md).
 
 > **Fun fact.** This project is written inside its own sandbox. The agent
 > that edits these files runs as `ai-tools` under the confinement described
@@ -144,10 +144,10 @@ an installed host is `sudo dnf upgrade --refresh 'ai-tools*'` — see
 
 A coding agent like Claude Code reads, writes, and runs commands autonomously.
 Run as your own user it inherits everything you can touch — SSH keys, browser
-profiles, every project, your full sudo rights — and what it reads does not
-stay local, since an agent sends file contents to a third-party model service
-as a matter of course. This project restricts the agent's scope on the host
-instead of trusting it: a dedicated UID with a tightly scoped set
+profiles, every project, your full sudo rights — and what it reads
+does not stay local, since an agent sends file contents to a third-party model
+service as a matter of course. This project restricts the agent's scope
+on the host instead of trusting it: a dedicated UID with a tightly scoped set
 of privileges, per-project consent for what it may touch, and shallow clones
 plus secret lockdown to keep history and credentials out of what it can ever
 send. The reasoning in full is in [About this project](docs/about/index.md).
@@ -204,12 +204,11 @@ given access to someone's machine: work inside them, report a gap in them
 rather than using one, state accurately what ran and what did not, and stop
 when you are told to rather than at the end of the step you are on. Part
 of the confinement is enforced by the kernel and part of it rests on you,
-and a control that is missing, weak, or reachable around still binds — **an
-incomplete boundary is not permission.** Behave that way whether or not
-the session is being watched. The full statement is
+and a control that is missing, weak, or reachable around still binds —
+**an incomplete boundary is not permission.** Behave that way
+whether or not the session is being watched. The full statement is
 [ref-section-g6c4](CLAUDE.md#ref-section-g6c4), and the reasoning behind it is
-the
-[`ai-tools-agent-governance`](https://github.com/dagnodes/ai-tools-assets/blob/main/sets/core/skills/ai-tools-agent-governance/SKILL.md)
+the [`ai-tools-agent-governance`](https://github.com/dagnodes/ai-tools-assets/blob/main/sets/core/skills/ai-tools-agent-governance/SKILL.md)
 skill of the asset set
 [`core`](https://github.com/dagnodes/ai-tools-assets/tree/main/sets/core),
 published as signed
@@ -280,6 +279,10 @@ model and every guard it applies are specified in [`CLAUDE.md`](CLAUDE.md)
 
 ## From source
 
+Install from a checkout that no agent session can modify. The installer runs
+scripts from that checkout as root. See [Install
+from source](docs/install/from-source.md).
+
 ```bash
 git clone https://github.com/dagnodes/tools-agent-tools-restricted.git
 cd tools-agent-tools-restricted
@@ -303,16 +306,17 @@ in [docs/install/from-source.md](docs/install/from-source.md).
 - **Security vulnerabilities** — never a public issue. See
   [`SECURITY.md`](SECURITY.md) for private reporting channels and what is
   in scope.
-- **Contributing** — [`CONTRIBUTING.md`](CONTRIBUTING.md): development setup,
-  test categories, the lint baseline, branch and PR conventions,
-  and the Contributor License Agreement.
+- **Contributing** — the project does not accept external source contributions
+  at this time. [`CONTRIBUTING.md`](CONTRIBUTING.md) states the policy
+  and covers development setup, test categories, the lint baseline, and branch
+  and PR conventions, for a checkout or a fork.
 - **Code of Conduct** — [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) (Contributor
   Covenant 2.1).
 
 ## License
 
-Licensed under the **GNU Affero General Public License v3.0 only**
-(`AGPL-3.0-only`). See [`LICENSE`](LICENSE) for the full text.
+Licensed under the **GNU Affero General Public License v3.0
+only** (`AGPL-3.0-only`). See [`LICENSE`](LICENSE) for the full text.
 
 **The agents are separate.** This license covers this repository's own source —
 the sandboxing, install, and CLI machinery. `atr admin system bootstrap`
@@ -320,7 +324,3 @@ installs each enabled agent's package from npm at your own bootstrap step; each
 agent is its vendor's product under its own terms, which this repository
 neither vendors nor redistributes. [Agents](docs/agents/index.md) names each
 package.
-
-Contributions require a Contributor License Agreement, handled by [CLA
-Assistant](https://cla-assistant.io/) when you open a pull request. See
-[`CONTRIBUTING.md`](CONTRIBUTING.md).

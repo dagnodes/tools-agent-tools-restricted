@@ -6,10 +6,10 @@
 # helper not running in that unit, so what this file asserts is that the value arrives, that an unreadable cgroup leaves
 # the field absent, and that no value a peer controls can forge a field beside it.
 #
-# The record's shape is asserted through the PURE builder (_journal_entry), so every case runs with no socket and no
-# journald. The transport (_journal_send) is one case of its own, skipped on a host that refuses the send, and its fail
-# direction is asserted beside it: an absent socket is reported and not raised, leaving the stream sink to carry
-# the MESSAGE.
+# The record's shape is asserted through the PURE builder (_journal_entry), so every case runs with no socket
+# and no journald. The transport (_journal_send) is one case of its own, skipped on a host that refuses the send,
+# and its fail direction is asserted beside it: an absent socket is reported and not raised, leaving the stream sink
+# to carry the MESSAGE.
 #
 # Hermetic: every fixture lives in the test's own /tmp testdir, and the deployed daemon is
 # loaded as a MODULE (compile+exec under a non-__main__ name, so its `if __name__` guard does

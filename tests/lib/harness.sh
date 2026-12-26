@@ -10,6 +10,13 @@
 
 set -euo pipefail
 
+# git exports GIT_DIR and GIT_INDEX_FILE to a hook it runs in a linked worktree, and each names the caller's repository
+# to every git command whatever `-C` says, so a fixture's commit would land there. git lists the variables of that kind.
+if command -v git >/dev/null 2>&1; then
+    while IFS= read -r _git_variable; do unset "${_git_variable}"; done < <(git rev-parse --local-env-vars)
+    unset _git_variable
+fi
+
 declare -i _pass=0 _fail=0 _skip=0
 
 # _san <text>: reduce text to printable ASCII (0x20-0x7E): a newline becomes the two characters '\n' and a tab '\t',
@@ -118,10 +125,10 @@ require_root() {
 }
 
 # as_sandbox <command> [arg...]: run a command as the sandbox account through the one route root takes to a file
-# that account can write -- sandbox-exec.lib.sh's ai_tools_sandbox_exec__run_as_sandbox: no controlling terminal, no
-# inherited descriptor, a clean environment (a case passes what the command needs with a leading `env NAME=value`), each
-# stream through the log allowlist, and a bound on the run. The installed library, else the checkout's; without either
-# the call fails and says so, since a plain runuser would hand the child root's terminal and environment.
+# that account can write -- sandbox-exec.lib.sh's ai_tools_sandbox_exec__run_as_sandbox: no controlling terminal,
+# no inherited descriptor, a clean environment (a case passes what the command needs with a leading `env NAME=value`),
+# each stream through the log allowlist, and a bound on the run. The installed library, else the checkout's;
+# without either the call fails and says so, since a plain runuser would hand the child root's terminal and environment.
 as_sandbox() {
     if ! declare -F ai_tools_sandbox_exec__run_as_sandbox >/dev/null 2>&1; then
         local candidate
@@ -134,6 +141,79 @@ as_sandbox() {
             || { printf 'as_sandbox: sandbox-exec.lib.sh is neither installed nor in the checkout\n' >&2; return 1; }
     fi
     ai_tools_sandbox_exec__run_as_sandbox "${SANDBOX_USER}" "$@"
+}
+
+# require_account_switch <subject>: prove, ahead of a boundary file's first probe, that runuser runs a command
+# as the sandbox account. A probe that tries an operation as the account and reads the state after it cannot tell
+# a refusal from a command that did not start, so a file whose switch does not answer reports one failure and ends.
+require_account_switch() {
+    local status=0 answer want
+    want="switched to $(id -u "${SANDBOX_USER}" 2>/dev/null || printf 'no account')"
+    # shellcheck disable=SC2016  # the account's shell expands EUID
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c 'printf "switched to %s" "${EUID}"' 2>/dev/null)" \
+        || status=$?
+    [[ "${status}" != 0 || "${answer}" != "${want}" ]] || return 0
+    fail "control: runuser did not run a command as ${SANDBOX_USER} (status ${status}, printed '${answer:0:80}'), so $1 is not probed"
+    finish || true
+    exit 1
+}
+
+# probe_agent_access <r|w|x> <path>: ask as the sandbox account whether it may read, write or execute <path>, and set
+# AGENT_ACCESS to granted, denied or unmeasured, with the reason for the last in AGENT_ACCESS_FAULT. The child prints
+# its verdict, since the status alone holds two facts: runuser exits 1, 126 or 127 where it did not start the child,
+# and `test` exits 1 for a denial. The result is in globals, so a call inside `$(...)` loses it.
+probe_agent_access() {
+    local status=0 answer
+    # shellcheck disable=SC2016  # the account's shell expands these
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c '
+        test "-$1" "$2"
+        case $? in 0) printf granted ;; 1) printf denied ;; esac' _ "$1" "$2" 2>/dev/null)" || status=$?
+    AGENT_ACCESS=unmeasured
+    AGENT_ACCESS_FAULT="test -$1 $2 as ${SANDBOX_USER} gave no verdict (status ${status}, printed '${answer:0:80}')"
+    [[ "${status}" == 0 && ( "${answer}" == granted || "${answer}" == denied ) ]] || return 0
+    AGENT_ACCESS="${answer}" AGENT_ACCESS_FAULT=""
+}
+
+# check_agent_access <granted|denied> <r|w|x> <path> <fail-text>: succeed where the probe gives the expected verdict.
+# Otherwise report a FAIL, <fail-text> for the other verdict and `not measured` with the reason for none, and return 1,
+# so a row over several probes keeps its PASS for the case in which each one succeeded.
+check_agent_access() {
+    probe_agent_access "$2" "$3"
+    [[ "${AGENT_ACCESS}" != "$1" ]] || return 0
+    if [[ "${AGENT_ACCESS}" == unmeasured ]]; then
+        fail "not measured: ${AGENT_ACCESS_FAULT}"
+    else
+        fail "$4"
+    fi
+    return 1
+}
+
+# assert_agent_access <granted|denied> <r|w|x> <path> <pass-text> <fail-text>: the row of one probe.
+assert_agent_access() {
+    if check_agent_access "$1" "$2" "$3" "$5"; then pass "$4"; fi
+}
+
+# assert_agent_refused <refusal> <pass-text> <fail-text> <command> [<arg>...]: the row of a command the sandbox account
+# must be refused. The account's shell runs it under LC_ALL=C and hands back its status and stderr. PASS needs
+# a non-zero status and a line of stderr matching <refusal>, an extended regular expression; status 0 is <fail-text>,
+# and any other result is `not measured`, since a command also exits non-zero where what it asks is not running.
+assert_agent_refused() {
+    local refusal="$1" pass_text="$2" fail_text="$3" status=0 answer message=""
+    shift 3
+    # shellcheck disable=SC2016  # the account's shell expands these
+    answer="$(runuser -u "${SANDBOX_USER}" -- /usr/bin/bash -c '
+        message="$(LC_ALL=C "$@" 2>&1 >/dev/null </dev/null)"
+        printf "exited %s\n%s" "$?" "${message}"' _ "$@" 2>/dev/null)" || status=$?
+    [[ "${answer}" != *$'\n'* ]] || message="${answer#*$'\n'}"
+    if [[ "${status}" != 0 || ! "${answer%%$'\n'*}" =~ ^exited\ ([0-9]+)$ ]]; then
+        fail "not measured: '$*' as ${SANDBOX_USER} did not report its exit (runuser status ${status})"
+    elif [[ "${BASH_REMATCH[1]}" == 0 ]]; then
+        fail "${fail_text}"
+    elif grep -qE -- "${refusal}" <<<"${message}"; then
+        pass "${pass_text}"
+    else
+        fail "not measured: '$*' as ${SANDBOX_USER} exited ${BASH_REMATCH[1]} without a refusal of access: ${message%%$'\n'*}"
+    fi
 }
 
 # toml_python: print the name of an interpreter that parses TOML -- tomllib in the standard library (Python 3.11+),
@@ -289,8 +369,8 @@ mk_fixture_file() {
 # <uid> could replace an entry, as `<path> (<uid> <mode>)`, and no line where the whole chain is protected. An owner
 # the caller passes is not held out: it can rename an entry in a directory it owns. A component is protected while it is
 # a directory and not a link, owned by one of <uid>, and either without group and other write or sticky, since a sticky
-# directory lets an account rename only the entries it owns; a component stat cannot read prints `unreadable` and is not
-# protected. The first step of the fixture rule (tests.rule.md, ref-section-j9n3).
+# directory lets an account rename only the entries it owns; a component stat cannot read prints `unreadable`
+# and is not protected. The first step of the fixture rule (tests.rule.md, ref-section-j9n3).
 find_unprotected_path_component() {
     local dir="$1" meta owner mode allowed protected
     shift
@@ -331,8 +411,8 @@ clear_default_acl() {
 # or a failed rm leaves residue, which the pre-run sweep then reports and removes.
 #
 # on_teardown registers one non-path cleanup command -- state that is not a file to unlink -- run directly (no eval;
-# best-effort, output discarded) after the path sweep, in registration order. Each call is kept in its own array (a
-# nameref, so no eval), so a file may register several. The live cases: the bridge integration test clearing
+# best-effort, output discarded) after the path sweep, in registration order. Each call is kept in its own array
+# (a nameref, so no eval), so a file may register several. The live cases: the bridge integration test clearing
 # the transient `ai-tools-handback@*` instances its negative cases leave FAILED, and the stop test killing its fixture
 # cgroup. Quote a glob you want passed to the command literally (systemd does its own unit-name matching):
 # `on_teardown systemctl reset-failed 'ai-tools-handback@*'`.
@@ -358,8 +438,8 @@ _teardown() {
 trap _teardown EXIT
 
 # Redirect the helpers' root-only file logs (chown.log, setgid.log, setfacl.log, ...) away from the production
-# /var/log/ai-tools into a throwaway dir, so a test run never appends to -- or raises spurious ERROR lines in (a
-# negative-path test feeds a helper /etc/passwd, a missing group, a bogus version) -- the real operation trail.
+# /var/log/ai-tools into a throwaway dir, so a test run never appends to -- or raises spurious ERROR lines
+# in (a negative-path test feeds a helper /etc/passwd, a missing group, a bogus version) -- the real operation trail.
 # AI_TOOLS_LOG_DIR is a root-only test hook (tests.rule.md, ref-section-b4y9), and a helper the live daemon execs keeps
 # the real dir. Registered for teardown.
 _test_logdir=""; mk_fixture_dir _test_logdir /tmp "${TEST_STEM}-log"
@@ -367,13 +447,52 @@ export AI_TOOLS_LOG_DIR="${_test_logdir}"
 
 # extract_function <file> <name>: print the definition of the shell function <name> from <file>, for a test that drives
 # one function of an installed helper with the globals it reads set and its collaborators sourced or stubbed. A helper's
-# top level runs its gates and its walk when sourced, so the function is read as text instead: the definition opens
-# with `<name>() {` at column 0 and closes at the first `}` at column 0 after it. The caller evals the result
-# in a subshell.
-extract_function() { sed -n "/^$2() {/,/^}/p" -- "$1"; }
+# top level runs its gates and its walk when sourced, so the function is read as text instead. The definition opens
+# with `<name>()` at column 0 and its `{` on the same line, and ends at the first `}` of that line, or at the start
+# of a later one, up to which bash parses the text as whole. A name the file does not define so prints nothing
+# and returns 0, since a failed assignment would end the caller ahead of its own report: the caller tests each text
+# for empty before it joins or evals one, or takes read_functions, which does.
+extract_function() {
+    local line text="" rest
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        if [[ -z "${text}" ]]; then
+            rest="${line}"
+            while [[ "${rest}" == *'}'* ]]; do
+                text+="${rest%%'}'*}}" rest="${rest#*'}'}"
+                if bash -n <<<"${text}" 2>/dev/null; then printf '%s\n' "${text}"; return 0; fi
+            done
+            text="${line}"
+        elif [[ "${line}" == '}'* ]] && bash -n <<<"${text}"$'\n}' 2>/dev/null; then
+            printf '%s\n}\n' "${text}"
+            return 0
+        else
+            text+=$'\n'"${line}"
+        fi
+    done < <(sed -n "/^$2()[[:space:]]*{/,\$p" -- "$1")
+    return 0
+}
+
+# read_functions <var> <file> <name>...: set <var> to the definitions of the named functions, one after another, ready
+# for an eval. Each name <file> does not define is a FAIL that names it, and <var> is then empty and the status 1:
+# a text joined from two extractions is not empty where one of them is. Assigned and not printed, as mk_fixture_dir is.
+read_functions() {
+    local -n _functions_into="$1"
+    local _functions_file="$2" _functions_name _functions_text _functions_missing=0
+    shift 2
+    _functions_into=""
+    for _functions_name in "$@"; do
+        _functions_text="$(extract_function "${_functions_file}" "${_functions_name}")"
+        if [[ -z "${_functions_text}" ]]; then
+            fail "${_functions_file} does not define ${_functions_name}() in the form extract_function reads, so what it does is not driven"
+            _functions_missing=1
+        fi
+        _functions_into+="${_functions_text}"$'\n'
+    done
+    (( _functions_missing == 0 )) || { _functions_into=""; return 1; }
+}
 
 # mktestdir: create THE dedicated /tmp boundary for this test (named by the fixture rule, with the file's stem as its
-# thing) and register it for teardown. Mode 0755 so an `sudo -u ai-tools` boundary check can traverse in to a fixture
+# thing) and register it for teardown. Mode 0755 so a `runuser -u ai-tools` boundary check can traverse in to a fixture
 # (the fixture's own mode is what the check exercises). Sets the global TESTDIR.
 mktestdir() {
     local unprotected

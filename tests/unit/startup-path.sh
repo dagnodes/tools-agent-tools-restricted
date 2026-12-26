@@ -98,8 +98,8 @@ find_program_startup_violation() {
 }
 
 # check_program_startup_directory <label> <dir>: every regular file in <dir> through the checker. One failure per file
-# that does not conform or could not be read, and one pass carrying the count, so a listing that found no file is not
-# a pass.
+# that does not conform or could not be read, and one pass carrying the count, so a listing that found no file
+# is not a pass.
 check_program_startup_directory() {
     local label="$1" dir="$2" file violation status count=0 bad=0
     for file in "${dir}"/*; do
@@ -137,9 +137,9 @@ require_regular_program_file() {
 # compares -- several assignments on a line, a quoted one, an empty `Environment=` that resets the list, a continued
 # line, and the other directives that change the environment, `EnvironmentFile=` and `UnsetEnvironment=` among them --
 # and a later assignment replaces an earlier one, so the reader accepts one form alone and reports every other: each
-# `Environment=` line of [Service] is one unquoted NAME=value with a non-empty value, one of them names PATH, and no
-# other directive of the section carries `Environment` in its name or is `PAMName=`. Returns 2 for a unit it cannot
-# read, which is a reading not made.
+# `Environment=` line of [Service] is one unquoted NAME=value with a non-empty value, one of them names PATH,
+# and no other directive of the section carries `Environment` in its name or is `PAMName=`. Returns 2 for a unit it
+# cannot read, which is a reading not made.
 find_unit_path_violation() {
     local unit="$1" line directive_name directive_value section="" path_assignment_count=0 unit_path=""
     [[ -f "${unit}" && -r "${unit}" ]] || return 2
@@ -599,8 +599,8 @@ else
             fail "control: a shell under the planted PATH did not run the planted date, so the runs below show nothing"
         else
             pass "control: a shell that keeps its caller's PATH runs the planted date"
-            # The harness's log directory goes with the run, so a helper's refusal line lands there and not
-            # in the host's own trail.
+            # The harness's log directory goes with the run, so a helper's refusal line lands there
+            # and not in the host's own trail.
             planted_env=(PATH="${root_plant}:/usr/bin:/bin")
             [[ -z "${AI_TOOLS_LOG_DIR:-}" ]] || planted_env+=(AI_TOOLS_LOG_DIR="${AI_TOOLS_LOG_DIR}")
             # run_planted <want-status> <what> <helper> [<arg>...]: the helper under the planted PATH, held to its usage

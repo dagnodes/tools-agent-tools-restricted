@@ -327,8 +327,8 @@ stamp_rejects "a space-separated trailer after a good value"  'RESULT=ok rm -rf 
 stamp_rejects "an unanchored line (key not at line start)"    'NOTRESULT=ok'
 stamp_rejects "an over-long value"                            "RESULT=$(printf 'o%.0s' {1..80})"
 stamp_rejects "an empty file"                                 ''
-# A NUL does not pass through an argument, so this stamp is written directly. A reader that dropped the byte would
-# join the characters around it into `ok`.
+# A NUL does not pass through an argument, so this stamp is written directly. A reader that dropped the byte would join
+# the characters around it into `ok`.
 printf 'RESULT=o\000k\n' > "${STAMP}"
 nul_value="$(ai_tools_services__read_stamp_field "${STAMP}" RESULT)"
 nul_state="$(ai_tools_services__read_state nvm-update.service sandbox-user "${STAMP}")"
@@ -424,8 +424,8 @@ else
 fi
 
 # 'fired' mode: the trigger's verdict is the recency of a SYSTEMD-STARTED run, and no other input. A RECENT run
-# that failed still proves the timer fired, so the timer is healthy while the service it started is not -- the two must
-# not collapse into one verdict, or a failing service would also condemn a working schedule.
+# that failed still proves the timer fired, so the timer is healthy while the service it started is not -- the two
+# must not collapse into one verdict, or a failing service would also condemn a working schedule.
 mk_stamp "RESULT=failed" "EXIT_CODE=1" "FINISHED=$(at_age 3600)" "TRIGGER=unit"
 st_fired="$(ai_tools_services__read_state u sandbox-user "${STAMP}" fired  "${GRACE}")"
 st_ran="$(  ai_tools_services__read_state u sandbox-user "${STAMP}" result "${GRACE}")"
@@ -595,8 +595,8 @@ fi
 # --- (E) a FAILED unit is reported by the 'all' scan, and by neither system-scope filter ---
 # Driven through a fixture registry (the record array is plain data) so the assertion depends on this test's own stamp
 # rather than the host's real one. This is the last section; no case after it reads the registry. The wrapper/system
-# filters must stay clean: only a sandbox-user unit can be 'failed', so the launch wrapper's warning still speaks only
-# of units that are not running.
+# filters must stay clean: only a sandbox-user unit can be 'failed', so the launch wrapper's warning still speaks
+# only of units that are not running.
 mk_stamp 'RESULT=failed' 'EXIT_CODE=1' 'FINISHED=2026-08-17T05:50:59Z'
 user_unit fixture-user.service
 _AI_TOOLS_SERVICES__REGISTRY=(
@@ -653,10 +653,10 @@ if declare -F ai_tools_services__read_remedy >/dev/null 2>&1; then
     fi
 
     # A sandbox-user unit's file is reloaded by that account's own manager, so its remedy names the machine-transport
-    # reload, and only where the reading of that manager was made: the property reader is stubbed to answer for the
-    # sandbox-user scope alone, so a reading taken in the system scope reads empty, and the probe's own root gate is
-    # pinned in the live-reading section below. The service record carries no remedy, so its reload prints alone;
-    # the timer's remedy follows the reload.
+    # reload, and only where the reading of that manager was made: the property reader is stubbed to answer
+    # for the sandbox-user scope alone, so a reading taken in the system scope reads empty, and the probe's own root
+    # gate is pinned in the live-reading section below. The service record carries no remedy, so its reload prints
+    # alone; the timer's remedy follows the reload.
     timer_rec="$(grep '^nvm-update\.timer|' <<<"${recs}" || true)"
     timer_remedy="$(ai_tools_services__get_field "${timer_rec}" 6)"
     user_reload="sudo systemctl --user -M ai-tools@.host daemon-reload"
@@ -758,8 +758,8 @@ else
 
     # The one exception to a live 'failed': the updater exits 3 on a transient condition so that Restart=on-failure
     # retries it, the manager records that exit as a failure, and the stamp the same exit wrote says skipped. The exit
-    # codes tie the two records to one run; every way they fail to tie leaves the live 'failed' standing, and 'down'
-    # stays authoritative whatever the codes say.
+    # codes tie the two records to one run; every way they fail to tie leaves the live 'failed' standing,
+    # and 'down' stays authoritative whatever the codes say.
     verdict skipped "a live FAILED run whose exit the skipped stamp recorded reads SKIPPED" \
         failed result skipped unit 10 100 3 3
     verdict failed "a live FAILED run with another exit than the skipped stamp's stays FAILED" \
@@ -784,8 +784,8 @@ else
         pass "no sandbox account named: the live probe is not offered"
     fi
     ai_tools_services__set_sandbox_account ai-tools
-    # The non-root half is asked from a non-root process: a root run drops to the projects user through runuser (the
-    # library is world-readable) rather than skipping the vantage the refusal exists for.
+    # The non-root half is asked from a non-root process: a root run drops to the projects user through runuser
+    # (the library is world-readable) rather than skipping the vantage the refusal exists for.
     # shellcheck disable=SC2016  # $1 is the inner shell's positional
     probe_offered_to_projects_user() {
         runuser -u "${PROJECTS_USER}" -- bash -c \
@@ -895,6 +895,37 @@ else
             && pass "the split is IFS-independent, so a two-token span still sums under the strict-mode IFS" \
             || fail "a two-token span does not sum under IFS=\$'\\n\\t'"
     fi
+fi
+
+section "services: a skipped run's reason is worded as what it held back (unit)"
+# Both status reports render a skipped line from ai_tools_services__format_skip_reason. A run that held an agent back
+# updated the rest, so its line does not say otherwise; a run whose audit could not complete names the registry
+# and the key that declares one that does not sign, and does not send the operator to a restart.
+if ! declare -F ai_tools_services__format_skip_reason >/dev/null 2>&1; then
+    skip "the skip reason's wording" "the library at ${LIB} predates ai_tools_services__format_skip_reason"
+else
+    for reason in offline clock unverified npm-unverified npm-unverified-installed; do
+        IFS=$'\t' read -r outcome remedy <<<"$(ai_tools_services__format_skip_reason "${reason}")" || true
+        case "${reason}" in
+            offline)       [[ "${outcome}" == *"nothing was installed or updated"* ]] \
+                               && pass "offline: the line says nothing was installed or updated" \
+                               || fail "offline: '${outcome}'" ;;
+            clock)         [[ "${outcome}" == *"nothing was changed"* ]] \
+                               && pass "clock: the line says nothing was changed" \
+                               || fail "clock: '${outcome}'" ;;
+            unverified)    [[ -n "${outcome}" && "${outcome}" != *"nothing was changed"* && "${outcome}" != unverified ]] \
+                               && pass "unverified: the line names what was held back and does not say nothing was changed" \
+                               || fail "unverified: '${outcome}'" ;;
+            npm-*)         [[ "${outcome}" != "${reason}" && "${remedy}" == *AI_TOOLS_REQUIRE_NPM_SIGNATURES=no* \
+                                  && "${remedy}" == *registry* && "${remedy}" != *restart* ]] \
+                               && pass "${reason}: the remedy names the registry and the key, not a restart" \
+                               || fail "${reason}: '${outcome}' / '${remedy}'" ;;
+        esac
+    done
+    IFS=$'\t' read -r outcome remedy <<<"$(ai_tools_services__format_skip_reason some-token)" || true
+    [[ "${outcome}" == some-token && -z "${remedy}" ]] \
+        && pass "a reason this library does not word prints as itself" \
+        || fail "an unworded reason printed '${outcome}' / '${remedy}'"
 fi
 
 finish

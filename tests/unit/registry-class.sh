@@ -4,8 +4,8 @@
 # The registry classifier in conf.lib.sh (ai_tools_conf__read_registry_path_class), which every `projects` verb decides
 # from, driven as a table: one fixture registry per shape a host meets, one row per (fixture, path) asserting every
 # field of the record and the state. The set of states the rows reach is asserted equal to the ones the classifier
-# names, so a state added to the library without rows fails this file, and so does a row naming a state the library does
-# not derive. `blocked` names the first line in file order, which a pair of fixtures holding the same lines in both
+# names, so a state added to the library without rows fails this file, and so does a row naming a state the library
+# does not derive. `blocked` names the first line in file order, which a pair of fixtures holding the same lines in both
 # orders pins. The table runs under the launch wrapper's IFS, the shell the CLI and the wrapper read the record in.
 # ai_tools_conf__list_registry_entries_under closes the file.
 #
@@ -55,8 +55,8 @@ fixture tab-comment     "% ${T}/N"$'\t'"# disabled" "@ ${T}/N/o"
 # A '%' line whose path carries a space and a '#' is quoted; blocked_path is the path the quotes hold.
 fixture space-hash      "% \"${T}/P dir#1\""
 
-# The table: fixture | path | state | own | enclosing | enclosing_state | blocked | blocked_kind | nested
-# | blocked_path, with @ for the fixture tree.
+# The table's columns: fixture, path, state, own, enclosing, enclosing_state, blocked, blocked_kind, nested
+# and blocked_path, with @ for the fixture tree.
 TABLE="$(cat <<'ROWS'
 nested-excluded | @/A          | enabled      | project  | -         | -        | -                | -        | 1 | -
 nested-excluded | @/A/vendor   | excluded     | excluded | @/A       | enabled  | -                | -        | 0 | -
@@ -128,8 +128,8 @@ else
     fail "the library's state table names '${lib_states% }'"
 fi
 
-# A refused file and a missing one print nothing: 3 and 1. Two signs on one path are a refused file, written as one
-# path (MSG-B8U2) or as two spellings of one directory through a link (MSG-E3W3).
+# A refused file and a missing one print nothing: 3 and 1. Two signs on one path are a refused file, written as one path
+# (MSG-B8U2) or as two spellings of one directory through a link (MSG-E3W3).
 fixture refused "@ ${T}/A" "@ relative/line"
 rc=0; out="$(ai_tools_conf__read_registry_path_class "${TESTDIR}/refused" "${T}/A" 2>/dev/null)" || rc=$?
 if [[ "${rc}" -eq 3 && -z "${out}" ]]; then pass "a refused registry classifies no path (3)"; else fail "a refused registry: rc ${rc}, '${out}'"; fi

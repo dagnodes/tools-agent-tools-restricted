@@ -88,8 +88,8 @@ write_rpm_macros() {
     local gpg_opts="--batch --no-verbose --no-armor --pinentry-mode loopback --passphrase-file ${passfile} --digest-algo sha256 -u \"%{_gpg_name}\""
     local sign_cmd
     # The stock declaration states the contract: a body naming %__plaintext_filename hands the files over by name; one
-    # that does not passes them as arguments. HOME is the scratch dir, which holds no macros file yet, so only
-    # the installed rpm's own declaration is read. The dump is captured whole before it is searched
+    # that does not passes them as arguments. HOME is the scratch dir, which holds no macros file
+    # yet, so only the installed rpm's own declaration is read. The dump is captured whole before it is searched
     # (ref-section-d9x2); a dump that cannot be read is an error, never a choice.
     local showrc
     showrc="$(HOME="${home}" rpm --showrc)" || die "rpm --showrc failed -- cannot tell which signing contract this rpm follows"
@@ -106,10 +106,10 @@ EOF
 }
 
 # Verify each RPM carries a signature that validates against <pubkey>. Import the key into a throwaway rpmdb, then
-# require `rpmkeys -Kv` to print a cryptographic signature line whose status is OK: that line appears ONLY
-# when a signature is present AND checks out. An unsigned package has no signature line (only digests) yet still exits
-# 0, so asserting the line -- not the exit code -- is what stops a silent signing no-op from shipping. The status is
-# matched at the end of the line because the line's shape differs by rpm generation: rpm 4 prints
+# require `rpmkeys -Kv` to print a cryptographic signature line whose status is OK: that line appears
+# ONLY when a signature is present AND checks out. An unsigned package has no signature line (only digests) yet still
+# exits 0, so asserting the line -- not the exit code -- is what stops a silent signing no-op from shipping. The status
+# is matched at the end of the line because the line's shape differs by rpm generation: rpm 4 prints
 # `Header V4 RSA/SHA256 Signature, key ID <id>: OK` and rpm 6
 # `Header OpenPGP RSA/SHA256 signature, key fingerprint: <hex>: OK`, a second colon before the status. A digest-only
 # line names no signature and so never matches.

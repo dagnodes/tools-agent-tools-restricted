@@ -6,12 +6,13 @@
 #
 # What is driven here is a dispatch that execs a file AS ROOT, so every assertion is about a way that discovery could go
 # wrong in the widening direction. A fragment is honored only while it and its directory are root-owned and writable
-# by neither group nor other; a fragment claiming a name base owns is refused rather than merged; one entry that is not
-# root's alone refuses the whole set; and a file that does not declare itself a command of this seam is not run as one.
-# This file drives each of those states and asserts the command surface comes out SMALLER and the refusal is reported.
-# The positive cases are the other half of the same contract: a trusted, declared fragment is exec'd with the remaining
-# arguments, and it is listed in `--help` with the summary its manifest declares, since a help that named something
-# the dispatch would not run (or the reverse) is the failure the one discovery function exists to prevent.
+# by neither group nor other; a fragment claiming a name base owns is refused rather than merged; one entry
+# that is not root's alone refuses the whole set; and a file that does not declare itself a command of this seam
+# is not run as one. This file drives each of those states and asserts the command surface comes out SMALLER
+# and the refusal is reported. The positive cases are the other half of the same contract: a trusted, declared fragment
+# is exec'd with the remaining arguments, and it is listed in `--help` with the summary its manifest declares, since
+# a help that named something the dispatch would not run (or the reverse) is the failure the one discovery function
+# exists to prevent.
 #
 # Drives the DEPLOYED helper against fixtures through AI_TOOLS_ADMIN_COMMANDS_DIR and AI_TOOLS_INTEGRATIONS_DIR, both
 # root-only path hooks (like AI_TOOLS_POSTUPGRADE_ROOT): the host's own admin-commands.d is never read, and every file
@@ -202,6 +203,11 @@ else
     fail "a group-writable fragment ran"
 fi
 assert_msg MSG-D3P6 "${out}" "the untrusted fragment is reported, not silently dropped"
+if [[ "${out}" == *"it is not root's alone (owner=0 mode=770"* ]]; then
+    pass "and the refusal states the owner and the mode it read"
+else
+    fail "the fragment refusal does not state what it read: ${out}"
+fi
 if [[ "${STATUS}" -eq 2 ]]; then
     pass "an untrusted domain is an unknown command (exit 2)"
 else
@@ -271,6 +277,11 @@ else
     fail "a fragment in a group-writable directory was dispatched (exit ${STATUS})"
 fi
 assert_msg MSG-V5S5 "${out}" "the untrusted directory is reported"
+if [[ "${out}" == *"${CMD_DIR} is not root's alone (owner=0 mode="*"775, expected"* ]]; then
+    pass "and the refusal states the owner and the mode it read"
+else
+    fail "the directory refusal does not state what it read: ${out}"
+fi
 chmod 755 "${CMD_DIR}"
 
 # ── a fragment must declare itself a command of this seam ───────────────────────────────────
@@ -362,8 +373,8 @@ assert_msg MSG-U6P9 "${out}" "the reserved-name refusal is reported"
 
 # `ai-tools-admin status` was reserved before it was implemented, and now that base answers it the reservation is
 # what makes the shadowing attempt land on BASE's command rather than the fragment's. The exit status is not asserted:
-# the real report exits non-zero on a host with something broken, and this is a check about which code ran, not
-# about this host's
+# the real report exits non-zero on a host with something broken, and this is a check about which code ran,
+# not about this host's
 # health.
 reset_fixtures
 write_fragment status
@@ -601,8 +612,8 @@ else
     else
         pass "the dotnet command reads its state directories through the layout reader, with no type test"
     fi
-    # The state tree takes its label from its rows; a recursive walk is by path, and the account writes `nuget`. Only
-    # `tools`, root's alone, is relabelled recursively.
+    # The state tree takes its label from its rows; a recursive walk is by path, and the account writes `nuget`.
+    # Only `tools`, root's alone, is relabelled recursively.
     recursive_walks="$(grep -nE 'restorecon[[:space:]]+(-[A-Za-z]*R|-R)' -- "${dotnet_fragment}" \
         | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
     # shellcheck disable=SC2016  # matching the literal ${TOOLS_DIR}

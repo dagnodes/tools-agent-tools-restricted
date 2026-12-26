@@ -17,6 +17,9 @@
 #   4. THE REFUSAL TEXT: a refusal reports the owner uid and mode the predicate read, and names a
 #      user namespace that translates uids when that is why the owner check failed -- the state
 #      in which every input is correct on disk and reads as 65534.
+#   5. THE BASELINE COPY: a .rpmnew or dated .shipped is read only while it is root's regular file with one link under
+#      directories root holds, every reader takes one order of those copies, and ensure_reference leaves the baseline
+#      it offered as the newest of them, or no copy at all.
 #
 # Hermetic: /tmp fixtures with known content, no network, no daemon, no host config read.
 
@@ -38,7 +41,8 @@ if ! source "${LIB}" \
         || ! declare -F ai_tools_conf__split_list_value >/dev/null 2>&1 \
         || ! declare -F ai_tools_conf__set_list >/dev/null 2>&1 \
         || ! declare -F ai_tools_conf__has_allowlist_entry >/dev/null 2>&1 \
-        || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1; then
+        || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
+        || ! declare -F ai_tools_conf__find_untrusted_directory >/dev/null 2>&1; then
     fail "could not source ${LIB} or it does not define the parser functions"; finish; exit
 fi
 
@@ -76,6 +80,37 @@ check_value "inline comment ends the value"        COMMENTED     "value"
 check_value "# inside quotes stays literal"        HASH_IN_QUOTES "keep # this"
 check_value "interior # is not a comment"          HASH_INTERIOR "csharp#7"
 check_value "repeated key takes the last"          REPEATED      "last"
+
+# The span a reader puts another value in place of: the whitespace ahead of the value, the value as written with its
+# quotes, and the rest of the text after `=`, for each form of the grammar fixture, text after a closing quote, an empty
+# value before an inline comment, and an unmatched quote, whose value the grammar does not place.
+check_span() {
+    local desc="$1" raw="$2" lead="$3" span="$4" tail="$5"
+    if ai_tools_conf__parse_value_span "${raw}" && [[ "${AI_TOOLS_CONF__VALUE_LEAD}" == "${lead}" \
+            && "${AI_TOOLS_CONF__VALUE_SPAN}" == "${span}" && "${AI_TOOLS_CONF__VALUE_TAIL}" == "${tail}" ]]; then
+        pass "span: ${desc}"
+    else
+        fail "span: ${desc}: lead '${AI_TOOLS_CONF__VALUE_LEAD}' span '${AI_TOOLS_CONF__VALUE_SPAN}' tail '${AI_TOOLS_CONF__VALUE_TAIL}'"
+    fi
+}
+check_span "an unquoted value"                 'plain'                     ''    'plain'          ''
+check_span "double quotes in the span"         '"a b c"'                   ''    '"a b c"'        ''
+check_span "single quotes in the span"         "'a b c'"                   ''    "'a b c'"        ''
+check_span "whitespace around the value"       '   padded value  '         '   ' 'padded value'   '  '
+check_span "an inline comment in the tail"     'value    # why this value' ''    'value'          '    # why this value'
+check_span "# inside quotes in the span"       '"keep # this"'             ''    '"keep # this"'  ''
+check_span "an interior # in the span"         'csharp#7'                  ''    'csharp#7'       ''
+check_span "an empty value"                    ''                          ''    ''               ''
+check_span "a list value"                      'a, b  c ,d'                ''    'a, b  c ,d'     ''
+check_span "text after a closing quote"        '"a"b'                      ''    '"a"'            'b'
+check_span "an empty value before a comment"   ' # c'                      ' '   ''               '# c'
+ai_tools_conf__value=kept
+if ! ai_tools_conf__parse_value_span '"open' && [[ -z "${AI_TOOLS_CONF__VALUE_SPAN}${AI_TOOLS_CONF__VALUE_TAIL}" ]] \
+        && ai_tools_conf__parse_value_span 'x # y' && [[ "${ai_tools_conf__value}" == kept ]]; then
+    pass "span: an unmatched quote is not placed, and the reader leaves the parser's value as it was"
+else
+    fail "span: an unmatched quote, or the parser's value after the reader: '${ai_tools_conf__value}'"
+fi
 
 # Present-but-empty vs absent: the distinction the fail-closed provider gating turns on.
 if ai_tools_conf__read "${conf}" EMPTY && [[ -z "${ai_tools_conf__value}" ]]; then
@@ -235,11 +270,11 @@ check_split "the argument splitter leaves brackets in the items" "[a|b]|" "[a, b
 
 # --- ai_tools_conf__read_kind_list: a provider list item carries its kind
 #   --------------------------------------------------
-# Each key in the kind table takes items written <prefix><name> and hands its caller the bare names. An item without
-# its key's prefix -- the bare name an earlier release wrote, another kind's prefix, the prefix alone, a traversal after
-# it -- makes the whole list read as empty under MSG-X6F2, the less-access reading; a list the grammar refuses keeps
-# its own code; an absent key returns 1 with the caller's array untouched. Rows: <KEY> <line> <expected>, where
-# the expected value is the items joined by `|`, INVALID:<code>, or ABSENT.
+# Each key in the kind table takes items written <prefix><name> and hands its caller the bare names. An item without its
+# key's prefix -- the bare name an earlier release wrote, another kind's prefix, the prefix alone, a traversal after it
+# -- makes the whole list read as empty under MSG-X6F2, the less-access reading; a list the grammar refuses keeps its
+# own code; an absent key returns 1 with the caller's array untouched. Rows: <KEY> <line> <expected>, where the expected
+# value is the items joined by `|`, INVALID:<code>, or ABSENT.
 kind_conf="${TESTDIR}/kind.conf"
 while IFS=$'\t' read -r key line expected; do
     printf '%s\n' "${line}" > "${kind_conf}"
@@ -464,6 +499,47 @@ check_trust "root-owned 0755 directory is trusted"   trusted "${tdir}"
 chmod 0775 "${tdir}"
 check_trust "group-writable directory is refused"    refused "${tdir}"
 
+# --- The directory chain: every directory from a trusted base down to a file ------------------
+# ai_tools_conf__find_untrusted_directory names the first directory on the chain the predicate refuses, and its status 1
+# alone means a trusted chain, so each case asserts the status and the directory printed. Every fixture directory is
+# root-owned 0755 and one is made group-writable per case, its mode read back before the call; the all-trusted chain is
+# the control.
+chain_base="${TESTDIR}/chain"
+mkdir -p "${chain_base}/mid/leaf"; chown -R root:root "${chain_base}"; chmod 0755 "${chain_base}" "${chain_base}/mid" "${chain_base}/mid/leaf"
+chain_file="${chain_base}/mid/leaf/file.conf"
+: > "${chain_file}"; chown root:root "${chain_file}"; chmod 0644 "${chain_file}"
+# check_chain <what> <want-status> <want-printed> <base> <path>
+check_chain() {
+    local got_status=0 got_printed
+    got_printed="$(ai_tools_conf__find_untrusted_directory "$4" "$5")" || got_status=$?
+    if [[ "${got_status}" == "$2" && "${got_printed}" == "$3" ]]; then
+        pass "$1"
+    else
+        fail "$1: status ${got_status} printed '${got_printed}', expected status $2 printed '$3'"
+    fi
+}
+check_chain "control: a root-owned 0755 chain reads as trusted" 1 "" "${chain_base}" "${chain_file}"
+check_chain "a file directly under the base reads its base alone" 1 "" "${chain_base}" "${chain_base}/direct.conf"
+for chain_dir in "${chain_base}" "${chain_base}/mid" "${chain_base}/mid/leaf"; do
+    chmod 0775 "${chain_dir}"
+    if [[ "$(stat -c '%u %a' "${chain_dir}")" != "0 775" ]]; then
+        fail "fixture: ${chain_dir} is not root-owned 775 ($(stat -c '%u %a' "${chain_dir}"))"
+    else
+        check_chain "a group-writable ${chain_dir#"${TESTDIR}/"} is the directory named" 0 "${chain_dir}" \
+            "${chain_base}" "${chain_file}"
+    fi
+    chmod 0755 "${chain_dir}"
+done
+chown "${PROJECTS_USER}" "${chain_base}/mid"
+check_chain "a directory another account owns is the directory named" 0 "${chain_base}/mid" "${chain_base}" "${chain_file}"
+chown root:root "${chain_base}/mid"
+for chain_bad in "${TESTDIR}/other/file.conf" "${chain_base}x/file.conf" "${chain_base}/mid/../file.conf" \
+        "${chain_base}/./file.conf" "${chain_base}//file.conf" "chain/file.conf"; do
+    check_chain "a path that is outside the base or not canonical ($(printf '%q' "${chain_bad#"${TESTDIR}/"}")) is status 2" \
+        2 "" "${chain_base}" "${chain_bad}"
+done
+check_chain "a relative base is status 2" 2 "" "chain" "${chain_file}"
+
 # --- The refusal names what the predicate read ------------------------------------------------
 # A refusal is investigated from its text, so the text carries the owner uid and the mode the predicate read
 # and the requirement they failed. The failure this exists for is an owner that reads as 65534 inside a user namespace
@@ -542,9 +618,9 @@ check_reason "a missing path is named as the cause"            "does not exist" 
 # The clause is owed exactly when this process's uid map is not the identity over the whole uid space, which the kernel
 # writes as the one line `0 0 4294967295` in the initial namespace (user_namespaces(7)). A rootless container runs
 # the suite under a translated map, so the expectation is read here, apart from the library under test, and the line is
-# matched as a regex so the reading does not depend on the IFS in force. An empty map is a namespace whose map is not
-# written yet, translated like any other. A map that does not read fails the case: every process has one on a kernel
-# with user namespaces, which each supported distribution's is.
+# matched as a regex so the reading does not depend on the IFS in force. An empty map is a namespace whose map
+# is not written yet, translated like any other. A map that does not read fails the case: every process has one
+# on a kernel with user namespaces, which each supported distribution's is.
 uid_map_lines=()
 if ! { mapfile -t uid_map_lines < /proc/self/uid_map; } 2>/dev/null; then
     fail "/proc/self/uid_map did not read, so this run's uid map is unknown and the namespace clause is not checked"
@@ -671,6 +747,17 @@ if [[ "${second_bak}" == "${cfg}.${stamp}-2.bak" && "$(cat "${first_bak}")" == O
 else
     fail "same-day backup collided: ${second_bak}"
 fi
+# A dangling symlink at the next name holds the name: `-e` reads it as free, and a copy to it would write where it
+# points. The picker takes the name after it.
+ln -s "${TESTDIR}/sidecar-link-target-absent" "${cfg}.${stamp}-3.bak"
+[[ ! -e "${cfg}.${stamp}-3.bak" && -L "${cfg}.${stamp}-3.bak" ]] || fail "setup: the dangling link at the third name"
+third_bak="$(ai_tools_conf__find_sidecar_path "${cfg}" bak)"
+if [[ "${third_bak}" == "${cfg}.${stamp}-4.bak" && ! -e "${TESTDIR}/sidecar-link-target-absent" ]]; then
+    pass "a dangling symlink at a dated name holds it, and the picker takes the next"
+else
+    fail "the picker over a dangling symlink: ${third_bak}"
+fi
+rm -f -- "${cfg}.${stamp}-3.bak"
 
 # The reference copy takes the DEPLOYED file's owner and mode, never the source tree's, so a baseline dropped beside
 # a 0640 control-plane file is not left world-readable.
@@ -746,6 +833,235 @@ else
     fail "future-dated file: $(ai_tools_conf__find_paths_ahead_of_clock "${lc}" "${lc}.rpmnew" || true)"
 fi
 rm -f "${lc}" "${lc}".*
+# The array form keeps a path whole, a line feed included, which the line form splits at.
+lf_clock="${TESTDIR}/c"$'\n'"d.conf"; printf 'X\n' > "${lf_clock}"; touch -d '+2 days' "${lf_clock}"
+declare -a clock_whens=() clock_paths=()
+if ! ai_tools_conf__read_paths_ahead_of_clock clock_whens clock_paths "${lf_clock}" \
+        && [[ "${#clock_paths[@]}" == 1 && "${clock_paths[0]}" == "${lf_clock}" \
+              && "${clock_whens[0]}" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}$ ]]; then
+    pass "the array form reports a future-dated path holding a line feed whole, with its date"
+else
+    fail "the array form over a line feed: $(printf '%q ' "${clock_paths[@]-}")"
+fi
+rm -f -- "${lf_clock}"
+
+# --- What a reader takes as a baseline copy -----------------------------------------------------
+# A copy is read only where root wrote it and no other account can replace it since: the agent's configuration directory
+# is sticky and sandbox-group-writable, so that account can create an entry under a copy's name there. The directory
+# test is the one the exclusion resolver holds a link's directories to, with the owner as its argument.
+held_is() {
+    local expected="$1" what="$2" status=0
+    shift 2
+    ai_tools_conf__is_directory_held "$@" || status=$?
+    if [[ "${status}" == "${expected}" ]]; then pass "${what}"; else fail "${what}: status ${status}, expected ${expected}"; fi
+}
+hd="${TESTDIR}/held"
+mkdir -p "${hd}/root755" "${hd}/sticky" "${hd}/open775" "${hd}/foreign"; chmod 755 "${hd}"
+chown root:root "${hd}"/*; chmod 755 "${hd}/root755"; chmod 1777 "${hd}/sticky"; chmod 775 "${hd}/open775"
+chown 65534 "${hd}/foreign"; chmod 755 "${hd}/foreign"
+held_is 0 "a root-held directory without a group or other write bit is held" "${hd}/root755" 0
+held_is 0 "a root-held sticky directory is held for an existing name" "${hd}/sticky" 0
+held_is 3 "the strict test refuses a sticky directory others write" "${hd}/sticky" 0 strict
+held_is 3 "a group-writable directory without the sticky bit is refused" "${hd}/open775" 0
+held_is 2 "a directory another account holds is refused" "${hd}/foreign" 0
+held_is 0 "the same directory passes for the account that holds it" "${hd}/foreign" 65534
+held_is 1 "a directory that does not exist reads as not held" "${hd}/absent" 0
+
+# accepted_is <0|1> <what> <path>: ai_tools_conf__is_root_held_file's verdict on <path>.
+accepted_is() {
+    local expected="$1" what="$2" status=0
+    ai_tools_conf__is_root_held_file "$3" || status=$?
+    if [[ "${status}" == "${expected}" ]]; then pass "${what}"
+    else fail "${what}: status ${status}, expected ${expected} (${AI_TOOLS_CONF__ROOT_HELD_REFUSAL})"; fi
+}
+cp_dir="${TESTDIR}/copies"; mkdir -p "${cp_dir}"; chown root:root "${cp_dir}"; chmod 755 "${cp_dir}"
+cf="${cp_dir}/settings.json"
+printf 'ROOT\n' > "${cf}.rpmnew"; chmod 640 "${cf}.rpmnew"
+accepted_is 0 "a root-held copy in a root-held directory is accepted" "${cf}.rpmnew"
+printf 'S\n' > "${hd}/sticky/settings.json.20250101-1.shipped"; chmod 640 "${hd}/sticky/settings.json.20250101-1.shipped"
+accepted_is 0 "a root-held copy in a root-held sticky directory is accepted" "${hd}/sticky/settings.json.20250101-1.shipped"
+printf 'X\n' > "${cf}.20250101-1.shipped"; chown 65534 "${cf}.20250101-1.shipped"
+accepted_is 1 "a copy at another owner is refused" "${cf}.20250101-1.shipped"
+printf 'X\n' > "${cf}.20250101-2.shipped"; chmod 664 "${cf}.20250101-2.shipped"
+accepted_is 1 "a group-writable copy is refused" "${cf}.20250101-2.shipped"
+ln -s "${cf}.rpmnew" "${cf}.20250101-3.shipped"
+accepted_is 1 "a symbolic link under a copy's name is refused" "${cf}.20250101-3.shipped"
+printf 'X\n' > "${cf}.20250101-4.shipped"; ln "${cf}.20250101-4.shipped" "${cp_dir}/second-name"
+accepted_is 1 "a hardlinked copy is refused" "${cf}.20250101-4.shipped"
+mkfifo "${cf}.20250101-5.shipped"
+accepted_is 1 "a FIFO under a copy's name is refused" "${cf}.20250101-5.shipped"
+printf 'X\n' > "${hd}/open775/settings.json.rpmnew"
+accepted_is 1 "a root-held copy under a group-writable directory without the sticky bit is refused" \
+    "${hd}/open775/settings.json.rpmnew"
+# The order takes the accepted copy alone, so every refused entry this section planted is left out of it.
+declare -a order=()
+if ai_tools_conf__read_baseline_copies order "${cf}" && [[ "${#order[@]}" == 1 && "${order[0]}" == "${cf}.rpmnew" ]]; then
+    pass "the order holds the accepted copy alone, every refused entry beside it left out"
+else
+    fail "the order over refused entries: ${order[*]-<empty>}"
+fi
+rm -rf -- "${cp_dir}" "${hd}"
+
+# The walk over a path's directories reads each component as the kernel resolves it, so a directory a link's resolution
+# passes through is tested like one written in the path, and a name ending in a line feed keeps it. unheld_is <status>
+# <directory> <what> <path> [strict]: ai_tools_conf__find_first_unheld_directory's status over <path> for root,
+# and the directory it printed, read through a file so a trailing line feed stays.
+unheld_is() {
+    local expected="$1" expected_dir="$2" what="$3" status=0 printed
+    shift 3
+    ai_tools_conf__find_first_unheld_directory "$1" 0 "${2-}" > "${TESTDIR}/unheld.out" || status=$?
+    printed="$(cat "${TESTDIR}/unheld.out"; printf x)"; printed="${printed%x}"
+    if [[ "${status}" == "${expected}" && "${printed}" == "${expected_dir}" ]]; then
+        pass "${what}"
+    else
+        fail "${what}: status ${status}, expected ${expected}, printed $(printf '%q' "${printed}") (${AI_TOOLS_CONF__UNHELD_REASON})"
+    fi
+}
+wd="${TESTDIR}/walk"; mkdir -p "${wd}/stable" "${wd}/writable/inner"
+chmod 755 "${wd}" "${wd}/stable" "${wd}/writable/inner"; chmod 0777 "${wd}/writable"
+printf 'X\n' > "${wd}/stable/x.rpmnew"; chmod 640 "${wd}/stable/x.rpmnew"
+ln -s "${wd}/stable" "${wd}/writable/step"; ln -s writable/step "${wd}/alias"
+unheld_is 0 "${wd}/writable" "a root-held link through a directory another account writes is refused at that directory" \
+    "${wd}/alias/x.rpmnew"
+unheld_is 0 "${wd}/writable" "the path written through that directory is refused at it" "${wd}/writable/step/x.rpmnew"
+accepted_is 1 "a root-held copy reached through a link that crosses a writable directory is refused" "${wd}/alias/x.rpmnew"
+unheld_is 0 "${wd}/writable" "a write through that link is refused at the writable directory" "${wd}/alias/x" strict
+ln -s "${wd}/stable" "${wd}/abs"; ln -s "../${wd##*/}/stable" "${wd}/rel"
+unheld_is 1 "" "a root-held link to a root-held directory passes, written absolute" "${wd}/abs/x.rpmnew"
+unheld_is 1 "" "a root-held link to a root-held directory passes, written relative with a .. in its target" \
+    "${wd}/rel/x.rpmnew"
+unheld_is 1 "" "a write through that link passes where its directory is root's alone" "${wd}/rel/x" strict
+accepted_is 0 "a root-held copy reached through that link is accepted" "${wd}/rel/x.rpmnew"
+# A `..` in a target leaves the directory the walk entered, not the text before it: deep/.. is the writable directory
+# deep resolves through, where reading it as the text would skip that directory.
+ln -s writable/inner "${wd}/deep"; ln -s deep/.. "${wd}/hop"
+unheld_is 0 "${wd}/writable" "a .. after a link returns to the directory the link resolved into" "${wd}/hop/x"
+ln -s "${wd}/stable" "${wd}/foreignlink"; chown -h 65534 "${wd}/foreignlink"
+unheld_is 0 "${wd}/foreignlink" "a link another account holds is refused" "${wd}/foreignlink/x.rpmnew"
+ln -s loop2 "${wd}/loop1"; ln -s loop1 "${wd}/loop2"
+unheld_is 2 "" "a link loop is a path that does not resolve" "${wd}/loop1/x.rpmnew"
+ln -s "${wd}/absent" "${wd}/dangling"
+unheld_is 2 "" "a link to a missing target is a path that does not resolve" "${wd}/dangling/x.rpmnew"
+unheld_is 0 "${wd}/stable/x.rpmnew" "a file on the way is refused as not a directory" "${wd}/stable/x.rpmnew/y"
+unheld_is 2 "" "a path holding a .. component is refused before the walk" "${wd}/stable/../stable/x.rpmnew"
+# Two sibling directories whose names differ by a final line feed: the strict test applies to the one the name holds.
+fd="${TESTDIR}/linefeed"; lf_dir="${fd}/bin"$'\n'; mkdir -p "${fd}/bin" "${lf_dir}"; chmod 755 "${fd}"
+printf 'X\n' > "${lf_dir}/x.rpmnew"; chmod 640 "${lf_dir}/x.rpmnew"; ln -s "${lf_dir}" "${fd}/nl"
+for modes in sticky-lf sticky-plain; do
+    if [[ "${modes}" == sticky-lf ]]; then chmod 755 "${fd}/bin"; chmod 1777 "${lf_dir}"; expected=0; printed="${lf_dir}"
+    else chmod 1777 "${fd}/bin"; chmod 755 "${lf_dir}"; expected=1; printed=""; fi
+    unheld_is "${expected}" "${printed}" "a write into the directory named with the line feed, ${modes}" "${lf_dir}/x" strict
+    unheld_is "${expected}" "${printed}" "a write through a link whose target ends in a line feed, ${modes}" \
+        "${fd}/nl/x" strict
+done
+rm -rf -- "${wd}" "${fd}" "${TESTDIR}/unheld.out"
+
+# The order: by modification time, then a .shipped ahead of the .rpmnew, then the date and the number of a .shipped,
+# each compared as a number, so `-10` follows `-2` and a .rpmnew of the same second is the newest.
+od="${TESTDIR}/order"; mkdir -p "${od}"; chmod 755 "${od}"
+of="${od}/operator.conf"; printf 'LIVE\n' > "${of}"
+for name in 20250102-10 20250102-2 20250101-30; do printf '%s\n' "${name}" > "${of}.${name}.shipped"; done
+touch -d '2026-01-01 00:00:00' "${of}".*.shipped
+order=()
+ai_tools_conf__read_baseline_copies order "${of}" || true
+if [[ "${order[*]-}" == "${of}.20250101-30.shipped ${of}.20250102-2.shipped ${of}.20250102-10.shipped" ]]; then
+    pass "copies of one modification time sort by date and then by number, -10 after -2"
+else
+    fail "the order of copies at one time: ${order[*]-<empty>}"
+fi
+printf 'RPM\n' > "${of}.rpmnew"; touch -d '2026-01-01 00:00:00' "${of}.rpmnew"
+got="$(ai_tools_conf__find_latest_copy "${of}")" || got="<none>"
+if [[ "${got}" == "${of}.rpmnew" ]]; then pass "a .rpmnew at that time is the newest"; else fail "the newest of a tie: ${got}"; fi
+rm -f -- "${of}".*
+
+# ensure_reference reuses the newest copy alone, so the baseline an install offered last is the one a reader selects.
+baseline="${TESTDIR}/order-baseline"; printf 'A\n' > "${baseline}"
+printf 'A\n' > "${of}.20250101-1.shipped"; touch -d '2025-01-01' "${of}.20250101-1.shipped"
+ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || ref="<none>"
+if [[ "${ref}" == "${of}.20250101-1.shipped" ]]; then
+    pass "beside a byte-identical .shipped that is the newest, the copy is reused"
+else
+    fail "the reuse of the newest copy: ${ref}"
+fi
+printf 'B\n' > "${of}.rpmnew"; touch -d '2025-06-01' "${of}.rpmnew"
+ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || ref="<none>"
+got="$(ai_tools_conf__find_latest_copy "${of}")" || got="<none>"
+if [[ "${ref}" == "${of}.$(date +%Y%m%d)-1.shipped" && "${got}" == "${ref}" && "$(cat "${ref}")" == A ]]; then
+    pass "beside a .shipped a later, different copy follows, a fresh copy is written and is the newest"
+else
+    fail "a fresh copy after a later one: ${ref}, newest ${got}"
+fi
+rm -f -- "${of}".*
+printf 'A\n' > "${of}.20250101-1.shipped"; chown 65534 "${of}.20250101-1.shipped"
+ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || ref="<none>"
+if [[ "${ref}" == "${of}.$(date +%Y%m%d)-1.shipped" && "$(ai_tools_conf__find_latest_copy "${of}")" == "${ref}" ]]; then
+    pass "beside a byte-identical .shipped another account holds, a fresh copy is written"
+else
+    fail "a fresh copy beside another account's: ${ref}"
+fi
+rm -f -- "${of}".*
+
+# A fresh copy written in the second a .rpmnew carries ties it, and the package copy wins a tie, so the call stamps its
+# copy again until it is the newest. tied_reference <restamp> runs the call in a subshell
+# whose ai_tools_conf__match_permissions, the step between the copy's write and its link, gives the copy the .rpmnew's
+# time, so the tie holds whichever second the copy is written in; `held` also keeps the re-stamp at that time.
+tied_reference() (
+    local restamp="$1"
+    printf 'B\n' > "${of}.rpmnew"; touch -d "@$(date +%s)" "${of}.rpmnew"
+    # shellcheck disable=SC2329  # replaces the library's function in this subshell
+    ai_tools_conf__match_permissions() { touch -d "@$(stat -c %Y "${of}.rpmnew")" -- "$1"; }
+    if [[ "${restamp}" == held ]]; then
+        # shellcheck disable=SC2329  # replaces the library's re-stamp in this subshell
+        _ai_tools_conf__restamp_copy() { touch -d "@$(stat -c %Y "${of}.rpmnew")" -- "$1"; }
+    fi
+    ai_tools_conf__ensure_reference "${of}" "${baseline}"
+)
+status=0; ref="$(tied_reference real)" || status=$?
+if (( status == 0 )) && [[ "${ref}" == *.shipped && "$(ai_tools_conf__find_latest_copy "${of}")" == "${ref}" ]] \
+        && (( $(stat -c %Y "${ref}") > $(stat -c %Y "${of}.rpmnew") )); then
+    pass "a fresh copy at a .rpmnew's modification time ends strictly newer and is the one printed"
+else
+    fail "a fresh copy tying a .rpmnew: status ${status}, ${ref}"
+fi
+rm -f -- "${of}".*
+status=0; ref="$(tied_reference held)" || status=$?
+shopt -s nullglob; leftover=("${of}".*.shipped); shopt -u nullglob
+if (( status == 1 )) && [[ -z "${ref}" ]] && (( ${#leftover[@]} == 0 )); then
+    pass "a fresh copy that stays tied with a .rpmnew is removed, and the call fails without a path"
+else
+    fail "the held tie: status ${status}, path '${ref}', left ${leftover[*]-none}"
+fi
+rm -f -- "${of}".*
+
+# The clock check inside ensure_reference reads the accepted copies, so an entry another account plants with a future
+# date does not hold back a baseline, and an accepted one does, without a write.
+printf 'X\n' > "${of}.20990101-1.shipped"; chown 65534 "${of}.20990101-1.shipped"; touch -d '+2 days' "${of}.20990101-1.shipped"
+status=0; ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || status=$?
+if (( status == 0 )) && [[ "${ref}" == "${of}.$(date +%Y%m%d)-1.shipped" ]]; then
+    pass "a future-dated entry another account holds does not hold back the baseline"
+else
+    fail "the clock check over a planted future copy: status ${status}, ${ref}"
+fi
+rm -f -- "${of}".*
+printf 'B\n' > "${of}.rpmnew"; touch -d '+2 days' "${of}.rpmnew"
+status=0; ref="$(ai_tools_conf__ensure_reference "${of}" "${baseline}")" || status=$?
+shopt -s nullglob; leftover=("${of}".*.shipped); shopt -u nullglob
+if (( status == 2 )) && [[ -z "${ref}" ]] && (( ${#leftover[@]} == 0 )); then
+    pass "an accepted copy dated after the clock refuses the baseline with status 2 and no write"
+else
+    fail "the clock check over an accepted future copy: status ${status}, '${ref}', ${leftover[*]-none}"
+fi
+rm -rf -- "${od}" "${baseline}"
+
+# A copy that fails partway is removed: a truncated .bak reads as the restore point it is not.
+partial_status=0
+partial="$(cp() { printf 'x' > "${*: -1}"; return 1; }; ai_tools_conf__write_backup "${cfg}")" || partial_status=$?
+shopt -s nullglob; partial_left=("${cfg}".*.bak); shopt -u nullglob
+if [[ "${partial_status}" == 1 && -z "${partial}" ]] && ! grep -qx x "${partial_left[@]}" /dev/null; then
+    pass "a backup cp left incomplete is removed, and no path is printed"
+else
+    fail "an incomplete backup (status ${partial_status}, '${partial}'): ${partial_left[*]-none}"
+fi
 
 # Absent inputs produce no copy and no path -- a caller must never act on a name that was not made.
 if ! ai_tools_conf__write_backup "${TESTDIR}/absent" >/dev/null 2>&1; then
@@ -760,9 +1076,9 @@ else
 fi
 
 # --- New options in a kept KEY=value config ---------------------------------------------------
-# A kept config never gains a key a new version documents, so an install has to SAY which options the operator has not
-# seen. It must not say it twice: a key already set, or deliberately commented out, has been seen, and re-announcing it
-# every upgrade is the noise that makes an operator stop reading the install output.
+# A kept config never gains a key a new version documents, so an install has to SAY which options the operator
+# has not seen. It must not say it twice: a key already set, or deliberately commented out, has been seen,
+# and re-announcing it every upgrade is the noise that makes an operator stop reading the install output.
 shipped_conf="${TESTDIR}/shipped.conf"
 cat > "${shipped_conf}" <<'CONF'
 # A documented option, shipped commented-out as its own default.
@@ -783,10 +1099,21 @@ else
 fi
 
 declare -a same=()
-if ! ai_tools_conf__find_new_keys same "${shipped_conf}" "${shipped_conf}"; then
-    pass "a current file reports nothing"
+status=0; ai_tools_conf__find_new_keys same "${shipped_conf}" "${shipped_conf}" || status=$?
+if (( status == 1 )); then
+    pass "a current file reports nothing, at status 1"
 else
-    fail "a current file reported '${same[*]}'"
+    fail "a current file: status ${status}, reported '${same[*]}'"
+fi
+# A missing file is a comparison that did not complete, at a status of its own, not the "no new key" a caller reads
+# as a current file.
+declare -a unread=()
+status=0; ai_tools_conf__find_new_keys unread "${TESTDIR}/absent.conf" "${shipped_conf}" || status=$?
+status_shipped=0; ai_tools_conf__find_new_keys unread "${kept_conf}" "${TESTDIR}/absent.conf" || status_shipped=$?
+if (( status == 2 && status_shipped == 2 )) && (( ${#unread[@]} == 0 )); then
+    pass "a deployed or shipped file that cannot be read returns 2 with no key"
+else
+    fail "find_new_keys over an unreadable file: status ${status} and ${status_shipped}, keys '${unread[*]-}'"
 fi
 
 # Both "seen" forms: a live setting and a commented-out default.
@@ -869,8 +1196,9 @@ fi
 
 # --- The gate's read: ai_tools_conf__load_allowlist + ai_tools_conf__is_path_excluded ---------------
 # The launch wrapper and every walking helper take their two arrays from this loader. Under test is the union rule
-# for an exclusion -- the written form always, the resolved form only through a symlink the sandbox account can neither
-# remove nor replace -- and that any other link refuses the whole read (the section comment in conf.lib.sh states why).
+# for an exclusion -- the written form always, the resolved form only through a symlink the sandbox account
+# can neither remove nor replace -- and that any other link refuses the whole read (the section comment in conf.lib.sh
+# states why).
 ld_root="${TESTDIR}/ld"
 mkdir -p "${ld_root}/proj/sub/deep" "${ld_root}/proj/private" "${ld_root}/proj/stale"
 # The owner's sub-link sits in directories only the owner writes, under a sticky /tmp, which the walk accepts.
@@ -960,6 +1288,14 @@ mkdir -m 755 "${ld_root}/proj/links"; ln -s "${ld_root}/proj/private" "${ld_root
 cp "${ld_al}" "${ld_al}.ancestor"; printf '!%s\n' "${ld_root}/proj/links/alias" >> "${ld_al}.ancestor"
 ld_refused "an exclusion through the owner's link in a closed directory under a group-writable one" "${ld_al}.ancestor" \
     "${ld_root}/proj/links/alias" "under ${ld_root}/proj, a directory with a group or other write bit"
+# Each directory on the way to a link is checked by its whole path: the first link sits under a held path that spells,
+# after a space, the absolute path of a group-writable directory holding the second link, which must be refused.
+ld_spaced="${ld_root}/a ${ld_root}/w"
+mkdir -p "${ld_spaced}" "${ld_root}/w"; find "${ld_root}/a " -type d -exec chmod 0755 {} +; chmod 0775 "${ld_root}/w"
+ln -s "${ld_root}/w/l2" "${ld_spaced}/l1"; ln -s "${ld_root}/proj/private" "${ld_root}/w/l2"
+cp "${ld_al}" "${ld_al}.spaced"; printf '! "%s"\n' "${ld_spaced}/l1" >> "${ld_al}.spaced"
+ld_refused "an exclusion through a link under a group-writable directory a spaced path names" "${ld_al}.spaced" \
+    "${ld_root}/w/l2" "under ${ld_root}/w, a directory with a group or other write bit"
 if [[ "${EUID}" -eq 0 ]] && id nobody >/dev/null 2>&1; then
     mkdir -m 755 "${ld_root}/stable"; ln -s "${ld_root}/proj/private" "${ld_root}/stable/foreign"
     chown -h nobody "${ld_root}/stable/foreign"
@@ -1027,8 +1363,8 @@ else
     fail "an empty exclusion array excluded a path"
 fi
 # The matcher takes the exclusion array by name, so a caller's array named like one of the matcher's own locals would
-# resolve to that local and read as no pattern. The names a caller is likeliest to use, with the ld_excluded rows as
-# the control; each array holds one plain exclusion.
+# resolve to that local and read as no pattern. The names a caller is likeliest to use, with the ld_excluded rows
+# as the control; each array holds one plain exclusion.
 ld_ok=true
 for ld_array_name in entry path; do
     declare -a "${ld_array_name}=(\"\${ld_root}/proj/private\")"
@@ -1039,9 +1375,9 @@ for ld_array_name in entry path; do
     unset "${ld_array_name}"
 done
 ${ld_ok} && pass "an exclusion array named 'entry' or 'path' covers its path and no other"
-# A match the library cannot make is not "not excluded": without the glob predicate the finder returns 2 and the
-# matcher returns the finder's status with its code, where reading the entry as a literal path would cover none of
-# the directories a glob names; a finder returning any status but 0 or 1 propagates the same way. The matcher's 1
+# A match the library cannot make is not "not excluded": without the glob predicate the finder returns 2 and the matcher
+# returns the finder's status with its code, where reading the entry as a literal path would cover none
+# of the directories a glob names; a finder returning any status but 0 or 1 propagates the same way. The matcher's 1
 # for a path no entry covers is the control.
 ld_rc="$( ( unset -f ai_tools_conf__has_glob_characters
             ai_tools_conf__find_covering_path "${ld_root}/proj/private/k" "${ld_root}/proj/private" >/dev/null 2>&1; echo $? ) )"
@@ -1154,8 +1490,8 @@ check_entry "a quoted path may be commented"       '/home/me/a b'           '"/h
 # An interior # with no preceding whitespace is part of the path, matching the KEY=value rule -- a directory literally
 # named proj#2 keeps working unquoted.
 check_entry "an interior # needs no quotes"        '/home/me/proj#2'        '/home/me/proj#2'
-# An unmatched quote is taken verbatim rather than truncating the path at some later character, so a typo cannot
-# silently shorten an allowlist entry into a broader one.
+# An unmatched quote is taken verbatim rather than truncating the path at some later character, so a typo
+# cannot silently shorten an allowlist entry into a broader one.
 check_entry "an unmatched quote is taken as-is"    '/home/me/project'       '"/home/me/project'
 
 # --- The registry grammar: the marker, the resolver, the validator, the loader's kinds ---------
@@ -1308,9 +1644,9 @@ else
     fail "a zero-padded major 01 was refused: $(cat "${TESTDIR}/reg.err")"
 fi
 
-# nul_refused <line-number> <desc> <printf-format> : a file printf writes from <printf-format> (the marker as its %s)
-# is refused with status 3 as control-character at <line-number>. bash's `read` drops a NUL byte, so the line is
-# written through printf's own `\0` escape rather than through refused_line.
+# nul_refused <line-number> <desc> <printf-format> : a file printf writes from <printf-format> (the marker as its %s) is
+# refused with status 3 as control-character at <line-number>. bash's `read` drops a NUL byte, so the line is written
+# through printf's own `\0` escape rather than through refused_line.
 nul_refused() {
     local rc=0 err
     # shellcheck disable=SC2059  # the format is the fixture: it carries the \0 escape
@@ -1377,11 +1713,11 @@ else
     fail "a tr that fails: validator rc ${rc}, loader probe ${scan_rc} (8 = loader not 1, 9 = an array kept entries): $(cat "${TESTDIR}/reg.err")"
 fi
 
-# One open per read: the loader and the membership reader validate and read one inode. A `tr` standing in for the
-# control-byte scan renames a replacement over the registry once the scan has opened the file, so a reader that opens
-# the name again reads the replacement -- one holding /pri<NUL>vate, which `read` takes as /private, and one holding
-# a relative entry naming a directory under the working directory. The pinned reader returns the original's entries
-# and reads neither; the same stub with no replacement waiting is the control.
+# One open per read: the loader and the membership reader validate and read one inode. A `tr` standing
+# in for the control-byte scan renames a replacement over the registry once the scan has opened the file, so a reader
+# that opens the name again reads the replacement -- one holding /pri<NUL>vate, which `read` takes as /private, and one
+# holding a relative entry naming a directory under the working directory. The pinned reader returns the original's
+# entries and reads neither; the same stub with no replacement waiting is the control.
 pin_dir="${TESTDIR}/pin"; mkdir -p "${pin_dir}/proj" "${pin_dir}/private" "${pin_dir}/cwd/rel"
 pin_reg="${pin_dir}/project-registry"
 pin_proj="$(realpath -e "${pin_dir}/proj")"
@@ -1691,8 +2027,8 @@ for kind in '%' '!'; do
 done
 
 # add writes a line the grammar reads back as the path, or does not write: a glob character, a control byte or both
-# quote characters in a directory name would put a line in the file that refuses the whole registry for every reader
-# (4, no write); a space, a ` #` or a `'` is double-quoted and a `"` single-quoted, so the line reads back as the path.
+# quote characters in a directory name would put a line in the file that refuses the whole registry for every reader (4,
+# no write); a space, a ` #` or a `'` is double-quoted and a `"` single-quoted, so the line reads back as the path.
 seed_al "@ ${P2}"
 add_before="$(cat "${AL}")"
 for add_name in 'odd*name' 'a?b' '[x]' "q\"q'q" $'c\x01d'; do
@@ -1755,8 +2091,8 @@ else
     fail "the reader: rc ${unrenderable_rc}, line '${unrenderable_line}'"
 fi
 # Given the path whose entry the caller removes, the reader does not count that entry's own line, since the removal
-# deletes it before it renders the rest; another line the writer cannot write back is still named, and the removal of
-# the line's own entry succeeds and leaves the rest canonical.
+# deletes it before it renders the rest; another line the writer cannot write back is still named, and the removal
+# of the line's own entry succeeds and leaves the rest canonical.
 rc_is 1 "given the path of the one unrenderable line, the reader returns 1" \
     ai_tools_conf__find_unrenderable_registry_line "${AL}" "${TESTDIR}/names/q\"q'q"
 seed_al "@ ${P1}" "@ ${TESTDIR}/names/q\"q'q" "% ${TESTDIR}/names/r\"r'r"
@@ -1768,8 +2104,8 @@ if [[ "${unrenderable_rc}" -eq 0 && "${unrenderable_line}" == "% ${TESTDIR}/name
 else
     fail "the reader given a path: rc ${unrenderable_rc}, line '${unrenderable_line}'"
 fi
-# The reader prints the line raw, an end-of-line comment and its control bytes included; the CLI's report is what
-# replaces them for display.
+# The reader prints the line raw, an end-of-line comment and its control bytes included; the CLI's report is
+# what replaces them for display.
 seed_al "@ ${P1}" "@ ${TESTDIR}/names/q\"q'q # note "$'\e'"[2J"
 unrenderable_line="$(ai_tools_conf__find_unrenderable_registry_line "${AL}")" || true
 if [[ "${unrenderable_line}" == "@ ${TESTDIR}/names/q\"q'q # note "$'\e'"[2J" ]]; then
@@ -1909,9 +2245,9 @@ rc_is 0 "disable disables a project nested in a listed one" ai_tools_conf__allow
 state_is disabled "${SUB}" "the nested project reads as disabled"
 state_is enabled   "${P1}"  "the enclosing project stays enabled"
 
-# Neither verb invents an entry: enabling or disabling a path the file does not name would register a project without
-# claiming it (no secret scan, no ACL, no label). A '!' line excludes its path, never a disabled project, so enable does
-# not lift it and disable does not disable it.
+# Neither verb invents an entry: enabling or disabling a path the file does not name would register a project
+# without claiming it (no secret scan, no ACL, no label). A '!' line excludes its path, never a disabled project,
+# so enable does not lift it and disable does not disable it.
 seed_al "@ ${P2}" "! ${SUB}"
 rc_is 2 "enable refuses an absent path"         ai_tools_conf__allowlist_enable  "${AL}" "${P1}"
 rc_is 2 "disable refuses an absent path"        ai_tools_conf__allowlist_disable "${AL}" "${P1}"
@@ -1997,9 +2333,8 @@ fi
 # --- The migration from allowed-projects ------------------------------------------------------
 # `system post-upgrade` runs it unattended, so every assertion is about a way it could lose or change an entry, or leave
 # the host with no registry a reader trusts: the new file is the canonical form of every entry, kind and written path
-# kept, the old
-# file becomes the dated backup only after the new one reads back, an interrupted run's `projects` is replaced
-# from the source, and a source the grammar or the lstat refuses is left alone with no `projects` written.
+# kept, the old file becomes the dated backup only after the new one reads back, an interrupted run's `projects` is
+# replaced from the source, and a source the grammar or the lstat refuses is left alone with no `projects` written.
 section "conf: the migration from allowed-projects (unit)"
 
 if ! declare -F ai_tools_conf__migrate_registry >/dev/null 2>&1 \
@@ -2008,8 +2343,8 @@ if ! declare -F ai_tools_conf__migrate_registry >/dev/null 2>&1 \
     finish; exit
 fi
 mig="${TESTDIR}/mig"; mkdir -p "${mig}/proj/vendor" "${mig}/disabled"
-# Every line shape a legacy file holds: a comment, a blank, a plain, a commented, an indented and a quoted entry,
-# a '!' line inside a project, a top-level '!' (a project disabled before the upgrade), a glob '!' line, and a last line
+# Every line shape a legacy file holds: a comment, a blank, a plain, a commented, an indented and a quoted entry, a '!'
+# line inside a project, a top-level '!' (a project disabled before the upgrade), a glob '!' line, and a last line
 # without its newline.
 mig_lines=( "# my projects" "" "${mig}/proj" "${mig}/other   # why" "   ${mig}/indented" "\"${mig}/a b\"" \
             "!${mig}/proj/vendor" "!${mig}/disabled" "!${mig}/*/cache" )
@@ -2075,8 +2410,8 @@ else
     fail "the single-quoted legacy line migrated as:"$'\n'"$(cat "${mig}/project-registry" 2>/dev/null)"
 fi
 rm -f "${mig}"/allowed-projects.*.bak "${mig}/project-registry"
-# A top-level '!' line's note names the '%' line the operator types: the written spelling, a link kept as a link,
-# quoted as the formatter quotes it, so the hint parses back as a disabled project naming the source's path.
+# A top-level '!' line's note names the '%' line the operator types: the written spelling, a link kept as a link, quoted
+# as the formatter quotes it, so the hint parses back as a disabled project naming the source's path.
 mkdir -p "${mig}/a # b" "${mig}/q\"x"; ln -sfn "${mig}/disabled" "${mig}/disabled-link"
 printf '%s\n' "!\"${mig}/a # b\"" "!'${mig}/q\"x'" "!${mig}/disabled-link" > "${mig}/allowed-projects"
 chmod 600 "${mig}/allowed-projects"
@@ -2301,6 +2636,36 @@ EOF
     if ai_tools_conf__is_portable_name_valid "$(printf 'a%.0s' {1..256})"; then fail "portable name: 256 bytes accepted"; else pass "portable name: 256 bytes refused"; fi
 else
     skip "portable name" "the installed conf.lib.sh predates ai_tools_conf__is_portable_name_valid"
+fi
+
+section "conf: ai_tools_conf__format_exclusion_line writes the '!' line that reads back as the path"
+# The line `atr projects secrets unlock` prints for a secret-named path no exemption covers: each line written must
+# parse back to the path it was written for, and a path the grammar does not carry, or one a '!' line would read
+# as a glob that does not match it, is refused with an empty output.
+if declare -F ai_tools_conf__format_exclusion_line >/dev/null 2>&1; then
+    while IFS='|' read -r path want why; do
+        [[ -n "${why}" ]] || continue
+        got_status=0; line="$(ai_tools_conf__format_exclusion_line "${path}")" || got_status=$?
+        if [[ "${want}" == refused ]]; then
+            if (( got_status != 0 )) && [[ -z "${line}" ]]; then pass "exclusion line: ${why} is refused"
+            else fail "exclusion line: ${why} -> status ${got_status}, '${line}' (want a refusal)"; fi
+        elif (( got_status == 0 )) && [[ "${line}" == "${want}" ]] && ai_tools_conf__parse_exclusion_line "${line}" \
+                && [[ "${ai_tools_conf__value}" == "${path}" ]]; then
+            pass "exclusion line: ${why} -> ${line}, which reads back as the path"
+        else
+            fail "exclusion line: ${why} -> status ${got_status}, '${line}' reading back '${ai_tools_conf__value:-}' (want ${want})"
+        fi
+    done <<'EOF'
+/home/op/src/api/.env|!/home/op/src/api/.env|a plain path
+/home/op/src/my api/.env|!"/home/op/src/my api/.env"|a path with a space
+/home/op/src/a#b/.env|!"/home/op/src/a#b/.env"|a path with a '#'
+/home/op/src/a"b/.env|!'/home/op/src/a"b/.env'|a path with a double quote
+/home/op/src/a*b/.env|refused|a path with a glob character
+src/api/.env|refused|a relative path
+/home/op/'a"b/.env|refused|a path with both quote characters
+EOF
+else
+    skip "exclusion line" "the installed conf.lib.sh predates ai_tools_conf__format_exclusion_line"
 fi
 
 finish

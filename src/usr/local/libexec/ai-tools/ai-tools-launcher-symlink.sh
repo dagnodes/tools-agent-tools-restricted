@@ -82,10 +82,20 @@ readonly LAUNCHER="${BASH_REMATCH[1]}"
 # one agent's stable link at another binary.
 readonly LINK="${BIN_DIR}/${LAUNCHER}"
 
+# The protected-paths backstop over the path each form acts on (safe-paths.rule.md). Every path the shape check accepts
+# sits inside /opt/ai-tools and passes; the call keeps a later change to that check from reaching a system directory.
+# The removal checks the launcher directory, since the guard resolves its argument and a link the sandbox account aimed
+# elsewhere must stay removable. Required: the bare source under `set -e` aborts if it is missing.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/safe-paths.lib.sh
+source /usr/local/lib/ai-tools/safe-paths.lib.sh
+guarded_path="${TARGET}"
+[[ "${MODE}" == remove ]] && guarded_path="${BIN_DIR}"
+ai_tools_safe_paths__assert_safe_target "${guarded_path}" "launcher symlink change" || exit 3
+
 # ...and that name must belong to an ENABLED agent: without this, any binary sitting in a versioned bin/ could be given
 # a stable link in the locked control-plane dir. An unresolvable allowlist REFUSES rather than degrading to "allow
-# anything", so probe the resolver rather than assume the source succeeded (providers.lib.sh returns non-zero without
-# defining a resolver when its dependency is missing).
+# anything", so probe the resolver rather than assume the source succeeded (providers.lib.sh returns non-zero
+# without defining a resolver when its dependency is missing).
 readonly PROVIDERS_LIB="/usr/local/lib/ai-tools/providers.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/providers.lib.sh
 if ! source "${PROVIDERS_LIB}" 2>/dev/null \
@@ -101,13 +111,13 @@ while IFS=$'\t' read -r manifest_agent _ manifest_launcher; do
     [[ "${manifest_launcher}" == "${LAUNCHER}" ]] && agent_name="${manifest_agent}"
 done < <(ai_tools_providers__list_enabled_agents 2>/dev/null)
 
-# The removal form. The link may go only for a launcher an installed manifest claims whose agent the enabled set does
-# not carry: an enabled agent's link is what its every launch resolves through, and a name no manifest claims is not
-# this helper's to reason about. An empty enabled set counts only where the configuration asks for no agent (the `none`
-# verdict): under a fault -- an invalid AI_TOOLS_AGENTS, an untrusted operator.conf -- the declared set is unknown,
-# and reading it as empty would make every installed agent's link removable. The removal is what makes the operator's
-# read (the link) agree with the sandbox's (the tree) once the updater has removed the package; a link already absent is
-# the wanted state, and a path that is not a symlink is not something this helper wrote.
+# The removal form. The link may go only for a launcher an installed manifest claims whose agent the enabled set
+# does not carry: an enabled agent's link is what its every launch resolves through, and a name no manifest claims
+# is not this helper's to reason about. An empty enabled set counts only where the configuration asks for no agent
+# (the `none` verdict): under a fault -- an invalid AI_TOOLS_AGENTS, an untrusted operator.conf -- the declared set is
+# unknown, and reading it as empty would make every installed agent's link removable. The removal is what makes
+# the operator's read (the link) agree with the sandbox's (the tree) once the updater has removed the package; a link
+# already absent is the wanted state, and a path that is not a symlink is not something this helper wrote.
 if [[ "${MODE}" == remove ]]; then
     installed_agent=""
     while IFS=$'\t' read -r manifest_agent _ manifest_launcher; do
@@ -200,24 +210,26 @@ fi
 [[ -d "${BIN_DIR}" ]] || err MSG-Q9M3 "the launcher directory is missing: ${BIN_DIR}"
 
 # Idempotency guard. The repoint is also the sole trigger for the ai-tools-relabel.path watcher (the rename changes
-# an entry in the watched bin directory), so skipping it when no change changed must not skip a pending relabel:
-# entrypoint_relabel_pending reports whether the binary the link resolves to still needs its ai_tools_exec_t label --
-# true for a freshly (re)minted entrypoint, including a same-version reinstall. Any uncertainty answers "pending",
-# so the guard falls through to a repoint.
+# an entry in the watched bin directory), so skipping it when no change changed must not skip a pending relabel
+# (updater.rule.md states when it is skipped).
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/confinement.lib.sh
+source /usr/local/lib/ai-tools/confinement.lib.sh 2>/dev/null || true
+# entrypoint_relabel_pending: return 0 when the entrypoint still needs its ai_tools_exec_t label, or the module's state
+# does not read; return 1 when it carries the label or the host has no such type to assign.
 entrypoint_relabel_pending() {
-    # 0 = relabel pending (or unknowable) -> must repoint to trip the watcher. 1 = entrypoint already correctly
-    # labelled, or SELinux/the module inactive -> may skip.
     command -v selinuxenabled >/dev/null 2>&1 || return 1
     selinuxenabled 2>/dev/null || return 1
     command -v matchpathcon >/dev/null 2>&1 || return 1
-    # The path the containment check resolved: one resolution per run, so the file this guard reads the label of is
-    # the file that was checked.
-    local real="${resolved}" want have
+    declare -F ai_tools_confinement__read_module_present >/dev/null 2>&1 || return 0
+    local module_present real="${resolved}" want have
+    module_present="$(ai_tools_confinement__read_module_present "${AI_TOOLS_CONFINEMENT__MODULE_PROBE_PATH}")" \
+        || return 0
+    [[ "${module_present}" == yes ]] || return 1
+    # The path the containment check resolved, so the file whose label is read is the file that was checked.
     want="$(matchpathcon -n "${real}" 2>/dev/null | awk -F: '{print $3}' || true)"
-    [[ "${want}" == "ai_tools_exec_t" ]] || return 1            # no rule governs this path
+    [[ "${want}" == "ai_tools_exec_t" ]] || return 0
     have="$(stat -c '%C' -- "${real}" 2>/dev/null | awk -F: '{print $3}' || true)"
-    [[ "${have}" == "ai_tools_exec_t" ]] && return 1            # already labelled -> skip
-    return 0                                                    # mislabelled -> repoint to relabel
+    [[ "${have}" != "ai_tools_exec_t" ]]
 }
 
 # Skip the repoint only when the stable link already points at TARGET AND no relabel is pending: no work to do,
@@ -229,9 +241,9 @@ if [[ "$(readlink -- "${LINK}" 2>/dev/null || true)" == "${TARGET}" ]] \
     exit 0
 fi
 
-# Atomic repoint: build the new symlink under a temp name in the same dir, then rename(2) it over the old one -- no
-# window in which the stable link is missing. (The sandbox account cannot race us here: it has no write access to this
-# 0551 dir; only root can write it.)
+# Atomic repoint: build the new symlink under a temp name in the same dir, then rename(2) it over the old one --
+# no window in which the stable link is missing. (The sandbox account cannot race us here: it has no write access
+# to this 0551 dir; only root can write it.)
 tmp="$(mktemp -u "${BIN_DIR}/.${LAUNCHER}.XXXXXX")"
 ln -s "${TARGET}" "${tmp}"
 mv -Tf "${tmp}" "${LINK}"

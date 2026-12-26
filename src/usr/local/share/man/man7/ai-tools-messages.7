@@ -66,6 +66,14 @@ projects create needs a path: it creates a NEW project directory.
 ERROR.
 could not add ${dir} to ${FOR_OPERATOR}'s project registry \-\- it is not registered
 .TP
+.B MSG-B3Q8
+ERROR.
+sandbox setup stopped \-\- ACL conflict
+.TP
+.B MSG-B3S8
+ERROR.
+paths of two projects in one run: ${real} is in ${CLASS_ENCLOSING}, and the first path in ${project}
+.TP
 .B MSG-B4G2
 ERROR.
 ai\-tools: \-\-for needs an operator name
@@ -134,6 +142,10 @@ projects handback takes a single path
 ERROR.
 projects list takes no arguments
 .TP
+.B MSG-E2N5
+ERROR.
+cannot ${verb} the project: OPERATORS in ${operator_config_file} did not read as a list, so the project cannot be checked against every operator's ai\-tools configuration
+.TP
 .B MSG-E3D2
 ERROR.
 not a configured ai\-tools operator: ${FOR_OPERATOR} \-\- enrol it first with:
@@ -150,6 +162,10 @@ the provider or entrypoint library (${providers_lib}, ${verify_lib}) did not loa
 ERROR.
 could not read ${FOR_OPERATOR}'s project registry \-\- nothing changed
 .TP
+.B MSG-F3Q3
+ERROR.
+refusing to claim \-\- ${d}: ${reason}
+.TP
 .B MSG-F4D8
 ERROR.
 this is not a claimed project, but ${#nested[@]} claimed project(s) are nested under it: ${d}
@@ -161,6 +177,10 @@ unknown projects unclaim option: ${a}
 .B MSG-F8G9
 ERROR.
 projects claim takes a single path
+.TP
+.B MSG-F9B2
+ERROR.
+sandbox setup stopped \-\- the clone area's default ACL could grant unintended access
 .TP
 .B MSG-G7D3
 ERROR.
@@ -189,6 +209,14 @@ could not count the commits ahead of ${up} in ${d} \-\- the push did not run, an
 .B MSG-H6W7
 ERROR.
 ai\-tools: do not run as root \-\- run as the projects user, without sudo
+.TP
+.B MSG-H7J5
+ERROR.
+projects secrets unlock does not take \-\-yes: its question is answered at a terminal, after the list
+.TP
+.B MSG-H8K4
+ERROR.
+project creation stopped \-\- ACL verification failed
 .TP
 .B MSG-J2A7
 ERROR.
@@ -234,6 +262,10 @@ unknown projects disable option: ${a} (it takes a path only)
 ERROR.
 no agent is enabled or resolved, so there is no agent to provision a project for \-\- ${reason}
 .TP
+.B MSG-K7C7
+ERROR.
+no path named $(ai_tools_log__sanitize "${argument}") \-\- every argument after \-\- is a path; an option goes ahead of \-\-, and ./$(ai_tools_log__sanitize "${argument}") names a file of that name
+.TP
 .B MSG-K7D9
 ERROR.
 projects $1 needs the directory it acts on; it does not take the current directory
@@ -257,6 +289,10 @@ the registry was not updated \-\- ${dir} is still registered
 .B MSG-K9T3
 WARNING.
 the provider library did not load its managed\-files reader \-\- the managed files of ${agent} were not compared; reinstall the ai\-tools package
+.TP
+.B MSG-M2F2
+ERROR.
+cannot ${verb} the project: the account database does not give ${operator_name}'s home, so the project cannot be checked against that operator's ai\-tools configuration
 .TP
 .B MSG-M2U9
 ERROR.
@@ -298,6 +334,10 @@ label\-unverified
 ERROR.
 \-\-yes has no effect with \-\-dry\-run, which neither changes a path nor asks
 .TP
+.B MSG-P7K6
+ERROR.
+unknown projects secrets ${direction} option: ${argument} (lock allows \-\-yes; unlock takes paths only)
+.TP
 .B MSG-P8W2
 ERROR.
 nothing to unclaim here: ${d}
@@ -317,6 +357,10 @@ this project contains ${#nested[@]} other claimed project(s), listed above: ${d}
 .B MSG-Q4G7
 WARNING.
 label\-not\-fixed
+.TP
+.B MSG-Q4V7
+ERROR.
+the project registry ${REGISTRY_DISPLAY_PATH} listed ${#_claim_nested_entries[@]} project(s) under ${1} where it counted ${CLASS_NESTED} \-\- the file changed during the claim; nothing changed, re\-run it
 .TP
 .B MSG-Q6Q8
 ERROR.
@@ -338,6 +382,14 @@ this run needs root: ${what} goes through ${bin##*/}, and ${INVOKING_USER} holds
 ERROR.
 a $(format_blocking_line_kind) line covers this path, so projects $2 cannot act on it: $1
 .TP
+.B MSG-S2A9
+ERROR.
+the project's own directory is not a path this command changes: ${real}
+.TP
+.B MSG-S2D5
+ERROR.
+a path typed through a symbolic link under the project: $(ai_tools_log__sanitize "${argument}") passes the link $(ai_tools_log__sanitize "${link}") \-\- name the real path:
+.TP
 .B MSG-S2H5
 ERROR.
 unknown command: ${path} \-\- run '${help_command}'
@@ -353,6 +405,10 @@ the directory $(ai_tools_log__sanitize "${CREATE_LEFT_TREE}") was created and it
 .B MSG-S6J8
 WARNING.
 before the deletion the tree held ${total} hardlinked file(s); each one's names outside the tree keep the SELinux type they carry, and the type those names take is yours to decide \-\- each command below lists the other names of one file${listed_clause}${incomplete_clause}
+.TP
+.B MSG-S6N9
+ERROR.
+sandbox setup stopped \-\- ACL verification failed
 .TP
 .B MSG-S6Q5
 ERROR.
@@ -402,6 +458,10 @@ could not remove the inherited default ACL from ${dst} \-\- the clone was not cr
 ERROR.
 unknown projects handback option: ${a} (allowed: \-\-full)
 .TP
+.B MSG-U4F6
+ERROR.
+cannot ${verb} a project that overlaps ${operator_name}'s ai\-tools configuration: $(ai_tools_log__sanitize "${project_dir}")
+.TP
 .B MSG-U7R7
 ERROR.
 \-\-for is not accepted on ${COMMAND}
@@ -417,6 +477,10 @@ unknown projects clone option: $1 (see: atr \-\-help)
 .B MSG-V3N7
 ERROR.
 the provider resolver is unavailable: ${ENABLED_AGENTS_ERROR}
+.TP
+.B MSG-V8K9
+ERROR.
+project creation stopped \-\- inherited ACL conflict
 .TP
 .B MSG-V8Z5
 ERROR.
@@ -444,6 +508,14 @@ Documented in
 ERROR.
 this path is excluded, not a project: $1
 .TP
+.B MSG-W5B2
+ERROR.
+sandbox setup stopped \-\- unexpected group ownership
+.TP
+.B MSG-W8K8
+ERROR.
+no change applied to the project root ${d}: ${reason}
+.TP
 .B MSG-X3G7
 ERROR.
 cannot load the libraries the claim checks its drift and states its exit codes with \-\- reinstall the ai\-tools package
@@ -460,6 +532,10 @@ you (${INVOKING_USER}) are not a configured ai\-tools operator \-\- add your nam
 WARNING.
 the project's tree was not read as ${OWNER_USER} (${INSPECT_FAILURE}) \-\- the claim did not apply any step
 .TP
+.B MSG-X8V5
+ERROR.
+no path named \-\- projects secrets ${direction} takes one or more files or directories of a claimed project
+.TP
 .B MSG-X9H7
 ERROR.
 the sandbox is not provisioned for any enabled agent: ${joined%, } \-\- provision it with:
@@ -467,6 +543,10 @@ the sandbox is not provisioned for any enabled agent: ${joined%, } \-\- provisio
 .B MSG-X9Z9
 ERROR.
 status takes no arguments
+.TP
+.B MSG-Y3X7
+ERROR.
+a verb is needed after ${COMMAND}: lock or unlock, and one or more paths:
 .TP
 .B MSG-Y6B5
 ERROR.
@@ -483,6 +563,14 @@ the project registry ${REGISTRY_DISPLAY_PATH} holds a line named above that no r
 .B MSG-Y7P8
 WARNING.
 the read of the tree's hardlinked files before the deletion did not complete, so this removal does not list the other names of a file it did not reach; those names keep the SELinux type they carry, and the type they take is yours to decide
+.TP
+.B MSG-Y8U7
+ERROR.
+\-\-dry\-run requires \-\-force.
+.TP
+.B MSG-Z3B2
+ERROR.
+path not found: $(ai_tools_log__sanitize "$1")
 .TP
 .B MSG-Z5V5
 ERROR.
@@ -535,7 +623,11 @@ semodule not found \-\- install policycoreutils
 .TP
 .B MSG-B2E6
 WARNING.
-the ask entries in ${settings} were not checked \-\- jq is missing or the file is not valid JSON
+the ask entries in $(_ai_tools_admin__sanitize "${settings}") were not checked \-\- jq is missing or the file is not valid JSON
+.TP
+.B MSG-B2K5
+WARNING.
+The file $(_ai_tools_admin__sanitize "${file}") or its baseline copies changed during removal. Removal stopped.
 .TP
 .B MSG-B4Z5
 ERROR.
@@ -585,9 +677,17 @@ an operator must not be the sandbox account ${SANDBOX_USER}
 WARNING.
 could not restore labels under ${dir} \-\- ${kept:\-ai\-tools\-relabel\-tree exited ${rc}}; run: sudo /usr/local/libexec/ai\-tools/ai\-tools\-relabel\-tree \-\- ${dir}
 .TP
+.B MSG-D3N7
+WARNING.
+Could not write the merge copy to $(_ai_tools_admin__sanitize "${baseline_copy}\-merge"): ${_AI_TOOLS_ADMIN__PLACEMENT_FAILURE}. The merge below uses the original shipped copy.
+.TP
 .B MSG-D4S7
 ERROR.
 unknown command: assets ${verb} \-\- run '${help_command}'
+.TP
+.B MSG-D5D2
+WARNING.
+the copies under $(_ai_tools_admin__sanitize "$1") could not all be listed (the walk exited $2) \-\- this run does not remove a copy
 .TP
 .B MSG-D6K9
 ERROR.
@@ -616,6 +716,10 @@ the provisioning helper is not installed: ${BOOTSTRAP_BIN} \-\- install ai\-tool
 .B MSG-E3G7
 ERROR.
 a verb outside the command charset: ${fragment} declares $(printf '%q' "${verb}") among its verbs, and a verb is a bare lower\-case word
+.TP
+.B MSG-E8S4
+WARNING.
+live file $(_ai_tools_admin__sanitize "${path}"): ${detail}
 .TP
 .B MSG-E8S8
 WARNING.
@@ -649,9 +753,25 @@ the entrypoint relabel helper is not installed: ${RELABEL_ENTRYPOINT_BIN} \-\- i
 WARNING.
 proceeding without the relabel lock: ${AI_TOOLS_RELABEL__LOCK_NOTE}
 .TP
+.B MSG-G4B7
+WARNING.
+Could not list all managed files declared in the agent manifests.
+.TP
+.B MSG-G4R6
+WARNING.
+The file or its baseline copies changed since the question was asked. All copies of $(_ai_tools_admin__sanitize "${file}") are kept. Run atr admin system post\-upgrade again.
+.TP
+.B MSG-G5E9
+WARNING.
+shipped reference $(_ai_tools_admin__sanitize "${path}"): ${detail}
+.TP
 .B MSG-G6H4
 WARNING.
 registry\-invalid
+.TP
+.B MSG-G7P9
+WARNING.
+The file $(_ai_tools_admin__sanitize "${_AI_TOOLS_ADMIN__SPENT_FILES[i]}") or its baseline copies changed while atr waited for your answer. No copies were removed. Run atr admin system post\-upgrade again for an updated removal list.
 .TP
 .B MSG-H2P9
 ERROR.
@@ -693,6 +813,10 @@ selinux groups enable: name the group(s) to load
 WARNING.
 This file defines the sudo grant that lets an operator launch the sandbox. It is shown, never merged: check any change yourself with visudo \-c before adopting it.
 .TP
+.B MSG-H8Q9
+WARNING.
+the file $(_ai_tools_admin__sanitize "$1") was not compared with $(_ai_tools_admin__sanitize "$2"): $3 \-\- the copy is kept
+.TP
 .B MSG-H8U2
 WARNING.
 the reconcile did not finish within ${run_bound}s and was stopped; a row may be left short of its state \-\- see: atr admin system layout
@@ -721,6 +845,10 @@ the reconcile did not run: ${layout_fields[3]}
 WARNING.
 could not remove ${user} from ${OPERATORS_GROUP}
 .TP
+.B MSG-K3R7
+WARNING.
+list\-invalid
+.TP
 .B MSG-K5H2
 WARNING.
 key\-missing
@@ -740,6 +868,10 @@ the PATH ordering line is already in ${user}'s shell init, and typing ${launcher
 .B MSG-M3D7
 ERROR.
 an interface newer than this one: ${fragment} needs contributed\-command interface ${declared_floor}, and this ai\-tools\-admin implements ${ADMIN_COMMAND_API} \-\- upgrade ai\-tools\-base
+.TP
+.B MSG-M7N2
+ERROR.
+system post\-upgrade: no private scratch directory could be created \-\- nothing was read or changed
 .TP
 .B MSG-M7S5
 ERROR.
@@ -849,6 +981,10 @@ semodule failed to remove ai_tools_${name}
 ERROR.
 assets: the write of AI_TOOLS_ASSETS to ${conf} was not confirmed (writer status ${rc}), so the file holds the list it held or the one this call wrote${backup:+; the file as it was is ${backup}} \-\- read the line, then run atr admin assets reconcile to bring the links in line with it
 .TP
+.B MSG-Q9B5
+WARNING.
+Could not check the shared assets (exit status ${_AI_TOOLS_ADMIN__ASSETS_STATUS}). All baseline copies were kept. Run atr admin system post\-upgrade again.
+.TP
 .B MSG-R3M6
 ERROR.
 assets enable \-\-set: '$(ai_tools_log__sanitize "${set}")' is not a set name \-\- 1\-64 characters of a\-z, 0\-9 and single hyphens; AI_TOOLS_ASSETS is unchanged
@@ -868,6 +1004,10 @@ system layout: ${1}
 .B MSG-R8U8
 ERROR.
 the layout table did not validate: ${AI_TOOLS_LAYOUT__DECLARATION_ERROR} \-\- reinstall ai\-tools\-base
+.TP
+.B MSG-S2N6
+WARNING.
+Could not list the project registries for all enrolled operators (exit status ${registry_status}). Run atr admin system post\-upgrade again.
 .TP
 .B MSG-S3D8
 WARNING.
@@ -909,6 +1049,10 @@ assets: AI_TOOLS_ASSETS was added at the end of ${conf}, which predates the key 
 ERROR.
 not enrolled: ${user}'s config in ~/.config/ai\-tools could not be seeded, and without ~/.config/ai\-tools/project\-registry it cannot start a session or claim a project \-\- clear the reason above and re\-run
 .TP
+.B MSG-T5E7
+WARNING.
+The file $(_ai_tools_admin__sanitize "${deployed}") or its baseline copies changed while atr waited for your answer. No hook declarations were merged. Run atr admin system post\-upgrade again.
+.TP
 .B MSG-T6S6
 ERROR.
 status: takes no arguments
@@ -916,6 +1060,10 @@ status: takes no arguments
 .B MSG-T7N9
 ERROR.
 unknown command: system entrypoints ${verb} \-\- run '${help_command}'
+.TP
+.B MSG-T7W3
+WARNING.
+copy\-untrusted
 .TP
 .B MSG-U6U6
 ERROR.
@@ -936,6 +1084,10 @@ no such user: ${user}
 .B MSG-V3M3
 ERROR.
 assets: ${conf} could not be backed up, so AI_TOOLS_ASSETS was not written
+.TP
+.B MSG-V3X2
+WARNING.
+Could not determine the order of the baseline copies of $(_ai_tools_admin__sanitize "$1"). All copies were kept to avoid making an older copy current. Run atr admin system post\-upgrade again.
 .TP
 .B MSG-V5J3
 ERROR.
@@ -993,17 +1145,33 @@ selinux groups disable: one group name at a time
 NOTICE.
 copy\-kept
 .TP
+.B MSG-X2A9
+WARNING.
+could not remove $(_ai_tools_admin__sanitize "${listed_copies[copy_index]}") \-\- it and the newer copies of $(_ai_tools_admin__sanitize "${file}") are kept; remove them with:
+.TP
+.B MSG-X4X3
+WARNING.
+hook\-differs
+.TP
 .B MSG-X6H5
 WARNING.
 asset\-missing
+.TP
+.B MSG-X6N4
+WARNING.
+could not compare the $1 in $(_ai_tools_admin__sanitize "$2") and $(_ai_tools_admin__sanitize "$3") because $4 could not be read${kept:+ \-\- ${kept}}
 .TP
 .B MSG-X8K6
 ERROR.
 system bootstrap: \-\-agents takes a value (NAME[,NAME...])
 .TP
+.B MSG-X8S2
+WARNING.
+could not remove $(_ai_tools_admin__sanitize "${copy}") \-\- this run did not use the previous merge copy
+.TP
 .B MSG-X9F8
 WARNING.
-the merge failed: ${ai_tools_settings_merge__reason} \-\- ${deployed} is unchanged
+the merge failed: ${ai_tools_settings_merge__reason} \-\- $(_ai_tools_admin__sanitize "${deployed}") is unchanged
 .TP
 .B MSG-Y2F7
 WARNING.
@@ -1240,6 +1408,10 @@ no operators configured \-\- run: atr admin operators add <user>
 NOTICE.
 no audit daemon on this host, so an agent started from inside a session leaves no kernel record
 .TP
+.B MSG-F5J6
+WARNING.
+scan\-capped: the audit stopped reading $1 at its limit of ${_AI_TOOLS_AUDIT__MATCH_CAP} \-\- later ones in this window are not listed
+.TP
 .B MSG-H2B5
 WARNING.
 an agent entrypoint was started from inside a running session, which no launch gate saw
@@ -1301,6 +1473,10 @@ could not start nvm\-update.timer (${_start_out:\-no output}) \-\- once the mana
 NOTICE.
 AI_TOOLS_AGENTS names more than one agent ($*): every agent named runs as the one sandbox account, so a login or token one agent stores and the session history it keeps are readable by every session of every agent named, and a session of one can start another's binary inside itself \-\- see AI_TOOLS_AGENTS in ai\-tools\-operator.conf(5)
 .TP
+.B MSG-D6Q3
+ERROR.
+cannot provision the toolchain: ${_providers_lib} or ${_verify_lib} did not load \-\- nothing was installed; reinstall ai\-tools\-base, then re\-run: atr admin system bootstrap
+.TP
 .B MSG-D9D3
 ERROR.
 control plane present but the managed\-asset libs are missing \-\- reinstall ai\-tools
@@ -1327,7 +1503,7 @@ control plane present but ${msglib} missing \-\- reinstall ai\-tools
 .TP
 .B MSG-H6A8
 WARNING.
-could not verify npm signatures (the npm\-verify line states why) \-\- proceeding; the toolchain is installed but unverified
+could not verify npm signatures (the npm\-verify line states why) \-\- proceeding unverified, as AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} declares a registry that does not sign
 .TP
 .B MSG-H9S6
 ERROR.
@@ -1349,13 +1525,17 @@ ERROR.
 ERROR.
 no agent resolved: ${reason:\-the classification printed nothing} \-\- no package was installed or removed; correct it, then re\-run: atr admin system bootstrap
 .TP
+.B MSG-N5T3
+ERROR.
+the npm signature check did not run (status ${_vrc}; the line before it names why) \-\- no install script ran and no launcher was pointed at a new package; fix what that line names, then re\-run: atr admin system bootstrap
+.TP
 .B MSG-N8U6
 WARNING.
 could not write ${key}=${answer} into ${conf} \-\- set the line by hand
 .TP
-.B MSG-P9Q6
-WARNING.
-signature\-verification library not deployed yet \-\- skipping the check; the nvm\-update timer verifies on its first run
+.B MSG-P4S4
+ERROR.
+could not verify the npm registry signatures of the installed toolchain (the npm\-verify line above states why) \-\- no install script ran and no launcher was pointed at a new package; re\-run once the registry answers: atr admin system bootstrap, or, where the registry or mirror does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${AI_TOOLS_OPERATOR_CONF} first
 .TP
 .B MSG-Q3P4
 ERROR.
@@ -1367,7 +1547,7 @@ offline, and no toolchain is installed under ${NVM_DIR}: the nvm and Node downlo
 .TP
 .B MSG-S8B6
 WARNING.
-network: no answer from ${unreachable[*]} \-\- this run applies what needs no download (the account and its home, the launcher links, the labels, the units, the managed assets) and skips the nvm, Node and npm install; connect this host and re\-run to install or update the toolchain
+network: this run skips installing or updating nvm, Node, npm and the agents' packages
 .TP
 .B MSG-T3P5
 ERROR.
@@ -1413,9 +1593,17 @@ no agent chosen \-\- provisioning Node alone; set AI_TOOLS_AGENTS in ${AI_TOOLS_
 ERROR.
 run as root (sudo)
 .TP
+.B MSG-Y6J7
+WARNING.
+git identity: git cannot read ${gc}, and the identity was not changed \-\- ${read_error}
+.TP
 .B MSG-Y7B6
 ERROR.
 \-\-agents takes names separated by commas, without brackets: \-\-agents agent\-claude\-code,agent\-codex \-\- nothing was written
+.TP
+.B MSG-Z8Q9
+WARNING.
+network: ${tls_failure} for ${url} \-\- ${curl_error}
 .SS ai-tools-chown
 .TP
 .B MSG-A6D8
@@ -1430,18 +1618,34 @@ too many arguments
 ERROR.
 FATAL: cannot source ${1}
 .TP
+.B MSG-H4R4
+WARNING.
+handed back ${shown} with its ACL mask kept at ${kept_bits}, mode ${mode_change} \-\- raising the mask to rwx would give ${kept_entry} additional permissions; review all ACL entries before widening the mask
+.TP
 .B MSG-N5C5
 WARNING.
 unknown option: ${arg}
 .TP
+.B MSG-R6F8
+WARNING.
+could not complete handback of ${shown} \-\- ${failure_detail}
+.TP
 .B MSG-V6P4
 WARNING.
 FATAL: owner\-only.lib.sh defines no residue strip
+.TP
+.B MSG-Z4H5
+WARNING.
+handed back ${shown} with its group bits kept at ${kept_bits}, mode ${mode_change} \-\- could not verify its ACL
 .SS ai-tools-launch
 .TP
 .B MSG-R3Q4
 ERROR.
 cannot load the launch gate library \-\- refusing to start
+.TP
+.B MSG-T9H5
+ERROR.
+the launch library directory is not root's alone \-\- refusing to start
 .SS ai-tools-launcher-symlink
 .TP
 .B MSG-D4X6
@@ -1481,6 +1685,10 @@ ERROR.
 target is not a versioned launcher path: ${TARGET}
 .SS ai-tools-lockdown
 .TP
+.B MSG-B9F8
+ERROR.
+cannot load ${RECORDS_BASE_LIB}, which the dry run reads each path's owner and mode through \-\- no path was scanned; reinstall ai\-tools\-base
+.TP
 .B MSG-D5F4
 ERROR.
 cannot resolve $(ai_tools_log__sanitize "${target}")
@@ -1488,6 +1696,10 @@ cannot resolve $(ai_tools_log__sanitize "${target}")
 .B MSG-E9A3
 ERROR.
 run with sudo
+.TP
+.B MSG-F3R7
+ERROR.
+refused: $(ai_tools_log__sanitize "${target}") matches a secret pattern, but lockdown skips .git/objects, .git/refs and .git/logs \-\- no path was locked or changed; check who can read this directory, and keep secrets outside the claimed tree
 .TP
 .B MSG-F6D9
 ERROR.
@@ -1533,13 +1745,17 @@ must be run by you, not ai\-tools
 ERROR.
 cannot source ${SECRET_PATTERNS_LIB}
 .TP
+.B MSG-R8D5
+ERROR.
+refused: $(ai_tools_log__sanitize "${target}") holds the project $(ai_tools_log__sanitize "${other_project}"), and locking it for ${PROJECTS_USER} would block that operator's access \-\- no path was locked or changed; lock individual secret files outside that project by name: atr projects secrets lock <file>
+.TP
 .B MSG-T2J8
 ERROR.
 secret\-matching paths left unlocked under ${target}: ${skip_count}, each on a 'not locked:' line \-\- move, re\-link or lock it by hand, then re\-run
 .TP
 .B MSG-T5Y3
 WARNING.
-skip (hardlinked, nlink=${nlink}): ${path}
+skip (hardlinked, nlink=${link_count}): $(ai_tools_log__sanitize "${path}")
 .TP
 .B MSG-U8F7
 ERROR.
@@ -1557,9 +1773,13 @@ not an allowed project: ${target} (see ${ALLOWLIST})
 ERROR.
 the scan of ${target} could not read the whole tree (find exit ${rc}): $(ai_tools_log__sanitize "$(head \-c 300 "${SCAN_DIR}/find.err")")
 .TP
+.B MSG-X6F8
+ERROR.
+refused: the project directory ${target} is named like a secret \-\- its name matches a pattern of the secret\-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai\-tools/secret\-patterns, which opens every path under it to the agent, or rename the directory
+.TP
 .B MSG-Y5H5
 WARNING.
-could not lock ${path} to ${OWNER} ${mode}
+could not lock $(ai_tools_log__sanitize "${path}") to ${OWNER} ${mode}
 .SS ai-tools-reclaim
 .TP
 .B MSG-J4W5
@@ -1689,8 +1909,8 @@ WARNING.
 wrong type on ${subject}: it is '${detail}', NOT ${wanted} \-\- 'sudo restorecon \-nv ${subject}' shows the type a relabel sets, and 'sudo semanage fcontext \-C \-l' lists the local rules; then rerun: atr admin system entrypoints relabel
 .TP
 .B MSG-H9M5
-WARNING.
-entrypoint verifier unavailable (${ENTRYPOINT_VERIFY_LIB}) \-\- entrypoints will not be pinned
+ERROR.
+the entrypoint verifier ${ENTRYPOINT_VERIFY_LIB} did not load, so no entrypoint was verified or pinned and no label record was written \-\- atr status and atr admin status report an earlier run's records; reinstall ai\-tools\-base (sudo dnf reinstall ai\-tools\-base), then rerun: atr admin system entrypoints relabel
 .TP
 .B MSG-J3A6
 ERROR.
@@ -1770,7 +1990,7 @@ dropped the file\-context rules for ${agent}; a path they covered keeps its type
 .TP
 .B MSG-W6V4
 ERROR.
-treat the toolchain as tampered: ${pin_failures} agent entrypoint(s) no longer match the checksum recorded for the installed version; the pin is left as it was, so their sessions refuse to start \-\- replace each binary with the two commands printed above, and investigate before launching a session
+Verification failed for ${_AI_TOOLS_RELABEL_AGENT__REMEDY_COUNT} agent ${entrypoints}. Treat the toolchain as tampered until you have investigated each failure. Review the findings and recovery commands printed for each affected agent.
 .TP
 .B MSG-W8N5
 WARNING.
@@ -1801,9 +2021,21 @@ refusing to launch \-\- the confinement check did not recognize this host's SELi
 ERROR.
 AI_TOOLS_PROJECT_DIR contains parent\-directory references
 .TP
+.B MSG-A5Z2
+ERROR.
+a session\-env input is not root's alone \-\- refusing to launch
+.TP
 .B MSG-A7E7
 ERROR.
 refusing to launch \-\- AI_TOOLS_REQUIRE_SELINUX is set in operator.conf, but this launch could not read ${unread_confinement_inputs:\-an input of the confinement check}, so it cannot show the session would run confined.
+.TP
+.B MSG-B9Y2
+ERROR.
+a session\-env input this account cannot read \-\- refusing to launch
+.TP
+.B MSG-C8T4
+ERROR.
+whether the ${1} manifest declares ${2} is unknown \-\- refusing to launch
 .TP
 .B MSG-D2A4
 ERROR.
@@ -1817,9 +2049,25 @@ the launcher does not resolve to an executable inside ${entrypoint_version_root}
 ERROR.
 AI_TOOLS_PROJECT_DIR is not an existing directory: ${AI_TOOLS_PROJECT_DIR}
 .TP
+.B MSG-G5R6
+ERROR.
+the agent entrypoint carries a pin, and this account could not hash it \-\- refusing to start the session
+.TP
+.B MSG-G7N3
+ERROR.
+the entrypoint verifier ${AI_TOOLS_RUN__LIB_DIR}/entrypoint\-verify.lib.sh did not load, so this launch cannot compare the agent binary with its pin \-\- refusing to start the session
+.TP
+.B MSG-H3E6
+ERROR.
+a session\-env file the ${1} manifest declares is missing \-\- refusing to launch
+.TP
 .B MSG-H7S2
 ERROR.
 the agent entrypoint does not match its recorded checksum \-\- refusing to start the session
+.TP
+.B MSG-M8Z9
+ERROR.
+the session\-env directory is missing \-\- refusing to launch
 .TP
 .B MSG-N4P3
 ERROR.
@@ -1833,9 +2081,27 @@ refusing to launch \-\- AI_TOOLS_REQUIRE_SELINUX is set in operator.conf, but th
 ERROR.
 the agent entrypoint is a release no reconcile has verified \-\- refusing to start the session
 .TP
+.B MSG-R4K2
+ERROR.
+refusing to launch \-\- this launch could not name the SELinux context the session starts in, so it cannot show the session would run in ai_tools_t.
+Documented in
+.I /usr/share/doc/ai\-tools/docs/system/selinux.md.
+.TP
+.B MSG-U9Q8
+ERROR.
+refusing to launch \-\- the entrypoint check answered \e"${entrypoint_pin_verdict}\e", which this launch does not start a session on
+.TP
+.B MSG-V2K7
+ERROR.
+refusing to launch \-\- AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY is set in operator.conf, but this entrypoint carries no pin
+.TP
 .B MSG-W2G6
 ERROR.
 refusing to launch \-\- AI_TOOLS_REQUIRE_SELINUX is set in operator.conf, but ${dac_only_reason}, so the session would run with file permissions alone.
+.TP
+.B MSG-X8E4
+ERROR.
+a pin is recorded for the agent entrypoint, and this account cannot read it \-\- refusing to start the session
 .TP
 .B MSG-Z2J9
 ERROR.
@@ -1881,7 +2147,152 @@ unknown option: ${arg}
 .B MSG-X8T6
 WARNING.
 safe.directory still lists ${stored_value} after the removal \-\- ${GITCONFIG} was not changed
+.SS ai-tools-secrets
+.TP
+.B MSG-A2R7
+ERROR.
+inside a directory the agent does not enter: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), whose permissions do not let @SANDBOX_USER@ search it, or do not read
+.TP
+.B MSG-A5A2
+ERROR.
+not an absolute path that exists: ${shown}
+.TP
+.B MSG-B4E5
+ERROR.
+its owner does not hold a permission on it, and an unlock gives the agent the owner's permissions: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})
+.TP
+.B MSG-B5F4
+ERROR.
+at or inside a .git directory, which this command does not change: ${shown}
+.TP
+.B MSG-C5D2
+ERROR.
+neither a file nor a directory: ${shown} (${file_type})
+.TP
+.B MSG-C5W9
+ERROR.
+not in a claimed, enabled project, or a registry '!' or '%' line covers it: ${shown}
+.TP
+.B MSG-D2F6
+ERROR.
+its ACL could not be read: $(_ai_tools_secrets__format_path "${path}")
+.TP
+.B MSG-E5A6
+ERROR.
+run through sudo, as atr projects secrets ${_AI_TOOLS_SECRETS__DIRECTION} does
+.TP
+.B MSG-E5N4
+ERROR.
+an ACL entry names @SANDBOX_USER@ itself, which decides its access ahead of the group an unlock grants: $(_ai_tools_secrets__format_path "${path}") carries ${_AI_TOOLS_SECRETS__ACL_CONFLICT} \-\- remove that entry first, or leave the path locked
+.TP
+.B MSG-F5J7
+ERROR.
+project\-permissions.lib.sh built no ACL specification for ${_AI_TOOLS_SECRETS__OPERATOR} \-\- no path was changed
+.TP
+.B MSG-G2F6
+ERROR.
+run by an operator through sudo, not by @SANDBOX_USER@ or by root directly \-\- no path was changed
+.TP
+.B MSG-G2G8
+ERROR.
+no path named \-\- ${_AI_TOOLS_SECRETS__DIRECTION} takes one or more paths
+.TP
+.B MSG-G5P7
+ERROR.
+cannot unlock $(_ai_tools_secrets__format_path "${path}") \-\- the proposed ${unlock_mask} would give ACL entry ${_AI_TOOLS_SECRETS__ACL_CONFLICT} additional permissions${gain_scope}; remove or narrow that entry first, or leave the path locked
+.TP
+.B MSG-J3M3
+ERROR.
+paths not changed as listed: ${#not_changed[@]}, each on a 'not changed:' or 'failed:' line \-\- check each, then name it again
+.TP
+.B MSG-J6C8
+ERROR.
+the secret\-patterns match failed (status $1) for $(_ai_tools_secrets__format_path "$2") \-\- no path was changed; reinstall ai\-tools\-base
+.TP
+.B MSG-K4K4
+ERROR.
+unlock does not take \-\-yes \-\- answer its question at a terminal
+.TP
+.B MSG-M7E7
+ERROR.
+could not be read: ${shown}
+.TP
+.B MSG-M9R2
+ERROR.
+inside an owner\-only directory the run does not name: $(_ai_tools_secrets__format_path "${path}") is inside $(_ai_tools_secrets__format_path "${directory}"), which the agent does not enter \-\- name that directory in the same run to open both
+.TP
+.B MSG-N3R3
+ERROR.
+a directory its owner does not search, and an unlock gives the agent the owner's permissions, so the agent would not enter it: $(_ai_tools_secrets__format_path "${path}") (mode ${mode})
+.TP
+.B MSG-N5A5
+ERROR.
+a hardlinked file, whose change would reach its other names: ${shown} (${link_count} links)
+.TP
+.B MSG-P4Y4
+ERROR.
+a '!' line covers it: $(_ai_tools_secrets__format_path "${path}") is covered by the line !$(_ai_tools_secrets__format_path "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}") of $(_ai_tools_secrets__format_path "${_AI_TOOLS_SECRETS__PATTERNS_FILE}") \-\- a lock there does not hold, since a file saved by rename is created shared and no scan locks it again; remove or narrow that line first
+.TP
+.B MSG-R3Z6
+ERROR.
+unknown option: $1
+.TP
+.B MSG-R5B9
+ERROR.
+secret\-named and no '!' line covers it: $(_ai_tools_secrets__format_path "${path}") (${AI_TOOLS_SECRET_PATTERNS__MATCHED_PATTERN}), which the next lockdown would lock again \-\- ${_AI_TOOLS_SECRETS__EXEMPTION_REMEDY}
+.TP
+.B MSG-S2E8
+ERROR.
+no terminal to answer the question about the paths above \-\- no path was changed; $1
+.TP
+.B MSG-S3Y4
+ERROR.
+owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@: ${shown} (uid ${uid})
+.TP
+.B MSG-S5Z4
+ERROR.
+the operator's secret\-patterns file is refused, as the line above states \-\- no path was changed
+.TP
+.B MSG-U3E3
+WARNING.
+the unlock of ${shown} did not take (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL}), and ${outcome} \-\- put that state back with no session running in the project
+.TP
+.B MSG-U6M5
+ERROR.
+not its own real path: ${shown} \-\- name $(_ai_tools_secrets__format_path "${real}")
+.TP
+.B MSG-W3N4
+ERROR.
+the project's own directory, which a claim decides about: ${shown}
+.TP
+.B MSG-X2X2
+ERROR.
+takes lock or unlock first, not '${_AI_TOOLS_SECRETS__DIRECTION}'
+.TP
+.B MSG-X8C4
+ERROR.
+a symbolic link: ${shown}
+.TP
+.B MSG-X8R4
+ERROR.
+the uid, the groups of @SANDBOX_USER@ or the gid of @SANDBOX_GROUP@ could not be read \-\- no path was changed; check the account with getent
+.TP
+.B MSG-X9J7
+ERROR.
+in another project: ${shown} is in $(_ai_tools_secrets__format_path "${path_project}"), and the first path in $(_ai_tools_secrets__format_path "${_AI_TOOLS_SECRETS__PROJECT}") \-\- name the paths of one project in one run
+.TP
+.B MSG-Y5C8
+WARNING.
+the ${_AI_TOOLS_SECRETS__DIRECTION} of ${shown} did not take${_AI_TOOLS_SECRETS__UNLOCK_DETAIL:+ (${_AI_TOOLS_SECRETS__UNLOCK_DETAIL})}, and ${outcome}
+.TP
+.B MSG-Z5P9
+ERROR.
+the installed libraries do not define ${required_function} \-\- no path was changed; reinstall ai\-tools\-base
 .SS ai-tools-setfacl
+.TP
+.B MSG-A7R8
+WARNING.
+could not finish scanning ${scanned} (find exited ${listing_status:\-without a status}).
 .TP
 .B MSG-C3V2
 WARNING.
@@ -1898,6 +2309,10 @@ FATAL: project\-permissions.lib.sh did not load \-\- no ACL specification to app
 .B MSG-D8D7
 WARNING.
 under .git, ${git_thirdparty} path(s) were NOT shared \-\- owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@
+.TP
+.B MSG-E5K8
+WARNING.
+skipped ACL grants on ${paths}${scope} \-\- their ACLs could not be verified \-\- existing agent access may remain${kept_note}
 .TP
 .B MSG-F3U3
 WARNING.
@@ -1927,9 +2342,21 @@ the project directory itself is owned by neither ${PROJECTS_USER} nor @SANDBOX_U
 WARNING.
 cannot load ${SECRET_PATTERNS_LIB}, which decides which paths are secrets \-\- no ACL was granted under ${canonical}; reinstall the ai\-tools package
 .TP
+.B MSG-U8F9
+WARNING.
+\-\-remove\-other\-bits cannot be combined with \-\-with\-git or \-\-skip\-drifted
+.TP
 .B MSG-V3W8
 WARNING.
-setfacl not found \-\- skipping ACL normalization for ${TARGET}
+setfacl not found. The ACL step could not run for ${TARGET}.
+.TP
+.B MSG-V7C5
+WARNING.
+ACL changes failed on ${paths}${scope}. Other paths may have been updated.
+.TP
+.B MSG-W9K4
+WARNING.
+skipped ACL grants on ${paths}${scope} \-\- raising the ACL mask would give another account or group additional permissions \-\- existing agent access may remain${kept_note}
 .TP
 .B MSG-X6T6
 WARNING.
@@ -1944,6 +2371,26 @@ cannot load ${SECRET_PATTERNS_LIB}, which decides which directories are secrets 
 WARNING.
 left ${thirdparty} director(ies) owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@ untouched \-\- the agent gets no access to them
 .TP
+.B MSG-E2V9
+WARNING.
+skipped group and setgid changes on ${left_directories} and their contents \-\- their ACLs could not be verified
+.TP
+.B MSG-J5G5
+WARNING.
+could not finish scanning project directories (find exited ${listing_end:\-without a status}).
+.TP
+.B MSG-J8R9
+WARNING.
+refused the start ${canonical}: it is at or under ${skipped_component} (${skipped_reason}), which a walk from the project root skips \-\- no directory was normalized
+.TP
+.B MSG-N4Y8
+WARNING.
+group or setgid changes failed on ${failed_directories}. Other directories may have been updated.
+.TP
+.B MSG-R9N6
+WARNING.
+skipped group and setgid changes on ${left_directories} and their contents \-\- raising the ACL mask would give another account or group additional permissions
+.TP
 .B MSG-V6Q7
 WARNING.
 the project directory itself is owned by neither ${PROJECTS_USER} nor @SANDBOX_USER@ \-\- nothing was normalized, and the agent gets no access to this tree
@@ -1955,7 +2402,7 @@ kept the setgid bit on ${foreign} owner\-only director(ies) grouped to a third p
 .TP
 .B MSG-F9U5
 ERROR.
-The final sweep found live cgroups that the per\-session checks had verified empty, so a session started while this ran or something re\-entered a cgroup after it was emptied. Re\-running is safe and is the remedy \-\- this command is idempotent. To see what is there first:
+The final check found additional activity in the ${SANDBOX_USER} account's cgroups. A session may have started or a process may have moved during the stop.
 .TP
 .B MSG-J3U9
 NOTICE.
@@ -1963,28 +2410,32 @@ Nothing was stopped
 .TP
 .B MSG-K2T7
 ERROR.
-This host has no cgroup v2 hierarchy, so sessions cannot be enumerated or stopped reliably.
+Could not locate a cgroup v2 hierarchy. Sessions cannot be listed or stopped reliably.
 .TP
 .B MSG-Q9Y2
 ERROR.
-This host cannot resolve the uid of ${SANDBOX_USER}, so no cgroup can be located
+Cannot resolve the UID of ${SANDBOX_USER}. The stop helper cannot locate its session cgroups.
 .TP
 .B MSG-W7D3
 ERROR.
-Some cgroups survived SIGKILL: ${survivors} of ${#selected_cgroups[@]}. A task only outlives SIGKILL while blocked in an uninterruptible kernel call: it holds no CPU, runs no code and can start nothing new, but only the I/O completing or a reboot clears it. Inspect it with:
+After the kill attempt, ${still_alive_count} of ${met_count} cgroups still appeared active. A process may be blocked waiting for I/O, or its cgroup's state could not be verified.
 .TP
 .B MSG-W8C6
 WARNING.
-The sessions were stopped, but ${SANDBOX_USER}'s user manager did not come back, so the next launch has no systemd \-\-user instance to start a session in. Restore it with:
+The ${SANDBOX_USER} user manager did not start. New agent sessions cannot start without it. To restore it, run:
 .TP
 .B MSG-Z5W3
 ERROR.
-This command must run as root: stopping a session means signalling ${SANDBOX_USER}'s cgroups
+Stopping sessions requires root privileges to signal the sandbox account's cgroups.
 .SS ai-tools-unclaim
 .TP
 .B MSG-B7A8
 WARNING.
 reset the SELinux label under ${canonical} except these hardlinked paths, which keep ai_tools_project_t: ${kept:\-the walker printed no detail}; list the hardlinked files the tree holds now with: find $(printf '%q' "${canonical}") \-xdev \-type f \-links +1
+.TP
+.B MSG-C7J6
+ERROR.
+refused ${canonical}: no enabled project of the project registry holds it \-\- nothing changed
 .TP
 .B MSG-H9D4
 ERROR.
@@ -2025,6 +2476,10 @@ unknown option: ${_arg}
 .B MSG-V9Q6
 ERROR.
 \-\-unlisted: unknown invoking uid ${caller_uid} \-\- nothing changed
+.TP
+.B MSG-X3Z5
+ERROR.
+refused ${canonical}: an excluded or disabled line of the project registry covers it \-\- nothing changed
 .TP
 .B MSG-Z5S7
 WARNING.
@@ -2089,6 +2544,20 @@ a custom system prompt is configured but cannot be applied \-\- refusing to laun
 .B MSG-U9G5
 ERROR.
 a custom system prompt is configured but its resolver library is unavailable
+.SS claude-endpoint.lib.sh
+.TP
+.B MSG-U3X7
+WARNING.
+custom endpoint: whether ${operator_conf} sets CLAUDE_BASE_URL_FILE is unknown \-\- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")
+.TP
+.B MSG-Z5R6
+WARNING.
+custom endpoint: ${endpoint_file} cannot be read \-\- $(ai_tools_conf__read_unreadable_reason "${file_canon}")
+.SS claude-prompt.lib.sh
+.TP
+.B MSG-H2R7
+WARNING.
+whether ${operator_conf} sets CLAUDE_SYSTEM_PROMPT_FILE is unknown \-\- $(ai_tools_conf__read_unreadable_reason "${operator_conf}")
 .SS conf.lib.sh
 .TP
 .B MSG-B8U2
@@ -2137,7 +2606,7 @@ invalid list, read as the empty list \-\- ${key} in ${file} holds ${unprefixed[*
 .TP
 .B MSG-Y5N6
 WARNING.
-exclusion ${_ai_tools_conf__load_written} in ${_ai_tools_conf__load_file} cannot be resolved \-\- ${_ai_tools_conf__resolve_refusal}; write the exclusion as the directory's real path, since a link the sandbox account can change cannot be followed; no entry in this file allows a path until the line is fixed
+exclusion ${_ai_tools_conf__load_written} in ${_ai_tools_conf__load_file} cannot be resolved \-\- ${ai_tools_conf__resolve_refusal}; write the exclusion as the directory's real path, since a link the sandbox account can change cannot be followed; no entry in this file allows a path until the line is fixed
 Documented in
 .BR ai-tools-project-registry (5).
 .SS control-plane.lib.sh
@@ -2157,7 +2626,7 @@ could not chown ${path} to ${owner}
 .TP
 .B MSG-D3P6
 WARNING.
-refusing ${fragment}: it is a symlink, is not root\-owned, or is writable by group/other, so what it runs is not root's decision alone
+refusing ${fragment}: it is not root's alone ($(ai_tools_conf__read_untrusted_reason "${fragment}")), so what it runs is not root's decision alone
 .TP
 .B MSG-H6J9
 WARNING.
@@ -2169,7 +2638,7 @@ refusing ${fragment}: '${domain}' is a command ai\-tools\-admin owns and no pack
 .TP
 .B MSG-V5S5
 WARNING.
-ignoring every contributed command: ${dir} is a symlink, is not root\-owned, or is writable by group/other
+ignoring every contributed command: ${dir} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${dir}"))
 .SS install-selinux.sh
 .TP
 .B MSG-A3F7
@@ -2345,6 +2814,10 @@ WARNING.
 SELinux or the ai_tools module is not active \-\- no agent paths to label
 .SS install.sh
 .TP
+.B MSG-A4T5
+WARNING.
+the kept ${deployed} was not compared with this version's: ${failure} \-\- this version's copy is kept as ${reference}; compare and merge with: atr admin system post\-upgrade
+.TP
 .B MSG-A7X8
 WARNING.
 toolchain not provisioned \-\- the wrapper/handback/SELinux checks skip or fail
@@ -2389,6 +2862,10 @@ another program answers to atr at ${others[0]}${package:+ (package ${package})},
 WARNING.
 relabel did not complete \-\- run: atr admin system entrypoints relabel
 .TP
+.B MSG-F5S6
+WARNING.
+Could not compare ${deployed} with this version's settings (${failure}). The installer could not retain a usable baseline copy.
+.TP
 .B MSG-F6D2
 WARNING.
 an agent outside the sandbox is installed at ${install_path}
@@ -2427,7 +2904,7 @@ the ${node_version}/bin directory holds copies where npm keeps symlinks (${copie
 .TP
 .B MSG-J8F2
 WARNING.
-the kept ${deployed} differs from this version's beyond its hooks:
+the kept ${deployed} differs from this version's:
 .TP
 .B MSG-K2P8
 WARNING.
@@ -2469,6 +2946,10 @@ restorecon not found \-\- skipping SELinux context restoration
 WARNING.
 the asset reconcile did not complete (exit ${_reconcile_status}) \-\- run: atr admin assets reconcile
 .TP
+.B MSG-P6P3
+WARNING.
+WARNING: ${helper} is unavailable. Sessions may still be running. Removal will continue.
+.TP
 .B MSG-Q4H5
 WARNING.
 nvm not found at ${ai_nvm_dir}/nvm.sh \-\- launcher symlinks skipped
@@ -2488,6 +2969,14 @@ installing over the ai\-tools packages: each package file this install replaces 
 .B MSG-Q9D3
 WARNING.
 no enabled agent to link \-\- launcher symlinks skipped
+.TP
+.B MSG-R5V2
+WARNING.
+the options in the kept ${deployed} were not compared with this version's: a file could not be read
+.TP
+.B MSG-R6U3
+WARNING.
+WARNING: ai\-tools\-stop exited with status ${status}. Sessions may still be running. Removal will continue.
 .TP
 .B MSG-R6Y6
 ERROR.
@@ -2614,6 +3103,10 @@ refusing to launch \-\- a line in the project registry is refused: ${allowlist}
 ERROR.
 not the launcher of an agent enabled on this host (enabled: ${joined})
 .TP
+.B MSG-G3J8
+ERROR.
+refusing to launch \-\- your secret\-patterns file is refused
+.TP
 .B MSG-G5V4
 ERROR.
 the ${agent} launch hook did not complete \-\- refusing to start
@@ -2653,6 +3146,10 @@ this is the sandbox account ${SANDBOX_USER}, which is not an ai\-tools operator
 .B MSG-P5X5
 ERROR.
 refusing to launch \-\- the working directory's path holds a control character: $(_ai_tools_launch_wrapper__format_shell_word "${cwd}")
+.TP
+.B MSG-Q2K9
+ERROR.
+refusing to launch \-\- the secret\-patterns library cannot be loaded: ${SECRET_PATTERNS_LIB}
 .TP
 .B MSG-R2V6
 ERROR.
@@ -2701,6 +3198,10 @@ no session starts while operator.conf names a provider without its kind prefix: 
 .B MSG-V4U4
 ERROR.
 the enabled agents could not be resolved \-\- refusing to start
+.TP
+.B MSG-V4Z6
+ERROR.
+no session starts while AI_TOOLS_INTEGRATIONS in ${conf} is not a valid list
 .TP
 .B MSG-W2P3
 ERROR.
@@ -2769,9 +3270,25 @@ ERROR.
 the lock ${lock} could not be taken (${error}), so the shared assets were not read or changed
 .SS nvm-update
 .TP
+.B MSG-A5S8
+ERROR.
+the npm signature verifier returned ${rc}, outside its contract \-\- nothing this run installed was activated; reinstall ai\-tools\-base
+.TP
+.B MSG-G4D8
+ERROR.
+cannot verify what this run would activate: ${NPM_VERIFY_LIB} or ${ENTRYPOINT_VERIFY_LIB} did not load \-\- nothing was installed; reinstall ai\-tools\-base
+.TP
 .B MSG-G4Q2
 WARNING.
 could not remove ${AI_TOOLS_NVM_UPDATE__BIN_DIR}/${launcher} via handback SYMLINK_REMOVE \-\- the ${agent} package is gone and every launch stays refused until the link is; remove it as root: rm \-f ${AI_TOOLS_NVM_UPDATE__BIN_DIR}/${launcher}
+.TP
+.B MSG-H4R7
+NOTICE.
+could not verify the npm registry signatures of the toolchain in use (the npm\-verify line states why) \-\- nothing was installed or updated; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}
+.TP
+.B MSG-M7K4
+NOTICE.
+could not verify the npm registry signatures of the packages this run installed (the npm\-verify line states why) \-\- they stay installed with their install scripts not run and no launcher repointed; where the registry does not sign its packages, set AI_TOOLS_REQUIRE_NPM_SIGNATURES=no in ${operator_conf}
 .TP
 .B MSG-T2F4
 ERROR.
@@ -2784,6 +3301,14 @@ refusing to run as $(id \-un 2>/dev/null || printf 'uid %s' "${EUID}"): this scr
 .B MSG-U5N2
 ERROR.
 the install left ${incomplete_after} enabled agent(s) without the entrypoint their manifest declares (above, with npm's reason) \-\- every launch of them is refused until that executable is installed; fix what npm names, then run: atr admin system bootstrap
+.TP
+.B MSG-V5U4
+ERROR.
+a package of the toolchain in use does not verify against the npm registry's signature (the npm\-verify lines name it and the integrity npm checked) \-\- nothing was installed or updated, and each run stops here until it verifies; once the registry serves it under a valid signature, remove that package's directory from the toolchain and run: atr admin system bootstrap
+.TP
+.B MSG-X4S2
+ERROR.
+cannot resolve the enabled agents: ${providers_lib} did not load \-\- nothing was installed; reinstall ai\-tools\-base
 .SS operator.lib.sh
 .TP
 .B MSG-D4N4
@@ -2871,6 +3396,10 @@ enabled with nothing installed: $(printf '%q' "${item}") is enabled in operator.
 .B MSG-Q6H3
 ERROR.
 Refusing the ${operation}: the target is a protected system directory.
+.TP
+.B MSG-W9D7
+ERROR.
+Refusing the ${operation}: ${config_path} did not resolve, so ${path} cannot be checked against ${operator_name}'s ai\-tools configuration; readlink each component of it to find the one that does not read.
 .SS sandbox-exec.lib.sh
 .TP
 .B MSG-Q2K6
@@ -2882,9 +3411,25 @@ WARNING.
 ended a command as ${account} that ${what_ran_over} ${timeout_seconds}s, with every process of its scope ${scope_unit}: $(printf '%q' "$1") \-\- the step did not complete; re\-run it, or set AI_TOOLS_AS_SANDBOX_TIMEOUT=<seconds> for a slower host
 .SS secret-patterns.lib.sh
 .TP
+.B MSG-J7A5
+ERROR.
+the secret\-patterns file ${file} holds '!' lines and no pattern \-\- no path is classified, and every helper that changes a tree refuses; this file replaces the shipped set, so add a pattern beside the '!' lines, or append the shipped set from /usr/share/ai\-tools/secret\-patterns, starting on a new line
+.TP
+.B MSG-R2N8
+ERROR.
+a '!' line is refused (${line_fault}) \-\- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}; no path is classified, and every helper that changes a tree refuses; $(_ai_tools_secret_patterns__format_line_remedy "${line_fault}")
+.TP
 .B MSG-S4T9
 ERROR.
-the secret\-patterns file ${file} is present and cannot be read as a regular file \-\- the shipped baseline classifies instead, and a helper that changes a tree refuses; make it a readable file, or remove it to keep the baseline
+the secret\-patterns file ${file} is present and cannot be read as a regular file \-\- no path is classified, and every helper that changes a tree refuses; make it a readable file, or remove it to keep the shipped set
+.TP
+.B MSG-W2N2
+ERROR.
+a '!' line cannot be resolved \-\- ${file} line ${number}: ${_AI_TOOLS_SECRET_PATTERNS__SANITIZED}: ${link_fault}; no path is classified, and every helper that changes a tree refuses; write the exemption as the real path, since a link the sandbox account can change does not decide what it opens
+.TP
+.B MSG-X6V8
+ERROR.
+the config library that reads a '!' line in ${file} is not loaded (conf.lib.sh) \-\- no path is classified, and every helper that changes a tree refuses; reinstall ai\-tools\-base
 .SS session-hook.sh
 .TP
 .B MSG-N6U2

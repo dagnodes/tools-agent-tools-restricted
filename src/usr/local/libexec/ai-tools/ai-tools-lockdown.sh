@@ -3,7 +3,8 @@
 # /usr/local/libexec/ai-tools/ai-tools-lockdown
 # Revokes ai-tools' read access to credential files under a project ahead of a session. Walks the project directory --
 # the DIRECTORY argument, or the working directory without one -- and, for every path whose basename matches a secret
-# pattern -- the set ai-tools-chown uses, from the shared library and the operator's config file -- applies:
+# pattern and no '!' line exempts -- the set ai-tools-chown uses, from the shared library and the operator's config file
+# -- applies:
 #       regular file -> 600        directory -> 700        owner -> <you>:<you>
 # and strips the path's sandbox residue (owner-only.lib.sh). A second pass strips the same residue from every path
 # already owner-only under the target, whatever its name, without a confirmation, since it removes the sandbox's reach
@@ -11,21 +12,24 @@
 # and how this sweep relates to ai-tools-chown's per-write quarantine, are secret-handling.rule.md's.
 #
 # Run by YOU, as root via sudo, on an allowed project named by its argument or, without one, by the working directory
-# (usage() states the options); a '!'-excluded target is refused. The argument adds a way to name the target and does
-# not widen a predicate: root resolves it, the registry decides whose project it is, and the backstop still refuses
-# a system directory, as for the working directory. A caller that cannot enter the project passes the path, which is why
-# the claim's gate does. A declined confirmation exits 6, so a caller tells a decline from a lockdown that ran. `--gate`
-# is the claim's and the clone's secret gate in one call -- the CLI's calling contract, so not in usage(): one sudo,
-# so a host whose sudo asks for the password on every invocation asks once. It lists each path relative to the project,
-# asks with a default of yes (the answer without a terminal), summarizes the lock in one line, and writes every
-# secret-matching path NUL-terminated to stdout, which does not carry any other byte.
+# (usage() states the options); a '!'-excluded target is refused, and so is a project's own directory where that is
+# secret-named. A secret-named directory inside a project is a target like any other, and is locked. The argument adds
+# a way to name the target and does not widen a predicate: root resolves it, the registry decides whose project it is,
+# and the backstop still refuses a system directory, as for the working directory. A caller that cannot enter
+# the project passes the path, which is why the claim's gate does. A declined confirmation exits 6, so a caller tells
+# a decline from a lockdown that ran. `--gate` is the claim's and the clone's secret gate in one call -- the CLI's
+# calling contract, so not in usage(): one sudo, so a host whose sudo asks for the password on every invocation asks
+# once. It lists each path relative to the project, asks with a default of yes (the answer without a terminal),
+# summarizes the lock in one line, and writes every secret-matching path NUL-terminated to stdout, which does not carry
+# any other byte. `--dry-run` makes both scans, prints what they read on stderr and does not change a path; what each
+# line of the preview states is secret-handling.rule.md's.
 #
-# The walk does not take a skip list: a secret under a heavy tree such as `node_modules` is reached through the project
-# root's traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree do
-# not close, and the clone's normalize opens the tree outright. Under `.git` it prunes `objects`, `refs` and `logs`
-# alone -- the subtrees git names itself, an object by its hash and a ref and its reflog by the branch name, so no
-# secret-named file lands there by an operator's choice, and a ref locked owner-only would refuse git to the agent --
-# and walks `hooks`, `info` and the rest, where a template or a resumed clone puts an operator-written file
+# The walk does not take a skip list: a secret under a heavy tree such as `.venv` is reached through the project root's
+# traversal, the tree's own world bits and the recursive relabel, which the claim's walks skipping that tree
+# do not close, and the clone's normalize opens the tree outright. Under `.git` it prunes `objects`, `refs` and `logs`
+# alone -- the subtrees git names itself, an object by its hash and a ref and its reflog by the branch name,
+# so no secret-named file lands there by an operator's choice, and a ref locked owner-only would refuse git to the agent
+# -- and walks `hooks`, `info` and the rest, where a template or a resumed clone puts an operator-written file
 # (`hooks/deploy.pem`). The set is fixed here rather than read from skip-dirs.lib.sh, whose categories an operator edits
 # in operator.conf: it is a coverage decision, and a name added to a category there would reopen the gap. The per-path
 # match runs in this shell without a subprocess, which keeps a walk over such a tree to seconds.
@@ -66,8 +70,8 @@ die_usage() {
 }
 
 # Operator-identity resolver (operator.lib.sh): secrets are locked to the operator that owns the target directory.
-# A missing lib leaves ai_tools_operator__resolve_owner a fail-closed stub, so the resolve resolution dies rather than
-# lock secrets to the wrong identity.
+# A missing lib leaves ai_tools_operator__resolve_owner a fail-closed stub, so the resolve resolution dies rather
+# than lock secrets to the wrong identity.
 readonly OPERATOR_LIB="/usr/local/lib/ai-tools/operator.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/operator.lib.sh
 source "${OPERATOR_LIB}" 2>/dev/null || ai_tools_operator__resolve_owner() { return 1; }
@@ -145,8 +149,8 @@ while [[ $# -gt 0 ]]; do
             -*)           usage; die MSG-G2T3 "unknown argument: $1" ;;
         esac
     fi
-    # The first word that is not an option is the project directory; a second is refused before any scan, with
-    # the usage status.
+    # The first word that is not an option is the project directory; a second is refused before any scan, with the usage
+    # status.
     if ${TARGET_GIVEN}; then
         usage; die_usage MSG-G3M8 "takes one project directory -- a second was given: $(ai_tools_log__sanitize "$1")"
     fi
@@ -160,8 +164,8 @@ if ${DRY_RUN} && ${ASSUME_YES}; then
     printf 'MSG-P5P8\nai-tools-lockdown: error: --yes has no effect with --dry-run, which neither changes a path nor asks\n' >&2
     exit 2
 fi
-# `--gate` writes the found paths for its caller to read back as the result of a lock, and a dry run exits 0 without
-# locking, so the pair would report a lock that did not happen.
+# `--gate` writes the found paths for its caller to read back as the result of a lock, and a dry run exits 0
+# without locking, so the pair would report a lock that did not happen.
 if ${GATE} && ${DRY_RUN}; then
     die_usage MSG-G8S6 "--gate and --dry-run do not combine -- --gate locks what it lists"
 fi
@@ -244,6 +248,50 @@ _is_allowed() {
     return 1
 }
 
+# The enabled projects of every enrolled operator, and the operator of each, in two parallel arrays. Every registry is
+# read, since the one this run took its owner from need not be the one that names a path: a project can be registered
+# inside another, and by another operator. A registry no reader accepts does not put a project in force; its refusal is
+# on stderr once already, from the owner's resolution.
+declare -a _AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES=() _AI_TOOLS_LOCKDOWN__PROJECT_OPERATORS=()
+_ai_tools_lockdown__read_registered_projects() {
+    local operator directory position=primary
+    # shellcheck disable=SC2034  # filled through its name by the conf.lib.sh loader
+    local -a registered_directories=() registered_exclusions=()
+    for operator in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do
+        ai_tools_conf__load_allowlist "$(ai_tools_operator__get_allowlist_path "${operator}" "${position}")" \
+            registered_directories registered_exclusions 2>/dev/null || true
+        position=secondary
+        for directory in ${registered_directories[@]+"${registered_directories[@]}"}; do
+            _AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES+=("${directory}")
+            _AI_TOOLS_LOCKDOWN__PROJECT_OPERATORS+=("${operator}")
+        done
+    done
+}
+
+# _ai_tools_lockdown__is_project_directory <abs-path>: 0 if the path is a project's own directory, whoever registered
+# it.
+_ai_tools_lockdown__is_project_directory() {
+    local directory
+    for directory in ${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[@]+"${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[@]}"}; do
+        [[ "$1" == "${directory}" ]] && return 0
+    done
+    return 1
+}
+
+# _ai_tools_lockdown__find_other_operator_project <abs-path>: print the first project under the path that an operator
+# other than the one this run locks for registered, as `<directory> of the operator <name>`, and return 0; 1 when none
+# is.
+_ai_tools_lockdown__find_other_operator_project() {
+    local index
+    for index in ${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[@]+"${!_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[@]}"}; do
+        [[ "${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[index]}" == "$1/"* \
+            && "${_AI_TOOLS_LOCKDOWN__PROJECT_OPERATORS[index]}" != "${PROJECTS_USER}" ]] || continue
+        printf '%s of the operator %s' "${_AI_TOOLS_LOCKDOWN__PROJECT_DIRECTORIES[index]}" "${_AI_TOOLS_LOCKDOWN__PROJECT_OPERATORS[index]}"
+        return 0
+    done
+    return 1
+}
+
 _is_allowed  "${target}" || die MSG-V7Y7 "not an allowed project: ${target} (see ${ALLOWLIST})"
 _is_excluded "${target}" && die MSG-J3F9 "excluded in the project registry: ${target}; nothing to do"
 
@@ -255,7 +303,53 @@ fi
 # Read after the operator is bound, which names the file. A present file the loader returns 1 for refuses the run:
 # a sweep on the baseline would skip the names that operator wrote, and a `--gate` caller reads exit 0 as every secret
 # locked (secret-handling.rule.md).
-ai_tools_secret_patterns__load || die "the operator's secret-patterns file could not be read, so no path was scanned or locked"
+ai_tools_secret_patterns__load || die "the operator's secret-patterns file is refused, as the line above states, so no path was scanned or locked"
+
+# The dry run reads the type, the owner and the mode of each secret-matching path
+# through ai_tools_records_base__read_subject_attributes, the reader a record's subject-type comes
+# from (records.rule.md). Loaded for `--dry-run` alone: the apply and `--gate` do not read it.
+readonly RECORDS_BASE_LIB="/usr/local/lib/ai-tools/records-base.lib.sh"
+if ${DRY_RUN}; then
+    # shellcheck source=SCRIPTDIR/../../lib/ai-tools/records-base.lib.sh
+    if ! source "${RECORDS_BASE_LIB}" \
+            || ! declare -F ai_tools_records_base__read_subject_attributes >/dev/null 2>&1; then
+        die MSG-B9F8 "cannot load ${RECORDS_BASE_LIB}, which the dry run reads each path's owner and mode through -- no path was scanned; reinstall ai-tools-base"
+    fi
+fi
+
+# _ai_tools_lockdown__is_secret_path <abs-path>: 0 for a secret-named path no '!' line exempts
+# (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run with exit 1
+# before the path is locked or sealed: read either way, it would leave a secret open or seal a path the operator
+# exempted.
+_ai_tools_lockdown__is_secret_path() {
+    local -i secret_rc=0
+    ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
+    (( secret_rc <= 1 )) || die "the secret match failed (status ${secret_rc}) for $(ai_tools_log__sanitize "$1") -- no path was locked; reinstall ai-tools-base"
+    return "${secret_rc}"
+}
+
+# _ai_tools_lockdown__check_secret_target: end the run, before the scan and with no mode changed, over a secret-named
+# target a lockdown does not seal (secret-handling.rule.md). A project's own directory: the lock pass would seal
+# the root itself, and every claim walk skips it, so no claim grants a path under it; a '!' line for the directory
+# passes it, and the target of `--gate` is one by its calling contract, so there the refusal does not wait
+# on a registry. One of the `.git` subtrees the walk prunes: the run would find no path and exit 0. A directory
+# that holds another operator's project: the lock would close it to that operator.
+_ai_tools_lockdown__check_secret_target() {
+    local other_project
+    _ai_tools_lockdown__is_secret_path "${target}" || return 0
+    _ai_tools_lockdown__read_registered_projects
+    if ${GATE} || _ai_tools_lockdown__is_project_directory "${target}"; then
+        die MSG-X6F8 "refused: the project directory ${target} is named like a secret -- its name matches a pattern of the secret-patterns set in force, so no path was locked or changed; write the line !${target} in ~/.config/ai-tools/secret-patterns, which opens every path under it to the agent, or rename the directory"
+    fi
+    case "${target}" in
+        */.git/objects|*/.git/refs|*/.git/logs)
+            die MSG-F3R7 "refused: $(ai_tools_log__sanitize "${target}") matches a secret pattern, but lockdown skips .git/objects, .git/refs and .git/logs -- no path was locked or changed; check who can read this directory, and keep secrets outside the claimed tree" ;;
+    esac
+    if other_project="$(_ai_tools_lockdown__find_other_operator_project "${target}")"; then
+        die MSG-R8D5 "refused: $(ai_tools_log__sanitize "${target}") holds the project $(ai_tools_log__sanitize "${other_project}"), and locking it for ${PROJECTS_USER} would block that operator's access -- no path was locked or changed; lock individual secret files outside that project by name: atr projects secrets lock <file>"
+    fi
+}
+_ai_tools_lockdown__check_secret_target
 
 # _scan <list-file> <find-arg...>: run find into <list-file> with its stderr apart, and die when find does not exit 0
 # or writes to stderr. A walk that could not read part of the tree has not found every secret in it, and a scan read
@@ -277,12 +371,38 @@ declare -a git_prune=( '(' -type d '(' -path '*/.git/objects' -o -path '*/.git/r
                        -prune -o )
 declare -a expr=( "${target}" -xdev "${git_prune[@]}" '(' -type f -o -type d ')' -print0 )
 
+# What the dry run's preview reads beside the two lists (secret-handling.rule.md states what each line says): per path
+# of `hits`, the reader's status, the type, the owner and the mode; per path of `sealed`, the exemption the classifier
+# published for it, empty for a path no pattern names; per exemption of the set in force, indexed as the set holds them,
+# the count of secret-named paths the classifier read as exempt by it; whether a line named an exemption;
+# and whether the seal scan matched the project directory as owner-only, and so did not read under it.
+declare -a _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES=() _AI_TOOLS_LOCKDOWN__HIT_TYPES=()
+declare -a _AI_TOOLS_LOCKDOWN__HIT_OWNERS=() _AI_TOOLS_LOCKDOWN__HIT_MODES=()
+declare -a _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS=() _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS=()
+_AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED=false
+_AI_TOOLS_LOCKDOWN__ROOT_SEALED=false
+
+# _ai_tools_lockdown__record_exempted_path <exemption>: count one secret-named path under the first exemption of the set
+# in force whose text is <exemption>, the one the classifier published for it, so a path two exemptions cover is counted
+# once.
+_ai_tools_lockdown__record_exempted_path() {
+    local exemption="$1" index
+    for index in ${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]+"${!AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[@]}"}; do
+        [[ "${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[index]}" == "${exemption}" ]] || continue
+        _AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[index]=$(( ${_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[index]:-0} + 1 ))
+        return 0
+    done
+}
+
 declare -a hits=()
 _scan "${SCAN_DIR}/hits" "${expr[@]}"
 while IFS= read -r -d '' path; do
     _is_excluded "${path}" && continue
-    ai_tools_secret_patterns__is_secret_basename "${path##*/}" || continue
-    hits+=("${path}")
+    if _ai_tools_lockdown__is_secret_path "${path}"; then
+        hits+=("${path}")
+    elif ${DRY_RUN} && [[ -n "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}" ]]; then
+        _ai_tools_lockdown__record_exempted_path "${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}"
+    fi
 done < "${SCAN_DIR}/hits"
 
 # ── Enumerate owner-only paths to seal ───────────────────────────────────────
@@ -293,7 +413,8 @@ done < "${SCAN_DIR}/hits"
 # `! -perm /077` selects "no group and no other bit set", the owner-only predicate, in the kernel -- so the filter
 # avoids a stat per path. A sealed DIRECTORY is printed and then pruned, taking its subtree with it exactly
 # as `ai-tools-{setgid,setfacl}` do: the sandbox account cannot enter it, so no path inside is reachable through it.
-# Secret-named paths are left to the lock pass, which seals them itself.
+# Secret-named paths are left to the lock pass, which seals them itself; a path a '!' line exempts is not one of them,
+# so an owner-only one is sealed here as any other.
 #
 # The target itself is left out of the list. The seal exists for a private path inside a shared tree, and the walk's
 # root is the registered project directory, whose reachability is the claim's own question. `atr projects clone` creates
@@ -309,15 +430,62 @@ declare -a sealed=()
 _scan "${SCAN_DIR}/sealed" "${target}" -xdev "${git_prune[@]}" \
     '(' -type d ! -perm /077 -print0 -prune ')' -o '(' -type f ! -perm /077 -print0 ')'
 while IFS= read -r -d '' path; do
-    [[ "${path}" == "${target}" ]] && continue
+    if [[ "${path}" == "${target}" ]]; then _AI_TOOLS_LOCKDOWN__ROOT_SEALED=true; continue; fi
     _is_excluded "${path}" && continue
-    ai_tools_secret_patterns__is_secret_basename "${path##*/}" && continue
+    _ai_tools_lockdown__is_secret_path "${path}" && continue
     sealed+=("${path}")
+    _AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS+=("${AI_TOOLS_SECRET_PATTERNS__COVERING_EXEMPTION}")
 done < "${SCAN_DIR}/sealed"
+
+# _ai_tools_lockdown__read_hit_attributes: read the type, the owner and the mode of each path of `hits` from one lstat
+# of the entry (ai_tools_records_base__read_subject_attributes), into the readings indexed as `hits`, with the reader's
+# status.
+_ai_tools_lockdown__read_hit_attributes() {
+    local index entry_type entry_owner entry_mode
+    local -i read_status
+    for index in "${!hits[@]}"; do
+        entry_type="" entry_owner="" entry_mode="" read_status=0
+        ai_tools_records_base__read_subject_attributes "${hits[index]}" entry_type entry_owner entry_mode \
+            || read_status=$?
+        _AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES[index]="${read_status}"
+        _AI_TOOLS_LOCKDOWN__HIT_TYPES[index]="${entry_type}"
+        _AI_TOOLS_LOCKDOWN__HIT_OWNERS[index]="${entry_owner}"
+        _AI_TOOLS_LOCKDOWN__HIT_MODES[index]="${entry_mode}"
+    done
+}
+
+# _ai_tools_lockdown__print_exemption_block: name each exemption of the set in force that exempts a secret-named path
+# the walk read, in the set's order, with the count of those paths.
+_ai_tools_lockdown__print_exemption_block() {
+    local index
+    (( ${#_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[@]} )) || return 0
+    printf 'ai-tools-lockdown: %d exemption(s) of the secret-patterns set in force exempt secret-named paths under %s:\n' \
+        "${#_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[@]}" "$(ai_tools_log__sanitize "${target}")" >&2
+    for index in "${!_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[@]}"; do
+        printf '  !%s  ->  %d secret-named path(s)\n' \
+            "$(ai_tools_log__sanitize "${AI_TOOLS_SECRET_PATTERNS__EXEMPTIONS[index]}")" \
+            "${_AI_TOOLS_LOCKDOWN__EXEMPTED_PATH_COUNTS[index]}" >&2
+    done
+}
+
+# _ai_tools_lockdown__print_owner_only_root: say that the project directory is owner-only, where the seal scan matched
+# it so and did not read under it, which is why that scan's list is empty. The line follows the scan's own match
+# and not a later read of the directory, so it cannot contradict the list.
+_ai_tools_lockdown__print_owner_only_root() {
+    ${_AI_TOOLS_LOCKDOWN__ROOT_SEALED} || return 0
+    printf 'ai-tools-lockdown: %s is itself owner-only, so the owner-only paths under it are not listed\n' \
+        "$(ai_tools_log__sanitize "${target}")" >&2
+}
+
+if ${DRY_RUN}; then _ai_tools_lockdown__read_hit_attributes; fi
 
 if ${DRY_RUN}; then scan_mode=" (dry-run)"; else scan_mode=""; fi
 
 if [[ "${#hits[@]}" -eq 0 && "${#sealed[@]}" -eq 0 ]]; then
+    if ${DRY_RUN}; then
+        _ai_tools_lockdown__print_exemption_block
+        _ai_tools_lockdown__print_owner_only_root
+    fi
     ${GATE} || log "no secret-matching paths, and no owner-only paths to seal, under ${target}"
     ai_tools_log__info "scan${scan_mode}: nothing to do under ${target}"
     exit 0
@@ -330,7 +498,14 @@ fi
 # Under `--gate` the claim's page has already named the project, so each path is shown relative to it and indented
 # under the claim's block, and the paths go to stdout NUL-terminated for the caller to exclude from what it opens;
 # the result after the question is then one line, plus a line for each path that did not take its mode.
-if (( ${#hits[@]} )); then
+#
+# _ai_tools_lockdown__report_hits: print and log the list of `hits`. Under `--dry-run` each line ends
+# with what the reading of its path says -- locked to the operator (ai_tools_owner_only__is_locked), or not read --
+# and a line counts the locked ones. Where that reading returned a file or a directory, it is also the line's tag,
+# so a mark and its tag describe one entry; every other line takes its tag from `-d`.
+_ai_tools_lockdown__report_hits() {
+    local index path shown suffix entry_type
+    local -i locked_count=0
     if ${GATE}; then
         printf '  found %d secret-matching path(s):\n' "${#hits[@]}" >&2
     else
@@ -338,121 +513,111 @@ if (( ${#hits[@]} )); then
             "${#hits[@]}" "${target}" >&2
     fi
     ai_tools_log__info "scan${scan_mode}: ${#hits[@]} secret-matching path(s) under ${target}"
-    for path in "${hits[@]}"; do
-        shown="${path}"
+    for index in "${!hits[@]}"; do
+        path="${hits[index]}" shown="${hits[index]}" suffix="" entry_type=""
         if ${GATE}; then shown="${path#"${target}"/}"; fi
-        if [[ -d "${path}" ]]; then
-            printf '  [dir]  %s\n' "$(ai_tools_log__sanitize "${shown}")" >&2
+        if ${DRY_RUN}; then
+            if [[ "${_AI_TOOLS_LOCKDOWN__HIT_READ_STATUSES[index]}" != 0 ]]; then
+                suffix="  (not read)"
+            else
+                entry_type="${_AI_TOOLS_LOCKDOWN__HIT_TYPES[index]}"
+                if ai_tools_owner_only__is_locked "${_AI_TOOLS_LOCKDOWN__HIT_MODES[index]}" \
+                        "${_AI_TOOLS_LOCKDOWN__HIT_OWNERS[index]%%:*}" "${PROJECTS_USER}"; then
+                    suffix="  (already locked)"
+                    locked_count+=1
+                fi
+            fi
+        fi
+        case "${entry_type}" in
+            file|directory) ;;
+            *) if [[ -d "${path}" ]]; then entry_type="directory"; else entry_type="file"; fi ;;
+        esac
+        if [[ "${entry_type}" == directory ]]; then
+            printf '  [dir]  %s%s\n' "$(ai_tools_log__sanitize "${shown}")" "${suffix}" >&2
         else
-            printf '  [file] %s\n' "$(ai_tools_log__sanitize "${shown}")" >&2
+            printf '  [file] %s%s\n' "$(ai_tools_log__sanitize "${shown}")" "${suffix}" >&2
         fi
         if ${GATE}; then printf '%s\0' "${path}" >&3; fi
         ai_tools_log__info "scan: secret-matching ${path}"
     done
-fi
+    if (( locked_count )); then
+        printf 'ai-tools-lockdown: %d of %d secret-matching path(s) are already locked\n' \
+            "${locked_count}" "${#hits[@]}" >&2
+    fi
+}
+if (( ${#hits[@]} )); then _ai_tools_lockdown__report_hits; fi
 if (( ${#sealed[@]} )); then
     ai_tools_log__info "scan${scan_mode}: ${#sealed[@]} owner-only path(s) under ${target}"
 fi
 
 # A preview must not ask to apply: the confirm sits after the dry-run branch, which exits first.
 #
-# _safe_apply <path>: chmod (file 600 / dir 700) and chown to OWNER through a pinned fd, so a symlink/path swap
-# by ai-tools (a group-writer on the project dir) cannot redirect root's chmod/chown onto an arbitrary file. lstat
-# the path, require a regular file (nlink 1, never a hardlink to a sensitive file elsewhere) or a directory, open it,
-# then re-verify the fd resolves to the same inode and type, at <path> (ai_tools_safe_paths__is_pinned_fd_at_path,
-# safe-paths.lib.sh), before acting via /proc/self/fd. Mirrors ai-tools-chown's TOCTOU-safe apply.
+# _safe_apply <path>: lock <path> to the operator, file 600 and directory 700, through the inode
+# ai_tools_safe_paths__open_pinned_path pins (safe-paths.lib.sh), so a symlink or path swap by ai-tools (a group-writer
+# on the project dir) cannot redirect root's chown or chmod onto another file. The pin refuses anything but a regular
+# file or a directory, and a regular file whose link count differs between the path and the descriptor, and a regular
+# file with more than one link is skipped here, since a hardlink would carry the change to a name outside the project.
+# The lock, its read-back and the residue strip are ai_tools_owner_only__lock_fd's (owner-only.lib.sh), shared
+# with ai-tools-secrets.
 _safe_apply() {
-    local path="$1" expect_ident nlink ftype is_dir mode fd got_ident got_nlink got_ftype
-    read -r expect_ident nlink ftype \
-        < <(stat -c '%d:%i %h %F' "${path}" 2>/dev/null) || return 1
-    case "${ftype}" in
-        "regular file"|"regular empty file")
-            is_dir=false; mode=600
-            [[ "${nlink}" -eq 1 ]] || { warn MSG-T5Y3 "skip (hardlinked, nlink=${nlink}): ${path}"; return 1; }
-            ;;
-        "directory") is_dir=true; mode=700 ;;
-        *)           return 1 ;;
-    esac
-
-    # NB: brace-group the redirection so 2>/dev/null scopes to the open only, not the shell (a bare
-    # `exec {fd}< file 2>/dev/null` redirects fd2 permanently).
-    { exec {fd}< "${path}"; } 2>/dev/null || return 1
-    read -r got_ident got_nlink got_ftype \
-        < <(stat -L -c '%d:%i %h %F' "/proc/self/fd/${fd}" 2>/dev/null) \
-        || { exec {fd}<&-; return 1; }
-    case "${got_ftype}" in
-        "regular file"|"regular empty file") ${is_dir} && { exec {fd}<&-; return 1; } ;;
-        "directory")                         ${is_dir} || { exec {fd}<&-; return 1; } ;;
-        *)                                   exec {fd}<&-; return 1 ;;
-    esac
-    if [[ "${got_ident}" != "${expect_ident}" ]] \
-       || { ! ${is_dir} && [[ "${got_nlink}" -ne 1 ]]; }; then
+    local path="$1" fd mode link_count
+    ai_tools_safe_paths__open_pinned_path "${path}" || return 1
+    fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}" link_count="${AI_TOOLS_SAFE_PATHS__PINNED_LINK_COUNT}"
+    if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" != directory ]] && (( link_count != 1 )); then
         exec {fd}<&-
+        warn MSG-T5Y3 "skip (hardlinked, nlink=${link_count}): $(ai_tools_log__sanitize "${path}")"
         return 1
     fi
-    ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${path}" || { exec {fd}<&-; return 1; }
-    # Each call's status is read, and the result is read back from the pinned inode: the caller runs this inside
-    # an `if`, where errexit does not apply, so a failed chown or chmod would otherwise report the path as locked.
-    local now_uid now_perm
-    if ! /usr/bin/chown -- "${OWNER}" "/proc/self/fd/${fd}" || ! /usr/bin/chmod -- "${mode}" "/proc/self/fd/${fd}" \
-            || ! read -r now_uid now_perm < <(stat -L -c '%u %a' "/proc/self/fd/${fd}" 2>/dev/null) \
-            || [[ "${now_uid}" != "${PROJECTS_UID}" ]] || (( (8#${now_perm} & 8#777) != 8#${mode} )); then
+    # The status is read: the caller runs this inside an `if`, where errexit does not apply, so a failed chown or chmod
+    # would otherwise report the path as locked.
+    if ! ai_tools_owner_only__lock_fd "${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" \
+            "${PROJECTS_USER}" "${PROJECTS_GROUP}" "${PROJECTS_UID}"; then
         exec {fd}<&-
-        warn MSG-Y5H5 "could not lock ${path} to ${OWNER} ${mode}"
+        mode="${AI_TOOLS_OWNER_ONLY__LOCK_MODE}"
+        warn MSG-Y5H5 "could not lock $(ai_tools_log__sanitize "${path}") to ${OWNER} ${mode}"
         return 1
-    fi
-    # The path is owner-only now, so strip the residue the mode merely masks -- the inherited ACL entries
-    # and, on a directory, the setgid bit the numeric chmod leaves standing. Re-read both from the pinned inode: they
-    # are what the chown/chmod just made them.
-    local now_grp now_mode
-    if read -r now_grp now_mode \
-            < <(stat -L -c '%G %a' "/proc/self/fd/${fd}" 2>/dev/null); then
-        ai_tools_owner_only__strip_sandbox_residue "${fd}" "${got_ftype}" "${now_grp}" "${now_mode}" \
-            "${PROJECTS_GROUP}" || true
     fi
     exec {fd}<&-
+    mode="${AI_TOOLS_OWNER_ONLY__LOCK_MODE}"
     ai_tools_log__structured info "locked ${path} -> ${OWNER} ${mode}" \
         "AI_TOOLS_PATH=${path}" "AI_TOOLS_RESULT=ok"
     if ${GATE}; then
-        if ${is_dir}; then locked_dirs=$(( locked_dirs + 1 )); else locked_files=$(( locked_files + 1 )); fi
+        if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" == directory ]]; then
+            locked_dirs=$(( locked_dirs + 1 ))
+        else
+            locked_files=$(( locked_files + 1 ))
+        fi
     else
         printf '  locked %s  ->  %s %s\n' "$(ai_tools_log__sanitize "${path}")" "${OWNER}" "${mode}" >&2
     fi
     return 0
 }
 
-# _safe_seal <path>: strip the sandbox residue from an already-owner-only path, through a pinned fd like _safe_apply. It
-# leaves mode bits and ownership as they are, removing only what the sandbox put there (owner-only.lib.sh). Returns 0
-# when something was stripped, 1 when the path does not carry any residue, or is out of scope. Sets
-# AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE for the caller (a third-party setgid it declined to clear),
-# and AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS to what came off. Under `--dry-run` the strip reports instead of acting
-# (AI_TOOLS_RESIDUE_DRY_RUN) and every gate here still runs; secret-handling.rule.md has why.
+# _safe_seal <path>: strip the sandbox residue from an already-owner-only path, through the inode
+# ai_tools_safe_paths__open_pinned_path pins, like _safe_apply. It leaves mode bits and ownership as they are, removing
+# only what the sandbox put there (owner-only.lib.sh). Returns 0 when something was stripped, 1 when the path
+# does not carry any residue, or is out of scope. Sets AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE for the caller
+# (a third-party setgid it declined to clear), and AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS to what came off.
+# Under `--dry-run` the strip reports instead of acting (AI_TOOLS_RESIDUE_DRY_RUN) and every gate here still runs;
+# secret-handling.rule.md has why.
 _safe_seal() {
-    local path="$1" expect_ident fd got_ident got_uid got_grp got_mode got_ftype rc
+    local path="$1" fd rc
     # Clear it here, not only in the strip: every return that precedes the strip is an early one, and a stale value
     # from the previous path would be counted against this one.
     AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE=0
-    expect_ident="$(stat -c '%d:%i' "${path}" 2>/dev/null)" || return 1
-    { exec {fd}< "${path}"; } 2>/dev/null || return 1
-    # %F ("regular empty file") is multi-word, so it stays the last field.
-    read -r got_ident got_uid got_grp got_mode got_ftype \
-        < <(stat -L -c '%d:%i %u %G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
-        || { exec {fd}<&-; return 1; }
-    if [[ "${got_ident}" != "${expect_ident}" ]]; then exec {fd}<&-; return 1; fi
-    ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${path}" || { exec {fd}<&-; return 1; }
+    # A symlink, FIFO or device is refused by the pin, before any open.
+    ai_tools_safe_paths__open_pinned_path "${path}" || return 1
+    fd="${AI_TOOLS_SAFE_PATHS__PINNED_FD}"
     # Owner guard, on the pinned inode: only the operator's own or the sandbox account's paths.
-    if [[ "${got_uid}" != "${PROJECTS_UID}" && "${got_uid}" != "${SANDBOX_UID}" ]]; then
+    if [[ "${AI_TOOLS_SAFE_PATHS__PINNED_UID}" != "${PROJECTS_UID}" \
+            && "${AI_TOOLS_SAFE_PATHS__PINNED_UID}" != "${SANDBOX_UID}" ]]; then
         exec {fd}<&-; return 1
     fi
-    case "${got_ftype}" in
-        directory|"regular file"|"regular empty file") ;;
-        *) exec {fd}<&-; return 1 ;;            # never touch symlinks/fifos/devices
-    esac
     # Re-check the mode on the pinned inode: find matched the path, this matches the inode.
-    if ! ai_tools_owner_only__is_owner_only "${got_mode}"; then exec {fd}<&-; return 1; fi
+    if ! ai_tools_owner_only__is_owner_only "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}"; then exec {fd}<&-; return 1; fi
     rc=1
-    ai_tools_owner_only__strip_sandbox_residue "${fd}" "${got_ftype}" "${got_grp}" "${got_mode}" \
-        "${PROJECTS_GROUP}" && rc=0
+    ai_tools_owner_only__strip_sandbox_residue "${fd}" "${AI_TOOLS_SAFE_PATHS__PINNED_TYPE}" \
+        "${AI_TOOLS_SAFE_PATHS__PINNED_GROUP}" "${AI_TOOLS_SAFE_PATHS__PINNED_MODE}" "${PROJECTS_GROUP}" && rc=0
     exec {fd}<&-
     if (( rc == 0 )) && ! ${DRY_RUN}; then
         ai_tools_log__structured info \
@@ -465,15 +630,23 @@ _safe_seal() {
 # _seal_pass: run _safe_seal over every enumerated owner-only path and report. One pass serves the preview and the apply
 # alike, which is what keeps a preview describing the run that follows it (secret-handling.rule.md). Under `--dry-run`
 # each hit names its path AND what it carries, since a count alone is not something an operator can check
-# before answering.
+# before answering, every other path of the list takes an `[owner-only]` line, and a line ends with the exemption
+# the classifier published for a secret-named path.
 _seal_pass() {
     declare -i seal_count=0 foreign=0
-    local path
-    for path in "${sealed[@]}"; do
+    local index path exemption_suffix
+    for index in "${!sealed[@]}"; do
+        path="${sealed[index]}" exemption_suffix=""
+        if ${DRY_RUN} && [[ -n "${_AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS[index]}" ]]; then
+            exemption_suffix="  (exempt by !$(ai_tools_log__sanitize "${_AI_TOOLS_LOCKDOWN__SEALED_EXEMPTIONS[index]}"))"
+            _AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED=true
+        fi
         if _safe_seal "${path}"; then
             seal_count=$(( seal_count + 1 ))
-            ${DRY_RUN} && printf '  [seal] %s  ->  drop %s\n' \
-                "$(ai_tools_log__sanitize "${path}")" "${AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS[*]}" >&2
+            ${DRY_RUN} && printf '  [seal] %s  ->  drop %s%s\n' "$(ai_tools_log__sanitize "${path}")" \
+                "${AI_TOOLS_OWNER_ONLY__RESIDUE_ACTIONS[*]}" "${exemption_suffix}" >&2
+        elif ${DRY_RUN}; then
+            printf '  [owner-only] %s%s\n' "$(ai_tools_log__sanitize "${path}")" "${exemption_suffix}" >&2
         fi
         if (( ${AI_TOOLS_OWNER_ONLY__RESIDUE_SURFACE:-0} )); then foreign=$(( foreign + 1 )); fi
     done
@@ -490,8 +663,8 @@ _seal_pass() {
     elif (( ${#sealed[@]} )) && ${DRY_RUN}; then
         log "${#sealed[@]} owner-only path(s) checked; none carries sandbox residue"
     fi
-    # Surfaced, never silent: the one piece of residue the pass declines to remove, since it cannot ask whether
-    # the operator meant it.
+    # Surfaced, never silent: the one piece of residue the pass declines to remove, since it cannot ask
+    # whether the operator meant it.
     if (( foreign > 0 )); then
         warn MSG-J8H9 "kept the setgid bit on ${foreign} owner-only director(ies) grouped to a third party -- clear it yourself with: chmod g-s <dir>"
         ai_tools_log__coded warning "${_warn_code}" \
@@ -502,11 +675,16 @@ _seal_pass() {
 # A dry run stops here, after previewing the seal pass an apply would also run: a preview must cover both passes,
 # which is why this branch runs the seal before exiting.
 if ${DRY_RUN}; then
+    _ai_tools_lockdown__print_exemption_block
     if (( ${#sealed[@]} )); then
         printf 'ai-tools-lockdown: %d owner-only path(s) under %s, checked for sandbox residue:\n' \
             "${#sealed[@]}" "${target}" >&2
         AI_TOOLS_RESIDUE_DRY_RUN=1
         _seal_pass
+    fi
+    _ai_tools_lockdown__print_owner_only_root
+    if ${_AI_TOOLS_LOCKDOWN__EXEMPTION_NAMED}; then
+        printf 'ai-tools-lockdown: a path marked exempt stays sealed; atr projects secrets unlock <path> opens one that passes its checks\n' >&2
     fi
     log "dry-run: no changes made"
     ai_tools_log__info "dry-run: detection only, no changes under ${target}"

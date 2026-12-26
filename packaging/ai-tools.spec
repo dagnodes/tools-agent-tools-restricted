@@ -89,6 +89,12 @@ Requires:       acl
 Requires:       python3
 Requires:       coreutils
 Requires:       policycoreutils
+# procps-ng provides pgrep, which ai-tools-admin's layout reconcile reads the collector's children with before its
+# deadline signals them; without it those children run on past the deadline.
+Requires:       procps-ng
+# diffutils provides cmp and diff, which base compares an installed file with its shipped copy through: the upgrade
+# report, the managed-file readings of both status reports and the seeded assets.
+Requires:       diffutils
 # gnupg2 provides gpgv, the verify-only half assets-verify.lib.sh checks a set's SHA256SUMS.asc with; without it every
 # set is unverified and none links, the fail-closed direction, so the dependency is base's and not an agent package's.
 Requires:       gnupg2
@@ -324,7 +330,7 @@ python3 -I packaging/rewrite-doc-links.py --base %{url} --version %{version} --r
 # ── base: root helpers ───────────────────────────────────────────────────────
 install -d -m 0750 %{buildroot}%{ai_libexecdir}
 for h in ai-tools-chown ai-tools-setgid ai-tools-setfacl ai-tools-unclaim \
-         ai-tools-lockdown ai-tools-relabel ai-tools-safedir ai-tools-reclaim \
+         ai-tools-lockdown ai-tools-secrets ai-tools-relabel ai-tools-safedir ai-tools-reclaim \
          ai-tools-allowlist ai-tools-audit ai-tools-stop ai-tools-admin; do
     install -m 0750 src%{ai_libexecdir}/${h}.sh %{buildroot}%{ai_libexecdir}/${h}
 done
@@ -456,8 +462,8 @@ install -m 0644 src%{ai_libdir}/assets-bindings.d/ai-tools.conf %{buildroot}%{ai
 # The operator's bindings, for sets of other publishers; shipped empty so the directory is root's before a file lands.
 install -d -m 0755 %{buildroot}%{_sysconfdir}/ai-tools/assets-bindings.d
 # The shared confinement shim. Base-owned and agent-agnostic: it resolves which agent may launch
-# from the manifests, so an ai-tools-agents-* package ships only its wrapper, manifest, and
-# session-env fragment, and one sudoers grant serves every agent.
+# from the manifests, so an ai-tools-agents-* package ships its launcher symlink, manifest and
+# session-env files, and one sudoers grant serves every agent.
 install -d -m 0755 %{buildroot}/opt/ai-tools/bin
 install -m 0550 src/opt/ai-tools/bin/ai-tools-run.sh %{buildroot}/opt/ai-tools/bin/ai-tools-run
 # PATH ordering fragment for operator shells; ai-tools-admin wires the source line into
@@ -560,6 +566,9 @@ install -m 0644 src%{_datadir}/ai-tools/gitignore %{buildroot}%{_datadir}/ai-too
 install -d -m 0755 %{buildroot}%{_datadir}/ai-tools/audit
 install -m 0644 src%{_datadir}/ai-tools/audit/ai-tools-cmd.rules.example \
     %{buildroot}%{_datadir}/ai-tools/audit/ai-tools-cmd.rules.example
+# The shipped secret patterns as a file an operator appends to their own; the loader reads the
+# library's array.
+install -m 0644 src%{_datadir}/ai-tools/secret-patterns %{buildroot}%{_datadir}/ai-tools/secret-patterns
 # Shipped assets: pristine copies under %{_datadir} are the reseed source (rpm-owned). The LIVE copies under
 # /opt/ai-tools/<kind> are NOT rpm-owned (like .gitignore); %post seeds them when absent, so an erase or an upgrade
 # preserves an operator-updated copy. The interactive version update is offered by install.sh and ai-tools-bootstrap
@@ -699,7 +708,7 @@ install -m 0644 src%{_sysconfdir}/codex/requirements.toml   %{buildroot}%{_datad
 install -m 0644 src%{_sysconfdir}/codex/managed_config.toml %{buildroot}%{_datadir}/ai-tools/codex/managed_config.toml
 
 # ── base: ghost the operation logs so the package owns them with the right context ──
-for f in chown setgid setfacl symlink lockdown relabel handback install; do
+for f in chown setgid setfacl symlink lockdown secrets relabel handback install; do
     touch %{buildroot}/var/log/ai-tools/${f}.log
 done
 
@@ -896,7 +905,8 @@ fi
 # question whose default is already yes and never flips a default-NO one (see msg.lib.sh).
 # conf.lib.sh comes first -- it owns the dated-sidecar stamp both of those steps preserve through.
 # Output is kept, stderr included, so `dnf upgrade` reports what changed and names a refusal; a
-# host that never sees these lines cannot tell that a shipped asset moved. The kinds come from the
+# host that never sees these lines cannot tell that a shipped asset moved. The changes-only report leaves out
+# each asset left as it is. The kinds come from the
 # library's own AI_TOOLS_MANAGED_ASSETS__KINDS rather than being spelled here, so this scriptlet cannot fall
 # behind the set the library seeds.
 # The asset view follows the seeder and the retired-list pass: one link per asset AI_TOOLS_ASSETS enables under
@@ -909,20 +919,18 @@ fi
 # The reconcile's record stream goes to the assets log, since this scriptlet's stdout is the transaction's;
 # a reconcile that does not complete here runs again from the next trigger or `atr admin assets reconcile`.
 if command -v bash >/dev/null 2>&1; then
-    AI_TOOLS_ASSUME_YES=1 bash -c '. /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__lock ai_tools_managed_assets__seed_assets_locked ai_tools_managed_assets__remove_retired_assets_locked ai_tools_managed_assets__link_asset_readme_locked ai_tools_managed_assets__unlock >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_managed_assets__lock || exit 0; for kind in "${AI_TOOLS_MANAGED_ASSETS__KINDS[@]}"; do [ -d "$1/${kind}" ] || continue; ai_tools_managed_assets__seed_assets_locked "$1" /opt/ai-tools ai-tools "${kind}"; ai_tools_managed_assets__remove_retired_assets_locked /opt/ai-tools "${kind}"; ai_tools_managed_assets__link_asset_readme_locked "$1/${kind}/README.md" "/opt/ai-tools/${kind}" ai-tools; done; "$2" assets reconcile >/dev/null || :; ai_tools_managed_assets__unlock' _ %{_datadir}/ai-tools %{ai_libexecdir}/ai-tools-admin || :
+    AI_TOOLS_ASSUME_YES=1 bash -c '. /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__report_changes_only ai_tools_managed_assets__lock ai_tools_managed_assets__seed_assets_locked ai_tools_managed_assets__remove_retired_assets_locked ai_tools_managed_assets__link_asset_readme_locked ai_tools_managed_assets__unlock >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_managed_assets__report_changes_only; ai_tools_managed_assets__lock || exit 0; for kind in "${AI_TOOLS_MANAGED_ASSETS__KINDS[@]}"; do [ -d "$1/${kind}" ] || continue; ai_tools_managed_assets__seed_assets_locked "$1" /opt/ai-tools ai-tools "${kind}"; ai_tools_managed_assets__remove_retired_assets_locked /opt/ai-tools "${kind}"; ai_tools_managed_assets__link_asset_readme_locked "$1/${kind}/README.md" "/opt/ai-tools/${kind}" ai-tools; done; "$2" assets reconcile >/dev/null || :; ai_tools_managed_assets__unlock' _ %{_datadir}/ai-tools %{ai_libexecdir}/ai-tools-admin || :
 fi
 # Direct the operator to the per-operator / network steps a scriptlet must not take itself.
 # Each is gated on the state it would create rather than on install-vs-upgrade, so an upgrade
-# names only what this host still owes, a step undone since an earlier run included. An operator
+# names only what this host still owes, a step undone since an earlier run included. What a kept
+# configuration file or registry still owes is the transaction file trigger's line. An operator
 # is two facts -- ai-ops membership and a name in OPERATORS (cli.rule.md) -- so either one
 # missing asks for `operators add`, which writes both. OPERATORS ships holding the literal
 # @PROJECTS_USER@ token, which the name-character class excludes. A gate that cannot read its
 # input prints its hint.
 _at_toolchain=1
 _at_operator=1
-_at_merge=0
-_at_path=""
-_at_repointed=""
 if [ -d /opt/ai-tools/.nvm ]; then
     _at_toolchain=0
 fi
@@ -931,40 +939,50 @@ if [ -n "$(getent group ai-ops 2>/dev/null | cut -d: -f4)" ] \
         /etc/ai-tools/operator.conf 2>/dev/null; then
     _at_operator=0
 fi
-# operator.conf is config(noreplace), so an edited file is kept and this version's copy parked as
-# .rpmnew. Ignoring it costs silently: an option this version adds never reaches the host.
-if [ -f /etc/ai-tools/operator.conf.rpmnew ]; then
-    _at_merge=1
-fi
-# A provider list an earlier release wrote with bare names makes every session start refuse until
-# `system post-upgrade` rewrites it. A scriptlet does not edit a config file, so this names the
-# command; the predicate is the one the reader refuses by (conf.lib.sh).
-_at_unmigrated=0
-# An enrolled operator's ~/.config/ai-tools/allowed-projects from an earlier release stays the
-# registry every reader takes until `system post-upgrade` migrates it to ~/.config/ai-tools/project-registry,
-# and every `projects` verb refuses until then; the predicate is the one the migration reads its set from (operator.lib.sh).
-_at_registries=""
-if command -v bash >/dev/null 2>&1; then
-    _at_registries="$(bash -c '. /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/operator.lib.sh; declare -F ai_tools_operator__list_unmigrated_registries >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_operator__list_unmigrated_registries' 2>/dev/null || :)"
-fi
-if command -v bash >/dev/null 2>&1 \
-   && [ -n "$(bash -c '. /usr/local/lib/ai-tools/conf.lib.sh; declare -F ai_tools_conf__find_unmigrated_items >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_conf__find_unmigrated_items /etc/ai-tools/operator.conf' 2>/dev/null || :)" ]; then
-    _at_unmigrated=1
-fi
 # Repoint each enrolled operator's guard line where it still names the fragment's former path, then
-# name the operators whose init this scriptlet could not write. The bound on that edit, and what a
-# reading of their shell needs instead, are ai_tools_path_order__repoint's header.
+# name the operators the ordering is not settled for, each with the step that ends it. The repoint and
+# the reading run in one process: an operator with a failed write is named from the repoint's own
+# outcome, with every file it failed on, and not a second time by the reading. The bound on the edit, and the
+# states the reading tells apart, are the headers of ai_tools_path_order__repoint
+# and ai_tools_path_order__find_stale_operators. A file behind a symbolic link takes a manual step,
+# since `operators add` leaves it as it is where the account's other init file is already wired.
+_at_init=""
 if command -v bash >/dev/null 2>&1; then
-    _at_repointed="$(bash -c '. /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/path-order.lib.sh; . /usr/local/lib/ai-tools/operator.lib.sh; declare -F ai_tools_operator__load_operators ai_tools_path_order__repoint_user >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_operator__load_operators; for op in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do ai_tools_path_order__repoint_user "${op}"; done' 2>/dev/null || :)"
-    # Read AFTER the repoint, so the report covers what this host still owes once the scriptlet has
-    # done what it can.
-    _at_path="$(bash -c '. /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/path-order.lib.sh; . /usr/local/lib/ai-tools/operator.lib.sh; declare -F ai_tools_operator__load_operators ai_tools_path_order__find_stale_operators >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_operator__load_operators; ai_tools_path_order__find_stale_operators "${AI_TOOLS_OPERATOR__OPERATORS[@]}"' 2>/dev/null || :)"
+    _at_init="$(bash -c '
+. /usr/local/lib/ai-tools/conf.lib.sh
+. /usr/local/lib/ai-tools/path-order.lib.sh
+. /usr/local/lib/ai-tools/operator.lib.sh
+declare -F ai_tools_operator__load_operators ai_tools_path_order__repoint_user ai_tools_path_order__find_stale_operators >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }
+ai_tools_operator__load_operators || exit 0
+unread=()
+for op in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do
+    failed=""
+    while IFS=$'"'"'\t'"'"' read -r outcome path; do
+        case "${outcome}" in
+            repointed) printf "repointed   %%s\n" "${path}" ;;
+            failed)    failed="${failed:+${failed} and }${path}" ;;
+        esac
+    done < <(ai_tools_path_order__repoint_user "${op}")
+    if [ -n "${failed}" ]; then
+        printf "step   atr admin operators add %%s # writing %%s failed -- its PATH ordering line was not updated, fix the cause first\n" "${op}" "${failed}"
+    else
+        unread+=("${op}")
+    fi
+done
+while IFS=$'"'"'\t'"'"' read -r op state path; do
+    case "${state}" in
+        former)          printf "step   atr admin operators add %%s # its PATH ordering line still names the previous fragment\n" "${op}" ;;
+        unreadable)      printf "step   atr admin operators add %%s # %%s could not be read -- its PATH ordering line was not checked\n" "${op}" "${path}" ;;
+        former-link)     printf "step   edit the target of %%s # a symbolic link -- in its PATH ordering line, replace %%s with %%s\n" "${path}" "${AI_TOOLS_PATH_ORDER__FRAGMENT_FORMER##*/}" "${AI_TOOLS_PATH_ORDER__FRAGMENT##*/}" ;;
+        unreadable-link) printf "step   restore the target of %%s, or remove the link # could not read its target to check PATH ordering\n" "${path}" ;;
+    esac
+done < <(ai_tools_path_order__find_stale_operators "${unread[@]}")' 2>/dev/null || :)"
 fi
+_at_repointed="$(printf '%%s\n' "${_at_init}" | sed -n 's/^repointed //p')"
+_at_path="$(printf '%%s\n' "${_at_init}" | sed -n 's/^step //p')"
 if [ -n "${_at_repointed}" ]; then
     echo "ai-tools-base: the PATH ordering line now sources /usr/local/lib/ai-tools/path-order.sh in:"
-    echo "${_at_repointed}" | while read -r _at_f; do
-        echo "  ${_at_f}"
-    done
+    echo "${_at_repointed}"
 fi
 # Name an agent of an enabled launcher's name installed outside /usr/local/bin, which runs
 # unconfined when a shell resolves that name to it. Nothing is removed here: which agent a host
@@ -976,6 +994,7 @@ if command -v bash >/dev/null 2>&1; then
 . /usr/local/lib/ai-tools/providers.lib.sh
 . /usr/local/lib/ai-tools/path-order.lib.sh
 . /usr/local/lib/ai-tools/agent-installs.lib.sh
+declare -F ai_tools_agent_installs__read_owner ai_tools_agent_installs__find_executables ai_tools_path_order__list_launchers >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }
 while IFS= read -r launcher; do
     [ -n "${launcher}" ] || continue
     while IFS=$'"'"'\t'"'"' read -r path alias; do
@@ -989,8 +1008,7 @@ while IFS= read -r launcher; do
     done < <(ai_tools_agent_installs__find_executables "${launcher}")
 done < <(ai_tools_path_order__list_launchers)' 2>/dev/null || :)"
 fi
-if [ "${_at_toolchain}${_at_operator}${_at_merge}${_at_unmigrated}" != "0000" ] || [ -n "${_at_path}" ] \
-        || [ -n "${_at_registries}" ]; then
+if [ "${_at_toolchain}${_at_operator}" != "00" ] || [ -n "${_at_path}" ]; then
     echo "ai-tools-base: steps this host still needs:"
     if [ "${_at_toolchain}" = 1 ]; then
         echo "  atr admin system bootstrap          # install nvm + Node + the agent you choose (network)"
@@ -998,17 +1016,8 @@ if [ "${_at_toolchain}${_at_operator}${_at_merge}${_at_unmigrated}" != "0000" ] 
     if [ "${_at_operator}" = 1 ]; then
         echo "  atr admin operators add <your-user> # bind an operator (ai-ops, OPERATORS, linger)"
     fi
-    if [ "${_at_unmigrated}" = 1 ]; then
-        echo "  atr admin system post-upgrade       # rewrites operator.conf's provider names; no session starts until then"
-    elif [ -n "${_at_registries}" ]; then
-        echo "  atr admin system post-upgrade       # migrates ~/.config/ai-tools/allowed-projects to ~/.config/ai-tools/project-registry; the projects verbs refuse until then"
-    elif [ "${_at_merge}" = 1 ]; then
-        echo "  atr admin system post-upgrade       # operator.conf.rpmnew is waiting"
-    fi
     if [ -n "${_at_path}" ]; then
-        echo "${_at_path}" | while read -r _at_u; do
-            echo "  atr admin operators add ${_at_u} # its PATH ordering line still names the previous fragment"
-        done
+        echo "${_at_path}"
     fi
 fi
 
@@ -1048,9 +1057,86 @@ cat >/dev/null 2>&1 || :
 # %posttrans starts runs the full pass. Output is kept, so the transaction log names each change;
 # an upgrade runs both scriptlets, so each prefixes its lines with whether files were placed
 # or removed. The status is ignored, since a layout finding does not fail an upgrade.
-%transfiletriggerin -n ai-tools-base -- /usr/local/lib/ai-tools /usr/local/libexec/ai-tools /opt/ai-tools /etc/ai-tools /etc/codex /var/opt/ai-tools /var/log/ai-tools /usr/share/ai-tools
+%transfiletriggerin -n ai-tools-base -p /usr/bin/bash -- /usr/local/lib/ai-tools /usr/local/libexec/ai-tools /opt/ai-tools /etc/ai-tools /etc/codex /var/opt/ai-tools /var/log/ai-tools /usr/share/ai-tools
 cat >/dev/null 2>&1 || :
 %{ai_libexecdir}/ai-tools-admin system layout reconcile --without-rpm 2>&1 | sed 's/^/ai-tools layout (files placed): /' || :
+# The upgrade note: one line per transaction for every kept configuration file, registry and shared asset of the stack,
+# read from `system post-upgrade --check` once the scriptlets of every package have run (providers.rule.md). The record
+# stream is read whole as ai-tools-records(5) states before a line is printed, and any outcome the reading does not
+# cover prints the line that says the check did not complete. The timeout bounds the transaction, since the check walks
+# directories the sandbox account can fill. The check's stderr is dropped: the command the line names prints
+# each refusal with its reason. The body is bash for the records library, and its status is ignored.
+_note_command='atr admin system post-upgrade'
+_note_incomplete="ai-tools: the post-upgrade check did not complete -- run: ${_note_command}"
+_note_name_limit=8
+. /usr/local/lib/ai-tools/records-tsv.lib.sh 2>/dev/null
+. /usr/local/lib/ai-tools/log.lib.sh 2>/dev/null
+declare -F ai_tools_records_tsv__decode_field ai_tools_log__sanitize >/dev/null 2>&1 || { echo "${_note_incomplete}"; exit 0; }
+_note_status=0
+_note_stream="$(timeout 300 %{ai_libexecdir}/ai-tools-admin system post-upgrade --check --format tsv 2>/dev/null)" || _note_status=$?
+case "${_note_status}" in
+    0)   exit 0 ;;
+    4|5) ;;
+    *)   echo "${_note_incomplete}"; exit 0 ;;
+esac
+_note_severity_column="" _note_finding_column="" _note_subject_column="" _note_column_count=0
+_note_names=() _note_untrusted_copy_subjects=()
+declare -A _note_seen=()
+mapfile -t _note_rows <<< "${_note_stream}"
+for _note_row in "${_note_rows[@]}"; do
+    # Split by hand: `IFS=$'\t' read` collapses adjacent empty fields (records.rule.md).
+    _note_fields=() _note_values=() _note_rest="${_note_row}"$'\t'
+    while [[ -n "${_note_rest}" ]]; do
+        _note_field="${_note_rest%%%%$'\t'*}"; _note_rest="${_note_rest#*$'\t'}"
+        ai_tools_records_tsv__decode_field _note_value "${_note_field}" || { echo "${_note_incomplete}"; exit 0; }
+        _note_fields+=("${_note_field}"); _note_values+=("${_note_value}")
+    done
+    if (( _note_column_count == 0 )); then
+        _note_column_count="${#_note_values[@]}"
+        for _note_index in "${!_note_values[@]}"; do
+            case "${_note_values[_note_index]}" in
+                severity) _note_severity_column="${_note_index}" ;;
+                finding)  _note_finding_column="${_note_index}" ;;
+                subject)  _note_subject_column="${_note_index}" ;;
+            esac
+        done
+        [[ -n "${_note_severity_column}" && -n "${_note_finding_column}" && -n "${_note_subject_column}" ]] \
+            || { echo "${_note_incomplete}"; exit 0; }
+        continue
+    fi
+    (( ${#_note_values[@]} == _note_column_count )) || { echo "${_note_incomplete}"; exit 0; }
+    # At exit 5 the line names what could not be checked, and the command reports the stream's other rows. At exit 4
+    # a severity this version does not know counts as a finding, as ai-tools-records(5) has a reader take it.
+    case "${_note_status}:${_note_values[_note_severity_column]}" in
+        4:ok|4:info)      continue ;;
+        4:*|5:unreadable) ;;
+        *)                continue ;;
+    esac
+    [[ -z "${_note_seen["x${_note_values[_note_subject_column]}"]+set}" ]] || continue
+    _note_seen["x${_note_values[_note_subject_column]}"]=1
+    # The sandbox account can choose a subject's name. The field as the stream escapes it holds printable ASCII alone,
+    # so a control byte prints as its escape; the shared allowlist holds that whatever the decoder accepted.
+    # The stream lists the copies another account wrote ahead of the kept files, so they are named after them: names
+    # that account chooses do not push a kept file into the count at the end of the line.
+    if [[ "${_note_values[_note_finding_column]}" == copy-untrusted ]]; then
+        _note_untrusted_copy_subjects+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+    else
+        _note_names+=("$(ai_tools_log__sanitize "${_note_fields[_note_subject_column]}")")
+    fi
+done
+_note_names+=("${_note_untrusted_copy_subjects[@]}")
+(( ${#_note_names[@]} > 0 )) || { echo "${_note_incomplete}"; exit 0; }
+printf -v _note_list '%%s, ' "${_note_names[@]:0:_note_name_limit}"
+_note_list="${_note_list%%, }"
+if (( ${#_note_names[@]} > _note_name_limit )); then
+    _note_list+=" and $(( ${#_note_names[@]} - _note_name_limit )) more"
+fi
+if (( _note_status == 4 )); then
+    echo "ai-tools: left to review after this transaction: ${_note_list} -- run: ${_note_command}"
+else
+    echo "ai-tools: could not check ${_note_list} -- for the reason, run: ${_note_command}"
+fi
+exit 0
 
 %transfiletriggerpostun -n ai-tools-base -- /usr/local/lib/ai-tools /usr/local/libexec/ai-tools /opt/ai-tools /etc/ai-tools /etc/codex /var/opt/ai-tools /var/log/ai-tools /usr/share/ai-tools
 cat >/dev/null 2>&1 || :
@@ -1229,7 +1315,7 @@ if [ "$(getenforce 2>/dev/null)" != "Disabled" ] && command -v semodule >/dev/nu
     # is untouched: a launch refuses on a mislabelled entrypoint on its own. Absent on a host without ai-tools-base.
     if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
         AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null 2>&1 \
-            || echo "ai-tools-selinux: WARNING the entrypoint relabel did not complete; see 'journalctl -t ai-tools-relabel-agent', then re-run: atr admin system entrypoints relabel" >&2
+            || echo "ai-tools-selinux: WARNING the entrypoint relabel did not complete; see 'journalctl -t ai-tools-relabel-agent _UID=0', then re-run: atr admin system entrypoints relabel" >&2
     fi
     if command -v systemctl >/dev/null 2>&1 \
        && systemctl is-active --quiet ai-tools-handback.socket 2>/dev/null; then
@@ -1472,7 +1558,7 @@ fi
 # completes, which is what a weakly-pulled optional integration should do to the rest of the stack.
 if [ -x %{ai_libdir}/admin-commands.d/dotnet ]; then
     %{ai_libdir}/admin-commands.d/dotnet bootstrap >/dev/null || {
-        echo "ai-tools-integration-dotnet: provisioning failed -- the line above names the cause; see also 'journalctl -t ai-tools-dotnet'" >&2
+        echo "ai-tools-integration-dotnet: provisioning failed -- the line above names the cause; see also 'journalctl -t ai-tools-dotnet _UID=0'" >&2
         echo "ai-tools-integration-dotnet: fix the cause and re-run: atr admin dotnet bootstrap" >&2
         exit 1
     }
@@ -1496,9 +1582,9 @@ chmod 2770 /opt/ai-tools/integrations/typesafe 2>/dev/null || :
 # datadir, but on a first install it runs before this package's files are on disk -- so this package
 # places its own asset, with the same lib under an explicit bash and the same pre-answered confirm
 # (base's %%post says why). Every other skill in the datadir is already at its live version, so
-# the pass leaves it alone. The seed and the reconcile run under the assets lock, as in base's %%post.
+# the pass leaves it alone, without a line under the changes-only report. The seed and the reconcile run under the assets lock, as in base's %%post.
 if command -v bash >/dev/null 2>&1; then
-    AI_TOOLS_ASSUME_YES=1 bash -c '. /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__lock ai_tools_managed_assets__seed_assets_locked ai_tools_managed_assets__unlock >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_managed_assets__lock || exit 0; ai_tools_managed_assets__seed_assets_locked "$1" /opt/ai-tools ai-tools skills; "$2" assets reconcile >/dev/null 2>&1 || :; ai_tools_managed_assets__unlock' _ %{_datadir}/ai-tools %{ai_libexecdir}/ai-tools-admin || :
+    AI_TOOLS_ASSUME_YES=1 bash -c '. /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__report_changes_only ai_tools_managed_assets__lock ai_tools_managed_assets__seed_assets_locked ai_tools_managed_assets__unlock >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_managed_assets__report_changes_only; ai_tools_managed_assets__lock || exit 0; ai_tools_managed_assets__seed_assets_locked "$1" /opt/ai-tools ai-tools skills; "$2" assets reconcile >/dev/null 2>&1 || :; ai_tools_managed_assets__unlock' _ %{_datadir}/ai-tools %{ai_libexecdir}/ai-tools-admin || :
 fi
 
 %postun -n ai-tools-integration-typesafe
@@ -1508,7 +1594,7 @@ fi
 # ai-tools-typesafe-filter (no managed marker) is kept. The credential file and the state root
 # stay, as every integration's state does.
 if [ "$1" -eq 0 ] && [ -r /usr/local/lib/ai-tools/managed-assets.lib.sh ] && command -v bash >/dev/null 2>&1; then
-    bash -c '. /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__lock ai_tools_managed_assets__withdraw_asset_locked ai_tools_managed_assets__unlock >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_managed_assets__lock || exit 0; ai_tools_managed_assets__withdraw_asset_locked /opt/ai-tools skills ai-tools-typesafe-filter "package removed"; "$1" assets reconcile >/dev/null 2>&1 || :; ai_tools_managed_assets__unlock' _ %{ai_libexecdir}/ai-tools-admin || :
+    bash -c '. /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/conf.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__report_changes_only ai_tools_managed_assets__lock ai_tools_managed_assets__withdraw_asset_locked ai_tools_managed_assets__unlock >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }; ai_tools_managed_assets__report_changes_only; ai_tools_managed_assets__lock || exit 0; ai_tools_managed_assets__withdraw_asset_locked /opt/ai-tools skills ai-tools-typesafe-filter "package removed"; "$1" assets reconcile >/dev/null 2>&1 || :; ai_tools_managed_assets__unlock' _ %{ai_libexecdir}/ai-tools-admin || :
 fi
 
 %post -n ai-tools-agents-claude-code-restricted
@@ -1528,14 +1614,14 @@ fi
 # change invalidates them) and the entrypoint's bytes are all unchanged; anything else re-fetches
 # and re-verifies.
 # The helper's status is the scriptlet's, taken at the END: the steps after it (the asset links,
-# the orientation link, the .rpmnew notice) are this package's whatever the relabel did, and a
+# the orientation link) are this package's whatever the relabel did, and a
 # session open at upgrade time makes the helper exit non-zero for a config directory it left.
 relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
     AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
         relabel_rc=$?
-        echo "ai-tools-agents-claude-code-restricted: entrypoint labelling failed; see 'journalctl -t ai-tools-relabel-agent'" >&2
-        echo "ai-tools-agents-claude-code-restricted: fix the cause and re-run: atr admin system entrypoints relabel" >&2
+        echo "ai-tools-agents-claude-code-restricted: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent _UID=0" >&2
+        echo "ai-tools-agents-claude-code-restricted: fix the reported problem, then run: atr admin system entrypoints relabel" >&2
     }
 fi
 # Link the shared assets into the directories each enabled agent reads them from: skills into
@@ -1549,20 +1635,14 @@ fi
 if [ -f /opt/ai-tools/orientation/AGENTS.md ] && command -v bash >/dev/null 2>&1; then
     bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__link_agent_memory >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__link_agent_memory /opt/ai-tools/orientation/AGENTS.md /opt/ai-tools/.claude CLAUDE.md ai-tools" >/dev/null 2>&1 || :
 fi
-# settings.json is %config(noreplace), so a host that tuned its permission rules keeps them and rpm
-# parks this version's copy as .rpmnew. Choosing between the two is the operator's call, made
-# through `atr admin system post-upgrade` -- a scriptlet does not edit a config file. Say so here,
-# because leaving it costs silently: a hook this version ships installs its body and its data, and
-# no event invokes it until its DECLARATION reaches settings.json.
-if [ -f /opt/ai-tools/.claude/settings.json.rpmnew ]; then
-    echo "ai-tools: settings.json.rpmnew is waiting -- this version's hook declarations are not in"
-    echo "  your settings.json yet, so the hooks they declare never run. Merge them with:"
-    echo "    atr admin system post-upgrade"
-fi
 exit "${relabel_rc}"
 
 %preun -n ai-tools-agents-claude-code-restricted
-# On final erase, drop the entrypoint file-context rule this package registered and restore
+# On final erase, end every running session first: the removal is the operator's decision to end them, so the stop does
+# not ask, and it does not take a target, so it reaches every agent's sessions (updater.rule.md). An upgrade does not
+# run it. A stop that is absent or exits non-zero is one warning, and the erase goes on.
+#
+# Then drop the entrypoint file-context rule this package registered and restore
 # default labels on what it matched -- the type it names belongs to ai-tools-base, which the host
 # may erase next, and a local rule naming an undefined type breaks later relabels. Runs in %preun,
 # not %postun, because the pattern is read from this package's manifest, which is still on disk
@@ -1571,11 +1651,19 @@ exit "${relabel_rc}"
 # behind keeps an entrypoint a session can exec (toolchain.lib.sh). Run AS the sandbox account, the
 # tree's owner, through ai_tools_sandbox_exec__run_as_sandbox (sandbox-exec.lib.sh: no terminal, no inherited
 # descriptor, a clean environment), offline (npm uninstall does not reach a registry), and best-effort (`|| :`), so
-# the erase completes whatever it prints; a removal deferred under a live session is left for
+# the erase completes whatever it prints; a removal deferred under a session the stop did not end is left for
 # the next update run. The relabel helper's stderr reaches the transaction output: a session open
 # at erase time leaves its config directory labelled, and the restorecon the operator then owes is
 # printed on that stream alone.
 if [ "$1" -eq 0 ]; then
+    echo "ai-tools-agents-claude-code-restricted: stopping all agent sessions on this host, across all agents and operators"
+    if [ -x %{ai_libexecdir}/ai-tools-stop ]; then
+        stop_rc=0
+        %{ai_libexecdir}/ai-tools-stop --yes || stop_rc=$?
+        [ "${stop_rc}" -eq 0 ] || printf 'MSG-R6U3\nai-tools-agents-claude-code-restricted: WARNING: ai-tools-stop exited with status %%s. Sessions may still be running. Removal will continue.\n' "${stop_rc}" >&2
+    else
+        printf 'MSG-P6P3\nai-tools-agents-claude-code-restricted: WARNING: %{ai_libexecdir}/ai-tools-stop is unavailable. Sessions may still be running. Removal will continue.\n' >&2
+    fi
     [ -x %{ai_libexecdir}/ai-tools-relabel-agent ] \
         && %{ai_libexecdir}/ai-tools-relabel-agent --remove claude-code >/dev/null || :
     if [ -r /usr/local/lib/ai-tools/sandbox-exec.lib.sh ] && [ -r /usr/local/lib/ai-tools/toolchain.lib.sh ] && id ai-tools >/dev/null 2>&1; then
@@ -1584,41 +1672,23 @@ if [ "$1" -eq 0 ]; then
     rm -f /opt/ai-tools/bin/claude
 fi
 
-%triggerin -n ai-tools-agents-claude-code-restricted -- ai-tools-integration-typesafe
-# A typesafe decide call sends listing lines off the host, so settings.json asks before each
-# one. A kept settings.json does not gain that entry on upgrade: `atr admin system
-# post-upgrade` merges hook declarations alone, and a scriptlet does not edit a config file. So
-# name the line to add. rpm runs this when either package is installed or upgraded while
-# the other is installed, with the files of both on disk. Read-only, and a warning only.
-if [ -r /usr/local/lib/ai-tools/settings-merge.lib.sh ] && command -v bash >/dev/null 2>&1; then
-    bash -c '. /usr/local/lib/ai-tools/settings-merge.lib.sh 2>/dev/null || exit 0
-        declare -F ai_tools_settings_merge__find_ask_gaps ai_tools_settings_merge__format_ask_fix >/dev/null 2>&1 || { echo "ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet" >&2; exit 0; }
-        settings=/opt/ai-tools/.claude/settings.json
-        [ -f "${settings}" ] || exit 0
-        gaps="$(ai_tools_settings_merge__find_ask_gaps "${settings}")" || { echo "ai-tools: the ask entries in ${settings} were not checked -- jq is missing or the file is not valid JSON"; exit 0; }
-        [ -n "${gaps}" ] || exit 0
-        mapfile -t entries <<< "${gaps}"
-        echo "ai-tools: ${settings} runs these commands without asking, and each one sends data off the host:"
-        for entry in "${entries[@]}"; do echo "    ${entry}"; done
-        ai_tools_settings_merge__format_ask_fix "${settings}" "${entries[@]}" | { IFS= read -r where && echo "  to have it ask, ${where}"; while IFS= read -r line; do echo "      ${line}"; done; }
-        echo "  then check it with: atr admin system post-upgrade"' || :
-fi
-
 %post -n ai-tools-agents-codex-restricted
 # Register this agent's SELinux entrypoint file-context and label whatever it matches, as the
 # claude-code scriptlet does: the pattern comes from this package's manifest and names the vendor
 # binary the launcher is re-linked at. Offline and idempotent; no-ops while the toolchain is not
 # provisioned. Not swallowed: a mislabelled entrypoint refuses every launch, so the remedy is
 # reported and the scriptlet exits non-zero -- at its END, so the steps after it still run: a
-# session open at upgrade time makes the helper exit non-zero for a config directory it left. No
-# release-signing key ships for codex, so the pin reuse the claude scriptlet asks for has no pin
-# to reuse and is not requested.
+# session open at upgrade time makes the helper exit non-zero for a config directory it left.
+# PIN_REUSE as in the claude-code scriptlet: the helper reconciles every enabled agent, so without it
+# this run would fetch another agent's release manifest again. Codex's own manifest does not declare
+# a release_manifest_url, so its entrypoint takes the observed pin and the helper does not read the
+# variable for it.
 relabel_rc=0
 if [ -x %{ai_libexecdir}/ai-tools-relabel-agent ]; then
-    %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
+    AI_TOOLS_ENTRYPOINT_PIN_REUSE=1 %{ai_libexecdir}/ai-tools-relabel-agent >/dev/null || {
         relabel_rc=$?
-        echo "ai-tools-agents-codex-restricted: entrypoint labelling failed; see 'journalctl -t ai-tools-relabel-agent'" >&2
-        echo "ai-tools-agents-codex-restricted: fix the cause and re-run: atr admin system entrypoints relabel" >&2
+        echo "ai-tools-agents-codex-restricted: could not complete agent verification or labelling -- see: journalctl -t ai-tools-relabel-agent _UID=0" >&2
+        echo "ai-tools-agents-codex-restricted: fix the reported problem, then run: atr admin system entrypoints relabel" >&2
     }
 fi
 # The base pins the 3770 setgid+sticky mode of an ENABLED agent's config directory only, and this
@@ -1628,26 +1698,20 @@ chmod 3770 /opt/ai-tools/.codex 2>/dev/null || :
 # The shared skills reach codex through its admin scope, /etc/codex/skills, rather than through a
 # directory inside .codex: a symlink to the live shared root when the path is free. A host that
 # already holds something there keeps it -- a directory of its own gets the shared assets linked
-# into it one per free name, a link elsewhere and a file are left alone -- and each outcome is
-# reported. Reuses the base's seeder lib under an explicit bash (a %%post scriptlet runs under
-# /bin/sh). The install never fails on it.
+# into it one per free name, a link elsewhere and a file are left alone -- and each outcome but
+# an unchanged link is reported. Reuses the base's seeder lib under an explicit bash (a %%post
+# scriptlet runs under /bin/sh). The install never fails on it.
 if [ -d /opt/ai-tools/skills ] && command -v bash >/dev/null 2>&1; then
-    bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__link_shared_root >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__link_shared_root /opt/ai-tools/skills %{_sysconfdir}/codex/skills ai-tools %{_datadir}/ai-tools/skills/README.md" 2>/dev/null || :
+    bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__report_changes_only ai_tools_managed_assets__link_shared_root >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__report_changes_only; ai_tools_managed_assets__link_shared_root /opt/ai-tools/skills %{_sysconfdir}/codex/skills ai-tools %{_datadir}/ai-tools/skills/README.md" 2>/dev/null || :
 fi
 # The shared orientation text, linked under the name THIS agent reads as its global instructions
 # (its manifest's memory_file, AGENTS.md at the root of CODEX_HOME). A real file already there wins.
 if [ -f /opt/ai-tools/orientation/AGENTS.md ] && command -v bash >/dev/null 2>&1; then
     bash -c ". /usr/local/lib/ai-tools/msg.lib.sh; . /usr/local/lib/ai-tools/managed-assets.lib.sh; declare -F ai_tools_managed_assets__link_agent_memory >/dev/null 2>&1 || { echo 'ai-tools: skipped: the installed ai-tools-base library does not define a function this package version calls, so the installed version runs the step from its own scriptlet' >&2; exit 0; }; ai_tools_managed_assets__link_agent_memory /opt/ai-tools/orientation/AGENTS.md /opt/ai-tools/.codex AGENTS.md ai-tools" >/dev/null 2>&1 || :
 fi
-# The two managed files are %config(noreplace): a host that edited one keeps it, and rpm parks this
-# version's copy as .rpmnew. Say so, because a key this version adds is not in the live file until
-# the operator merges it, and codex reads only the live file.
-for f in requirements.toml managed_config.toml; do
-    if [ -f "%{_sysconfdir}/codex/${f}.rpmnew" ]; then
-        echo "ai-tools: %{_sysconfdir}/codex/${f}.rpmnew is waiting -- this version's keys are not in the live"
-        echo "  ${f} yet; compare the two and carry the keys over (codex reads the live file alone)"
-    fi
-done
+# The assets reconcile owns every enabled agent's links and reads the skills path linked in this scriptlet,
+# so this package ends on it as every provisioning path does. Best-effort and idempotent.
+%{ai_libexecdir}/ai-tools-admin assets reconcile >/dev/null 2>&1 || :
 exit "${relabel_rc}"
 
 %posttrans -n ai-tools-agents-codex-restricted
@@ -1655,12 +1719,21 @@ exit "${relabel_rc}"
 chmod 3770 /opt/ai-tools/.codex 2>/dev/null || :
 
 %preun -n ai-tools-agents-codex-restricted
-# On final erase, drop the entrypoint file-context rule this package registered (the pattern is
+# On final erase, end every running session first, as the claude-code %%preun does (the reasoning is there); then
+# drop the entrypoint file-context rule this package registered (the pattern is
 # read from this package's manifest, still on disk in %%preun), and remove the skills link the
 # %%post created -- the link to the shared root, or our links inside a host-owned /etc/codex/skills.
 # Anything the host placed there is left as it is; the shared root belongs to the base. The relabel
 # helper's stderr reaches the transaction output, as in the claude-code %%preun.
 if [ "$1" -eq 0 ]; then
+    echo "ai-tools-agents-codex-restricted: stopping all agent sessions on this host, across all agents and operators"
+    if [ -x %{ai_libexecdir}/ai-tools-stop ]; then
+        stop_rc=0
+        %{ai_libexecdir}/ai-tools-stop --yes || stop_rc=$?
+        [ "${stop_rc}" -eq 0 ] || printf 'MSG-R6U3\nai-tools-agents-codex-restricted: WARNING: ai-tools-stop exited with status %%s. Sessions may still be running. Removal will continue.\n' "${stop_rc}" >&2
+    else
+        printf 'MSG-P6P3\nai-tools-agents-codex-restricted: WARNING: %{ai_libexecdir}/ai-tools-stop is unavailable. Sessions may still be running. Removal will continue.\n' >&2
+    fi
     [ -x %{ai_libexecdir}/ai-tools-relabel-agent ] \
         && %{ai_libexecdir}/ai-tools-relabel-agent --remove codex >/dev/null || :
     if [ -r /usr/local/lib/ai-tools/managed-assets.lib.sh ] && command -v bash >/dev/null 2>&1; then
@@ -1693,6 +1766,7 @@ fi
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-setfacl
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-unclaim
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-lockdown
+%attr(0750, root, root) %{ai_libexecdir}/ai-tools-secrets
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-relabel
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-relabel-tree
 %attr(0750, root, root) %{ai_libexecdir}/ai-tools-safedir
@@ -1817,6 +1891,7 @@ fi
 %ghost %attr(0600, root, root) /var/log/ai-tools/setfacl.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/symlink.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/lockdown.log
+%ghost %attr(0600, root, root) /var/log/ai-tools/secrets.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/relabel.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/handback.log
 %ghost %attr(0600, root, root) /var/log/ai-tools/install.log
@@ -1852,6 +1927,7 @@ fi
 %{_datadir}/ai-tools/gitignore
 %dir %attr(0755, root, root) %{_datadir}/ai-tools/audit
 %attr(0644, root, root) %{_datadir}/ai-tools/audit/ai-tools-cmd.rules.example
+%attr(0644, root, root) %{_datadir}/ai-tools/secret-patterns
 
 %files -n ai-tools-integration
 # Umbrella metapackage: no files of its own; weakly pulls the ai-tools-integration-* members.
@@ -1952,6 +2028,117 @@ fi
 # A released entry cites the message codes live at its release, so the reftags check reads what follows as history.
 # ref-index: history
 %changelog
+* Sat Dec 26 2026 dagnodes <tools@dagnodes.org> - 0.32.0-1
+- NEW: 'atr projects secrets lock <path>...' makes a file or a directory of a claimed project yours
+  alone, and 'atr projects secrets unlock <path>...' opens a locked one to the agent after a list
+  and a question (docs/projects/lock.md, unlock.md). A lock keeps a file's content from the agent,
+  not its name or place in a directory the agent writes.
+- NEW: A '!' line in ~/.config/ai-tools/secret-patterns exempts a path and every path under it from
+  the secret patterns (ai-tools-secret-patterns(5)). The shipped set, installed as
+  /usr/share/ai-tools/secret-patterns to copy from, stops locking paths under node_modules and a
+  venv's site-packages; a path an earlier lockdown locked there stays locked until 'atr projects
+  secrets unlock' opens it. An upgrade does not edit your file.
+- CHANGE: A Claude Code session starts on claude-opus-5-6 at medium effort, where Claude Code chose
+  the model. A settings.json you edited keeps its values, and '/model' picks another for a session.
+- CHANGE: The codex package declares its SessionStart and PostToolUse hooks at 600 s, where they had
+  60 and 30. A host whose /etc/codex/requirements.toml was edited keeps its values: set both
+  timeouts there by hand.
+- CHANGE: A package transaction prints one line naming the configuration files, registries and
+  shared assets that need you, with 'atr admin system post-upgrade' as the command, on each
+  transaction until the state is corrected. That command offers a copy that holds nothing its file
+  lacks for removal in the same run.
+- FIX: 'atr admin system bootstrap' no longer refuses the rows of the user unit directories on a new
+  host's first run, tells a failed TLS connection from a host without a route and names curl's
+  reason, and downloads the nvm installer whole, with retries, before it runs it.
+- FIX: The toolchain update keeps each Node version a launcher link still points into.
+- FIX: In a session, an agent's command such as 'claude' or 'codex' resolves to the launch wrapper in
+  /usr/local/bin. Before, /usr/sbin came ahead of it in the session's PATH, so a host that links
+  /usr/sbin to /usr/bin, as Fedora does, ran a /usr/bin program of the same name instead.
+- FIX: 'atr stop' starts the account's user manager where no process of the account runs, so running
+  it again repairs a host whose manager did not come back, and it names every project to hand back,
+  also where it exits 1.
+- FIX: An upgrade of an agent package labels every enabled agent before it ends on a changed binary,
+  so on an enforcing host the other agents launch, and it shows the commands that replace the
+  changed binary. Before, the transaction hid them and ended on an error that pointed at them.
+- FIX: An asset whose copy fails during an upgrade is reported with its remedy, and sessions keep
+  the version they had. The upgrade rewrites the PATH-ordering line 'atr admin operators add' wrote
+  and leaves every other byte of your shell init file as it was, where a failed write could cut the
+  file short.
+- FIX: The claim's group and ACL walks read file types in the C locale, so a caller whose locale
+  translates them no longer has every directory skipped.
+- FIX: On a source install, 'selinux/install-selinux.sh rebuild' and the other forced recompiles no
+  longer replace selinux/policy/*.if in the checkout with one-line stubs. If 'git status' lists
+  those files as modified, run "git restore 'selinux/policy/*.if'" and install again. The published
+  packages are not affected; a package you built from such a checkout is.
+- FIX: On a host with systemd 257, the test suite, which a source install runs in its test phase,
+  replaced the socket of the sandbox account's user manager, and 'atr status' shows the account's
+  caches overdue until the manager restarts. The suite no longer does; on a host where it ran, 'sudo
+  systemctl --user -M ai-tools@.host daemon-reexec' restores the socket and keeps the running
+  sessions.
+- DOCS: What a project's disableAllHooks switches off, who owns the output of a .NET tree you and
+  the agent both build, how to hold the installed version with dnf, and every package ai-tools-base
+  requires.
+- CHANGE: A launch refuses where it cannot read, load or trust an input, where the session used to
+  start without it: the agent's pin and its verifier, the shared library directory, a session file
+  an enabled provider declares, an endpoint file, an invalid AI_TOOLS_INTEGRATIONS list, and on a
+  confined host a SELinux context the launch cannot obtain. Run 'atr admin system layout' before the
+  upgrade; 'atr admin system layout reconcile' restores a shipped path.
+- CHANGE: The toolchain update and 'atr admin system bootstrap' do not activate an npm toolchain
+  whose registry signatures could not be verified. A host whose updater journal shows 'could not
+  verify npm signatures' stops updating at this release unless /etc/ai-tools/operator.conf sets
+  AI_TOOLS_REQUIRE_NPM_SIGNATURES=no, which declares a registry or mirror that does not sign. An
+  invalid signature refuses at every setting.
+- CHANGE: Removing an agent package, and 'install.sh uninstall', end every running session of every
+  agent first, for every operator on the host, without a question; an upgrade does not end a
+  session. To keep a session's last files, run 'atr stop' and each 'atr projects handback' line it
+  prints before you remove.
+- CHANGE: A ~/.config/ai-tools/secret-patterns that cannot be read or does not validate refuses
+  every launch and every project command that changes a tree until it is corrected. A project whose
+  own directory is named like a secret is refused by a claim, a clone and a lockdown; a '!' line for
+  the directory lets it through. A secret-named file the agent writes is handed back to you at mode
+  600.
+- CHANGE: 'atr projects claim', 'create' and 'clone' do not widen an ACL entry another account or
+  group holds: a claim skips and reports such a path, and a create or a clone stops. A claim whose
+  walk could not write a path, and a handback that failed for a path, exit 1 where earlier releases
+  printed the step as applied. A tree claimed by an earlier release keeps what that claim gave.
+- CHANGE: For scripts and monitors: '--' ends every option of 'atr', '--for' included; 'atr admin
+  system post-upgrade' exits 5 for a reading it could not complete and 1 only where a change it made
+  failed; 'atr audit' reads at most 2000 matches of each source and exits 4 where it stopped there;
+  'atr stop' exits by its last read; and AI_TOOLS_CONSENT in the stop's journal record reads
+  'no-tty' or 'flag' where an unattended stop read 'prompt'.
+- CHANGE: ai-tools-base requires procps-ng and diffutils.
+- SECURITY: Install from source only from a checkout no agent session can modify: 'install.sh' and
+  'selinux/install-selinux.sh' run the checkout's scripts and compile its SELinux policy as root. If
+  you develop in a claimed project, install from a separate clone outside every claimed project
+  (docs/install/from-source.md). The installer does not check this.
+- SECURITY: 'atr admin system post-upgrade' reads a .rpmnew or dated .shipped copy only where it is
+  root's regular file; any other entry under such a name is reported, and is not read or merged.
+  Before, the newest file by that name was merged into the root-owned settings.json once confirmed,
+  whoever wrote it, and the sandbox account can create such a name beside that file.
+- SECURITY: On an enforcing host whose policy labels the agent's entrypoint, a session starts in
+  ai_tools_t or does not start. Before, an entrypoint on a nosuid mount, or a relabel after the
+  launch's last check, could start the session in the user manager's domain.
+- SECURITY: The launch wrapper reads the shipped manifests and /etc/ai-tools/operator.conf whatever
+  AI_TOOLS_AGENTS_DIR, AI_TOOLS_INTEGRATIONS_DIR or AI_TOOLS_OPERATOR_CONF an operator's shell
+  exports. A custom Claude Code endpoint or system prompt configured in an operator.conf, or reached
+  through a directory, that is not root's alone refuses the launch, where the session used to start
+  at the default endpoint.
+- SECURITY: 'atr projects claim', 'create' and 'enable', and the root helpers that grant access,
+  refuse a path that is, sits in or holds an enrolled operator's ~/.config/ai-tools, which holds the
+  registry and the secret patterns the helpers read as trusted input. A project registered at such a
+  path keeps its line, and 'atr projects unclaim' removes it.
+- SECURITY: The session-start group normalization does not regroup a directory inside the project's
+  .git, a secret-named directory or an owner-only one.
+- SECURITY: The refusal for an agent binary that does not match its pin prints the removal of its
+  package directory as a command run as the sandbox account, since the earlier 'sudo rm -rf'
+  followed a link in that account's tree as root. 'atr admin system layout reconcile' names a move
+  to a dated .bak for a file whose name the sandbox account can replace, in place of chown, chmod
+  and setfacl by path.
+- SECURITY: 'atr stop' reads the account's processes again after its first pass and ends what it
+  still finds, such as a session launched meanwhile. On a host without SELinux confinement it ends a
+  process in a cgroup with an unusual name, one nested very deep, or one that moves while the stop
+  reads, which it could miss before.
+
 * Thu Dec 03 2026 dagnodes <tools@dagnodes.org> - 0.31.0-1
 - CHANGE: 0.31.0+ packages now live at pkgs.dagnodes.org and are signed by the DagNodes key (primary
   DA96EBDF01A6A635B1B4C28E4979D56134061DC2). 0.30.x and earlier remain at rpm.dagnode.com and

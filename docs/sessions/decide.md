@@ -46,12 +46,12 @@ that is not text — one holding a NUL byte or a run of undecodable bytes —
 so a binary file piped in by mistake does not reach the service.
 
 Claude Code asks you before every call, whatever permission mode the session
-runs in. Codex runs it without a prompt: this project pins it to ask only
-about a command one of its rules marks `prompt`, and the shipped rules mark
-none ([Misleading agent setting names](../agents/setting-names.md)). Setting
-the key is therefore where you consent: whether a given project's lines may
-leave the host is your decision, and the command does not send a request while
-the key is commented, as the file ships. The usage log records each call
+runs in. Codex runs it without a prompt: this project pins it to ask
+only about a command one of its rules marks `prompt`, and the shipped rules
+mark none ([Misleading agent setting names](../agents/setting-names.md)).
+Setting the key is therefore where you consent: whether a given project's lines
+may leave the host is your decision, and the command does not send a request
+while the key is commented, as the file ships. The usage log records each call
 afterwards, as counts without content.
 
 ## The credential
@@ -112,8 +112,11 @@ out of the sessions' reach.
 
 ## The usage log
 
-`/opt/ai-tools/integrations/typesafe/usage.log` gets one line per call: counts,
-the model that answered, tokens, elapsed time and the outcome. It does not hold
-task text, a listing line, or the key, and the sandbox account writes it, so it
-is cost accounting rather than an audit trail; the vendor's console is
-the authoritative record.
+`/opt/ai-tools/integrations/typesafe/usage.log` gets one line per call
+that passes the checks of its arguments, its configuration and the listing's
+parse and size, a call that fails after them or does not reach the provider
+included: counts, the model that answered, input tokens, elapsed time
+and the outcome, or for a call that failed, the item count, the outcome
+and the elapsed time. It does not hold task text, a listing line, or the key,
+and the sandbox account writes it, so it is cost accounting rather
+than an audit trail; the vendor's console is the authoritative record.

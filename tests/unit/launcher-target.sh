@@ -6,8 +6,8 @@
 # and the updater run after every install and before the stable symlink is repointed.
 #
 # What gives it teeth is where the link ends: the file the chain resolves to is the one execve transitions
-# on, so a re-link that followed a target out of the version directory, onto a file the declared entrypoint pattern does
-# not cover, or onto a file without the executable bit would hand the launch a chain the label preflight refuses --
+# on, so a re-link that followed a target out of the version directory, onto a file the declared entrypoint pattern
+# does not cover, or onto a file without the executable bit would hand the launch a chain the label preflight refuses --
 # or, on a DAC-only host, an executable the manifest never named. Each refusal is therefore driven and asserted to leave
 # npm's own link exactly as it was, printing nothing on stdout and its code on stderr; the accepted case is asserted
 # through the same chain a launch reads (realpath), and a reinstall -- npm rewriting its link -- is asserted to be
@@ -138,9 +138,9 @@ else pass "rejects every pattern under an empty root"; fi
 # The re-link must precede the stable symlink's repoint, in the updater and in the bootstrap alike. The repoint is
 # what fires the relabel watcher, and what the watcher pins is the file the stable link resolves to -- so a repoint made
 # while the versioned launcher still pointed at npm's own entry file would pin the shim, and the next launch would
-# refuse the toolchain the updater had just installed correctly. That ordering belongs to the two SCRIPTS, where no
-# function holds it, so it is read as source order: driving it would take a real npm install of a shim-shaped package
-# and a live handback socket, while each half of what the order protects is already covered on its own
+# refuse the toolchain the updater had just installed correctly. That ordering belongs to the two SCRIPTS,
+# where no function holds it, so it is read as source order: driving it would take a real npm install of a shim-shaped
+# package and a live handback socket, while each half of what the order protects is already covered on its own
 # (integration/symlink-helper.sh for what the repoint accepts, integration/entrypoint-pin.sh for what the pin records).
 # A file whose anchors are not found FAILS rather than skips -- a refactor that moved either call is exactly when this
 # invariant needs asserting again -- and outside a checkout the whole section skips, there being no repository to read
@@ -153,8 +153,8 @@ order_case() {
         fail "${what}: ${file} is not readable"
         return
     fi
-    relink_line="$(grep -n -m1 -E -- "${relink}" "${file}" | cut -d: -f1)"
-    repoint_line="$(grep -n -m1 -E -- "${repoint}" "${file}" | cut -d: -f1)"
+    relink_line="$(grep -n -m1 -E -- "${relink}" "${file}" | cut -d: -f1 || true)"
+    repoint_line="$(grep -n -m1 -E -- "${repoint}" "${file}" | cut -d: -f1 || true)"
     if [[ -z "${relink_line}" || -z "${repoint_line}" ]]; then
         fail "${what}: the re-link or the repoint is no longer where this reads it (re-link -> ${relink_line:-none}, repoint -> ${repoint_line:-none}) -- re-assert the order against the new shape"
     elif (( relink_line < repoint_line )); then
@@ -337,6 +337,35 @@ else fail "a dangling launcher link: rc ${RC}, stdout '${OUT}'"; fi
 reset_npm_link
 
 # A bin directory this account has no write permission on refuses at the write, reporting it, with the link as it was.
+# ── A file at the composed temporary name is left as it is ────────────────────────────────────────────────────────
+# `mktemp -u` composes a name without creating it, and `ln -s` is what reserves it, so a file already at that name
+# is not this call's to remove. mktemp is a shell function here, which the library's call resolves to ahead
+# of the binary.
+taken="${VERSION_DIR}/bin/.${LAUNCHER}.taken"
+printf 'placed\n' > "${taken}"
+mktemp() { printf '%s' "${taken}"; }
+relink "${ELF_TARGET}" "${FCONTEXT}"
+unset -f mktemp
+if [[ "${RC}" -eq 1 && -z "${OUT}" && "$(readlink -- "${LINK}")" == "${SHIM_TARGET}" \
+        && "$(cat -- "${taken}" 2>/dev/null)" == placed ]]; then
+    pass "a file at the temporary name: refused, npm's link and the file left as they were"
+else
+    fail "a file at the temporary name: rc ${RC}, link $(readlink -- "${LINK}" || echo '<gone>'), file '$(cat -- "${taken}" 2>/dev/null || echo '<removed>')'"
+fi
+assert_msg MSG-A3S3 "${ERR}" "a file at the temporary name: reports its code"
+rm -f -- "${taken}"
+reset_npm_link
+mktemp() { printf '%s' "${VERSION_DIR}/bin/.${LAUNCHER}.free"; }
+relink "${ELF_TARGET}" "${FCONTEXT}"
+unset -f mktemp
+if [[ "${RC}" -eq 0 && "${OUT}" == linked && ! -e "${VERSION_DIR}/bin/.${LAUNCHER}.free" \
+        && ! -L "${VERSION_DIR}/bin/.${LAUNCHER}.free" ]]; then
+    pass "control: a free temporary name is created and renamed over the launcher"
+else
+    fail "control: rc ${RC}, stdout '${OUT}', the temporary name $(ls -la -- "${VERSION_DIR}/bin/.${LAUNCHER}.free" 2>&1)"
+fi
+reset_npm_link
+
 #
 # Driven AS THE PROJECTS USER when this suite runs as root, which it does for a full install: root ignores a directory's
 # write bit, so the very write the case is about would succeed and the case would assert none of what it exists for.
@@ -354,8 +383,8 @@ else
     # The fixture is built by root, so its directories carry root's umask and `mktemp -d` gives the fixture root 0700 --
     # neither of which the projects user can traverse. Every other case in this file is driven by root, which traverses
     # regardless, so the tree is opened for reading HERE, immediately before the one case that reads it as somebody
-    # else. `a+rX` adds execute on directories alone, so the vendor binary keeps the mode the resolver asks about and no
-    # plain file gains one.
+    # else. `a+rX` adds execute on directories alone, so the vendor binary keeps the mode the resolver asks
+    # about and no plain file gains one.
     chmod -R a+rX "${FIXTURE_ROOT}"
     chmod 0555 "${VERSION_DIR}/bin"
     # The precondition, asserted rather than assumed: the resolver refuses a target it cannot resolve with the SAME code

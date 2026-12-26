@@ -12,6 +12,7 @@ paths:
   - "selinux/policy/ai_tools_dotnet.te"
   - "selinux/policy/ai_tools_dotnet.fc"
   - "src/usr/local/share/man/man5/ai-tools-providers.5"
+  - "packaging/ai-tools.spec"
 ---
 
 # Running .NET (CoreCLR) in the sandbox
@@ -29,9 +30,9 @@ and the integration alone is the whole mechanism.
 
 Integrates a **host-managed** .NET toolchain (RPM `dotnet`, at `/usr/bin/dotnet` + `/usr/lib64/dotnet`); the package
 carries **no dotnet RPM dependency** and is inert without one. The `ai-tools-integration` umbrella pulls it as a dnf
-**weak dependency** (`Recommends`), so it installs by default on every host yet stays fully optional — removable with no
-effect on the rest of the stack. `default_enable=no` (it widens surface: a new runtime exec, NuGet egress, a writable
-cache), so a session gets dotnet only when `integration-dotnet` is in `AI_TOOLS_INTEGRATIONS`.
+**weak dependency** (`Recommends`), so it installs by default on every host yet stays fully optional — removable
+with no effect on the rest of the stack. `default_enable=no` (it widens surface: a new runtime exec, NuGet egress,
+a writable cache), so a session gets dotnet only when `integration-dotnet` is in `AI_TOOLS_INTEGRATIONS`.
 
 - `session-env.d/dotnet.env.sh` self-gates on `/usr/bin/dotnet`, then sets the variables the fragment declares —
   the toolchain root, the NuGet cache and CLI home under its state root, the telemetry and banner opt-outs, the MSBuild
@@ -62,8 +63,9 @@ cache), so a session gets dotnet only when `integration-dotnet` is in `AI_TOOLS_
   tools are **read-only** to the agent (root-only writes). The command does not create a directory itself, since
   the NuGet cache is sandbox-group-writable and a by-path `install -d` follows a link planted there; the reconcile is
   the one writer under the state root. The rows apply while the package's sentinel files exist,
-  so `ai-tools-admin system layout` reports their drift and a host without the package does not carry them. It applies
-  **no** SELinux policy of its own — the base's static rule on `integrations(/.*)?` already maps the whole tree
+  so `ai-tools-admin system layout` reports their drift and a host without the package does not carry them. Its
+  `bootstrap` loads the layout module and deletes the legacy local file-context rules, and does **not** add an effective
+  SELinux permission of its own — the base's static rule on `integrations(/.*)?` already maps the whole tree
   to `ai_tools_home_t`, so the type grants `ai_tools_t` the access (write on the cache, exec on the tools) while the DAC
   modes are the enforced read/write boundary. The rows carry that label and the reconcile applies it to each directory;
   a file a session creates under them takes the type from its parent at creation. The command does not run a recursive
@@ -92,25 +94,25 @@ The state root's label comes from the base's static rule on `integrations(/.*)?`
 ## The policy groups a .NET workflow needs, and the layout module that is not one
 
 The groups are named for the **capability** each grants, not for .NET, because each is a class of SELinux access another
-toolchain needs too ([confinement](confinement.rule.md) covers the group machinery). They are disjoint — one never
-implies another — so a session takes on only the surface its workload needs. What is .NET's about them is declared
+toolchain needs too ([confinement](confinement.rule.md) covers the group machinery). They are disjoint — one
+never implies another — so a session takes on only the surface its workload needs. What is .NET's about them is declared
 in the integration's manifest (`ai-tools-providers(5)`): `selinux_groups` names the set, and the `providers` status
-block and `atr admin dotnet status` read that key to name the ones not loaded, with the command that enables them. No
-group is enabled automatically.
+block and `atr admin dotnet status` read that key to name the ones not loaded, with the command that enables them.
+No group is enabled automatically.
 
 | group | grants | needed for |
 |---|---|---|
 | `tmpmap` | `ai_tools_tmp_t:file map` | NuGet **restore** and **build** — the runtime mmaps a shared-memory mutex under `/tmp/.dotnet/shm`. Also git/SQLite in `/tmp`. |
-| `memfdexec` | `map+execute` on `ai_tools_memfd_t`, the private type a tmpfs `type_transition` gives the memfds the session creates | **building/JIT-ing** an executable — CoreCLR maps generated code and the apphost from a memfd `PROT_EXEC`. `execmem` (base) covers anonymous exec; this covers a file-backed one, and only for a memfd this domain created itself. |
+| `memfdexec` | `open read write getattr map execute` on `ai_tools_memfd_t`, the private type a tmpfs `type_transition` gives the memfds the session creates | **building/JIT-ing** an executable — CoreCLR maps generated code and the apphost from a memfd `PROT_EXEC`. `execmem` (base) covers anonymous exec; this covers a file-backed one, and only for a memfd this domain created itself. |
 | `localipc` | unix sockets and FIFOs under `/tmp` and the home state, `connectto` on the domain's own stream sockets, TCP to an unreserved or ephemeral port (on any address: the grant is by port type), `getsid`, `/proc/sys/net` | **`dotnet test`** (diagnostic socket, test-host connect) and **multi-node MSBuild** (worker pipes); also a dev server and the browser driven against it, a language server |
 | `buildexec` | execute on `ai_tools_project_build_t` (`file { map execute execute_no_trans execmod }`), the base's build-output type | **running** an apphost/testhost/R2R image the agent built |
 
 **The layout module `ai_tools_dotnet` is not a group.** It carries the `bin`/`obj`/`artifacts` transitions
 and the sandbox-clone rule that put .NET's output on the build-output type at creation ([The build-output
-type](#the-build-output-type-and-what-scoping-to-it-does-and-does-not-do)), and it does not add any permission, so it is
-not an operator's consent point: `ai-tools-admin dotnet bootstrap` loads it where the policy package is installed,
-the policy package's `%post` loads the layout module of every installed integration that declares one
-(`selinux_layout_module`), the integration's `%postun` unloads it on final erase,
+type](#the-build-output-type-and-what-scoping-to-it-does-and-does-not-do)), and it does not add any effective
+permission, so it is not an operator's consent point: `ai-tools-admin dotnet bootstrap` loads it where the policy
+package is installed, the policy package's `%post` loads the layout module of every installed integration that declares
+one (`selinux_layout_module`), the integration's `%postun` unloads it on final erase,
 and `install-selinux.sh install`/`rebuild` compile and load it from source. Without it, output is typed at the next
 relabel instead of when it is created.
 
@@ -156,8 +158,8 @@ which the domain cannot create — which is why multi-node MSBuild hangs on its 
 workaround avoids the pipes). A named-socket **connect** needs a second grant the base also lacks:
 `create_stream_socket_perms` covers `connect` but **not `connectto`** (the peer permission to a listener),
 so `dotnet test`'s Microsoft.Testing.Platform runner gets `EACCES` reaching its test host over the `.local/share` socket
-even once the socket file exists. `localipc` grants the socket/FIFO transition and management **and**
-`self:unix_stream_socket connectto`. Creating sockets and FIFOs in the sandbox's own tmp/home is the same class
+even once the socket file exists. `localipc` grants the socket/FIFO transition and management
+**and** `self:unix_stream_socket connectto`. Creating sockets and FIFOs in the sandbox's own tmp/home is the same class
 as the file management the base already grants. The `connectto` is keyed on the domain, not on the listening process,
 so it reaches any `ai_tools_t` socket whose file DAC lets the session open, another session's included — the shared
 account boundary of [ref-section-x6a9](../../CLAUDE.md#ref-section-x6a9) — and the TCP grant is keyed on the port type,
@@ -177,8 +179,8 @@ manage), so a build, an operator's own work, a claim relabel and the ownership h
 The base names **no directory** for it — a base that named `bin/` would carry one toolchain's layout, which the provider
 seam exists to keep out of it — and declares it rather than the group because `semanage fcontext` refuses a type
 the loaded policy does not define, and the per-project rule is written whether or not any group is loaded. `buildexec`
-grants execute on this type and not on `ai_tools_project_t`, so loading it lets the session run what it built without
-git running a project's hooks or a Makefile recipe running a script the tree carries.
+grants execute on this type and not on `ai_tools_project_t`, so loading it lets the session run what it built
+without git running a project's hooks or a Makefile recipe running a script the tree carries.
 
 **This is a convenience, not a security control.** The type follows the directory *name*: a script the session writes
 under `bin/`, and a source directory that happens to be called `bin/` (this repository's own `bin/`
@@ -191,16 +193,16 @@ off by default. The narrowing is not presented anywhere as closing it.
 `bin`, `obj`, `publish` and `package` sit under it) is the declared set. `relabel.lib.sh` reads it from every
 **installed** integration manifest — installed, not enabled, since a label is a property of the tree and stays correct
 whichever integrations a later session enables — validates each name to one plain component, and writes a second
-per-project rule beside the project rule, `<dir>(/.*)?/(bin|obj|artifacts)(/.*)?`, so existing output at any depth takes
-the type at claim and at `install-selinux.sh relabel`. The same three names are literals in the layout module:
-`filetrans_pattern` rules in `ai_tools_dotnet.te` type a directory of that name at creation, for `ai_tools_t`
-and for the operator domains (`ai_tools_operator_domain`, see [confinement](confinement.rule.md)), so a fresh build
-and an operator's own build both land on the type with no relabel, and a static rule in `ai_tools_dotnet.fc` covers
-sandbox clones, which take no per-project rule. The three MUST agree: a name known to the manifest alone is typed only
-at the next relabel, and one known to the policy alone only when it is created. The **precedence** of the build rule
-over the project rule, and the `matchpathcon` check that verifies it on a host, are stated
-in `ai_tools_relabel__read_project_build_pattern` (`relabel.lib.sh`); the same property holds between the two clone
-rules.
+per-project rule beside the project rule, `<dir>(/.*)?/(artifacts|bin|obj)(/.*)?`, the names in C-locale order,
+so existing output at any depth takes the type at claim and at `install-selinux.sh relabel`. The same three names are
+literals in the layout module: `filetrans_pattern` rules in `ai_tools_dotnet.te` type a directory of that name
+at creation, for `ai_tools_t` and for the operator domains (`ai_tools_operator_domain`, see
+[confinement](confinement.rule.md)), so a fresh build and an operator's own build both land on the type with no relabel,
+and a static rule in `ai_tools_dotnet.fc` covers sandbox clones, which take no per-project rule. The three MUST agree:
+a name known to the manifest alone is typed only at the next relabel, and one known to the policy alone only when it is
+created. The **precedence** of the build rule over the project rule, and the `matchpathcon` check that verifies it
+on a host, are stated in `ai_tools_relabel__read_project_build_pattern` (`relabel.lib.sh`); the same property holds
+between the two clone rules.
 
 What follows from that placement:
 
@@ -257,11 +259,30 @@ Three things that look like the fix and are not:
   and the sandbox build diverges silently from the operator's; and a `-p:` that changes what the compiler is handed is
   a semantics change wearing a verbosity rule's clothes ([filters](filters.rule.md) holds what that layer is for).
 
-**A read grant on an ancestor is not built.** Two problems are open. A `semanage fcontext` rule plus `restorecon` does
-not survive an editor's write-and-rename: the new inode takes the default type, so the grant lapses on each edit
+**A read grant on an ancestor is not built.** Two problems are open. A `semanage fcontext` rule plus `restorecon`
+does not survive an editor's write-and-rename: the new inode takes the default type, so the grant lapses on each edit
 the operator makes to their own file, and the next session reports that path again exactly as it did before the grant.
 And one ancestor serves every project beneath it, so `projects unclaim` would have to refcount a shared rule. The report
 states the reading as it stands at each launch, which is why it ships first.
+
+## A tree the operator and a session both build <a id="ref-section-f7p3"></a>
+
+**A build needs to own its up-to-date markers.** MSBuild's `Touch` task sets an explicit time on the `*.Up2Date` files
+under `obj/`, which POSIX allows the file's owner alone, whatever the ACL grants, so a build fails with `MSB3374`
+on a marker another account owns. Two things leave one there: the handback, which makes the session's markers
+the operator's, and a build the operator ran in the tree. Deleting the marker, or the output, clears it.
+
+**Who owns the output follows the handback.** In a session whose hooks run ([claude-settings](claude-settings.rule.md)),
+a file a `Write` or `Edit` call names is handed back after that call, wherever the file is. A file a shell command
+creates, which is what a build writes, stays the sandbox account's until a sweep reaches it. The artifact skip,
+`SKIP_ARTIFACT_DIRS=[bin, obj]` in `operator.conf`, takes those directories out of the sweeps
+and of `atr projects handback`, so the session's build output stays its own from one build to the next;
+`atr projects handback --full` hands it back. The skip ships empty, since both names are source directories in other
+codebases ([ownership-and-hooks](ownership-and-hooks.rule.md)).
+
+**A build the operator runs in a claimed project executes the MSBuild files the agent can write, with the operator's
+privileges.** The project files, the `.props` and `.targets` they import and the tasks those load are the tree's,
+and the confinement covers the session's own builds alone.
 
 ## Not SELinux
 
@@ -281,9 +302,10 @@ not a .NET group ([confinement](confinement.rule.md)).
   over a socket enables `localipc` without any .NET at all. What is .NET's — the output layout and the list of groups —
   is the integration's manifest and its layout module, so a second toolchain adds a manifest and a layout module
   and touches neither the base nor a group.
-- **Base stays minimal.** Even the benign IPC is kept out of the core domain. A foreground agent session runs without
-  it, and the agent features that use it — Claude Code's background sessions, codex's app-server — load it as a group,
-  as a toolchain does, so the connect reach it carries is an operator's choice ([confinement](confinement.rule.md)).
+- **Base stays minimal.** Even the benign IPC is kept out of the core domain. A foreground agent session runs
+  without it, and the agent features that use it — Claude Code's background sessions, codex's app-server — load it
+  as a group, as a toolchain does, so the connect reach it carries is an operator's choice
+  ([confinement](confinement.rule.md)).
 - **A group graduates to `stable`** — the registry field in `selinux-groups.lib.sh` that decides how it ships
   and which front door enables it — after an enforcing `selinux/avc` bring-up trims its rule to the observed minimum.
   `localipc` and `buildexec` are stable: the IPC rules were brought up against `dotnet test` and multi-node MSBuild,

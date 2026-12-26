@@ -163,14 +163,14 @@ matcher = "startup|resume"
 [[hooks.SessionStart.hooks]]
 type = "command"
 command = "/opt/ai-tools/.codex/session-hook.sh session-start"
-timeout = 60
+timeout = 600
 
 [[hooks.PostToolUse]]
 matcher = ".*"
 [[hooks.PostToolUse.hooks]]
 type = "command"
 command = "/opt/ai-tools/.codex/post-tool-hook.sh"
-timeout = 30
+timeout = 600
 
 [[hooks.Stop]]
 [[hooks.Stop.hooks]]

@@ -6,8 +6,8 @@
 #
 # What it must get right is the shape of a host. /bin and /usr/bin are one directory on a usr-merged host, so one file
 # answers to two spellings, and reporting that as two installs tells an operator to remove a file they have only one
-# of; two separate binaries are two things to decide about. The wrapper itself, found under a merged /usr/local/sbin, is
-# not an install at all. The file drives each shape, and the inputs that must report no install: a name outside
+# of; two separate binaries are two things to decide about. The wrapper itself, found under a merged /usr/local/sbin,
+# is not an install at all. The file drives each shape, and the inputs that must report no install: a name outside
 # a launcher's charset, a file without the executable bit, and a directory that does not
 # exist.
 #

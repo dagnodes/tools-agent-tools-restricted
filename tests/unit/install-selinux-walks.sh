@@ -804,7 +804,7 @@ fi
 # ── the script's text ─────────────────────────────────────────────────────────────────────────
 section "the installed library is read first, and no restorecon crosses an account-writable tree"
 
-read_line_number() { grep -n -m1 -F -- "$1" "${INSTALLER}" | cut -d: -f1; }
+read_line_number() { grep -n -m1 -F -- "$1" "${INSTALLER}" | cut -d: -f1 || true; }
 exec_lib_line="$(read_line_number 'source "${SANDBOX_EXEC_LIB}"')"
 relabel_lib_line="$(read_line_number 'source "${RELABEL_LIB}"')"
 sessions_lib_line="$(read_line_number 'source "${SESSIONS_LIB}"')"
@@ -814,9 +814,9 @@ if grep -qxF 'SANDBOX_EXEC_LIB="/usr/local/lib/ai-tools/sandbox-exec.lib.sh"' "$
 else
     fail "the installed sandbox-exec.lib.sh is not sourced ahead of RELABEL_LIB (lines ${exec_lib_line:-none}, ${relabel_lib_line:-none})"
 fi
-[[ -n "${sessions_lib_line}" && "${sessions_lib_line}" -gt "${relabel_lib_line}" ]] \
+[[ -n "${sessions_lib_line}" && -n "${relabel_lib_line}" && "${sessions_lib_line}" -gt "${relabel_lib_line}" ]] \
     && pass "sessions.lib.sh is sourced beside the relabel library, after it" \
-    || fail "sessions.lib.sh is not sourced after RELABEL_LIB (line ${sessions_lib_line:-none})"
+    || fail "sessions.lib.sh is not sourced after RELABEL_LIB (lines ${relabel_lib_line:-none}, ${sessions_lib_line:-none})"
 
 # find_account_tree_restorecons <file>: print each code line calling restorecon that is neither a walk of a root-owned
 # tree, nor the one-path restore of a file in the root-owned home (_restore_home_state_labels), nor a command a warning

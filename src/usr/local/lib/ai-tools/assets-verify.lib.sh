@@ -211,8 +211,8 @@ ai_tools_assets_verify__read_binding() {
     return 0
 }
 
-# _ai_tools_assets_verify__is_valid_inventory_path <path> : succeed when <path> is a relative path inside a set: no
-#   leading or trailing `/`, every component one ai_tools_conf__is_portable_name_valid accepts, and not the inventory
+# _ai_tools_assets_verify__is_valid_inventory_path <path> : succeed when <path> is a relative path inside a set:
+#   no leading or trailing `/`, every component one ai_tools_conf__is_portable_name_valid accepts, and not the inventory
 #   or its signature, which list themselves nowhere. Read over a listed path and over a found one alike, so the two
 #   readers accept one set of names. The components are split on `/` alone by `read -a`, which does not expand a glob
 #   character on the way and stops at a newline, so a newline is refused ahead of the split.

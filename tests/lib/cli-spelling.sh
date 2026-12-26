@@ -56,6 +56,9 @@ cli_cmd() {
         ai-tools.projects.lockdown)       CLI_ARGV=(projects lockdown) ;;
         ai-tools.projects.handback)       CLI_ARGV=(projects handback) ;;
         ai-tools.projects.inspect)        CLI_ARGV=(projects inspect) ;;
+        ai-tools.projects.secrets)        CLI_ARGV=(projects secrets) ;;
+        ai-tools.projects.secrets.lock)   CLI_ARGV=(projects secrets lock) ;;
+        ai-tools.projects.secrets.unlock) CLI_ARGV=(projects secrets unlock) ;;
         ai-tools.status)                  CLI_ARGV=(status) ;;
         ai-tools.providers)               CLI_ARGV=(providers) ;;
         ai-tools.audit)                   CLI_ARGV=(audit) ;;
@@ -66,8 +69,8 @@ cli_cmd() {
 
 # cli_cmd_option <key>: the same keys in the option spelling, one token each. `ai-tools.help` has no option spelling
 # of its own: `--help` and `-h` are the command in either form. The `help` word after a collection has no option
-# spelling either, so its two keys take the collection form in both, and so does the claim's owner-side read, a verb
-# the CLI added after the option spellings.
+# spelling either, so its two keys take the collection form in both, and so do the claim's owner-side read
+# and the secrets sub-collection, which the CLI added after the option spellings.
 cli_cmd_option() {
     case "$1" in
         ai-tools.help)                    CLI_ARGV=(--help) ;;
@@ -88,6 +91,9 @@ cli_cmd_option() {
         ai-tools.projects.lockdown)       CLI_ARGV=(--lockdown) ;;
         ai-tools.projects.handback)       CLI_ARGV=(--reclaim) ;;
         ai-tools.projects.inspect)        CLI_ARGV=(projects inspect) ;;
+        ai-tools.projects.secrets)        CLI_ARGV=(projects secrets) ;;
+        ai-tools.projects.secrets.lock)   CLI_ARGV=(projects secrets lock) ;;
+        ai-tools.projects.secrets.unlock) CLI_ARGV=(projects secrets unlock) ;;
         ai-tools.status)                  CLI_ARGV=(--status) ;;
         ai-tools.providers)               CLI_ARGV=(--providers) ;;
         ai-tools.audit)                   CLI_ARGV=(--audit) ;;

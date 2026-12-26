@@ -1387,15 +1387,15 @@ else
         rm -rf "${dir}"; mkdir -p "${dir}"; asset_signing_build_set "${dir}" acme
         printf '%s\n' "$@" > "${dir}/fixture.conf"
     }
+    read_functions checker_text "${CHECKER}" selected run_fixtures || { finish; exit 1; }
     # conformance <stubs> : the checker's run_fixtures over FIX, read out of the checker into a shell where <stubs> ran
     # after the library loaded; the output in CHECK_OUT, the status in CHECK_RC.
     conformance() {
         CHECK_RC=0
-        # shellcheck disable=SC2016  # the $1 to $5 are the inner shell's
+        # shellcheck disable=SC2016  # the $1 to $4 are the inner shell's
         CHECK_OUT="$(bash -c 'set -euo pipefail; LIB_DIR="$1"; source "${LIB_DIR}/assets.lib.sh"
             die() { printf "%s\n" "$*"; exit 1; }
-            eval "$2"; eval "$3"; eval "$4"; run_fixtures "$5"' _ "${LIB%/*}" "$(extract_function "${CHECKER}" selected)" \
-            "$(extract_function "${CHECKER}" run_fixtures)" "$1" "${FIX}" 2>&1)" || CHECK_RC=$?
+            eval "$2"; eval "$3"; run_fixtures "$4"' _ "${LIB%/*}" "${checker_text}" "$1" "${FIX}" 2>&1)" || CHECK_RC=$?
     }
     fixture pass acme expect=pass
     fixture fail kind.shape expect=fail rule=kind.shape
@@ -1453,5 +1453,30 @@ if bash -c 'source "$1"; ai_tools_managed_assets__is_stale_copy "$2" "$3"' _ "${
 else
     pass "ai_tools_managed_assets__is_stale_copy skips a symlink"
 fi
+
+# ── The roots under a caller's IFS ───────────────────────────────────────────────────────────────────────────────────
+# The two reads of AI_TOOLS_ASSETS_ROOTS name their separator, so a program that sets IFS=$'\n\t' ahead of the source
+# reads each root. The set sits in the second root, which a list left whole does not reach. Driven over the checkout's
+# library, whose copy on the host may be the version installed before.
+section "assets: the roots split under the default IFS and under a strict one"
+mkdir -p "${TESTDIR}/ifs-first" "${TESTDIR}/ifs-second/split"; : > "${TESTDIR}/ifs-second/split/set.conf"
+for caller_ifs in $' \t\n' $'\n\t'; do
+    printf -v ifs_shown '%q' "${caller_ifs}"
+    # shellcheck disable=SC2016
+    ifs_out="$(AI_TOOLS_ASSETS_ROOTS="${TESTDIR}/ifs-first ${TESTDIR}/ifs-second" bash -c '
+        set -euo pipefail
+        IFS="$2"
+        source "$1"
+        _ai_tools_assets__reset_plan
+        _ai_tools_assets__read_roots
+        printf "root %s\n" "${_AI_TOOLS_ASSETS__ROOT_LIST[@]}"
+        if ai_tools_assets__is_set_installed split; then echo "split is installed"; fi
+        if [[ "${IFS}" == "$2" ]]; then echo "IFS kept"; fi' _ "${CHECKOUT}/src/usr/local/lib/ai-tools/assets.lib.sh" "${caller_ifs}" 2>&1)" || true
+    if [[ "${ifs_out}" == "root ${TESTDIR}/ifs-first"$'\n'"root ${TESTDIR}/ifs-second"$'\n'"split is installed"$'\n'"IFS kept" ]]; then
+        pass "two roots are read apart and a set in the second is found under the caller's IFS ${ifs_shown}, which is kept"
+    else
+        fail "the roots under the caller's IFS ${ifs_shown}: ${ifs_out//$'\n'/|}"
+    fi
+done
 
 finish

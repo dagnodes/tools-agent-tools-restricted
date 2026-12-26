@@ -19,8 +19,9 @@
 #   0  verified (or matches its pin)
 #   1  MISMATCH -- the caller MUST fail closed: the manifest's signature does not match or has expired (BADSIG,
 #      EXPSIG), a key no declared fingerprint names signed it, or the entrypoint differs from the signed checksum
-#   2  unable to verify -- NOT a tamper signal; the caller warns, or refuses only where the
-#      operator required verification (ai_tools_entrypoint_verify__is_required): among the causes, a key the shipped
+#   2  unable to verify -- NOT a tamper signal; the updater warns, or refuses only where the
+#      operator required verification (ai_tools_entrypoint_verify__is_required), and the launch starts a session
+#      on `unpinned` alone of these tokens (launch.rule.md): among the causes, a key the shipped
 #      keyring does not hold (NO_PUBKEY) or holds as expired or revoked (EXPKEYSIG, REVKEYSIG, KEYREVOKED), the rotation
 #      case, and a signature file holding more than one signature
 # gpgv's status lines decide the signature's status through ai_tools_openpgp__evaluate_gpgv_status (openpgp.lib.sh).
@@ -50,8 +51,8 @@ source "${BASH_SOURCE[0]%/*}/conf.lib.sh" 2>/dev/null || true
 # whose functions are root-only. One record the report can read is worth more than a record filed next to the code
 # that writes it.
 : "${AI_TOOLS_ENTRYPOINT_LABEL_DIR:=/var/opt/ai-tools/state/entrypoint-label.d}"
-# The third record, written where a reconciliation left a pin that no longer describes the installed binary: one that
-# refused to re-record an entrypoint, and one that could not verify a new release. Either leaves the pin as it was,
+# The third record, written where a reconciliation left a pin that no longer describes the installed binary: one
+# that refused to re-record an entrypoint, and one that could not verify a new release. Either leaves the pin as it was,
 # which is exactly what makes the next launch refuse -- and a pin left standing still reads green in both status
 # reports. The mark is what turns that silent state into a reported one, and its REASON words the launch's refusal.
 : "${AI_TOOLS_ENTRYPOINT_STALE_DIR:=/var/opt/ai-tools/state/entrypoint-stale.d}"
@@ -112,8 +113,8 @@ ai_tools_entrypoint_verify__get_release_manifest_url() {
 #   the manifest lists for that platform. Reads the passed string only -- no filesystem, no network -- and accepts
 #   the result only in exactly the 64-hex shape a SHA-256 has, so malformed JSON, an absent platform, or a crafted value
 #   yields an EMPTY STRING rather than a checksum that could match a crafted binary. jq is the parser (a hard dependency
-#   of the agent packages that declare these fields); its absence is reported by the caller as "unable to verify", never
-#   as a mismatch.
+#   of the agent packages that declare these fields); its absence is reported by the caller as "unable to verify",
+#   never as a mismatch.
 ai_tools_entrypoint_verify__get_release_manifest_checksum() {
     local manifest_json="${1:-}" platform_key="${2:-}" checksum
     [[ -n "${manifest_json}" && -n "${platform_key}" ]] || return 1
@@ -129,7 +130,7 @@ ai_tools_entrypoint_verify__get_release_manifest_checksum() {
 #     ok         both present and equal
 #     mismatch   both present and different -- the tamper signal, status 1
 #     unpinned   no expected value: no run has verified this entrypoint yet, status 2
-#     unreadable no observed value: the entrypoint could not be hashed, status 2
+#     unreadable no observed value: the entrypoint could not be hashed, status 2; the launch refuses it
 #   Absence is never a mismatch: a missing pin and a modified binary are different facts with
 #   different remedies. Unit-tested over the truth table.
 ai_tools_entrypoint_verify__evaluate_pin() {
@@ -155,9 +156,9 @@ ai_tools_entrypoint_verify__evaluate_observed_pin() {
     local pinned_version="${1:-}" pinned_sha="${2:-}" installed_version="${3:-}" installed_sha="${4:-}"
     [[ "${installed_sha}" =~ ^[0-9a-f]{64}$ ]] || { printf 'unreadable'; return 2; }
     [[ "${pinned_sha}" =~ ^[0-9a-f]{64}$ ]]    || { printf 'pin';        return 0; }
-    # A pin whose version the reader does not return (an empty first argument) is decided by its bytes alone: with no
-    # version to tell a release from a rewrite, a different checksum is refused. Reading it as a new version would
-    # re-record any change.
+    # A pin whose version the reader does not return (an empty first argument) is decided by its bytes alone:
+    # with no version to tell a release from a rewrite, a different checksum is refused. Reading it as a new version
+    # would re-record any change.
     if [[ -n "${pinned_version}" && "${pinned_version}" != "${installed_version}" ]]; then
         printf 'pin'; return 0
     fi
@@ -171,8 +172,9 @@ ai_tools_entrypoint_verify__evaluate_observed_pin() {
 #   for the agent, or empty. The checksums decide first, as the launch's own verdict
 #   (ai_tools_entrypoint_verify__evaluate_pin) does, so the token states what the next launch reads. Echoes,
 #   at status 0:
-#     unreadable        the installed entrypoint could not be hashed: the launch reads it as unpinned, and the mark is
-#                       left as it is
+#     unreadable        the installed entrypoint could not be hashed as root, nor can the launch hash it: the launch
+#                       refuses it where a pin stands and reads it as unpinned where none does; the mark is left as it
+#                       is
 #     unpinned          no pin: the launch starts the session unless verification is required; no mark stands, or
 #                       a `release-unverified` one, which no longer describes the launch and is cleared
 #     unpinned-standing no pin, and the mark of a changed binary or a signature failure stands: it is left as it is,
@@ -277,8 +279,8 @@ _ai_tools_entrypoint_verify__get_record_path() {
     printf '%s/%s' "${dir}" "${agent}"
 }
 
-# _ai_tools_entrypoint_verify__write_record <path> <dir> : write stdin to <path>, creating <dir> if absent. ROOT ONLY,
-#   and refused rather than left to fail on EACCES, so a caller can tell "not permitted" from "the directory is
+# _ai_tools_entrypoint_verify__write_record <path> <dir> : write stdin to <path>, creating <dir> if absent. ROOT
+#   ONLY, and refused rather than left to fail on EACCES, so a caller can tell "not permitted" from "the directory is
 #   missing". Written to a temp file and renamed, so a reader never sees a partial record. World-readable: what these
 #   records hold is a published checksum and a label outcome, neither a secret, and the launch shim reads the pin
 #   as the sandbox account. A missing directory is created at the mode the package ships it with, 0755 root:root. Path
@@ -293,7 +295,9 @@ _ai_tools_entrypoint_verify__write_record() {
         || { _ai_tools_entrypoint_verify__warn "cannot create ${dir}"; return 1; }
     tmp="$(mktemp "${path}.XXXXXX" 2>/dev/null)" || return 1
     cat > "${tmp}" 2>/dev/null || { rm -f -- "${tmp}"; return 1; }
-    chmod 0644 "${tmp}" 2>/dev/null || true
+    # mktemp creates the file at 0600, which the shim cannot read, so a failed chmod is a record this write did not
+    # make.
+    chmod 0644 "${tmp}" 2>/dev/null || { rm -f -- "${tmp}"; return 1; }
     mv -f -- "${tmp}" "${path}" 2>/dev/null || { rm -f -- "${tmp}"; return 1; }
     return 0
 }
@@ -372,8 +376,8 @@ ai_tools_entrypoint_verify__read_stale_field() {
     _ai_tools_entrypoint_verify__read_pin_field "${record}" "${2:-}"
 }
 
-# _ai_tools_entrypoint_verify__read_pin_field <pin-file> <key> : read one field defensively. A symlink is refused (the
-#   pin directory is root-owned, so one is a tamper attempt, not a layout), the read is bounded, and the value must
+# _ai_tools_entrypoint_verify__read_pin_field <pin-file> <key> : read one field defensively. A symlink is refused
+#   (the pin directory is root-owned, so one is a tamper attempt, not a layout), the read is bounded, and the value must
 #   match the key's own shape or it reads as absent. Same discipline as ai_tools_services__read_stamp_field, kept local
 #   because this file is sourced by the launch path and should not pull in the systemd-unit registry to read one line.
 _ai_tools_entrypoint_verify__read_pin_field() {
@@ -388,8 +392,8 @@ _ai_tools_entrypoint_verify__read_pin_field() {
 
 # _ai_tools_entrypoint_verify__is_field_valid <value> : succeed when <value> has the shape one pin field accepts --
 #   alphanumerics and `:+._-`, 1 to 64 characters. The writers clamp to this same shape (a version outside it is
-#   recorded as `unknown`), so every value a pin holds is one its readers return: a recorded version the reader could
-#   not return would compare as absent and turn every later reconcile into a re-pin.
+#   recorded as `unknown`), so every value a pin holds is one its readers return: a recorded version the reader
+#   could not return would compare as absent and turn every later reconcile into a re-pin.
 _ai_tools_entrypoint_verify__is_field_valid() { [[ "${1:-}" =~ ^[A-Za-z0-9:+._-]{1,64}$ ]]; }
 
 # ai_tools_entrypoint_verify__read_pin <agent> : print the SHA-256 recorded for that agent, or an empty string.
@@ -399,6 +403,35 @@ ai_tools_entrypoint_verify__read_pin() {
     checksum="$(_ai_tools_entrypoint_verify__read_pin_field "${pin}" SHA256)" || return 1
     [[ "${checksum}" =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '%s' "${checksum}"
+}
+
+# ai_tools_entrypoint_verify__can_read_or_confirm_record_absent <record> : succeed when this account can read <record>
+#   or confirm it absent. A record is present while `-e` or `-L` holds, so a dangling symlink is present
+#   and not readable. Both tests are false under a directory this account cannot search, which ai-tools-records(5) keeps
+#   apart from an absent record: the walk goes from the record's directory to its nearest existing ancestor,
+#   and where this account can search that ancestor it can list every entry under it. The launch reads a pin as absent
+#   only through this predicate, and `ai-tools status` reads its records through it: the state root is closed
+#   to a non-operator, whose report then reads `?` for each record rather than an absent one.
+ai_tools_entrypoint_verify__can_read_or_confirm_record_absent() {
+    local record="${1:-}" dir
+    [[ -n "${record}" ]] || return 1
+    dir="${record%/*}"
+    while [[ -n "${dir}" && ! -e "${dir}" ]]; do dir="${dir%/*}"; done
+    [[ -x "${dir:-/}" ]] || return 1
+    [[ ( ! -e "${record}" && ! -L "${record}" ) || -r "${record}" ]]
+}
+
+# ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit <agent> : succeed when the agent's pin is a regular
+#   file, not a symlink, carrying the read bit for others, the mode the writer gives it. Root reads a pin this predicate
+#   refuses, and the launch, reading as the sandbox account, does not, so a reconcile that keeps a pin by its content
+#   rewrites one this predicate refuses.
+ai_tools_entrypoint_verify__is_regular_pin_with_other_read_bit() {
+    local pin mode
+    pin="$(ai_tools_entrypoint_verify__get_pin_path "${1:-}")" || return 1
+    [[ ! -L "${pin}" && -f "${pin}" ]] || return 1
+    mode="$(stat -c '%a' -- "${pin}" 2>/dev/null)" || return 1
+    [[ "${mode}" =~ ^[0-7]{3,4}$ ]] || return 1
+    (( 8#${mode} & 4 ))
 }
 
 # ai_tools_entrypoint_verify__write_pin <agent> <version> <sha256> <source-url> [inputs-digest] : record a verified
@@ -427,8 +460,8 @@ ai_tools_entrypoint_verify__write_pin() {
 #   or `node_modules/@<scope>/<name>`, within six directories of the entrypoint -- deep enough for an entrypoint several
 #   directories inside its package (Claude Code's is `<pkg>/bin/claude.exe`, codex's vendored binary
 #   `<pkg>/vendor/<target-triple>/bin/codex`). A path that does not reach such a boundary -- a copy of the binary
-#   at the version directory's `bin/`, left where a copy of the tree replaced npm's symlink with its target -- does not
-#   hold a package, so nvm's own `package.json` at the toolchain root is never read as an agent's.
+#   at the version directory's `bin/`, left where a copy of the tree replaced npm's symlink with its target --
+#   does not hold a package, so nvm's own `package.json` at the toolchain root is never read as an agent's.
 _ai_tools_entrypoint_verify__find_package_root() {
     local dir="${1%/*}" parent parent_name _hop
     for _hop in 1 2 3 4 5 6; do
@@ -449,10 +482,10 @@ _ai_tools_entrypoint_verify__find_package_root() {
 #   can rewrite), in isolated mode (`-I`): the current directory is off the import path, so a `json.py` in a project
 #   the reader was run from is not what `import json` loads, and no PYTHON* variable of the caller's environment reaches
 #   it. The file is opened without following a symlink, the descriptor is checked to be a regular file of at most 64
-#   KiB, and that descriptor is what is read -- so a symlink, a fifo, or a file swapped in after the check is not
-#   the input -- then parsed as JSON, with the top-level `version` alone taken and a document that is not an object
-#   refused. The version comes first, since it is never empty while the name may be. A tab, a newline and any byte
-#   outside printable ASCII in either field become `?`, so the two fields stay two.
+#   KiB, and that descriptor is what is read -- so a symlink, a fifo, or a file swapped in after the check
+#   is not the input -- then parsed as JSON, with the top-level `version` alone taken and a document
+#   that is not an object refused. The version comes first, since it is never empty while the name may be. A tab,
+#   a newline and any byte outside printable ASCII in either field become `?`, so the two fields stay two.
 _ai_tools_entrypoint_verify__read_package_fields() {
     [[ -x /usr/bin/python3 ]] || return 1
     /usr/bin/python3 -I - "$1" <<'PY'
@@ -497,18 +530,20 @@ PY
 
 # ai_tools_entrypoint_verify__read_installed_version <entrypoint> [<npm-package>] : print the version the package
 #   holding <entrypoint> declares, or an empty string. The package is the one
-#   _ai_tools_entrypoint_verify__find_package_root finds, and its own `package.json` is the one read: a package without
-#   a manifest prints an empty string rather than the version of a package enclosing it. Where <npm-package> is given,
-#   the manifest's `name` must equal it, so a caller that knows which package it asked about is not answered
-#   for another. One reader serves every agent's layout, so the two callers -- the pin and the launch banner -- cannot
-#   disagree about what version an entrypoint is.
+#   _ai_tools_entrypoint_verify__find_package_root finds, and its own `package.json` is the one read: a package
+#   without a manifest prints an empty string rather than the version of a package enclosing it. Where <npm-package> is
+#   given, the manifest's `name` must equal it, so a caller that knows which package it asked about is not answered
+#   for another. One reader serves every agent's layout, so the two callers -- the pin and the launch banner --
+#   cannot disagree about what version an entrypoint is.
 #
 #   The value comes from a file the SANDBOX account owns and reaches the operator's terminal, the journal and a pin
-#   record, so it is accepted only in a clamped shape: `MAJOR.MINOR.PATCH`, optionally with a `-`/`+` suffix
-#   of alphanumerics, dots and hyphens, never containing `..`, and within the length a pin field accepts
-#   (_ai_tools_entrypoint_verify__is_field_valid). That accepts a platform package's own spelling
-#   (`0.154.0-linux-x64`) while excluding every character an escape sequence or a path traversal needs -- the suffix
-#   matters because the version also fills the `{version}` slot of a release-manifest URL.
+#   record, so it is accepted only in a clamped shape: `MAJOR.MINOR.PATCH`, optionally with a leading `v` and
+#   a `-`/`+` suffix of alphanumerics, dots and hyphens, never containing `..`, and within the length a pin field
+#   accepts (_ai_tools_entrypoint_verify__is_field_valid). That accepts a platform package's own spelling
+#   (`0.154.0-linux-x64`) while excluding every character an escape sequence or a path traversal needs. The `{version}`
+#   slot of a release-manifest URL takes the plain `MAJOR.MINOR.PATCH` alone, which
+#   ai_tools_entrypoint_verify__get_release_manifest_url checks again, so a version with a prefix or a suffix reads
+#   there as unable to verify.
 ai_tools_entrypoint_verify__read_installed_version() {
     local entrypoint="${1:-}" expected_name="${2:-}" package_root fields declared_name declared_version
     [[ -n "${entrypoint}" ]] || return 0
@@ -530,18 +565,24 @@ ai_tools_entrypoint_verify__read_installed_version() {
 #   is a no-op at an already-installed version, so reprovisioning leaves the modified file exactly where it is
 #   and the host goes on refusing with no explanation. Removing this directory is what makes the next
 #   `atr admin system bootstrap` fetch the package again. One reader, so the launch refusal and the relabel
-#   helper name the same path.
+#   helper name the same path, each in a removal run as the sandbox account, for the reason updater.rule.md gives
+#   with the remedy.
 #
 #   The entrypoint path and the package name reach a terminal inside a command carrying `rm -rf`, so each is
 #   clamped: the version directory must be absolute and `..`-free, and the package name only to the shape npm gives one.
+#   The path is printed as one shell word: an interior directory of the entrypoint path is the sandbox account's to
+#   name, so the whole path is held to letters, digits and `._/@-`, which carry no whitespace, glob or shell
+#   metacharacter.
 ai_tools_entrypoint_verify__find_package_dir() {
-    local entrypoint="${1:-}" package="${2:-}" version_dir
+    local entrypoint="${1:-}" package="${2:-}" version_dir package_dir LC_ALL=C
     [[ -n "${entrypoint}" && -n "${package}" ]] || return 1
     [[ "${entrypoint}" == */lib/node_modules/* ]] || return 1
     version_dir="${entrypoint%%/lib/node_modules/*}"
     [[ "${version_dir}" == /* && "${version_dir}" != *..* ]] || return 1
     [[ "${package}" =~ ^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+$ ]] || return 1
-    printf '%s/lib/node_modules/%s' "${version_dir}" "${package}"
+    package_dir="${version_dir}/lib/node_modules/${package}"
+    [[ "${package_dir}" =~ ^/[A-Za-z0-9._/@-]+$ ]] || return 1
+    printf '%s' "${package_dir}"
 }
 
 # ai_tools_entrypoint_verify__write_observed_pin <agent> <version> <sha256> : record what is installed, for an agent
@@ -770,11 +811,23 @@ ai_tools_entrypoint_verify__is_required() {
 }
 
 # ai_tools_entrypoint_verify__check <agent> <entrypoint> : the launch-side gate. Hash the entrypoint and compare it
-#   to the agent's pin. Echoes the verdict token and returns the status contract. It does not reach the network, read
-#   a key, or need privilege, so it runs as the sandbox account on the launch path.
+#   to the agent's pin. Echoes the verdict token and returns the status contract: the tokens
+#   of ai_tools_entrypoint_verify__evaluate_pin, and `pin-unreadable`, status 2, for a pin `read_pin` does not return
+#   and ai_tools_entrypoint_verify__can_read_or_confirm_record_absent does not confirm absent -- a symlink, a dangling
+#   link, an unreadable file, an `SHA256` the field check refuses, or a pin under an unsearchable directory. `unpinned`
+#   is a pin confirmed absent alone, which is the verdict the launch may start a session on. It does not reach
+#   the network, read a key, or need privilege, so it runs as the sandbox account on the launch path.
 ai_tools_entrypoint_verify__check() {
-    local agent="${1:-}" entrypoint="${2:-}" expected observed
+    local agent="${1:-}" entrypoint="${2:-}" expected observed pin
     expected="$(ai_tools_entrypoint_verify__read_pin "${agent}" || true)"
+    if [[ -z "${expected}" ]]; then
+        pin="$(ai_tools_entrypoint_verify__get_pin_path "${agent}" 2>/dev/null || true)"
+        if [[ -z "${pin}" || -e "${pin}" || -L "${pin}" ]] \
+                || ! ai_tools_entrypoint_verify__can_read_or_confirm_record_absent "${pin}"; then
+            printf 'pin-unreadable'
+            return 2
+        fi
+    fi
     observed="$(ai_tools_entrypoint_verify__calculate_sha256 "${entrypoint}" || true)"
     ai_tools_entrypoint_verify__evaluate_pin "${expected}" "${observed}"
 }

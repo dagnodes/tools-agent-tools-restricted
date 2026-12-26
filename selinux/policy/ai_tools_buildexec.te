@@ -24,8 +24,8 @@ require {
     type ai_tools_project_build_t;
 }
 
-# Execute a native host or R2R-mapped assembly from the build output. execute_no_trans keeps it in ai_tools_t (no
-# entrypoint elsewhere); execmod covers an R2R image relocated in place; map is the executable file mapping (already
+# Execute a native host or R2R-mapped assembly from the build output. execute_no_trans keeps it in ai_tools_t
+# (no entrypoint elsewhere); execmod covers an R2R image relocated in place; map is the executable file mapping (already
 # base-granted on this writable type, listed for completeness). ai_tools_project_t is deliberately absent: a git hook,
 # `./configure`, or a Makefile recipe's script stays non-executable with this group loaded.
 allow ai_tools_t ai_tools_project_build_t:file { map execute execute_no_trans execmod };

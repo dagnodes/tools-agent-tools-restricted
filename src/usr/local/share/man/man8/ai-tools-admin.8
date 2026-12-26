@@ -86,9 +86,11 @@ Claiming a project needs a third fact this command cannot write: a general
 .BR sudo (8)
 grant, which the host's own sudoers decides.
 .B "operators add"
-reports which of the two shapes the enrolment produced \(em an account that
-can claim projects as well as launch sessions, or one that launches sessions
-on projects another operator claimed for it with
+asks sudo whether the account may run
+.IR ai\-tools\-lockdown ,
+the first helper checked when claiming a project, and reports the answer.
+Where sudo refuses it, the report gives the command another operator claims
+a project for the account with,
 .BR "atr projects claim \-\-for" .
 .PP
 Group membership applies to new login sessions, so an operator enrolled from
@@ -216,7 +218,7 @@ upgrade, or a watcher that was down \(em and when either
 .B status
 or
 .B "atr status"
-reports an entrypoint unverified or not labelled.
+reports an entrypoint unverified, unreadable or not labelled, or a pin unreadable.
 .B status
 answers from the labels themselves, where
 .B "atr status"
@@ -473,6 +475,15 @@ an rpm upgrade parks, and the
 a from-source install leaves beside a kept file that differs from its copy.
 Where a file has a copy of each kind, the newer one by modification time is
 the reference, and each file's block names which route left it.
+A copy is read only where it is root's regular file with one link, writable
+by no group or other account, under directories root holds; the file beside
+it takes the same test.
+Any other entry under a copy's name is reported with its owner and type and is
+not read, and a file that fails the test is reported and not read, merged or
+migrated, its copies kept; an
+.I operator.conf
+that fails it also holds back the provider-name rewrite, the registry
+migration and the shared-asset report, which read it.
 A file or copy dated after the system clock means the clock is behind, so the
 command names the clock as the first thing to set and does not compare
 a file until it is.
@@ -500,25 +511,43 @@ credential; the report names the options it lacks, the keys you set, and
 whether the comments differ.
 Its merge command opens your file beside its
 .I .rpmnew\-merge
-copy, the package copy with every value your file sets carried in, written
-readable by root alone beside the
+copy, the package copy with every value your file sets carried into its own
+line for that key, written readable by root alone beside the
 .IR .rpmnew ,
 so the comparison shows what the new version changed rather than each value
 you chose.
-It is removed once no merge is pending for it; a merge copy another account
-owns is left as it is.
-A copy that differs only in your values is offered for removal without
-a merge.
+A run that could list every copy removes a merge copy it does not use, and
+keeps one whose file it could not compare; a merge copy another account owns
+is left as it is.
+Where writing the merge copy at that name fails, the merge opens the
+package copy as shipped and the report names why.
 The merge confirms and writes a dated backup before changing anything.
-Each file closes by naming its reference copy
-as yours to delete, and prints the command that deletes it only when your
-file mentions every option the copy documents and carries the same comments.
+It leaves the file as it is and fails at exit 1 where the file or a copy
+changed while the question waited, or the backup could not be written.
+A copy is spent where it does not add an option, a comment or a setting to your
+file: one identical to the file,
+one that differs only in your values, quoted or not, and a
+.I settings.json
+copy the file matches once its hooks are merged.
+One question per run lists each spent copy with the older copies it
+supersedes, default yes, and removes them, the newest last; answered no, it
+prints their removals.
+A file that changed, or whose copies changed, after its block compared
+them, keeps every copy not yet removed, and the command names the copies it
+removed and asks for a second run.
+Each other copy is kept, and its block closes with its removal, the older copies
+first, for when your merge is done; a copy whose comments or layout alone differ,
+an inline comment or the spacing around
+.B =
+on a line among them, is kept the same way.
 A copy dated before the installation is named as an earlier version's
 template, and the dated
 .I .bak
 and
 .I .shipped
-copies kept beside the configuration files are listed.
+copies kept beside the configuration files are listed; a
+.I .shipped
+copy of a file the run did not compare is listed without its removal.
 Whether or not a copy is waiting, the command rewrites each provider list in
 .BR ai-tools-operator.conf (5)
 that an earlier release wrote with bare names:
@@ -593,12 +622,23 @@ through
 .BR sudoedit (8),
 so the merge tool runs as you rather than as root; where no
 .I .rpmnew
-is waiting, the first command recreates it from the shipped copy.
+is waiting once the cleanup has run, the first command recreates it from the
+shipped copy, and a kept one that does not contain every missing key is named
+for its own merge first.
 It does not edit the file.
+Every path in a printed command is quoted for a shell, and a command is
+printed only where no other account can swap or create the name it acts on;
+any other entry is named for review with its type, its owner and the reason
+no command is printed, and a list of removals ends at that entry.
+Where a walk of the configuration directories, a reading of the managed
+files or of the shared assets did not complete, the run does not ask the
+removal question or print a removal command, and keeps every copy; a file whose copies
+it could not read in order keeps its copies the same way.
 Idempotent, and leaves every file as it is when no baseline copy
 is waiting.
-Exits 0 when no file is left to act on, 4 while one is, and 1 when a merge it
-was asked to make failed; a copy identical to its file counts as clean.
+Exits 1 when a merge, a migration or a removal it made failed, 5 when a reading
+did not complete, 4 while something is left to merge, remove or fix, and 0
+otherwise, the last line naming which.
 .RS
 .TP
 .B \-\-check
@@ -610,6 +650,9 @@ Exits 0 with no row, 4 when a row needs attention, and 5 when a source could
 not be read, so a
 .BR cron (8)
 job mails only a host that needs you.
+A package transaction runs the check once its packages are in place and prints
+one line: the subjects that need you, the ones it could not check, or that the
+check did not complete.
 Each row's
 .I subject
 is the file or directory the finding is about,
@@ -631,7 +674,8 @@ A finding that needs attention makes the command exit 4:
 .B hook\-missing
 and
 .B hook\-repeated
-(a hook declaration the merge would add or remove),
+(a hook declaration the merge would add or remove, one row per event and
+command, the repeats counted),
 .B rule\-missing
 (a permission rule the package copy of
 .I settings.json
@@ -650,6 +694,12 @@ entry the file lacks),
 (the sudoers grant changed),
 .B rpmnew\-orphan
 (a package copy whose file is gone),
+.B copy\-untrusted
+(an entry under a copy's name that is not root's regular file under
+directories root holds, with its owner and type, and not read),
+.B hook\-differs
+(a hook the copy declares under another matcher or with another attribute
+value, which the merge does not change, naming each),
 .B asset\-missing
 (a shipped skill, subagent, or orientation text not seeded),
 .B asset\-unlinked
@@ -660,6 +710,14 @@ entry the file lacks),
 .B list\-unmigratable
 (a name in a provider list that does not match any installed manifest or rule
 set, to edit by hand),
+.B list\-invalid
+(a provider list the grammar refuses, which reads as the empty list: an
+.B AI_TOOLS_FILTERS
+list turns filtering off, and an
+.B AI_TOOLS_AGENTS
+or
+.B AI_TOOLS_INTEGRATIONS
+list refuses every launch),
 .B registry\-unmigrated
 (an operator's
 .I ~/.config/ai\-tools/allowed\-projects
@@ -672,8 +730,8 @@ reason as
 .IR DETAIL ).
 An
 .B error
-row (a check that could not run, or a collector that failed, with the check
-named as
+row (a check that could not run, a walk or a collector that failed, or a file
+the copy test refuses, with the check named as
 .I ITEM
 and the reason as
 .IR DETAIL )
@@ -788,10 +846,16 @@ A missing directory is created under an existing parent.
 The states it does not repair are each printed as a refused line naming the
 remedy: a package file whose content differs from its package or could not be
 verified, a regular file at another owner or writable by an account its row
-does not name (a package file reinstalled; any other file reviewed and
-restored by hand), a missing file or link, an entry of another
-type where a directory or a file belongs, and a row under an ancestor that is
-not at its row after its own step.
+does not name (a package file reinstalled; a file under a directory the layout
+does not hold out of the sandbox account's reach reviewed, naming that
+directory, and where the directory is not a row the run read, the reconcile
+run again once what declares it, such as an agent manifest, is restored or
+corrected; a file whose name that account can replace moved aside to the next
+free dated backup name, or removed where rpm verified its bytes as the
+package's, and placed again once every session has ended, or reviewed where no
+dated name could be chosen; any other file reviewed and restored by hand),
+a missing file or link, an entry of another type where a directory or a file
+belongs, and a row under an ancestor that is not at its row after its own step.
 Each change is one line in the journal under the tag
 .B ai\-tools\-layout
 and in
@@ -1207,7 +1271,9 @@ A report could not read one of its sources, so its findings are incomplete
 the
 .B assets
 commands,
-.BR "system post\-upgrade \-\-check" ,
+.B "system post\-upgrade"
+with or without
+.BR \-\-check ,
 and the
 .B "system layout"
 commands).

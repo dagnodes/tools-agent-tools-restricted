@@ -47,6 +47,9 @@ Examples:
 - `ai-tools-run.sh` → `run`
 - `nvm-update.sh` → `nvm_update`
 
+The CLI, `ai-tools.sh`, is the one file named for the project alone, so its names do not take a module part:
+`_ai_tools__<member>` and `_AI_TOOLS__<NAME>`. A search for `_ai_tools__` finds the CLI's names and no other file's.
+
 A module name must be unique among files that can share a shell. Libraries live in one directory. When an executable's
 derived name would match a library it sources, choose a different module name before using the module form.
 
@@ -62,8 +65,8 @@ derived name would match a library it sources, choose a different module name be
   Tests may.
 - Any name accessed by another production file must use the public form. The defining library assigns each global
   before any read on every code path, so an inherited environment value is never used.
-- A library loads another library by sourcing it or by testing for the public function it calls (`declare -F`). Do not
-  read another library's load guard.
+- A library loads another library by sourcing it or by testing for the public function it calls (`declare -F`).
+  Do not read another library's load guard.
 - External interfaces keep their existing names (operator files, man pages, journal fields).
 
 ## Member naming
@@ -105,7 +108,7 @@ Reserve `_locked` for a function that requires the caller to hold a lock; docume
 its own lock keeps the operation name and documents its locking behaviour.
 
 Spell words in full. Keep these established short terms: `acl`, `dir`, `fcontext`, `fd`, `id`, `jq`, `kv`, `npm`, `nvm`,
-`sha256`, `toml`, `tsv`, `tty`, `uid`.
+`sha256`, `stderr`, `toml`, `tsv`, `tty`, `uid`.
 
 ## Exceptions
 
@@ -114,13 +117,17 @@ Spell words in full. Keep these established short terms: `acl`, `dir`, `fcontext
 | `ai_tools_conf__allowlist_<verb>` | `ai-tools.sh` composes the name from the verb an operator typed; the family shares one stem. |
 | `ai_tools_log__<level>`, `ai_tools_msg__<class>`, a module's own `_warn` and `_notice` | Emitters are named for the class of message they produce (`info`, `warn`, `headline`), and a module's emitter for one situation adds it: `_ai_tools_toolchain__notice_state_left`. |
 | `ai_tools_launch_hook__append_args` | Contract of the `launch.d` seam. Every hook defines it. The wrapper sources only the launching agent's hook, calls it, and execs, so one definition exists per shell. |
+| A stub of a `log.lib.sh` or `msg.lib.sh` function a production file defines where the library did not load | It carries the library's name so the call sites do not change, and is defined only on the branch where the load failed. A stub of a verification or trust function is outside this row. |
 | The functions and globals a file under `tests/` defines for itself (`pass`, `fail`, `mktestdir`, `TESTDIR`) | The harness's functions are the vocabulary of every assertion, and a library's names carry the prefix, so a test's own name does not replace one. A test defines a module-form name only to stub the library function of that name, and its environment variables keep the external form (`AI_TOOLS_TEST_STRICT`). |
 
 ## Deferred
 
-Executable globals take the module form `AI_TOOLS_<MODULE>__<NAME>`, with the module derived from the executable's name.
-This ensures that a later change which sources a file into an executable does not alter that executable's naming.
+Executable functions and globals take the module form, `ai_tools_<module>__<member>` and `AI_TOOLS_<MODULE>__<NAME>`,
+with the module derived from the executable's name. This ensures that a later change which sources a file
+into an executable does not alter that executable's naming.
 
-Until that change lands, executables may keep unprefixed globals (for example `SANDBOX_ROOT` in `ai-tools.sh`).
-The first step of the change settles the executables whose derived name matches a library (`ai-tools-relabel.sh`
-and `relabel.lib.sh`). Prefixed executable constants already use the form (`AI_TOOLS_RUN__LIB_DIR`).
+Until that change lands, executables may keep the unprefixed functions and globals they define (for example `die`
+in `ai-tools-bootstrap.sh` and `SANDBOX_ROOT` in `ai-tools.sh`). A function added to an executable takes the module form
+at once. The first step of the change settles the executables whose derived name matches a library
+(`ai-tools-relabel.sh` and `relabel.lib.sh`). Prefixed executable constants already use the form
+(`AI_TOOLS_RUN__LIB_DIR`).

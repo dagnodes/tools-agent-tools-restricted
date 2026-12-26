@@ -12,10 +12,11 @@
 # for a fully operator-owned tree (a complete, ACL-independent backup).
 #
 # The walk is two-phase: collect, then apply. An empty hand-back set is reported as exactly that before any change;
-# otherwise ONE confirmation covers the whole set (count + a sample with owner/group/mode), and each path is applied
+# otherwise ONE confirmation covers the whole set (count + a sample with owner/group/mode, and, where the set holds
+# a directory, the condition under which ai-tools-chown keeps a directory's mask), and each path is applied
 # via `ai-tools-chown --yes` so the per-path prompt never fires inside the batch. What the children print on stderr is
 # folded and printed once with a ` (N paths)` count (_fold_child_messages), and a run a signal stops reports what it
-# handed back before the stop (_stop_on_signal).
+# handed back before the stop (_stop_on_signal). A child that exits non-zero makes the run exit 1 after its tally.
 #
 # Runs as root via sudo under `atr projects handback` (no-NOPASSWD, like ai-tools-setfacl); root is required to chown
 # files the projects user does not own.
@@ -129,8 +130,8 @@ declare -a expr=( "${canonical}" -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]
                   '(' -type f -o -type d ')' -user "${SANDBOX_USER}" -print0 )
 
 # Two-phase: collect first, so a run with no path to hand back says so and stops before any change, and a run with work
-# confirms ONCE for the whole set -- ai-tools-chown --yes then applies each path without re-asking (one question, not
-# one per .git object). The sample carries owner/group/mode columns so what is about to change is visible up front.
+# confirms ONCE for the whole set -- ai-tools-chown --yes then applies each path without re-asking (one question,
+# not one per .git object). The sample carries owner/group/mode columns so what is about to change is visible up front.
 declare -a paths=()
 while IFS= read -r -d '' path; do
     paths+=("${path}")
@@ -142,24 +143,38 @@ if (( ${#paths[@]} == 0 )); then
     exit 0
 fi
 
-warn "${#paths[@]} agent-owned path(s) under ${canonical}, e.g.:"
+paths_counted="${#paths[@]} agent-owned paths"; (( ${#paths[@]} != 1 )) || paths_counted="1 agent-owned path"
+warn "${paths_counted} under ${canonical}, including:"
 for path in "${paths[@]:0:3}"; do
     read -r og m < <(stat -c '%U:%G %a' "${path}" 2>/dev/null) || { og='?'; m='?'; }
     printf '  %-18s %-4s %s\n' "${og}" "${m}" "$(ai_tools_log__sanitize "${path}")" >&2
 done
 (( ${#paths[@]} > 3 )) && printf '  ... and %d more\n' "$(( ${#paths[@]} - 3 ))" >&2
+# The condition ai-tools-chown's own preview states for a directory, which the batch's `--yes` children do not print,
+# and what it costs the agent, stated where the set holds a directory.
+for path in "${paths[@]}"; do
+    if [[ -d "${path}" && ! -L "${path}" ]]; then
+        printf '\n%s\n%s\n%s\n%s\n\n' \
+            "Directories are normally handed back with group permissions set to rwx." \
+            "The existing ACL mask is preserved if raising it would grant additional" \
+            "permissions to another account or group, or if the ACL cannot be verified." \
+            "In those cases, the agent may lose write access to the directory." >&2
+        break
+    fi
+done
 
 # Default yes: handing agent-written files back to their operator is the reclaim's whole point, so Enter (and a no-tty
 # batch run) proceeds; n leaves ownership as it stands.
-if ! ai_tools_msg__confirm "Hand back all ${#paths[@]} path(s)?" y; then
+hand_back_question="Hand back all ${#paths[@]} paths?"; (( ${#paths[@]} != 1 )) || hand_back_question="Hand back 1 path?"
+if ! ai_tools_msg__confirm "${hand_back_question}" y; then
     warn MSG-T9M5 "declined; ownership left as it stands"
     ai_tools_log__coded info "${_warn_code}" "reclaim: declined for ${canonical}" \
         "AI_TOOLS_RESULT=refused"
     exit 0
 fi
 
-# The children's messages, folded across the run: the number of children that wrote each one, and the order each
-# was first written in. Storage grows with the number of distinct messages, not with the number of paths.
+# The children's messages, folded across the run: the number of children that wrote each one, and the order each was
+# first written in. Storage grows with the number of distinct messages, not with the number of paths.
 declare -A CHILD_MESSAGE_COUNT=()
 declare -a CHILD_MESSAGES_IN_ORDER=()
 
@@ -189,8 +204,8 @@ _fold_child_messages() {
     done
 }
 
-# _print_folded_child_messages : print to stderr each folded message once, in the order first written, with
-#   ` (N paths)` after one that N children wrote, N > 1.
+# _print_folded_child_messages : print to stderr each folded message once, in the order first written, with ` (N paths)`
+#   after one that N children wrote, N > 1.
 _print_folded_child_messages() {
     local message count
     for message in "${CHILD_MESSAGES_IN_ORDER[@]}"; do
@@ -200,8 +215,8 @@ _print_folded_child_messages() {
     done
 }
 
-# _stop_on_signal <status> : a run interrupted part-way still reports what it did: the messages folded so far, and
-#   the number of paths handed back before the signal, then exits <status>. Called where the loop reads stop_status,
+# _stop_on_signal <status> : a run interrupted part-way still reports what it did: the messages folded so far,
+#   and the number of paths handed back before the signal, then exits <status>. Called where the loop reads stop_status,
 #   never from a trap: bash runs a trap once the command in flight completes, which for a child is between its
 #   assignment and its count.
 _stop_on_signal() {
@@ -217,15 +232,15 @@ _stop_on_signal() {
 # Count CONFIRMED handbacks (ai-tools-chown exit 0), not attempts: a path that stopped being @SANDBOX_USER@-owned
 # between the collect and apply phases is a legitimate skip, and reporting it as handed back would overstate
 # what changed. A non-zero tally is surfaced, not hidden. Each child's stderr is captured on its own, its stdout left
-# on the terminal, and folded (_fold_child_messages) into what is printed ahead of the tally. A signal traps into
-# stop_status alone, and the loop reads it ahead of each child. Bash runs a trap between two commands, so a signal
+# on the terminal, and folded (_fold_child_messages) into what is printed ahead of the tally. A signal traps
+# into stop_status alone, and the loop reads it ahead of each child. Bash runs a trap between two commands, so a signal
 # recorded ahead of the read stops the run before the next child, and one recorded after the read -- in the command
 # that starts the child, or while the child runs -- stops the run once that child is counted and its stderr folded.
 # The read and the start are two commands, so a signal can land between them and the stop then follows one more child
 # than the signal preceded; the tally the stop prints includes every child that ran. The run waits for the child
-# in flight, one ai-tools-chown of one path.
-# The traps come off ahead of the last read, since bash runs a trap pending at `trap -` before removing it: a signal
-# recorded up to that point is read, and one after it ends the run by its default disposition.
+# in flight, one ai-tools-chown of one path. The traps come off ahead of the last read, since bash runs a trap pending
+# at `trap -` before removing it: a signal recorded up to that point is read, and one after it ends the run by its
+# default disposition.
 declare -i confirmed=0 failed=0 stop_status=0
 trap 'stop_status=130' INT
 trap 'stop_status=143' TERM
@@ -242,15 +257,17 @@ done
 trap - INT TERM
 (( stop_status )) && _stop_on_signal "${stop_status}"
 _print_folded_child_messages
+# A child that exited non-zero is a handback that did not complete, so the run exits 1 after the tally; a path a child
+# left as it was, a directory whose mask it kept among them, is its exit 0.
 if (( failed > 0 )); then
     warn MSG-J4W5 "handed back ${confirmed} path(s), ${failed} skipped/failed under ${canonical}"
     ai_tools_log__coded warning "${_warn_code}" \
         "reclaim: handed back ${confirmed} path(s), ${failed} skipped/failed under ${canonical}" \
         "AI_TOOLS_RESULT=failed"
-else
-    warn "handed back ${confirmed} path(s) under ${canonical}"
-    ai_tools_log__structured info \
-        "reclaim: handed back ${confirmed} agent-owned path(s) under ${canonical}" \
-        "AI_TOOLS_RESULT=ok"
+    exit 1
 fi
+warn "handed back ${confirmed} path(s) under ${canonical}"
+ai_tools_log__structured info \
+    "reclaim: handed back ${confirmed} agent-owned path(s) under ${canonical}" \
+    "AI_TOOLS_RESULT=ok"
 exit 0

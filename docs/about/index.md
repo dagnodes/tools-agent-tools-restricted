@@ -15,17 +15,17 @@ removed survive in git history, invisible in the working tree and one
 `git show` away for anything that can read `.git`.
 
 `ai-tools` restricts what the agent reaches on the host instead of trusting it.
-It gives the agent a different account — `ai-tools`, with no login shell and no
-password — and lets it work on the projects you claim for it. What separates
-your account from the sandbox account is ordinary filesystem permissions plus
-an SELinux type: the boundary the kernel already enforces between any two
-users.
+It gives the agent a different account — `ai-tools`, with no login shell
+and no password — and lets it work on the projects you claim for it.
+What separates your account from the sandbox account is ordinary filesystem
+permissions plus an SELinux type: the boundary the kernel already enforces
+between any two users.
 
 **The agent runs under its own identity, from its own toolchain.**
 `atr admin system bootstrap` installs Node and the agent's npm package
-into `/opt/ai-tools/.nvm`, which the sandbox account owns and whose mode does
-not grant any other account entry, so your own login cannot traverse it. You
-reach the coding agent through its wrapper
+into `/opt/ai-tools/.nvm`, which the sandbox account owns and whose mode
+does not grant any other account entry, so your own login cannot traverse it.
+You reach the coding agent through its wrapper
 at `/usr/local/bin/{coding-agent-name}`, `/usr/local/bin/claude` for Claude
 Code, which runs as you, checks what it has to check, and then drops
 to the sandbox account. A coding agent **you** installed answers to the same
@@ -72,7 +72,7 @@ arrange that improves its own position, only states that shut it down.
 | which shared skills and subagents it loads | `AI_TOOLS_ASSETS`, and each set's signature by the key its package pins | the set is not linked |
 | which files the handback may change | the sandbox account's ownership, checked again as root | the file is left as it is |
 | which names count as secrets | your `secret-patterns` file, or the shipped baseline where you have none | an unreadable file keeps the baseline, and every command that changes a tree refuses |
-| which toolchain is activated | npm registry signatures | the previous version stays |
+| which toolchain is activated | npm registry signatures (required unless `operator.conf` declares a registry that does not sign with `AI_TOOLS_REQUIRE_NPM_SIGNATURES=no`) | the previous version stays; an update that keeps Node at its version installs in place, where an agent's entrypoint pin is what holds back its new binary |
 | which agent binary may start a session | its checksum against a root-owned pin | no launch |
 
 The predicate behind each row is

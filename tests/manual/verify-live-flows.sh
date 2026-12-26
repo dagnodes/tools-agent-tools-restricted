@@ -7,9 +7,9 @@
 #
 # Why this exists alongside tests/: run.sh is invoked as root and exercises the root helpers directly with its own
 # allowlist override. The CLI runs as the OPERATOR, prompts on /dev/tty, sudo's for each root step, and writes
-# the operator's real allowlist -- none of which a root-run hermetic suite can reproduce. So this script is not
-# dispatched by run.sh and asserts what only a live run shows: that the flows complete, that a seal survives them,
-# and that what the operator is told matches what happened.
+# the operator's real allowlist -- none of which a root-run hermetic suite can reproduce. So this script
+# is not dispatched by run.sh and asserts what only a live run shows: that the flows complete, that a seal survives
+# them, and that what the operator is told matches what happened.
 #
 # It is the one file under tests/ that spells a command rather than naming it by a tests/lib/cli-spelling.sh key.
 # An operator reads this run, and copies from it: a section heading, a result line and a remedy all have to carry
@@ -27,11 +27,11 @@
 # clone area, owned by another operator, and deletes it again through projects remove. Nothing else this script does
 # reaches outside the workspace.
 #
-# Nothing installed is modified: no unit started, stopped or enabled, no package state, no control-plane file, no
-# policy, and no shared runtime state -- notably the updater's last-run stamp, which is READ and never written, because
-# a check worth having is not worth breaking the reporting of a real update run for. That bounds what it can prove:
-# a state the host does not already happen to be in is reported and skipped rather than manufactured, and the unit
-# suites cover those from the other side, against fixtures they own. The one runtime state it does move is
+# Nothing installed is modified: no unit started, stopped or enabled, no package state, no control-plane file,
+# no policy, and no shared runtime state -- notably the updater's last-run stamp, which is READ and never written,
+# because a check worth having is not worth breaking the reporting of a real update run for. That bounds what it can
+# prove: a state the host does not already happen to be in is reported and skipped rather than manufactured,
+# and the unit suites cover those from the other side, against fixtures they own. The one runtime state it does move is
 # what a session moves on every turn: section 2c runs the ownership-handback hooks for real, as the sandbox account,
 # against a fixture inside the claimed project, and the Stop sweep advances the shared sweep marker exactly
 # as a session's would.
@@ -54,9 +54,9 @@
 # It is the one section that writes OUTSIDE the workspace, and both halves of that are forced by what it is testing:
 # the tree is created as the OTHER operator, who cannot write inside this operator's home, so it goes in the shared
 # clone area (/var/opt/ai-tools/sandbox-projects, the one place on a stock install both reach) and is deleted again
-# by the projects remove that follows. That is also why it is opt-in: the tree is owned by that account, so if
-# the removal does not complete, clearing the remains needs a privilege this script deliberately never takes -- it says
-# so and prints the command.
+# by the projects remove that follows. That is also why it is opt-in: the tree is owned by that account,
+# so if the removal does not complete, clearing the remains needs a privilege this script deliberately never takes -- it
+# says so and prints the command.
 #
 # usage: tests/manual/verify-live-flows.sh [--keep] [--stop-all-drill] [--for-drill]
 #   `--keep`             leave the workspace and its registry entries in place for inspection
@@ -116,6 +116,39 @@ registry_path() {
     if [[ -e "${HOME}/.config/ai-tools/allowed-projects" ]]; then printf '%s' "${HOME}/.config/ai-tools/allowed-projects"
     else printf '%s' "${HOME}/.config/ai-tools/project-registry"; fi
 }
+# registry_state <path>: how that registry answers for <path>, through the library the launch gate reads it
+# with: enabled, disabled, excluded or absent, and invalid for a file the library refuses, its reason on stderr.
+registry_state() { ai_tools_conf__read_allowlist_state "$(registry_path)" "$1"; }
+# read_registry_bytes: print the registry and a character after it, since a capture drops the line feeds a text ends on.
+# The bytes are held in variables alone: the file lists every project the operator has.
+read_registry_bytes() { cat -- "$(registry_path)" && printf x; }
+# check_registry_unchanged <before>: the row that the registry still holds what read_registry_bytes read as <before>.
+check_registry_unchanged() {
+    local after
+    if [[ -z "$1" ]] || ! after="$(read_registry_bytes)"; then
+        fail "the allowlist was not read on both sides of the round trip, so it is not compared"
+    elif [[ "${after}" == "$1" ]]; then
+        pass "the round trip left the allowlist byte-identical"
+    else
+        fail "the round trip changed the allowlist -- diff it against what you had"
+    fi
+}
+# make_hook_fixture: create the directory section 2c's root step works in, and set HOOKFIX to it. Every path that step
+# creates is under it, so a fixture that is not there would put root's files at the root of the filesystem: the caller
+# starts the step only where this succeeds.
+#
+# 2770: the hook stats the path AS the agent before delegating, and the sweeps walk it, so the sandbox group needs
+# entry; setgid keeps that group on everything born inside. The claim's default ACL keeps this operator's own access
+# on every path the hooks hand back. The secret-named directory of the SETGID row is made here, in the operator's own
+# group: its mode masks the operator's ACL entry, so one that root owned would hold out the unprivileged cleanup.
+make_hook_fixture() {
+    HOOKFIX="$(mktemp -d "${PROJ}/.ai-tools-test-manual-hooks-XXXXXX")" || HOOKFIX=""
+    [[ "${HOOKFIX}" == "${PROJ}/"* && -d "${HOOKFIX}" && ! -L "${HOOKFIX}" ]] || return 1
+    local socket_dir="${HOOKFIX}/.env.socket"
+    chmod 2770 "${HOOKFIX}" && mkdir "${socket_dir}" "${socket_dir}/inner" \
+        && chgrp "${MY_GROUP}" "${socket_dir}" "${socket_dir}/inner" && chmod 0750 "${socket_dir}/inner" "${socket_dir}" \
+        && [[ -d "${socket_dir}/inner" ]]
+}
 mode_of()  { stat -c '%a' "$1" 2>/dev/null; }
 group_of() { stat -c '%G' "$1" 2>/dev/null; }
 owner_of() { stat -c '%U:%G' "$1" 2>/dev/null; }
@@ -124,6 +157,12 @@ owner_of() { stat -c '%U:%G' "$1" 2>/dev/null; }
 [[ "${ME}" == root ]] && { echo "run as your operator account, not root" >&2; exit 2; }
 [[ -x "${CLI}" ]] || { echo "ai-tools is not installed at ${CLI}" >&2; exit 2; }
 command -v getfacl >/dev/null 2>&1 || { echo "getfacl/setfacl are required" >&2; exit 2; }
+readonly CONF_LIB=/usr/local/lib/ai-tools/conf.lib.sh
+# shellcheck source=/dev/null
+if ! source "${CONF_LIB}" 2>/dev/null || ! declare -F ai_tools_conf__read_allowlist_state >/dev/null \
+        || ! declare -F ai_tools_conf__has_allowlist_entry >/dev/null; then
+    echo "${CONF_LIB} does not load, so the registry cannot be read -- reinstall ai-tools-base" >&2; exit 2
+fi
 
 # ── workspace: created, never adopted ────────────────────────────────────────────────────────
 # Every path this script touches is one IT created, in a directory mktemp made fresh. Nothing pre-existing is reused,
@@ -188,7 +227,8 @@ read -r -p "Proceed? [y/N] " _ans < /dev/tty || true
 # up front buys fewer prompts at the cost of the one thing worth having here -- knowing which step you are authorizing.
 
 cleanup() {
-    local rc=$?
+    local rc=$? path out line unclaimed=0
+    local -a kept=()
     if ${KEEP}; then
         note "--keep: left ${WORKSPACE} and its registry entries in place"
         note "        undo with: ai-tools projects unclaim -y --group ${MY_GROUP} ${PROJ} && rm -rf ${WORKSPACE}"
@@ -196,31 +236,41 @@ cleanup() {
     fi
     # Drop the registry entries first (while the paths still exist, which the helper requires), then remove what we
     # created. Best-effort throughout: cleanup must not turn a reported failure into a crash, and a half-built fixture
-    # must still be removable. Only a registered path is unclaimed, and an unclaim that fails is reported with its
-    # output and the command that repeats it: what it leaves behind -- the allowlist entry and the project's local
-    # fcontext rule -- is outside the workspace, where no later step removes it, and the copy is never registered
-    # (section 4 runs `ai-tools projects unclaim --force` on it), so a silent attempt on it would hide the one
-    # on the project.
-    local allowlist path out line
-    allowlist="$(registry_path)"
+    # must still be removable. Only a registered path is unclaimed, since the copy is never registered (section 4 runs
+    # `ai-tools projects unclaim --force` on it) and a silent attempt on it would hide the one on the project.
+    #
+    # An unclaim that fails is reported with its output and the command that repeats it: what it leaves behind --
+    # the allowlist entry and the project's local fcontext rule -- is outside the workspace, where no later step removes
+    # it. That command needs the path, so the directory stays, and so it does under a registry the library refuses,
+    # which does not say whether the path is registered.
     for path in "${PROJ}" "${COPY}"; do
-        grep -qxF -e "@ ${path}" -e "% ${path}" <<<"$(sed 's/^[[:space:]]*//' "${allowlist}" 2>/dev/null)" \
-            || continue
-        if ! out="$("${CLI}" projects unclaim -y --group "${MY_GROUP}" "${path}" 2>&1)"; then
-            note "cleanup: the unclaim of ${path} failed, so its allowlist entry and its SELinux file-context rule stay registered"
-            while IFS= read -r line; do note "  ${line}"; done <<<"${out}"
-            note "cleanup: re-run it by hand: ai-tools projects unclaim -y --group ${MY_GROUP} ${path}"
-        fi
+        case "$(registry_state "${path}")" in
+            absent)  continue ;;
+            invalid) out="the allowlist does not validate, so whether ${path} is registered is not known" ;;
+            *)       if out="$("${CLI}" projects unclaim -y --group "${MY_GROUP}" "${path}" 2>&1)"; then
+                         unclaimed=1; continue
+                     fi ;;
+        esac
+        [[ -e "${path}" ]] || continue
+        kept+=("${path}")
+        note "cleanup: ${path} is not unclaimed, so its allowlist entry and its SELinux file-context rule may stay registered"
+        while IFS= read -r line; do note "  ${line}"; done <<<"${out}"
+        note "cleanup: re-run it by hand: ai-tools projects unclaim -y --group ${MY_GROUP} ${path}"
     done
-    safe_rm "${PROJ}"; safe_rm "${COPY}"; safe_rm "${OUTSIDE}"
+    for path in "${PROJ}" "${COPY}" "${OUTSIDE}"; do
+        [[ " ${kept[*]} " == *" ${path} "* ]] || safe_rm "${path}"
+    done
     # rmdir, not rm -r: it removes the workspace only if the per-project removals emptied it, so anything unexpected
     # still in there is preserved for the operator to look at.
     if rmdir "${WORKSPACE}" 2>/dev/null; then
-        note "removed ${WORKSPACE} and the registry entries for it"
-    else
-        note "left ${WORKSPACE} in place (not empty) -- inspect and remove it by hand"
+        if (( unclaimed )); then note "removed ${WORKSPACE} and the registry entries for it"
+        else note "removed ${WORKSPACE}"; fi
+        return "${rc}"
     fi
-    return "${rc}"
+    note "left ${WORKSPACE} in place (not empty) -- inspect and remove it by hand"
+    # The summary is printed by now and may count no failure, so what is left shows in the exit status.
+    (( rc != 0 )) || rc=1
+    exit "${rc}"
 }
 trap cleanup EXIT
 
@@ -255,9 +305,9 @@ note "modes pinned: project 755, src 755, files 644; prod-files 700 holding a 60
 
 # A sealed directory whose setgid belongs to a THIRD group -- the one piece of residue a claim keeps rather than strips,
 # so the Review block has to say so. "Third" is relative to the claim's rule (neither the sandbox group nor the owner's
-# own primary group), so one of the operator's own SECONDARY groups qualifies -- and chgrp to a group you are in does
-# not need privilege, which keeps this script's own sudo use at zero. Without such a group the case is skipped, never
-# faked with
+# own primary group), so one of the operator's own SECONDARY groups qualifies -- and chgrp to a group you are
+# in does not need privilege, which keeps this script's own sudo use at zero. Without such a group the case is skipped,
+# never faked with
 # root.
 THIRD_GROUP=""
 for g in $(id -nG); do
@@ -407,14 +457,15 @@ if [[ ! -r "${AL}" ]]; then
 elif ! ${TREE_CLAIMED}; then
     skip "the disable/enable round trip (the claim did not complete, so there is no entry to disable)"
 else
-    AL_BEFORE="$(cat "${AL}")"
+    AL_BEFORE="$(read_registry_bytes)" || AL_BEFORE=""
     AL_LINE_BEFORE="$(grep -m1 -nxF "@ ${PROJ}" "${AL}" | cut -d: -f1)"
     DIS_OUT="$("${CLI}" projects disable "${PROJ}" 2>&1)"; DIS_RC=$?
     check "the disable completes (rc=${DIS_RC})" test "${DIS_RC}" -eq 0
-    if grep -qxF "% ${PROJ}" "${AL}"; then
+    AL_STATE="$(registry_state "${PROJ}")"
+    if [[ "${AL_STATE}" == disabled ]]; then
         pass "the entry is disabled in the operator's real allowlist"
     else
-        fail "the entry was not disabled: $(printf '%s' "${DIS_OUT}" | tail -2 | tr '\n' ' ')"
+        fail "the entry was not disabled, the allowlist reads it as ${AL_STATE}: $(printf '%s' "${DIS_OUT}" | tail -2 | tr '\n' ' ')"
     fi
     AL_LINE_AFTER="$(grep -m1 -nxF "% ${PROJ}" "${AL}" | cut -d: -f1)"
     check "it kept its line number (${AL_LINE_BEFORE:-?} -> ${AL_LINE_AFTER:-?})" \
@@ -423,12 +474,13 @@ else
     # the handback no longer restores files written under this path.
     check "the disable says the ownership handback stops" grep -qi 'handback' <<<"${DIS_OUT}"
 
-    # A disabled project is not an unclaimed one, and the verbs that would silently no-op say so.
+    # A disabled project is not an unclaimed one, and the verbs that would silently no-op say so. The code names
+    # the refusal: an unclaimed project and a command that did not start exit non-zero as well.
     REC_OUT="$("${CLI}" projects handback "${PROJ}" 2>&1)"; REC_RC=$?
-    if [[ "${REC_RC}" -ne 0 ]] && ! grep -qi 'not a claimed project' <<<"${REC_OUT}"; then
-        pass "projects handback over the disabled project does not report it as unclaimed"
+    if [[ "${REC_RC}" -ne 0 ]] && grep -qxF -- MSG-W3S4 <<<"${REC_OUT}"; then
+        pass "projects handback refuses the disabled project as disabled"
     else
-        fail "projects handback called the disabled project unclaimed: $(printf '%s' "${REC_OUT}" | tail -2 | tr '\n' ' ')"
+        fail "projects handback did not refuse the disabled project as disabled (rc=${REC_RC}): $(printf '%s' "${REC_OUT}" | tail -2 | tr '\n' ' ')"
     fi
 
     ENA_OUT="$("${CLI}" projects enable "${PROJ}" 2>&1)"; ENA_RC=$?
@@ -437,16 +489,12 @@ else
     else
         fail "the enable failed (rc=${ENA_RC}): $(printf '%s' "${ENA_OUT}" | tail -2 | tr '\n' ' ')"
     fi
-    if [[ "$(cat "${AL}")" == "${AL_BEFORE}" ]]; then
-        pass "the round trip left the allowlist byte-identical"
-    else
-        fail "the round trip changed the allowlist -- diff it against what you had"
-    fi
+    check_registry_unchanged "${AL_BEFORE}"
 fi
 
 # ── 2c. the ownership-handback hooks, end to end ─────────────────────────────────────────────
-# The live chain -- hook, handback socket, daemon, ai-tools-chown -- is the one guarantee the automated suite cannot
-# drive: the daemon execs the helper with its own environment, so the helper reads the operator's REAL allowlist
+# The live chain -- hook, handback socket, daemon, ai-tools-chown -- is the one guarantee the automated suite
+# cannot drive: the daemon execs the helper with its own environment, so the helper reads the operator's REAL allowlist
 # and the fixture must sit inside a project that allowlist names. The automated suite may not write that allowlist,
 # and the checkout it runs from need not be a project, so the place a hook fixture can honestly live is here, inside
 # the project section 1 claimed and section 3 unclaims. The fixture cannot be under /tmp either: pam_namespace
@@ -467,15 +515,11 @@ fi
 # call sudo, and none may put sudo under `timeout`: timeout runs its command in a background process group,
 # where a password read on the tty stops the job.
 section "2c. the ownership-handback hooks, end to end"
-if ! grep -qxF "${PROJ}" "$(registry_path)" 2>/dev/null; then
+if ! ai_tools_conf__has_allowlist_entry "$(registry_path)" "${PROJ}"; then
     skip "handback hooks (the claim in section 1 did not register ${PROJ}, so the daemon would refuse it)"
+elif ! make_hook_fixture; then
+    fail "the hook fixture could not be made under ${PROJ} ('${HOOKFIX}'), so the root step is not started"
 else
-    # The fixture directory, named by the suite's fixture rule so a leftover reads as the suite's. 2770: the hook stats
-    # the path AS the agent before delegating, and the sweeps walk it, so the sandbox group needs entry; setgid keeps
-    # that group on everything born inside. The claim's default ACL keeps this operator's own access on every path
-    # the hooks hand back.
-    HOOKFIX="$(mktemp -d "${PROJ}/.ai-tools-test-manual-hooks-XXXXXX")"
-    chmod 2770 "${HOOKFIX}"
     sudo_why "the hook chain, as one root step: probe the hooks, chown fixtures to the sandbox account, run each hook as it (runuser), read the journal back"
     HOOK_VERDICTS="$(sudo bash -s -- "${HOOKFIX}" "${ME}" "${MY_GROUP}" "${SANDBOX_GROUP}" <<'ROOT_STEP'
 set -uo pipefail
@@ -522,11 +566,35 @@ run_hook "${HDF}"
 check "PostToolUse normalizes a newly created parent to ${OP}:${SBX} 770 (got $(owner_of "${HD}") $(perm_of "${HD}"))" \
     test "$(owner_of "${HD}")" = "${OP}:${SBX}" -a "$(perm_of "${HD}")" = 770
 # (D) The hook does not carry an allowlist pre-check of its own: one the agent cannot satisfy would
-#     silently disable the handback, so enforcement stays with ai-tools-chown.
-if grep -vE '^[[:space:]]*#' "${HOOK}" | grep -q 'ALLOWLIST'; then
+#     silently disable the handback, so enforcement stays with ai-tools-chown. The row passes on an
+#     absence, so the code is read first and a hook without any fails it.
+if ! HOOK_CODE="$(grep -vE '^[[:space:]]*(#|$)' "${HOOK}")"; then
+    say FAIL "no line of code was read from ${HOOK}, so it is not searched for an ALLOWLIST pre-check"
+elif grep -q 'ALLOWLIST' <<<"${HOOK_CODE}"; then
     say FAIL "the hook carries a non-comment ALLOWLIST reference -- the silently disabling pre-check may be back"
 else
     say PASS "the hook code has no ALLOWLIST pre-check (enforcement is ai-tools-chown's)"
+fi
+
+# The boundary half of the setgid start refusal (ownership-and-hooks.rule.md, ref-section-y9z4): the socket is
+# the sandbox account's one route to the helper, so the refusal is read where the session meets it.
+# The fixture has to be secret-named in the operator's set in force, which replaces the shipped one, and outside every
+# '!' line in it.
+SG_HOME="$(getent passwd "${OP}" | cut -d: -f6)"
+if ! PROJECTS_HOME="${SG_HOME}" bash -c 'source /usr/local/lib/ai-tools/conf.lib.sh \
+        && source /usr/local/lib/ai-tools/secret-patterns.lib.sh \
+        && ai_tools_secret_patterns__load && ai_tools_secret_patterns__is_secret_path "$1"' _ "${FIX}/.env.socket"; then
+    say SKIP "SETGID through the bridge (${FIX}/.env.socket is not secret-named in ${OP}'s pattern set)"
+else
+    HBC=/usr/local/bin/ai-tools-handback-client
+    SGD="${FIX}/.env.socket/inner"      # the operator's, made ahead of this step
+    check "the socket fixture is a directory in ${OPGRP}" test -d "${SGD}" -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"
+    SG_OUT="$(runuser -u "${SBX}" -g "${SBX}" -- "${HBC}" SETGID "${SGD}" 2>&1)" && SG_RC=0 || SG_RC=$?
+    check "SETGID with a start inside a secret-named directory is refused through the bridge (rc=${SG_RC}, group $(stat -c '%G' "${SGD}"))" \
+        test "${SG_RC}" -ne 0 -a "$(stat -c '%G' "${SGD}")" = "${OPGRP}"
+    check "the refusal relays the helper's MSG-J8R9 to the session" grep -qF MSG-J8R9 <<<"${SG_OUT}"
+    check "control: SETGID with the fixture directory as the start is served" \
+        runuser -u "${SBX}" -g "${SBX}" -- "${HBC}" SETGID "${FIX}"
 fi
 
 # The tool-call record and its content bound. A here-doc body is what the bound exists for:
@@ -554,14 +622,22 @@ else
         check "PostToolUse records a Bash call as its leading words + argument count" \
             grep -qF 'cmd="cat >" argc=4' <<<"${REC_LINE}"
         REC_ALL="$(journalctl -t ai-tools-hook _UID="${REC_UID}" --since '2 min ago' -o export --no-pager 2>/dev/null || true)"
-        if grep -qF "${REC_SECRET}" <<<"${REC_ALL}"; then
+        # An export separates its events by an empty line. The window holds the calls of every session running beside
+        # this one, so the fields are read from the marked event alone, and an export without it was not read.
+        REC_EVENT="$(awk -v RS= -v marker="cwd=/tmp/${REC_MARKER}" 'index($0, marker)' <<<"${REC_ALL}")"
+        if [[ -z "${REC_EVENT}" ]]; then
+            say FAIL "the trail's export does not hold the record, so the here-doc body is not searched for"
+        elif grep -qF "${REC_SECRET}" <<<"${REC_ALL}"; then
             say FAIL "the here-doc body reached the trail -- the record's content bound is broken"
         else
             say PASS "a here-doc body never reaches the trail (the record stops at the first line)"
         fi
-        if grep -qF 'AI_TOOLS_TOOL=Bash' <<<"${REC_ALL}" && grep -qF 'AI_TOOLS_ARGC=4' <<<"${REC_ALL}"; then
+        LOGGER_HELP="$(logger --help 2>&1)" || LOGGER_HELP=""
+        if grep -qF 'AI_TOOLS_TOOL=Bash' <<<"${REC_EVENT}" && grep -qF 'AI_TOOLS_ARGC=4' <<<"${REC_EVENT}"; then
             say PASS "the record carries native journald fields (AI_TOOLS_TOOL/ARGC) beside the MESSAGE"
-        elif ! logger --help 2>&1 | grep -q -- --journald; then
+        elif [[ -z "${LOGGER_HELP}" ]]; then
+            say FAIL "the record carries no AI_TOOLS_* journal fields, and logger --help could not be read for the reason"
+        elif ! grep -q -- --journald <<<"${LOGGER_HELP}"; then
             say SKIP "structured record fields (logger(1) here has no --journald; the plain fallback is expected)"
         else
             say FAIL "the record carries no AI_TOOLS_* journal fields"
@@ -597,8 +673,10 @@ check "SessionEnd reclaims an agent-owned .git object (got $(owner_of "${SEO}"))
     test "$(owner_of "${SEO}")" = "${OP}:${SBX}"
 ROOT_STEP
     )"; HOOK_RC=$?
-    if (( HOOK_RC != 0 )) && [[ -z "${HOOK_VERDICTS}" ]]; then
-        fail "the hook step did not run (sudo rc=${HOOK_RC})"
+    # The step's own last command succeeds, so another status is a step that did not run or stopped on the way,
+    # and the verdicts it reached say nothing about the rest.
+    if (( HOOK_RC != 0 )); then
+        fail "the hook step did not run to its end (sudo rc=${HOOK_RC}, $(grep -c . <<<"${HOOK_VERDICTS}") verdict(s) printed)"
     fi
     while IFS=$'\t' read -r verdict text; do
         case "${verdict}" in
@@ -618,9 +696,9 @@ fi
 # separate from the ai-tools helper grants. Nothing hermetic can prove it: it needs a second enrolled operator,
 # and enrolling one would modify the host.
 #
-# So this uses one that already exists, and is opt-in because the tree it builds is owned by that account -- if
-# the removal does not complete, clearing it needs a privilege this script never takes. Without --for-drill the section
-# still reports whether the host COULD run it.
+# So this uses one that already exists, and is opt-in because the tree it builds is owned by that account --
+# if the removal does not complete, clearing it needs a privilege this script never takes. Without --for-drill
+# the section still reports whether the host COULD run it.
 section "3b. --for on projects create / projects remove"
 OTHER_OP=""
 if [[ -r /etc/ai-tools/operator.conf ]]; then
@@ -639,13 +717,14 @@ elif ! ${FOR_DRILL}; then
     note "the run would create a tree owned by ${OTHER_OP} and delete it again"
 else
     # WHERE the project goes is the first thing this drill teaches. `projects create --for` runs `mkdir` AS the target,
-    # so the parent must be a directory that operator can write -- and the invoker's own home is exactly what that is
-    # not (0700, and owned by someone else). Putting it there fails with a bare "Permission denied" from mkdir, which is
-    # the same reachability rule the claim enforces for the sandbox account, arriving one layer earlier.
+    # so the parent must be a directory that operator can write -- and the invoker's own home is exactly
+    # what that is not (0700, and owned by someone else). Putting it there fails with a bare "Permission denied"
+    # from mkdir, which is the same reachability rule the claim enforces for the sandbox account, arriving one layer
+    # earlier.
     #
     # The shared sandbox area is the one place on a stock install that both operators reach: it carries g:ai-ops:rwX
-    # plus a default ACL, applied at install, and is deliberately outside the protected-paths set. If this host has not
-    # got it, the drill skips rather than inventing a
+    # plus a default ACL, applied at install, and is deliberately outside the protected-paths set. If this host
+    # has not got it, the drill skips rather than inventing a
     # location.
     if [[ ! -d "${SANDBOX_ROOT}" ]]; then
         skip "--for create/remove (${SANDBOX_ROOT} does not exist on this host)"
@@ -658,8 +737,8 @@ else
         note "the project goes in the shared area, not the workspace: it is created AS ${OTHER_OP},"
         note "who cannot write inside ${HOME}"
         sudo_why "creating a project AS ${OTHER_OP} (sudo -u), and its claim's root steps"
-        # The create asks whether the agent may read .git, default yes; AI_TOOLS_ASSUME_YES takes that default, as
-        # an unattended create does, and answers none of the questions that default to no.
+        # The create asks whether the agent may read .git, default yes; AI_TOOLS_ASSUME_YES takes that default,
+        # as an unattended create does, and answers none of the questions that default to no.
         FC_OUT="$(AI_TOOLS_ASSUME_YES=1 "${CLI}" projects create --for "${OTHER_OP}" "${FOR_PROJ}" 2>&1)"; FC_RC=$?
         printf '%s\n' "${FC_OUT}" | sed 's/^/        /'
         if grep -qi 'holds no sudo grant to run' <<<"${FC_OUT}"; then
@@ -737,11 +816,11 @@ if grep -qi 'unbound variable' <<<"${UNCLAIM_OUT}"; then
 else
     pass "the unclaim ran through its hand-back without an unbound-variable abort"
 fi
-if grep -qxF "${PROJ}" "$(registry_path)" 2>/dev/null; then
-    fail "the allowlist entry survived the unclaim"
-else
-    pass "the allowlist entry is gone"
-fi
+case "$(registry_state "${PROJ}")" in
+    absent)  pass "the allowlist entry is gone" ;;
+    invalid) fail "the allowlist does not validate, so whether the entry is gone is not known" ;;
+    *)       fail "the allowlist entry survived the unclaim" ;;
+esac
 # The hand-back itself, and the hardlink refusal that qualifies it. Both describe what an unclaim does to a GRANTED
 # tree, so both are skipped rather than asserted against one that never was.
 if ! ${TREE_CLAIMED}; then
@@ -769,9 +848,9 @@ fi
 # ── 4. unclaim --force on the unregistered copy ──────────────────────────────────────────────
 section "4. ai-tools projects unclaim --force (unregistered copy)"
 # --force acts on the ai-tools fingerprint, so the copy must carry one. Establish that FIRST: without it the command
-# correctly refuses (`nothing to unclaim here`), and asserting anything past that point measures the fixture, not
-# the flag. The two checks after the apply would even PASS on such a copy -- no abort, group already the operator's --
-# which is the worst outcome a check can have.
+# correctly refuses (`nothing to unclaim here`), and asserting anything past that point measures the fixture,
+# not the flag. The two checks after the apply would even PASS on such a copy -- no abort, group already the operator's
+# -- which is the worst outcome a check can have.
 if [[ ! -d "${COPY}" ]]; then
     skip "--force checks (the copy could not be made)"
 elif [[ "$(group_of "${COPY}/src")" != "${SANDBOX_GROUP}" ]]; then
@@ -974,7 +1053,7 @@ else
         if [[ "${RC}" -eq 0 ]]; then
             pass "stop completed and reported success (exit 0)"
         else
-            fail "stop exited ${RC} -- 1 means something survived SIGKILL, 5 that the helper could not run"
+            fail "stop exited ${RC} -- 1 means the final check found a live cgroup or could not verify that every cgroup was empty, 5 that the helper could not run"
         fi
         TASKS_AFTER="$(session_task_count)"
         if [[ "${TASKS_AFTER}" -eq 0 ]]; then

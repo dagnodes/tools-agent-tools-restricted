@@ -24,11 +24,11 @@
 # in the report's own shell (never in `$(...)`, a pipeline stage or the producer side of `< <(...)`), where a subshell
 # would update a copy that the exit status never reads.
 #
-# The fold is one-directional: a severity a report notes can raise the status (`attention`, then `unreadable`), no
-# severity lowers it, and a token outside AI_TOOLS_RECORDS_BASE__SEVERITIES folds as `unreadable`, so a token this file
-# did not know cannot make a run read as clean. A report-level defect (an invalid row, a failed hash) is noted the same
-# way and does not return non-zero from a library function: the consumers run under `set -e`, and a non-zero return
-# there would end the script before the exit status is computed.
+# The fold is one-directional: a severity a report notes can raise the status (`attention`, then `unreadable`),
+# no severity lowers it, and a token outside AI_TOOLS_RECORDS_BASE__SEVERITIES folds as `unreadable`, so a token this
+# file did not know cannot make a run read as clean. A report-level defect (an invalid row, a failed hash) is noted
+# the same way and does not return non-zero from a library function: the consumers run under `set -e`, and a non-zero
+# return there would end the script before the exit status is computed.
 #
 # Output-variable convention (shared with records-tsv.lib.sh): a function that writes into a caller's variable does
 # so with `printf -v`, which bash resolves through its dynamic scope, so a callee local carrying the caller's name would
@@ -37,8 +37,9 @@
 # refuses a name that starts with `_records_`, `_AI_TOOLS_RECORDS_` or `AI_TOOLS_RECORDS_`, names `LC_ALL` (a local
 # of the encoder), or is not a valid identifier. The refusal returns 1 without writing.
 #
-# Neither this file nor records-tsv.lib.sh sources msg.lib.sh: a root helper sources the data layer alone, and no
-# function here emits a runtime message. Deployed 644 root:root and sourced by every principal that prints a report.
+# Neither this file nor records-tsv.lib.sh sources msg.lib.sh: a root helper sources the data layer alone,
+# and no function here emits a runtime message. Deployed 644 root:root and sourced by every principal that prints
+# a report.
 
 # shellcheck disable=SC2034  # include guard, read on the next source of this lib
 if [[ -n "${_AI_TOOLS_RECORDS_BASE__LOADED:-}" ]]; then return 0; fi
@@ -152,9 +153,9 @@ _ai_tools_records_base__is_missing_path_error() {
 # ai_tools_records_base__read_subject_type <path>: print the observed subject-type of the entry at <path>, from one
 # lstat(2) of its last component: `link` for a symbolic link, `directory` for a directory, `file` for a regular file.
 # Returns 2 without printing where the lstat fails with ENOENT or ENOTDIR (no entry at <path>), and 1 without printing
-# for any other entry type (a FIFO, a socket, a device) and for a read that did not complete (EACCES, an I/O error, no
-# stat(1), output it does not recognize). It does not supply an expected type; what a caller writes on status 1 and 2 is
-# records.rule.md's (ref-section-u5t7).
+# for any other entry type (a FIFO, a socket, a device) and for a read that did not complete (EACCES, an I/O error,
+# no stat(1), output it does not recognize). It does not supply an expected type; what a caller writes on status 1 and 2
+# is records.rule.md's (ref-section-u5t7).
 #
 # The result labels a row and is not a check: the path may sit in a directory another account writes, the entry can
 # change before or after the one read, and the ancestors are resolved as the kernel resolves them, symbolic links
@@ -225,13 +226,13 @@ ai_tools_records_base__read_subject_attributes() {
 # with `errexit` ignored, to its last command, and reads 0. A collector that needs a redirection, an environment
 # assignment or a pipe is a function that carries it, since the arguments are run as one simple command.
 #
-# The status is read with `wait` on the PID saved by the statement that opened the substitution, and bash does not
-# return it for every child. process_substitute (subst.c) unblocks SIGCHLD in restore_pipeline before procsub_add
-# records the child, and waitchld (jobs.c) drops the status of a child it reaps between the two; a child whose PID
-# the shell still holds an earlier substitution's record for is not found either. `wait` then returns -1 (bash 5.2)
-# or 127 (bash 5.3), whatever the collector exited with, and `$?` expands to that value as written: bash reduces
-# a function's `return` to eight bits and not a builtin's status, so the 5.2 value reads `-1` and not `255`, which stays
-# a collector's own exit. On either value this function discards the lines and runs the collector again,
+# The status is read with `wait` on the PID saved by the statement that opened the substitution, and bash
+# does not return it for every child. process_substitute (subst.c) unblocks SIGCHLD in restore_pipeline
+# before procsub_add records the child, and waitchld (jobs.c) drops the status of a child it reaps between the two;
+# a child whose PID the shell still holds an earlier substitution's record for is not found either. `wait` then returns
+# -1 (bash 5.2) or 127 (bash 5.3), whatever the collector exited with, and `$?` expands to that value as written: bash
+# reduces a function's `return` to eight bits and not a builtin's status, so the 5.2 value reads `-1` and not `255`,
+# which stays a collector's own exit. On either value this function discards the lines and runs the collector again,
 # _AI_TOOLS_RECORDS_BASE__MAX_COLLECTOR_ATTEMPTS runs at most, and the last run's lines and status are the result:
 # a collector that exits 127 itself, a command not found, runs that many times and reads 127. A collector is therefore
 # a command that reads, so a second run observes the host again and does not repeat a change to it.

@@ -13,20 +13,21 @@
 # After the walk it reads `/proc/self/fd/<fd>` again, and a name other than <dir>, a ` (deleted)` suffix among them, is
 # reported with both names and exits 1. A walk therefore exits 0 only where <dir> named the walked tree at the open
 # and at the end of the walk. The two reads do not see a rename away and back between them, which leaves the walk
-# on the opened tree, the one at <dir> at both reads; the walk ends at the second read, so a rename after it is not
-# a race on the walk. Inside the root the walk is one pass: an entry a writer moves into a directory the walk has
+# on the opened tree, the one at <dir> at both reads; the walk ends at the second read, so a rename after it
+# is not a race on the walk. Inside the root the walk is one pass: an entry a writer moves into a directory the walk has
 # passed, or the contents of a directory put at the name of one the walk holds open, keep the type they carry,
 # and the walk exits 0 (cli.rule.md, ref-section-e6c6).
 #
 # Every entry under it is opened O_PATH|O_NOFOLLOW relative to its parent's listing descriptor and typed with fstat,
-# and its label is read, written and read back through `/proc/self/fd/<fd>`, so a rename or a planted symlink after
-# the open does not redirect the write. getdents is refused on an O_PATH descriptor, so a directory is re-opened
+# and its label is read, written and read back through `/proc/self/fd/<fd>`, so a rename or a planted symlink
+# after the open does not redirect the write. getdents is refused on an O_PATH descriptor, so a directory is re-opened
 # O_RDONLY|O_DIRECTORY through its O_PATH descriptor to list it, and the walk descends only while the two descriptors
 # name the same (st_dev, st_ino). A symlink is labelled as itself; a symlinked directory is not descended. Mounts are
 # crossed, as `restorecon -R` crosses them; the sandbox account cannot create a mount.
 #
-# The guarantee a descriptor gives is bounded by what the account can bring into the tree. The walker reaches only
-# an inode the account could move or link there, and the loaded policy grants ai_tools_t rename and link on a reviewed
+# The guarantee a descriptor gives is bounded by what the account can bring into the tree. The walker reaches
+# only an inode the account could move or link there, and the loaded policy grants ai_tools_t rename and link
+# on a reviewed
 # set of types: ai_tools_project_t, ai_tools_project_build_t, ai_tools_home_t and ai_tools_tmp_t (manage_*_pattern in
 # selinux/policy/ai_tools.te), and two base-policy grants, the Kerberos replay cache and, under fips_mode, FIFOs
 # of the domain's own type (cli.rule.md, ref-section-e6c6). The residual is a host running Permissive whose operator set
@@ -36,21 +37,21 @@
 # up once per entry through one selabel handle per run and written in full when it differs, customizable types included
 # (`restorecon -F`). The lookup calls libselinux.so.1 through ctypes with the path as bytes: the selinux module's
 # selabel_lookup refuses a str carrying an undecodable byte and refuses bytes, so a name the account gives an invalid
-# UTF-8 byte would otherwise stop the walk. A path the database maps to <<none>> is left as it is. An entry other than
-# a directory with more than one link is not written, whatever its file type: through its other name it may be another
-# project's or another operator's. It is listed on stderr with its link count and its inode when its label differs,
-# so its other names can be found once the tree is gone, and the walk exits 4. The count is the one fstat read when it
-# typed the entry, so a link made between that read and the write is written: one the sandbox account makes reaches only
-# an inode the policy already lets it write, and one the operator makes during the walk is the residual cli.rule.md
-# states (ref-section-e6c6).
+# UTF-8 byte would otherwise stop the walk. A path the database maps to <<none>> is left as it is. An entry other
+# than a directory with more than one link is not written, whatever its file type: through its other name it may be
+# another project's or another operator's. It is listed on stderr with its link count and its inode when its label
+# differs, so its other names can be found once the tree is gone, and the walk exits 4. The count is the one fstat read
+# when it typed the entry, so a link made between that read and the write is written: one the sandbox account makes
+# reaches only an inode the policy already lets it write, and one the operator makes during the walk is the residual
+# cli.rule.md states (ref-section-e6c6).
 #
-# Exit status: 0 every entry labelled or already correct; 4 complete, with hardlinked paths left; 1 an entry could not
-# be labelled (the first named on stderr, then the count), a read-back differing from the write (which ends the walk),
-# a root check, or a root that moved during the walk, whatever the walk's own result; each of these past the opening
-# root check ends stderr with one `summary hardlinks-left=<n> failures=<n>` line. stderr names at most the first 20
-# hardlinked paths, then how many it did not list, so its size does not grow with the tree; a caller reads the counts
-# from the summary line, which no escaped path can begin, since the escaping leaves no newline in a path; 2 usage;
-# 3 libselinux.so.1 does not load or lacks a function the lookup calls. A real run prints nothing on stdout.
+# Exit status: 0 every entry labelled or already correct; 4 complete, with hardlinked paths left; 1 an entry
+# could not be labelled (the first named on stderr, then the count), a read-back differing from the write (which ends
+# the walk), a root check, or a root that moved during the walk, whatever the walk's own result; each of these past
+# the opening root check ends stderr with one `summary hardlinks-left=<n> failures=<n>` line. stderr names at most
+# the first 20 hardlinked paths, then how many it did not list, so its size does not grow with the tree; a caller reads
+# the counts from the summary line, which no escaped path can begin, since the escaping leaves no newline in a path; 2
+# usage; 3 libselinux.so.1 does not load or lacks a function the lookup calls. A real run prints nothing on stdout.
 # `--dry-run` writes nothing and prints `<path> <from> <to>` for each entry it would write, `-` for no current label;
 # `--expected-context` replaces the lookup with <ctx> there and does not load libselinux. Every path printed is escaped
 # to printable ASCII in bash `printf %q` form, since a name in the tree is the account's.

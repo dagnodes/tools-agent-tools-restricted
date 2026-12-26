@@ -5,8 +5,9 @@
 # `ai-tools ... --for <operator>`, which reads and edits ANOTHER enrolled operator's project registry. Because that file
 # is a LAUNCH GATE, every gate on the way to it is asserted to fire and to leave the registry byte-identical: an absent
 # sudo context, an unenrolled caller, an unenrolled or non-operator target, a target with no registry file (refused
-# for --print as for an edit), a target whose registry is a legacy allowed-projects or holds a refused line,
-# and a protected system directory as the path.
+# for --print as for an edit), a target whose registry is a legacy allowed-projects or holds a refused line, a protected
+# system directory as the path, and, for --add and --enable, a path overlapping the operator's
+# ~/.config/ai-tools.
 #
 # This is the runtime half of the pair -- that each refusal actually fires. The boundary half, that the sandbox account
 # cannot reach the helper at all, is in tests/boundary/access.sh.
@@ -102,6 +103,27 @@ refuses "refuses the sandbox account as the target" MSG-Y3B2 \
 # (5) Protected-paths backstop: a system directory is refused as a target even for a fully authorized caller and target.
 refuses "refuses a protected system directory as the path" MSG-Q6H3 \
     "${OPERATOR_UID}" --operator "${PROJECTS_USER}" --add /etc
+
+# (5b) The operator's own ~/.config/ai-tools, and the ~/.config holding it, read as root: `--add` and `--enable` each
+#      refuse before the edit. The paths are the projects user's real ones; the fixture registry does not list them,
+#      so a helper that did not refuse would edit the fixture alone, and `--enable` would exit 0, the path
+#      not being disabled there.
+operator_config="${PROJECTS_HOME}/.config/ai-tools"
+if [[ -d "${operator_config}" ]]; then
+    for overlap_action in --add --enable; do
+        refuses "${overlap_action} refuses the operator's own ai-tools configuration directory" MSG-U4F6 \
+            "${OPERATOR_UID}" --operator "${PROJECTS_USER}" "${overlap_action}" "${operator_config}"
+        refuses "${overlap_action} refuses a directory holding the operator's ai-tools configuration" MSG-U4F6 \
+            "${OPERATOR_UID}" --operator "${PROJECTS_USER}" "${overlap_action}" "${PROJECTS_HOME}/.config"
+    done
+    # `--remove` narrows the gate, so it acts on such a path as on any other: here the registry does not list it.
+    out="$(run_helper "${OPERATOR_UID}" --operator "${PROJECTS_USER}" --remove "${operator_config}")" && rc=0 || rc=$?
+    (( rc == 0 )) && ! grep -qx MSG-U4F6 <<<"${out}" \
+        && pass "--remove is not refused on the operator's ai-tools configuration directory" \
+        || fail "--remove on the operator's configuration directory (rc=${rc}): ${out}"
+else
+    skip "the operator-configuration refusal" "${operator_config} does not exist on this host"
+fi
 
 # (6) A path that does not exist cannot be canonicalized, so it never reaches the registry.
 refuses "refuses a non-existent path" MSG-Q5X7 \
@@ -201,8 +223,8 @@ refused_registry "--add refuses a registry holding a refused line, naming it" MS
     "${TESTDIR}/invalid/project-registry" --operator "${PROJECTS_USER}" --add "${proj}"
 
 # (11) A '!' line spelled through a link the sandbox account holds. The target's launch gate and every root helper read
-# that registry as refused (MSG-Y5N6), so the helper's own read is the loader's, and `--print` refuses it rather than
-# handing the CLI a snapshot it would classify and act over; the same line written as the real path is the control.
+# that registry as refused (MSG-Y5N6), so the helper's own read is the loader's, and `--print` refuses it rather
+# than handing the CLI a snapshot it would classify and act over; the same line written as the real path is the control.
 mkdir -p "${TESTDIR}/linked/real/private"
 chmod 0755 "${TESTDIR}/linked" "${TESTDIR}/linked/real" "${TESTDIR}/linked/real/private"
 ln -s "${TESTDIR}/linked/real" "${TESTDIR}/linked/link"
@@ -275,8 +297,8 @@ else
     fail "--remove failed on an already-removed project (rc=${rc}): ${out}"
 fi
 
-# A removal and a disable each narrow where a session may start, so neither requires the path to exist: an entry whose
-# directory is gone is the case a removal exists for, and the `--for` listing's removal remedy names this helper.
+# A removal and a disable each narrow where a session may start, so neither requires the path to exist: an entry
+# whose directory is gone is the case a removal exists for, and the `--for` listing's removal remedy names this helper.
 # `--add` keeps its existence gate, the non-existent-path case.
 gone="${TESTDIR}/gone-project"
 saved_registry="$(cat "${ALLOWFILE}")"
@@ -313,9 +335,9 @@ if (( rc == 0 )) && grep -qxF "% ${linked_gone}-disable" "${ALLOWFILE}"; then
 else
     fail "--disable of a gone entry written through a link (rc=${rc}): ${out}"$'\n'"$(cat "${ALLOWFILE}")"
 fi
-# The backstop reads the lexical canonical form, so a `..` through a component that does not exist still lands on
-# the protected directory it names. (A path under a protected directory passes the matcher by design, as a project under
-# an operator's home does.)
+# The backstop reads the lexical canonical form, so a `..` through a component that does not exist still lands
+# on the protected directory it names. (A path under a protected directory passes the matcher by design, as a project
+# under an operator's home does.)
 refuses "--remove through a component that does not exist still meets the backstop" MSG-Q6H3 \
     "${OPERATOR_UID}" --operator "${PROJECTS_USER}" --remove /etc/no-such-dir/..
 printf '%s\n' "${saved_registry}" > "${ALLOWFILE}"
@@ -381,8 +403,8 @@ fi
 refuses "--disable refuses an unlisted path" MSG-H6K3 \
     "${OPERATOR_UID}" --operator "${PROJECTS_USER}" --disable "${TESTDIR}"
 
-# ── A line of the target's file that the writer cannot write back: a path carrying both quote characters, which
-# the grammar reads and the formatter does not render. Every edit rewrites the whole file, so each action refuses
+# ── A line of the target's file that the writer cannot write back: a path carrying both quote characters,
+# which the grammar reads and the formatter does not render. Every edit rewrites the whole file, so each action refuses
 # under one code with the file byte-identical, whatever path it names. The fixture validates first, as the helper's own
 # gate does, so a refusal here is the edit's and not the gate's.
 proj2="${TESTDIR}/proj2"; mkdir -p "${proj2}"

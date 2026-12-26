@@ -2,9 +2,9 @@
 
 This directory holds **shallow clones** that the Claude Code sandbox agent
 works in, so the agent never reads the original repository's full git history —
-which may contain credentials or other secrets the agent should not see. (For
-choosing between a sandbox clone and an in-place claim, and the recovery paths
-of either, see `docs/projects/index.md` in the source repository.)
+which may contain credentials or other secrets the agent should not see.
+(For choosing between a sandbox clone and an in-place claim, and the recovery
+paths of either, see `docs/projects/index.md` in the source repository.)
 
 ```bash
 # run as the operator; the clone's secret scan asks for your sudo password
@@ -20,8 +20,8 @@ atr projects push                  # send the agent's commits to the remote bran
 `atr projects clone` does three things: creates a branch (default
 `sandbox/<leaf>`, where `<leaf>` is the fork point — e.g. `sandbox/main`)
 from the chosen base and pushes it to the repo's remote, shallow-clones
-that branch into `/var/opt/ai-tools/sandbox-projects/<name>` (depth 1 — no
-historical objects), and registers the clone so Claude Code may run there.
+that branch into `/var/opt/ai-tools/sandbox-projects/<name>` (depth 1 —
+no historical objects), and registers the clone so Claude Code may run there.
 
 Every input has a default and an optional flag, so the command is scriptable:
 
@@ -33,19 +33,19 @@ atr projects clone DIRECTORY \
     -y                # skip the create confirmation
 ```
 
-`--branch` takes any valid git ref, so the `sandbox/<leaf>` default is only
-a convention — use `--branch hotfix/urgent`, a flat `--branch mywork`, or any
-other shape. Nothing downstream depends on the name (`atr projects push` tracks
-the clone's upstream, not a naming pattern). The default deliberately omits
-host and operator identity; on a shared remote, pass `--branch` to disambiguate
-concurrent sandboxes.
+`--branch` takes any valid git ref, so the `sandbox/<leaf>` default
+is only a convention — use `--branch hotfix/urgent`, a flat `--branch mywork`,
+or any other shape. Nothing downstream depends on the name (`atr projects push`
+tracks the clone's upstream, not a naming pattern). The default deliberately
+omits host and operator identity; on a shared remote, pass `--branch`
+to disambiguate concurrent sandboxes.
 
 ## Why this is the boundary
 
 The original repo's `.git` is never copied into the sandbox. The clone's own
-history is a single commit, so even if the agent reads its `.git`, there is no
-old history to leak. Credentials buried in the original repo's past commits
-stay outside the sandbox entirely.
+history is a single commit, so even if the agent reads its `.git`, there
+is no old history to leak. Credentials buried in the original repo's past
+commits stay outside the sandbox entirely.
 
 ## Treat the clone as push-only — avoid `git pull`/`fetch`
 
@@ -59,8 +59,8 @@ honours that boundary and fetches shallow changes only. Two things break it,
 and both download the original repo's full history (the secrets the sandbox
 exists to keep out) into the clone:
 
-- `git fetch --unshallow` / `git fetch --deepen` — explicit deepening; never
-  run these.
+- `git fetch --unshallow` / `git fetch --deepen` — explicit deepening;
+  never run these.
 - a **missing** `.git/shallow` — then an ordinary `git pull` unshallows.
   The agent has no credentials and cannot fetch, but it *can* delete
   `.git/shallow`; so before pulling with the operator's own credentials,
@@ -80,15 +80,15 @@ in depth:
 - exclude live secret paths of this clone with a `!` line
   in `~/.config/ai-tools/project-registry`, so their ownership is never handed
   back to the agent group; and
-- run `atr projects lockdown <clone>` (or
-  `cd <clone> && sudo ai-tools-lockdown`) to lock existing secret-named files
-  (`.env`, `*.key`, …) to `<operator>:<operator> 600` before the agent runs.
-  Either form prompts for the operator's sudo password.
+- run `atr projects lockdown <clone>`
+  (or `cd <clone> && sudo ai-tools-lockdown`) to lock existing secret-named
+  files (`.env`, `*.key`, …) to `<operator>:<operator> 600` before the agent
+  runs. Either form prompts for the operator's sudo password.
 
 `atr projects clone` runs this lockdown on the fresh clone **before** granting
-the agent any access: the clone is created owner-only, and only
-after the lockdown gate passes is it labelled and opened to the agent group.
-The registry entry the lockdown acts on is written ahead of the gate
+the agent any access: the clone is created owner-only,
+and only after the lockdown gate passes is it labelled and opened to the agent
+group. The registry entry the lockdown acts on is written ahead of the gate
 and removed again when the gate or the label fails. When the operator declines,
 or lockdown fails, the create stops fail-closed — the clone stays private
 and unregistered, with a guard `CLAUDE.md` written into it (any existing

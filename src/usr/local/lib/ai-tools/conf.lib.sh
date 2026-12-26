@@ -19,9 +19,9 @@
 # provider" verdict.
 #
 # A trust refusal reports the owner uid and mode the predicate read (ai_tools_conf__read_untrusted_reason). The owner is
-# read through the calling process's uid map, so on the refusal path the reason names the translation where the map is
-# not the identity (ai_tools_conf__is_uid_map_identity). The predicate itself does not read the map: what each map does
-# to the owner, and where every reader runs, are providers.rule.md's (ref-section-x4z9).
+# read through the calling process's uid map, so on the refusal path the reason names the translation where the map
+# is not the identity (ai_tools_conf__is_uid_map_identity). The predicate itself does not read the map: what each map
+# does to the owner, and where every reader runs, are providers.rule.md's (ref-section-x4z9).
 
 # Sourced more than once in a single shell: this library's readonly constants would abort under `set -e` on the second
 # pass. Return early (an if-statement, not `[[ ]] && return`, which returns 1 for an unset guard and trips the sourcing
@@ -68,6 +68,33 @@ ai_tools_conf__is_trusted() {
     [[ "${owner}" == 0 ]] || return 1
     [[ "${mode}" =~ ^[0-7]+$ ]] || return 1
     (( (0${mode} & 022) == 0 ))
+}
+
+# ai_tools_conf__find_untrusted_directory <base> <path> : print the first directory, from <base> down to the directory
+#   holding <path>, that fails ai_tools_conf__is_trusted, and return 0. Return 1, printing nothing, when every one
+#   of them passes; return 2, printing nothing, when <base> or <path> is not an absolute path free of `.`, `..`
+#   and empty components, or <path> does not sit under <base>. A caller reads status 1 alone as a trusted chain,
+#   so a path it did not canonicalize, or one outside the base, refuses rather than skipping a directory. A non-root
+#   writer of any directory on the chain can rename a directory inside it and put its own tree in that name,
+#   so a root-owned file is root's decision alone only while every directory from the trusted base down to it is.
+ai_tools_conf__find_untrusted_directory() {
+    local base="${1:-}" path="${2:-}" directory current rest
+    for current in "${base}" "${path}"; do
+        [[ "${current}" == /* ]] || return 2
+        [[ "${current}/" != *//* && "${current}/" != */./* && "${current}/" != */../* ]] || return 2
+    done
+    directory="${path%/*}"
+    [[ "${directory}" == "${base}" || "${directory}" == "${base}/"* ]] || return 2
+    current="${base}"
+    ai_tools_conf__is_trusted "${current}" || { printf '%s' "${current}"; return 0; }
+    rest="${directory#"${base}"}"
+    while [[ -n "${rest}" ]]; do
+        rest="${rest#/}"
+        current+="/${rest%%/*}"
+        if [[ "${rest}" == */* ]]; then rest="/${rest#*/}"; else rest=""; fi
+        ai_tools_conf__is_trusted "${current}" || { printf '%s' "${current}"; return 0; }
+    done
+    return 1
 }
 
 # ai_tools_conf__is_uid_map_identity [map-file] : succeed when this process's uid map is exactly one identity range
@@ -168,6 +195,32 @@ _ai_tools_conf__parse_value() {
     ai_tools_conf__value="${value%"${value##*[![:space:]]}"}"
 }
 
+# ai_tools_conf__parse_value_span <raw> : split <raw>, the text after a line's first `=`, into the parts the grammar
+#   reads it as (_ai_tools_conf__parse_value): AI_TOOLS_CONF__VALUE_LEAD, the whitespace ahead of the value;
+#   AI_TOOLS_CONF__VALUE_SPAN, the value as written, a matched quote pair included; and AI_TOOLS_CONF__VALUE_TAIL,
+#   the rest -- the whitespace and inline comment after an unquoted value, or what follows a closing quote,
+#   which the grammar discards. The three joined are <raw>, so a reader puts another value in place of the span
+#   and keeps the rest of the line as written. Fails, with each empty, for a value that opens with a quote it
+#   does not close: the grammar takes that value verbatim and does not place its end.
+# shellcheck disable=SC2034  # AI_TOOLS_CONF__VALUE_* are read by ai-tools-admin's post-upgrade
+ai_tools_conf__parse_value_span() {
+    local raw="${1-}" value lead span quote rest saved="${ai_tools_conf__value-}"
+    AI_TOOLS_CONF__VALUE_LEAD=""; AI_TOOLS_CONF__VALUE_SPAN=""; AI_TOOLS_CONF__VALUE_TAIL=""
+    value="${raw#"${raw%%[![:space:]]*}"}"
+    lead="${raw%"${value}"}"
+    case "${value}" in
+        '"'*|"'"*)
+            quote="${value:0:1}"; rest="${value#?}"
+            [[ "${rest}" == *"${quote}"* ]] || return 1
+            span="${quote}${rest%%"${quote}"*}${quote}" ;;
+        *)
+            _ai_tools_conf__strip_inline_comment "${value}"
+            span="${ai_tools_conf__value%"${ai_tools_conf__value##*[![:space:]]}"}"
+            ai_tools_conf__value="${saved}" ;;
+    esac
+    AI_TOOLS_CONF__VALUE_LEAD="${lead}"; AI_TOOLS_CONF__VALUE_SPAN="${span}"; AI_TOOLS_CONF__VALUE_TAIL="${value#"${span}"}"
+}
+
 # ai_tools_conf__read <file> <key> : set ai_tools_conf__value to the value of the LAST assignment of <key> in <file>.
 #   Returns 0 when the key is PRESENT (an empty value included), 1 when it is absent from a file read whole, and 2
 #   when the file fails the regular-file or read-permission test or its read did not complete -- the present-but-empty /
@@ -195,8 +248,8 @@ ai_tools_conf__read() {
 
 # ai_tools_conf__is_yes <file> <key> : succeed when <key> is set to a yes value -- yes, true, 1 or on, in any case
 #   and with or without quotes, which the grammar has already removed. No, false, 0, off, an empty value, an absent key
-#   and an unreadable file are all no. A value in neither set is no as well, and is reported, so a mistyped switch does
-#   not change what a launch does without a line saying so.
+#   and an unreadable file are all no. A value in neither set is no as well, and is reported, so a mistyped switch
+#   does not change what a launch does without a line saying so.
 ai_tools_conf__is_yes() {
     local file="$1" key="$2"
     ai_tools_conf__read "${file}" "${key}" || return 1
@@ -324,8 +377,8 @@ ai_tools_conf__is_pair_name_valid() {
 readonly AI_TOOLS_CONF__PORTABLE_NAME_MAX=255
 
 # ai_tools_conf__is_portable_name_valid <name> : succeed when <name> is one path component of the POSIX portable
-#   filename character set -- letters, digits, `.`, `_` and `-`, 1 to AI_TOOLS_CONF__PORTABLE_NAME_MAX bytes, not
-#   opening with `-` and not `.` or `..`, matched in the C locale so a range does not take in letters outside ASCII.
+#   filename character set -- letters, digits, `.`, `_` and `-`, 1 to AI_TOOLS_CONF__PORTABLE_NAME_MAX bytes,
+#   not opening with `-` and not `.` or `..`, matched in the C locale so a range does not take in letters outside ASCII.
 #   The set is the one every filesystem, locale, archive and checksum tool reads back byte for byte: sha256sum prints
 #   a name outside it escaped, a whitespace IFS splits one, a filesystem that composes Unicode renames one, a command
 #   line reads a leading `-` as an option, and log.lib.sh's sanitizer reduces one for display.
@@ -337,9 +390,9 @@ ai_tools_conf__is_portable_name_valid() {
 
 # ai_tools_conf__read_pair_list <array-name> <file> <KEY> <value>... : ai_tools_conf__read_list for a key whose items
 #   are <name>=<value> pairs, `[nis_enabled=off, deny_ptrace=on]`. Sets the array to the valid items, as written,
-#   in order: a name ai_tools_conf__is_pair_name_valid accepts and one of the <value>s, matched exactly. An item that is
-#   not one is reported (MSG-F6D7) and left out; a name given again is reported (MSG-R8C6) and its first value kept.
-#   An invalid list sets the array empty, as ai_tools_conf__split_list_value does.
+#   in order: a name ai_tools_conf__is_pair_name_valid accepts and one of the <value>s, matched exactly. An item
+#   that is not one is reported (MSG-F6D7) and left out; a name given again is reported (MSG-R8C6) and its first value
+#   kept. An invalid list sets the array empty, as ai_tools_conf__split_list_value does.
 #   ai_tools_conf__pair_list_rejected_count is set to the number of items left out, and ai_tools_conf__list_invalid to 1
 #   for an invalid list, so a caller for whom a left-out item is not the safe reading can refuse on it. Returns 1,
 #   leaving the array untouched, for an absent key, so a caller's defaults stand. Its locals carry a prefix
@@ -461,9 +514,9 @@ ai_tools_conf__get_kind_item() {
 
 # ai_tools_conf__find_unmigrated_items <file> : print "KEY<TAB>item" for every item a key in the kind table holds
 #   without that key's prefix, in table order and then list order -- the items that make ai_tools_conf__read_kind_list
-#   refuse the list. The one detection predicate: the base package's %post, install.sh, `system post-upgrade --check`
-#   and both launch tiers read it. Read-only. A missing or untrusted <file>, an absent key and a list the grammar
-#   refuses print nothing, since each already has a report of its own.
+#   refuse the list. The one detection predicate: install.sh, `system post-upgrade --check` and both launch tiers read
+#   it. Read-only. A missing or untrusted <file>, an absent key and a list the grammar refuses print nothing, since each
+#   already has a report of its own.
 ai_tools_conf__find_unmigrated_items() {
     local file="$1" key prefix item
     local -a items=()
@@ -498,19 +551,27 @@ ai_tools_conf__find_unmigrated_items() {
 #
 # The two kinds accumulate differently, because they record different things. A .bak records that a run replaced
 # the file, so each one is distinct evidence and every rewrite writes one. A .shipped records the baseline that was
-# on offer, so ai_tools_conf__ensure_reference reuses an existing copy whose content already matches and dates a new one
-# only for a baseline the directory does not hold. A host re-running the installer against an unchanged source tree
-# therefore keeps one copy per DIFFERENT baseline it was offered, rather than one per run.
+# on offer, so ai_tools_conf__ensure_reference reuses the newest copy where its content already matches and dates a new
+# one otherwise. A host re-running the installer against an unchanged source tree therefore keeps one copy per baseline
+# it was offered in turn, rather than one per run.
 #
 # A host meets both baselines when its install routes alternate -- an rpm upgrade over a from-source install leaves
 # a .rpmnew beside an older .shipped, and the reverse leaves a newer .shipped beside an older .rpmnew -- so a reader
 # that reconciles a kept file takes ONE reference, the newest copy of either kind (ai_tools_conf__find_latest_copy),
 # and compares the live file with the baseline that reached the host last. That order is a reading of the clock,
-# so a reader asks ai_tools_conf__find_paths_ahead_of_clock first: a file dated after now means the clock is behind,
+# so a reader asks ai_tools_conf__read_paths_ahead_of_clock first: a file dated after now means the clock is behind,
 # and the reader names the clock as the first thing to correct instead of ordering the copies under it.
+#
+# A baseline copy is read only where root wrote it and no other account can replace it since: a regular file with one
+# link, root's and writable by no group or other account, under directories root holds
+# (ai_tools_conf__is_root_held_file). The agent's configuration directory is sticky and sandbox-group-writable,
+# so the sandbox account can create an entry under a copy's name there; that entry is not a copy, and every reader
+# leaves it out of the order.
 
 # ai_tools_conf__find_sidecar_path <path> <kind> : print an UNUSED sidecar path for <path>. Returns 1 without printing
-#   when the day's namespace is exhausted, so a caller never silently reuses a name. Pure except for the existence
+#   when the day's namespace is exhausted, so a caller never silently reuses a name. A name holding an entry of any type
+#   is taken, a dangling symlink included, which `-e` alone reads as free: a `cp` to it writes where the link points,
+#   and a `mv -n` to it does not move the file, so the next run would offer the same name. Pure except for the existence
 #   tests. Public because it is the single home of the `<path>.<YYYYMMDD>-<N>.<kind>` convention: managed-assets.lib.sh
 #   stamps a replaced shipped asset the same way this file stamps a replaced config, and <path> may be a directory
 #   there, while providers.lib.sh stamps a managed file an uninstall moved aside. The kind names the event that produced
@@ -521,17 +582,17 @@ ai_tools_conf__find_sidecar_path() {
     stamp="$(date +%Y%m%d)" || return 1
     # The next number is one past the highest the day already holds, so a copy made later never sorts before one made
     # earlier. An unnumbered copy, the name an earlier release gave the day's first, counts as 1.
-    [[ -e "${file}.${stamp}.${kind}" ]] && taken=1
+    [[ -e "${file}.${stamp}.${kind}" || -L "${file}.${stamp}.${kind}" ]] && taken=1
     for (( index = 1; index < 100; index++ )); do
-        [[ -e "${file}.${stamp}-${index}.${kind}" ]] && taken="${index}"
+        [[ -e "${file}.${stamp}-${index}.${kind}" || -L "${file}.${stamp}-${index}.${kind}" ]] && taken="${index}"
     done
     (( taken < 99 )) || return 1
     printf '%s' "${file}.${stamp}-$(( taken + 1 )).${kind}"
 }
 
 # ai_tools_conf__match_permissions <target> <model> : give <target> the owner and mode of <model>, so a sidecar
-#   of a mode-0640 control-plane file is never left more readable than the file it copies. Best-effort: a caller without
-#   the privilege to chown still gets the copy.
+#   of a mode-0640 control-plane file is never left more readable than the file it copies. Best-effort: a caller
+#   without the privilege to chown still gets the copy.
 ai_tools_conf__match_permissions() {
     local target="$1" model="$2" meta
     [[ -e "${model}" ]] || return 0
@@ -543,72 +604,328 @@ ai_tools_conf__match_permissions() {
 
 # ai_tools_conf__write_backup <file> : copy <file> to a fresh dated .bak and print that path. `cp -p` keeps mode,
 #   ownership and timestamps, so the copy is a faithful restore point rather than a file the operator has
-#   to re-permission. Returns 1 without printing a path when no copy was made.
+#   to re-permission. Returns 1 without printing a path when no copy was made, and removes one cp left incomplete,
+#   which a reader would take for that restore point.
 ai_tools_conf__write_backup() {
     local file="$1" target
     [[ -f "${file}" ]] || return 1
     target="$(ai_tools_conf__find_sidecar_path "${file}" bak)" || return 1
-    cp -p "${file}" "${target}" 2>/dev/null || return 1
+    cp -p "${file}" "${target}" 2>/dev/null || { rm -f -- "${target}" 2>/dev/null || true; return 1; }
     printf '%s' "${target}"
+}
+
+# ai_tools_conf__is_directory_held <directory> <uid> [strict] : succeed when <directory> is held by <uid> or by root
+#   with no group or other write bit, or with one and the sticky bit set: the state in which no other account can rename
+#   or remove an entry <uid> or root holds there. `strict` drops the sticky clause, since the sticky bit keeps
+#   an existing name its holder's and does not stop another account creating an absent one. Returns 1 where the owner
+#   and the mode cannot be read, 2 for an owner other than <uid> and root, and 3 for a write bit the rule refuses,
+#   with AI_TOOLS_CONF__DIRECTORY_OWNER_UID and AI_TOOLS_CONF__DIRECTORY_MODE set to what stat read. Reads the entry
+#   itself, so a caller resolves a symbolic link at <directory> first. IFS is pinned for the read: the launch wrapper
+#   sources this library under IFS=$'\n\t', where the two space-separated fields would land in the owner together.
+ai_tools_conf__is_directory_held() {
+    local directory="${1-}" accepted_uid="${2-}" strict_parent="${3-}" owner_uid mode
+    AI_TOOLS_CONF__DIRECTORY_OWNER_UID=""; AI_TOOLS_CONF__DIRECTORY_MODE=""
+    [[ -n "${directory}" && -n "${accepted_uid}" ]] || return 1
+    IFS=' ' read -r owner_uid mode < <(stat -c '%u %a' -- "${directory}" 2>/dev/null) || return 1
+    [[ "${owner_uid}" =~ ^[0-9]+$ && "${mode}" =~ ^[0-7]+$ ]] || return 1
+    AI_TOOLS_CONF__DIRECTORY_OWNER_UID="${owner_uid}"; AI_TOOLS_CONF__DIRECTORY_MODE="${mode}"
+    [[ "${owner_uid}" == "${accepted_uid}" || "${owner_uid}" == 0 ]] || return 2
+    (( 8#${mode} & 8#022 )) || return 0
+    [[ "${strict_parent}" != strict ]] && (( 8#${mode} & 8#1000 )) && return 0
+    return 3
+}
+
+# ai_tools_conf__find_first_unheld_directory <path> <uid> [strict] : print the first directory on the way to <path>
+#   that ai_tools_conf__is_directory_held refuses for <uid>, and return 0; return 1, printing nothing, where every one
+#   passes. One walk from `/` over <path>'s parent, a component at a time, as the kernel resolves it: each component is
+#   read by lstat, a directory passes the test before the walk enters it, and a symbolic link, held by <uid> or root, is
+#   replaced by its target's components, walked from `/` for an absolute target and from the directory holding the link
+#   for a relative one. In a target a `..` returns to the directory the walk entered the current one from, and a `.`
+#   or an empty component is passed over. The walk keeps the physical path it has reached, so the directory it tests is
+#   the one a later lookup enters, and a directory a link's resolution passes through is tested like one written
+#   in <path>. `strict` applies to the last directory reached, where a new name is created; the directories before it
+#   keep the sticky clause, which keeps the names they hold their holders'. Any other type on the way is a refusal.
+#   Returns 2, printing nothing, for a <path> that is not absolute or holds an empty, `.` or `..` component,
+#   and for a parent that does not resolve: a missing component, a link readlink does not print a target for, or more
+#   than 40 link expansions. AI_TOOLS_CONF__UNHELD_REASON names why the printed directory was refused. A path
+#   and a link's target never pass through a command substitution, which would drop a trailing line feed and test
+#   a sibling of the directory meant.
+ai_tools_conf__find_first_unheld_directory() {
+    local path="${1-}" accepted_uid="${2-}" strict_parent="${3-}" reached=/ component next type owner_uid target
+    local expansions=0
+    local -a remaining_components=() target_components=()
+    AI_TOOLS_CONF__UNHELD_REASON=""
+    [[ "${path}" == /* && -n "${accepted_uid}" ]] || return 2
+    [[ "${path}/" != *//* && "${path}/" != */./* && "${path}/" != */../* ]] || return 2
+    _ai_tools_conf__split_path_components remaining_components "${path%/*}"
+    if ! _ai_tools_conf__is_walk_directory_held / "${accepted_uid}" ""; then printf '/'; return 0; fi
+    while (( ${#remaining_components[@]} > 0 )); do
+        component="${remaining_components[0]}"; remaining_components=("${remaining_components[@]:1}")
+        case "${component}" in
+            ''|.) continue ;;
+            ..)   reached="${reached%/*}"; reached="${reached:-/}"; continue ;;
+        esac
+        if [[ "${reached}" == / ]]; then next="/${component}"; else next="${reached}/${component}"; fi
+        if ! IFS='|' read -r type owner_uid < <(LC_ALL=C stat -c '%F|%u' -- "${next}" 2>/dev/null); then
+            [[ -e "${next}" || -L "${next}" ]] || return 2
+            AI_TOOLS_CONF__UNHELD_REASON="${next} could not be read"; printf '%s' "${next}"; return 0
+        fi
+        case "${type}" in
+            directory)
+                if ! _ai_tools_conf__is_walk_directory_held "${next}" "${accepted_uid}" ""; then
+                    printf '%s' "${next}"; return 0
+                fi
+                reached="${next}" ;;
+            'symbolic link')
+                if [[ "${owner_uid}" != "${accepted_uid}" && "${owner_uid}" != 0 ]]; then
+                    AI_TOOLS_CONF__UNHELD_REASON="${next} is a symbolic link held by uid ${owner_uid}"
+                    printf '%s' "${next}"; return 0
+                fi
+                (( ++expansions <= 40 )) || return 2
+                IFS= read -r -d '' target < <(readlink -z -- "${next}" 2>/dev/null) || return 2
+                [[ "${target}" != /* ]] || reached=/
+                _ai_tools_conf__split_path_components target_components "${target}"
+                remaining_components=("${target_components[@]+"${target_components[@]}"}"
+                    "${remaining_components[@]+"${remaining_components[@]}"}") ;;
+            *)  AI_TOOLS_CONF__UNHELD_REASON="${next} is not a directory"; printf '%s' "${next}"; return 0 ;;
+        esac
+    done
+    if [[ "${strict_parent}" == strict ]] && ! _ai_tools_conf__is_walk_directory_held "${reached}" "${accepted_uid}" strict
+    then
+        printf '%s' "${reached}"; return 0
+    fi
+    return 1
+}
+
+# _ai_tools_conf__split_path_components <array-name> <path> : set the named array to the components of <path>
+#   between its slashes, an empty component kept, by parameter expansion alone, so a component holding a line feed keeps
+#   its
+#   bytes.
+_ai_tools_conf__split_path_components() {
+    local -n _ai_tools_conf__components_out="$1"
+    local _ai_tools_conf__components_rest="$2"
+    _ai_tools_conf__components_out=()
+    _ai_tools_conf__components_rest="${_ai_tools_conf__components_rest#/}"
+    while [[ -n "${_ai_tools_conf__components_rest}" ]]; do
+        if [[ "${_ai_tools_conf__components_rest}" == */* ]]; then
+            _ai_tools_conf__components_out+=("${_ai_tools_conf__components_rest%%/*}")
+            _ai_tools_conf__components_rest="${_ai_tools_conf__components_rest#*/}"
+        else
+            _ai_tools_conf__components_out+=("${_ai_tools_conf__components_rest}")
+            _ai_tools_conf__components_rest=""
+        fi
+    done
+}
+
+# _ai_tools_conf__is_walk_directory_held <directory> <uid> <strictness> : ai_tools_conf__is_directory_held over one
+#   directory the walk enters, succeeding where it holds and failing with AI_TOOLS_CONF__UNHELD_REASON naming why not.
+_ai_tools_conf__is_walk_directory_held() {
+    local directory="$1" held_status=0
+    ai_tools_conf__is_directory_held "${directory}" "$2" "$3" || held_status=$?
+    case "${held_status}" in
+        0) return 0 ;;
+        2) AI_TOOLS_CONF__UNHELD_REASON="${directory} is held by uid ${AI_TOOLS_CONF__DIRECTORY_OWNER_UID}" ;;
+        3) AI_TOOLS_CONF__UNHELD_REASON="${directory} is writable by its group or others (mode ${AI_TOOLS_CONF__DIRECTORY_MODE})" ;;
+        *) AI_TOOLS_CONF__UNHELD_REASON="${directory} could not be read" ;;
+    esac
+    return 1
+}
+
+# ai_tools_conf__is_root_held_file <path> : succeed when lstat reads <path> as a regular file with one link,
+#   ai_tools_conf__is_trusted holds for it, and every directory on the way to it is held by root
+#   (ai_tools_conf__find_first_unheld_directory): the state in which no account but root can change the file's bytes
+#   or replace its name, so a later read by path, and a command printed for it, reach the file this test read. It is
+#   the test a baseline copy, and the live file beside it, pass before a reader reads either. Fails
+#   with AI_TOOLS_CONF__ROOT_HELD_REFUSAL naming the first property that did not hold.
+# shellcheck disable=SC2034  # AI_TOOLS_CONF__ROOT_HELD_REFUSAL is read by ai-tools-admin's post-upgrade
+ai_tools_conf__is_root_held_file() {
+    local path="${1-}" type links unheld_status=0
+    AI_TOOLS_CONF__ROOT_HELD_REFUSAL=""
+    if ! IFS='|' read -r type links < <(LC_ALL=C stat -c '%F|%h' -- "${path}" 2>/dev/null); then
+        AI_TOOLS_CONF__ROOT_HELD_REFUSAL="its type could not be read"; return 1
+    fi
+    case "${type}" in
+        'regular file'|'regular empty file') ;;
+        *) AI_TOOLS_CONF__ROOT_HELD_REFUSAL="not a regular file"; return 1 ;;
+    esac
+    if [[ "${links}" != 1 ]]; then AI_TOOLS_CONF__ROOT_HELD_REFUSAL="${links} hard links"; return 1; fi
+    if ! ai_tools_conf__is_trusted "${path}"; then
+        AI_TOOLS_CONF__ROOT_HELD_REFUSAL="$(ai_tools_conf__read_untrusted_reason "${path}")"; return 1
+    fi
+    ai_tools_conf__find_first_unheld_directory "${path}" 0 >/dev/null || unheld_status=$?
+    case "${unheld_status}" in
+        1) return 0 ;;
+        0) AI_TOOLS_CONF__ROOT_HELD_REFUSAL="${AI_TOOLS_CONF__UNHELD_REASON}" ;;
+        *) AI_TOOLS_CONF__ROOT_HELD_REFUSAL="the directory holding it could not be resolved" ;;
+    esac
+    return 1
+}
+
+# ai_tools_conf__parse_baseline_copy_name <path> : succeed when <path> is named as a baseline copy -- <file>.rpmnew,
+#   <file>.<YYYYMMDD>.shipped or <file>.<YYYYMMDD>-<N>.shipped, <N> decimal digits, the names rpm
+#   and ai_tools_conf__find_sidecar_path give one -- and set AI_TOOLS_CONF__COPY_FILE to <file>,
+#   AI_TOOLS_CONF__COPY_KIND to `rpmnew` or `shipped`, and AI_TOOLS_CONF__COPY_DAY and AI_TOOLS_CONF__COPY_NUMBER
+#   to a .shipped copy's date and number (0 for the unnumbered form, and both 0 for a .rpmnew). Fails, with each empty,
+#   for every other name. Pure.
+ai_tools_conf__parse_baseline_copy_name() {
+    local path="${1-}"
+    AI_TOOLS_CONF__COPY_FILE=""; AI_TOOLS_CONF__COPY_KIND=""; AI_TOOLS_CONF__COPY_DAY=""; AI_TOOLS_CONF__COPY_NUMBER=""
+    if [[ "${path}" =~ ^(.+)\.rpmnew$ && "${BASH_REMATCH[1]}" != */ ]]; then
+        AI_TOOLS_CONF__COPY_FILE="${BASH_REMATCH[1]}"; AI_TOOLS_CONF__COPY_KIND=rpmnew
+        AI_TOOLS_CONF__COPY_DAY=0; AI_TOOLS_CONF__COPY_NUMBER=0
+        return 0
+    fi
+    if [[ "${path}" =~ ^(.+)\.([0-9]{8})(-([0-9]+))?\.shipped$ && "${BASH_REMATCH[1]}" != */ ]]; then
+        AI_TOOLS_CONF__COPY_FILE="${BASH_REMATCH[1]}"; AI_TOOLS_CONF__COPY_KIND=shipped
+        AI_TOOLS_CONF__COPY_DAY="${BASH_REMATCH[2]}"; AI_TOOLS_CONF__COPY_NUMBER="${BASH_REMATCH[4]:-0}"
+        return 0
+    fi
+    return 1
+}
+
+# ai_tools_conf__read_baseline_copies <array-name> <file> : set the named array to the baseline copies beside <file>
+#   that ai_tools_conf__is_root_held_file accepts, oldest first, and return 0; return 1, with the array empty,
+#   where an accepted copy's modification time could not be read. The order is the one every reader takes, so no reader
+#   orders the copies itself: by modification time, the one reading both kinds carry, since rpm gives a parked copy its
+#   package's build time and the installer gives its copy the time it was written; at one time a .shipped precedes
+#   the .rpmnew, so the package copy is the newest of a tie, and two .shipped copies follow their date and then their
+#   number, each compared as a number, so `-10` follows `-2`. An entry under a copy's name that the test refuses
+#   is not in the array; the reader that walks the directory reports it.
+ai_tools_conf__read_baseline_copies() {
+    local -n _ai_tools_conf__copies_out="$1"
+    local _ai_tools_conf__copies_file="$2" _ai_tools_conf__copies_candidate _ai_tools_conf__copies_mtime
+    local _ai_tools_conf__copies_rank _ai_tools_conf__copies_index _ai_tools_conf__copies_key
+    local -a _ai_tools_conf__copies_found=() _ai_tools_conf__copies_keys=()
+    _ai_tools_conf__copies_out=()
+    for _ai_tools_conf__copies_candidate in "${_ai_tools_conf__copies_file}.rpmnew" \
+            "${_ai_tools_conf__copies_file}".[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]*.shipped; do
+        [[ -e "${_ai_tools_conf__copies_candidate}" || -L "${_ai_tools_conf__copies_candidate}" ]] || continue
+        ai_tools_conf__parse_baseline_copy_name "${_ai_tools_conf__copies_candidate}" || continue
+        [[ "${AI_TOOLS_CONF__COPY_FILE}" == "${_ai_tools_conf__copies_file}" ]] || continue
+        ai_tools_conf__is_root_held_file "${_ai_tools_conf__copies_candidate}" || continue
+        _ai_tools_conf__copies_mtime="$(stat -c %Y -- "${_ai_tools_conf__copies_candidate}" 2>/dev/null)" || return 1
+        [[ "${_ai_tools_conf__copies_mtime}" =~ ^[0-9]+$ ]] || return 1
+        _ai_tools_conf__copies_rank=0; [[ "${AI_TOOLS_CONF__COPY_KIND}" == rpmnew ]] && _ai_tools_conf__copies_rank=1
+        printf -v _ai_tools_conf__copies_key '%s\t%s\t%s\t%s\t%s' "${_ai_tools_conf__copies_mtime}" \
+            "${_ai_tools_conf__copies_rank}" "${AI_TOOLS_CONF__COPY_DAY}" "${AI_TOOLS_CONF__COPY_NUMBER}" \
+            "${#_ai_tools_conf__copies_found[@]}"
+        _ai_tools_conf__copies_keys+=("${_ai_tools_conf__copies_key}")
+        _ai_tools_conf__copies_found+=("${_ai_tools_conf__copies_candidate}")
+    done
+    (( ${#_ai_tools_conf__copies_found[@]} > 0 )) || return 0
+    # The keys hold digits alone, so a line-based sort orders them whatever the paths hold; the last field maps a line
+    # back to its path. A sort that did not print every line is an order not read.
+    while IFS=$'\t' read -r _ _ _ _ _ai_tools_conf__copies_index; do
+        _ai_tools_conf__copies_out+=("${_ai_tools_conf__copies_found[_ai_tools_conf__copies_index]}")
+    done < <(printf '%s\n' "${_ai_tools_conf__copies_keys[@]}" \
+        | LC_ALL=C sort -t $'\t' -k1,1n -k2,2n -k3,3n -k4,4n -k5,5n)
+    if (( ${#_ai_tools_conf__copies_out[@]} != ${#_ai_tools_conf__copies_found[@]} )); then
+        _ai_tools_conf__copies_out=()
+        return 1
+    fi
+    return 0
+}
+
+# ai_tools_conf__find_latest_copy <deployed> : print the newest baseline copy beside <deployed>, the last
+#   of ai_tools_conf__read_baseline_copies, and succeed; return 1 without output where no accepted copy exists, and 2
+#   where the order could not be read.
+ai_tools_conf__find_latest_copy() {
+    local -a _ai_tools_conf__latest_copies=()
+    ai_tools_conf__read_baseline_copies _ai_tools_conf__latest_copies "$1" || return 2
+    (( ${#_ai_tools_conf__latest_copies[@]} > 0 )) || return 1
+    printf '%s' "${_ai_tools_conf__latest_copies[-1]}"
 }
 
 # ai_tools_conf__ensure_reference <deployed> <shipped> : print the .shipped sidecar beside <deployed> that holds
-#   the <shipped> baseline, copying it to a fresh dated path when no existing sidecar matches it byte for byte. The copy
-#   takes the DEPLOYED file's owner and mode, not the source tree's. Returns 1 without printing a path when the baseline
-#   is absent or the copy fails.
+#   the <shipped> baseline and is the newest of the copies ai_tools_conf__read_baseline_copies orders, so the copy
+#   a reader selects is the baseline this call offered. The newest copy is reused where it is a .shipped byte-identical
+#   to <shipped>; otherwise <shipped> is copied into a temporary file beside <deployed>, given the DEPLOYED file's owner
+#   and mode, and linked at a fresh dated name (ai_tools_conf__find_sidecar_path) with `ln -T`, which refuses a name
+#   an entry already holds rather than writing through it. A .rpmnew at the fresh copy's modification time outranks it,
+#   so the copy's time is set again, a second apart, up to three times; a copy that is still not the newest is removed,
+#   so a later run does not find a placement to supersede. Returns 0 with the path printed; 1 without a path
+#   where the baseline is absent, the order could not be read, or the copy was not placed as the newest; and 2
+#   without a path or a write where <deployed>, <shipped> or an accepted copy is dated after the system clock
+#   (ai_tools_conf__read_paths_ahead_of_clock), since a copy stamped under a clock that is behind sorts
+#   before the copies it supersedes. The caller names the clock on 2.
 ai_tools_conf__ensure_reference() {
-    local deployed="$1" shipped="$2" target existing
+    local deployed="$1" shipped="$2" target scratch attempt
+    local -a copies=()
     [[ -f "${shipped}" ]] || return 1
-    for existing in "${deployed}".*.shipped; do
-        [[ -f "${existing}" ]] || continue
-        if cmp -s "${existing}" "${shipped}"; then
-            printf '%s' "${existing}"
+    ai_tools_conf__read_baseline_copies copies "${deployed}" || return 1
+    # shellcheck disable=SC2034  # filled by ai_tools_conf__read_paths_ahead_of_clock; the caller names the clock on 2
+    local -a ahead_whens=() ahead_paths=()
+    ai_tools_conf__read_paths_ahead_of_clock ahead_whens ahead_paths "${deployed}" "${shipped}" \
+        "${copies[@]+"${copies[@]}"}" || return 2
+    if (( ${#copies[@]} > 0 )) && [[ "${copies[-1]}" == *.shipped ]] && cmp -s -- "${copies[-1]}" "${shipped}"; then
+        printf '%s' "${copies[-1]}"
+        return 0
+    fi
+    target="$(ai_tools_conf__find_sidecar_path "${deployed}" shipped)" || return 1
+    scratch="$(mktemp -- "${deployed%/*}/.${deployed##*/}.shipped.XXXXXX" 2>/dev/null)" || return 1
+    if ! cp -- "${shipped}" "${scratch}" 2>/dev/null; then rm -f -- "${scratch}"; return 1; fi
+    ai_tools_conf__match_permissions "${scratch}" "${deployed}"
+    if ! ln -T -- "${scratch}" "${target}" 2>/dev/null; then rm -f -- "${scratch}"; return 1; fi
+    rm -f -- "${scratch}"
+    for (( attempt = 0; attempt <= 3; attempt++ )); do
+        ai_tools_conf__read_baseline_copies copies "${deployed}" || break
+        if (( ${#copies[@]} > 0 )) && [[ "${copies[-1]}" == "${target}" ]]; then
+            printf '%s' "${target}"
             return 0
         fi
+        (( attempt < 3 )) && { _ai_tools_conf__restamp_copy "${target}" || break; }
     done
-    target="$(ai_tools_conf__find_sidecar_path "${deployed}" shipped)" || return 1
-    cp "${shipped}" "${target}" 2>/dev/null || return 1
-    ai_tools_conf__match_permissions "${target}" "${deployed}"
-    printf '%s' "${target}"
+    rm -f -- "${target}"
+    return 1
 }
 
-# ai_tools_conf__find_latest_copy <deployed> : print the newest baseline beside <deployed> -- the package copy
-#   <deployed>.rpmnew or an installer copy <deployed>.<YYYYMMDD>[-N].shipped, whichever was modified last --
-#   and succeed; fail without output where neither exists. The package copy wins a tie. Modification time is the one
-#   reading both kinds carry: rpm gives a parked copy its package's build time and the installer gives its copy the time
-#   it was written, so the copy that reached the host last is the newest, whichever route brought it.
-ai_tools_conf__find_latest_copy() {
-    local deployed="$1" candidate mtime best="" best_time=-1
-    for candidate in "${deployed}.rpmnew" \
-            "${deployed}".[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].shipped \
-            "${deployed}".[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-*.shipped; do
-        [[ -f "${candidate}" ]] || continue
-        mtime="$(stat -c %Y "${candidate}" 2>/dev/null)" || continue
-        if (( mtime > best_time )); then best="${candidate}"; best_time="${mtime}"; fi
+# _ai_tools_conf__restamp_copy <copy> : set <copy>'s modification time to the clock a second from now, the step
+#   ai_tools_conf__ensure_reference takes where a .rpmnew of the same second outranks its fresh copy. A function of its
+#   own so a test can hold the tie.
+_ai_tools_conf__restamp_copy() {
+    sleep 1
+    touch -c -- "$1" 2>/dev/null
+}
+
+# ai_tools_conf__read_paths_ahead_of_clock <whens-array> <paths-array> <path>... : set the two named arrays to the date,
+#   as "YYYY-MM-DD HH:MM:SS", and the path of every existing <path> whose modification time is after the system clock,
+#   and fail when there is one; succeed with both empty otherwise. Each path stays whole in its array, a line feed
+#   included, which the line form ai_tools_conf__find_paths_ahead_of_clock prints splits at. A file dated after now says
+#   the clock is behind -- a host without a battery-backed clock boots into an earlier time and stays there until it
+#   reaches a time source -- and every ordering of files by date made under it is wrong, so a caller that orders copies
+#   by date, or stamps a new one, asks this first and names the clock as the first thing to correct. Where `date`
+#   does not print a clock at all the function succeeds, so an unreadable clock is not reported as behind.
+ai_tools_conf__read_paths_ahead_of_clock() {
+    local -n _ai_tools_conf__clock_whens="$1" _ai_tools_conf__clock_paths="$2"
+    shift 2
+    local _ai_tools_conf__clock_now _ai_tools_conf__clock_path _ai_tools_conf__clock_mtime _ai_tools_conf__clock_when
+    _ai_tools_conf__clock_whens=(); _ai_tools_conf__clock_paths=()
+    _ai_tools_conf__clock_now="$(date +%s 2>/dev/null)" || return 0
+    for _ai_tools_conf__clock_path in "$@"; do
+        [[ -f "${_ai_tools_conf__clock_path}" ]] || continue
+        _ai_tools_conf__clock_mtime="$(stat -c %Y -- "${_ai_tools_conf__clock_path}" 2>/dev/null)" || continue
+        (( _ai_tools_conf__clock_mtime > _ai_tools_conf__clock_now )) || continue
+        _ai_tools_conf__clock_when="$(date -d "@${_ai_tools_conf__clock_mtime}" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" \
+            || _ai_tools_conf__clock_when="${_ai_tools_conf__clock_mtime}"
+        _ai_tools_conf__clock_whens+=("${_ai_tools_conf__clock_when}")
+        _ai_tools_conf__clock_paths+=("${_ai_tools_conf__clock_path}")
     done
-    [[ -n "${best}" ]] || return 1
-    printf '%s' "${best}"
+    (( ${#_ai_tools_conf__clock_paths[@]} == 0 ))
 }
 
 # ai_tools_conf__find_paths_ahead_of_clock <path>... : print "<YYYY-MM-DD HH:MM:SS>\t<path>" for every existing path
-#   whose modification time is after the system clock, and fail when there is one; succeed without output otherwise.
-#   A file dated after now says the clock is behind -- a host without a battery-backed clock boots into an earlier time
-#   and stays there until it reaches a time source -- and every ordering of files by date made under it is wrong,
-#   so a caller that orders copies by date, or stamps a new one, asks this first and names the clock as the first thing
-#   to correct. Where `date` does not print a clock at all the function succeeds, so an unreadable clock is not reported
-#   as behind.
+#   ai_tools_conf__read_paths_ahead_of_clock reports, and fail when there is one; succeed without output otherwise. One
+#   line per path, for the callers that pass fixed paths, whose names do not hold a line feed.
 ai_tools_conf__find_paths_ahead_of_clock() {
-    local now path mtime when behind=0
-    now="$(date +%s 2>/dev/null)" || return 0
-    for path in "$@"; do
-        [[ -f "${path}" ]] || continue
-        mtime="$(stat -c %Y "${path}" 2>/dev/null)" || continue
-        (( mtime > now )) || continue
-        when="$(date -d "@${mtime}" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" || when="${mtime}"
-        printf '%s\t%s\n' "${when}" "${path}"
-        behind=1
+    local -a _ai_tools_conf__ahead_whens=() _ai_tools_conf__ahead_paths=()
+    local _ai_tools_conf__ahead_index _ai_tools_conf__ahead_status=0
+    ai_tools_conf__read_paths_ahead_of_clock _ai_tools_conf__ahead_whens _ai_tools_conf__ahead_paths "$@" \
+        || _ai_tools_conf__ahead_status=$?
+    for _ai_tools_conf__ahead_index in "${!_ai_tools_conf__ahead_paths[@]}"; do
+        printf '%s\t%s\n' "${_ai_tools_conf__ahead_whens[_ai_tools_conf__ahead_index]}" \
+            "${_ai_tools_conf__ahead_paths[_ai_tools_conf__ahead_index]}"
     done
-    (( behind == 0 ))
+    return "${_ai_tools_conf__ahead_status}"
 }
 
 # ── KEY=value files: report new keys, never rewrite ──────────────────────────────────────────
@@ -653,16 +970,17 @@ ai_tools_conf__read_keys() {
 }
 
 # ai_tools_conf__find_new_keys <array-name> <deployed> <shipped> : set the named array to every key the shipped file
-#   documents that the deployed one does not mention at all. Returns 1 when there are none, so a caller can stay silent
-#   in the common case.
+#   documents that the deployed one does not mention at all. Returns 0 with at least one key, 1 when there are none,
+#   so a caller can stay silent in the common case, and 2, with the array empty, when either file could not be read,
+#   which a caller reports as a comparison that did not complete.
 ai_tools_conf__find_new_keys() {
     local -n _ai_tools_conf__new_out="$1"
     local _ai_tools_conf__new_deployed="$2" _ai_tools_conf__new_shipped="$3"
     local -a _ai_tools_conf__new_deployed_keys=() _ai_tools_conf__new_shipped_keys=()
     local _ai_tools_conf__new_key _ai_tools_conf__new_seen _ai_tools_conf__new_seen_key
     _ai_tools_conf__new_out=()
-    ai_tools_conf__read_keys _ai_tools_conf__new_shipped_keys "${_ai_tools_conf__new_shipped}" || return 1
-    ai_tools_conf__read_keys _ai_tools_conf__new_deployed_keys "${_ai_tools_conf__new_deployed}" || return 1
+    ai_tools_conf__read_keys _ai_tools_conf__new_shipped_keys "${_ai_tools_conf__new_shipped}" || return 2
+    ai_tools_conf__read_keys _ai_tools_conf__new_deployed_keys "${_ai_tools_conf__new_deployed}" || return 2
     for _ai_tools_conf__new_key in "${_ai_tools_conf__new_shipped_keys[@]}"; do
         _ai_tools_conf__new_seen=""
         for _ai_tools_conf__new_seen_key in "${_ai_tools_conf__new_deployed_keys[@]}"; do
@@ -786,16 +1104,16 @@ _ai_tools_conf__write_line() {
 # An excluded or disabled line covers the path it matches and every directory under that path, a glob included
 # (ai_tools_conf__find_covering_path).
 #
-# Every CLI write rewrites the whole file as a forest (_ai_tools_conf__write_registry_canonical): a line sits under
-# the nearest entry enclosing its path, indented two spaces per level, projects ahead of excluded paths and each set
-# in byte order. The readers strip the indentation and do not read the order, so a hand edit out of place reads as
-# written and takes its place on the next write.
+# Every CLI write rewrites the whole file as a forest (_ai_tools_conf__write_registry_canonical): a line sits
+# under the nearest entry enclosing its path, indented two spaces per level, projects ahead of excluded paths and each
+# set in byte order. The readers strip the indentation and do not read the order, so a hand edit out of place reads
+# as written and takes its place on the next write.
 #
 # The registry is ~/.config/ai-tools/project-registry. A host upgraded from a release that wrote
 # ~/.config/ai-tools/allowed-projects keeps reading that file while it is present under that name, under the legacy
-# grammar -- a bare path for a project, `!` lines, whole-line comments, no marker -- until
-# `atr admin system post-upgrade` writes `~/.config/ai-tools/project-registry` from it and renames it to a dated `.bak`.
-# ai_tools_conf__resolve_registry decides which file a reader opens.
+# grammar -- a bare path for a project, `!` lines, whole-line comments, no marker --
+# until `atr admin system post-upgrade` writes `~/.config/ai-tools/project-registry` from it and renames it to a dated
+# `.bak`. ai_tools_conf__resolve_registry decides which file a reader opens.
 #
 # A line the grammar does not recognise refuses the WHOLE file for every reader (ai_tools_conf__validate_registry):
 # a reader that skipped it would read the rest of the file as the operator's intent, and a mistyped exclusion would then
@@ -804,9 +1122,9 @@ _ai_tools_conf__write_line() {
 # it would name a different directory for each reader. Text after a closing quote, other than a comment, is another:
 # the parser drops it, so `! "/home/op/p/private"x` would read as an exclusion of a path the operator did not write.
 # A control byte in a path is a third: the classifier's record is tab-separated, so a tab in a path would shift
-# the fields a verb decides from. A bare path is a fourth, in the current grammar: it does not carry a sign, and only
-# the operator knows which of the three was meant. Two lines naming one written path with different signs are a fifth:
-# the file would state two things about one directory.
+# the fields a verb decides from. A bare path is a fourth, in the current grammar: it does not carry a sign,
+# and only the operator knows which of the three was meant. Two lines naming one written path with different signs are
+# a fifth: the file would state two things about one directory.
 
 readonly AI_TOOLS_CONF__REGISTRY_FORMAT=1.0
 
@@ -838,10 +1156,10 @@ ai_tools_conf__read_registry_format() {
 }
 
 # ai_tools_conf__read_registry_grammar <file> [<read-path>] : print the grammar <file> is read under, `legacy`
-#   or `current`. The name decides for the two registry names, so a `~/.config/ai-tools/project-registry` without
-#   a marker is refused as one and an `allowed-projects` carrying a marker is refused as a marker in a legacy file.
-#   The file AI_TOOLS_ALLOWLIST names, and a file of any other name, take the grammar their content states, read from
-#   <read-path> (default <file>): a marker makes it `current`.
+#   or `current`. The name decides for the two registry names, so a `~/.config/ai-tools/project-registry`
+#   without a marker is refused as one and an `allowed-projects` carrying a marker is refused as a marker in a legacy
+#   file. The file AI_TOOLS_ALLOWLIST names, and a file of any other name, take the grammar their content states, read
+#   from <read-path> (default <file>): a marker makes it `current`.
 ai_tools_conf__read_registry_grammar() {
     local file="$1" read_path="${2:-$1}" format
     if [[ "${file}" != "${AI_TOOLS_ALLOWLIST:-}" ]]; then
@@ -862,11 +1180,11 @@ ai_tools_conf__read_registry_state() {
 }
 
 # ai_tools_conf__resolve_registry <config-dir> : print `<state>\t<path>\n` for the registry an operator's config
-#   directory holds: `legacy` and the path of `allowed-projects` while an entry of that name exists, whether or not
-#   `~/.config/ai-tools/project-registry` is beside it, since the migration renames the old file only once that file is
-#   verified; else `current` and the path of `~/.config/ai-tools/project-registry` where it exists; else `none`
-#   and the path it would take. A `.bak` copy is not an active name. It does not read AI_TOOLS_ALLOWLIST: the hook moves
-#   the primary operator's file alone, so a caller that honours it reads that file
+#   directory holds: `legacy` and the path of `allowed-projects` while an entry of that name exists,
+#   whether or not `~/.config/ai-tools/project-registry` is beside it, since the migration renames the old file
+#   only once that file is verified; else `current` and the path of `~/.config/ai-tools/project-registry` where it
+#   exists; else `none` and the path it would take. A `.bak` copy is not an active name. It does not read
+#   AI_TOOLS_ALLOWLIST: the hook moves the primary operator's file alone, so a caller that honours it reads that file
 #   through ai_tools_conf__read_registry_state.
 ai_tools_conf__resolve_registry() {
     local dir="${1%/}"
@@ -880,10 +1198,10 @@ ai_tools_conf__resolve_registry() {
 }
 
 # ai_tools_conf__parse_path_entry <line> : set ai_tools_conf__kind to the kind of entry <line> carries -- `project`
-#   (`@`, or a bare path, the legacy grammar's project line), `disabled` (`%`) or `excluded` (`!`) -- and
-#   ai_tools_conf__value to its path with the quotes off, and return 0; return 1 for a line that does not carry an entry
-#   (blank, or a whole-line comment), which is the caller's signal to skip it. _ai_tools_conf__entry_comment holds
-#   the line's end-of-line comment from its `#`, or is empty, for the writer. It decides what text a line denotes
+#   (`@`, or a bare path, the legacy grammar's project line), `disabled` (`%`) or `excluded` (`!`) --
+#   and ai_tools_conf__value to its path with the quotes off, and return 0; return 1 for a line that does not carry
+#   an entry (blank, or a whole-line comment), which is the caller's signal to skip it. _ai_tools_conf__entry_comment
+#   holds the line's end-of-line comment from its `#`, or is empty, for the writer. It decides what text a line denotes
 #   and does not validate it; ai_tools_conf__validate_registry does, and refuses a bare path in the current grammar.
 ai_tools_conf__parse_path_entry() {
     local line="${1-}"
@@ -906,8 +1224,8 @@ ai_tools_conf__parse_path_entry() {
 
 # _ai_tools_conf__parse_entry_comment <entry-text> : set _ai_tools_conf__entry_comment to the end-of-line comment
 #   <entry-text> (a line with its sign and the whitespace after it removed) carries, from its `#` with trailing
-#   whitespace trimmed, or to empty: what follows the closing quote of a quoted path, or for an unquoted one what
-#   _ai_tools_conf__strip_inline_comment ends the value at.
+#   whitespace trimmed, or to empty: what follows the closing quote of a quoted path, or for an unquoted one
+#   what _ai_tools_conf__strip_inline_comment ends the value at.
 _ai_tools_conf__parse_entry_comment() {
     local text="${1-}" quote rest
     _ai_tools_conf__entry_comment=""
@@ -926,11 +1244,11 @@ _ai_tools_conf__parse_entry_comment() {
 }
 
 # _ai_tools_conf__classify_registry_line <line> <legacy|current> : set _ai_tools_conf__line_kind to the kind <line>
-#   carries -- `none` (blank or a comment), `marker`, `project`, `excluded` or `disabled` -- and
-#   _ai_tools_conf__line_fault to the reason token the grammar refuses it with, or empty. A marker's version, and an
-#   entry's path with the quotes off, are in ai_tools_conf__value. Results travel in globals, so the validator reads
-#   them without a subshell per line. The current grammar takes a sign on every entry (`@`, `%`, `!`) and no comment
-#   line but the marker; the legacy grammar takes a bare path, `!` and whole-line comments.
+#   carries -- `none` (blank or a comment), `marker`, `project`, `excluded` or `disabled` --
+#   and _ai_tools_conf__line_fault to the reason token the grammar refuses it with, or empty. A marker's version,
+#   and an entry's path with the quotes off, are in ai_tools_conf__value. Results travel in globals, so the validator
+#   reads them without a subshell per line. The current grammar takes a sign on every entry (`@`, `%`, `!`)
+#   and no comment line but the marker; the legacy grammar takes a bare path, `!` and whole-line comments.
 _ai_tools_conf__classify_registry_line() {
     local line="${1-}" grammar="$2" rest quote tail
     _ai_tools_conf__line_kind=none; _ai_tools_conf__line_fault=""; ai_tools_conf__value=""
@@ -1015,23 +1333,39 @@ _ai_tools_conf__format_registry_fault_remedy() {
     esac
 }
 
+# ai_tools_conf__parse_exclusion_line <line> : read <line> as the current registry grammar reads an excluded-path line,
+#   for a file outside the registry that takes the registry's `!` line (secret-patterns.lib.sh). Set
+#   ai_tools_conf__value to the path with the quotes and an end-of-line comment off, and return 0; return 1
+#   with ai_tools_conf__fault set to the reason token the registry's validator refuses the line with -- unknown-form
+#   for a line that does not open with `!`, empty-entry, unmatched-quote, text-after-quote, control-character
+#   or relative-path. A glob is accepted, as on a registry `!` line. The registry's own reading does not call it.
+ai_tools_conf__parse_exclusion_line() {
+    ai_tools_conf__fault=""
+    _ai_tools_conf__classify_registry_line "${1-}" current
+    if [[ -z "${_ai_tools_conf__line_fault}" && "${_ai_tools_conf__line_kind}" != excluded ]]; then
+        _ai_tools_conf__line_fault=unknown-form
+    fi
+    ai_tools_conf__fault="${_ai_tools_conf__line_fault}"
+    [[ -z "${ai_tools_conf__fault}" ]]
+}
+
 # ai_tools_conf__validate_registry <file> <legacy|current> [<read-path>] : read the whole of <file> under the grammar
 #   named, and return 0 when every line is one it recognises. Both passes read <read-path> (default <file>), a reader's
 #   pinned descriptor, while every message names <file>. Return 3 at the first line it refuses -- MSG-B8U2 on stderr
 #   naming the file, the line number, the reason token, the line (control bytes shown as `?`) and the remedy --
-#   or, for a `current` file carrying no marker, with the reason `marker-missing`. Return 1 for a file that is not
-#   a readable regular file. The reasons are the line forms of the section comment turned around: unknown-form,
-#   comment-line, relative-path, empty-entry, unmatched-quote, text-after-quote, control-character, glob-on-project,
-#   glob-on-disabled, disabled-in-legacy, marker-in-legacy, marker-repeated and marker-unsupported, and, in the current
-#   grammar, sign-conflict at the second of two lines naming one written path -- the path with its quotes and
-#   a trailing slash off -- with different signs. Identical lines are not a fault. A minor version this release does
-#   not know is read, since each line is validated on its own. A NUL byte refuses the file as `control-character`
-#   on any line, a comment included: `read` drops the byte, so the loop would read `/a<NUL>b` as `/ab`, and a pre-pass
-#   that turns each NUL into \x01 (and each \x01 into \x02, so the match names an original NUL alone) finds it first.
-#   The pre-pass reads the whole file, `cat` draining what `grep -m1` leaves, because a writer closed early takes
-#   SIGPIPE and turns a found byte into a failed pipeline under `pipefail`; it reads the status of `tr` and of
-#   the matcher apart, and a scan that did not complete returns 1 with MSG-C6P5 on stderr, the status of a file
-#   that cannot be read.
+#   or, for a `current` file carrying no marker, with the reason `marker-missing`. Return 1 for a file
+#   that is not a readable regular file. The reasons are the line forms of the section comment turned
+#   around: unknown-form, comment-line, relative-path, empty-entry, unmatched-quote, text-after-quote,
+#   control-character, glob-on-project, glob-on-disabled, disabled-in-legacy, marker-in-legacy, marker-repeated
+#   and marker-unsupported, and, in the current grammar, sign-conflict at the second of two lines naming one written
+#   path -- the path with its quotes and a trailing slash off -- with different signs. Identical lines are not a fault.
+#   A minor version this release does not know is read, since each line is validated on its own. A NUL byte refuses
+#   the file as `control-character` on any line, a comment included: `read` drops the byte, so the loop would read
+#   `/a<NUL>b` as `/ab`, and a pre-pass that turns each NUL into \x01 (and each \x01 into \x02, so the match names
+#   an original NUL alone) finds it first. The pre-pass reads the whole file, `cat` draining what `grep -m1` leaves,
+#   because a writer closed early takes SIGPIPE and turns a found byte into a failed pipeline under `pipefail`; it reads
+#   the status of `tr` and of the matcher apart, and a scan that did not complete returns 1 with MSG-C6P5 on stderr,
+#   the status of a file that cannot be read.
 ai_tools_conf__validate_registry() {
     local file="$1" grammar="$2" read_path="${3:-$1}" line number=0 markers=0 fault="" shown="" nul_line nul_scan
     local nul_status written
@@ -1094,8 +1428,8 @@ _ai_tools_conf__is_registry_valid() {
 #   to the descriptor and _ai_tools_conf__registry_owner_uid to the owner of the inode it holds. The caller reads
 #   /proc/self/fd/<fd> for every pass, so the validation and the entries are read from one inode however the name is
 #   replaced in between, and closes the descriptor on each return. Return 1, with no descriptor left open, for a path
-#   that is not a readable regular file or an owner `stat` does not return. The name is tested before the open,
-#   since an open of a FIFO blocks until a writer appears.
+#   that is not a readable regular file or an owner `stat` does not return. The name is tested before the open, since
+#   an open of a FIFO blocks until a writer appears.
 _ai_tools_conf__open_registry() {
     local file="$1" registry_fd
     _ai_tools_conf__registry_fd=""; _ai_tools_conf__registry_owner_uid=""
@@ -1118,11 +1452,12 @@ _ai_tools_conf__open_registry() {
 # that refuses a launch and the walk that hands a path back cover one set of paths (providers.rule.md, ref-section-d2n3,
 # states which readers and what each does with a refused read). The read validates the file first, so a refused file
 # yields both arrays empty. It opens the file once (_ai_tools_conf__open_registry), as the membership readers
-# and the classifier do, and validates and loads from that one inode, so a file renamed over the name in between is not
-# read; what the pin does not close is a write into the same inode, which only the operator or root can make, since
-# the file is the operator's at 0600 in a 0700 directory (layout.rule.md's boundary rows), and which no writer of this
-# project makes, since each writes beside the file and renames. An allow entry is kept resolved (`realpath -e`)
-# and dropped when it does not resolve, so a symlinked spelling or a trailing slash names the directory.
+# and the classifier do, and validates and loads from that one inode, so a file renamed over the name
+# in between is not read; what the pin does not close is a write into the same inode, which only the operator or root
+# can make, since the file is the operator's at 0600 in a 0700 directory (layout.rule.md's boundary rows),
+# and which no writer of this project makes, since each writes beside the file and renames. An allow entry is kept
+# resolved (`realpath -e`) and dropped when it does not resolve, so a symlinked spelling or a trailing slash names
+# the directory.
 #
 # NOTE-F9X8: why an exclusion spelled through a link the sandbox account can change refuses the whole read
 #
@@ -1138,35 +1473,38 @@ _ai_tools_conf__open_registry() {
 # to write). The sandbox account is a group-writer on every project tree, so a link there is its to change: resolved
 # through such a link, the exclusion would cover whatever the account aimed it at; left as written alone, it would stop
 # covering the real path the operator's own link named the moment the account unlinks the link or puts a directory
-# of its name in its place -- `alias -> private` gone, `private` is allowed again under the enclosing entry. Neither
-# reading is safe, so no entry in the file allows a path until the entry is written as the real path. A link `readlink`
-# does not return, and a chain past 40 links, refuse the same way. A glob stays as written, since realpath would read
-# its metacharacters as a name. Every outcome of the read keeps or adds an exclusion, or withdraws every allow --
-# the direction every registry read fails in. What no spelling closes is a rename of the real directory itself inside
-# a tree the account co-writes: an exclusion names a path, and the owner-only mode on the directory is what keeps its
-# contents from the account (secret-handling.rule.md).
+# of its name in its place -- `alias -> private` gone, `private` is allowed again under the enclosing entry.
+# Neither reading is safe, so no entry in the file allows a path until the entry is written as the real path. A link
+# `readlink` does not return, and a chain past 40 links, refuse the same way. A glob stays as written, since realpath
+# would read its metacharacters as a name. Every outcome of the read keeps or adds an exclusion, or withdraws every
+# allow -- the direction every registry read fails in. What no spelling closes is a rename of the real directory itself
+# inside a tree the account co-writes: an exclusion names a path, and the owner-only mode on the directory is what keeps
+# its contents from the account (secret-handling.rule.md).
 
 # ai_tools_conf__has_glob_characters <path> : return 0 when <path> carries a glob character (`*`, `?` or `[`); such
 #   an exclusion is matched as a pattern against a path and each of its ancestors (ai_tools_conf__find_covering_path)
 #   and is never resolved.
 ai_tools_conf__has_glob_characters() { [[ "${1-}" == *[*?[]* ]]; }
 
-# _ai_tools_conf__resolve_exclusion_path <abs-path> <uid> : set ai_tools_conf__value to <abs-path> with every symlink
+# ai_tools_conf__resolve_exclusion_path <abs-path> <uid> : set ai_tools_conf__value to <abs-path> with every symlink
 #   on the way followed and `.`/`..` collapsed, as realpath -m does, and return 0 when each symlink met is owned
 #   by <uid> or by root and every directory on the way to it is held by <uid> or root with no group or other write bit
 #   unless the sticky bit is set (the reads that make the link one the sandbox account cannot remove, replace or move
-#   aside). Return 1 for a relative path, and -- with _ai_tools_conf__resolve_refusal set to the reason, naming the link
+#   aside). Return 1 for a relative path, and -- with ai_tools_conf__resolve_refusal set to the reason, naming the link
 #   -- for a symlink or a directory on the way to it held by any other account, such a directory with a group or other
-#   write bit and no sticky bit, a link `stat` or `readlink` does not return, more than 40 links (a loop), or
-#   a directory on the way that the calling process cannot search. A component that does not exist is kept as written.
-#   Root searches every directory, so for a path crossing a directory its operator cannot enter, root's report reads
-#   the file as standing where that operator's gate refuses it: the report under-reports a refusal. Results travel
-#   in globals rather than on stdout, so the caller reads them without a subshell.
-_ai_tools_conf__resolve_exclusion_path() {
-    local remaining_path="${1-}" allowlist_owner_uid="${2-}" resolved_path="" component link symlink_target
-    local symlink_owner_uid symlink_count=0 ancestor_directory ancestor_owner_uid ancestor_mode checked_directories=""
-    ai_tools_conf__value=""; _ai_tools_conf__resolve_refusal=""
-    [[ "${remaining_path}" == /* && -n "${allowlist_owner_uid}" ]] || return 1
+#   write bit and no sticky bit, a link `stat` or `readlink` does not return, more than 40 links (a loop),
+#   or a directory on the way that the calling process cannot search. A component that does not exist is kept
+#   as written. Root searches every directory, so for a path crossing a directory its operator cannot enter, root's
+#   report reads the file as standing where that operator's gate refuses it: the report under-reports a refusal. Results
+#   travel in globals rather than on stdout, so the caller reads them without a subshell. secret-patterns.lib.sh
+#   resolves a glob-free `!` exemption through it with the patterns file's owner, the one other caller.
+ai_tools_conf__resolve_exclusion_path() {
+    local remaining_path="${1-}" config_owner_uid="${2-}" resolved_path="" component link symlink_target
+    local symlink_owner_uid symlink_count=0 ancestor_directory held_status
+    # Keyed by the whole path, so a directory whose name holds a space is not read as having checked another one.
+    local -A checked_directory_paths=()
+    ai_tools_conf__value=""; ai_tools_conf__resolve_refusal=""
+    [[ "${remaining_path}" == /* && -n "${config_owner_uid}" ]] || return 1
     remaining_path="${remaining_path#/}"
     while [[ -n "${remaining_path}" ]]; do
         component="${remaining_path%%/*}"
@@ -1180,46 +1518,42 @@ _ai_tools_conf__resolve_exclusion_path() {
         # so the read refuses rather than keep the component as written. A directory that does not exist does not hide
         # a link from any reader, and its components stay as written.
         if [[ -d "${resolved_path:-/}" && ! -x "${resolved_path:-/}" ]]; then
-            _ai_tools_conf__resolve_refusal="${resolved_path:-/} is a directory uid ${EUID} cannot search, so whether ${link} is a symbolic link cannot be read"; return 1
+            ai_tools_conf__resolve_refusal="${resolved_path:-/} is a directory uid ${EUID} cannot search, so whether ${link} is a symbolic link cannot be read"; return 1
         fi
         if [[ -L "${link}" ]]; then
             symlink_count=$(( symlink_count + 1 ))
             if (( symlink_count > 40 )); then
-                _ai_tools_conf__resolve_refusal="more than 40 symbolic links are met on the way (a loop) at ${link}"; return 1
+                ai_tools_conf__resolve_refusal="more than 40 symbolic links are met on the way (a loop) at ${link}"; return 1
             fi
             if ! symlink_owner_uid="$(stat -c '%u' -- "${link}" 2>/dev/null)"; then
-                _ai_tools_conf__resolve_refusal="${link} is a symbolic link whose owner cannot be read"; return 1
+                ai_tools_conf__resolve_refusal="${link} is a symbolic link whose owner cannot be read"; return 1
             fi
-            if [[ "${symlink_owner_uid}" != "${allowlist_owner_uid}" && "${symlink_owner_uid}" != 0 ]]; then
-                _ai_tools_conf__resolve_refusal="${link} is a symbolic link held by uid ${symlink_owner_uid}, not by the file's owner (uid ${allowlist_owner_uid}) or root"; return 1
+            if [[ "${symlink_owner_uid}" != "${config_owner_uid}" && "${symlink_owner_uid}" != 0 ]]; then
+                ai_tools_conf__resolve_refusal="${link} is a symbolic link held by uid ${symlink_owner_uid}, not by the file's owner (uid ${config_owner_uid}) or root"; return 1
             fi
             # Every directory on the way to the link, the holding one included, and each read once per call: write
             # on any of them lets the sandbox account rename the link's own directory aside, after which the written
             # path no longer exists while the real directory stays where it was. A sticky directory (/tmp) is accepted
             # with its write bits, since there the kernel lets only an entry's owner rename or unlink it, and every
-            # entry on the way is held by the file's owner or root. IFS is pinned for the read: the launch wrapper
-            # sources this library under IFS=$'\n\t', where the two space-separated fields would land in the uid
-            # variable together and the owner comparison refuse every link.
+            # entry on the way is held by the file's owner or root (ai_tools_conf__is_directory_held).
             ancestor_directory="${resolved_path:-/}"
             while :; do
-                if [[ " ${checked_directories} " != *" ${ancestor_directory} "* ]]; then
-                    if ! IFS=' ' read -r ancestor_owner_uid ancestor_mode \
-                            < <(stat -c '%u %a' -- "${ancestor_directory}" 2>/dev/null); then
-                        _ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, whose owner and mode cannot be read"; return 1
-                    fi
-                    if [[ "${ancestor_owner_uid}" != "${allowlist_owner_uid}" && "${ancestor_owner_uid}" != 0 ]]; then
-                        _ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory held by uid ${ancestor_owner_uid}, not by the file's owner (uid ${allowlist_owner_uid}) or root"; return 1
-                    fi
-                    if (( 8#${ancestor_mode} & 8#022 )) && ! (( 8#${ancestor_mode} & 8#1000 )); then
-                        _ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory with a group or other write bit and no sticky bit (mode ${ancestor_mode}), so an account other than its owner can move the link or a directory above it"; return 1
-                    fi
-                    checked_directories+=" ${ancestor_directory}"
+                if [[ -z "${checked_directory_paths[${ancestor_directory}]+set}" ]]; then
+                    held_status=0
+                    ai_tools_conf__is_directory_held "${ancestor_directory}" "${config_owner_uid}" || held_status=$?
+                    case "${held_status}" in
+                        0) ;;
+                        2) ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory held by uid ${AI_TOOLS_CONF__DIRECTORY_OWNER_UID}, not by the file's owner (uid ${config_owner_uid}) or root"; return 1 ;;
+                        3) ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, a directory with a group or other write bit and no sticky bit (mode ${AI_TOOLS_CONF__DIRECTORY_MODE}), so an account other than its owner can move the link or a directory above it"; return 1 ;;
+                        *) ai_tools_conf__resolve_refusal="${link} is a symbolic link under ${ancestor_directory}, whose owner and mode cannot be read"; return 1 ;;
+                    esac
+                    checked_directory_paths["${ancestor_directory}"]=1
                 fi
                 [[ "${ancestor_directory}" == / ]] && break
                 ancestor_directory="${ancestor_directory%/*}"; ancestor_directory="${ancestor_directory:-/}"
             done
             if ! symlink_target="$(readlink -- "${link}" 2>/dev/null)" || [[ -z "${symlink_target}" ]]; then
-                _ai_tools_conf__resolve_refusal="${link} is a symbolic link that cannot be read"; return 1
+                ai_tools_conf__resolve_refusal="${link} is a symbolic link that cannot be read"; return 1
             fi
             if [[ "${symlink_target}" == /* ]]; then resolved_path=""; symlink_target="${symlink_target#/}"; fi
             remaining_path="${symlink_target}${remaining_path:+/${remaining_path}}"
@@ -1234,12 +1568,12 @@ _ai_tools_conf__resolve_exclusion_path() {
 #   from <registry-file> as the section comment states -- allow entries resolved; exclusions as written, plus
 #   the resolved form of a glob-free one whose symlinks the sandbox account can neither remove nor replace -- and return
 #   0. <kinds-array>, when named, is filled parallel to <excluded-array> with `excluded` or `disabled` per element,
-#   so a caller words a refusal from the line that matched. Every array is empty on a non-zero return: 1 when
-#   <registry-file> is missing, is a directory or another non-regular file, cannot be read, or has no readable owner; 3
-#   when ai_tools_conf__validate_registry refuses a line (MSG-B8U2 on stderr), or, in a format 1.0 file, when lines of
-#   different kinds name one directory through different spellings, which the validator reads as two paths (MSG-E3W3 on
-#   stderr); 2, with MSG-Y5N6 on stderr naming the entry and the link, when a glob-free exclusion meets a symlink
-#   _ai_tools_conf__resolve_exclusion_path refuses.
+#   so a caller words a refusal from the line that matched. Every array is empty on a non-zero return: 1
+#   when <registry-file> is missing, is a directory or another non-regular file, cannot be read, or has no readable
+#   owner; 3 when ai_tools_conf__validate_registry refuses a line (MSG-B8U2 on stderr), or, in a format 1.0 file,
+#   when lines of different kinds name one directory through different spellings, which the validator reads as two paths
+#   (MSG-E3W3 on stderr); 2, with MSG-Y5N6 on stderr naming the entry and the link, when a glob-free exclusion meets
+#   a symlink ai_tools_conf__resolve_exclusion_path refuses.
 ai_tools_conf__load_allowlist() {
     local -a _ai_tools_conf__load_no_kinds=()
     local -n _ai_tools_conf__load_allowed="$2" _ai_tools_conf__load_excluded="$3"
@@ -1269,9 +1603,9 @@ ai_tools_conf__load_allowlist() {
         _ai_tools_conf__load_excluded+=("${_ai_tools_conf__load_entry}")
         _ai_tools_conf__load_kinds+=("${_ai_tools_conf__load_kind}")
         ai_tools_conf__has_glob_characters "${_ai_tools_conf__load_entry}" && continue
-        if ! _ai_tools_conf__resolve_exclusion_path "${_ai_tools_conf__load_entry}" "${_ai_tools_conf__load_owner_uid}"; then
+        if ! ai_tools_conf__resolve_exclusion_path "${_ai_tools_conf__load_entry}" "${_ai_tools_conf__load_owner_uid}"; then
             _ai_tools_conf__load_written="${_ai_tools_conf__load_line#"${_ai_tools_conf__load_line%%[![:space:]]*}"}"
-            ai_tools_conf__warn MSG-Y5N6 "exclusion ${_ai_tools_conf__load_written} in ${_ai_tools_conf__load_file} cannot be resolved -- ${_ai_tools_conf__resolve_refusal}; write the exclusion as the directory's real path, since a link the sandbox account can change cannot be followed; no entry in this file allows a path until the line is fixed"
+            ai_tools_conf__warn MSG-Y5N6 "exclusion ${_ai_tools_conf__load_written} in ${_ai_tools_conf__load_file} cannot be resolved -- ${ai_tools_conf__resolve_refusal}; write the exclusion as the directory's real path, since a link the sandbox account can change cannot be followed; no entry in this file allows a path until the line is fixed"
             _ai_tools_conf__load_status=2
             continue
         fi
@@ -1296,9 +1630,9 @@ ai_tools_conf__load_allowlist() {
     return "${_ai_tools_conf__load_status}"
 }
 
-# _ai_tools_conf__find_loaded_sign_conflict <allowed-array> <excluded-array> <kinds-array> : print the first
-#   directory the loader's arrays name with two kinds -- a project an exclusion names too, or a glob-free excluded
-#   and disabled line naming one path, a trailing slash aside -- and return 0; return 1 when none does.
+# _ai_tools_conf__find_loaded_sign_conflict <allowed-array> <excluded-array> <kinds-array> : print the first directory
+#   the loader's arrays name with two kinds -- a project an exclusion names too, or a glob-free excluded and disabled
+#   line naming one path, a trailing slash aside -- and return 0; return 1 when none does.
 _ai_tools_conf__find_loaded_sign_conflict() {
     local -n _ai_tools_conf__loaded_allowed="$1" _ai_tools_conf__loaded_excluded="$2" _ai_tools_conf__loaded_kinds="$3"
     local _ai_tools_conf__loaded_index _ai_tools_conf__loaded_path
@@ -1322,11 +1656,11 @@ _ai_tools_conf__find_loaded_sign_conflict() {
     return 1
 }
 
-# ai_tools_conf__check_registry <registry-file> : read <registry-file> as the launch gate does, through
-#   ai_tools_conf__load_allowlist, and return its status (0, 1, 2 or 3), the refusal on stderr. For a report that states
-#   whether a registry would stand at the gate and does not keep the entries: a grammar check alone passes a file whose
-#   exclusion crosses a link the gate refuses. The read runs as the caller, so a root caller passes a file whose
-#   exclusion crosses a directory the registry's operator cannot search, which that operator's gate refuses.
+# ai_tools_conf__check_registry <registry-file> : read <registry-file> as the launch gate does,
+#   through ai_tools_conf__load_allowlist, and return its status (0, 1, 2 or 3), the refusal on stderr. For a report
+#   that states whether a registry would stand at the gate and does not keep the entries: a grammar check alone passes
+#   a file whose exclusion crosses a link the gate refuses. The read runs as the caller, so a root caller passes a file
+#   whose exclusion crosses a directory the registry's operator cannot search, which that operator's gate refuses.
 ai_tools_conf__check_registry() {
     # shellcheck disable=SC2034  # filled through their names by the loader, and not read
     local -a _ai_tools_conf__check_allowed=() _ai_tools_conf__check_excluded=()
@@ -1336,13 +1670,13 @@ ai_tools_conf__check_registry() {
 # ai_tools_conf__find_covering_path <abs-path> <entry> : print the path through which an excluded or disabled <entry>
 #   covers <abs-path> -- <abs-path> itself, or the ancestor of it the entry matches -- and return 0; return 1, printing
 #   nothing, when it covers neither; return 2, printing nothing, when the glob predicate answers neither 0 nor 1 --
-#   a library without it -- since reading that as "not a glob" would match a glob entry as a literal path and cover
-#   none of the directories it names. An entry covers the path it matches and every directory under that path: a plain
-#   entry matches its own path, and a glob (ai_tools_conf__has_glob_characters) matches each path the pattern matches
-#   whole, so `! /home/op/*/node_modules` covers /home/op/app/node_modules and every directory under it. A trailing
-#   slash on <entry> is ignored. The one match for every reader: the launch wrapper, the classifier, and each helper
-#   through ai_tools_conf__is_path_excluded; a caller reads 1 as "does not cover" and any other non-zero status as
-#   a match it did not get, which the gates refuse on.
+#   a library without it -- since reading that as "not a glob" would match a glob entry as a literal path and cover none
+#   of the directories it names. An entry covers the path it matches and every directory under that path: a plain entry
+#   matches its own path, and a glob (ai_tools_conf__has_glob_characters) matches each path the pattern matches whole,
+#   so `! /home/op/*/node_modules` covers /home/op/app/node_modules and every directory under it. A trailing slash
+#   on <entry> is ignored. The one match for every reader: the launch wrapper, the classifier, and each helper
+#   through ai_tools_conf__is_path_excluded; a caller reads 1 as "does not cover" and any other non-zero status
+#   as a match it did not get, which the gates refuse on.
 ai_tools_conf__find_covering_path() {
     local path="${1-}" entry="${2-}" candidate is_glob
     [[ "${entry}" == / ]] || entry="${entry%/}"
@@ -1353,7 +1687,6 @@ ai_tools_conf__find_covering_path() {
     fi
     candidate="${path}"
     while [[ -n "${candidate}" ]]; do
-        # shellcheck disable=SC2053  # the unquoted side is the operator's glob, matched as a pattern
         if [[ "${candidate}" == ${entry} ]]; then printf '%s' "${candidate}"; return 0; fi
         [[ "${candidate}" == / ]] && break
         candidate="${candidate%/*}"; candidate="${candidate:-/}"
@@ -1363,8 +1696,8 @@ ai_tools_conf__find_covering_path() {
 
 # ai_tools_conf__is_path_excluded <abs-path> <excluded-array> : return 0 when an entry of the named array covers
 #   <abs-path> (ai_tools_conf__find_covering_path), 1 otherwise and for an empty array, and the finder's own status
-#   when it returns neither, with MSG-V9S2 on stderr: a match the library could not make is not "not excluded", and
-#   every caller that gates on this function refuses the path or the run on that status.
+#   when it returns neither, with MSG-V9S2 on stderr: a match the library could not make is not "not excluded",
+#   and every caller that gates on this function refuses the path or the run on that status.
 ai_tools_conf__is_path_excluded() {
     local -n _ai_tools_conf__match_excluded="$2"
     local _ai_tools_conf__match_path="${1-}" _ai_tools_conf__match_entry
@@ -1389,12 +1722,12 @@ ai_tools_conf__is_path_excluded() {
 # so an entry written with an end-of-line comment (`/p   # why`), quotes (`"/p with space"`), or a spelling reached
 # by a symlink or a trailing slash is a MATCH, where a raw `grep -qxF` against the stored line would miss it. Comparison
 # is on realpath-normalized values, the same canonicalization the launch gate applies, so the confirm and the gate
-# agree. A stored entry that no longer resolves cannot equal an existing target. Callers pass an existing path (a
-# realpath'd project dir); membership of a path that does not exist is not asserted. A file the grammar refuses does not
-# name any path.
+# agree. A stored entry that no longer resolves cannot equal an existing target. Callers pass an existing path
+# (a realpath'd project dir); membership of a path that does not exist is not asserted. A file the grammar refuses
+# does not name any path.
 
-# _ai_tools_conf__normalize_allowlist_path <path> : print <path> realpath-normalized, or <path> itself when it does not
-#   resolve, so the membership readers canonicalize target and entry identically.
+# _ai_tools_conf__normalize_allowlist_path <path> : print <path> realpath-normalized, or <path> itself when it
+#   does not resolve, so the membership readers canonicalize target and entry identically.
 _ai_tools_conf__normalize_allowlist_path() { realpath -e "$1" 2>/dev/null || printf '%s' "$1"; }
 
 # _ai_tools_conf__read_lines_naming <file> <path> <project-array> <excluded-array> <disabled-array> : set the three
@@ -1434,8 +1767,8 @@ ai_tools_conf__has_allowlist_entry() {
     (( ${#member_project[@]} > 0 ))
 }
 
-# ai_tools_conf__has_allowlist_exclusion <registry-file> <path> : return 0 when an excluded-path (`!`) or
-#   a disabled-project (`%`) line names <path> exactly. Exact-path, never glob-expanding: it is the relabel helper's
+# ai_tools_conf__has_allowlist_exclusion <registry-file> <path> : return 0 when an excluded-path (`!`)
+#   or a disabled-project (`%`) line names <path> exactly. Exact-path, never glob-expanding: it is the relabel helper's
 #   question, whether a line covers this very directory.
 ai_tools_conf__has_allowlist_exclusion() {
     local -a member_project=() member_excluded=() member_disabled=()
@@ -1456,8 +1789,8 @@ ai_tools_conf__read_allowlist_matching_lines() {
 }
 
 # ai_tools_conf__read_allowlist_disabled_lines <array-name> <registry-file> <path> : the disabled counterpart
-#   of the project matcher -- set the named array to every RAW `%` line naming <path> exactly, and return 0 when
-#   at least one did.
+#   of the project matcher -- set the named array to every RAW `%` line naming <path> exactly, and return 0
+#   when at least one did.
 ai_tools_conf__read_allowlist_disabled_lines() {
     local -n _ai_tools_conf__disabled_matched="$1"
     # shellcheck disable=SC2034  # filled through its name by _ai_tools_conf__read_lines_naming
@@ -1476,10 +1809,10 @@ ai_tools_conf__read_allowlist_disabled_lines() {
 # Each writer edits a `~/.config/ai-tools/project-registry` file alone. A legacy `allowed-projects` is the input
 # of the migration and stays as written until `atr admin system post-upgrade` replaces it, so a writer does not mix
 # the two grammars in one file. An excluded-path line is the operator's own edit and no writer deletes or retags one.
-# Every write rewrites the whole file in canonical form (_ai_tools_conf__write_registry_canonical) from the WRITTEN
-# path of each line, so an edit changes the lines it is about and moves every other line into place without changing
-# what it says: a rewrite from the resolved paths would turn `! /p/link` into `! /p/target`, which stops covering
-# the written path once the link changes.
+# Every write rewrites the whole file in canonical form (_ai_tools_conf__write_registry_canonical) from the WRITTEN path
+# of each line, so an edit changes the lines it is about and moves every other line into place without changing what it
+# says: a rewrite from the resolved paths would turn `! /p/link` into `! /p/target`, which stops covering the written
+# path once the link changes.
 #
 # Every one of them is idempotent, verifies by RE-READING the file rather than trusting a write, and reports these
 # outcomes apart:
@@ -1514,10 +1847,10 @@ _ai_tools_conf__replace_file() {
 }
 
 # ai_tools_conf__read_allowlist_state <registry-file> <path> : print how the file answers for <path> from the lines
-#   naming it: `disabled` (a `%` line), `excluded` (a `!` line), `enabled` (an `@` line), or `absent` (no line, or no
-#   file). A file the grammar refuses reads `invalid`, its refusal on stderr, so a caller does not read a file it cannot
-#   trust as naming no line; so do lines of two signs naming <path> through different spellings (MSG-E3W3), which
-#   the grammar cannot see, since it compares written paths.
+#   naming it: `disabled` (a `%` line), `excluded` (a `!` line), `enabled` (an `@` line), or `absent` (no line,
+#   or no file). A file the grammar refuses reads `invalid`, its refusal on stderr, so a caller does not read a file it
+#   cannot trust as naming no line; so do lines of two signs naming <path> through different spellings (MSG-E3W3),
+#   which the grammar cannot see, since it compares written paths.
 ai_tools_conf__read_allowlist_state() {
     local file="$1" path="$2"
     local -a state_project=() state_excluded=() state_disabled=()
@@ -1536,8 +1869,8 @@ ai_tools_conf__read_allowlist_state() {
 
 # _ai_tools_conf__warn_resolved_sign_conflict <file> <directory> : report MSG-E3W3 for lines of <file> that name
 #   <directory> through different spellings -- a symbolic link, a `..` -- with different signs. The validator compares
-#   written paths, so it reads such lines as naming two paths; every reader that resolves them refuses the file
-#   on this report, as the validator refuses a `sign-conflict`.
+#   written paths, so it reads such lines as naming two paths; every reader that resolves them refuses the file on this
+#   report, as the validator refuses a `sign-conflict`.
 _ai_tools_conf__warn_resolved_sign_conflict() {
     ai_tools_conf__warn MSG-E3W3 "registry lines name one directory with different signs -- ${1}: ${2//[[:cntrl:]]/?} is named through different spellings -- $(_ai_tools_conf__format_registry_fault_remedy sign-conflict); no entry in this file allows a path until one line is kept"
 }
@@ -1560,12 +1893,12 @@ _ai_tools_conf__check_editable() {
     fi
 }
 
-# _ai_tools_conf__format_registry_entry <project|disabled|excluded> <path> : print (no newline) the line that reads
-#   back as an entry of that kind naming <path> -- its sign, one space, and <path> as written, in double quotes where it
+# _ai_tools_conf__format_registry_entry <project|disabled|excluded> <path> : print (no newline) the line that reads back
+#   as an entry of that kind naming <path> -- its sign, one space, and <path> as written, in double quotes where it
 #   carries whitespace, `#` or `'`, in single quotes where it carries `"` -- and return 0. Return 1, printing nothing,
 #   for a path the grammar cannot carry on that kind of line: not absolute, carrying a control byte or both quote
-#   characters, or a glob on a project or disabled line. The composed line is put through the validator's own line
-#   check before it is printed, so a line the writer writes is one every reader accepts as naming <path>.
+#   characters, or a glob on a project or disabled line. The composed line is put through the validator's own line check
+#   before it is printed, so a line the writer writes is one every reader accepts as naming <path>.
 _ai_tools_conf__format_registry_entry() {
     local kind="${1-}" path="${2-}" sign rendered line
     case "${kind}" in
@@ -1591,10 +1924,24 @@ _ai_tools_conf__format_registry_entry() {
 }
 
 # ai_tools_conf__is_registry_path_representable <path> : return 0 when _ai_tools_conf__format_registry_entry writes
-#   a project line for <path>, so a caller about to create a directory refuses a name the registry cannot carry before
-#   its first write.
+#   a project line for <path>, so a caller about to create a directory refuses a name the registry cannot carry
+#   before its first write.
 ai_tools_conf__is_registry_path_representable() {
     _ai_tools_conf__format_registry_entry project "${1-}" >/dev/null
+}
+
+# ai_tools_conf__format_exclusion_line <abs-path> : print the `!` line that covers <abs-path> and the paths under it,
+#   written as the secret-patterns file writes one (`!/path`, quoted as the registry's writer quotes it), and return 0.
+#   Return 1, printing nothing, for a path the grammar does not carry (not absolute, a control character, both quote
+#   characters) and for one holding a glob character, which a `!` line reads as a pattern that does not match the path
+#   as written.
+ai_tools_conf__format_exclusion_line() {
+    local path="${1-}" line
+    local -i glob_status=0
+    ai_tools_conf__has_glob_characters "${path}" || glob_status=$?
+    (( glob_status == 1 )) || return 1
+    line="$(_ai_tools_conf__format_registry_entry excluded "${path}")" || return 1
+    printf '!%s' "${line#! }"
 }
 
 # ai_tools_conf__find_unrenderable_registry_line <registry-file> [<path>] : print the first raw line of <registry-file>
@@ -1603,8 +1950,8 @@ ai_tools_conf__is_registry_path_representable() {
 #   path carrying both quote characters, and the formatter does not write one, so every editor returns 4 over a file
 #   holding such a line whatever path it was given; this reader names the line, and lets a verb whose later step edits
 #   the file refuse before its first change. With <path>, a project or disabled line whose resolved path is <path>'s is
-#   skipped: the removal of <path>'s entry (ai_tools_conf__allowlist_remove) deletes that line before it renders the
-#   rest. Reads the file as it is; the caller validates it first.
+#   skipped: the removal of <path>'s entry (ai_tools_conf__allowlist_remove) deletes that line before it renders
+#   the rest. Reads the file as it is; the caller validates it first.
 ai_tools_conf__find_unrenderable_registry_line() {
     local file="${1-}" i kind path resolved_path=""
     # shellcheck disable=SC2034  # filled through their names by _ai_tools_conf__read_registry_lines
@@ -1701,9 +2048,9 @@ _ai_tools_conf__render_registry_canonical() {
         done
         _ai_tools_conf__render_parents+=("${_ai_tools_conf__render_parent}")
     done
-    # Each line's sort key is its ancestors' keys and its own, each the group digit and the path, joined by \x01:
-    # a byte that sorts ahead of every byte a rendered path carries, so a line sorts ahead of its children and they
-    # ahead of its next sibling. Bytewise comparison of the keys is then the depth-first order.
+    # Each line's sort key is its ancestors' keys and its own, each the group digit and the path, joined by \x01: a byte
+    # that sorts ahead of every byte a rendered path carries, so a line sorts ahead of its children and they ahead
+    # of its next sibling. Bytewise comparison of the keys is then the depth-first order.
     {
         printf '%s\n' "$(ai_tools_conf__get_registry_marker)"
         for _ai_tools_conf__render_i in "${!_ai_tools_conf__render_lines[@]}"; do
@@ -1731,9 +2078,9 @@ _ai_tools_conf__render_registry_canonical() {
 }
 
 # _ai_tools_conf__write_registry_canonical <file> <kinds-array> <paths-array> <comments-array> : replace <file>
-#   with what _ai_tools_conf__render_registry_canonical prints for the named arrays, through
-#   _ai_tools_conf__replace_file, and return 0. Return 4 with <file> as it was when a line cannot be rendered, and 1
-#   when <file> cannot be replaced.
+#   with what _ai_tools_conf__render_registry_canonical prints for the named arrays,
+#   through _ai_tools_conf__replace_file, and return 0. Return 4 with <file> as it was when a line cannot be rendered,
+#   and 1 when <file> cannot be replaced.
 _ai_tools_conf__write_registry_canonical() {
     local file="$1" tmp rc=0
     tmp="$(mktemp 2>/dev/null)" || return 1
@@ -1765,10 +2112,10 @@ ai_tools_conf__allowlist_add() {
     ai_tools_conf__has_allowlist_entry "${file}" "${path}" || return 1
 }
 
-# ai_tools_conf__allowlist_remove <registry-file> <path> : delete every enabled and disabled line naming <path>, so no
-#   disabled line is left to disable the next project claimed at that path. An excluded line naming it stays: it is
-#   the operator's own edit, and a caller names it as still in force. Removing what is not there succeeds, so
-#   an unclaim run twice is not an error, and a missing file does not name the path; a registry path holding anything
+# ai_tools_conf__allowlist_remove <registry-file> <path> : delete every enabled and disabled line naming <path>,
+#   so no disabled line is left to disable the next project claimed at that path. An excluded line naming it stays: it
+#   is the operator's own edit, and a caller names it as still in force. Removing what is not there succeeds,
+#   so an unclaim run twice is not an error, and a missing file does not name the path; a registry path holding anything
 #   but a regular file returns 1.
 ai_tools_conf__allowlist_remove() {
     local file="$1" path="$2" resolved_path i removed=0 rc=0
@@ -1799,8 +2146,8 @@ ai_tools_conf__allowlist_remove() {
 #   the two verbs -- every `@` line naming <path> takes `%`, or every `%` line takes `@` -- written
 #   through the canonical writer, so each line keeps its comment and the file takes the canonical order, a canonical
 #   file coming back byte-identical. Return 1 when <registry-file> cannot be read, 2 when no line of the kind
-#   the direction reads names <path>, and the writer's own 1 or 4 where the rewrite does not land. An excluded line is
-#   not among the lines either direction reads.
+#   the direction reads names <path>, and the writer's own 1 or 4 where the rewrite does not land. An excluded line
+#   is not among the lines either direction reads.
 _ai_tools_conf__change_registry_entry_kind() {
     local file="$1" path="$2" direction="$3" from_kind=project to_kind=disabled resolved_path i changed=0
     # shellcheck disable=SC2034  # filled through their names by _ai_tools_conf__read_registry_lines
@@ -1819,8 +2166,8 @@ _ai_tools_conf__change_registry_entry_kind() {
 
 # ai_tools_conf__allowlist_disable <registry-file> <path> : disable a listed project -- its `@` line becomes `%`.
 #   The launch gate then refuses a session there while the entry, the project's permissions and its label all stay
-#   as they are, nested or not. Already disabled succeeds; a path the file does not name and one an excluded line
-#   names return 2, since there is no entry to disable.
+#   as they are, nested or not. Already disabled succeeds; a path the file does not name and one an excluded line names
+#   return 2, since there is no entry to disable.
 ai_tools_conf__allowlist_disable() {
     local file="$1" path="$2" rc=0
     _ai_tools_conf__check_editable "${file}" || { rc=$?; return "${rc}"; }
@@ -1853,13 +2200,13 @@ ai_tools_conf__allowlist_enable() {
 
 # ── Registry classification (one state per path) ───────────────────────────────────────────────
 # Every verb that acts on a project decides from one record per path rather than from its own reading of the lines,
-# so two verbs cannot disagree about what a path is. An ENTRY is an enabled or disabled line; an excluded line is not
-# one, so an excluded path is never a project a verb can claim, remove or disable. A line's path is its `realpath -e`
-# where that resolves and the written path without a trailing slash otherwise, so a stale line still names its path;
-# a glob excluded path does not name a single path and only blocks. The state names what the path's own lines make it,
-# and `blocked` says separately whether a session can reach it: an enabled project under a disabled parent is enabled
-# and blocked. Lines of two kinds naming one path through different spellings, which the validator reads as two paths,
-# refuse the read (MSG-E3W3), as two signs on one written path refuse it at the validator.
+# so two verbs cannot disagree about what a path is. An ENTRY is an enabled or disabled line; an excluded line
+# is not one, so an excluded path is never a project a verb can claim, remove or disable. A line's path is its
+# `realpath -e` where that resolves and the written path without a trailing slash otherwise, so a stale line still names
+# its path; a glob excluded path does not name a single path and only blocks. The state names what the path's own lines
+# make it, and `blocked` says separately whether a session can reach it: an enabled project under a disabled parent is
+# enabled and blocked. Lines of two kinds naming one path through different spellings, which the validator reads as two
+# paths, refuse the read (MSG-E3W3), as two signs on one written path refuse it at the validator.
 #
 #   state         the path's own lines
 #   disabled      a `%` line
@@ -2074,14 +2421,14 @@ ai_tools_conf__list_registry_entries_under() {
 # part-way leaves `allowed-projects` under its active name, the resolver keeps reading it, and the next run replaces
 # whatever `~/.config/ai-tools/project-registry` it finds.
 
-# ai_tools_conf__plan_registry_migration <legacy-file> : print one TSV row per line of <legacy-file> by its line
-#   number, after a `marker` row carrying the marker line: `keep\t<n>\t<line>` for an entry, with the line it becomes
-#   in format 1.0; `note\t<n>\t<line>\t<hint>` for a plain `!` line no project line strictly encloses -- a project
-#   disabled before the upgrade, or an exclusion with no project around it -- with the hint naming the `%` line that
-#   disables it in format 1.0; `drop\t<n>\t<raw>` for a whole-line comment; and `refuse\t<n>\t<raw>\t<reason>` for
-#   an entry the format 1.0 writer cannot carry, which ai_tools_conf__migrate_registry refuses the file for. Blank lines
-#   take no row. Returns 1 for a file that is not a readable regular file and 3 for one the legacy grammar refuses
-#   (MSG-B8U2 on stderr), printing nothing.
+# ai_tools_conf__plan_registry_migration <legacy-file> : print one TSV row per line of <legacy-file> by its line number,
+#   after a `marker` row carrying the marker line: `keep\t<n>\t<line>` for an entry, with the line it becomes in format
+#   1.0; `note\t<n>\t<line>\t<hint>` for a plain `!` line no project line strictly encloses -- a project disabled
+#   before the upgrade, or an exclusion with no project around it -- with the hint naming the `%` line that disables it
+#   in format 1.0; `drop\t<n>\t<raw>` for a whole-line comment; and `refuse\t<n>\t<raw>\t<reason>` for an entry
+#   the format 1.0 writer cannot carry, which ai_tools_conf__migrate_registry refuses the file for. Blank lines take
+#   no row. Returns 1 for a file that is not a readable regular file and 3 for one the legacy grammar refuses (MSG-B8U2
+#   on stderr), printing nothing.
 ai_tools_conf__plan_registry_migration() {
     local file="$1" line number=0 entry kind rendered resolved disabled enclosed project_path validity=0
     # shellcheck disable=SC2034  # filled through its name by _ai_tools_conf__read_registry_lines
@@ -2151,9 +2498,9 @@ _ai_tools_conf__list_registry_entry_lines() {
 #   does not show a regular file (a symbolic link is not followed) or, with <owner-uid> given, shows another owner
 #   or a mode other than 600; 3 when the legacy grammar refuses a line (MSG-B8U2 on stderr), when an allow and a `!`
 #   line name one written path, which format 1.0 refuses as `sign-conflict`, or one directory through two spellings,
-#   which its loader refuses (MSG-E3W3), or when an entry cannot be written in format 1.0; 1 when <legacy-file> cannot
-#   be read through (MSG-C6P5 on stderr), or when a write, the verification or the rename fails, with a <destination>
-#   this run wrote removed unless the rename of the source was all that failed.
+#   which its loader refuses (MSG-E3W3), or when an entry cannot be written in format 1.0; 1 when <legacy-file>
+#   cannot be read through (MSG-C6P5 on stderr), or when a write, the verification or the rename fails,
+#   with a <destination> this run wrote removed unless the rename of the source was all that failed.
 # shellcheck disable=SC2034  # AI_TOOLS_CONF__MIGRATION_REFUSAL is read by the caller, ai-tools-admin's post-upgrade
 ai_tools_conf__migrate_registry() {
     local source="$1" destination="$2" owner_uid="${3-}" kind uid gid mode tmp sidecar written i validity=0 rc=0
@@ -2234,8 +2581,8 @@ ai_tools_conf__migrate_registry() {
 # A seeded header is written once and no upgrade rewrites it, so it carries what the file is, the one rule a reader
 # needs before writing a line, example lines, and the man page that holds the reference -- the page ships
 # with the package and reaches every host on every upgrade, where a header stays as it was on the day the account was
-# enrolled. The project registry does not take a header: its grammar has no comment line but the format marker, and
-# every CLI write rewrites the file whole, so ai-tools-project-registry(5) is its header.
+# enrolled. The project registry does not take a header: its grammar has no comment line but the format marker,
+# and every CLI write rewrites the file whole, so ai-tools-project-registry(5) is its header.
 
 # ai_tools_conf__get_allowlist_seed : print the text a fresh `~/.config/ai-tools/project-registry` carries: the format
 #   marker alone. It does not name any project, so a session cannot start anywhere until the CLI or the operator adds
@@ -2247,20 +2594,21 @@ ai_tools_conf__get_allowlist_seed() {
 # ai_tools_conf__get_secret_patterns_seed : print the header a fresh secret-patterns file carries. It carries the header
 #   alone, which leaves the built-in baseline in secret-patterns.lib.sh in force -- so seeding this file changes what is
 #   classified as a secret only once the operator writes a pattern into it. The replace rule stays in the header
-#   whatever the page says, since it is the one fact a reader needs before writing a line. The reference is
-#   ai-tools-secret-patterns(5).
+#   whatever the page says, since it is the one fact a reader needs before writing a line, and the header names
+#   /usr/share/ai-tools/secret-patterns, the shipped set to copy from. The reference is ai-tools-secret-patterns(5).
 ai_tools_conf__get_secret_patterns_seed() {
     printf '%s\n' \
         "# Secret-name patterns for the ai-tools sandbox, one basename glob" \
-        "# per line, matched case-insensitively. A file whose name matches is" \
-        "# a credential: the root helpers quarantine one the agent writes" \
-        "# and seal one already in a project, on your behalf." \
+        "# or ! exemption per line. Basename globs ignore case. Exemptions" \
+        "# match case-sensitively. A file whose name matches is a credential:" \
+        "# the root helpers quarantine one the agent writes and seal one" \
+        "# already in a project, on your behalf." \
         "#" \
         "# A pattern listed here REPLACES the built-in baseline in the shared" \
         "# library (/usr/local/lib/ai-tools/secret-patterns.lib.sh) rather" \
-        "# than adding to it. This file lists none, so the baseline classifies" \
-        "# until you write a pattern; then copy the baseline entries you keep," \
-        "# alongside your own." \
+        "# than adding to it. With only comments and blank lines, the baseline" \
+        "# applies; when you write a pattern, copy the entries you keep" \
+        "# from /usr/share/ai-tools/secret-patterns, alongside your own." \
         "#" \
         "#   .env              *.pem             appsettings.*.json" \
         "#" \

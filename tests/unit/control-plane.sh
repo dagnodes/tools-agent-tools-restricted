@@ -163,9 +163,9 @@ else
     fail "the applier over an absent file: '${out}'"
 fi
 
-# The live half: a file whose type is not the one its file context gives it is relabelled. A path under /tmp has no
-# default label on some hosts, so the fixture sits in the projects user's home, where the policy gives every path one,
-# and the file is relabelled to etc_t first, a type restorecon then changes.
+# The live half: a file whose type is not the one its file context gives it is relabelled. A path under /tmp
+# has no default label on some hosts, so the fixture sits in the projects user's home, where the policy gives every path
+# one, and the file is relabelled to etc_t first, a type restorecon then changes.
 if ! command -v selinuxenabled >/dev/null 2>&1 || ! selinuxenabled || ! command -v matchpathcon >/dev/null 2>&1; then
     skip "the applier restores a file's SELinux type" "SELinux is not in use on this host, or matchpathcon is not installed"
 else

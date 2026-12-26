@@ -78,8 +78,9 @@ fi
 # the date with strptime's %x, the CURRENT locale's date format -- MM/DD/YY under LC_ALL=C, MM/DD/YYYY under en_US --
 # so a date written in one locale is refused by an ausearch running in another, and the marker is written by an agent
 # session whose locale need not be root's. A keyword (`today`, `recent`, ...) passes through; a date and time, as two
-# words or as one word holding both, is re-rendered with date(1) in this process's locale. Returns 1 when date(1) cannot
-# read it or the render is not two words, so an unreadable end refuses instead of searching a window nobody asked for.
+# words or as one word holding both, is re-rendered with date(1) in this process's locale. Returns 1 when date(1)
+# cannot read it or the render is not two words, so an unreadable end refuses instead of searching a window nobody asked
+# for.
 window_end() {
   local IFS=' ' joined rendered
   joined="$*"

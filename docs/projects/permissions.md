@@ -3,8 +3,8 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) ·
 [Clone](clone.md) · [Push](push.md) · [List](list.md) · [Disable](disable.md) ·
 [Enable](enable.md) · [Unclaim](unclaim.md) · [Remove](remove.md) ·
-[Lockdown](lockdown.md) · [Handback](handback.md) · **Permissions** — [all
-docs](../index.md)
+[Lockdown](lockdown.md) · [Lock](lock.md) · [Unlock](unlock.md) ·
+[Handback](handback.md) · **Permissions** — [all docs](../index.md)
 
 What owns a file the agent wrote, how you and the agent both keep write access
 to one tree without joining each other's groups, and what a claim leaves alone.
@@ -30,11 +30,11 @@ and write it through your grant before any handback. Handed back after each
 tool call and turn, or by projects handback for the rest, it is owned by you
 with the group ai-tools; a secret-named file is locked to you and your group,
 and the coding agent loses access. After projects unclaim a handed-back file is
-yours with your group, the coding agent has no access, and world access does
-not come back. No step re-owns a file you wrote, an owner-only path or a path
-on a ! line of your project registry; atr projects handback returns files
-a session that ended early left behind, and the files the coding agent writes
-inside .git come back at the start and end of each session."
+yours with your group, the coding agent has no access, and world access
+does not come back. No step re-owns a file you wrote, an owner-only path
+or a path on a ! line of your project registry; atr projects handback returns
+files a session that ended early left behind, and the files the coding agent
+writes inside .git come back at the start and end of each session."
 src="../static/diagrams/ownership-lifecycle-light.svg"> </picture>
 
 ## Files the agent writes come back to you
@@ -84,6 +84,26 @@ standing "keep this private" signal, a sealed directory takes its whole subtree
 with it, and the claim reports how many paths it left alone
 ([Lockdown](lockdown.md) has the seal).
 
+**A path with a conflicting ACL entry is skipped.** An entry such
+as `user:alex:rw-` on a `640` file gives alex read alone, since the file's ACL
+mask holds the rest back; the claim's grant raises the mask, which would give
+alex write as well. So the claim skips its ACL grant on a path where raising
+the mask would give another account or group additional permissions, and on one
+whose ACL is unverified: the path's owner, group, named ACL entries and ACL
+mask stay, its permissions for others (`o=`) are removed, a directory takes
+everything under it along, and the claim lists the path before its question
+and counts it after. The claim does not add a grant to such a path,
+and existing agent access may remain, through an entry an earlier claim wrote
+there. In a tree you share with other accounts through ACL entries, that can be
+most of the files you created. To let a later claim include a path, remove
+or narrow the conflicting entry and claim again; `getfacl -e` shows both.
+A re-claim that runs no ACL walk removes the permissions for others from such
+a path as a step of its own, behind the proceed question. A claim by an earlier
+release had given such entries their full permissions, and this release
+does not narrow them back. The entry for the `ai-ops` group, which every
+project created in the clone area takes from that area, does not conflict
+on a path inside the clone area: its members are the operators.
+
 **World access is removed at claim time and does not come back.** A claim
 closes other-access on every path it touches, and an unclaim then drops
 the agent's write without restoring the world's read. A tree that needs to stay
@@ -122,8 +142,8 @@ A *walk* is a claim that applies the project's permissions again to every file
 |---|---|---|---|---|
 | you and the agent edit it | — (a file you create), or `chmod ug-x` | `660` | read, write | `640` |
 | you and the agent run it | `chmod ug+x`, or commit it as `100755` | `770` | read, write, run | `750`; `740` for a file that was a data file before the claim |
-| the agent cannot reach a file | `chmod 600` | `600` | no access | `600` |
-| the agent cannot reach a directory | `chmod 700` | `700` | no access to it or anything inside | `700` |
+| the agent cannot reach a file | `atr projects secrets lock FILE` | `600` | no access | `600` |
+| the agent cannot reach a directory | `atr projects secrets lock DIRECTORY` | `700` | no access to it or anything inside | `700` |
 
 Every other case — a file a program creates, `chmod g-x` and `g+x`, read-only
 files and a sticky directory, a numeric mode, and what a later walk changes —

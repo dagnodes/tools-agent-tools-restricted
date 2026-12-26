@@ -3,8 +3,8 @@
 # /usr/local/lib/ai-tools/ancestor-config.lib.sh
 # Reports the configuration files in a project's ancestor directories that a confined session is denied. A build
 # toolchain collects configuration by walking from the project directory toward /, opening every file of a name it
-# recognises, and a file it opens outside the project is denied -- a hard error naming that path, whose message does not
-# mention the sandbox boundary. .NET is the measured case (.claude/rules/dotnet.rule.md lists the five files
+# recognises, and a file it opens outside the project is denied -- a hard error naming that path, whose message
+# does not mention the sandbox boundary. .NET is the measured case (.claude/rules/dotnet.rule.md lists the five files
 # and the error each produces); the reader here does not name any toolchain, taking both the marker set that decides
 # whether a project belongs to one and the file names to look for from the installed integration manifests
 # (project_markers, ancestor_config_files -- ai-tools-providers(5)).
@@ -150,8 +150,8 @@ ai_tools_ancestor_config__can_session_read() {
     if ! (( 8#${mode} & 0004 )); then
         group="$(stat -c '%G' "${path}" 2>/dev/null || true)"
         if [[ "${group}" != "${AI_TOOLS_ANCESTOR_CONFIG__SESSION_GROUP}" ]] || ! (( 8#${mode} & 0040 )); then
-            # An ACL entry is the remaining route to a read. A mask that clears the read bit leaves the entry without
-            # it, and getfacl reports that as an `#effective:` comment on the entry's own line, so a line
+            # An ACL entry is the remaining route to a read. A mask that clears the read bit leaves the entry
+            # without it, and getfacl reports that as an `#effective:` comment on the entry's own line, so a line
             # whose effective permissions have lost the read bit does not count.
             command -v getfacl >/dev/null 2>&1 || return 1
             acl="$(getfacl -p -- "${path}" 2>/dev/null)" || return 1

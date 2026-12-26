@@ -29,14 +29,8 @@ if [[ ! -r "${HELPER}" ]]; then
 fi
 mktestdir
 
-restore_text="$(extract_function "${HELPER}" _restore_group_static_labels)"
-warn_text="$(extract_function "${HELPER}" warn)"
-# log is a one-line definition, which extract_function's `^}` range does not end on.
-log_text="$(grep -E '^log\(\)[[:space:]]+\{.*\}$' "${HELPER}" || true)"
-if [[ -z "${restore_text}" || -z "${warn_text}" || -z "${log_text}" ]]; then
-    fail "${HELPER} does not define _restore_group_static_labels, warn and log in the form this file reads"
-    finish; exit
-fi
+read_functions restore_text "${HELPER}" _restore_group_static_labels || { finish; exit 1; }
+read_functions emitters_text "${HELPER}" log warn || { finish; exit 1; }
 clones="${TESTDIR}/clones"
 mkdir -p "${clones}/acme-clone"
 ln -s "${TESTDIR}" "${TESTDIR}/alias"
@@ -55,15 +49,15 @@ run_restore() {
     bash -c '
         set -euo pipefail
         C_YEL="" C_RST="" C_DIM=""
-        eval "$1"; eval "$2"; eval "$3"
-        fake_status="$4" fake_stderr="$5" fixture_dir="$6" recorder="$7"
+        eval "$1"; eval "$2"
+        fake_status="$3" fake_stderr="$4" fixture_dir="$5" recorder="$6"
         fake_walker() {
             printf "walk %s\n" "$*" >> "${recorder}"
             [[ "$1" == -- && "$2" == "${fixture_dir}" ]] || return 99
             printf "%s" "${fake_stderr}" >&2; return "${fake_status}"
         }
         _restore_group_static_labels
-    ' _ "${log_text}" "${warn_text}" "${text}" "$1" "$2" "${clones}" "${TESTDIR}/recorder" 2>&1 || true
+    ' _ "${emitters_text}" "${text}" "$1" "$2" "${clones}" "${TESTDIR}/recorder" 2>&1 || true
     cat "${TESTDIR}/recorder"
 }
 if [[ "${restore_text}" != *"${walker_call}"* ]]; then

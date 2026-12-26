@@ -19,8 +19,8 @@ that already runs.
     toolchain update does to a running session.
 - [Operators](operators/index.md) — enrolling the accounts that may launch
   a session, service accounts among them.
-  - [Service accounts](operators/service-accounts.md) — an operator without
-    a password, and claiming projects for it with `--for`.
+  - [Service accounts](operators/service-accounts.md) — an operator
+    without a password, and claiming projects for it with `--for`.
 - [Projects](projects/index.md) — claiming a tree, what each prompt grants,
   and how every step reverses.
   - [Create](projects/create.md) — a new directory, claimed from the start.
@@ -40,6 +40,9 @@ that already runs.
     directory.
   - [Lockdown](projects/lockdown.md) — keep secret-named files
     out of the agent's reach.
+  - [Lock](projects/lock.md) — make one file or directory yours alone.
+  - [Unlock](projects/unlock.md) — open a locked file or directory to the agent
+    again, after you read it.
   - [Handback](projects/handback.md) — return what the agent wrote to you,
     on demand.
   - [Permissions](projects/permissions.md) — who owns a file the agent wrote,
@@ -85,7 +88,7 @@ to; and [RPM packaging](rpm-packaging.md) covers the package set itself.
 ---
 
 *Something missing or wrong on these pages? [Open
-an issue](https://github.com/dagnodes/tools-agent-tools-restricted/issues/new/choose)
-— reports and suggestions need no CLA. Security issues go to [private
+an issue](https://github.com/dagnodes/tools-agent-tools-restricted/issues/new/choose).
+Security issues go to [private
 reporting](https://github.com/dagnodes/tools-agent-tools-restricted/security/policy)
 only.*

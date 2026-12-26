@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # /usr/local/lib/ai-tools/log.lib.sh
-# Shared leveled logger for the ai-tools sandbox components. Sourced (not executed) by the sudo root helpers
-# (`ai-tools-{chown,setgid,launcher-symlink,lockdown}`), the lifecycle hooks (post-tool-hook.sh, session-hook.sh),
+# Shared leveled logger for the ai-tools sandbox components. Sourced (not executed) by the root helpers (each that sets
+# AI_TOOLS_LOG_FILE), the lifecycle hooks (post-tool-hook.sh, session-hook.sh), the libraries that log beside them,
 # and the ai-tools project CLI, so every component records DEBUG / INFO / WARNING / ERROR lines in one format to two
 # sinks:
 #
@@ -49,10 +49,11 @@ if [[ -n "${_AI_TOOLS_LOG__LOADED:-}" ]]; then return 0; fi
 readonly _AI_TOOLS_LOG__LOADED=1
 
 # Directory for the optional root-only file sink. Defaults to /var/log/ai-tools; an AI_TOOLS_LOG_DIR already
-# in the environment overrides it. Like AI_TOOLS_ALLOWLIST this is a root-only hook -- sudo strips it (env_reset, not
-# in env_keep) and the handback daemon execs the helpers with its own environment, so neither an operator nor the agent
-# can redirect the audit trail in production; only a root caller that execs a helper directly (the test suite) can,
-# so a test run's helper logs land in a throwaway dir instead of the real trail. The journald sink is unaffected. See
+# in the environment overrides it. Like AI_TOOLS_ALLOWLIST this is a root-only hook -- sudo strips it (env_reset,
+# not in env_keep) and the handback daemon execs the helpers with its own environment, so neither an operator
+# nor the agent can redirect the audit trail in production; only a root caller that execs a helper directly (the test
+# suite) can, so a test run's helper logs land in a throwaway dir instead of the real trail. The journald sink is
+# unaffected. See
 # tests.rule.md.
 readonly AI_TOOLS_LOG_DIR="${AI_TOOLS_LOG_DIR:-/var/log/ai-tools}"
 
@@ -126,7 +127,7 @@ ai_tools_log__sanitize() {
 # as a tab-separated wire format, and a tab moves the cursor without starting an escape sequence. For a stream a caller
 # passes through rather than holds -- `npm install` and its packages' install scripts, which a toolchain step runs
 # in front of an operator's terminal or into the journal, and whatever a command run as the sandbox account prints
-# (toolchain.lib.sh's ai_tools_sandbox_exec__run_as_sandbox).
+# (sandbox-exec.lib.sh's ai_tools_sandbox_exec__run_as_sandbox).
 ai_tools_log__sanitize_stream() {
     LC_ALL=C tr -c '\n\t\040-\176' '?'
 }
@@ -138,7 +139,6 @@ ai_tools_log__sanitize_stream() {
 # signal worth quarantine-logging (path + which bytes) rather than silently reducing. Kept here so the hard-won byte set
 # is not lost; wire it into a quarantine sink when that detector is built (see the `## Deferred` section
 # of logging.rule.md).
-# shellcheck disable=SC2317  # deferred: defined for a future caller, intentionally unused now
 ai_tools_log__sanitize_unicode_control_characters() {
     local s="$1"
     s="${s//[[:cntrl:]]/?}"                       # C0 controls + DEL
@@ -171,8 +171,8 @@ ai_tools_log__write() {
 
 # _ai_tools_log__render <raw> -- PRINT the message as both sinks record it. Reduces the text to safe-for-display
 # characters (see ai_tools_log__sanitize) and, if anything was replaced, flags it inline -- a non-standard byte
-# where a filename or path is expected is worth recording as a possible probe. The marker is pure ASCII, so it cannot
-# itself re-trigger a replacement.
+# where a filename or path is expected is worth recording as a possible probe. The marker is pure ASCII, so it
+# cannot itself re-trigger a replacement.
 _ai_tools_log__render() {
     local raw="$1" rendered
     rendered="$(ai_tools_log__sanitize "${raw}")"
@@ -202,9 +202,9 @@ _ai_tools_log__write_file() {
 # selecting on a field (`journalctl -o json`, or an ingester such as Seq or Vector reading the journal).
 #
 # WHY BOTH. A key=value MESSAGE is only conventionally structured: every consumer has to re-parse it, and a value
-# containing the delimiter is ambiguous. journald's native protocol delimits each field itself, so a field VALUE cannot
-# forge a sibling, and escaping is unnecessary field. The MESSAGE stays the authoritative human rendering and the fields
-# are the machine one; callers pass both, and the two are expected to agree.
+# containing the delimiter is ambiguous. journald's native protocol delimits each field itself, so a field VALUE
+# cannot forge a sibling, and escaping is unnecessary field. The MESSAGE stays the authoritative human rendering
+# and the fields are the machine one; callers pass both, and the two are expected to agree.
 #
 # OPT-IN, and identical to ai_tools_log__write when unused: a caller that passes fields, or a host whose logger(1)
 # predates `--journald`, takes exactly the plain path. The fallback is decided by ATTEMPTING the native write
@@ -214,8 +214,8 @@ _ai_tools_log__write_file() {
 # FIELD NAMES ARE VALIDATED, values are reduced. A name must be [A-Z][A-Z0-9_]* -- which excludes the leading-underscore
 # namespace journald reserves for the TRUSTED fields it stamps itself (_UID, _PID, _SYSTEMD_USER_UNIT), the very fields
 # that make a line attributable. A sender cannot set those in any case (journald ignores the attempt), but refusing them
-# here means a caller never believes it set one. A malformed name drops that field and keeps the rest: a bad label must
-# not cost the record. Values pass ai_tools_log__sanitize, which removes the newline that would otherwise terminate
+# here means a caller never believes it set one. A malformed name drops that field and keeps the rest: a bad label
+# must not cost the record. Values pass ai_tools_log__sanitize, which removes the newline that would otherwise terminate
 # a field early in the newline-delimited protocol, along with every other non-printable byte.
 ai_tools_log__structured() {
     local level="$1" raw_message="$2"; shift 2

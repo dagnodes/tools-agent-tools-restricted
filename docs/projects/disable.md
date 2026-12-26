@@ -3,8 +3,9 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) ·
 [Clone](clone.md) · [Push](push.md) · [List](list.md) · **Disable** ·
 [Enable](enable.md) · [Unclaim](unclaim.md) · [Remove](remove.md) ·
-[Lockdown](lockdown.md) · [Handback](handback.md) ·
-[Permissions](permissions.md) — [all docs](../index.md)
+[Lockdown](lockdown.md) · [Lock](lock.md) · [Unlock](unlock.md) ·
+[Handback](handback.md) · [Permissions](permissions.md) — [all
+docs](../index.md)
 
 How `atr projects disable` stops sessions from starting in a claimed project,
 what stays as it was while it is disabled, and what stops with it.
@@ -39,8 +40,8 @@ of adding a second line ([Enable](enable.md)). Every state a path can be in is
 in `man 5 ai-tools-project-registry`.
 
 A project nested inside another one is disabled on its own line,
-and the project enclosing it stays enabled. A project inside a disabled one is
-not reachable while that line stands, whatever its own line says.
+and the project enclosing it stays enabled. A project inside a disabled one
+is not reachable while that line stands, whatever its own line says.
 
 ## What stays, and what stops
 
@@ -80,9 +81,9 @@ claude: re-enable it with:
          atr projects enable /home/you/src/api
 ```
 
-The launch refuses and names the way back. The command prints on a line of
-its own, under the message box on a terminal, with the path quoted as one
-shell word, so it pastes whole.
+The launch refuses and names the way back. The command prints on a line of its
+own, under the message box on a terminal, with the path quoted as one shell
+word, so it pastes whole.
 
 ## For another operator
 

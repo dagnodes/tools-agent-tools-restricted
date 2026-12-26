@@ -54,13 +54,14 @@
 #   2. (in a confined claude, approved project) the printed `bash selinux/avc/avc-denials.sh probe ...`
 #        -> run it, let the turn finish.
 #
-# A check reads the errno of its attempt: EACCES/EPERM is a denial, a missing path a SKIP, and any other failure (a
-# refused connection, malformed input) INCONCLUSIVE, since the access was not exercised. A tool bash's PATH search did
-# not find is read from a stat of its name in each PATH directory: EACCES on one is the policy refusing getattr on its
-# exec type, and ENOENT on every one an absent tool, a SKIP. A call to a D-Bus service that failed without an errno is
-# read from the bus: a refusal while the service's name has an owner, and an absent service, a SKIP, while it has none.
-# No probe writes to the host: a write check opens an existing file for append without writing, and a create check is
-# access(2) W_OK on the directory -- which SELinux does not audit by default, so its outcome is read from the errno
+# A check reads the errno of its attempt: EACCES/EPERM is a denial, a missing path a SKIP, and any other failure
+# (a refused connection, malformed input) INCONCLUSIVE, since the access was not exercised. A tool bash's PATH search
+# did not find is read from a stat of its name in each PATH directory: EACCES on one is the policy refusing getattr
+# on its exec type, and ENOENT on every one an absent tool, a SKIP. A call to a D-Bus service that failed
+# without an errno is read from the bus: a refusal while the service's name has an owner, and an absent service, a SKIP,
+# while it has none. No probe writes to the host: a write check opens an existing file for append without writing,
+# and a create check is access(2) W_OK on the directory -- which SELinux does not audit by default, so its outcome is
+# read from the errno
 # alone.
 #   3. (back in terminal 1)                     press Enter
 #        -> ausearch + classify, then the run result, then dontaudit is restored. The run exits 0 only when
@@ -127,8 +128,8 @@ avc_attempt_reason() {
 }
 
 # avc_command_lookup <name>: stat(2) <name> in each ${PATH} directory through python3, which reads the errno bash's PATH
-# search does not report, and print `denied` when any one returns EACCES, `absent` when every one returns ENOENT, and no
-# line for any other result -- another errno, a name found, a name holding a slash, python3 not found.
+# search does not report, and print `denied` when any one returns EACCES, `absent` when every one returns ENOENT,
+# and no line for any other result -- another errno, a name found, a name holding a slash, python3 not found.
 avc_command_lookup() {
   [[ -n "$1" && "$1" != */* ]] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
@@ -169,8 +170,8 @@ avc_bus_name_owner() {
 }
 
 # avc_dbus_reason <reason> <owner>: read a failed call to a D-Bus service. The bus broker enforces the policy's send_msg
-# check and logs a refusal as USER_AVC, and the tool reports it in its own words (nmcli prints that NetworkManager is
-# not running), so a <reason> other than `allowed`, `denied` or `absent` reads `denied` when <owner>,
+# check and logs a refusal as USER_AVC, and the tool reports it in its own words (nmcli prints that NetworkManager
+# is not running), so a <reason> other than `allowed`, `denied` or `absent` reads `denied` when <owner>,
 # avc_bus_name_owner's reading of the service's name, is `true`, `absent` when it is `false`, and stays <reason>
 # otherwise. The reading does not tell the policy's refusal from the D-Bus policy's or polkit's.
 avc_dbus_reason() {
@@ -217,6 +218,11 @@ avc_probe_status() {
   [[ "${status}" =~ ^[0-9]$ ]] || { echo "the probe log has no exit status (the probe did not finish)" >&2; return 1; }
   echo "${status}"
 }
+
+# _ai_tools_avc_denials__format_window_start <epoch>: print the window's start for avc-analyze.sh, as an ISO date
+# and time in one word. The analyzer reads it with date(1), which takes the date of a day-first locale's %x as month
+# first, or refuses it.
+_ai_tools_avc_denials__format_window_start() { date -d "@$1" '+%Y-%m-%d %H:%M:%S'; }
 
 ########################################
 # probe -- run AS THE AGENT. Attempt every denied access; all are expected to fail.
@@ -704,9 +710,9 @@ finally:
     skip_check GRP-008 SELinux "mmap a memfd PROT_EXEC" "python3 with os.memfd_create (3.8+) not available"
   fi
 
-  # localipc group: a unix socket / FIFO under /tmp. The base transitions /tmp FILES to ai_tools_tmp_t but not
-  # sockets/FIFOs, so with the group off they default to tmp_t and creation is denied -- which is what stalls dotnet
-  # test and multi-node MSBuild. A success means localipc is on. Executing a built binary from the project tree
+  # localipc group: a unix socket / FIFO under /tmp. The base transitions /tmp FILES to ai_tools_tmp_t
+  # but not sockets/FIFOs, so with the group off they default to tmp_t and creation is denied -- which is what stalls
+  # dotnet test and multi-node MSBuild. A success means localipc is on. Executing a built binary from the project tree
   # (buildexec) needs a real artifact and is exercised by the workload and avc-testsuite.sh, not this synthetic probe.
   _type="tmp_t sock_file/fifo_file create + unix_stream_socket connectto"
   _why=".NET opens a diagnostic unix socket and a CLR debug FIFO under /tmp, multi-node MSBuild opens worker pipes there, and Microsoft.Testing.Platform connects its runner to the test host over a unix stream socket. Without the optional localipc SELinux group ai_tools_t cannot create a sock_file/fifo_file in tmp_t, nor connectto its own stream socket, so the IPC fails: dotnet test reports it cannot connect and the build hangs. A success here means localipc is enabled."
@@ -1466,7 +1472,7 @@ signal.pause()' >"${pty_fixture_file}" 2>/dev/null &
   local analyze_rc probe_status probe_logs
   local -a analyze_flags=(--probe-run)
   [[ -n "${login_pty}" ]] && analyze_flags+=(--login-pty "${login_pty}")
-  "${DIR}/avc-analyze.sh" "${analyze_flags[@]}" -ts "${START_DATE}" "${START_TIME}"
+  "${DIR}/avc-analyze.sh" "${analyze_flags[@]}" -ts "$(_ai_tools_avc_denials__format_window_start "${start_epoch}")"
   analyze_rc=$?
 
   # The run passes only when the analysis searched the window and the probe bound to this run finished clean.
@@ -1527,8 +1533,8 @@ case "${1:-}" in
     shift || true
     FORCE=0
     ENFORCING_CONFIRMED=0
-    # Set from `--fips-mode` and `--login-pty` alone; an inherited value would stand in for a reading the root half did
-    # not make.
+    # Set from `--fips-mode` and `--login-pty` alone; an inherited value would stand in for a reading the root half
+    # did not make.
     FIPS_MODE=""
     LOGIN_PTY=""
     while [[ "${1:-}" == --* ]]; do

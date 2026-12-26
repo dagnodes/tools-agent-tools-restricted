@@ -3,8 +3,8 @@
 [Projects](index.md) · [Create](create.md) · [Claim](claim.md) · **Clone** ·
 [Push](push.md) · [List](list.md) · [Disable](disable.md) · [Enable](enable.md)
 · [Unclaim](unclaim.md) · [Remove](remove.md) · [Lockdown](lockdown.md) ·
-[Handback](handback.md) · [Permissions](permissions.md) — [all
-docs](../index.md)
+[Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md) ·
+[Permissions](permissions.md) — [all docs](../index.md)
 
 How `atr projects clone` makes a shallow clone under the sandbox area, locks
 its secrets before the agent reaches it, and resumes a clone that stopped.
@@ -17,8 +17,8 @@ Shallow-clones the repository at that path into the sandbox area,
 `/var/opt/ai-tools/sandbox-projects/<name>`, creates the branch the agent's
 commits will go to, and registers the clone in your project registry. The exact
 `git branch`, `git push` and `git clone` commands are shown for confirmation
-before any of them runs. The agent does not read the origin's history, no
-directory enclosing the clone needs a grant, and your real checkout is
+before any of them runs. The agent does not read the origin's history,
+no directory enclosing the clone needs a grant, and your real checkout is
 untouched — the reasons to pick this model over a claim in place are
 on [Project lifecycle](index.md).
 
@@ -43,11 +43,11 @@ atr projects clone ~/src/repo --from main --branch hotfix/login --dir repo-hotfi
 - `-y`, `--yes` — skips the final confirmation, `Create the sandbox clone?`,
   which defaults to Yes. The secret lockdown still asks.
 
-A flag left out is prompted for at a terminal and takes its default without
-one, so the command runs from a script. `man ai-tools` has the option
+A flag left out is prompted for at a terminal and takes its default
+without one, so the command runs from a script. `man ai-tools` has the option
 reference.
 
-## Locked before it is opened
+## Locked before it is opened <a id="ref-section-u2t8"></a>
 
 The clone is created private to you, so a credential checked into the tip
 commit is unreadable to the sandbox account until the scan has run. The secret
@@ -61,11 +61,19 @@ or the label fails. Declining the lockdown, or a lockdown that failed, stops
 the command with the clone on disk, private and unregistered, and a guard
 `CLAUDE.md` inside it that tells a session to wait until the lockdown runs.
 A clone SELinux could not label stops the command too, before anything in it is
-opened, with the clone private and unregistered. On a host where SELinux runs
-without the `ai-tools-selinux` policy, the command says the clone is not
-labelled and goes on; installing the policy labels it. Your real `CLAUDE.md`,
-where there is one, is kept beside it as `CLAUDE.md.bak`. The gate
-and the order it imposes are
+opened, with the clone private and unregistered. So does a clone
+in which opening would widen another account's ACL entry, a clone holding
+a path in a group other than the sandbox group, a sandbox area whose default
+ACL grants another account a permission, and a clone whose ACLs the command
+could not read. The stop names the path with the entry or the group, the area
+with its entry, or the reading that failed, and the clone stays private
+and unregistered until the cause is corrected, with the clone's own directory
+kept owner-only, and you resume. A git configuration that changes modes
+under `.git`, such as `core.sharedRepository`, can leave paths there in your
+own group. On a host where SELinux runs without the `ai-tools-selinux` policy,
+the command says the clone is not labelled and goes on; installing the policy
+labels it. Your real `CLAUDE.md`, where there is one, is kept beside it
+as `CLAUDE.md.bak`. The gate and the order it imposes are
 [ref-section-u9a9](../../.claude/rules/cli.rule.md#ref-section-u9a9).
 
 ## Resume a clone that stopped

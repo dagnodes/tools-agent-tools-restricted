@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/integration/handback.sh
 # Integration: the handback-bridge + entrypoint regression guards. Pins the labels and DAC that the socket privilege
-# bridge and the SELinux domain-transition depend on: the claude.exe entrypoint type, the socket's owner/mode
+# bridge and the SELinux domain-transition depend on: every enabled agent's entrypoint type, the socket's owner/mode
 # and /run/ai-tools traversability, the socket-unit directives (systemd-252 traps), and a live SYMLINK verb end-to-end
 # as the agent. Unit validity and enablement live in systemd.sh; the session's own confinement properties and env pins
 # live in ai-tools-run.sh, beside the shim that sets them. Run as root.
@@ -14,6 +14,7 @@
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/entrypoint-labels.sh"
 require_root
 
 # The negative section drives real rejections through the live socket; each connection is a transient
@@ -27,12 +28,12 @@ on_teardown systemctl reset-failed 'ai-tools-handback@*'
 
 section "Handback bridge + entrypoint (regression guards)"
 
-# (1) claude.exe must carry ai_tools_exec_t, or the unconfined_t/init_t -> ai_tools_t transition never fires
-# and ai-tools-run's preflight refuses to launch. It is a HARD LINK to the platform-package ELF, so a bulk restorecon
-# can demote the shared inode to lib_t; the entrypoint relabel restores it last, for every copy its pattern matches.
-# Only meaningful when the ai_tools module is installed.
+# (1) Each enabled agent's entrypoint must carry ai_tools_exec_t, or the unconfined_t/init_t -> ai_tools_t transition
+# never fires and ai-tools-run's preflight refuses to launch. A package can install its entrypoint as a hard link,
+# so a bulk restorecon over another of its names can demote the shared inode; the entrypoint relabel restores it last,
+# for every copy its pattern matches. Only meaningful when the ai_tools module is installed.
 #
-# The module supplies the TYPE; the rule that maps this path to it comes from the claude-code manifest and is registered
+# The module supplies the TYPE; the rule that maps a path to it comes from the agent's manifest and is registered
 # by ai-tools-relabel-agent (see providers.rule.md). So the two conditions are checked separately: no module is
 # a legitimate skip (the SELinux layer is optional), but a loaded module whose file-contexts do not map the entrypoint
 # is the broken state ai-tools-run fail-closes on, and it FAILS here rather than skipping quietly.
@@ -40,9 +41,7 @@ section "Handback bridge + entrypoint (regression guards)"
 # Every copy is checked, the one the stable launcher resolves to first: that is the file a launch execs, and the rest
 # are copies in version directories the updater has not pruned yet -- kept while a live session still runs from one --
 # which the relabel covers too, so a copy left on another type is a relabel that did not reach its whole pattern.
-_launched="$(realpath -e /opt/ai-tools/bin/claude 2>/dev/null || true)"
-mapfile -t _exes < <(find /opt/ai-tools/.nvm/versions/node -xdev -path '*/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe' \
-    -type f 2>/dev/null | sort)
+# The outcomes a healthy host does not show are driven in unit/entrypoint-labels.sh.
 _module_loaded=no
 # The listing is captured ahead of the search (ref-section-d9x2).
 _modules=""
@@ -50,27 +49,14 @@ if command -v semodule >/dev/null 2>&1; then
     _modules="$(semodule -l 2>/dev/null || true)"
 fi
 grep -qE '^ai_tools([[:space:]]|$)' <<<"${_modules}" && _module_loaded=yes
-if (( ${#_exes[@]} == 0 )); then
-    skip "claude.exe entrypoint label" "no claude.exe under the nvm tree"
-elif [[ "${_module_loaded}" != yes ]] || ! command -v matchpathcon >/dev/null 2>&1; then
-    skip "claude.exe entrypoint label" "ai_tools SELinux module not installed"
+if [[ "${_module_loaded}" != yes ]] || ! command -v matchpathcon >/dev/null 2>&1; then
+    skip "entrypoint labels" "ai_tools SELinux module not installed"
+elif ! source /usr/local/lib/ai-tools/relabel.lib.sh 2>/dev/null \
+        || ! declare -F _ai_tools_relabel__read_entrypoint_patterns >/dev/null 2>&1 \
+        || ! declare -F ai_tools_providers__evaluate_empty_agents >/dev/null 2>&1; then
+    fail "relabel.lib.sh or the provider library it loads is not usable, so no entrypoint label is checked -- reinstall ai-tools-base"
 else
-    if [[ "${_launched}" != */claude.exe ]]; then
-        fail "/opt/ai-tools/bin/claude resolves to '${_launched:-nothing}', not to a claude.exe -- the launch has no labelled entrypoint to transition on. Fix: sudo ai-tools-admin system entrypoints relabel"
-    else
-        _ordered=("${_launched}")
-        for _exe in "${_exes[@]}"; do [[ "${_exe}" == "${_launched}" ]] || _ordered+=("${_exe}"); done
-        for _exe in "${_ordered[@]}"; do
-            if [[ "${_exe}" == "${_launched}" ]]; then _which="the launched claude.exe"; else _which="the kept copy ${_exe}"; fi
-            if [[ "$(matchpathcon -n "${_exe}" 2>/dev/null)" != *ai_tools_exec_t* ]]; then
-                fail "no file-context maps ${_exe} (${_which}) to ai_tools_exec_t -- the claude-code entrypoint rule is not registered. Fix: sudo ai-tools-admin system entrypoints relabel"
-            elif [[ "$(stat -c '%C' "${_exe}" 2>/dev/null)" == *:ai_tools_exec_t:* ]]; then
-                pass "${_which} is labelled ai_tools_exec_t (${_exe})"
-            else
-                fail "${_which} is '$(stat -c '%C' "${_exe}" 2>/dev/null)', NOT ai_tools_exec_t (${_exe}) -- a launch from it is refused. Fix: sudo ai-tools-admin system entrypoints relabel"
-            fi
-        done
-    fi
+    report_entrypoint_labels
 fi
 
 # (1a) The handback daemon binary must carry ai_tools_handback_exec_t, or the socket-activated service transitions
@@ -149,15 +135,33 @@ fi
 # (4b) SYMLINK_REMOVE for an ENABLED agent's link, as the agent, through the live bridge: the boundary half
 # of the removal form. The helper accepts a removal only for an installed agent the enabled set does not carry, so this
 # request is refused and the link stays -- the enabled set cannot be narrowed from the sandbox side by this route.
+# The refusal is the helper's own code in what the client prints: a client that did not reach the daemon exits non-zero
+# over an unchanged link too.
 _link="/opt/ai-tools/bin/${_tgt##*/}"
+# removal_verdict <status> <output> <link> <target>: PRINT `accepted`, `changed` where the link is not what it was,
+# `refused` where the helper refused, or `unanswered`.
+removal_verdict() {
+    if (( $1 == 0 )); then printf 'accepted'
+    elif [[ ! -L "$3" || "$(readlink "$3")" != "$4" ]]; then printf 'changed'
+    elif grep -qxF 'MSG-U2A7' <<<"$2"; then printf 'refused'
+    else printf 'unanswered'; fi
+}
 if [[ "${_symlink_ok:-0}" != 1 ]]; then
     skip "handback SYMLINK_REMOVE refused for an enabled agent" "live SYMLINK verb did not run"
-elif runuser -u "${SANDBOX_USER}" -- "${_client}" SYMLINK_REMOVE "${_link}" >/dev/null 2>&1; then
-    fail "handback SYMLINK_REMOVE removed an ENABLED agent's launcher link through the bridge"
-elif [[ -L "${_link}" && "$(readlink "${_link}")" == "${_tgt}" ]]; then
-    pass "handback SYMLINK_REMOVE is refused for an enabled agent's link, which stays as it was"
 else
-    fail "handback SYMLINK_REMOVE was refused yet ${_link} changed"
+    _stub_out="$(bash -c 'echo "ai-tools-handback-client: cannot reach the handback socket" >&2; exit 1' 2>&1)" && _stub_rc=0 || _stub_rc=$?
+    if [[ "$(removal_verdict "${_stub_rc}" "${_stub_out}" "${_link}" "${_tgt}")" == unanswered ]]; then
+        pass "control: a client that exits ${_stub_rc} without the helper's code is not read as a refusal"
+    else
+        fail "control: a client that did not reach the daemon reads as $(removal_verdict "${_stub_rc}" "${_stub_out}" "${_link}" "${_tgt}")"
+    fi
+    _remove_out="$(runuser -u "${SANDBOX_USER}" -- "${_client}" SYMLINK_REMOVE "${_link}" 2>&1)" && _remove_rc=0 || _remove_rc=$?
+    case "$(removal_verdict "${_remove_rc}" "${_remove_out}" "${_link}" "${_tgt}")" in
+        refused)  pass "handback SYMLINK_REMOVE is refused under MSG-U2A7 for an enabled agent's link, which stays as it was" ;;
+        accepted) fail "handback SYMLINK_REMOVE was accepted for an ENABLED agent's launcher link through the bridge" ;;
+        changed)  fail "handback SYMLINK_REMOVE exited ${_remove_rc} yet ${_link} changed" ;;
+        *)        fail "handback SYMLINK_REMOVE exited ${_remove_rc} without the helper's refusal: ${_remove_out}" ;;
+    esac
 fi
 
 # (4a) The served request must leave a line in the daemon's own trail (/var/log/ai-tools/handback.log, root-only,
@@ -192,8 +196,8 @@ else
     # them. The one-command fix relabels the daemon and rebinds the listener.
     #
     # The unknown verb is SELFTEST (not a generic BOGUS): the daemon logs it verbatim as `unknown verb 'SELFTEST'`,
-    # so this suite's synthetic rejections self-identify in the real handback.log an operator later audits, rather than
-    # reading as a live intrusion probe. Keep it self-describing if renamed.
+    # so this suite's synthetic rejections self-identify in the real handback.log an operator later audits, rather
+    # than reading as a live intrusion probe. Keep it self-describing if renamed.
     probe_out="$(drive SELFTEST /probe)" || true
     if grep -qiE 'connection reset|connection refused|permission denied|incomplete response|no such file' <<<"${probe_out}"; then
         # The remedy depends on the confinement layer: with SELinux active the usual cause is a listener bound
@@ -253,8 +257,8 @@ else
     fi
 
     # (8) The allowlist boundary holds THROUGH the bridge: a CHOWN on a root-owned file that is NOT in any allowlist is
-    # refused by ai-tools-chown, leaving the victim untouched. The victim lives under /var/opt/ai-tools (root-owned, NOT
-    # /tmp -- which is polyinstantiated and would not cross to the daemon, and NOT allowlisted), so a buggy bridge
+    # refused by ai-tools-chown, leaving the victim untouched. The victim lives under /var/opt/ai-tools (root-owned,
+    # NOT /tmp -- which is polyinstantiated and would not cross to the daemon, and NOT allowlisted), so a buggy bridge
     # that chowned it would be a real privilege leak this test would catch.
     victim=""; mk_fixture_file victim /var/opt/ai-tools victim
     chown root:root "${victim}"; chmod 0600 "${victim}"

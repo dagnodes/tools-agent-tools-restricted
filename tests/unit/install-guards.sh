@@ -273,9 +273,9 @@ else
     fail "no installed CLI: rc=${GATE_RC}: ${GATE_OUT}"
 fi
 
-# (13b) The packaged-host warning: where rpm reports ai-tools-base installed the run warns and continues, and where
-# it reports the package absent the run does not warn. rpm is a function exported into the run, so the host's own
-# rpm database decides neither case.
+# (13b) The packaged-host warning: where rpm reports ai-tools-base installed the run warns and continues, and where it
+# reports the package absent the run does not warn. rpm is a function exported into the run, so the host's own rpm
+# database decides neither case.
 rpm() { return "${stub_rpm_status}"; }
 export -f rpm
 for stub_rpm_status in 0 1; do

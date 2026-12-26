@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # commit-msg hook: when the message announces a version bump, remind (do NOT block) if packaging/VERSION and the newest
 # %changelog entry in ai-tools.spec disagree, so the changelog can be completed before the push. The hard gate is
-# tag-only in CI's release job (only vX.Y.Z tags publish RPMs); this local nudge never fails a commit, so dev flow is
-# never disrupted. Reuses the same check CI runs (packaging/check-version.sh).
+# tag-only in CI's release job (only vX.Y.Z tags publish RPMs); this local nudge never fails a commit, so dev flow
+# is never disrupted. Reuses the same check CI runs (packaging/check-version.sh).
 #
 # Only a version-bump commit triggers the reminder; every other commit passes through.
 # $1 is the path to the file holding the proposed commit message.

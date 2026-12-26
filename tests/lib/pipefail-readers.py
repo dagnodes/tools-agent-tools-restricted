@@ -12,12 +12,14 @@ Prints one line per finding, `<file>:<line>: <reader>: <the stage>`, and exits 1
 whose quoting the scanner cannot follow to the end is itself a finding (`unparsed`), so a file it could not read does
 not count as clean. An error of the scanner's own exits 2 with the error on stderr.
 
-What it reads as shell: a `*.yml` file's `run:` blocks, every other file whole, and the body of a `bash -c` or `sh -c`
-argument, joined from its quoted pieces where one quote closes and the next opens (`'source "'"${lib}"'"; ...'`).
+What it reads as shell: a `*.yml` file's `run:` blocks, every other file whole, the body of a `bash -c` or `sh -c`
+argument, joined from its quoted pieces where one quote closes and the next opens (`'source "'"${lib}"'"; ...'`),
+and a here-document that is the input of a shell reading its commands from it, `bash -s` or a bare `bash`, called by
+itself or behind a runner such as `sudo`, `runuser` or the sandbox-exec library's.
 What it reports as an early-exit reader: a stage that follows a `|` and is `grep` with `-q`, `-l`, `-L` or `-m`, `head`,
 `sed` with a `q` command, `awk` with `exit`, or `read`, except `head -c` with a stage after it in a pipeline
-whose status `|| true` or `|| :` discards. Text inside quotes, a comment or a here-document body is not shell,
-and neither is a `|` between the patterns of a `case` arm or inside `[[ ]]`.
+whose status `|| true` or `|| :` discards. Text inside quotes, a comment or any other here-document body is not
+shell, and neither is a `|` between the patterns of a `case` arm or inside `[[ ]]`.
 
 What it reports under the reader name `wait`: a `wait` naming a variable whose nearest assignment earlier in the file
 is `name=$!` after a statement holding a process substitution, bare or behind `local` or another declaration word,
@@ -25,7 +27,8 @@ or a copy of such a variable (`other=$name`), or naming `$!` itself after such a
 discards its status. `$!` after a `&` job or a `coproc` is a job's PID, whose status bash returns, and is not
 reported. The scanner reports every such `wait`; which of them the rule keeps is the caller's to state.
 
-What it does not follow, so a clean report is not a proof: a PID handed to a function that waits for its argument,
+What it does not follow, so a clean report is not a proof: a here-document that reaches a shell through another command
+(`cat <<EOF | bash`), a PID handed to a function that waits for its argument,
 a PID that reaches the variable through `read`, `printf -v` or a name reference, and control flow. The nearest earlier
 assignment is taken by position in the file, so one inside a branch that did not run reads as the last one,
 and a name two functions share reads as one variable.
@@ -39,6 +42,8 @@ GREP_LONG = ("--quiet", "--silent", "--max-count", "--files-with-matches", "--fi
 SED_QUIT = re.compile(r"""(?:^|[;{}\s0-9$/!,'"])[qQ][0-9]*\s*(?:[;}'"\s]|$)""")
 HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:\\?([A-Za-z_][A-Za-z0-9_]*)|'([^'\n]+)'|"([^"\n]+)")""")
 SHELL_C = re.compile(r"(?:^|[\s/])(?:ba)?sh\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c\s+$")
+RUNNERS = {"sudo", "runuser", "env", "setsid", "timeout", "nohup", "command", "exec", "as_sandbox"}
+SHELL_OPTION_TAKES_ARGUMENT = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
 RUN_KEY = re.compile(r"^(\s*)(?:-\s+)?run:\s*(.*)$")
 CASE_WORD = re.compile(r"case(?=[ \t])")
 IN_WORD = re.compile(r"in(?=[ \t\n])")
@@ -58,13 +63,18 @@ class Unparsed(Exception):
     """The scanner reached the end of the text inside a quote, a substitution or a here-document."""
 
 
-def mask_shell(text):
+def mask_shell(text, mask_newlines=False, heredocs=None):
     """Return (mask, depth, bodies) for shell source `text`.
 
     mask[i] is text[i] where that character is shell syntax and MASKED where it is quoted, a comment,
     arithmetic, a here-document body, or an operator of a `case` pattern or of `[[ ]]`; depth[i] is
     the number of open substitutions and subshells at i; bodies lists (offset, source) for each
-    `bash -c '...'` argument, its quoted pieces joined with their quotes removed. Raises Unparsed.
+    `bash -c '...'` argument, its quoted pieces joined with their quotes removed, and for each
+    here-document a shell reads its commands from. Raises Unparsed.
+
+    A line feed inside quotes stays one in the mask unless `mask_newlines`, for a caller that reads
+    the mask's line feeds as the ends of commands. `heredocs`, a list, takes the (start, end) of
+    each here-document's body with its delimiter line.
     """
     n = len(text)
     mask = list(text)
@@ -75,7 +85,7 @@ def mask_shell(text):
     origins = []        # the offset at which each entry of `stack` opened
     origins_of_piece = []   # the offset of the first character of each open double-quoted piece of a body
     stack = []          # 'P' subshell or substitution, 'D' double quote, 'B' `${ }`, 'A' arithmetic, 'a' paren inside it
-    pending = []        # here-documents opened on this line: (delimiter, strip_tabs)
+    pending = []        # here-documents opened on this line: (delimiter, strip_tabs, whether a shell runs it)
     frames = [new_frame()]      # one per shell level: the top, then each open substitution or subshell
     i = 0
 
@@ -111,7 +121,7 @@ def mask_shell(text):
 
     def hide(a, b):
         for k in range(a, min(b, n)):
-            if mask[k] != "\n":
+            if mask[k] != "\n" or mask_newlines:
                 mask[k] = MASKED
 
     while i < n:
@@ -121,7 +131,8 @@ def mask_shell(text):
         if c == "\n" and pending and top != "D":
             # The bodies of the here-documents this line opened, in order, each up to its delimiter line.
             j = i + 1
-            for delimiter, strip_tabs in pending:
+            for delimiter, strip_tabs, is_shell_input in pending:
+                body_start = j
                 while True:
                     if j >= n:
                         raise Unparsed(f"here-document {delimiter} is not closed")
@@ -129,10 +140,17 @@ def mask_shell(text):
                     end = n if end < 0 else end
                     line = text[j:end]
                     hide(j, end)
-                    j = end + 1
                     if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                        if is_shell_input:
+                            bodies.append((body_start, text[body_start:j]))
+                        j = end + 1
                         break
+                    j = end + 1
+                if heredocs is not None:
+                    heredocs.append((body_start, min(j, n)))
             pending = []
+            if j <= n:
+                depth[j - 1] = depth[i]         # the line feed after the last delimiter ends a command
             i = j
             continue
         if c == "\\" and i + 1 < n:
@@ -305,7 +323,8 @@ def mask_shell(text):
         elif text.startswith("<<", i):
             m = HEREDOC.match(text, i)
             if m:
-                pending.append((m.group(2) or m.group(3) or m.group(4), m.group(1) == "-"))
+                pending.append((m.group(2) or m.group(3) or m.group(4), m.group(1) == "-",
+                                reads_commands_from_stdin(command_ahead(text, mask, depth, i))))
                 i = m.end()
                 continue
         i += 1
@@ -319,6 +338,53 @@ def mask_shell(text):
         if depth[k] < 0:
             depth[k] = depth[k - 1] if k else 0
     return "".join(mask), depth, bodies
+
+
+def command_ahead(text, mask, depth, at):
+    """Return the text of the command whose redirection opens at `at`, from its first word up to there.
+
+    A character the mask's loop stepped over has no depth yet (-1): the inside of a word, or the `(` of the `$(`
+    the command opens in.
+    """
+    start = at
+    while start > 0:
+        level = depth[start - 1]
+        redirects = mask[start - 1] == "&" and (start > 1 and mask[start - 2] in "<>" or mask[start] == ">")
+        if 0 <= level < depth[at] or (level == depth[at] and mask[start - 1] in ";&|\n" and not redirects):
+            break
+        start -= 1
+    return text[start:at].removeprefix("(")
+
+
+def reads_commands_from_stdin(command):
+    """Succeed when `command` is a shell, or a runner of one, that takes its commands from standard input."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    words = [word for word in words if not re.match(r"(?:[0-9]*|&)[<>]", word)]
+    while words and (words[0] in COMMAND_OPENERS or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0], re.S)):
+        words.pop(0)
+    names = [word.rsplit("/", 1)[-1] for word in words]
+    if not names or names[0] not in RUNNERS | {"bash", "sh"} and not names[0].endswith("__run_as_sandbox"):
+        return False
+    at = next((k for k, name in enumerate(names) if name in ("bash", "sh")), None)
+    if at is None:
+        return False
+    rest = words[at + 1:]
+    while rest:
+        word = rest.pop(0)
+        if word in SHELL_OPTION_TAKES_ARGUMENT:
+            rest = rest[1:]
+        elif word == "--":
+            return not rest             # an operand is a script, whose standard input is its own
+        elif word.startswith("-") and not word.startswith("--") and "c" in word:
+            return False
+        elif word.startswith("-") and not word.startswith("--") and "s" in word:
+            return True
+        elif not word.startswith(("-", "+")):
+            return False
+    return True
 
 
 def new_frame():

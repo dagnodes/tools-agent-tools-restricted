@@ -3,10 +3,10 @@
 # tests/unit/safedir.sh
 # Hermetic unit tests for the deployed ai-tools-safedir helper: the git safe.directory entry it adds at project claim
 # and removes at unclaim, its idempotency, the allowlist gate on add, and the root:SANDBOX_GROUP 644 and the SELinux
-# type it leaves behind; and that a run from a deleted directory, a list git cannot read, and a removal that did not
-# take each end in the entry's true state and an exit status that says so. Runs the installed helper against a /tmp
-# testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST) and a fixture gitconfig (AI_TOOLS_GITCONFIG); reads and does not
-# write a path outside the testdir.
+# type it leaves behind; and that a run from a deleted directory, a list git cannot read, and a removal
+# that did not take each end in the entry's true state and an exit status that says so. Runs the installed helper
+# against a /tmp testdir with a dummy allowlist (AI_TOOLS_ALLOWLIST) and a fixture gitconfig (AI_TOOLS_GITCONFIG); reads
+# and does not write a path outside the testdir.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -73,8 +73,8 @@ run "${proj}" || true
 if [[ "$(count "${proj}")" == 1 ]]; then pass "add is idempotent (no duplicate entry)"
 else fail "re-add produced $(count "${proj}") entries"; fi
 
-# (D) a path no operator's allowlist covers is left unregistered (fail-closed), and the refusal is reported rather than
-# recorded in the log alone -- a direct run reaches no other account of it.
+# (D) a path no operator's allowlist covers is left unregistered (fail-closed), and the refusal is reported rather
+# than recorded in the log alone -- a direct run reaches no other account of it.
 outside_err="$(AI_TOOLS_GITCONFIG="${gc}" setsid "${HELPER}" "${outside}" < /dev/null 2>&1 > /dev/null || true)"
 if ! listed "${outside}"; then pass "a non-allowlisted path is left unregistered"
 else fail "non-allowlisted ${outside} was registered"; fi
@@ -90,8 +90,8 @@ if run --remove "${proj}"; then pass "--remove of an absent entry succeeds quiet
 else fail "--remove of an absent entry returned non-zero"; fi
 
 # (G) `--remove` drops a value as git holds it. A hand-written spelling through a link whose target is gone
-# canonicalises to another string, so the stored value is the one removed where the argument is that spelling, with
-# its canonical sibling left standing; the canonical spelling is removed by its own name.
+# canonicalises to another string, so the stored value is the one removed where the argument is that spelling, with its
+# canonical sibling left standing; the canonical spelling is removed by its own name.
 real_dir="$(realpath "${TESTDIR}")/real"; mkdir -p "${real_dir}"; ln -s "${real_dir}" "${TESTDIR}/link"
 stored="$(realpath "${TESTDIR}")/link/gone"
 git config --file "${gc}" --add safe.directory "${stored}"
@@ -156,5 +156,32 @@ assert_msg MSG-X8T6 "${lock_err}" "and names the entry still in the list"
 run --remove "${proj}" || true
 if ! listed "${proj}"; then pass "control: the same removal with the lock gone drops the entry"
 else fail "control: --remove with the lock gone left ${proj} registered"; fi
+
+# (K) The add form's path guards (safe-paths.rule.md): a protected path is refused ahead of the owner resolve,
+# which would otherwise answer MSG-P5B5, and an operator's configuration directory is refused as root reads it. (A) is
+# the control the add registers. `--remove` takes neither guard, so a protected entry stays removable.
+guard_out="$(AI_TOOLS_GITCONFIG="${gc}" setsid "${HELPER}" /etc < /dev/null 2>&1 > /dev/null)" && guard_rc=0 \
+    || guard_rc=$?
+if (( guard_rc == 3 )) && grep -qx MSG-Q6H3 <<<"${guard_out}" && ! listed /etc; then
+    pass "add of a protected path is refused under MSG-Q6H3 with exit 3, the list unchanged"
+else
+    fail "add of /etc (rc=${guard_rc}): $(_san "${guard_out}")"
+fi
+overlap_root="${PROJECTS_HOME}/.config"
+if [[ -d "${overlap_root}/ai-tools" ]]; then
+    guard_out="$(AI_TOOLS_GITCONFIG="${gc}" setsid "${HELPER}" "${overlap_root}" < /dev/null 2>&1 > /dev/null)" \
+        && guard_rc=0 || guard_rc=$?
+    if (( guard_rc == 3 )) && grep -qx MSG-U4F6 <<<"${guard_out}" && ! listed "${overlap_root}"; then
+        pass "add of a directory holding the operator's ai-tools configuration is refused under MSG-U4F6 with exit 3"
+    else
+        fail "add of ${overlap_root} (rc=${guard_rc}): $(_san "${guard_out}")"
+    fi
+else
+    skip "the operator-configuration refusal" "${overlap_root}/ai-tools does not exist on this host"
+fi
+git config --file "${gc}" --add safe.directory /etc
+run --remove /etc || true
+if ! listed /etc; then pass "--remove drops an entry naming a protected path"
+else fail "--remove left the protected entry /etc in the list"; fi
 
 finish

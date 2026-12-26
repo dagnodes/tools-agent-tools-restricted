@@ -29,12 +29,12 @@ from how the code is organised; they are not a fixed taxonomy and not a one-file
 - One file per component: `<topic>.rule.md`. The `.rule.md` suffix lets tooling and this guideline target every rule
   with the `*.rule.md` glob.
 - **A rule covering one provider is named for its kind and its name**, matching the package taxonomy
-  (`ai-tools-agents-<name>` / `ai-tools-integration-<name>`): `agent-claude-code.rule.md` for an agent,
+  (`ai-tools-agents-<name>-restricted` / `ai-tools-integration-<name>`): `agent-claude-code.rule.md` for an agent,
   and the integration rules by their bare provider name. The generic seam ([providers](providers.rule.md))
   and the generic launch contract ([launch](launch.rule.md)) hold what is true of *every* provider; a provider rule
   holds only what is true of that one, and each side links the other. A fact that would have to be restated
-  for the second provider belongs in the seam, not in a provider rule. A statement that holds for every agent says "an
-  agent" rather than naming the shipped ones, which it stops describing the day another manifest ships.
+  for the second provider belongs in the seam, not in a provider rule. A statement that holds for every agent says
+  "an agent" rather than naming the shipped ones, which it stops describing the day another manifest ships.
 - **Avoid a stem that matches a secret pattern.** `ai-tools-chown` quarantines secret-named files the agent writes (see
   [secret-handling](secret-handling.rule.md)): a file whose basename matches `~/.config/ai-tools/secret-patterns` is
   chowned to `<you>:<you> 600` and becomes unreadable to the agent — which silently disables the rule. `secrets.rule.md`
@@ -43,28 +43,30 @@ from how the code is organised; they are not a fixed taxonomy and not a one-file
 
 ## Frontmatter
 
-- Give each rule a `paths:` list of globs over the `src/**` (and `selinux/**`) files it describes, so it loads only
-  when one of those files is open. Paths match the source files, not the rule filename.
-- A rule with **no** `paths:` loads at launch every session and costs context unconditionally. Use that only
-  for a guideline scoped to `**/*.rule.md` like this one.
+- Give each rule a `paths:` list of globs over the files it describes — source under `src/` and `selinux/`, `install.sh`
+  and `packaging/`, and the docs, tests, tools and configuration a domain covers — so it loads only when one of those
+  files is open. Paths match the described files, not the rule filename.
+- A rule with **no** `paths:` loads at launch every session and costs context unconditionally, so every rule carries
+  one; a guideline about rules themselves, like this one, takes `**/*.rule.md`.
 
 ## Content
 
 - **What goes where (three tiers).** Root `CLAUDE.md` holds global invariants + the router. A rule holds the principles
   common to its whole domain (those not already in `CLAUDE.md`) plus the cross-component overview. The source file's
   header holds that file's local mechanism.
-- **Register: reference-docs — the same skill as `CLAUDE.md` and source file/module headers.** Present-tense spec
-  of current behaviour; no history ("removed", "now", "used to"). The register is applied independently of where content
-  is split — always write to it, whatever tier you are editing. (Method/function/class doc-comments use
-  the `doc-comments` skill instead; a file/module *header block* is reference-docs.)
+- **Register: reference prose of the `ai-tools-technical-writing` skill (the asset set `core`) — the same register
+  as `CLAUDE.md` and source file/module headers.** Present-tense spec of current behaviour; no history ("removed",
+  "now", "used to"). The register is applied independently of where content is split — always write to it, whatever tier
+  you are editing. (A method, function or class doc comment takes that skill's doc-comment rules instead; a file/module
+  *header block* is reference prose.)
 - **Rule and source header are bidirectionally coupled — reconcile at write time.** A rule and its header are paired
   by the rule's `paths:` frontmatter. When you touch either and the other disagrees, resolve it then and there
   against the actual code behaviour and make both sides match: do not write a known inconsistency, do not default to one
   side, and do not guess which is current (the stale side is not always the rule). When the correct behaviour is
   genuinely unclear, ask immediately rather than committing a guess.
-- **Keep load-bearing security invariants in the root `CLAUDE.md`, not here.** Path-scoped rules do not load unless
-  a matching file is open and do not survive `/compact`; an invariant that must always hold belongs in the always-loaded
-  root file.
+- **Keep load-bearing security invariants in the root `CLAUDE.md`, not here.** Path-scoped rules do not load
+  unless a matching file is open and do not survive `/compact`; an invariant that must always hold belongs
+  in the always-loaded root file.
 - Cross-link sibling rules as `[topic](topic.rule.md)`, and register each rule in the component map in the root
   `CLAUDE.md`.
 - **A referent another file cites carries a reftag, and the reference is a link whose text is the reftag.** A table,

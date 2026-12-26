@@ -8,7 +8,8 @@
 # inside its window, and finished before its exit status is believed. Sources the checkout's script (its dispatch is
 # guarded for that), needs no SELinux host and no privilege. Its last section runs a copy of avc-analyze.sh over one
 # fixture record at a time: each of the probe's deliberate attempts files as a probe with `--probe-run` and as NEW
-# without it, and a record differing in its command or its permission stays NEW with the flag.
+# without it, and a record differing in its command or its permission stays NEW with the flag; and the window start
+# the root half hands it searches from the same instant under a day-first locale.
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
 
@@ -175,8 +176,8 @@ if [[ "$(grep -cE "${ROOT_CHECK}" "${ANALYZER}")" -ne 1 ]]; then
     fail "${ANALYZER} does not hold its root check on exactly one line; the unprivileged copy cannot be made"
 else
     grep -vE "${ROOT_CHECK}" "${ANALYZER}" > "${analyzer}"
-    export AVC_RECORD_FILE="${TESTDIR}/record"
-    ausearch() { cat "${AVC_RECORD_FILE}"; }
+    export AVC_RECORD_FILE="${TESTDIR}/record" AVC_ARGS_FILE="${TESTDIR}/ausearch-args"
+    ausearch() { printf '%s\n' "$@" > "${AVC_ARGS_FILE}"; cat "${AVC_RECORD_FILE}"; }
     audit2allow() { :; }
     export -f ausearch audit2allow
 
@@ -219,6 +220,31 @@ name_bind|python3|system_u:object_r:http_port_t:s0|tcp_socket|node|name_connect
 read|getenforce|system_u:object_r:security_t:s0|file|python3|write
 read|cat|system_u:object_r:security_t:s0|file|head|write
 EOF
+
+    section "analyzer: the window start the root half passes, under a day-first locale"
+    # The root half searches the audit log itself with this locale's %x, and hands the analyzer the same instant.
+    # searched_start <window start>... : the date and time the analyzer passes ausearch for that -ts, or `refused`.
+    searched_start() {
+        : > "${AVC_ARGS_FILE}"
+        LC_ALL=en_GB.utf8 bash "${analyzer}" -ts "$@" >/dev/null 2>&1 || true
+        sed -n '/^-ts$/{n;N;s/\n/ /p;}' "${AVC_ARGS_FILE}" | grep . || echo refused
+    }
+    if [[ "$(LC_ALL=en_GB.utf8 date -d 2026-12-04 +%x 2>/dev/null)" != 04/12/* ]]; then
+        skip "the window start under a day-first locale" "en_GB.utf8 is not installed (glibc-langpack-en)"
+    else
+        for day in 2026-12-04 2026-12-25; do
+            epoch="$(date -d "${day} 10:15:00" +%s)"
+            expect "${day}: the root half's own search and the analyzer's start at one instant" \
+                "$(LC_ALL=en_GB.utf8 date -d "@${epoch}" '+%x %H:%M:%S')" \
+                "$(searched_start "$(_ai_tools_avc_denials__format_window_start "${epoch}")")"
+        done
+        expect "2026-12-25 as this locale's %x is refused (control)" refused "$(searched_start 25/12/26 10:15:00)"
+    fi
+    if [[ "$(grep -cF -- '-ts "$(_ai_tools_avc_denials__format_window_start "${start_epoch}")"' "${SCRIPT}")" -eq 1 ]]; then
+        pass "the root half hands the analyzer its start through that format"
+    else
+        fail "the root half does not hand the analyzer its start through _ai_tools_avc_denials__format_window_start"
+    fi
 fi
 
 finish

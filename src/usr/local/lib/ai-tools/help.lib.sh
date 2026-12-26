@@ -16,19 +16,21 @@
 # expansion and never by `read`. The list readers print `-` for an empty field for the same reason. Every split pins IFS
 # locally, since ai-tools runs under IFS=$'\n\t'.
 #
-# conf.lib.sh is REQUIRED (ai_tools_conf__is_trusted decides which contributed domain is listed and dispatched),
-# so a failed load returns non-zero with no function defined, the posture providers.lib.sh takes. providers.lib.sh is
-# optional: it supplies each domain's admin_summary, and without it a domain is listed without its summary.
+# conf.lib.sh is REQUIRED (ai_tools_conf__is_trusted decides which contributed domain is listed and dispatched,
+# and ai_tools_conf__read_untrusted_reason states what a refusal read), so a failed load returns non-zero
+# with no function defined, the posture providers.lib.sh takes. providers.lib.sh is optional: it supplies each domain's
+# admin_summary, and without it a domain is listed without its summary.
 
-# Include guard: the rows are readonly, so a second source would abort under `set -e`. An if-statement, not
-# `[[ ]] && return`, which returns 1 for an unset guard.
+# Include guard: the rows are readonly, so a second source would abort under `set -e`. An if-statement,
+# not `[[ ]] && return`, which returns 1 for an unset guard.
 if [[ -n "${_AI_TOOLS_HELP__LOADED:-}" ]]; then
     return 0
 fi
 
 # shellcheck source=SCRIPTDIR/conf.lib.sh
 if ! source "${BASH_SOURCE[0]%/*}/conf.lib.sh" 2>/dev/null \
-        || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1; then
+        || ! declare -F ai_tools_conf__is_trusted >/dev/null 2>&1 \
+        || ! declare -F ai_tools_conf__read_untrusted_reason >/dev/null 2>&1; then
     return 1
 fi
 if ! declare -F ai_tools_providers__read_provider_manifest_field >/dev/null 2>&1; then
@@ -39,9 +41,9 @@ fi
 readonly _AI_TOOLS_HELP__LOADED=1
 
 readonly -a _AI_TOOLS_HELP__ROWS_AI_TOOLS=(
-    $'Projects\tprojects\t[list]\tList the registered projects and sandbox clones\tfor'
+    $'Projects\tprojects\t[list]\tList the projects and the sandbox clones\tfor'
     $'Projects\tprojects create\tDIRECTORY\tCreate a directory, initialise git, claim it\tfor'
-    $'Projects\tprojects claim\tDIRECTORY\tGive the agent access to an existing directory\tfor'
+    $'Projects\tprojects claim\tDIRECTORY\tGive the agent an existing directory\tfor'
     $'Projects\tprojects unclaim\tDIRECTORY\tRelease a project and keep its directory\tfor'
     $'Projects\tprojects remove\tDIRECTORY\tRelease a project and delete its directory\tfor'
     $'Projects\tprojects disable\tDIRECTORY\tDisable a project, so no session starts in it\tfor'
@@ -49,9 +51,11 @@ readonly -a _AI_TOOLS_HELP__ROWS_AI_TOOLS=(
     $'Projects\tprojects clone\tDIRECTORY\tShallow-clone a repository into the sandbox\t'
     $'Projects\tprojects push\t[DIRECTORY]\tPush a sandbox clone\'s commits to its branch\t'
     $'Projects\tprojects lockdown\t[DIRECTORY]\tLock down secret-named files\tfor'
+    $'Projects\tprojects secrets lock\tPATH...\tMake files or directories yours alone\tfor'
+    $'Projects\tprojects secrets unlock\tPATH...\tOpen locked files or directories to the agent\tfor'
     $'Projects\tprojects handback\t[DIRECTORY]\tTake back ownership of files the agent wrote\tfor'
     $'Reports\tstatus\t\tShow service health and what needs attention\t'
-    $'Reports\tproviders\t[list]\tList installed providers and which are enabled\t'
+    $'Reports\tproviders\t[list]\tList the installed and enabled providers\t'
     $'Reports\taudit\t\tShow what was refused, rejected or stranded\t'
     $'Incident\tstop\t\tStop every agent session on this host\t'
     $'Options\t--for\tOPERATOR\tAct on another enrolled operator\'s projects\t'
@@ -98,8 +102,8 @@ password for an enrolled operator. The project lifecycle is atr without
 admin, run as yourself.
 
 More: man ai-tools-admin · atr help"
-# The lines a command hint prints under its description, for a command whose consequence the description does not
-# carry: one `program<TAB>path<TAB>line` row per line.
+# The lines a command hint prints under its description, for a command whose consequence the description does not carry:
+# one `program<TAB>path<TAB>line` row per line.
 readonly -a _AI_TOOLS_HELP__HINT_NOTES=(
     $'ai-tools\tstop\tA stopped session\'s session-end handback does not run.'
     $'ai-tools\tstop\tTo preview: atr stop --dry-run'
@@ -108,8 +112,8 @@ readonly -a _AI_TOOLS_HELP__HINT_NOTES=(
 )
 readonly _AI_TOOLS_HELP__REFUSED_LINE="  (refused: a file there is not root's alone -- see the warning above)"
 
-# _ai_tools_help__warn [code] <message...>: a finding about the admin command directory, on stderr with the
-# `ai-tools-admin: warning:` prefix whichever program lists the domains, since the directory is that program's.
+# _ai_tools_help__warn [code] <message...>: a finding about the admin command directory, on stderr
+# with the `ai-tools-admin: warning:` prefix whichever program lists the domains, since the directory is that program's.
 # A leading message code goes on its own line ahead of the message, matched inline (msg.lib.sh states the form).
 _ai_tools_help__warn() {
     local code=""
@@ -232,10 +236,10 @@ _ai_tools_help__command_prefix() {
 # refusal goes to stderr.
 #
 # A fragment is listed only while ai_tools_conf__is_trusted holds for it AND for <dir>; a name base owns is refused
-# rather than merged, and a basename outside the domain charset is skipped before it is joined to a path, so
-# a separator or a traversal cannot address a file outside <dir>. The dispatch, the full-scope bootstrap and both helps
-# read this one function, so what an administrator is told and what runs cannot disagree; why one untrusted entry
-# refuses the whole set is providers.rule.md's (the admin-commands.d seam).
+# rather than merged, and a basename outside the domain charset is skipped before it is joined to a path, so a separator
+# or a traversal cannot address a file outside <dir>. The dispatch, the full-scope bootstrap and both helps read this
+# one function, so what an administrator is told and what runs cannot disagree; why one untrusted entry refuses
+# the whole set is providers.rule.md's (the admin-commands.d seam).
 #
 # The two rejections are counted apart: a name this seam does not recognize (a README, a backup, a base name) is a file
 # that is not a command, and the set around it is unaffected; a file that group or other may write sets
@@ -248,7 +252,7 @@ ai_tools_help__read_admin_domains() {
     AI_TOOLS_HELP__ADMIN_COMMANDS_TAMPERED=0
     [[ -d "${dir}" ]] || return 0
     if ! ai_tools_conf__is_trusted "${dir}"; then
-        _ai_tools_help__warn MSG-V5S5 "ignoring every contributed command: ${dir} is a symlink, is not root-owned, or is writable by group/other"
+        _ai_tools_help__warn MSG-V5S5 "ignoring every contributed command: ${dir} is not root's alone ($(ai_tools_conf__read_untrusted_reason "${dir}"))"
         AI_TOOLS_HELP__ADMIN_COMMANDS_TAMPERED=1
         return 0
     fi
@@ -264,7 +268,7 @@ ai_tools_help__read_admin_domains() {
             continue
         fi
         if ! ai_tools_conf__is_trusted "${fragment}"; then
-            _ai_tools_help__warn MSG-D3P6 "refusing ${fragment}: it is a symlink, is not root-owned, or is writable by group/other, so what it runs is not root's decision alone"
+            _ai_tools_help__warn MSG-D3P6 "refusing ${fragment}: it is not root's alone ($(ai_tools_conf__read_untrusted_reason "${fragment}")), so what it runs is not root's decision alone"
             AI_TOOLS_HELP__ADMIN_COMMANDS_TAMPERED=1
             continue
         fi
@@ -273,8 +277,9 @@ ai_tools_help__read_admin_domains() {
     return 0
 }
 
-# ai_tools_help__is_base_command <name>: succeed when <name> is the first word of an admin command row, or `help`, which
-# the help resolution answers ahead of the dispatch. A contributed fragment carrying one of these names is refused.
+# ai_tools_help__is_base_command <name>: succeed when <name> is the first word of an admin command row, or `help`,
+# which the help resolution answers ahead of the dispatch. A contributed fragment carrying one of these names is
+# refused.
 ai_tools_help__is_base_command() {
     local row
     [[ "$1" == help ]] && return 0
@@ -286,8 +291,8 @@ ai_tools_help__is_base_command() {
     return 1
 }
 
-# ai_tools_help__list_commands <program>: one `path<TAB>argument<TAB>block<TAB>flags` line per command row, `-` for
-# an empty field, for the readers that hold a page and the completion to the surface.
+# ai_tools_help__list_commands <program>: one `path<TAB>argument<TAB>block<TAB>flags` line per command row, `-`
+# for an empty field, for the readers that hold a page and the completion to the surface.
 ai_tools_help__list_commands() {
     local row
     local -a rows=()
@@ -392,8 +397,8 @@ ai_tools_help__render_hint() {
             ai-tools)       title="${_AI_TOOLS_HELP__TITLE_AI_TOOLS}" ;;
             ai-tools-admin) title="${_AI_TOOLS_HELP__TITLE_AI_TOOLS_ADMIN}" ;;
         esac
-        # A collection whose bare form lists (its own `[list]` row) takes the command as optional; a namespace with no
-        # listing of its own requires one.
+        # A collection whose bare form lists (its own `[list]` row) takes the command as optional; a namespace
+        # with no listing of its own requires one.
         local command_word=COMMAND
         if _ai_tools_help__find_row "${program}" "${path}" && [[ "${_AI_TOOLS_HELP__ARGUMENT}" == "[list]" ]]; then
             command_word="[COMMAND]"

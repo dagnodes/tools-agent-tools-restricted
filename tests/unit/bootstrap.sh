@@ -14,11 +14,11 @@
 # the composition -- which operators are asked about, what is printed per record, that finding a fault does not become
 # this command's exit status, and that no init file is written.
 #
-# The helper is SOURCED, not run: it stops at the guard before its provisioning, so one function is driven with no
-# toolchain to install. Each case runs in its own bash, because the helper and the harness both declare SANDBOX_USER
-# readonly. The libraries are sourced BEFORE the stubs, so the include guard makes the helper's own `source` a no-op
-# and the stubs stand; the helper reads them at their installed paths, so a host without them skips rather than driving
-# a different library.
+# The helper is SOURCED, not run: it stops at the guard before its provisioning, so one function is driven
+# with no toolchain to install. Each case runs in its own bash, because the helper and the harness both declare
+# SANDBOX_USER readonly. The libraries are sourced BEFORE the stubs, so the include guard makes the helper's own
+# `source` a no-op and the stubs stand; the helper reads them at their installed paths, so a host without them skips
+# rather than driving a different library.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"
@@ -169,8 +169,8 @@ if ! grep -q 'MSG-K2D4' <<<"${out}"; then
 fi
 
 # ── (G) An unenrolled host asks about nobody ─────────────────────────────────────────────────
-# Bootstrap runs before the first enrolment as often as after it, and a reading is a login shell per account: with no
-# operator recorded there is no account to read and none to name.
+# Bootstrap runs before the first enrolment as often as after it, and a reading is a login shell per account:
+# with no operator recorded there is no account to read and none to name.
 rm -f "${READ_MARKER}"
 out="$(run_report "$(stub_unenrolled; stub_reading wired op "${SHADOW_PKG}")")"
 if grep -q 'MSG-K2D4' <<<"${out}"; then
@@ -684,10 +684,19 @@ stub_curl() {  # stub_curl <substring-of-an-unreachable-url> : record every call
     printf 'curl() { printf "%%s\\n" "$*" >> "%s"; [[ -n "%s" && "${*: -1}" == *"%s"* ]] && return 7; return 0; }\n' \
         "${CURL_LOG}" "$1" "$1"
 }
+# stub_curl_errors: a curl that fails as the real one does for each host -- a handshake the policy refused,
+# a certificate it did not accept, with the lines curl prints after the first, a name that did not resolve --
+# and answers elsewhere.
+# shellcheck disable=SC2016  # expands in the run's own shell
+stub_curl_errors='curl() { case "${*: -1}" in
+    *npmjs*) printf "curl: (35) TLS connect error: handshake failure\n" >&2; return 35 ;;
+    *github*) printf "curl: (60) SSL certificate problem: EE certificate key too weak\nMore details here: https://curl.se/docs/sslcerts.html\n" >&2; return 60 ;;
+    *nodejs*) printf "curl: (6) Could not resolve host: nodejs.org\n" >&2; return 6 ;;
+    *) return 0 ;; esac; }'
 rm -f "${CURL_LOG}"
-out="$(run_preflight "$(stub_curl "")" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/)"
+out="$(run_preflight "$(stub_curl "")" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/)"
 if [[ "${out}" == *"NO SUCH FUNCTION"* ]]; then
-    fail "the helper does not define preflight_network when sourced"
+    fail "the helper does not define _ai_tools_bootstrap__check_download_hosts when sourced"
 elif grep -qx 'rc=0' <<<"${out}" && ! grep -q 'MSG-S8B6' <<<"${out}"; then
     pass "every host answering passes the network check in silence"
 else
@@ -700,17 +709,39 @@ else
     fail "the probe's shape: $(tr '\n' '|' < "${CURL_LOG}")"
 fi
 rm -f "${CURL_LOG}"
-out="$(run_preflight "$(stub_curl nodejs.org)" preflight_network https://registry.npmjs.org/ https://nodejs.org/dist/)"
+out="$(run_preflight "$(stub_curl nodejs.org)" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/)"
 assert_msg MSG-S8B6 "${out}" "a host that does not answer is reported under the offline code"
-if grep -qx 'rc=1' <<<"${out}" && grep -q 'no answer from https://nodejs.org/dist/ --' <<<"${out}"; then
-    pass "the offline warning names the host that did not answer alone, and returns 1"
+if grep -qx 'rc=1' <<<"${out}" && ! grep -qF 'registry.npmjs.org' <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: no answer from https://nodejs.org/dist/ -- curl exited 7' <<<"${out}"; then
+    pass "the host that did not answer is named alone, with curl's status where curl printed no line, and the check returns 1"
 else
     fail "offline warning: ${out}"
 fi
-if grep -qF 'skips the nvm, Node and npm install' <<<"${out}" && grep -qF 'applies what needs no download' <<<"${out}"; then
-    pass "the offline warning states what the run still applies and what it skips"
+out="$(run_preflight "${stub_curl_errors}" _ai_tools_bootstrap__check_download_hosts https://registry.npmjs.org/ https://nodejs.org/dist/ \
+    https://raw.githubusercontent.com/nvm-sh/nvm/ https://answers.example/)"
+if [[ "$(grep -cx 'MSG-Z8Q9' <<<"${out}")" == 2 && "$(grep -cF 'update-crypto-policies --show' <<<"${out}")" == 2 ]] \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: TLS negotiation failed for https://registry.npmjs.org/ -- curl: (35) TLS connect error: handshake failure' <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: network: certificate verification failed for https://raw.githubusercontent.com/nvm-sh/nvm/ -- curl: (60) SSL certificate problem: EE certificate key too weak' <<<"${out}"; then
+    pass "a TLS negotiation and a certificate check that failed are each named, with curl's first line and the crypto-policy check"
 else
-    fail "the offline warning does not state the offline run's scope: ${out}"
+    fail "a TLS failure: ${out}"
+fi
+if grep -qxF 'ai-tools-bootstrap: warn: network: no answer from https://nodejs.org/dist/ -- curl: (6) Could not resolve host: nodejs.org' <<<"${out}" \
+        && ! grep -qF 'More details here' <<<"${out}" && ! grep -qF 'answers.example' <<<"${out}"; then
+    pass "beside it a name that does not resolve reads as no answer, a host that answers is not named, and curl's later lines are left out"
+else
+    fail "a mix of failures: ${out}"
+fi
+if [[ "$(grep -cx 'MSG-S8B6' <<<"${out}")" == 1 ]] && grep -qx 'rc=1' <<<"${out}"; then
+    pass "a run that met either failure goes offline once, under the offline code"
+else
+    fail "the offline return over a mix of failures: ${out}"
+fi
+if grep -qxF "ai-tools-bootstrap: warn: network: this run skips installing or updating nvm, Node, npm and the agents' packages" <<<"${out}" \
+        && grep -qxF 'ai-tools-bootstrap: warn: fix the connection, then re-run: atr admin system bootstrap' <<<"${out}"; then
+    pass "the offline warning states what the run skips and the command to run once the connection is fixed"
+else
+    fail "the offline warning does not state what the run skips: ${out}"
 fi
 
 # ── remove_residue: the order it runs in ─────────────────────────────────────────────────────
@@ -749,7 +780,7 @@ else
     # The two preflight checks sit after the refusal and before the residue step, which reads the tree as the account;
     # the install step is gated on the network check's answer.
     ownership_line="$(grep -n -m1 -E '^preflight_toolchain_ownership ' "${SCRIPT}" | cut -d: -f1)" || true
-    network_line="$(grep -n -m1 -E '^preflight_network ' "${SCRIPT}" | cut -d: -f1)" || true
+    network_line="$(grep -n -m1 -E '^_ai_tools_bootstrap__check_download_hosts ' "${SCRIPT}" | cut -d: -f1)" || true
     install_line="$(grep -n -m1 -E '^\(\( _online \)\) && ai_tools_sandbox_exec__run_as_sandbox ' "${SCRIPT}" | cut -d: -f1)" || true
     if [[ -z "${ownership_line}" || -z "${network_line}" || -z "${install_line}" ]]; then
         fail "the ownership check, the network check or the gated install is no longer where this reads it (ownership -> ${ownership_line:-none}, network -> ${network_line:-none}, install -> ${install_line:-none})"
@@ -786,15 +817,123 @@ else
     fi
 fi
 
-# ── configure_git_identity: the gitconfig's attributes after the identity write ─────────────────────────────────
+# ── step 2a: an audit that does not verify holds activation ──────────────────────────────────────────────────────
+# Step 2a and the closing block that ends the run on it are top-level code, so each is read out of the checkout helper
+# and run in a bash that sourced the helper (which stops at its guard, with its emitters defined), the execution route
+# and the requirement reader stubbed. An audit that cannot complete, and a verifier that did not run, must hold every
+# step that would run or wire the new packages and end the run non-zero; a tamper ends it at once.
+section "ai-tools-admin system bootstrap: the signature check holds activation (unit)"
+if [[ ! -d "${ROOT}/.git" || ! -r "${SCRIPT}" ]]; then
+    skip "the signature check's step" "not a checkout, so the helper cannot be read from the repository"
+else
+    check_block="$(sed -n '/^# 2a\. Verify the installed toolchain/,/^# 2b\. /p' "${SCRIPT}" | sed '$d')"
+    close_block="$(sed -n '/^# A run whose audit held activation ends on it/,/^fi$/p' "${SCRIPT}")"
+    if ! grep -q '_activation_hold_reason=' <<<"${check_block}" || ! grep -q 'MSG-P4S4' <<<"${close_block}"; then
+        fail "step 2a or the block that ends the run on it is no longer where this reads it"
+    else
+        # run_check <verifier-status> <required: yes|no>: step 2a, then the closing block; prints what the run said,
+        # `held=<state>` once 2a has returned, and `exit=<status>`.
+        run_check() {
+            # shellcheck disable=SC2016  # the inner shell expands these, not this one
+            bash -c '
+                source "$1"; set +e
+                verifier_status="$4"; required="$5"
+                ai_tools_sandbox_exec__run_as_sandbox() { return "${verifier_status}"; }
+                ai_tools_npm_verify__is_signature_required() { [[ "${required}" == yes ]]; }
+                AI_TOOLS_OPERATOR_CONF=/nonexistent/operator.conf
+                _verify_lib=/nonexistent/npm-verify.lib.sh
+                trap '"'"'printf "exit=%s\n" "$?"'"'"' EXIT
+                set -e; eval "$2"; printf "held=%s\n" "${_activation_hold_reason}"; eval "$3"
+            ' _ "${SCRIPT}" "${check_block}" "${close_block}" "$1" "$2" 2>&1
+        }
+        # expect_check <description> <status> <required> <held|-> <exit> [<line the run prints>]
+        expect_check() {
+            local out
+            out="$(run_check "$2" "$3")" || true
+            if grep -qx "exit=$5" <<<"${out}" \
+                    && { [[ "$4" == - ]] && ! grep -q '^held=' <<<"${out}" || grep -qx "held=${4/#none/}" <<<"${out}"; } \
+                    && { [[ -z "${6:-}" ]] || grep -qx "$6" <<<"${out}"; }; then
+                pass "$1 -> held: $4, exit $5${6:+ under $6}"
+            else
+                fail "$1: expected held '$4', exit $5${6:+ and $6}: $(tr '\n' '|' <<<"${out}")"
+            fi
+        }
+        expect_check "control: the audit verifies" 0 yes none 0
+        expect_check "control: the audit cannot complete on a host that declared its registry unsigned" 2 no none 0 \
+            MSG-H6A8
+        expect_check "an invalid signature" 1 yes - 1 MSG-F3Y2
+        expect_check "an audit that cannot complete" 2 yes unverified 1 MSG-P4S4
+        for required in yes no; do
+            expect_check "a verifier its bound ended (required=${required})" 124 "${required}" not-run 1 MSG-N5T3
+        done
+        # Each step that would run or wire a package the audit did not clear reads the held state.
+        for gate in 'if (( _online )) && [[ ${#_agent_packages[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then' \
+                'if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] \' \
+                'if [[ -n "${_node_version}" && -z "${_activation_hold_reason}" ]] && declare -F ai_tools_providers__relink_launcher >/dev/null 2>&1' \
+                'if [[ ${#_agent_launchers[@]} -gt 0 && -z "${_activation_hold_reason}" ]]; then' \
+                'if [[ -x "${_relabel_helper}" && -z "${_activation_hold_reason}" ]]; then'; do
+            grep -qxF "${gate}" "${SCRIPT}" \
+                && pass "a held audit gates: ${gate:0:72}" \
+                || fail "a step that activates a package no longer reads the held state: ${gate}"
+        done
+    fi
+    # The load block, read out of the helper, over fixture libraries that define every function it probes: one that then
+    # returns non-zero refuses as a missing one does, beside both returning 0 as the control.
+    load_block="$(awk '/^_providers_lib=/{on=1} on{print} on&&/^_providers_loaded=1$/{exit}' "${SCRIPT}")"
+    if ! grep -q 'die MSG-D6Q3 ' <<<"${load_block}"; then
+        fail "the library load block is no longer where this reads it"
+    else
+        printf '%s\n' 'ai_tools_providers__list_enabled_agents() { :; }' > "${TESTDIR}/providers-ok.lib.sh"
+        printf '%s\n' 'ai_tools_npm_verify__verify_signatures() { :; }' \
+            'ai_tools_npm_verify__is_signature_required() { :; }' > "${TESTDIR}/verify-ok.lib.sh"
+        { cat "${TESTDIR}/providers-ok.lib.sh"; printf 'return 1\n'; } > "${TESTDIR}/providers-fails.lib.sh"
+        { cat "${TESTDIR}/verify-ok.lib.sh"; printf 'return 1\n'; } > "${TESTDIR}/verify-fails.lib.sh"
+        # run_load <providers-fixture> <verifier-fixture>: the block with its two paths replaced; prints what it said
+        # and `loaded=<_providers_loaded>`.
+        run_load() {
+            # shellcheck disable=SC2016  # the inner shell expands these, not this one
+            bash -c '
+                set -euo pipefail
+                die() { printf "%s\n" "$1"; exit 1; }
+                eval "$1"
+                printf "loaded=%s\n" "${_providers_loaded}"
+            ' _ "$(sed -e "s|^_providers_lib=.*|_providers_lib=$1|" -e "s|^_verify_lib=.*|_verify_lib=$2|" \
+                <<<"${load_block}")" 2>&1 || true
+        }
+        out="$(run_load "${TESTDIR}/providers-ok.lib.sh" "${TESTDIR}/verify-ok.lib.sh")"
+        grep -qx 'loaded=1' <<<"${out}" && ! grep -q 'MSG-D6Q3' <<<"${out}" \
+            && pass "control: both libraries load and return 0 -> the run goes on" \
+            || fail "control: the load block refused libraries that loaded: $(tr '\n' '|' <<<"${out}")"
+        for failing in providers verify; do
+            if [[ "${failing}" == providers ]]; then
+                out="$(run_load "${TESTDIR}/providers-fails.lib.sh" "${TESTDIR}/verify-ok.lib.sh")"
+            else
+                out="$(run_load "${TESTDIR}/providers-ok.lib.sh" "${TESTDIR}/verify-fails.lib.sh")"
+            fi
+            grep -qx 'MSG-D6Q3' <<<"${out}" && ! grep -q '^loaded=' <<<"${out}" \
+                && pass "a ${failing} library that defines its functions and returns non-zero refuses under MSG-D6Q3" \
+                || fail "a ${failing} library that returned non-zero passed the load: $(tr '\n' '|' <<<"${out}")"
+        done
+    fi
+    # A resolver or verifier library that does not load refuses before the run's first change to the host.
+    load_line="$(grep -n -m1 -F 'die MSG-D6Q3 ' "${SCRIPT}" | cut -d: -f1)" || true
+    if [[ -z "${load_line}" || -z "${useradd_line:-}" ]]; then
+        fail "the library refusal or the account creation is no longer where this reads it (refusal -> ${load_line:-none}, account -> ${useradd_line:-none})"
+    elif (( load_line < useradd_line )) && ! grep -qE '^[^#]*\[\[ -r "\$\{_verify_lib\}" \]\]' "${SCRIPT}"; then
+        pass "a resolver or verifier library that does not load refuses before the run changes the host, and the check is not gated on the library"
+    else
+        fail "the library refusal (line ${load_line}) does not precede the account creation (${useradd_line}), or the check is still gated on the library being readable"
+    fi
+fi
+
+# ── _ai_tools_bootstrap__configure_git_identity: the gitconfig's attributes after the identity write ──────────────────
 # The write is `git config --file` over /opt/ai-tools/.gitconfig, a readonly path this file cannot redirect,
 # so the order is read from the function's text: the control-plane applier follows the last write, and no bare chown
 # or chmod is left to restore owner and mode without the label. The applier itself is driven in unit/control-plane.sh.
 section "ai-tools-admin system bootstrap: the git identity write restores the gitconfig's label (unit)"
 if [[ ! -d "${ROOT}/.git" || ! -r "${SCRIPT}" ]]; then
     skip "the identity write's applier" "not a checkout, so the helper cannot be read from the repository"
-else
-    identity_body="$(extract_function "${SCRIPT}" configure_git_identity)"
+elif read_functions identity_body "${SCRIPT}" _ai_tools_bootstrap__configure_git_identity; then
     # The patterns are the function's own text, so the expansions in them are literal (SC2016).
     # shellcheck disable=SC2016
     email_line="$(grep -n -m1 -F 'git config --file "${gc}" user.email' <<<"${identity_body}" | cut -d: -f1)" || true
@@ -809,17 +948,141 @@ else
         fail "the applier (${restore_line}) runs before the identity write (${email_line})"
     fi
     if grep -qE '^[[:space:]]*(chown|chmod)[[:space:]].*"\$\{gc\}"' <<<"${identity_body}"; then
-        fail "configure_git_identity still sets the gitconfig's owner or mode itself, apart from the applier"
+        fail "_ai_tools_bootstrap__configure_git_identity still sets the gitconfig's owner or mode itself, apart from the applier"
     else
-        pass "configure_git_identity leaves owner and mode to the applier"
+        pass "_ai_tools_bootstrap__configure_git_identity leaves owner and mode to the applier"
+    fi
+fi
+
+# ── _ai_tools_bootstrap__configure_git_identity: a gitconfig git cannot read ──────────────────────────────────────────
+# Driven over a fixture copy of the function, its library load and its question stubbed: the question answers "adopt",
+# the choice that writes, so a step that went on past a failed read would change the fixture. A file without the keys is
+# the control that reaches the question.
+section "ai-tools-admin system bootstrap: a gitconfig git cannot read ends the identity step (unit)"
+if read_functions identity_functions "${HELPER}" _ai_tools_bootstrap__read_git_config_error _ai_tools_bootstrap__configure_git_identity warn log sanitize_message_text; then
+    # Root reads a file of any mode, so a run of the suite drives the step as the projects user.
+    identity_runner=()
+    if (( EUID == 0 )); then identity_runner=(runuser -u "${PROJECTS_USER}" --); fi
+    if [[ "$(${identity_runner[@]+"${identity_runner[@]}"} bash -c 'echo "${EUID}"')" == "${PROJECTS_UID}" && "${PROJECTS_UID}" != 0 ]]; then
+        pass "control: the identity step is driven as the projects user, uid ${PROJECTS_UID}"
+    else
+        fail "control: the identity step is not driven as the projects user, so the case of a file git may not open shows nothing"
+    fi
+    # drive_identity <gitconfig text, or - for no file> [<mode>]: the step over that file, under the C locale, since
+    # the cases read git's own line. IDENTITY_OUT holds what it printed, with a line where it asked,
+    # and IDENTITY_CHANGED whether the file changed: git writes a new inode.
+    drive_identity() {
+        local home="${TESTDIR}/identity" before
+        rm -rf -- "${TESTDIR}/identity"; mkdir -p "${home}/op"
+        [[ "$1" == - ]] || { printf '%b' "$1" > "${home}/.gitconfig"; chmod "${2:-0644}" "${home}/.gitconfig"; }
+        printf '[user]\n\tname = Op\n\temail = op@example.org\n' > "${home}/op/.gitconfig"
+        chmod 0644 "${home}/op/.gitconfig"
+        (( EUID != 0 )) || chown -R "${PROJECTS_USER}:" "${home}"
+        before="$(stat -c '%i %a %s' "${home}/.gitconfig" 2>&1)" || true
+        # shellcheck disable=SC2016  # expands in the run's own shell
+        IDENTITY_OUT="$("${identity_runner[@]}" env LC_ALL=C SUDO_USER=op bash -c 'set -euo pipefail
+            eval "$1"; SANDBOX_HOME="$2" SANDBOX_GROUP=ai-tools
+            require_msg_lib() { :; }; getent() { printf "op:x:1:1::%s/op:/bin/bash\n" "${SANDBOX_HOME}"; }
+            ai_tools_msg__block() { :; }; ai_tools_msg__pick() { echo ASKED >&2; echo 1; }
+            ai_tools_control_plane__restore_file_attributes() { :; }
+            _ai_tools_bootstrap__configure_git_identity; echo "rc=$?"' _ "${identity_functions}" "${home}" 2>&1)" || IDENTITY_OUT+=" ended $?"
+        IDENTITY_CHANGED=yes
+        if [[ "$(stat -c '%i %a %s' "${home}/.gitconfig" 2>&1 || true)" == "${before}" ]]; then IDENTITY_CHANGED=no; fi
+    }
+    drive_identity '[user\nname = x\n'
+    assert_msg MSG-Y6J7 "${IDENTITY_OUT}" "a gitconfig git cannot parse is reported under its code"
+    if grep -qF "git cannot read ${TESTDIR}/identity/.gitconfig" <<<"${IDENTITY_OUT}" && grep -qF 'bad config line 1' <<<"${IDENTITY_OUT}" \
+            && ! grep -qx ASKED <<<"${IDENTITY_OUT}" && [[ "${IDENTITY_CHANGED}" == no ]] && grep -qx 'rc=0' <<<"${IDENTITY_OUT}"; then
+        pass "it names the file and git's own line, does not ask, leaves the file as it was, and the run goes on"
+    else
+        fail "a gitconfig git cannot parse (changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    # A file git may not open: a lookup of one key exits 1 there, as it does for an absent key, so the step reads
+    # the file
+    # whole.
+    drive_identity '[user]\n\tname = Kept\n' 0000
+    key_status=0; "${identity_runner[@]}" env LC_ALL=C git config --file "${TESTDIR}/identity/.gitconfig" user.name >/dev/null 2>&1 || key_status=$?
+    if grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}" && grep -qF 'Permission denied' <<<"${IDENTITY_OUT}" && ! grep -qx ASKED <<<"${IDENTITY_OUT}" \
+            && [[ "${key_status}" == 1 && "${IDENTITY_CHANGED}" == no ]] && grep -qx 'rc=0' <<<"${IDENTITY_OUT}"; then
+        pass "a gitconfig git may not open, where a key lookup exits 1 as for an absent key, is reported the same way and left as it was"
+    else
+        fail "a gitconfig git may not open (key lookup exit ${key_status}, changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    drive_identity '[safe]\n\tdirectory = /x\n'
+    if grep -qx ASKED <<<"${IDENTITY_OUT}" && ! grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}" && [[ "${IDENTITY_CHANGED}" == yes ]] \
+            && [[ "$(git config --file "${TESTDIR}/identity/.gitconfig" user.email)" == op@example.org ]]; then
+        pass "control: a gitconfig without the keys reaches the question, and the answer is written"
+    else
+        fail "a gitconfig without the keys (changed: ${IDENTITY_CHANGED}): ${IDENTITY_OUT}"
+    fi
+    drive_identity -
+    if grep -qF 'not present yet' <<<"${IDENTITY_OUT}" && ! grep -qx ASKED <<<"${IDENTITY_OUT}" && ! grep -qx MSG-Y6J7 <<<"${IDENTITY_OUT}"; then
+        pass "control: a host without the gitconfig is told that it is not there yet, and is not asked"
+    else
+        fail "a host without the gitconfig: ${IDENTITY_OUT}"
+    fi
+fi
+
+# ── The nvm installer's fetch ────────────────────────────────────────────────────────────────────────────────────────
+# The lines are read out of the install step and run in a shell of their own, with curl a function that answers
+# as the real one does: a transient failure is retried only where `--retry` asks for it, a failed transfer leaves
+# the part that arrived, and `-o` names a file. The installer's text writes one marker on its first line and one on its
+# last.
+section "ai-tools-admin system bootstrap: the nvm installer runs whole or not at all (unit)"
+fetch_step="$(awk 'index($0, "if [ ! -s \"${NVM_DIR}/nvm.sh\" ]; then") == 1 {open=1} open; open && /^fi$/ {exit}' "${SCRIPT}" 2>/dev/null)" || fetch_step=""
+if [[ ! -r "${SCRIPT}" ]]; then
+    skip "the nvm installer's fetch" "not a checkout, so the install step cannot be read from the repository"
+elif [[ "${fetch_step}" != *install.sh* ]]; then
+    fail "the install step's fetch is no longer where this reads it"
+else
+    FETCH_DIR="${TESTDIR}/fetch"
+    # drive_fetch <failures before an answer>: the lines over that curl, fed on stdin as the step feeds its shell.
+    # FETCH_RAN names the markers the run left, `step-went-on` where the line after the fetch was reached.
+    drive_fetch() {
+        rm -rf -- "${TESTDIR}/fetch"; mkdir -p "${FETCH_DIR}"
+        # shellcheck disable=SC2016  # expands in the run's own shell
+        printf '%s\n' 'set -euo pipefail
+curl() {
+    local retries=0 output=/dev/stdout attempt first=": > \"${FETCH_DIR}/first\"" rest="cat > /dev/null; : > \"${FETCH_DIR}/last\""
+    while (( $# )); do case "$1" in --retry) retries="$2"; shift ;; -o) output="$2"; shift ;; esac; shift; done
+    for (( attempt = 0; attempt <= retries; attempt++ )); do
+        (( attempt < FAILURES )) || { printf "%s\n" "${first}" "${rest}" > "${output}"; return 0; }
+        printf "%s\n" "${first}" > "${output}"
+    done
+    return 22
+}' "${fetch_step}" ': > "${FETCH_DIR}/step-went-on"' > "${FETCH_DIR}/step"
+        FETCH_STATUS=0
+        env FETCH_DIR="${FETCH_DIR}" FAILURES="$1" NVM_DIR="${FETCH_DIR}/nvm" NVM_VERSION=v0.0.0 TMPDIR="${FETCH_DIR}" \
+            bash -s < "${FETCH_DIR}/step" > "${FETCH_DIR}/out" 2>&1 || FETCH_STATUS=$?
+        FETCH_RAN=""
+        for marker in first last step-went-on; do
+            if [[ -e "${FETCH_DIR}/${marker}" ]]; then FETCH_RAN+="${marker} "; fi
+        done
+    }
+    drive_fetch 1
+    if [[ "${FETCH_STATUS}" == 0 && "${FETCH_RAN}" == "first last step-went-on " ]]; then
+        pass "a fetch that fails once and then answers runs the whole installer, and the step goes on"
+    else
+        fail "a fetch that fails once: exit ${FETCH_STATUS}, ran [${FETCH_RAN}]: $(tr '\n' '|' < "${FETCH_DIR}/out")"
+    fi
+    if [[ -z "$(find "${FETCH_DIR}" -name 'tmp.*')" ]]; then
+        pass "the fetched file is removed when the step ends"
+    else
+        fail "the fetched file is left behind"
+    fi
+    drive_fetch 99
+    if [[ "${FETCH_STATUS}" != 0 && -z "${FETCH_RAN}" ]]; then
+        pass "a fetch that fails throughout ends the step, and no line of the installer runs"
+    else
+        fail "a fetch that fails throughout: exit ${FETCH_STATUS}, ran [${FETCH_RAN}]"
     fi
 fi
 
 # ── report_required_dac_only_state: the notice ahead of a launch that would refuse ────────────────────────────────────
 # The step names a host where AI_TOOLS_REQUIRE_SELINUX makes every launch refuse, so it is driven in both directions
-# over a stubbed reader (unit/confinement.sh drives the reader): each state prints the notice under its code with that
-# state's remedy and the line that declares the host DAC-only, a reader returning 1 prints nothing, and neither changes
-# the step's status, since the host is provisioned either way.
+# over a stubbed reader (unit/confinement.sh drives the reader): each state prints the notice under its code
+# with that state's remedy and the line that declares the host DAC-only, a reader returning 1 prints nothing,
+# and neither changes the step's status, since the host is provisioned either way.
 section "ai-tools-admin system bootstrap: the DAC-only requirement notice (unit)"
 CONFINEMENT_LIB="/usr/local/lib/ai-tools/confinement.lib.sh"
 if [[ ! -r "${CONFINEMENT_LIB}" ]]; then

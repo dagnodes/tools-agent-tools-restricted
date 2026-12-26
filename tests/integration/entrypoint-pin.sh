@@ -10,7 +10,7 @@
 #
 #   fresh                       -> a pin is written, KIND=observed
 #   the same version, new bytes -> REFUSED: the pin is left byte-identical, a stale mark is filed beside it,
-#                                  and the output names the two commands that replace the binary
+#                                  and the output names the commands that replace the binary
 #   a new version, new bytes    -> re-pinned, and the stale mark is cleared
 #
 # A fourth case switches the agent to the verified tier with a release manifest it cannot fetch: the pin stays,
@@ -24,9 +24,9 @@
 #
 # Everything is a fixture: the manifest directory, the operator config, the launcher directory, and all three record
 # directories are redirected through the root-only test hooks, so the host's own pins are never read or written --
-# which matters more here than in most files, since corrupting a real pin refuses every launch on this host until
-# the next reconcile. The SELinux half is switched off at the probe the labelling library reads (a `getenforce` stub
-# answering `Disabled`), so the labelling this helper would otherwise perform cannot reach the policy store;
+# which matters more here than in most files, since corrupting a real pin refuses every launch on this host
+# until the next reconcile. The SELinux half is switched off at the probe the labelling library reads (a `getenforce`
+# stub answering `Disabled`), so the labelling this helper would otherwise perform cannot reach the policy store;
 # the semanage stub beside it is the assertion that it did not. The stubs need a directory where a 0755 file is VISIBLE
 # as executable: bash's PATH search asks access(2), which a noexec mount answers false, so a stub under such a /tmp is
 # passed over and the real command runs in its place -- a fixture rule in the host's policy store. The testdir is used
@@ -54,8 +54,8 @@ fi
 mktestdir
 
 # ── The fixture host ─────────────────────────────────────────────────────────────────────────
-# Every input the resolver reads must be root-owned and not group- or other-writable, or it refuses it and does not
-# resolve any agent at all -- so the modes here are part of the fixture rather than housekeeping.
+# Every input the resolver reads must be root-owned and not group- or other-writable, or it refuses it
+# and does not resolve any agent at all -- so the modes here are part of the fixture rather than housekeeping.
 agents_dir="${TESTDIR}/agents.d"
 launcher_dir="${TESTDIR}/bin"
 pin_dir="${TESTDIR}/pins"
@@ -212,15 +212,23 @@ fi
 
 # The remedy names the package directory, because the provisioning command alone is a no-op at a version that is already
 # installed -- the failure mode of the remedy this replaced.
-if grep -q "rm -rf ${package_dir}$" <<<"${out}" && grep -q 'system bootstrap' <<<"${out}"; then
+if grep -q "rm -rf -- ${package_dir}$" <<<"${out}" && grep -q 'system bootstrap' <<<"${out}"; then
     pass "the refusal names the package directory to remove before reprovisioning"
 else
     fail "the refusal does not name the forced-reinstall commands: ${out}"
 fi
-# Every session ends before root removes files in the sandbox account's tree: the refusal says so, leaving the operator
-# to let a session finish, and `ai-tools stop` is the first command.
-stop_line="$(grep -n -m1 '^ *atr stop$' <<<"${out}" | cut -d: -f1)"
-remove_line="$(grep -n -m1 "rm -rf ${package_dir}$" <<<"${out}" | cut -d: -f1)"
+# The removal runs as the sandbox account, so a link at a component of the path reaches what that account could already
+# remove; no line of the remedy runs `rm` as root.
+if grep -q "^ *sudo -u ${SANDBOX_USER} rm -rf -- ${package_dir}$" <<<"${out}" && ! grep -q 'sudo rm' <<<"${out}"; then
+    pass "the removal is printed as a command run as ${SANDBOX_USER}"
+else
+    fail "the removal is not printed as a command run as ${SANDBOX_USER}: ${out}"
+fi
+# Every session ends before the package directory is removed, since a session executing from the package loses it
+# when the directory goes: the refusal says so, leaving the operator to let a session finish, and `ai-tools stop` is
+# the first command.
+stop_line="$(grep -n -m1 '^ *atr stop$' <<<"${out}" | cut -d: -f1 || true)"
+remove_line="$(grep -n -m1 "rm -rf -- ${package_dir}$" <<<"${out}" | cut -d: -f1 || true)"
 if [[ -n "${stop_line}" && -n "${remove_line}" ]] && (( stop_line < remove_line )) \
         && grep -qF 'let each finish, or stop them all' <<<"${out}"; then
     pass "the forced-reinstall remedy stops every session before the removal"
@@ -246,10 +254,10 @@ else
 fi
 
 # ── (4) The verified tier, a release that cannot be verified ─────────────────────────────────
-# The fixture agent declares a release manifest at an address that refuses the connection, so every run here that does
-# not reuse its pin reaches the unable-to-verify branch. Each case sets the pin and the mark, and asserts the outcome
-# the decision's table gives (entrypoint-verify.lib.sh) on disk and in the run's output; the reuse control in (4g) is
-# the one run that answers from the pin instead.
+# The fixture agent declares a release manifest at an address that refuses the connection, so every run here
+# that does not reuse its pin reaches the unable-to-verify branch. Each case sets the pin and the mark, and asserts
+# the outcome the decision's table gives (entrypoint-verify.lib.sh) on disk and in the run's output; the reuse control
+# in (4g) is the one run that answers from the pin instead.
 if ! declare -F ai_tools_entrypoint_verify__evaluate_unverified_release_stale_mark >/dev/null 2>&1; then
     skip "unverified release" "the installed ${VERIFY_LIB} carries no unverified-release decision -- reinstall to cover it"
 else
@@ -308,7 +316,7 @@ EOF
         fail "an unverified release replaced a signature-mismatch mark (exit ${rc}): $(cat "${stale_dir}/pinprobe" 2>/dev/null)"
     fi
     assert_msg MSG-Y9F4 "${out}" "the run names the mark of a changed binary it kept"
-    if grep -q "rm -rf ${package_dir}$" <<<"${out}"; then
+    if grep -q "rm -rf -- ${package_dir}$" <<<"${out}"; then
         pass "the kept mark is named with the commands that replace the binary"
     else
         fail "the kept mark is not named with the reinstall remedy: ${out}"
@@ -369,7 +377,7 @@ EOF
     assert_msg MSG-U6H8 "${out}" "the unverified run names the entrypoint that changed under its version"
     if [[ "$(cat "${pin_dir}/pinprobe")" == "${changed_pin}" ]] \
        && grep -q '^REASON=changed-under-same-version$' "${stale_dir}/pinprobe" 2>/dev/null \
-       && grep -q "rm -rf ${package_dir}$" <<<"${out}"; then
+       && grep -q "rm -rf -- ${package_dir}$" <<<"${out}"; then
         pass "the pin is left as it is, the mark names the change, and the remedy names the package directory"
     else
         fail "the changed binary was not reported as the observed tier reports it: $(cat "${stale_dir}/pinprobe" 2>/dev/null) ${out}"
@@ -396,8 +404,8 @@ EOF
     assert_msg MSG-E9Y2 "${out}" "the run names the finding that stands with no pin"
 
     # (4g) Pin reuse, the unattended callers' path: a reusable pin with a mark beside it takes the full verification,
-    # and the mark stays. The control is the same pin with no mark, which must take the reuse path, so a run that never
-    # reached it cannot pass as the refusal to reuse.
+    # and the mark stays. The control is the same pin with no mark, which must take the reuse path, so a run
+    # that never reached it cannot pass as the refusal to reuse.
     reuse_inputs="$(ai_tools_entrypoint_verify__calculate_inputs_digest 'https://127.0.0.1:9/{version}/manifest.json' \
                         "${TESTDIR}/release-key.asc" 0123456789ABCDEF0123456789ABCDEF01234567 2>/dev/null || true)"
     printf 'AGENT=pinprobe\nVERSION=1.2.4\nSHA256=%s\nKIND=verified\nVERIFIED=1970-01-01T00:00:00Z\nINPUTS=%s\n' \
@@ -423,6 +431,160 @@ EOF
         fail "a reusable pin cleared or bypassed a signature-mismatch mark (exit ${rc}): $(cat "${stale_dir}/pinprobe" 2>/dev/null) ${out}"
     fi
     assert_msg MSG-B6H9 "${out}" "the run with a mark standing took the verification instead of the reuse"
+fi
+
+# ── (5) Two agents: a failed pin step does not stop the labelling ───────────────────────────
+# One agent's binary changes under its unchanged version while a second agent is clean. The run labels both, files both
+# label records and ends non-zero with MSG-W6V4 as its last coded line. The labelling reaches the policy store, so it is
+# replaced at the source line the helper loads relabel.lib.sh by: the copy loads a wrapper that sources the real library
+# and then answers ai_tools_relabel__label_agent_paths with a fixed report, so each record the run files is the run's
+# own reading of that report. The copy differs from the deployed helper in its PATH line and that source line alone,
+# which is asserted before it runs. The DAC-only case runs the copy of (1) over the same pair, and a copy whose verifier
+# path names a file that does not exist closes under MSG-H9M5 without writing a pin or a label record.
+pair_root="${TESTDIR}/pair"
+pair_agents="${pair_root}/agents.d"; pair_links="${pair_root}/bin"
+pair_pins="${pair_root}/pins"; pair_labels="${pair_root}/labels"; pair_stale="${pair_root}/stale"
+mkdir -p "${pair_agents}" "${pair_links}" "${pair_pins}" "${pair_labels}" "${pair_stale}"
+chmod 0755 "${pair_root}" "${pair_agents}" "${pair_links}" "${pair_pins}" "${pair_labels}" "${pair_stale}"
+for pair_agent in pairprobe pairpeer; do
+    pair_package="${pair_root}/toolchain/lib/node_modules/@test/${pair_agent}"
+    mkdir -p "${pair_package}/bin"
+    printf '#!/bin/sh\nexit 0\n' > "${pair_package}/bin/${pair_agent}"
+    chmod 0755 "${pair_package}/bin/${pair_agent}"
+    printf '{"version":"2.0.0"}\n' > "${pair_package}/package.json"
+    ln -sfn "${pair_package}/bin/${pair_agent}" "${pair_links}/${pair_agent}"
+    printf 'npm_package=@test/%s\nlauncher=%s\ndisplay_name=%s\nentrypoint_fcontext=/opt/ai-tools/\\.nvm/versions/node/[^/]+/lib/node_modules/@test/%s/bin/%s\ndefault_enable=yes\n' \
+        "${pair_agent}" "${pair_agent}" "${pair_agent}" "${pair_agent}" "${pair_agent}" > "${pair_agents}/${pair_agent}.conf"
+    chmod 0644 "${pair_agents}/${pair_agent}.conf"
+done
+printf 'AI_TOOLS_AGENTS=agent-pairprobe, agent-pairpeer\n' > "${pair_root}/operator.conf"
+chmod 0644 "${pair_root}/operator.conf"
+pair_probe_entry="${pair_root}/toolchain/lib/node_modules/@test/pairprobe/bin/pairprobe"
+pair_peer_entry="${pair_root}/toolchain/lib/node_modules/@test/pairpeer/bin/pairpeer"
+{
+    printf 'source /usr/local/lib/ai-tools/relabel.lib.sh\n'
+    printf 'ai_tools_relabel__label_agent_paths() {\n'
+    printf "    printf 'ok %%s\\\\nagent pairprobe ok\\\\nok %%s\\\\nagent pairpeer ok\\\\n' '%s' '%s'\n" \
+        "${pair_probe_entry}" "${pair_peer_entry}"
+    printf '    return 0\n}\n'
+} > "${pair_root}/relabel-stub.lib.sh"
+chmod 0644 "${pair_root}/relabel-stub.lib.sh"
+readonly HELPER_RELABEL_LINE='source /usr/local/lib/ai-tools/relabel.lib.sh'
+readonly HELPER_VERIFY_LINE='readonly ENTRYPOINT_VERIFY_LIB="/usr/local/lib/ai-tools/entrypoint-verify.lib.sh"'
+pair_copy="${pair_root}/ai-tools-relabel-agent"
+awk -v from="${HELPER_RELABEL_LINE}" -v to="source ${pair_root}/relabel-stub.lib.sh" \
+    '$0 == from { print to; next } { print }' "${helper_copy}" > "${pair_copy}"
+verifier_load_fixture_copy="${pair_root}/ai-tools-relabel-agent-no-verifier"
+awk -v from="${HELPER_VERIFY_LINE}" -v to="readonly ENTRYPOINT_VERIFY_LIB=\"${pair_root}/absent.lib.sh\"" \
+    '$0 == from { print to; next } { print }' "${pair_copy}" > "${verifier_load_fixture_copy}"
+# run_relabel_for_agent_pair <copy> : the copy over the pair fixture, combined output; the exit status is the caller's
+# to read.
+run_relabel_for_agent_pair() {
+    env AI_TOOLS_AGENTS_DIR="${pair_agents}" AI_TOOLS_OPERATOR_CONF="${pair_root}/operator.conf" \
+        AI_TOOLS_LAUNCHER_DIR="${pair_links}" AI_TOOLS_ENTRYPOINT_PIN_DIR="${pair_pins}" \
+        AI_TOOLS_ENTRYPOINT_LABEL_DIR="${pair_labels}" AI_TOOLS_ENTRYPOINT_STALE_DIR="${pair_stale}" \
+        AI_TOOLS_RELABEL_LOCK="${TESTDIR}/relabel.lock" bash "$1" 2>&1
+}
+# find_last_message_code <output> : the last message code in <output>.
+find_last_message_code() { grep -xE 'MSG-[A-Z][0-9][A-Z][0-9]' <<< "$1" | tail -n 1 || true; }
+# read_label_record_result <agent> : the RESULT of the agent's label record, or `none`.
+read_label_record_result() {
+    local result
+    result="$(sed -n 's/^RESULT=//p' "${pair_labels}/$1" 2>/dev/null || true)"
+    printf '%s' "${result:-none}"
+}
+pair_changes="$(diff -- "${HELPER}" "${pair_copy}" | grep -c '^[<>]' || true)"
+verifier_load_fixture_changes="$(diff -- "${pair_copy}" "${verifier_load_fixture_copy}" | grep -c '^[<>]' || true)"
+if [[ "${pair_changes}" != 4 ]] || ! grep -qxF "source ${pair_root}/relabel-stub.lib.sh" "${pair_copy}" \
+        || [[ "${verifier_load_fixture_changes}" != 2 ]]; then
+    fail "setup: the pair copies do not differ from the deployed helper in their PATH, labelling and verifier lines alone (${pair_changes}, ${verifier_load_fixture_changes} changed lines)"
+else
+    # (5a) The control: both agents pinned and labelled, exit 0.
+    out="$(run_relabel_for_agent_pair "${pair_copy}")" && rc=0 || rc=$?
+    if (( rc == 0 )) && [[ -f "${pair_pins}/pairprobe" && -f "${pair_pins}/pairpeer" ]] \
+            && [[ "$(read_label_record_result pairprobe)" == ok && "$(read_label_record_result pairpeer)" == ok ]]; then
+        pass "control: a clean run over two agents pins and labels both and exits 0"
+    else
+        fail "control: the clean run over two agents (exit ${rc}): ${out}"
+    fi
+    # (5b) A kept observed pin root reads and the launch does not is rewritten at 0644, beside a run that keeps
+    # a readable one byte for byte.
+    pair_pin_before="$(cat "${pair_pins}/pairprobe")"
+    out="$(run_relabel_for_agent_pair "${pair_copy}")" && rc=0 || rc=$?
+    if [[ "$(cat "${pair_pins}/pairprobe")" == "${pair_pin_before}" ]]; then
+        pass "control: a readable pin the run keeps is left byte for byte"
+    else
+        fail "control: a kept, readable pin was rewritten"
+    fi
+    chmod 0600 "${pair_pins}/pairprobe"
+    out="$(run_relabel_for_agent_pair "${pair_copy}")" && rc=0 || rc=$?
+    if (( rc == 0 )) && [[ "$(stat -c '%a' -- "${pair_pins}/pairprobe")" == 644 ]] \
+            && grep -q '^VERSION=2\.0\.0$' "${pair_pins}/pairprobe"; then
+        pass "a kept observed pin at 0600 is rewritten at 0644, so the launch reads it"
+    else
+        fail "a kept pin at 0600 was left at $(stat -c '%a' -- "${pair_pins}/pairprobe") (exit ${rc}): ${out}"
+    fi
+    # (5c) One agent's binary changes under its version: both agents are labelled and filed, and the run ends on W6V4.
+    pair_pin_before="$(cat "${pair_pins}/pairprobe")"
+    printf '#!/bin/sh\nexit 1\n' > "${pair_probe_entry}"
+    rm -f -- "${pair_labels:?}"/*
+    out="$(run_relabel_for_agent_pair "${pair_copy}")" && rc=0 || rc=$?
+    if (( rc != 0 )) && [[ "$(find_last_message_code "${out}")" == MSG-W6V4 ]]; then
+        pass "a failed pin step ends the run non-zero with MSG-W6V4 as its last coded line"
+    else
+        fail "a failed pin step: exit ${rc}, last code '$(find_last_message_code "${out}")': ${out}"
+    fi
+    if [[ "$(read_label_record_result pairpeer)" == ok && "$(read_label_record_result pairprobe)" == ok ]]; then
+        pass "the run labelled and filed both agents, the clean one and the one whose pin step failed"
+    else
+        fail "the label records read pairpeer=$(read_label_record_result pairpeer) pairprobe=$(read_label_record_result pairprobe) after a failed pin step"
+    fi
+    if [[ "$(cat "${pair_pins}/pairprobe")" == "${pair_pin_before}" ]] \
+            && grep -q '^REASON=changed-under-same-version$' "${pair_stale}/pairprobe" 2>/dev/null; then
+        pass "the changed agent's pin is left as it was and its stale mark is filed"
+    else
+        fail "the changed agent's pin or stale mark is not as the refusal leaves them"
+    fi
+    # (5d) The same failure on a host without the SELinux layer, through the copy of (1): the records read skipped,
+    # and the run still ends non-zero on W6V4.
+    rm -f -- "${pair_labels:?}"/*
+    out="$(run_relabel_for_agent_pair "${helper_copy}")" && rc=0 || rc=$?
+    if (( rc != 0 )) && [[ "$(find_last_message_code "${out}")" == MSG-W6V4 ]] && grep -qF 'SELinux confinement inactive' <<<"${out}" \
+            && [[ "$(read_label_record_result pairpeer)" == skipped ]]; then
+        pass "without the SELinux layer a failed pin step still ends the run non-zero on MSG-W6V4, the records filed skipped"
+    else
+        fail "without the SELinux layer: exit ${rc}, last code '$(find_last_message_code "${out}")', pairpeer=$(read_label_record_result pairpeer): ${out}"
+    fi
+    # (5e) A verifier that does not load: every agent is labelled, no pin and no label record is written, and the run
+    # closes on H9M5.
+    printf '#!/bin/sh\nexit 0\n' > "${pair_probe_entry}"
+    rm -f -- "${pair_pins:?}"/* "${pair_labels:?}"/* "${pair_stale:?}"/*
+    out="$(run_relabel_for_agent_pair "${verifier_load_fixture_copy}")" && rc=0 || rc=$?
+    if (( rc != 0 )) && [[ "$(find_last_message_code "${out}")" == MSG-H9M5 ]] \
+            && [[ -z "$(ls -A "${pair_pins}")" && -z "$(ls -A "${pair_labels}")" ]] \
+            && grep -qF 'labelled' <<<"${out}"; then
+        pass "a verifier that does not load labels the agents, writes no pin or label record, and ends on MSG-H9M5"
+    else
+        fail "a verifier that does not load: exit ${rc}, last code '$(find_last_message_code "${out}")', pins '$(ls -A "${pair_pins}")', labels '$(ls -A "${pair_labels}")': ${out}"
+    fi
+    # (5f) A verifier that loads without one of the functions the helper calls is one that did not load: the copy's
+    # verifier path names a wrapper that sources the real library and then removes its label writer.
+    printf 'source %s\nunset -f ai_tools_entrypoint_verify__write_label\n' "${VERIFY_LIB}" \
+        > "${pair_root}/partial-verify.lib.sh"
+    chmod 0644 "${pair_root}/partial-verify.lib.sh"
+    partial_copy="${pair_root}/ai-tools-relabel-agent-partial"
+    awk -v from="${HELPER_VERIFY_LINE}" -v to="readonly ENTRYPOINT_VERIFY_LIB=\"${pair_root}/partial-verify.lib.sh\"" \
+        '$0 == from { print to; next } { print }' "${pair_copy}" > "${partial_copy}"
+    rm -f -- "${pair_pins:?}"/* "${pair_labels:?}"/* "${pair_stale:?}"/*
+    out="$(run_relabel_for_agent_pair "${partial_copy}")" && rc=0 || rc=$?
+    if [[ "$(diff -- "${pair_copy}" "${partial_copy}" | grep -c '^[<>]' || true)" != 2 ]]; then
+        fail "setup: the partial-verifier copy differs from the pair copy in more than its verifier line"
+    elif (( rc != 0 )) && [[ "$(find_last_message_code "${out}")" == MSG-H9M5 ]] \
+            && [[ -z "$(ls -A "${pair_pins}")" && -z "$(ls -A "${pair_labels}")" ]]; then
+        pass "a verifier missing one function the helper calls closes on MSG-H9M5 and writes no pin or label record"
+    else
+        fail "a verifier missing its label writer: exit ${rc}, last code '$(find_last_message_code "${out}")', pins '$(ls -A "${pair_pins}")', labels '$(ls -A "${pair_labels}")': ${out}"
+    fi
 fi
 
 # ── No write reached the policy store ────────────────────────────────────────────────────────

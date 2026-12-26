@@ -1,7 +1,19 @@
 # Contributing
 
-Setting up a checkout, running the checks a pull request is expected to pass,
-and the conventions for commits, documentation, and branches.
+Bug reports, feature requests and questions are welcome in [GitHub
+Issues](https://github.com/dagnodes/tools-agent-tools-restricted/issues);
+a minimal reproduction and redacted logs help. Report a suspected vulnerability
+privately, as [`SECURITY.md`](SECURITY.md) describes.
+
+The project does not accept external source contributions at this time:
+no code, tests, documentation or other files, whether in a pull request,
+an issue or an email. Pull requests are open to repository collaborators only.
+You may fork, modify and share the project under its [license](#license);
+a fork's changes do not reach this repository.
+
+The rest of this page covers setting up a checkout, running the checks a pull
+request is expected to pass, and the conventions for commits, documentation,
+and branches. It serves a fork as well.
 
 ## Before you start
 
@@ -14,7 +26,8 @@ description, not just the mechanism.
 
 ## Development setup
 
-From a source checkout:
+Run these commands from a checkout that no agent session can modify. See
+[Install from source](docs/install/from-source.md).
 
 ```bash
 sudo ./install.sh install              # the wrapper, helpers, systemd units
@@ -25,7 +38,7 @@ atr admin system bootstrap   # the sandbox account's Node toolchain
 run. [`docs/install/from-source.md`](docs/install/from-source.md) has all four,
 for a host without the RPM.
 
-Optional, recommended for regular contributors:
+Optional, for a checkout you work in regularly:
 
 ```bash
 make -C packaging hooks          # enable the local git hooks (non-blocking reminders)
@@ -53,43 +66,37 @@ in [`docs/tests/index.md`](docs/tests/index.md); how a test is written is
 in `.claude/rules/tests.rule.md`.
 
 For a full package-build, install, and confined-launch smoke test
-in a throwaway container: `make -C packaging rpmtest-rocky9` (or
-`rpmtest-rocky10`, `rpmtest-fedora44`).
+in a throwaway container: `make -C packaging rpmtest-rocky9`
+(or `rpmtest-rocky10`, `rpmtest-fedora44`).
 
 ## Linting
 
 Shell sources lint under ShellCheck 0.10 — the version the baseline
 in `.claude/rules/shellcheck.rule.md` is defined against — with the repo's
-`.shellcheckrc`. The baseline covers `src/**/*.sh` plus `install.sh`:
+`.shellcheckrc`. One command lints the baseline, which is the scripts
+under `src/`, `packaging/`, `selinux/` and `tools/`, and `install.sh`:
 
 ```bash
-find src -name '*.sh' -print0 | xargs -0 shellcheck
-shellcheck install.sh
+bash tools/checkers/shellcheck-baseline.sh
 ```
 
-Extending lint coverage to `tests/`, `selinux/`, or `packaging/` means
-verifying the directory lints clean and updating the rule file
-and `.github/workflows/ci.yml` together. That workflow runs the lint on every
-pull request and every push to `develop`; which events run the container smoke
-test is in `docs/development/release.md`.
+Extending lint coverage to `tests/` means verifying the directory lints clean
+and updating the rule file and that checker together. The CI workflow runs
+the same command on every pull request and every push to `develop`;
+which events run the container smoke test is in `docs/development/release.md`.
 
 ## Commit style
 
 Commit messages follow `type(scope): summary` (`feat`, `fix`, `docs`, `test`,
-`chore`, `refactor`) — check `git log` for examples. Keep the "why"
-in the body, not the title.
+`chore`, `refactor`) — check `git log` for examples. Keep
+the "why" in the body, not the title.
 
 ### AI-assisted commits
 
-Commits in this repository frequently carry a `Co-Authored-By` trailer naming
-an AI model. This records how the change was produced. It does not assert
-copyright: model output is not separately copyrightable and Anthropic does not
-claim rights in it. Every commit other than one Dependabot authors is authored,
-reviewed, and signed off by a human contributor, whose CLA covers
-the contribution in full. A commit Dependabot authors moves an action pin's
-commit SHA and its version comment and does not copy any code into the tree,
-so it does not carry a contribution the CLA covers; a maintainer merges it
-after reading the bump against the action's release.
+A `Co-Authored-By` trailer or an author field that names an AI model records
+how a change was produced. The maintainer reviews each such change before it
+merges, and reads a Dependabot bump of an action pin against the action's
+release.
 
 ## Documentation
 
@@ -131,10 +138,7 @@ rehearsal) are in [`docs/development/release.md`](docs/development/release.md).
 
 ## License
 
-All contributions are made under the project's license, `AGPL-3.0-only` (see
-`LICENSE`). By submitting a change, you agree it may be distributed under those
-terms, and a Contributor License Agreement — handled by [CLA
-Assistant](https://cla-assistant.io/) when you open a pull request — covers it.
+The project's default license is `AGPL-3.0-only` (see `LICENSE`).
 
 Some files in the tree are under other licenses. Each one states
 which in an `SPDX-License-Identifier` header, and `REUSE.toml` supplies

@@ -17,9 +17,10 @@
 # heavy trees, is reverted by a dedicated pass, so git history is revoked with the rest.
 #
 # Invoked as root via sudo by `atr projects unclaim`: root is what a chgrp to an arbitrary group, and a change to a file
-# the projects user does not own, need. The path and the target group the CLI passes are re-validated here, and the path
-# must resolve at or under a registered project (the operator's project registry) or the helper is a no-op. A registry
-# the loader refuses, a line the grammar refuses among the reasons, does not list any project.
+# the projects user does not own, need. The path and the target group the CLI passes are re-validated here, and a path
+# that does not resolve at or under an enabled project in the operator's project registry is refused with exit 1
+# before any change: the CLI reads exit 0 as the agent's access removed. A registry the loader refuses, a line
+# the grammar refuses among the reasons, does not list any project.
 #
 # Two modes, differing ONLY in which paths they accept -- never in what they do to a path they accept, so one reversal
 # is described once and tested once:
@@ -33,8 +34,8 @@
 #                into the skip-listed heavy trees, where residue survives a copy as it does elsewhere.
 #
 # Owner guard: only the projects user's and the sandbox account's own files are touched, the rule the claim walks hold.
-# Under `--unlisted` the "projects user" is the operator who invoked sudo, validated against OPERATORS, since no
-# registry entry names the owner of an unlisted tree.
+# Under `--unlisted` the "projects user" is the operator who invoked sudo, validated against OPERATORS, since
+# no registry entry names the owner of an unlisted tree.
 #
 # Hardlink guard: a regular file with more than one name is refused in BOTH modes, the boundary ai-tools-chown holds too
 # -- chgrp and chmod act on the inode, which a second name reaches from outside the tree, so acting would change a path
@@ -49,8 +50,9 @@
 # that predate the claim included -- and group write comes off, so a path the claim opened lands on 640 (750 when
 # the owner has execute) under the target group. The world bits are not put back: the claim's ACL walk set other::---
 # on every path it touched, so 644 and 664 both arrive here as 660 and leave as 640. An owner-only path (0600/0700)
-# passes through unchanged at both ends, the claim having skipped it. No prior state is recorded anywhere, so no pass
-# can restore it; the CLI says so before it asks and tells the operator to back up first.
+# keeps its mode bits at both ends: the claim skipped it, and this walk clears its ACL, regroups it and drops group
+# write and a directory's setgid bit as it does for any other path. No prior state is recorded anywhere, so no pass can
+# restore it; the CLI says so before it asks and tells the operator to back up first.
 #
 # Idempotent: a re-run finds no ACL to clear, regroups to the same group, and removes an absent write bit.
 #
@@ -75,14 +77,18 @@ warn() {
     _warn_code="${code}"
     printf 'ai-tools-unclaim: %s\n' "$*" >&2
 }
-# die records the refusal as well as reporting it, so a run the CLI only sees fail leaves the reason in the trail. It
-# therefore runs only after log.lib.sh has loaded, which every refusal that uses it does; the option refusal
-# in the argument parse reports through warn and exits 2 at its own site.
+# die records the refusal as well as reporting it, under its code where it has one (logging.rule.md), so a run the CLI
+# only sees fail leaves the reason in the trail. It therefore runs only after log.lib.sh has loaded, which every refusal
+# that uses it does; the option refusal in the argument parse reports through warn and exits 2 at its own site.
 die() {
     local IFS=' '
     warn "$@"
     if [[ "${1-}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then shift; fi
-    ai_tools_log__error "$*"
+    if [[ -n "${_warn_code}" ]]; then
+        ai_tools_log__coded error "${_warn_code}" "$*"
+    else
+        ai_tools_log__error "$*"
+    fi
     exit 1
 }
 
@@ -91,9 +97,9 @@ TARGET="${1:?${USAGE}}"
 TARGET_GROUP="${2:?${USAGE}}"
 shift 2
 
-# `--unlisted`: act on a tree that is NOT in any project registry (a claimed project copied or moved elsewhere and never
-# unclaimed). It swaps one gate for another rather than removing one: the allowlist-membership check is skipped,
-# and every path must instead carry the ai-tools residue fingerprint (_is_residue) to be touched at all.
+# `--unlisted`: act on a tree that is NOT in any project registry (a claimed project copied or moved elsewhere
+# and never unclaimed). It swaps one gate for another rather than removing one: the allowlist-membership check is
+# skipped, and every path must instead carry the ai-tools residue fingerprint (_is_residue) to be touched at all.
 # The protected-paths backstop, the owner guard, the hardlink guard, and the secret/'!' skips all still apply,
 # so the mode is strictly NARROWER per path than a listed unclaim and identical in what it does to a path it accepts.
 # `--full` additionally walks the skip-listed heavy trees (node_modules, .venv, caches), where residue would otherwise
@@ -159,6 +165,11 @@ canonical="$(realpath -e "${TARGET}" 2>/dev/null)" || exit 0
 # Refuse the whole pass if the project root is a protected system directory.
 ai_tools_safe_paths__assert_safe_target "${canonical}" "unclaim" || exit 3
 
+# The listed mode's refusal, reached from the owner resolve and the membership read alike.
+_ai_tools_unclaim__refuse_unregistered_target() {
+    die MSG-C7J6 "refused ${canonical}: no enabled project of the project registry holds it -- nothing changed"
+}
+
 if ${UNLISTED}; then
     # No allowlist entry names this tree, so its owner cannot be resolved from one. The identity bounding the walk is
     # instead the operator who INVOKED sudo, validated against OPERATORS in operator.conf: operator A can never rewrite
@@ -179,8 +190,8 @@ if ${UNLISTED}; then
     ${_is_operator} \
         || die MSG-H9D4 "--unlisted: ${caller} is not a configured operator -- nothing changed"
     PROJECTS_UID="${caller_uid}"
-    # The caller is the one operator identity in play, so the secret matcher reads the caller's own pattern file (the
-    # loader builds its path from PROJECTS_HOME), as it reads the resolved owner's on the registered path.
+    # The caller is the one operator identity in play, so the secret matcher reads the caller's own pattern file
+    # (the loader builds its path from PROJECTS_HOME), as it reads the resolved owner's on the registered path.
     PROJECTS_HOME="$(getent passwd "${caller}" 2>/dev/null | cut -d: -f6)"
     # The caller's own allowlist is still read, for its '!' exclusions and for the "already registered" refusal: a glob
     # rule the operator wrote to keep a path out of reach keeps it out of reach here too. Resolved
@@ -190,39 +201,47 @@ if ${UNLISTED}; then
     [[ "${caller}" == "${AI_TOOLS_OPERATOR__OPERATORS[0]}" ]] && is_primary=primary
     ALLOWLIST="$(ai_tools_operator__get_allowlist_path "${caller}" "${is_primary}")"
 else
-    # Resolve the operator that owns this project (operator.lib.sh); no owner -> exit without acting. The guard then
-    # acts only on paths the resolved operator or the sandbox account hold.
-    ai_tools_operator__resolve_owner "${canonical}" || exit 0
+    # Resolve the operator that owns this project (operator.lib.sh). The guard then acts only on paths the resolved
+    # operator or the sandbox account hold.
+    ai_tools_operator__resolve_owner "${canonical}" || _ai_tools_unclaim__refuse_unregistered_target
     ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}"
 fi
 readonly ALLOWLIST PROJECTS_UID
 
-# Secret-name matcher: the walk skips a secret-named path, so a locked secret stays put. Loaded after the operator is
-# known, which names the operator's file (ai_tools_secret_patterns__load states what an earlier load reads).
-# Fail-closed: a reversal with no matcher would regroup a locked secret the operator named, so a library that does not
-# load and a present file the loader cannot read each refuse before the first change (secret-handling.rule.md).
+# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
+# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
+# the bare source under `set -e` aborts when it is missing. A bare filter in its place mis-reads an entry every other
+# reader of the file reads correctly. Include-guarded. Loaded ahead of the secret-name matcher, whose loader reads a '!'
+# line with it.
+# shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
+source /usr/local/lib/ai-tools/conf.lib.sh
+
+# Secret-name matcher: the walk skips a secret-named path no '!' line exempts, so a locked secret stays put. Loaded
+# after the operator is known, which names the operator's file (ai_tools_secret_patterns__load states what an earlier
+# load reads). Fail-closed: a reversal with no matcher would regroup a locked secret the operator named, so a library
+# that does not load and a present file the loader cannot read each refuse before the first change
+# (secret-handling.rule.md).
 readonly SECRET_PATTERNS_LIB="/usr/local/lib/ai-tools/secret-patterns.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/secret-patterns.lib.sh
 if ! source "${SECRET_PATTERNS_LIB}" 2>/dev/null || ! declare -F ai_tools_secret_patterns__load >/dev/null 2>&1; then
     die MSG-P5R2 "cannot load ${SECRET_PATTERNS_LIB}, which decides which paths are secrets -- nothing under ${canonical} was changed; reinstall the ai-tools package"
 fi
 ai_tools_secret_patterns__load \
-    || die "the operator's secret-patterns file could not be read, so nothing under ${canonical} was changed"
-_is_secret_name() {
-    ai_tools_secret_patterns__is_secret_basename "$(basename -- "$1")"
+    || die "the operator's secret-patterns file is refused, as the line above states, so nothing under ${canonical} was changed"
+# _ai_tools_unclaim__is_secret_path <abs-path>: 0 for a secret-named path no '!' line exempts
+# (ai_tools_secret_patterns__is_secret_path), 1 otherwise. A match the library could not make ends the run
+# before the path is changed: read as "not secret" it would regroup a locked secret.
+_ai_tools_unclaim__is_secret_path() {
+    local -i secret_rc=0
+    ai_tools_secret_patterns__is_secret_path "$1" || secret_rc=$?
+    (( secret_rc <= 1 )) || die "the secret match failed (status ${secret_rc}) for $1 -- the walk stopped; reinstall ai-tools-base"
+    return "${secret_rc}"
 }
 
 # This run reverts one project for one operator, so the operator and the project ride as per-run log context
 # (logging.rule.md).
 AI_TOOLS_LOG_OPERATOR="${PROJECTS_USER:-}"
 AI_TOOLS_LOG_PROJECT="${canonical}"
-
-# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
-# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
-# the bare source under `set -e` aborts when it is missing. A bare filter in its place mis-reads an entry every other
-# reader of the file reads correctly. Include-guarded.
-# shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
-source /usr/local/lib/ai-tools/conf.lib.sh
 
 declare -a allowed_directories=()
 # shellcheck disable=SC2034  # filled and read through its name by the conf.lib.sh loader and matcher
@@ -253,12 +272,13 @@ _is_allowed() {
     return 1
 }
 
-# Refuse a '!'-excluded target outright, and in the default mode a target outside every registered project: unclaim must
-# never modify permissions outside the project registry. Same gate as `ai-tools-{setgid,setfacl}` (a silent no-op
+# Refuse a '!'-excluded target outright, and in the default mode a target outside every registered project: unclaim
+# must never modify permissions outside the project registry. Same gate as `ai-tools-{setgid,setfacl}` (a silent no-op
 # on a foreign target). The management CLI runs the hand-back BEFORE it drops the allowlist entry, so a legitimate
 # unclaim still resolves its owner and stays listed here. `--unlisted` swaps this whole-tree gate for the per-path
 # residue gate in _safe_unclaim; it never runs with neither.
-_is_excluded "${canonical}" && exit 0
+_is_excluded "${canonical}" \
+    && die MSG-X3Z5 "refused ${canonical}: an excluded or disabled line of the project registry covers it -- nothing changed"
 if ${UNLISTED}; then
     # `--unlisted` is for a tree NO allowlist names. If the caller's own allowlist does name it, the caller chose
     # the wrong mode: refuse rather than run the narrower per-path gate over a registered project, where the full walk
@@ -267,13 +287,13 @@ if ${UNLISTED}; then
         die MSG-R9H2 "--unlisted on a registered project ${canonical} -- use the listed mode; nothing changed"
     fi
 else
-    _is_allowed "${canonical}" || exit 0
+    _is_allowed "${canonical}" || _ai_tools_unclaim__refuse_unregistered_target
 fi
 
 # _is_residue <fd> <uid> <gid>: 0 when the pinned inode still carries the ai-tools fingerprint -- owned by the sandbox
 # account, grouped to it, or carrying a named ACL entry for it. The UNION of the three is what makes the gate safe
-# to run outside the allowlist: a partially handed-back tree can retain any one of them alone, and testing only
-# the group would leave an ai-tools-OWNED file untouched, where the agent keeps access through the user bits. Read
+# to run outside the allowlist: a partially handed-back tree can retain any one of them alone, and testing
+# only the group would leave an ai-tools-OWNED file untouched, where the agent keeps access through the user bits. Read
 # from the pinned fd, so it describes the same inode the mutation acts on. The uid and gid checks read values the caller
 # already holds; the ACL read (`getfacl`) runs only when both miss.
 _is_residue() {
@@ -378,7 +398,7 @@ find "${expr[@]}" 2>/dev/null \
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
         while IFS= read -r -d '' p; do
             _under_skip "${p}" && continue
-            if _is_excluded "${p}" || _is_secret_name "${p}"; then
+            if _is_excluded "${p}" || _ai_tools_unclaim__is_secret_path "${p}"; then
                 [[ -d "${p}" ]] && skip+=("${p}")
                 continue
             fi
@@ -405,13 +425,13 @@ find "${expr[@]}" 2>/dev/null \
         fi
       } || true
 
-# .git reversal: the main walk skips .git (the shared heavy-tree list), but a claim grouped it to @SANDBOX_GROUP@ (the
-# recursive chgrp) and may have normalized it (ai-tools-setfacl `--with-git`: setgid + ACL), so a full unclaim must
+# .git reversal: the main walk skips .git (the shared heavy-tree list), but a claim grouped it to @SANDBOX_GROUP@
+# (the recursive chgrp) and may have normalized it (ai-tools-setfacl `--with-git`: setgid + ACL), so a full unclaim must
 # revert .git too -- otherwise the agent keeps git-history access through the group owner and the named ACL entry.
 # Revert it here in one pass with the same per-entry reversal (clear ACL, regroup to <target-group>, drop group write,
-# clear dir setgid) and the same secret/exclusion skips. Unconditional: it reverses the base claim's chgrp whether
-# or not `--with-git` ran, and no-ops on an already- reverted tree. The loop runs in this shell (process substitution),
-# so the counter survives.
+# clear dir setgid) and the same secret/exclusion skips. Unconditional: it reverses the base claim's chgrp
+# whether or not `--with-git` ran, and no-ops on an already- reverted tree. The loop runs in this shell (process
+# substitution), so the counter survives.
 gitdir="${canonical}/.git"
 if [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
     declare -i git_changed=0 git_hardlinked=0 grc=0
@@ -420,7 +440,7 @@ if [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
         [[ -n "${q}" && ( "$1" == "${q}" || "$1" == "${q}/"* ) ]] && return 0; done; return 1; }
     while IFS= read -r -d '' p; do
         _under_gskip "${p}" && continue
-        if _is_excluded "${p}" || _is_secret_name "${p}"; then
+        if _is_excluded "${p}" || _ai_tools_unclaim__is_secret_path "${p}"; then
             [[ -d "${p}" ]] && gskip+=("${p}")
             continue
         fi
@@ -455,8 +475,8 @@ fi
 # reads back. A walk that left hardlinked paths at the project type is warned under MSG-B7A8 naming each, with the find
 # that lists the tree's hardlinked files, since a path left on a type the agent reads and writes is more access --
 # the shape this helper's hand-back pass takes for a hardlink; any other non-zero exit is warned under MSG-T4S2
-# with the walker's line and the walk to re-run. Best-effort: a label left behind is a defence-in-depth gap, not
-# an access grant -- the DAC reversal has already removed the agent's reach.
+# with the walker's line and the walk to re-run. Best-effort: a label left behind is a defence-in-depth gap,
+# not an access grant -- the DAC reversal has already removed the agent's reach.
 reset_unlisted_label() {
     local lines rc=0 kept
     [[ "$(stat -c '%C' "${canonical}" 2>/dev/null)" == *:ai_tools_project_t:* ]] || return 0

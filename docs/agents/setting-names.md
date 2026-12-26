@@ -23,8 +23,8 @@ sandbox: danger-full-access
 Neither line means what it appears to. `danger-full-access` is the setting
 that leaves this host's confinement firmly closed, and `approval: never`
 describes who Codex bothers to ask, not what it is allowed to touch. Each name
-is the vendor's label for the vendor's own internal layer — and that layer is
-not the one protecting your machine.
+is the vendor's label for the vendor's own internal layer — and that layer
+is not the one protecting your machine.
 
 ## The rule that decodes all of them
 

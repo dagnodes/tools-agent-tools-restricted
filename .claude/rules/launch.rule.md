@@ -28,34 +28,39 @@ does ([ref-section-g7c8](cli.rule.md#ref-section-g7c8)), with a `PATH` of its ow
 
 The gates are one implementation, `/usr/local/lib/ai-tools/launch-wrapper.lib.sh` (`644 root:root`,
 `ai-tools-base`-owned), and the wrapper is four calls into it: `ai_tools_launch_wrapper__init <name>`, which loads
-`msg.lib.sh`, `safe-paths.lib.sh` and `conf.lib.sh` fail-closed, requiring of `conf.lib.sh` each function the gates
-call (`MSG-C2M7`), and accepts the name only in a launcher's charset,
-matched in the C locale (`MSG-Z6F8`); `ai_tools_launch_wrapper__run_gates "$@"`, which runs the numbered gates in their
-order — the operator gate first, then the clock gate (`ai_tools_launch_wrapper__gate_clock`, `MSG-U8K6`: a file this
-host wrote dated after the system clock, read by `ai_tools_conf__find_paths_ahead_of_clock` over the library,
-the wrapper, the operator's allowlist, the updater's stamp and the entrypoint pins, says the clock is behind, and every
-record a session leaves would carry the wrong time, so the launch is refused naming the file and the command that sets
-the clock; `ai-tools-run` makes the same read as the sandbox account under `MSG-Z9C8`, so the boundary does not rest
-on the wrapper's), then the list, launcher, residue and CWD gates; `ai_tools_launch_wrapper__append_agent_args`,
-the agent's launch hook ([Operator-configured launch inputs](#operator-configured-launch-inputs));
+`msg.lib.sh`, `safe-paths.lib.sh` and `conf.lib.sh` fail-closed, requiring of `conf.lib.sh` each function the gates call
+(`MSG-C2M7`), and accepts the name only in a launcher's charset, matched in the C locale (`MSG-Z6F8`);
+`ai_tools_launch_wrapper__run_gates "$@"`, which runs the gates in their order — the operator gate first, then the clock
+gate (`ai_tools_launch_wrapper__gate_clock`, `MSG-U8K6`: a file this host wrote dated after the system clock, read
+by `ai_tools_conf__find_paths_ahead_of_clock` over the library, the wrapper, the operator's allowlist, the updater's
+stamp and the entrypoint pins, says the clock is behind, and every record a session leaves would carry the wrong time,
+so the launch is refused naming the file and the command that sets the clock; `ai-tools-run` makes the same read
+as the sandbox account under `MSG-Z9C8`, so the boundary does not rest on the wrapper's), then the list, launcher,
+residue, CWD and secret-patterns gates; `ai_tools_launch_wrapper__append_agent_args`, the agent's launch hook
+([Operator-configured launch inputs](#operator-configured-launch-inputs));
 and `ai_tools_launch_wrapper__launch_session <arg>...`, the pre-launch notices and the `exec`. A new agent therefore
 ships a manifest and a symlink, and a launch hook only for launch-time arguments of its own; a change to a gate lands
-for every agent at once. The wrapper's own inline check is the one guard the library cannot carry: it refuses
-(`MSG-R3Q4`) when the library will not load or lacks the functions it calls, in the plain form, since the message
-library is loaded by the library it could not load. `ai_tools_launch_wrapper__launch_session` refuses (`MSG-B6G2`)
-when it is reached without the gates' two results, so the wrapper cannot skip to the `exec`. These gates are
-what the security model rests on, and every one of them refuses toward *less* access:
+for every agent at once. The wrapper's own inline checks are the guards the library cannot carry: it refuses
+(`MSG-T9H5`) while `/usr/local/lib/ai-tools` is a symlink, is not root-owned, or is writable by group or other,
+or cannot be read by a `stat` that completes, the check `ai-tools-run` makes before its own first source under the same
+code, and refuses (`MSG-R3Q4`) when the library will not load or lacks the functions it calls, each in the plain form,
+since the message library is loaded by the library they come before. `ai_tools_launch_wrapper__launch_session` refuses
+(`MSG-B6G2`) when it is reached without the gates' two results, so the wrapper cannot skip to the `exec`. These gates
+are what the security model rests on, and every one of them refuses toward *less* access:
 
 1. **Operator gate first** — a caller not in the `ai-ops` operators group is refused before anything else happens,
-   with a framed `msg.lib` message naming the `atr admin operators add` fix rather than leaking the raw `sudo` denial
-   the `%ai-ops` rule would otherwise produce.
+   with a framed `msg.lib` message naming the fix for its case — `atr admin operators add` for a non-member, a fresh
+   login or `newgrp` for a shell started before the grant, and the operator's own login for the sandbox account — rather
+   than leaking the raw `sudo` denial the `%ai-ops` rule would otherwise produce.
 2. **Provider-list gate** — a launch is refused (`MSG-V3Q5`) while `operator.conf` holds a provider list item written
    without its kind prefix, the spelling an earlier release wrote (`ai_tools_conf__find_unmigrated_items`,
    [providers](providers.rule.md)). The list reader reads such a list as empty, so without the gate an unmigrated
    `AI_TOOLS_AGENTS` would be refused with the wrong remedy and an unmigrated `AI_TOOLS_INTEGRATIONS`
    or `AI_TOOLS_FILTERS` would start a session without them; the refusal names each item and `system post-upgrade`,
-   which rewrites them. `ai-tools-run` refuses under the same code, the shim the boundary and this gate
-   the diagnostician.
+   which rewrites them. It then refuses (`MSG-V4Z6`) an `AI_TOOLS_INTEGRATIONS` list the grammar refuses
+   (`ai_tools_providers__is_list_invalid`), which reads as empty for the same reason, naming the file and the list form,
+   and writes the refusal to the journal. `ai-tools-run` refuses each under the same code, the shim the boundary
+   and this gate the diagnostician.
 3. **Launcher gate** — the invoked name must be the launcher of an enabled agent manifest, read
    through `ai_tools_providers__list_enabled_agents` ([providers](providers.rule.md)), and the gate records that agent;
    any other name, `ai-tools-launch` itself included, is refused (`MSG-F8N3`), and a provider library that will not load
@@ -76,32 +81,40 @@ what the security model rests on, and every one of them refuses toward *less* ac
 5. **Binary resolution to the versioned shape** — the stable symlink `/opt/ai-tools/bin/<launcher>` is resolved one
    `readlink` hop and the target validated as an absolute, `..`-free path of the shape
    `${AI_TOOLS_LAUNCH_WRAPPER__NVM_DIR}/versions/node/*/bin/<launcher>`, then exported as `AI_TOOLS_AGENT_EXEC`. This
-   validation is an integrity check against a misconfigured or compromised `ai-tools-launcher-symlink` root helper, not
-   a guard against external injection — only root writes `/opt/ai-tools/bin` (`0551 root:SANDBOX_GROUP`). `ai-tools-run`
-   re-validates it regardless, so a wrapper is never the only thing checking. The directory the link is read from is
-   `${AI_TOOLS_LAUNCHER_DIR:-/opt/ai-tools/bin}`, the hook [tests](tests.rule.md) lists: a value there moves which link
-   is read and not what it may resolve to, since the shape check and the shim's re-validation both stand.
+   validation is an integrity check against a misconfigured or compromised `ai-tools-launcher-symlink` root helper,
+   not a guard against external injection — only root writes `/opt/ai-tools/bin` (`0551 root:SANDBOX_GROUP`).
+   `ai-tools-run` re-validates it regardless, so a wrapper is never the only thing checking. The directory the link is
+   read from is `${AI_TOOLS_LAUNCHER_DIR:-/opt/ai-tools/bin}`, the hook [tests](tests.rule.md) lists: a value there
+   moves which link is read and not what it may resolve to, since the shape check and the shim's re-validation both
+   stand.
 6. **Print-and-exit short-circuit** — `--version`/`-v`/`--help`/`-h` as the *sole* argument skips the CWD gates
-   (backstop, allowlist, claim): such a run stays out of the working tree, so no project grant is implied. It still
-   launches the same validated binary confined as `SANDBOX_USER`, with the sandbox home as `WorkingDirectory`.
-7. **Protected-paths backstop, then the allowlist**, both on the `realpath -e`-canonicalized CWD. A session starts only
-   inside an allowed project and never in a CWD a `!` excluded line or a `%` disabled line covers. A canonical CWD
+   (backstop, allowlist, secret patterns, claim): such a run stays out of the working tree, so no project grant is
+   implied. It still launches the same validated binary confined as `SANDBOX_USER`, with the sandbox home
+   as `WorkingDirectory`.
+7. **Protected-paths backstop, then the allowlist**, both on the `realpath -e`-canonicalized CWD. A session starts
+   only inside an allowed project and never in a CWD a `!` excluded line or a `%` disabled line covers. A canonical CWD
    holding a control character is refused first (`MSG-P5X5`), the path printed in its C-locale `%q` form: the gate's
    refusals and screens print the CWD, a session can create such a name inside a project, and `projects claim` refuses
    the same paths, so no session could start there. Every allow entry is canonicalized before matching and the match is
    exact-or-`/`-prefixed, so a symlink or `..` component cannot smuggle a CWD past the gate and a sibling sharing a name
    prefix does not match; an exclusion is matched as written and as the real path the loader resolved for it,
    so an excluded path spelled through a symlink refuses the directory it names, a read the loader refuses refuses
-   the launch outright (`MSG-Z3Q6`, `MSG-D9R4`), wherever the CWD is under that file, and a match the library does not
-   make -- the matcher returning a status other than its 0 and 1 -- refuses it too (`MSG-T6U6`). The read and the match
-   are [ref-section-d2n3](providers.rule.md#ref-section-d2n3), and `ai-tools-chown` makes the same ones, so the launch
-   gate and the ownership handback agree on what is in-project. A CWD whose own mode has no group or other bit does not
-   start a session, since a claim leaves an owner-only mode as it is and refuses such a root ([cli](cli.rule.md)): one
-   inside a registry entry is refused next (`MSG-H2E2`), ahead of the claim guard and its finish-setup screen, and one
-   no entry lists reaches the setup menu without the claim, offering the clone, which leaves the source as it is,
-   and Cancel; that screen states the mode and what `projects clone` needs, since the clone is its one remedy. A mode
-   the operator cannot read leaves the CWD to the screens as they are.
-8. **Claim guard** — the project's ownership, label and `safe.directory` gaps, detected read-only.
+   the launch outright (`MSG-Z3Q6`, `MSG-D9R4`), wherever the CWD is under that file, and a match the library
+   does not make -- the matcher returning a status other than its 0 and 1 -- refuses it too (`MSG-T6U6`). The read
+   and the match are [ref-section-d2n3](providers.rule.md#ref-section-d2n3), and `ai-tools-chown` makes the same ones,
+   so the launch gate and the ownership handback agree on what is in-project. A CWD whose own mode has no group or other
+   bit does not start a session, since a claim leaves an owner-only mode as it is and refuses such a root
+   ([cli](cli.rule.md)): one inside a registry entry is refused next (`MSG-H2E2`), ahead of the claim guard and its
+   finish-setup screen, and one no entry lists reaches the setup menu without the claim, offering the clone,
+   which leaves the source as it is, and Cancel; that screen states the mode and what `projects clone` needs, since
+   the clone is its one remedy. A mode the operator cannot read leaves the CWD to the screens as they are.
+8. **Secret-patterns gate** — the invoking operator's `secret-patterns` file, loaded with its status checked, refuses
+   the launch (`MSG-G3J8`) where the loader refuses it, after the loader's line names the file and the reason, and names
+   the handback of the project; a library that does not load refuses too (`MSG-Q2K9`). It does not depend on `logger`.
+   Every helper that changes a tree refuses on the file of the project's operator
+   ([ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6)), so a session started on a refused one would leave its
+   files sandbox-owned; the gate reads that file where the invoking operator is the project's.
+9. **Claim guard** — the project's ownership, label and `safe.directory` gaps, detected read-only.
 
 The agent's launch hook then appends its arguments, and the launch ends
 in **`exec sudo -u SANDBOX_USER -g SANDBOX_GROUP -- /opt/ai-tools/bin/ai-tools-run`**, carrying exactly
@@ -116,8 +129,8 @@ symlinks to show it reaches the gates in this order.
 ## The `ai-tools-run` service shim (launch mechanics)
 
 `ai-tools-run` (`/opt/ai-tools/bin/ai-tools-run`, `0550 root:SANDBOX_GROUP`, not writable by the agent) is
-**`ai-tools-base`-owned and agent-agnostic**. One shim confines every agent, so an `ai-tools-agents-*` package ships
-only its wrapper, its manifest, and its session-env fragment, and inherits the single `%ai-ops` sudoers grant rather
+**`ai-tools-base`-owned and agent-agnostic**. One shim confines every agent, so an `ai-tools-agents-*` package ships its
+launcher symlink, its manifest and its session-env files, and inherits the single `%ai-ops` sudoers grant rather
 than adding one — the grant surface does not grow with the number of agents.
 
 The whole wrapper contract is two variables carried through sudo's `env_keep`: `AI_TOOLS_AGENT_EXEC` (the versioned
@@ -125,16 +138,17 @@ executable) and `AI_TOOLS_PROJECT_DIR` (the working directory). **No agent ident
 follows from the launcher name in the executable path, matched against the installed manifests, so the shim derives it
 rather than trusting it.
 
-The executable is re-validated on an **allowlist assembled from root-owned data**: it is accepted only
-at `${AI_TOOLS_RUN__NVM_DIR}/versions/node/<semver>/bin/<launcher>` — an exact `MAJOR.MINOR.PATCH` version directory
-and a single path component — **and** only when `<launcher>` is the `launcher` of an agent that `operator.conf` enables
-(see [providers](providers.rule.md)). A binary the sandbox account drops beside the launcher therefore cannot start
-a session, because no manifest claims it. A `..` component is refused before the match, and the resolution fails closed:
-with no enabled agent, the launch is refused. The same manifests decide what the toolchain may **hold**:
-before the executable is validated, the shim reads the tree for the package of any agent that is installed and not
-enabled (`ai_tools_toolchain__find_agent_residue`, [updater](updater.rule.md)) and refuses every launch while one is
-there (`MSG-H4E2`, the code the wrapper's residue gate defines), since that package's entrypoint stays executable at its
-real path from inside a session; the remedy it names is the provisioning run, which removes residue before it installs.
+The executable is re-validated on an **allowlist assembled from root-owned data**: it is accepted
+only at `${AI_TOOLS_RUN__NVM_DIR}/versions/node/<semver>/bin/<launcher>` — an exact `MAJOR.MINOR.PATCH` version
+directory and a single path component — **and** only when `<launcher>` is the `launcher` of an agent
+that `operator.conf` enables (see [providers](providers.rule.md)). A binary the sandbox account drops beside
+the launcher therefore cannot start a session, because no manifest claims it. A `..` component is refused
+before the match, and the resolution fails closed: with no enabled agent, the launch is refused. The same manifests
+decide what the toolchain may **hold**: before the executable is validated, the shim reads the tree for the package
+of any agent that is installed and not enabled (`ai_tools_toolchain__find_agent_residue`, [updater](updater.rule.md))
+and refuses every launch while one is there (`MSG-H4E2`, the code the wrapper's residue gate defines), since
+that package's entrypoint stays executable at its real path from inside a session; the remedy it names is
+the provisioning run, which removes residue before it installs.
 
 **What is checked is what is exec'd.** That validated path is the versioned launcher *symlink*; the file `execve`
 transitions on is what it resolves to. The shim resolves it once, requires the target to stay inside the **same semver
@@ -148,15 +162,25 @@ atime and mtime, never ctime).
 
 **The entrypoint pin is compared in the same breath**, because that is the one place where hashing the file and starting
 it are adjacent. The pin is what root recorded after verifying this entrypoint against the checksum its vendor signed,
-in a directory this account cannot write (see [updater](updater.rule.md)); a **mismatch** means the binary changed after
-it was verified, and refuses the launch unconditionally. The refusal is worded from root's stale mark beside the pin: a
-mark reading `release-unverified` whose checksum is the launched binary's names the release the reconcile could not
-verify (`MSG-P9G4`), and every other mismatch names a changed binary (`MSG-H7S2`). An **unpinned** entrypoint is a
-different fact and launches normally — it is equally the state of an air-gapped host, one whose vendor published no
-manifest for the installed release, and one that has not reconciled yet — unless `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY`
-declares otherwise, the same operator-asserts-intent shape as `AI_TOOLS_REQUIRE_SELINUX`. The verdict rides the
-per-launch audit line. That line also carries `pin_dir=override`, and not the path, for a launch whose caller set
-`AI_TOOLS_ENTRYPOINT_PIN_DIR` to a non-empty value, the root-only test hook that moves the directory the pin is read
+in a directory this account cannot write (see [updater](updater.rule.md)); a **mismatch** means the binary changed
+after it was verified, and refuses the launch unconditionally. The refusal is worded from root's stale mark beside
+the pin: a mark reading `release-unverified` whose checksum is the launched binary's names the release the reconcile
+could not verify (`MSG-P9G4`), and every other mismatch names a changed binary (`MSG-H7S2`). An **unpinned** entrypoint
+is a different fact and launches normally — it is equally the state of an air-gapped host, one whose vendor published
+no manifest for the installed release, and one that has not reconciled yet — unless `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY`
+declares otherwise, the same operator-asserts-intent shape as `AI_TOOLS_REQUIRE_SELINUX`. A match and `unpinned` are
+the verdicts that start a session, and every other verdict refuses at every setting: a pin standing over an entrypoint
+this account cannot hash (`MSG-G5R6`), which on a DAC-only host the account can bring about by setting its own binary
+unreadable, so the refusal names the root reconcile that reads the bytes and then the replacement; a pin this account
+cannot read, or one under a directory it cannot search (`MSG-X8E4`), which the launch cannot tell from a pin that would
+read a mismatch, so the refusal names the reconcile that rewrites it and the layout reconcile; and a verdict the shim
+does not name (`MSG-U9Q8`). A verifier library that does not load does not leave a verdict to start a session
+on, and refuses at every setting (`MSG-G7N3`), naming the reinstall of `ai-tools-base`; the shim keeps the status of its
+first load of the library, since the library's include guard makes a later load of a failed one return 0. A verdict
+counts only at the status the library's contract gives it, so a check that prints a launch verdict and fails refuses
+as a verdict the shim does not name. The verdict rides the per-launch audit line. That line also carries
+`pin_dir=override`, and not the path, for a launch whose caller set `AI_TOOLS_ENTRYPOINT_PIN_DIR` to a non-empty value,
+the root-only test hook that moves the directory the pin is read
 from ([ref-section-b4y9](tests.rule.md#ref-section-b4y9)); sudoers does not keep the name, so a launch through `sudo`
 does not carry the field.
 
@@ -164,7 +188,9 @@ That re-check **narrows** the window a concurrent same-uid process would have to
 to the `systemd-run` round trip; it does not close it. Only an exec root the agent cannot write does —
 which under SELinux already holds, so there is no swap to observe there (see
 [ref-section-w4z6](confinement.rule.md#ref-section-w4z6)). The re-check is for the **DAC-only** deployment, where it is
-the only observer of one.
+the only observer of one. On an enforcing host a launch that names the session's context on its unit
+([confinement](confinement.rule.md)) fails the exec of an entrypoint relabelled after the re-check, and the unit
+does not start; a launch whose manager domain was not read, without the requirement, does not name it.
 
 It then wraps the session in a transient systemd *service* unit (`systemd-run --user --pty`) before exec'ing
 the versioned binary. The service runs in `SANDBOX_USER`'s systemd user instance, kept alive by `loginctl enable-linger`
@@ -193,15 +219,15 @@ sessions and `/etc/systemd/user/<account>-.service.d/` to every agent's; a drop-
 drop-ins load after the transient unit's own definition. `nvm-update.service` carries a profile of its own
 ([updater](updater.rule.md)).
 
-**Environment is an explicit allowlist.** The user manager spawns the service with its own environment, not
-`ai-tools-run`'s, so a variable of the caller's crosses into the session only when it is named. The session starts
+**Environment is an explicit allowlist.** The user manager spawns the service with its own environment,
+not `ai-tools-run`'s, so a variable of the caller's crosses into the session only when it is named. The session starts
 from the manager's environment — `HOME`, `PATH`, `LANG`, the `XDG_*` set and `DBUS_SESSION_BUS_ADDRESS` among it —
 which the manager builds from root-owned inputs, not from the caller. `ai-tools-run` forwards only terminal-, locale-,
 and connectivity-shaping variables **by name** (`FORWARDED_ENVIRONMENT_VARIABLES`: `TERM`/`COLORTERM`,
-the `LANG`/`LANGUAGE`/`LC_*` set, `XDG_RUNTIME_DIR`, and the upper- and lower-case proxy vars) via `--setenv=NAME`,
-so a value never reaches the command line. The operator's secrets (`ANTHROPIC_API_KEY`, `AWS_*`, `SSH_AUTH_SOCK`, …)
-stay out of the session by construction, independent of sudo's `env_reset`/`env_keep`. To share a variable deliberately,
-add its name to that array.
+the `LANG`/`LANGUAGE` pair, `LC_ALL` and the `LC_*` categories the array names, `XDG_RUNTIME_DIR`, and the upper-
+and lower-case proxy vars) via `--setenv=NAME`, so a value never reaches the command line. The operator's secrets
+(`ANTHROPIC_API_KEY`, `AWS_*`, `SSH_AUTH_SOCK`, …) stay out of the session by construction, independent of sudo's
+`env_reset`/`env_keep`. To share a variable deliberately, add its name to that array.
 
 It **pins** three things itself: `HOME=/opt/ai-tools`, `SHELL=/usr/bin/bash`, and a controlled `PATH`, so the session's
 identity and shell tooling are the sandbox's rather than whatever the operator's login carries. `HOME` stays
@@ -218,8 +244,9 @@ the session's is assembled apart from it and handed to the unit. `tests/integrat
 shim under a `PATH` led by recorders, and the static read and the boundary half are the helpers'
 ([tests](tests.rule.md)).
 
-Everything **agent-specific** — a config directory, a compile cache, an autoupdater switch — is pinned by that agent's
-own session-env fragment rather than here, so the shim stays agent-agnostic (see [providers](providers.rule.md),
+Everything **agent-specific** is set by that agent's own files rather than here — a config directory, a compile cache
+and an autoupdater switch by its pins file, `<name>.pins.env.sh`, and the endpoint and the system prompt's content check
+by its session-env fragment — so the shim stays agent-agnostic (see [providers](providers.rule.md),
 and [agent-claude-code](agent-claude-code.rule.md) for the pins Claude Code makes and why each is load-bearing).
 
 **Enabled providers extend that allowlist, and they are its only extension.** Every enabled provider — each integration
@@ -233,11 +260,16 @@ which variable belongs in which file, the manifests, the enablement rules, and t
 in [providers](providers.rule.md).
 
 Two launch-side consequences: PATH is **assembled and emitted once**, after the fragments run, so the base tiers
-(root-owned, least-writable first) always precede any addition; and the fragments and pins are sourced **as
-`SANDBOX_USER`, before the unit is created**, which is why each file — and the directory holding it, and the libraries
-doing the sourcing — must be root-owned and non-group-writable. A failing check skips that file and logs it;
-an installed-but-disabled provider contributes neither a fragment nor pins. Fragments and pins are additive,
-so a skipped one costs the session that provider's environment and leaves every property in this section intact.
+(root-owned, least-writable first) always precede any addition; and the fragments and pins are sourced
+**as `SANDBOX_USER`, before the unit is created**, which is why each file — and the directory holding it,
+and the libraries doing the sourcing — must be root-owned and non-group-writable. A failing check refuses the launch
+(`MSG-A5Z2`), naming the owner and mode the predicate read, since a fragment carries what the operator configured
+for its provider. The predicate reads owner and mode alone, so the shim also refuses (`MSG-B9Y2`) a directory it
+cannot search and a file it cannot read, where every fragment would otherwise read as absent, and refuses (`MSG-M8Z9`)
+a `session-env.d` that does not exist or is not a directory, for the same reason. A file its provider's manifest
+declares (`session_env`, `session_pins`) and the directory does not hold refuses the launch (`MSG-H3E6`), and so does
+a declaration the shim cannot read as `yes` or `no` (`MSG-C8T4`); an installed-but-disabled provider contributes
+neither a fragment nor pins.
 
 **A session launch empties the caches a running session uses, when they are due.** Before the last-moment re-check,
 `ai-tools-run` loads `cache-cleanup.lib.sh` and calls `ai_tools_cache_cleanup__remove_due_groups` in its own process,
@@ -260,11 +292,12 @@ as an `EXIT` trap before the launch, so it also runs on an interrupted shim.
 session-end sweep alike — runs over `/run/ai-tools/handback.sock`. If it is down, every `CHOWN` fails and the tree
 silently rots into "dubious ownership". Before launch (when a project directory is set — a bare `--version`/`--help` run
 writes to no project), the shim checks the socket and, if absent, emits a framed NOTICE naming the fix
-(`systemctl enable --now ai-tools-handback.socket`, then `atr projects handback <project>`) and **proceeds**. This is
-not a confinement boundary — DAC, `ai_tools_t`, and the project `user:<operator>` ACL keep the operator's access intact
-regardless — so a down socket warns rather than refusing the launch (refusing would trade availability
+(`sudo systemctl enable --now ai-tools-handback.socket`, then `atr projects handback <project>`) and **proceeds**. This
+is not a confinement boundary — DAC, `ai_tools_t`, and the project `user:<operator>` ACL keep the operator's access
+intact regardless — so a down socket warns rather than refusing the launch (refusing would trade availability
 for a non-security convenience). The session-end sweep re-checks the socket and, when it is down, skips the walk
-and records the stranded count rather than a tally of failed calls (see [handback-bridge](handback-bridge.rule.md),
+and logs one journal line saying the project's files stay `SANDBOX_USER`-owned and naming the reclaim command, rather
+than a tally of failed calls (see [handback-bridge](handback-bridge.rule.md),
 [ownership-and-hooks](ownership-and-hooks.rule.md)).
 
 **An operator-side pre-launch service warning (wrapper-side).** Before the final `exec`, the wrapper runs one more
@@ -273,8 +306,8 @@ warns about a down **system** service the wrapper owns, currently the `ai-tools-
 down a post-upgrade launch fail-closes on a mislabelled entrypoint, so surfacing it *before* the next Node bump is
 the point. The registry marks each service with a `preflight` — `ai-tools-handback.socket` is `shim` (the socket NOTICE
 owns it, so the wrapper does **not** repeat it), `ai-tools-relabel.path` is `wrapper` — so the two preflights partition
-the units and never double-warn. This is best-effort and non-blocking like the socket check: a health warning is not
-a security gate, so a missing `services.lib.sh` skips the warning rather than failing the launch closed (unlike
+the units and never double-warn. This is best-effort and non-blocking like the socket check: a health warning
+is not a security gate, so a missing `services.lib.sh` skips the warning rather than failing the launch closed (unlike
 the `safe-paths` load, which does), and a healthy host stays silent. The print-and-exit path exec'd earlier, so a bare
 `--version`/`--help` never triggers it.
 
@@ -288,11 +321,11 @@ by `atr projects claim`, which does not close this one. The print-and-exit path 
 [ref-section-t8k3](dotnet.rule.md#ref-section-t8k3).
 
 **A secret-pattern drift line (wrapper-side, journald only).** Beside those two, the wrapper logs once per launch
-how the operator's own `secret-patterns` file differs from the shipped baseline, and names a file the loader cannot
-read. The wrapper runs as the operator, so it is the one point per session where that file is readable and the record is
-attributable to a launch; the line is a record and not a launch decision, so it goes to the journal and never
-the terminal, and a missing library or `logger` skips it. What the comparison is for, and what an unreadable file does
-to the operator's helpers, is [ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6).
+how the operator's own `secret-patterns` file differs from the shipped set, over the set the secret-patterns gate
+loaded, naming the shipped lines the file drops up to its cap, with their count. The wrapper runs as the operator, so it
+is the one point per session where that file is readable and the record is attributable to a launch; the line is
+a record and not a launch decision, so it goes to the journal and never the terminal, and an absent `logger` skips it.
+What the comparison is for is [ref-section-h4j6](secret-handling.rule.md#ref-section-h4j6).
 
 **`WorkingDirectory` is the validated project directory.** A transient unit defaults its cwd to `/`. The wrapper exports
 the realpath'd, allowlist- and claim-validated project directory as `AI_TOOLS_PROJECT_DIR`, carried through sudo
@@ -318,9 +351,9 @@ Terminal replies printed over the agent's own banner are a different thing, and 
 `^[[?6c` or `^[[?1;…c` (a Primary Device Attributes reply, `ESC [ c` being the query), `^[P>|…^[\` (an XTVERSION reply),
 and `^[[I` (a focus-in report). systemd 257 sends none of those queries. Claude Code sends them itself as its
 terminal-capability probe, and a reply is echoed by the line discipline when it lands while the session tty is still
-in cooked mode; the banner is static output, so the echo stays until a full repaint (a resize) redraws it. The shim does
-not run a query of its own before the launch, and no hook or library of this project changes tty state. It is cosmetic
-and the agent's own, and the launch path does not work around it.
+in cooked mode; the banner is static output, so the echo stays until a full repaint (a resize) redraws it. The shim
+does not run a query of its own before the launch, and no hook or library of this project changes tty state. It is
+cosmetic and the agent's own, and the launch path does not work around it.
 
 ## An agent entrypoint started from inside a session <a id="ref-section-f2p3"></a>
 
@@ -361,20 +394,23 @@ ordinary work for codex and for claude-code alike.
 What the route defeats is the sentence that a session is started by an operator in an approved project. **The kernel
 records it.** The core policy module carries `auditallow ai_tools_t ai_tools_exec_t:file execute_no_trans;` beside
 the grant, so the kernel writes an AVC `granted` record for each exec the grant permits — and only for those: a session
-launch enters the domain through `entrypoint` and the domain transition, a different permission, so a launch is not
-recorded and the record does not need telling apart from one. The rule is part of the policy, so a reload —
+launch enters the domain through `entrypoint` and the domain transition, a different permission, so a launch
+is not recorded and the record does not need telling apart from one. The rule is part of the policy, so a reload —
 `semodule -i`, and every `semanage fcontext` a claim or a relabel writes — replaces it with itself; a syscall audit rule
 keyed on the same two labels is not the detector, because the kernel treats an LSM field it can no longer evaluate
 as a match and such a rule degrades at the first reload to recording every `execve` on the host. `ai-tools audit` reads
-the records back ([cli](cli.rule.md)): it resolves each exec'd file to an agent through the installed manifests'
-`entrypoint_fcontext`, then counts rather than itemizes the one ordinary case — a record carrying a bare `argv0`
-into an agent's own entrypoint, which is that agent dispatching a tool it bundles. Everything else is a finding.
-The trail is the kernel's, so the session can neither suppress a record nor add one, and what the record does **not**
-establish is who called `execve`: a caller chooses its own `argv0`, so the split is a noise filter over evidence that is
-written either way. The rest is unchanged — the child still runs in the parent's unit, so the launch line
-and the handbacks carry the parent's identity. An agent that has met the wrapper's refusal in its session declines
-the real path on the shipped orientation's conduct rule ([ref-section-g6c4](../../CLAUDE.md#ref-section-g6c4)); one
-that has not, runs it. That is conduct, not a control.
+the records back ([cli](cli.rule.md)): it resolves each exec'd file to an agent through the entrypoint patterns
+the installed manifests declare (`entrypoint_fcontext`, `entrypoint_link_fcontext`), then counts rather than itemizes
+the one ordinary case — a record carrying a bare `argv0` into an agent's own entrypoint, which is that agent dispatching
+a tool it bundles. Everything else is a finding. The trail is the kernel's, so the session can neither suppress a record
+nor add one, and what the record does **not** establish is who called `execve`: a caller chooses its own `argv0`,
+so the split is a noise filter over evidence that is written either way. The record follows the type of the file exec'd:
+the `auditallow` is on `ai_tools_exec_t`, and the domain reads an entrypoint and executes the files of `ai_tools_home_t`
+it writes, so a copy of an entrypoint that a session places in an agent's config directory carries that second type
+and runs without a record, and `atr audit` does not name an agent for it. The rest is unchanged — the child still runs
+in the parent's unit, so the launch line and the handbacks carry the parent's identity. An agent that has met
+the wrapper's refusal in its session declines the real path on the shipped orientation's conduct rule
+([ref-section-g6c4](../../CLAUDE.md#ref-section-g6c4)); one that has not, runs it. That is conduct, not a control.
 
 ## Operator-configured launch inputs
 
@@ -383,14 +419,16 @@ An agent that needs launch-time arguments of its own declares `launch_hook=yes` 
 the seam's contract is [providers](providers.rule.md)'s. `ai_tools_launch_wrapper__append_agent_args` runs it
 after the gates and appends what it returns ahead of the operator's `"$@"`. The hook is sourced into the operator's own
 process, so only a declared hook is read, and only while the file and `launch.d` pass `ai_tools_conf__is_trusted`;
-a declaration other than `yes` or `no`, a hook that is missing, untrusted or does not define the function refuses
-(`MSG-G9H2`), and a hook that returns non-zero refuses (`MSG-G5V4`). The directory is a constant with no environment
-override, so no caller redirects which code the wrapper sources.
+a manifest without the key reads as no hook, while a declaration other than `yes` or `no`, the empty one included,
+a manifest the field read cannot take as trusted data, and a hook that is missing, untrusted or does not define
+the function refuse (`MSG-G9H2`), and a hook that returns non-zero refuses (`MSG-G5V4`). The directory is a constant
+with no environment override, so no caller redirects which code the wrapper sources.
 
 These inputs are **not confinement**, so they take a distinct fail-closed tier from the confinement libraries
 (`safe-paths`/`conf`/`msg`, which fail *every* launch closed): an unconfigured host launches untouched, while
 a configured-but-unhonourable input **refuses the launch** rather than silently reverting to the default the operator
-did not ask for. Whatever the input, the enforced property is that its sources are root-owned and pass
+did not ask for, as does a configuration file the resolver cannot read, which leaves whether the input is configured
+unknown. Whatever the input, the enforced property is that its sources are root-owned and pass
 `ai_tools_conf__is_trusted`, so the sandbox can neither set one nor plant a file a resolver would honour.
 
 Claude Code's two — a custom system prompt (its launch hook) and a custom API endpoint (resolved sandbox-side in its
@@ -415,9 +453,9 @@ to generate:
 The two are the **session lifecycle**, which is what scopes the drop-in: one rule starts a session and one ends every
 session, and a privileged operation that is neither belongs outside this file.
 
-The first rule **drops** privilege to the lower-privileged `SANDBOX_USER`; the agent runs *as* `SANDBOX_USER`, which is
-not in `ai-ops` and has no rule of its own, so it can invoke neither. `ai-tools-run` is a fixed-path target (no glob);
-the versioned binary is exec'd by `ai-tools-run` after it re-validates `AI_TOOLS_AGENT_EXEC`.
+The first rule **drops** privilege to the lower-privileged `SANDBOX_USER`; the agent runs *as* `SANDBOX_USER`,
+which is not in `ai-ops` and has no rule of its own, so it can invoke neither. `ai-tools-run` is a fixed-path target
+(no glob); the versioned binary is exec'd by `ai-tools-run` after it re-validates `AI_TOOLS_AGENT_EXEC`.
 
 The second rule runs **as root**: `ai-tools stop` terminates every running agent session, which means signalling
 the sandbox account's cgroups. It is scoped by a **fixed, non-glob path** plus the trailing `""` that pins it
@@ -439,8 +477,8 @@ a reconcile the two root-side routes already perform without them.
 
 `SANDBOX_USER` does not hold any sudo rights in this file. Two `ai-tools-run` preflights enforce the account boundary
 the sudoers model assumes: it refuses to launch unless it runs **as** `SANDBOX_USER` (a direct or sudo invocation
-landing as root or another user fails closed), and it refuses if `SANDBOX_USER` is ever a member of `ai-ops` (so
-the sandbox account can never hold the operator grant). See the security-model invariants in `CLAUDE.md`.
+landing as root or another user fails closed), and it refuses if `SANDBOX_USER` is ever a member of `ai-ops`
+(so the sandbox account can never hold the operator grant). See the security-model invariants in `CLAUDE.md`.
 
 A launch from inside an unprivileged user namespace is refused twice over, before any trust read: its map does not carry
 host root, so the library-directory gate reads that directory as owned by the overflow uid `65534` and refuses,
@@ -459,25 +497,25 @@ for re-validation; `AI_TOOLS_PROJECT_DIR` carries the validated project director
 
 The registry is `~/.config/ai-tools/project-registry`, and `allowed-projects` in its place while a host upgraded
 from a release that wrote it has not run `atr admin system post-upgrade`; `ai_tools_conf__resolve_registry` picks
-the file for both consumers, and the wrapper reads the operator's own file under `${HOME}` alone, not
-the `AI_TOOLS_ALLOWLIST` test hook. An excluded (`!`) and a disabled (`%`) line are exclusions and override the allow
-of an enclosing project. A line naming the same directory as an entry of another sign is read by the file's grammar:
-a format 1.0 file refuses the pair, and a legacy `allowed-projects` keeps the exclusion winning
+the file for both consumers, and the wrapper reads the operator's own file under `${HOME}` alone,
+not the `AI_TOOLS_ALLOWLIST` test hook. An excluded (`!`) and a disabled (`%`) line are exclusions and override
+the allow of an enclosing project. A line naming the same directory as an entry of another sign is read by the file's
+grammar: a format 1.0 file refuses the pair, and a legacy `allowed-projects` keeps the exclusion winning
 ([ref-section-d2n3](providers.rule.md#ref-section-d2n3)). The wrapper refuses to launch with an excluded CWD,
 and `ai-tools-chown` skips ownership restoration on excluded paths. One loader and one matcher in `conf.lib.sh` keep
 the two in sync: an excluded path covers the path it matches and its contents, a glob included
-(`ai_tools_conf__find_covering_path`), a glob-free exclusion covers its real path as well where the loader follows the
-link, and a read the loader refuses — a link the sandbox account can change (`MSG-Z3Q6`), or a line the grammar does not
-recognise or two signs on one directory (`MSG-D9R4`, after the library's line) — leaves neither consumer allowing a path
-under that file ([ref-section-d2n3](providers.rule.md#ref-section-d2n3)).
+(`ai_tools_conf__find_covering_path`), a glob-free exclusion covers its real path as well where the loader follows
+the link, and a read the loader refuses — a link the sandbox account can change (`MSG-Z3Q6`), or a line the grammar
+does not recognise or two signs on one directory (`MSG-D9R4`, after the library's line) — leaves neither consumer
+allowing a path under that file ([ref-section-d2n3](providers.rule.md#ref-section-d2n3)).
 
 **The refusal is worded from the kind of the line that matched**, which the loader returns beside each exclusion, since
 the way back differs: a `%` line naming the CWD is a disabled project, and the refusal names
 `atr projects enable <path>`; a `!` line naming it is an excluded path wherever it sits, and the remedy is to edit
 that line; a line covering the CWD from an ancestor names the line, with the re-enable of the disabled project
 or the edit of the excluded line as its remedy. All of them refuse identically. On a legacy `allowed-projects` a `!`
-line naming the CWD is refused as an excluded path with the migration named beside it, since an earlier release wrote
-a disabled project that way and the migration copies the line unchanged.
+line naming or covering the CWD is refused as an excluded path with the migration named beside it, since an earlier
+release wrote a disabled project that way and the migration copies the line unchanged.
 
 ## PATH ordering
 
@@ -532,9 +570,9 @@ so an unreadable probe asks or reports rather than refusing, the opposite direct
 in [CLAUDE.md](../../CLAUDE.md)'s security model.
 
 A reading of **another** account is taken from a login shell of that account (`runuser`, bounded by a timeout, as root):
-only its own init files can say what its sessions get, and grepping them answers for the guard line rather than
-for the ordering — which is exactly the distinction the `wired`-and-still-`shadowed` case turns on, where the line is
-present and something after it prepends to PATH. A reading of **this** shell does not need any privilege, which is
+only its own init files can say what its sessions get, and grepping them answers for the guard line rather
+than for the ordering — which is exactly the distinction the `wired`-and-still-`shadowed` case turns on, where the line
+is present and something after it prepends to PATH. A reading of **this** shell does not need any privilege, which is
 why `atr status` makes it: the CLI runs in the operator's own login shell, so `command -v` there resolves what typing
 the name would run. The launcher name is accepted only in a launcher's own charset before it reaches that command,
 and the answer only as an absolute path with no whitespace or control byte. An accepted answer is compared
@@ -569,14 +607,20 @@ wired account with a line that succeeds and an ordering that stops applying, wit
 The library therefore records the fragment's **former name** and repoints it, the same shape the SELinux group registry
 uses for a renamed module ([confinement](confinement.rule.md)): `install.sh` repoints each enrolled operator's two init
 files in the step that moved the file, the base package's `%post` does the same on an upgrade, and `operators add`
-repoints before it reads. The `%post` prints one line per file it rewrote, so a host with no such line stays silent,
-and then names each operator whose home it could not read or write, with the `operators add` command that rewrites
-the line behind its confirm. No answer is asked for on that path: the edit is the same bounded token replacement
-wherever it runs, so an upgrade completes it without the operator present.
+repoints before it reads. The `%post` prints one line per file it rewrote, and then names each operator the ordering
+is not settled for, with the step that ends it: a guard line still naming the former path, a home or an init file it
+could not read, and a write that failed each take `operators add`; an init file that is a symbolic link takes an edit
+of its target, since the repoint does not write through a link and `operators add` leaves one as it is where the other
+init file is wired. A link is read as the account it belongs to and is named only where its target needs that edit
+or could not be read. An operator with a failed write is named from the repoint's own outcome, with every file it failed
+on. A host where every line is settled prints none of this. No answer is asked for on that path: the edit is the same
+one-line replacement wherever it runs, so an upgrade completes it without the operator present.
 
-That is the one edit this project makes to an operator's shell init without asking, and what bounds it is that it is not
-a merge: it replaces one path token, inside a line this project wrote, naming a file this project moved. It does not add
-a line or remove one, it leaves a file naming neither path byte-identical, and it rewrites through the existing inode
-so the file keeps the owner and mode its account gave it. It does not write a sidecar: the fragment ships root-owned
-and the package replaces it, and the deduplication and ordering it performs are unchanged, so the repointed line behaves
-as the old one did.
+That is the one edit this project makes to an operator's shell init without asking, and what bounds it is one line:
+the guard line as `operators add` wrote it under the former name, matched whole, becomes the line it writes today. It
+does not add a line or remove one. The two names are of one length, so the line is written over itself in place:
+the file is not truncated, no other byte is written, a write that fails leaves the file at its length, and the inode
+stays with the owner, mode, ACL and links its account gave it. A later rename to a name of another length needs another
+write, which `tests/unit/path-order.sh` fails on until it has one. It does not write a sidecar: the fragment ships
+root-owned and the package replaces it, and the deduplication and ordering it performs are unchanged, so the repointed
+line behaves as the old one did.

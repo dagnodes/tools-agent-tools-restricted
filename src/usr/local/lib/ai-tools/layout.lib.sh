@@ -3,9 +3,9 @@
 # /usr/local/lib/ai-tools/layout.lib.sh
 # The installed layout as one table: every path this project installs or creates on a host, with the owner, mode and ACL
 # each is expected to carry, the reader that says what each carries now, and the record stream
-# `ai-tools-admin system layout --check` writes from it. Sourced (never executed) by ai-tools-admin
-# and tests/integration/perms.sh, as root. The entry grammar, the reading per field, and the guarantees the reconcile
-# rests on are layout.rule.md's.
+# `ai-tools-admin system layout --check` writes from it. Sourced (never executed), as root, by ai-tools-admin,
+# the dotnet admin command, install.sh, tests/integration/perms.sh and tests/boundary/access.sh, and by the layout unit
+# tests. The entry grammar, the reading per field, and the guarantees the reconcile rests on are layout.rule.md's.
 #
 # A declared entry is one line of _AI_TOOLS_LAYOUT__STATIC_ENTRIES, seven TAB-separated fields:
 #
@@ -50,7 +50,7 @@ source "${_ai_tools_layout__library_dir}/project-permissions.lib.sh" || return 1
 source "${_ai_tools_layout__library_dir}/log.lib.sh" || return 1
 unset _ai_tools_layout__library_dir
 for _ai_tools_layout__required in ai_tools_conf__is_trusted ai_tools_conf__read_list ai_tools_conf__resolve_registry \
-        ai_tools_conf__is_portable_name_valid \
+        ai_tools_conf__is_portable_name_valid ai_tools_conf__find_sidecar_path \
         ai_tools_conf__read_untrusted_reason ai_tools_conf__read_unreadable_reason \
         ai_tools_providers__read_agent_manifest_field ai_tools_control_plane__is_agent_config_dir_valid \
         ai_tools_records_base__read_subject_type ai_tools_records_base__read_subject_attributes \
@@ -113,8 +113,8 @@ _ai_tools_layout__populate_static_entries() {
     # ── ai-tools-base ── The root helpers: 0750 root:root, so a non-root account cannot list the directory or run
     # a helper; the CLI and the handback daemon reach each one at its fixed path as root.
     _ai_tools_layout__append_static_entry "${libexec}"                 directory root:root 0750 - "${base}" files
-    for helper in chown setgid setfacl unclaim lockdown relabel relabel-tree safedir reclaim allowlist audit stop admin \
-        handback; do
+    for helper in chown setgid setfacl unclaim lockdown secrets relabel relabel-tree safedir reclaim allowlist audit stop \
+        admin handback; do
         _ai_tools_layout__append_static_entry "${libexec}/ai-tools-${helper}" file root:root 0750 - "${base}" files
     done
     # The sudo-PATH links: sudoers secure_path on stock EL excludes /usr/local/sbin, so `sudo <name>` resolves here.
@@ -138,10 +138,13 @@ _ai_tools_layout__populate_static_entries() {
     _ai_tools_layout__append_static_entry "${bash_completions}/atr" file root:root 0644 - "${base}" files
     _ai_tools_layout__append_static_entry "${bash_completions}/ai-tools" link root:root 0777 - "${base}" files
     _ai_tools_layout__append_static_entry "${bash_completions}/ai-tools-admin" link root:root 0777 - "${base}" files
-    # The library directory: world-execute lets an operator outside the sandbox group source a library by path without
-    # listing the directory. Every library is 0644: shipped logic, so read is open and root-only write is the boundary.
+    # The library directory: world-execute lets an operator outside the sandbox group source a library by path
+    # without listing the directory. Every library is 0644: shipped logic, so read is open and root-only write is
+    # the boundary. Both launch tiers refuse while the directory is not root's alone, ahead of their first source, so it
+    # is a boundary
+    # row.
     _ai_tools_layout__append_static_entry "${lib}"                     directory root:"${sandbox_group}" 0751 - \
-        "${base}" files
+        "${base}" files,boundary
     for library in log msg skip-dirs session-sweep owner-only project-permissions relabel secret-patterns operator \
             control-plane managed-assets safe-paths launch-wrapper confinement npm-verify openpgp entrypoint-verify \
             assets-verify assets conf settings-merge providers ancestor-config sandbox-exec sessions toolchain \
@@ -216,7 +219,7 @@ _ai_tools_layout__populate_static_entries() {
         files,ghost
     # The operation logs: the sandbox account can neither read nor tamper with the trail.
     _ai_tools_layout__append_static_entry /var/log/ai-tools            directory root:root 0700 - "${base}" files
-    for log in chown setgid setfacl symlink lockdown relabel handback install layout; do
+    for log in chown setgid setfacl symlink lockdown secrets relabel handback install layout; do
         _ai_tools_layout__append_static_entry "/var/log/ai-tools/${log}.log" file root:root 0600 - "${base}" files,ghost
     done
     # The control plane, at the modes control-plane.lib.sh declares.
@@ -233,6 +236,7 @@ _ai_tools_layout__populate_static_entries() {
     _ai_tools_layout__append_static_entry /usr/share/ai-tools/audit/ai-tools-cmd.rules.example file root:root 0644 - \
         "${base}" \
         files,optional
+    _ai_tools_layout__append_static_entry /usr/share/ai-tools/secret-patterns file root:root 0644 - "${base}" files
     # Created at runtime by the scriptlet and the installer, not rpm-owned, so an erase keeps them.
     _ai_tools_layout__append_static_entry "${CP_HOME}/.gitconfig"      file root:"${sandbox_group}" 0644 - "${base}" -
     _ai_tools_layout__append_static_entry "${CP_HOME}/.gitignore"      file root:"${sandbox_group}" 0640 - "${base}" -
@@ -398,16 +402,15 @@ _ai_tools_layout__is_permission_within() {
 }
 
 # _ai_tools_layout__is_entry_valid <entry> static|dynamic : pure. 0 when <entry> is a well-formed row
-# of that provenance: seven TAB-separated fields; an absolute normalized path (a static one of printable ASCII without
-# whitespace, `\` or a glob character; a dynamic one carries an operator's home as the account database spells it);
-# a subject-type of file, directory or link; an owner `user:group`, a static row's names in [a-z_][a-z0-9_-]*
-# and a dynamic row's each a name ai_tools_conf__is_portable_name_valid accepts, the grammar enrolment holds
-# an account name to; a four-digit octal mode, 0777 on a link; an ACL
-# of named entries whose bits do not exceed the mode's group bits, at most one named user and one named group per block
-# (so the text compares in getfacl's order), a default block on a directory alone, `-` on a link; a static package
-# with a sentinel, or a comma list of them on a directory alone, and `-` for a dynamic row; flags `-` or a non-empty
-# list from the set, config or ghost beside files alone, compressed on a file alone. Prints the reason on stdout
-# and returns 1 otherwise.
+# of that provenance: seven TAB-separated fields; an absolute normalized path (a static one of printable ASCII
+# without whitespace, `\` or a glob character; a dynamic one carries an operator's home as the account database spells
+# it); a subject-type of file, directory or link; an owner `user:group`, a static row's names in [a-z_][a-z0-9_-]*
+# and a dynamic row's each a name ai_tools_conf__is_portable_name_valid accepts, the grammar enrolment holds an account
+# name to; a four-digit octal mode, 0777 on a link; an ACL of named entries whose bits do not exceed the mode's group
+# bits, at most one named user and one named group per block (so the text compares in getfacl's order), a default block
+# on a directory alone, `-` on a link; a static package with a sentinel, or a comma list of them on a directory alone,
+# and `-` for a dynamic row; flags `-` or a non-empty list from the set, config or ghost beside files alone, compressed
+# on a file alone. Prints the reason on stdout and returns 1 otherwise.
 _ai_tools_layout__is_entry_valid() {
     local entry="$1" provenance="$2" path subject_type owner mode acl packages flags rest acl_entry flag package
     local group_bits perm tag candidate known
@@ -797,8 +800,8 @@ _ai_tools_layout__append_dynamic_entries() {
 
 # ai_tools_layout__list_entries : print every entry that applies on this host, the static and the dynamic rows sorted
 # together by path in the C locale so a parent precedes every path under it, then an `error` line for each input
-# that could not be read. Returns 0 when discovery was complete, 1 when it printed an `error` line, and 2 without
-# printing when the table did not validate.
+# that could not be read. Returns 0 when discovery was complete, 1 when it printed an `error` line, and 2
+# without printing when the table did not validate.
 ai_tools_layout__list_entries() {
     [[ -z "${AI_TOOLS_LAYOUT__DECLARATION_ERROR}" ]] || return 2
     local _layout_list_sorted _layout_list_line
@@ -820,10 +823,11 @@ ai_tools_layout__list_entries() {
 
 # ai_tools_layout__read_entry_lines <array-var> : the entry set into the caller's indexed array, read as a collector
 # (records.rule.md): ai_tools_layout__list_entries run through ai_tools_records_base__read_collector, which returns its
-# lines and its status. A status the lines do not account for appends one `error` line naming it -- status 1 with no
-# `error` line among them, or any status other than 0 and 1 -- so an enumerator that ended on a shell error or a signal
-# reads as an incomplete discovery and never as a complete smaller set. Returns the enumerator's status, and 2 without
-# writing while the table did not validate or when the name is refused as read_entry_state or the reader refuses one.
+# lines and its status. A status the lines do not account for appends one `error` line naming it -- status 1
+# with no `error` line among them, or any status other than 0 and 1 -- so an enumerator that ended on a shell error
+# or a signal reads as an incomplete discovery and never as a complete smaller set. Returns the enumerator's status,
+# and 2 without writing while the table did not validate or when the name is refused as read_entry_state or the reader
+# refuses one.
 ai_tools_layout__read_entry_lines() {
     [[ -z "${AI_TOOLS_LAYOUT__DECLARATION_ERROR}" ]] || return 2
     _ai_tools_layout__is_output_name_valid "$1" list || return 2
@@ -898,10 +902,10 @@ _ai_tools_layout__list_rpm_verify_lines() {
 # on. Prints one line per path, `<flags><TAB><path><TAB><state><TAB><errno text>` with the root prefixed,
 # and `error<TAB><reason>` for a line it does not recognize; exits with rpm's status. <state> is the file state rpm
 # appends to a verbose line, without its parentheses -- `not installed`, `replaced`, `net shared`, `wrong color`,
-# `no state`, `unknown state` -- and <errno text> what it appends to a `missing` line where the lstat failed other than
-# ENOENT; each is empty where the line carries none. rpm's verifyHeader appends the errno text inside the missing branch
-# and the state after it, so a known state is stripped from the end of a line first and a missing line may then carry
-# its errno text; any other suffix is an unrecognized line. Dependencies and %verifyscript are left out: a line
+# `no state`, `unknown state` -- and <errno text> what it appends to a `missing` line where the lstat failed other
+# than ENOENT; each is empty where the line carries none. rpm's verifyHeader appends the errno text inside the missing
+# branch and the state after it, so a known state is stripped from the end of a line first and a missing line may then
+# carry its errno text; any other suffix is an unrecognized line. Dependencies and %verifyscript are left out: a line
 # of theirs would read as an unrecognized one, and the collector does not run package-defined code. Stderr is merged,
 # so an rpm warning is an unrecognized line too. The attribute marker is one lowercase letter: the path begins with `/`
 # and does not hold a space, so the parse stays unambiguous across the marker sets rpm versions document.
@@ -928,14 +932,14 @@ _ai_tools_layout__list_package_verify_results() {
     return "${status}"
 }
 
-# _ai_tools_layout__read_package_verification <package> : run the content collector for one package the pass has no
-# result for, into _AI_TOOLS_LAYOUT__PACKAGE_VERIFICATION_STATES (verified, unverified, error),
+# _ai_tools_layout__read_package_verification <package> : run the content collector for one package the pass
+# has no result for, into _AI_TOOLS_LAYOUT__PACKAGE_VERIFICATION_STATES (verified, unverified, error),
 # _AI_TOOLS_LAYOUT__PACKAGE_VERIFICATION_REASONS, _AI_TOOLS_LAYOUT__FILE_VERIFICATION_FLAGS (the flags rpm printed
 # per path), _AI_TOOLS_LAYOUT__FILE_VERIFICATION_STATES (the file state per path)
 # and _AI_TOOLS_LAYOUT__FILE_VERIFICATION_DETAILS (a missing line's errno text per path). `unverified` where the pass
 # skips rpm, where rpm is not installed, and where rpm reports the package not installed (a source install); `error`
-# where the query failed in another way, where the collector printed a line it did not recognize or one with fewer than
-# four fields, or where it exited 1 (differences found) without a difference line, or with any other status. Runs
+# where the query failed in another way, where the collector printed a line it did not recognize or one with fewer
+# than four fields, or where it exited 1 (differences found) without a difference line, or with any other status. Runs
 # in the caller's shell, so the arrays it fills are the pass's.
 _ai_tools_layout__read_package_verification() {
     local package="$1" line flags rest path status=0 query reason="" differences=0
@@ -993,9 +997,9 @@ _ai_tools_layout__read_package_verification() {
 
 # _ai_tools_layout__evaluate_content_state <package> <path> : print the content state of one package file and its
 # reason, TAB-separated, from what the collector recorded: `verified` for a line whose digest test passed; `drift`
-# for a `5`; `unreadable` for a `?` at the digest position, for a path rpm reported missing (the entry there now is not
-# the one rpm compared; the errno text and the file state rpm appended carried in the reason), for the file states
-# `wrong color`, `no state` and `unknown state`, which do not establish that the bytes are the package's,
+# for a `5`; `unreadable` for a `?` at the digest position, for a path rpm reported missing (the entry there now
+# is not the one rpm compared; the errno text and the file state rpm appended carried in the reason), for the file
+# states `wrong color`, `no state` and `unknown state`, which do not establish that the bytes are the package's,
 # and for a package whose collector failed; `unverified` for a package the pass did not verify, for a path the installed
 # package does not print a line for, and for a file rpm records as `not installed`, `net shared` or `replaced`,
 # whose bytes it did not compare against the package.
@@ -1032,29 +1036,71 @@ _ai_tools_layout__is_content_verification_required() {
     [[ "$1" == file && ",$2," == *,files,* && ",$2," != *,config,* && ",$2," != *,ghost,* ]]
 }
 
-# _ai_tools_layout__get_refusal_remedy <flags> <package> <operator> [exposure <path> <owner> <mode> <acl-field>] :
-# the command that places a row the reconcile does not create -- `atr admin operators add <name>` for a missing operator
-# file, and a reinstall for every other missing file or link and for a package file whose content drifted, since
-# the package's scriptlet or install.sh places a runtime-written file. With `exposure`, the remedy for a regular file
-# another account could have written, in one of two forms. A payload file (`files` without `config` or `ghost`) is
-# reinstalled, which replaces the inode with the package's bytes. Every other regular file is reviewed and restored
-# by hand: `setfacl -b` removes a foreign named entry, which `chmod` leaves in place masked, then `chown`, `chmod`
-# and, where <acl-field> is not `-`, `setfacl -m` with the row's named entries; each path goes through `printf %q`,
-# so the line pastes into a shell whole. A reinstall is named for payload bytes alone: it keeps an edited
-# %config(noreplace) file, re-chmods a stamp through its %post and leaves a log as it is, and removing a runtime file
-# would drop the claims' safe.directory entries `.gitconfig` holds or the evidence a log holds.
+# _ai_tools_layout__get_refusal_remedy <flags> <package> <operator> [exposure <path> <owner> <mode> <acl-field>
+# <observed-owner> <aside-path>] : the command that places a row the reconcile does not create --
+# `atr admin operators add <name>` for a missing operator file, and a reinstall for every other missing file or link
+# and for a package file whose content drifted, since the package's scriptlet or install.sh places a runtime-written
+# file. With `exposure`, the remedy for a regular file another account could have written, in the form
+# _ai_tools_layout__evaluate_exposure_remedy decides from the rows of the set and the file's <observed-owner>, each path
+# through `printf %q` so the line pastes into a shell whole. A payload file (`files` without `config` or `ghost`) is
+# reinstalled, which replaces the inode with the package's bytes. A file under a directory the layout does not hold
+# out of the sandbox account's reach names that directory to review, and no command names the path; where the directory
+# is not a row of the set, the remedy says to restore or correct what declares it and reconcile again. A file whose name
+# that account can replace is taken out of its place and placed again by the command a missing row takes, since `chown`,
+# `chmod` and `setfacl` follow a link the account can put at the path, and `rename(2)` and `unlink(2)` act on the name:
+# every running session ends first, so no session puts a file of its own at the name before the reinstall, and a layout
+# reconcile follows before the next session starts. The file is moved to <aside-path>, the next dated `.bak` name beside
+# it, which keeps the edits it held; `mv -n` leaves the file in place where the name was taken after this run chose it,
+# so an earlier saved copy is not replaced. An <aside-path> of `-` is a file rpm verified as the package's bytes,
+# which is removed; an empty one is a name the picker could not choose, and names a review and no command. Every other
+# regular file is reviewed and restored by hand: `setfacl -b` removes a foreign named entry, which `chmod` leaves
+# in place masked, then `chown`, `chmod` and, where <acl-field> is not `-`, `setfacl -m` with the row's named entries.
+# A reinstall alone is named for payload bytes: it keeps an edited %config(noreplace) file in place, re-chmods a stamp
+# through its %post and leaves a log as it is, and removing a runtime file would drop the claims' safe.directory entries
+# `.gitconfig` holds or the evidence a log holds.
 _ai_tools_layout__get_refusal_remedy() {
-    local quoted_path
+    local quoted_path quoted_aside_path form
     if [[ "${4:-}" == exposure ]]; then
-        if _ai_tools_layout__is_content_verification_required file "$1"; then
-            printf 'sudo dnf reinstall %s, or sudo ./install.sh install on a source install' "${2%%,*}"
-        else
-            printf -v quoted_path '%q' "$5"
-            printf 'review its content, then restore it by hand: sudo setfacl -b -- %s; sudo chown %s -- %s;' \
-                "${quoted_path}" "$6" "${quoted_path}"
-            printf ' sudo chmod %s -- %s' "$7" "${quoted_path}"
-            [[ "${8:--}" == - ]] || printf '; sudo setfacl -m %s -- %s' "$8" "${quoted_path}"
-        fi
+        printf -v quoted_path '%q' "$5"
+        form="$(_ai_tools_layout__evaluate_exposure_remedy "$1" "$5" "${9:-}" "$6")"
+        case "${form}" in
+            reinstall)
+                printf 'sudo dnf reinstall %s, or sudo ./install.sh install on a source install' "${2%%,*}" ;;
+            restore)
+                printf 'review its content, then restore it by hand: sudo setfacl -b -- %s; sudo chown %s -- %s;' \
+                    "${quoted_path}" "$6" "${quoted_path}"
+                printf ' sudo chmod %s -- %s' "$7" "${quoted_path}"
+                [[ "${8:--}" == - ]] || printf '; sudo setfacl -m %s -- %s' "$8" "${quoted_path}" ;;
+            remove)
+                if [[ -z "${10:-}" ]]; then
+                    printf 'review its content; the next dated name for a saved copy beside it could not be chosen,'
+                    printf ' so no command is named for this path'
+                    return 0
+                fi
+                printf 'end every running session first -- let each finish, or stop them all: atr stop; then '
+                if [[ "${10}" == - ]]; then
+                    printf 'remove it, since this run read its bytes as the package'"'"'s (where it changed since,'
+                    printf ' run the reconcile again first), and place it again: sudo rm -- %s' "${quoted_path}"
+                else
+                    printf -v quoted_aside_path '%q' "${10}"
+                    printf 'move it aside and place it again: sudo mv -n -T -- %s %s (where the file is still in place' \
+                        "${quoted_path}" "${quoted_aside_path}"
+                    printf ' afterwards, that name was taken: run the reconcile again for another)'
+                fi
+                printf '; %s; then run atr admin system layout reconcile before a session starts' \
+                    "$(_ai_tools_layout__get_refusal_remedy "$1" "$2" "$3")"
+                [[ "${10}" == - ]] || printf ', and review the saved copy before applying any of it again' ;;
+            unread$'\t'*)
+                printf '%s is not a row this run read, so no command is named for this path: restore or correct' \
+                    "${form#unread$'\t'}"
+                printf ' what declares it -- an agent manifest and its config_dir among them -- and each input an error'
+                printf ' or refused line of this run names, run atr admin system layout reconcile again, then review'
+                printf ' this file'"'"'s content' ;;
+            *)
+                printf 'review %s, which the layout does not hold out of the sandbox account'"'"'s reach, then this' \
+                    "${form#review$'\t'}"
+                printf ' file'"'"'s content; no command is named for this path' ;;
+        esac
         return 0
     fi
     if [[ -n "$3" ]]; then
@@ -1336,8 +1382,8 @@ _ai_tools_layout__read_acl() {
 # _ai_tools_layout__read_entry_label_types <path> <expected-var> <observed-var> : the type matchpathcon gives the path
 # into <expected-var>[label] and the type the entry carries into <observed-var>[label]. `n/a` for both where SELinux
 # does not apply; no expectation where matchpathcon prints <<none>>; `label_error` on either side where a tool is
-# missing, a lookup fails or a context does not validate. The command owns the type alone, so user, role and range are
-# not read.
+# missing, a lookup fails or a context does not validate. The command owns the type alone, so user, role and range
+# are not read.
 _ai_tools_layout__read_entry_label_types() {
     local -n _layout_label_expected="$2" _layout_label_observed="$3"
     local _layout_label_context _layout_label_type
@@ -1490,8 +1536,9 @@ _ai_tools_layout__write_entry_records() {
 
 # ai_tools_layout__write_check_records <all> : the `system layout --check` stream, written in the caller's shell
 # after its ai_tools_records_base__begin_report: an `error` row and no other where the table did not validate;
-# otherwise, in one pass that reads rpm, every entry's findings and an `error` row for each input the entry set could
-# not read. The caller reads the outcome off the report state. Returns 1 at the first write the shared writer reports
+# otherwise, in one pass that reads rpm, every entry's findings and an `error` row for each input the entry set
+# could not read. The caller reads the outcome off the report state. Returns 1 at the first write the shared writer
+# reports
 # failed.
 ai_tools_layout__write_check_records() {
     # The two arrays are handed to the readers by name, so they carry a name the output-name check accepts.
@@ -1538,13 +1585,15 @@ ai_tools_layout__write_check_records() {
 readonly _AI_TOOLS_LAYOUT__LIBRARY_DIR="${BASH_SOURCE[0]%/*}"
 readonly _AI_TOOLS_LAYOUT__FULL_PASS_REMEDY="atr admin system layout reconcile, or sudo ./install.sh install on a source install"
 
-# What one reconcile accumulates: the outcome counts its exit status folds, the paths of the rows in the set,
-# and the state each row reached after its own step, which the rows under it read. Both maps are keyed by the decoded
-# path, so an operator home carrying a byte the stream encoder escapes keeps the ancestor rule.
+# What one reconcile accumulates: the outcome counts its exit status folds, the paths of the rows in the set, the type,
+# owner, mode and ACL each row declares, which the exposure remedy reads, and the state each row reached after its own
+# step, which the rows under it read. Every map is keyed by the decoded path, so an operator home carrying a byte
+# the stream encoder escapes keeps the ancestor rule.
 _AI_TOOLS_LAYOUT__RECONCILE_WRITE_FAILED=0
 _AI_TOOLS_LAYOUT__RECONCILE_INCOMPLETE=0
 _AI_TOOLS_LAYOUT__RECONCILE_REFUSED=0
 declare -gA _AI_TOOLS_LAYOUT__ENTRY_PROGRESS=()
+declare -gA _AI_TOOLS_LAYOUT__ROW_DECLARATIONS=()
 declare -gA _AI_TOOLS_LAYOUT__ANCESTOR_VERDICTS=()
 
 # _ai_tools_layout__reset_reconcile_state : the counters and the maps of one reconcile, cleared.
@@ -1553,7 +1602,105 @@ _ai_tools_layout__reset_reconcile_state() {
     _AI_TOOLS_LAYOUT__RECONCILE_INCOMPLETE=0
     _AI_TOOLS_LAYOUT__RECONCILE_REFUSED=0
     _AI_TOOLS_LAYOUT__ENTRY_PROGRESS=()
+    _AI_TOOLS_LAYOUT__ROW_DECLARATIONS=()
     _AI_TOOLS_LAYOUT__ANCESTOR_VERDICTS=()
+}
+
+# _ai_tools_layout__record_row_declaration <path> <type> <owner> <mode> <acl> : mark <path> a row of the set
+# with what the row declares; a row the pass has already handled keeps that mark.
+_ai_tools_layout__record_row_declaration() {
+    [[ -n "${_AI_TOOLS_LAYOUT__ENTRY_PROGRESS[$1]+x}" ]] || _AI_TOOLS_LAYOUT__ENTRY_PROGRESS["$1"]=row
+    _AI_TOOLS_LAYOUT__ROW_DECLARATIONS["$1"]="$2"$'\t'"$3"$'\t'"$4"$'\t'"$5"
+}
+
+# _ai_tools_layout__can_sandbox_replace_entry <directory> <entry-owner> : 0 when the sandbox account can rename
+# or remove an entry of <directory> owned by <entry-owner>, a user name or empty where it is not known, and put another
+# in its place, by what the set declares of <directory>: it is not a directory row; or its row gives that account write
+# -- as its owner, through the group write bit while the group is that account's group, through the other write bit,
+# or through a named access or default entry for the account or its group carrying write -- and it is not sticky,
+# or the account owns the entry. Reads the declared row alone: a directory that drifted from its row is the ancestor
+# rule's refusal, made before a row under it is read.
+_ai_tools_layout__can_sandbox_replace_entry() {
+    local type directory_owner directory_mode acl acl_entry has_declared_write=0
+    local -a acl_entries=()
+    [[ -n "${_AI_TOOLS_LAYOUT__ROW_DECLARATIONS[$1]+x}" ]] || return 0
+    IFS=$'\t' read -r type directory_owner directory_mode acl <<< "${_AI_TOOLS_LAYOUT__ROW_DECLARATIONS[$1]}"
+    [[ "${type}" == directory && "${directory_mode}" =~ ^[0-7]{4}$ ]] || return 0
+    [[ "${directory_owner%%:*}" != "${_AI_TOOLS_LAYOUT__SANDBOX_USER}" ]] || return 0
+    (( (8#${directory_mode} & 8#0002) == 0 )) || has_declared_write=1
+    [[ "${directory_owner#*:}" != "${_AI_TOOLS_LAYOUT__SANDBOX_GROUP}" ]] || (( (8#${directory_mode} & 8#0020) == 0 )) \
+        || has_declared_write=1
+    if [[ "${acl}" != - ]]; then
+        IFS=, read -ra acl_entries <<< "${acl}"
+        for acl_entry in "${acl_entries[@]}"; do
+            acl_entry="${acl_entry#default:}"
+            case "${acl_entry}" in
+                "user:${_AI_TOOLS_LAYOUT__SANDBOX_USER}:"*|"group:${_AI_TOOLS_LAYOUT__SANDBOX_GROUP}:"*)
+                    [[ "${acl_entry##*:}" != *w* ]] || has_declared_write=1 ;;
+            esac
+        done
+    fi
+    (( has_declared_write )) || return 1
+    (( (8#${directory_mode} & 8#1000) == 0 )) && return 0
+    [[ -z "$2" || "$2" == "${_AI_TOOLS_LAYOUT__SANDBOX_USER}" ]]
+}
+
+# _ai_tools_layout__evaluate_exposure_remedy <flags> <path> <observed-owner> <row-owner> : the remedy form for a regular
+# file another account could have written, as a token read from the declared rows of the set and the file's observed
+# and declared `user:group`: `reinstall` for a payload file wherever it sits; for the nearest directory of the parent's
+# span that is not a row of the set `unread<TAB><directory>`, and for the nearest in which the sandbox account can
+# replace the name of the span's next directory, whose owner is the one its row declares, `review<TAB><directory>`;
+# `remove` where the account can replace the file's own name in its parent; and `restore` otherwise. A path's span is
+# its ancestors from its parent to the topmost one that is a row of the set; an ancestor beyond that row is the host's,
+# so a path none of whose ancestors is a row takes `restore`. A directory of the span that is not a row is one
+# the reconcile did not read, a row an absent or refused agent manifest left out among them, so neither its type
+# nor which account can replace a name in it is known. The file's owner is known only where its observed user is the one
+# its row declares: stat(1) prints `UNKNOWN` for a uid the account database does not name, and the first name it holds
+# for a uid, so any other name may stand for the sandbox account's uid.
+_ai_tools_layout__evaluate_exposure_remedy() {
+    local flags="$1" ancestor="$2" observed_owner="${3:-}" row_owner="${4:-}" span_length=0 index
+    local child_directory_owner
+    local -a ancestor_dirs=()
+    if _ai_tools_layout__is_content_verification_required file "${flags}"; then
+        printf reinstall; return 0
+    fi
+    while [[ "${ancestor}" == */* ]]; do
+        ancestor="${ancestor%/*}"
+        [[ -n "${ancestor}" ]] || break
+        ancestor_dirs+=( "${ancestor}" )
+        [[ -z "${_AI_TOOLS_LAYOUT__ROW_DECLARATIONS[${ancestor}]+x}" ]] || span_length=${#ancestor_dirs[@]}
+    done
+    (( span_length > 0 )) || { printf restore; return 0; }
+    for (( index = 0; index < span_length; index++ )); do
+        if [[ -z "${_AI_TOOLS_LAYOUT__ROW_DECLARATIONS[${ancestor_dirs[index]}]+x}" ]]; then
+            printf 'unread\t%s' "${ancestor_dirs[index]}"; return 0
+        fi
+        (( index > 0 )) || continue
+        IFS=$'\t' read -r _ child_directory_owner _ <<< "${_AI_TOOLS_LAYOUT__ROW_DECLARATIONS[${ancestor_dirs[index - 1]}]}"
+        _ai_tools_layout__can_sandbox_replace_entry "${ancestor_dirs[index]}" "${child_directory_owner%%:*}" || continue
+        printf 'review\t%s' "${ancestor_dirs[index]}"; return 0
+    done
+    [[ -n "${row_owner}" && "${observed_owner%%:*}" == "${row_owner%%:*}" ]] || observed_owner=""
+    if _ai_tools_layout__can_sandbox_replace_entry "${ancestor_dirs[0]}" "${observed_owner%%:*}"; then
+        printf remove; return 0
+    fi
+    printf restore
+}
+
+# _ai_tools_layout__find_exposure_aside_path <flags> <package> <path> : where the exposure remedy's removal form puts
+# <path> before the reinstall places it again: `-` where rpm compared the bytes with the package's and found them equal,
+# so the file is removed and the reinstall places the same bytes, and otherwise an unused dated `.bak` name beside it
+# (ai_tools_conf__find_sidecar_path), the name install.sh gives a settings.json it does not keep. Prints nothing
+# where no unused name is left for the day. Runs the package's content collector where the pass has not, so it is not
+# pure.
+_ai_tools_layout__find_exposure_aside_path() {
+    local content_state
+    if [[ ",$1," == *,files,* && "$2" != - ]]; then
+        _ai_tools_layout__read_package_verification "${2%%,*}"
+        content_state="$(_ai_tools_layout__evaluate_content_state "${2%%,*}" "$3")"
+        [[ "${content_state%%$'\t'*}" != verified ]] || { printf -; return 0; }
+    fi
+    ai_tools_conf__find_sidecar_path "$3" bak || true
 }
 
 # _ai_tools_layout__log <level> <message> : one line to journald under the layout tag and to layout.log.
@@ -1747,13 +1894,13 @@ _ai_tools_layout__find_refusing_ancestor() {
     return 1
 }
 
-# _ai_tools_layout__create_directory <state-var> : create a missing directory row exclusively, owner-only, and only
-# under a parent that exists as a directory (lstat): a missing parent is a refusal naming it, so no intermediate
-# component is created. `mkdir` fails on a name occupied since the read, a symlink included, which is an `error` with no
-# further write; the created directory is the caller's to bring to its row through the pinned apply. `-m 0700` sets
-# the mode at the create and masks every entry a parent's default ACL hands the directory, which a umask does not,
-# so until the apply no account but root can enter the directory. Where that default ACL narrowed the owner bits,
-# coreutils adjusts them on the new directory through fchmod or lchmod, which do not follow a link. Under a setgid
+# _ai_tools_layout__create_directory <state-var> : create a missing directory row exclusively, owner-only,
+# and only under a parent that exists as a directory (lstat): a missing parent is a refusal naming it,
+# so no intermediate component is created. `mkdir` fails on a name occupied since the read, a symlink included, which is
+# an `error` with no further write; the created directory is the caller's to bring to its row through the pinned apply.
+# `-m 0700` sets the mode at the create and masks every entry a parent's default ACL hands the directory, which a umask
+# does not, so until the apply no account but root can enter the directory. Where that default ACL narrowed the owner
+# bits, coreutils adjusts them on the new directory through fchmod or lchmod, which do not follow a link. Under a setgid
 # parent the directory carries that parent's group and bit, which the apply brings to the row. Returns 0
 # when the directory was created, 1 after a refusal or an error.
 _ai_tools_layout__create_directory() {
@@ -1809,7 +1956,7 @@ _ai_tools_layout__apply_entry_fields() {
         _ai_tools_layout__report_error "${_layout_apply_path}" identity "the entry could not be opened"
         return 1
     fi
-    if ! read -r _layout_apply_pinned_identity _layout_apply_link_count _layout_apply_stat_type \
+    if ! IFS=' ' read -r _layout_apply_pinned_identity _layout_apply_link_count _layout_apply_stat_type \
             < <(LC_ALL=C stat -L -c '%d:%i %h %F' "/proc/self/fd/${_layout_apply_fd}" 2>/dev/null); then
         exec {_layout_apply_fd}<&-
         _ai_tools_layout__report_error "${_layout_apply_path}" identity "the pinned entry could not be read"
@@ -1868,24 +2015,26 @@ _ai_tools_layout__apply_entry_fields() {
 
 # _ai_tools_layout__reconcile_entry <encoded-entry> <field>... : one row, given as its line and the eight fields
 # _ai_tools_layout__reconcile_entry_lines decoded from it, through the ancestor rule, the preconditions and the repair,
-# with the lines it earns printed and its state recorded for the rows under it. A row under an ancestor that is not
-# at its row is refused unread. A finding the reader could not complete is an `error` and no write. A missing directory
-# is created under an existing parent; a missing file or link, an entry of another type, and a package file
-# whose content differs are refused with the remedy the finding carries. A drifted package file whose content is
-# unverified is left as it is, each drifted field named. A regular file at another owner, or writable by an account its
-# row does not name, is refused on that field, naming what was observed and the remedy that replaces the inode
-# or restores it by hand (_ai_tools_layout__get_refusal_remedy). Otherwise the drifted fields are written -- a link's
-# owner by name, the rest through the pinned descriptor -- and the entry read again as the postcondition: `changed`
-# for each field written whose final value is the row's, and an `error` at the write-failed outcome for a repair
-# the read shows did not hold.
+# with the lines it earns printed and its state recorded for the rows under it. A row under an ancestor
+# that is not at its row is refused unread. A finding the reader could not complete is an `error` and no write.
+# A missing directory is created under an existing parent; a missing file or link, an entry of another type,
+# and a package file whose content differs are refused with the remedy the finding carries. A drifted package file
+# whose content is unverified is left as it is, each drifted field named. A regular file at another owner, or writable
+# by an account its row does not name, is refused on that field, naming what was observed and the remedy
+# _ai_tools_layout__get_refusal_remedy decides from the rows of the set. Otherwise the drifted fields are written --
+# a link's owner by name, the rest through the pinned descriptor -- and the entry read again as the postcondition:
+# `changed` for each field written whose final value is the row's, and an `error` at the write-failed outcome
+# for a repair the read shows did not hold.
 _ai_tools_layout__reconcile_entry() {
     # The arrays are handed to the reader by name, so they carry a name the output-name check accepts.
     local entry="$1" ancestor path field token detail line content_reason refusal_detail="" link_status exposure_field=""
-    local exposure_detail
+    local exposure_detail aside_path
     local -A initial_state=() repair_state=() final_state=()
     local -a entry_fields=( "${@:2}" ) initial_findings=() repair_findings=() final_findings=() finding_fields=()
     local -a drifted_fields=() fields_to_repair=()
     local is_missing=0 is_mismatch=0 content_drift=0 unreadable=0 created=0
+    # The field lists here and in the repair are matched as words of a joined list, which takes a space from IFS.
+    local IFS=$' \t\n'
     path="${entry_fields[0]:-}"
     if (( ${#entry_fields[@]} != 8 )) || [[ -z "${path}" ]]; then
         _ai_tools_layout__report_error "${path:-layout.lib.sh}" entry "the entry did not decode"
@@ -1982,10 +2131,17 @@ _ai_tools_layout__reconcile_entry() {
                     mode)  exposure_detail="the mode ${repair_state[mode]:-} grants write beyond the row's ${repair_state[expected_mode]}" ;;
                     *)     exposure_detail="the entry ${exposure_field#*$'\t'} grants write beyond the row"; exposure_field=acl ;;
                 esac
+                aside_path=""
+                if [[ "$(_ai_tools_layout__evaluate_exposure_remedy "${repair_state[flags]}" "${path}" \
+                        "${repair_state[owner]:-}" "${repair_state[expected_owner]}")" == remove ]]; then
+                    aside_path="$(_ai_tools_layout__find_exposure_aside_path "${repair_state[flags]}" \
+                        "${repair_state[package]}" "${path}")"
+                fi
                 _ai_tools_layout__report_refusal "${path}" "${exposure_field}" "${exposure_detail}; so another account may have written the bytes; $(
                     _ai_tools_layout__get_refusal_remedy "${repair_state[flags]}" "${repair_state[package]}" \
                         "${repair_state[operator]}" exposure "${path}" "${repair_state[expected_owner]}" \
-                        "${repair_state[expected_mode]}" "${entry_fields[4]}")"
+                        "${repair_state[expected_mode]}" "${entry_fields[4]}" "${repair_state[owner]:-}" \
+                        "${aside_path}")"
                 _ai_tools_layout__record_ancestor_verdict repair_state; return 0
             fi
         fi
@@ -2011,9 +2167,9 @@ _ai_tools_layout__reconcile_entry() {
         _ai_tools_layout__report_error "${path}" entry "the entry could not be read back after the repair"
         _AI_TOOLS_LAYOUT__ANCESTOR_VERDICTS["${path}"]=bad; return 0
     fi
-    # The final read is the postcondition. An entry no longer at its path, or of another type, is a repair that did not
-    # hold, with no `changed` line; a drift on a field the repair wrote did not take, and one on a field it left drifted
-    # during the repair, each a failed repair; an unreadable field is an incomplete observation.
+    # The final read is the postcondition. An entry no longer at its path, or of another type, is a repair
+    # that did not hold, with no `changed` line; a drift on a field the repair wrote did not take, and one on a field it
+    # left drifted during the repair, each a failed repair; an unreadable field is an incomplete observation.
     if [[ "${final_state[type]:-}" != unreadable ]] \
             && { [[ "${final_state[type]:-}" != "${final_state[expected_type]}" ]] \
                  || [[ " ${final_findings[*]%%$'\t'*} " == *" missing "* ]]; }; then
@@ -2076,9 +2232,9 @@ _ai_tools_layout__reconcile_entry_lines() {
 }
 
 # ai_tools_layout__reconcile <without-rpm> : bring every entry that applies on this host to its row, printing the tagged
-# lines the section header states. Returns 2 without output for a caller that is not root and while the table did not
-# validate; 5 after an `error` line for the lock, the safe-paths library or the enumeration, and otherwise the outcome
-# ai-tools-records(5) folds -- 1 where a write failed or the read after a repair found it did not hold, 5
+# lines the section header states. Returns 2 without output for a caller that is not root and while the table
+# did not validate; 5 after an `error` line for the lock, the safe-paths library or the enumeration, and otherwise
+# the outcome ai-tools-records(5) folds -- 1 where a write failed or the read after a repair found it did not hold, 5
 # where an observation was incomplete, 4 where a refusal remains, 0 otherwise. The unattended callers ignore the status.
 ai_tools_layout__reconcile() {
     [[ -z "${AI_TOOLS_LAYOUT__DECLARATION_ERROR}" ]] || return 2
@@ -2105,7 +2261,7 @@ ai_tools_layout__reconcile() {
     for line in "${static_lines[@]}"; do
         ai_tools_layout__parse_stream_line "${line}" fields || continue
         path="${fields[0]}"
-        _AI_TOOLS_LAYOUT__ENTRY_PROGRESS["${path}"]=row
+        _ai_tools_layout__record_row_declaration "${path}" "${fields[1]}" "${fields[2]}" "${fields[3]}" "${fields[4]}"
         _ai_tools_layout__is_discovery_input "${path}" && phase_lines+=( "${line}" )
     done
     if (( ${#phase_lines[@]} > 0 )); then
@@ -2121,8 +2277,7 @@ ai_tools_layout__reconcile() {
     for line in "${union_lines[@]}"; do
         [[ "${line}" == error$'\t'* ]] && continue
         ai_tools_layout__parse_stream_line "${line}" fields || continue
-        path="${fields[0]}"
-        [[ -n "${_AI_TOOLS_LAYOUT__ENTRY_PROGRESS[${path}]+x}" ]] || _AI_TOOLS_LAYOUT__ENTRY_PROGRESS["${path}"]=row
+        _ai_tools_layout__record_row_declaration "${fields[0]}" "${fields[1]}" "${fields[2]}" "${fields[3]}" "${fields[4]}"
     done
     _ai_tools_layout__reconcile_entry_lines union_lines
     _ai_tools_layout__unlock

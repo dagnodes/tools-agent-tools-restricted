@@ -20,6 +20,13 @@ readonly hook="/opt/ai-tools/.claude/post-tool-hook.sh"
 readonly sweep="/opt/ai-tools/.claude/session-hook.sh"
 readonly settings="/opt/ai-tools/.claude/settings.json"
 
+# list_missing_rules <rules> <rule>...: print each <rule> that is not a whole line of <rules>, one a line.
+list_missing_rules() {
+    local rules="$1" rule
+    shift
+    for rule in "$@"; do grep -qxF -- "${rule}" <<<"${rules}" || printf '%s\n' "${rule}"; done
+}
+
 # ── settings.json declares the hooks + Bash deny rules ───────────────────────────
 # perms.sh pins settings.json's owner/mode and access.sh pins that the agent cannot write it, but no case asserts
 # the file still DECLARES the handback hooks and the deny rules -- an install that shipped an empty or stale
@@ -54,10 +61,10 @@ else
     ${hooks_ok} && pass "settings.json declares PostToolUse/Stop/SessionStart/SessionEnd -> installed hook bodies"
 
     # (0a-i) The tool-call record is declared on Bash. It is a SEPARATE matcher group from the Write|Edit handback
-    # rather than a widened matcher, because the settings merge keys on the command string: a widened matcher would
-    # never reach a host whose settings.json is kept across an upgrade, leaving the records emitted on a fresh install
-    # and silently nowhere else (claude-settings.rule.md). Pin the exact command, since that string IS the mechanism
-    # that carries it onto an upgraded host.
+    # rather than a widened matcher, because the settings merge keys on the command string: a widened matcher
+    # would never reach a host whose settings.json is kept across an upgrade, leaving the records emitted on a fresh
+    # install and silently nowhere else (claude-settings.rule.md). Pin the exact command, since that string IS
+    # the mechanism that carries it onto an upgraded host.
     got="$(jq -r '[.hooks.PostToolUse[]?.hooks[]?.command] | join("\n")' "${settings}" 2>/dev/null)"
     if grep -qxF "${hook} record" <<<"${got}"; then
         pass "settings.json declares the Bash tool-call record (${hook} record)"
@@ -65,10 +72,10 @@ else
         fail "settings.json does not declare '${hook} record' -- the agent's Bash calls are unrecorded (merge the shipped hook declarations into the kept settings.json: sudo ai-tools-admin system post-upgrade)"
     fi
 
-    # (0a-ii) The token-saving filter hook is declared on both Bash events. Losing it costs tokens rather than
-    # a guarantee (see filters.rule.md), so it is asserted separately from the handback events -- a failure here means
-    # unfiltered output, not unowned files. Both events must be present: PreToolUse without PostToolUse silently drops
-    # the noise stripping.
+    # (0a-ii) The token-saving filter hook is declared on both Bash events. Losing it costs tokens rather
+    # than a guarantee (see filters.rule.md), so it is asserted separately from the handback events -- a failure here
+    # means unfiltered output, not unowned files. Both events must be present: PreToolUse without PostToolUse silently
+    # drops the noise stripping.
     filter="/opt/ai-tools/.claude/filter-hook.sh"
     declare -A want_filter=(
         [PreToolUse]="${filter} pre-tool-use"
@@ -85,23 +92,36 @@ else
     ${filter_ok} && pass "settings.json declares PreToolUse/PostToolUse -> the command-filter hook"
 
     # (0b) The categorical deny rules are present: commands the core posture refuses regardless of arguments or target
-    # (sudo/su under NNP, the manager/journal/audit CLIs, the package managers while pkgmgmt is off, mount/umount,
-    # SELinux management). A tooling hint, not the boundary, but dropping one re-exposes the attempt -- pin them all
-    # (groups and criteria: claude-settings.rule.md).
+    # (sudo/su under NNP, gpg's exec type, the manager/journal/audit CLIs, the package managers while pkgmgmt is
+    # off, mount/umount, SELinux management). A tooling hint, not the boundary, but dropping one re-exposes the attempt
+    # -- pin them all (groups and criteria: claude-settings.rule.md).
     deny="$(jq -r '.permissions.deny[]?' "${settings}" 2>/dev/null)"
-    deny_ok=true
-    for rule in 'Bash(sudo)' 'Bash(sudo *)' 'Bash(su)' 'Bash(su *)' 'Bash(journalctl *)' \
-                'Bash(systemctl *)' 'Bash(ausearch *)' 'Bash(auditctl *)' 'Bash(aureport *)' \
-                'Bash(dnf *)' 'Bash(yum *)' 'Bash(mount *)' 'Bash(umount *)' \
-                'Bash(setenforce *)' 'Bash(semodule *)' 'Bash(semanage *)'; do
-        grep -qxF "${rule}" <<<"${deny}" || { fail "settings.json deny list is missing '${rule}'"; deny_ok=false; }
+    # The shipped list holds a command's bare form beside the starred one, and each is pinned; setenforce ships starred
+    # alone, and bare mount belongs to the host-survey group.
+    categorical=('Bash(sudo)' 'Bash(sudo *)' 'Bash(su)' 'Bash(su *)' 'Bash(gpg)' 'Bash(gpg *)' \
+                 'Bash(journalctl)' 'Bash(journalctl *)' 'Bash(systemctl)' 'Bash(systemctl *)' \
+                 'Bash(ausearch)' 'Bash(ausearch *)' 'Bash(auditctl)' 'Bash(auditctl *)' \
+                 'Bash(aureport)' 'Bash(aureport *)' 'Bash(dnf)' 'Bash(dnf *)' 'Bash(yum)' 'Bash(yum *)' \
+                 'Bash(mount *)' 'Bash(umount)' 'Bash(umount *)' 'Bash(setenforce *)' \
+                 'Bash(semodule)' 'Bash(semodule *)' 'Bash(semanage)' 'Bash(semanage *)')
+    misread=""
+    for rule in "${categorical[@]}"; do
+        others="$(for other in "${categorical[@]}"; do [[ "${other}" == "${rule}" ]] || printf '%s\n' "${other}"; done)"
+        [[ "$(list_missing_rules "${others}" "${categorical[@]}")" == "${rule}" ]] || misread+=" ${rule}"
     done
-    ${deny_ok} && pass "settings.json denies the categorical dead-ends (sudo/su, manager/audit CLIs, pkg, mount, SELinux mgmt)"
+    [[ -z "${misread}" ]] && pass "control: a deny list without one categorical entry is reported with that entry alone" \
+        || fail "control: a deny list without one of these entries is not reported with it alone:${misread}"
+    missing="$(list_missing_rules "${deny}" "${categorical[@]}")"
+    if [[ -z "${missing}" ]]; then
+        pass "settings.json denies the categorical dead-ends (sudo/su, gpg, manager/audit CLIs, pkg, mount, SELinux mgmt)"
+    else
+        while IFS= read -r rule; do fail "settings.json deny list is missing '${rule}'"; done <<<"${missing}"
+    fi
 
-    # (0b-ii) The irreversible-VCS deny group is present. Unlike the categorical group, these commands SUCCEED if
-    # attempted -- the deny is the only thing between the agent and a force-push, a hard reset, or a forced clean, none
-    # of which has an undo. They are pinned strictly (not reported like the host-survey group) because the two paths
-    # that preserve a host's tuning -- install.sh's keep-existing and %config(noreplace) on upgrade -- are also
+    # (0b-ii) The irreversible-VCS deny group is present. Unlike the categorical group, these commands SUCCEED
+    # if attempted -- the deny is the only thing between the agent and a force-push, a hard reset, or a forced clean,
+    # none of which has an undo. They are pinned strictly (not reported like the host-survey group) because the two
+    # paths that preserve a host's tuning -- install.sh's keep-existing and %config(noreplace) on upgrade -- are also
     # how a settings.json that predates the group, or one edited in the permission arrays it invites tuning of, silently
     # loses the gate while every other check stays green.
     vcs_ok=true
@@ -260,7 +280,7 @@ PY
             if grep -q "^${verb} " <<<"${codex_rules}"; then
                 codex_survey_present=$((codex_survey_present + 1))
             else
-                note "requirements.toml [rules] does not refuse '${verb}' -- relaxed on this host"
+                note "requirements.toml [rules] does not refuse '${verb}'" "relaxed on this host"
             fi
         done
         if (( codex_survey_present == 0 )); then
@@ -294,7 +314,7 @@ PY
                 fail "requirements.toml does not declare ${what} -- a file predating the key, not a tuned one: copy it from /usr/share/ai-tools/codex/requirements.toml"
                 codex_keys_ok=false
             elif [[ "${got}" != "${shipped}" ]]; then
-                note "requirements.toml ${what} is '${got}', not the shipped '${shipped}' -- tuned on this host"
+                note "requirements.toml ${what} is '${got}', not the shipped '${shipped}'" "tuned on this host"
             fi
         }
         codex_key_row "an approval policy" approval_policies never
@@ -302,30 +322,79 @@ PY
         codex_key_row "the background app-server switch" daemon_auto_start false
         ${codex_keys_ok} && pass "requirements.toml constrains the approval policy, the login method and the background app-server"
         # (c6) Each hook's timeout, which is what bounds the handback that hook drives. An event that does not declare
-        # a timeout runs under codex's own default, so the per-turn sweep can be cut short with no line saying
-        # so; that is the drift this catches, while a value an operator changed is reported. SessionEnd is capped at 3 s
-        # whatever it declares, which is why the sweep hangs off Stop and why a longer value there would mislead
-        # a reader.
-        declare -A want_codex_timeout=( [SessionStart]=60 [PostToolUse]=30 [Stop]=600 [SessionEnd]=3 )
-        codex_timeouts_ok=true
-        for ev in SessionStart PostToolUse Stop SessionEnd; do
-            got="$(decl "${ev}_timeout")"
-            if [[ -z "${got}" ]]; then
-                fail "requirements.toml ${ev} declares no timeout -- the hook runs under codex's default, which can cut its handback short"
-                codex_timeouts_ok=false
-            elif [[ "${got}" != "${want_codex_timeout[$ev]}" ]]; then
-                note "requirements.toml ${ev} timeout is ${got}s, not the shipped ${want_codex_timeout[$ev]}s -- tuned on this host"
-            fi
-        done
-        ${codex_timeouts_ok} && pass "requirements.toml bounds each of the four hooks with a timeout of its own"
+        # a timeout runs under codex's own default, so the per-turn sweep can be cut short with no line saying so.
+        # The shipped values are read from the installed reference, which the install writes and no host edits: a live
+        # value that differs from a current reference is the operator's, and is noted, while a reference that holds
+        # other values is an install that did not land. SessionEnd is capped at 3 s whatever it declares, which is
+        # why the sweep hangs off Stop and why a longer value there would mislead a reader.
+
+        # codex_hook_timeouts <file>: the declared timeouts of the four events in order, `-` where one declares none
+        # and `invalid` for a value codex does not take as one, a quoted number among them.
+        codex_hook_timeouts() {
+            "${TOML_PY}" - "$1" <<'PY'
+import sys
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+def limit(hook):
+    if "timeout" not in hook:
+        return "-"
+    return str(hook["timeout"]) if type(hook["timeout"]) is int and hook["timeout"] >= 0 else "invalid"
+with open(sys.argv[1], "rb") as f:
+    hooks = tomllib.load(f).get("hooks", {})
+print(" ".join("|".join(limit(h) for e in hooks.get(event, []) for h in e.get("hooks", [])) or "-"
+               for event in ("SessionStart", "PostToolUse", "Stop", "SessionEnd")))
+PY
+        }
+        readonly codex_shipped_timeouts="600 600 600 3"
+
+        # codex_timeouts_verdict <live> <reference>: PRINT `undeclared`, `invalid`, `stale` where the reference
+        # is not this release's, `tuned` where the live file alone differs, `shipped`, or `unreadable`.
+        codex_timeouts_verdict() {
+            local live reference
+            live="$(codex_hook_timeouts "$1" 2>/dev/null)" && reference="$(codex_hook_timeouts "$2" 2>/dev/null)" \
+                || { printf 'unreadable'; return 0; }
+            if [[ " ${live} " == *' - '* ]]; then printf 'undeclared'
+            elif [[ "${live}" == *invalid* ]]; then printf 'invalid'
+            elif [[ "${reference}" != "${codex_shipped_timeouts}" ]]; then printf 'stale'
+            elif [[ "${live}" != "${reference}" ]]; then printf 'tuned'
+            else printf 'shipped'; fi
+        }
+        codex_reference=/usr/share/ai-tools/codex/requirements.toml
+
+        # codex_hooks_fixture <SessionStart> <PostToolUse> <Stop> <SessionEnd>: PRINT a file with those timeouts.
+        codex_hooks_fixture() {
+            printf '[[hooks.%s]]\n[[hooks.%s.hooks]]\ntimeout = %s\n' SessionStart SessionStart "$1" PostToolUse PostToolUse "$2" \
+                Stop Stop "$3" SessionEnd SessionEnd "$4"
+        }
+        # The verdict over fixtures first: an unedited pair of an earlier release, an edited live file beside
+        # the current reference, and one whose edit put the number in quotes.
+        fixture_verdicts="$(codex_timeouts_verdict <(codex_hooks_fixture 60 30 600 3) <(codex_hooks_fixture 60 30 600 3))"
+        fixture_verdicts+=" $(codex_timeouts_verdict <(codex_hooks_fixture 45 600 600 3) <(codex_hooks_fixture 600 600 600 3))"
+        fixture_verdicts+=" $(codex_timeouts_verdict <(codex_hooks_fixture '"600"' 600 600 3) <(codex_hooks_fixture 600 600 600 3))"
+        if [[ "${fixture_verdicts}" == "stale tuned invalid" ]]; then
+            pass "control: an earlier release's unedited pair reads as stale, an edited file beside the current reference as tuned, and a quoted number as invalid"
+        else
+            fail "control: the earlier pair, the edited file and the quoted number read '${fixture_verdicts}', want stale, tuned and invalid"
+        fi
+        case "$(codex_timeouts_verdict "${codex_requirements}" "${codex_reference}")" in
+            shipped) pass "requirements.toml bounds each of the four hooks with the shipped timeout" ;;
+            tuned)   pass "requirements.toml bounds each of the four hooks with a timeout of its own, beside the shipped reference"
+                     note "requirements.toml's hook timeouts are $(codex_hook_timeouts "${codex_requirements}"), not the shipped ${codex_shipped_timeouts}" "tuned on this host" ;;
+            undeclared) fail "a hook of requirements.toml declares no timeout ($(codex_hook_timeouts "${codex_requirements}")) -- it runs under codex's default, which can cut its handback short" ;;
+            invalid) fail "a hook of requirements.toml declares a timeout that is not a number of seconds ($(codex_hook_timeouts "${codex_requirements}"))" ;;
+            stale)   fail "${codex_reference} holds the timeouts $(codex_hook_timeouts "${codex_reference}"), not the shipped ${codex_shipped_timeouts} -- the installed reference is another release's" ;;
+            *)       fail "the hook timeouts of ${codex_requirements} or ${codex_reference} could not be read" ;;
+        esac
     fi
 fi
 
 # ── /tmp isolation (pam_namespace, optional) ─────────────────────────────────────
 # pam_namespace polyinstantiation of /tmp + /var/tmp gives each session a private /tmp instance (a confinement property,
 # and the reason the live hook chain is driven against a fixture under the operator's home rather than /tmp). It is
-# OPTIONAL and outside this project's install, so a host without it is the default state and is not reported: the only
-# line this emits is the PASS where the isolation is present, on a host whose administrator set it up.
+# OPTIONAL and outside this project's install, so a host without it is the default state and is not reported:
+# the only line this emits is the PASS where the isolation is present, on a host whose administrator set it up.
 readonly NSCONF="/etc/security/namespace.conf"
 if [[ -r "${NSCONF}" ]]; then
     has_tmp=false; has_vartmp=false

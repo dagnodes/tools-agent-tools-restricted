@@ -3,11 +3,12 @@ policy_module(ai_tools_memfdexec, 1.0.0)
 
 # ai_tools OPTIONAL GROUP: memfdexec  [DEFAULT: DISABLED]
 #
-# Grants ai_tools_t map + execute on the anonymous in-memory files it creates itself, so a runtime may execute code it
-# generated without writing that code to disk. .NET is the toolchain that needs it: it creates an executable `apphost`
-# and runs its W^X JIT by writing generated native code to a memfd_create(2) file and mapping it a second time
-# PROT_EXEC. The core module grants `execmem` (anonymous read-write-execute pages, shared with V8's JIT) but NOT
-# `execute` on a FILE mapping, so that second mapping fails EACCES and any project that builds or runs a native host
+# Grants ai_tools_t open, read, write, getattr, map and execute on the anonymous in-memory files it creates itself,
+# so a runtime may execute code it generated without writing that code to disk. .NET is the toolchain that needs it: it
+# creates an executable `apphost` and runs its W^X JIT by writing generated native code to a memfd_create(2) file
+# and mapping it a second time PROT_EXEC. The core module grants `execmem` (anonymous read-write-execute pages, shared
+# with V8's JIT) but NOT `execute` on a FILE mapping, so that second mapping fails EACCES and any project that builds
+# or runs a native host
 # aborts:
 #   - executable output types: console apps, ASP.NET Core, worker/hosted services
 #   - test runners with an out-of-process host: xunit.v3, single-file publish
@@ -22,12 +23,12 @@ policy_module(ai_tools_memfdexec, 1.0.0)
 # domain created and no others -- a memfd received from another domain over SCM_RIGHTS keeps tmpfs_t and stays
 # non-executable here.
 #
-# SECURITY: this permits fileless in-memory execution (memfd + PROT_EXEC, the classic evasion primitive), but it does
-# not grant a new PRIVILEGE. The domain already holds `execmem`, so in-process arbitrary native execution is already
-# possible; this only extends it to a file-backed executable mapping. Code executed this way still runs as ai_tools_t --
-# there is no entrypoint from this domain to a more privileged one -- so an in-memory payload lands back in the same DAC
-# + type confinement, with the handback boundary and no-sudo posture intact. It is off by default because it widens
-# the surface (and detectability) around in-memory execution.
+# SECURITY: this permits fileless in-memory execution (memfd + PROT_EXEC, the classic evasion primitive), but it
+# does not grant a new PRIVILEGE. The domain already holds `execmem`, so in-process arbitrary native execution is
+# already possible; this only extends it to a file-backed executable mapping. Code executed this way still runs
+# as ai_tools_t -- there is no entrypoint from this domain to a more privileged one -- so an in-memory payload lands
+# back in the same DAC + type confinement, with the handback boundary and no-sudo posture intact. It is off by default
+# because it widens the surface (and detectability) around in-memory execution.
 #
 # SCOPE: this grant does NOT touch ai_tools_tmp_t, the on-disk /tmp type. tmpmap adds `map` there and never `execute`;
 # /tmp stays mounted noexec, which no rule here changes. It is NOT `execmod`: .NET's W^X JIT uses two separate mappings

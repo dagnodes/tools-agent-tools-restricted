@@ -17,3 +17,11 @@ AI_TOOLS_FORMAT_SCOPE__PATTERNS=(
 AI_TOOLS_FORMAT_SCOPE__VENDORED=(
     'src/usr/local/lib/ai-tools/typesafe/*'        # the decide command, vendored from its signed release
 )
+# Files whose bytes an upgrade compares. A fill alone would leave an `.rpmnew` beside each edited copy of the config
+# file, and would raise the skill's version, at which a package scriptlet replaces each host's managed copy. The hold
+# on a file ends in the release that changes it for another cause, which fills it whole.
+# shellcheck disable=SC2034  # read by tools/format.sh and tests/unit/prose-width.sh
+AI_TOOLS_FORMAT_SCOPE__HELD_OUT=(
+    'src/etc/ai-tools/endpoints/custom-claude-endpoint.conf'
+    'src/usr/share/ai-tools/skills/ai-tools-typesafe-filter/SKILL.md'
+)

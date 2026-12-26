@@ -61,8 +61,8 @@ else
     pass "a host binary is refused under the pinned root"
 fi
 
-# The entrypoint TYPE is the library's, never a manifest's: an agent declares which file is its entrypoint, not
-# what label a file gets. A manifest that could name the type could name any type -- the reason this constant lives
+# The entrypoint TYPE is the library's, never a manifest's: an agent declares which file is its entrypoint,
+# not what label a file gets. A manifest that could name the type could name any type -- the reason this constant lives
 # here.
 if [[ "${AI_TOOLS_RELABEL__ENTRYPOINT_TYPE:-}" == "ai_tools_exec_t" ]]; then
     pass "the entrypoint type is pinned by the library (ai_tools_exec_t)"
@@ -104,8 +104,8 @@ if declare -F ai_tools_relabel__evaluate_entrypoint_reconcile >/dev/null 2>&1; t
     verdict_is ok         "${INSTALLED}" yes yes "covered wins over a copy flag" yes
     verdict_is stale      "${INSTALLED}" no  yes "a copy flag that is not the exact literal yes" YES
     # Unknown flags must not read as "covered": an input this function cannot interpret errs toward reporting
-    # a divergence, which fails a relabel loudly rather than blessing one. Which divergence it lands on decides only
-    # the remedy the caller names.
+    # a divergence, which fails a relabel loudly rather than blessing one. Which divergence it lands on decides
+    # only the remedy the caller names.
     verdict_is incomplete "${INSTALLED}" ""      "" "an empty covered flag"
     verdict_is incomplete "${INSTALLED}" YES     no "a flag that is not the exact literal yes"
     verdict_is none       ""             yes     "" "covered claimed with nothing installed"
@@ -151,8 +151,8 @@ fi
 # an fcontext rule made unreachable by a path alias (file_contexts.subs_dist `/var/opt /opt`), or a module not loaded --
 # is a hard failure instead of a false success. This pins the predicate that gate rests on. A genuinely-labelled path
 # needs an enforcing SELinux host, so the positive case (label applies AND verifies) lives in integration/selinux.sh;
-# here the negative is hermetic -- a plain /tmp dir does not carry a project type on any host, SELinux or not,
-# so the predicate must report false for it.
+# here the negative is hermetic -- a plain /tmp dir does not carry a project type on any host, SELinux
+# or not, so the predicate must report false for it.
 section "relabel: project-label verification predicate (unit)"
 if declare -F ai_tools_relabel__is_project_labelled >/dev/null 2>&1; then
     mktestdir
@@ -564,8 +564,8 @@ else
         else
             fail "control: a tree whose every match is printable counted '${names_got}'"
         fi
-        # The count's status is the walk's: a walk that failed is not read as a count of zero, and a root that is not
-        # there, the state before the toolchain is provisioned, does not hold a match.
+        # The count's status is the walk's: a walk that failed is not read as a count of zero, and a root
+        # that is not there, the state before the toolchain is provisioned, does not hold a match.
         names_status=0
         names_got="$(_ai_tools_relabel__count_unprintable_entrypoint_paths "${names_entry_pattern}" "${names_root}/absent")" \
             || names_status=$?
@@ -949,8 +949,8 @@ fi
 
 # ── Reporting WHY a file-context rule was refused ─────────────────────────────────────────────
 # semanage's stderr is the only account of why a rule did not land, and "could not register its entrypoint file-context
-# rule" does not name a cause on its own -- an operator reading it has no next step to act on, and the condition (a
-# policy store another transaction holds, a type the loaded policy does not define) needs different remedies.
+# rule" does not name a cause on its own -- an operator reading it has no next step to act on, and the condition
+# (a policy store another transaction holds, a type the loaded policy does not define) needs different remedies.
 # So the reason is collected for the caller to log. The stream split is the load-bearing part: the caller parses this
 # library's STDOUT as verdict lines, so semanage's own stdout must never reach it while its stderr must survive.
 # semanage is stubbed as a shell function -- no policy store is touched.
@@ -1016,8 +1016,8 @@ if declare -F _ai_tools_relabel__register_fcontext >/dev/null 2>&1 \
     if [[ "${AI_TOOLS_RELABEL__FCONTEXT_ERROR:-}" == *"Could not get direct lock"* ]]; then
         pass "the reason carries the add's stderr"
     else fail "the reason does not carry the add's stderr: ${AI_TOOLS_RELABEL__FCONTEXT_ERROR:-<none>}"; fi
-    # The reason lands on a status line whose reader splits the report per line, so a multi-line semanage message must
-    # not read as extra verdicts.
+    # The reason lands on a status line whose reader splits the report per line, so a multi-line semanage message
+    # must not read as extra verdicts.
     if [[ "${AI_TOOLS_RELABEL__FCONTEXT_ERROR:-}" != *$'\n'* ]]; then
         pass "the reason is collapsed to a single line"
     else fail "the reason spans lines: ${AI_TOOLS_RELABEL__FCONTEXT_ERROR:-<none>}"; fi
@@ -1161,10 +1161,10 @@ fi
 # ── The per-agent outcome the report closes with ──────────────────────────────────────────────
 # ai-tools-relabel-agent records this per agent so ai-tools.status can report the labelling half of a reconciliation;
 # the operator cannot inspect the labels themselves, the entrypoint living in a toolchain they cannot traverse. Two
-# properties matter beyond the mapping. A path that is not installed YET (rc 3 -- the ordinary pre-bootstrap state) must
-# not read as labels applied, or a host that has never provisioned reports green for work that did not happen; and it
-# must not fail the relabel either, which would make every fresh install exit non-zero. Both halves are stubbed, so this
-# drives the decision without a policy store.
+# properties matter beyond the mapping. A path that is not installed YET (rc 3 -- the ordinary pre-bootstrap state)
+# must not read as labels applied, or a host that has never provisioned reports green for work that did not happen;
+# and it must not fail the relabel either, which would make every fresh install exit non-zero. Both halves are stubbed,
+# so this drives the decision without a policy store.
 section "relabel: the per-agent outcome closing the report (unit)"
 if declare -F ai_tools_relabel__label_agent_paths >/dev/null 2>&1; then
     _ai_tools_relabel__is_entrypoint_policy_active() { return 0; }
@@ -1342,6 +1342,27 @@ else
     assert_msg MSG-P8J7 "${out}" "the unlisted-path refusal is the one reported"
 fi
 
+# A label of a root holding an operator's ~/.config/ai-tools refuses ahead of the registry gate and of the check
+# for a host with no label to apply, so it is driven on every host: the projects user's real ~/.config, read as root.
+# A helper that did not refuse would meet the registry gate (MSG-P8J7) or exit 5, before any policy write.
+section "relabel: the deployed helper refuses a root overlapping an operator's ai-tools configuration (unit)"
+overlap_root="${PROJECTS_HOME}/.config"
+if [[ ! -x "${RELABEL_BIN}" ]]; then
+    skip "relabel operator-configuration refusal" "${RELABEL_BIN} not installed"
+elif [[ "${EUID}" -ne 0 ]]; then
+    skip "relabel operator-configuration refusal" "needs root (the helper refuses a non-root caller first)"
+elif [[ ! -d "${overlap_root}/ai-tools" ]]; then
+    skip "relabel operator-configuration refusal" "${overlap_root}/ai-tools does not exist on this host"
+else
+    # The operator list is the fixture naming the projects user, so the host's own enrolment does not decide the case.
+    [[ -n "${TESTDIR:-}" ]] || mktestdir
+    mk_operator
+    out="$("${RELABEL_BIN}" "${overlap_root}" 2>&1)" && rc=0 || rc=$?
+    (( rc == 3 )) && pass "a label of a root holding the operator's ai-tools configuration exits 3" \
+        || fail "the overlapping label (rc=${rc}): $(_san "${out}")"
+    assert_msg MSG-U4F6 "${out}" "the overlap refusal is the one reported"
+fi
+
 # ── The helper's `--remove` form ─────────────────────────────────────────────────────────────
 # A revert may name a tree a removal has deleted, so `--remove` resolves its path with `realpath -m` and a label keeps
 # `realpath -e`; the resolved path must be absolute and free of `.` and `..` components before the protected-paths
@@ -1368,8 +1389,8 @@ else
     else
         fail "the --remove form does not hold its path to an absolute one without . or ..: ${resolve_block//$'\n'/ | }"
     fi
-    resolve_line="$(grep -m1 -n '^if \${remove}; then$' "${relabel_helper}" | cut -d: -f1)"
-    backstop_line="$(grep -m1 -n 'ai_tools_safe_paths__assert_safe_target "\${dir}"' "${relabel_helper}" | cut -d: -f1)"
+    resolve_line="$(grep -m1 -n '^if \${remove}; then$' "${relabel_helper}" | cut -d: -f1 || true)"
+    backstop_line="$(grep -m1 -n 'ai_tools_safe_paths__assert_safe_target "\${dir}"' "${relabel_helper}" | cut -d: -f1 || true)"
     if [[ -n "${resolve_line}" && -n "${backstop_line}" ]] && (( resolve_line < backstop_line )); then
         pass "the protected-paths backstop reads the path after it is resolved"
     else
@@ -1379,8 +1400,8 @@ else
     # The library returns 3 where no name stands at the path once the rules are dropped. The helper reads whether a name
     # stood there at its own start, ahead of the lock wait and the library call, and report_revert_status reads 3
     # as success only where none did. The function is driven out of the helper's text with its emitters stubbed.
-    presence_line="$(grep -m1 -n '^root_present_at_start=false$' "${relabel_helper}" | cut -d: -f1)"
-    lock_line="$(grep -m1 -n '^ai_tools_relabel__lock$' "${relabel_helper}" | cut -d: -f1)"
+    presence_line="$(grep -m1 -n '^root_present_at_start=false$' "${relabel_helper}" | cut -d: -f1 || true)"
+    lock_line="$(grep -m1 -n '^ai_tools_relabel__lock$' "${relabel_helper}" | cut -d: -f1 || true)"
     if [[ -n "${presence_line}" && -n "${lock_line}" ]] && (( presence_line < lock_line )); then
         pass "--remove reads whether a name stands at the path ahead of the lock wait and the revert"
     else
@@ -1388,16 +1409,15 @@ else
     fi
     # A separate presence read after the directory check would record a tree moved away between the two as absent,
     # and its later 3 as success: the check reads the value the presence read recorded.
-    directory_check="$(grep -m1 -n '^\[\[ -d "\${dir}" \]\] ||' "${relabel_helper}")"
+    directory_check="$(grep -m1 -n '^\[\[ -d "\${dir}" \]\] ||' "${relabel_helper}" || true)"
     if [[ -n "${presence_line}" && "${directory_check%%:*}" =~ ^[0-9]+$ ]] && (( presence_line < ${directory_check%%:*} )) \
             && [[ "${directory_check}" == *'! ${root_present_at_start}'* ]]; then
         pass "--remove reads presence once, ahead of the directory check, which reads that value"
     else
         fail "the directory check does not follow and read the presence read (presence line '${presence_line}', check '${directory_check}')"
     fi
-    revert_body="$(extract_function "${relabel_helper}" report_revert_status)"
-    # revert_run <status> <present-at-start> [diagnostics] : report_revert_status <status> over /home/op/proj, with
-    #   [diagnostics] as the walk's; prints both streams and the exit status last, as `exit=<n>`.
+    # revert_run <status> <present-at-start> [diagnostics] : report_revert_status <status> over /home/op/proj,
+    #   with [diagnostics] as the walk's; prints both streams and the exit status last, as `exit=<n>`.
     # shellcheck disable=SC2016  # the inner shell expands these, not this one
     revert_run() {
         bash -c '
@@ -1411,11 +1431,9 @@ else
             report_revert_status "$2"
         ' _ "${revert_body}" "$1" "$2" "${3:-}" 2>&1 && printf 'exit=0\n' || printf 'exit=%s\n' "$?"
     }
-    if [[ -z "${revert_body}" ]]; then
-        fail "ai-tools-relabel does not define report_revert_status() in the form this file reads"
-    else
+    if read_functions revert_body "${relabel_helper}" report_revert_status \
+            && read_functions label_body "${relabel_helper}" report_label_status; then
         # The label's twin: report_label_status over a failure with and without the library's diagnostic.
-        label_body="$(extract_function "${relabel_helper}" report_label_status)"
         # shellcheck disable=SC2016  # the inner shell expands these, not this one
         label_run() {
             bash -c '
@@ -1463,8 +1481,8 @@ else
         else
             fail "a revert that walked the tree: ${revert_out//$'\n'/ | }"
         fi
-        # A walk that skipped more hardlinked paths than it names: the message carries the walker's bounded list with
-        # its count of the rest, and calls the find a listing of the tree as it is now, not of the walk's set.
+        # A walk that skipped more hardlinked paths than it names: the message carries the walker's bounded list
+        # with its count of the rest, and calls the find a listing of the tree as it is now, not of the walk's set.
         revert_skipped="skipped hardlinked path /home/op/proj/1 (link count 2, inode 11)"
         for (( revert_i = 2; revert_i <= 20; revert_i++ )); do
             revert_skipped+="; skipped hardlinked path /home/op/proj/${revert_i} (link count 2, inode 1${revert_i})"

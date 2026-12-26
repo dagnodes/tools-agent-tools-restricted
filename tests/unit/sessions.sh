@@ -15,8 +15,9 @@
 # cgroup is read. The strict-IFS section reads the host's /proc/mounts through the real mount reader, and skips
 # where that does not name a cgroup v2 mount.
 #
-# Runs as root with the rest of the suite and unprivileged during development. The unreadable-file case holds only
-# for an unprivileged caller, since root reads any mode, so a root run drives it as the projects user through runuser.
+# Runs as root with the rest of the suite and unprivileged during development. The unreadable-file case holds
+# only for an unprivileged caller, since root reads any mode, so a root run drives it as the projects user
+# through runuser.
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/harness.sh"

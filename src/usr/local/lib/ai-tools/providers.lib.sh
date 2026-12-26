@@ -12,13 +12,13 @@
 #
 # Manifests and operator.conf are DATA, parsed through conf.lib.sh and never sourced, so a malformed or tampered file
 # yields a bad value rather than code running in the scripts that read it. conf.lib.sh is therefore a hard dependency:
-# a load failure leaves this file defining NO RESOLVER and returning non-zero, so a consumer falls back (Node-only
-# bootstrap, npm-only update, no integration env) rather than guessing which providers it has. The pure verdicts
-# (ai_tools_providers__is_enabled, ai_tools_providers__is_exit_sweep_required, ai_tools_providers__read_gate) take no
-# input but their arguments, so tests/unit/providers.sh drives them over the truth table; the resolvers around them read
-# the files and print data-only stdout, with every refusal on stderr and in journald, naming the owner and mode
-# the predicate read. The one write this file makes is the versioned launcher re-link an agent's `launcher_target` asks
-# for (the launcher target section), driven by the toolchain provisioning and the updater.
+# a load failure leaves this file defining NO RESOLVER and returning non-zero, so a caller cannot guess which providers
+# it has; providers.rule.md names what each caller does then. The pure verdicts (ai_tools_providers__is_enabled,
+# ai_tools_providers__is_exit_sweep_required) take no input but their arguments, and ai_tools_providers__read_gate reads
+# operator.conf without a side effect, so tests/unit/providers.sh drives them over the truth table; the resolvers
+# around them read the files and print data-only stdout, with every refusal on stderr and in journald, naming the owner
+# and mode the predicate read. The one write this file makes is the versioned launcher re-link an agent's
+# `launcher_target` asks for (the launcher target section), driven by the toolchain provisioning and the updater.
 
 # Include guard: consumers may source this alongside libs that also pull it in. An if-statement, not `[[ ]] && return`,
 # which returns 1 for an unset guard and trips the sourcing shell's `set -e`.
@@ -65,7 +65,8 @@ source "${BASH_SOURCE[0]%/*}/log.lib.sh" 2>/dev/null || true
 _AI_TOOLS_PROVIDERS__LOADED=1
 
 # Deployed paths; all overridable as root-only test hooks (mirrors AI_TOOLS_OPERATOR_CONF in skip-dirs.lib.sh), so tests
-# point them at a fixture tree without touching the real host.
+# point them at a fixture tree without touching the real host. ai-tools-launch, which runs as the operator, unsets
+# the first three before it sources a library.
 : "${AI_TOOLS_AGENTS_DIR:=/usr/local/lib/ai-tools/agents.d}"
 : "${AI_TOOLS_INTEGRATIONS_DIR:=/usr/local/lib/ai-tools/integrations.d}"
 : "${AI_TOOLS_OPERATOR_CONF:=/etc/ai-tools/operator.conf}"
@@ -122,14 +123,34 @@ ai_tools_providers__read_gate() {
     return 0
 }
 
+# ai_tools_providers__is_list_invalid <conf_key> [<operator-conf>] : succeed when <operator-conf>
+#   (AI_TOOLS_OPERATOR_CONF by default) holds <conf_key> as the list the enabled set is decided from -- the file exists
+#   and passes the trust predicate, and the key reads whole from it, the state ai_tools_providers__read_gate reads
+#   as `allowlist` -- and the grammar refuses the list, which the resolvers then read as the empty set. A list holding
+#   an item without its kind prefix is ai_tools_conf__find_unmigrated_items' to report, so it does not satisfy this.
+#   Return 1 for a valid list and for every other state of the file, and 2 for a key outside the kind table. Read-only;
+#   the grammar's own report is discarded, since the caller reports the state. The file is an argument for a caller
+#   that reads another root's operator.conf (system post-upgrade), where AI_TOOLS_OPERATOR_CONF is readonly.
+ai_tools_providers__is_list_invalid() {
+    local conf_key="$1" conf_file="${2:-${AI_TOOLS_OPERATOR_CONF}}" kind_list_status=0
+    local -a _ai_tools_providers__refused_names=()
+    ai_tools_conf__get_kind_prefix "${conf_key}" >/dev/null || return 2
+    if [[ ! -e "${conf_file}" ]] || ! ai_tools_conf__is_trusted "${conf_file}"; then
+        return 1
+    fi
+    ai_tools_conf__read_kind_list _ai_tools_providers__refused_names "${conf_file}" "${conf_key}" 2>/dev/null \
+        || kind_list_status=$?
+    (( kind_list_status == 0 && ai_tools_conf__list_invalid && ! ai_tools_conf__list_unprefixed ))
+}
+
 # _ai_tools_providers__read_requested <conf_key> : set requested_active (yes|no) and requested_list from operator.conf
 #   for the given gating key. "yes" means the key was present (its value, possibly empty, is the allowlist); "no" means
 #   absent, unreadable, or UNTRUSTED -- all of which fall back to the baseline, so a config the agent could have written
 #   cannot enable anything its own package did not already mark default_enable=yes. An untrusted or unreadable config is
 #   reported here rather than in the pure gate, which stays side-effect free. requested_list holds the bare names joined
 #   by a space, read through the kind-prefixed list reader once here, so an invalid list -- one the grammar refuses,
-#   or one holding an item without its kind prefix -- is reported once per read and arrives as the empty allowlist: no
-#   provider of that kind enabled.
+#   or one holding an item without its kind prefix -- is reported once per read and arrives as the empty allowlist:
+#   no provider of that kind enabled.
 _ai_tools_providers__read_requested() {
     local conf_key="$1"
     local -a requested_names=()
@@ -176,9 +197,9 @@ _ai_tools_providers__skip_agent() {
 
 # _ai_tools_providers__get_package <conf-key> <name> : print the package that ships <name>'s manifest, by the naming
 #   the packages follow -- ai-tools-agents-<name>-restricted for an agent, ai-tools-integration-<name>
-#   for an integration (the naming convention providers.rule.md states for the flat namespace). Derived rather than
-#   looked up, since a manifest that is not installed cannot be asked; a derivation that misses costs the operator a dnf
-#   "no match". Returns 1 for a key outside the two provider kinds.
+#   for an integration (the naming convention providers.rule.md states for the flat namespace). Derived rather
+#   than looked up, since a manifest that is not installed cannot be asked; a derivation that misses costs the operator
+#   a dnf "no match". Returns 1 for a key outside the two provider kinds.
 _ai_tools_providers__get_package() {
     case "$1" in
         AI_TOOLS_AGENTS)       printf 'ai-tools-agents-%s-restricted' "$2" ;;
@@ -310,9 +331,8 @@ ai_tools_providers__evaluate_empty_agents() {
 # which ai_tools_conf__read_kind_list refuses (conf.lib.sh). `atr admin system post-upgrade` and `system bootstrap`
 # rewrite them through ai_tools_providers__migrate_kinds, a key at a time and only when every item the key holds maps
 # onto a name this host installs, so a rewritten line always reads back whole, and a line holding a name no installed
-# manifest or rule set matches stays as written and is named for the operator. The base package's %post and install.sh
-# detect the same state through ai_tools_conf__find_unmigrated_items and name that command; neither rewrites a config
-# file.
+# manifest or rule set matches stays as written and is named for the operator. install.sh detects the same state
+# through ai_tools_conf__find_unmigrated_items and names that command; it does not rewrite a config file.
 
 # _ai_tools_providers__migrate_kind_item <KEY> <item> : print the spelling <item> takes in <KEY> -- itself when it
 #   already carries the key's prefix around a plain name; the prefix and the name when the bare name is installed
@@ -413,8 +433,9 @@ ai_tools_providers__migrate_kinds() {
 #   does not read as trusted data -- a name outside the identifier charset, a manifest absent or untrusted, or one
 #   ai_tools_conf__read reports as not a regular file or not read whole -- printing an empty value for either,
 #   so a caller whose fail direction turns on it tells an absent key from a read that failed (the assets resolver reads
-#   the second as receivers it cannot know); every other caller reads a non-zero status as no value. Shared by the two
-#   public readers so both allowlist the name the same way and both apply the trust predicate before reading.
+#   the second as receivers it cannot know, and the launch wrapper's hook loader refuses the launch on it); every other
+#   caller reads a non-zero status as no value. Shared by the two public readers so both allowlist the name the same way
+#   and both apply the trust predicate before reading.
 _ai_tools_providers__read_manifest_field() {
     local manifest_dir="$1" provider_name="$2" wanted_key="$3"
     # Allowlist the name before it becomes a path: manifest basenames are plain identifiers, so anything else --
@@ -437,9 +458,13 @@ ai_tools_providers__read_agent_manifest_field() {
 # ai_tools_providers__read_provider_manifest_field <name> <key> : the same read across BOTH manifest kinds, for a caller
 #   holding a provider name with no reason to care which kind carries it -- ai-tools-admin reads admin_summary this way,
 #   a contributed command domain being either kind. The provider namespace is flat (providers.rule.md), so at most one
-#   kind holds the name; integrations are tried first because every contributed domain today is one.
+#   kind holds the name; integrations are tried first because every contributed domain today is one. The agents
+#   directory is read only where the integration read returned 2, so an integration manifest read whole without the key
+#   returns 1, the absent key, and is not answered from an agent manifest that does not exist.
 ai_tools_providers__read_provider_manifest_field() {
-    _ai_tools_providers__read_manifest_field "${AI_TOOLS_INTEGRATIONS_DIR}" "$@" && return 0
+    local integration_manifest_read_status=0
+    _ai_tools_providers__read_manifest_field "${AI_TOOLS_INTEGRATIONS_DIR}" "$@" || integration_manifest_read_status=$?
+    (( integration_manifest_read_status == 2 )) || return "${integration_manifest_read_status}"
     _ai_tools_providers__read_manifest_field "${AI_TOOLS_AGENTS_DIR}" "$@"
 }
 
@@ -455,8 +480,9 @@ ai_tools_providers__read_provider_manifest_field() {
 
 # ai_tools_providers__evaluate_managed_file <live> <reference> : print one word for how a managed file relates
 #   to the pristine copy its package ships: `shipped` (byte-identical), `edited` (both readable and they differ),
-#   `missing` (the live file is absent), `unknown` (the reference cannot be read, either path is a symlink, or either is
-#   not a regular file -- a report that cannot compare says so rather than guessing). Pure: two paths in, one token out.
+#   `missing` (the live file is absent), `unknown` (the reference cannot be read, either path is a symlink, or either
+#   is not a regular file -- a report that cannot compare says so rather than guessing). Pure: two paths in, one token
+#   out.
 ai_tools_providers__evaluate_managed_file() {
     local live="$1" reference="$2"
     [[ -e "${live}" ]] || { printf 'missing'; return 0; }
@@ -471,8 +497,8 @@ ai_tools_providers__evaluate_managed_file() {
 }
 
 # ai_tools_providers__retire_managed_file <live> <reference> : remove a managed file whose package is being uninstalled,
-#   keeping what the host made of it. Prints one word, and the sidecar path with it where one was written: `absent` (no
-#   file at <live>), `removed` (the live file is byte-identical to <reference>, so the shipped copy is all that is
+#   keeping what the host made of it. Prints one word, and the sidecar path with it where one was written: `absent`
+#   (no file at <live>), `removed` (the live file is byte-identical to <reference>, so the shipped copy is all that is
 #   deleted), `kept <sidecar>` (every other state -- an edit, or a comparison that cannot be made -- moved aside
 #   as <live>.<YYYYMMDD>-<N>.retired, the token this tree gives a file moved rather than deleted, and the treatment rpm
 #   gives an edited %config(noreplace) file on erase). Moving rather than leaving is what keeps a live managed file
@@ -502,12 +528,13 @@ ai_tools_providers__retire_managed_file() {
 #   manifest names in managed_files -- the live path directly under /etc/<agent>/, the reference the pristine copy
 #   at AI_TOOLS_MANAGED_REFERENCE_DIR/<agent>/ under the same name, so the two differ only in their root. An entry
 #   naming anything else, and a second entry repeating a name already paired, is skipped with a refusal on stderr; empty
-#   output for an agent declaring
-#   none.
+#   output for an agent declaring none. Returns 2 without output where the manifest does not read as trusted data
+#   (_ai_tools_providers__read_manifest_field), so a caller tells a failed read from an agent without managed files.
 ai_tools_providers__list_agent_managed_files() {
-    local agent="$1" value path base root reason seen=" "
+    local agent="$1" value path base root reason seen=" " read_status=0
     local -a paths=()
-    value="$(ai_tools_providers__read_agent_manifest_field "${agent}" managed_files 2>/dev/null || true)"
+    value="$(ai_tools_providers__read_agent_manifest_field "${agent}" managed_files 2>/dev/null)" || read_status=$?
+    (( read_status != 2 )) || return 2
     [[ -n "${value}" ]] || return 0
     root="/etc/${agent}"
     ai_tools_conf__split_list_value paths "${value}" 0 "managed_files in the ${agent} manifest"
@@ -574,20 +601,25 @@ _ai_tools_providers__read_toml_keys() {
 # ai_tools_providers__find_managed_file_missing_keys <live> <reference> : print each dotted key <reference> sets
 #   that <live> does not, one per line in byte order -- a key a release added to a managed file the host kept,
 #   which codex does not read until it is carried over. Returns 1, printing nothing, when either path is not a readable
-#   regular
-#   file.
+#   regular file or either file's keys did not read: each list is read with its status before the comparison, so a key
+#   list that did not read is not compared as an empty one.
 ai_tools_providers__find_managed_file_missing_keys() {
-    local live="$1" reference="$2"
+    local live="$1" reference="$2" live_keys reference_keys
     [[ -f "${live}" && -r "${live}" && ! -L "${live}" && -f "${reference}" && -r "${reference}" \
         && ! -L "${reference}" ]] || return 1
-    LC_ALL=C comm -13 <(_ai_tools_providers__read_toml_keys "${live}" | LC_ALL=C sort -u) \
-        <(_ai_tools_providers__read_toml_keys "${reference}" | LC_ALL=C sort -u)
+    live_keys="$(_ai_tools_providers__read_toml_keys "${live}")" || return 1
+    reference_keys="$(_ai_tools_providers__read_toml_keys "${reference}")" || return 1
+    live_keys="$(printf '%s' "${live_keys:+${live_keys}$'\n'}" | LC_ALL=C sort -u)" || return 1
+    reference_keys="$(printf '%s' "${reference_keys:+${reference_keys}$'\n'}" | LC_ALL=C sort -u)" || return 1
+    LC_ALL=C comm -13 <(printf '%s' "${live_keys:+${live_keys}$'\n'}") \
+        <(printf '%s' "${reference_keys:+${reference_keys}$'\n'}")
 }
 
 # ai_tools_providers__list_enabled_integrations : print one enabled AND installed integration name per line,
-#   in manifest-filename order. An integration carries only default_enable; its session env lives
-#   in session-env.d/<name>.env.sh, which ai-tools-run sources by name -- after applying the same trust check
-#   to that fragment and its directory. An enabled-but-uninstalled integration, and any refusal, is reported on stderr.
+#   in manifest-filename order. An integration's manifest carries default_enable and the integration keys
+#   ai-tools-providers(5) lists; its session env lives in session-env.d/<name>.env.sh, which ai-tools-run sources
+#   by name -- after applying the same trust check to that fragment and its directory. An enabled-but-uninstalled
+#   integration, and any refusal, is reported on stderr.
 ai_tools_providers__list_enabled_integrations() {
     local requested_active requested_list
     _ai_tools_providers__read_requested AI_TOOLS_INTEGRATIONS
@@ -675,9 +707,9 @@ ai_tools_providers__list_integrations_declaring() {
 # (ai_tools_providers__read_agent_manifest_field); the functions here take the values as arguments,
 # so tests/unit/launcher-target.sh drives the write against fixtures with no manifest.
 
-# ai_tools_providers__is_launcher_target_valid <value> : pure check, no I/O -- succeed when <value> is a path that can
-#   only name a file inside the version directory it is joined to: relative, free of `..`, and drawn from the path
-#   characters a declared entrypoint pattern is allowed (letters, digits, `_ . / @ + -`).
+# ai_tools_providers__is_launcher_target_valid <value> : pure check, no I/O -- succeed when <value> is a path
+#   that can only name a file inside the version directory it is joined to: relative, free of `..`, and drawn
+#   from the path characters a declared entrypoint pattern is allowed (letters, digits, `_ . / @ + -`).
 #   ai_tools_providers__relink_launcher checks what the join resolves to, symlinks
 #   followed.
 ai_tools_providers__is_launcher_target_valid() {
@@ -721,6 +753,7 @@ ai_tools_providers__is_entrypoint_fcontext_valid() {
 ai_tools_providers__relink_launcher() {
     local version_dir="${1:-}" launcher="${2:-}" target="${3:-}" fcontext="${4:-}"
     local link="${version_dir}/bin/${launcher}" real_version_dir="" resolved="" containment_root pattern reason tmp
+    local temporary_link_created=0
     if ! ai_tools_providers__is_launcher_target_valid "${target}"; then
         _ai_tools_providers__warn MSG-J5C3 "refusing the launcher target for ${launcher}: $(printf '%q' "${target}") is not a relative path inside the version directory -- leaving ${link} as it is"
         return 1
@@ -760,8 +793,10 @@ ai_tools_providers__relink_launcher() {
         return 0
     fi
     tmp="$(mktemp -u "${version_dir}/bin/.${launcher}.XXXXXX" 2>/dev/null)" || tmp=""
-    if [[ -z "${tmp}" ]] || ! ln -s "../${target}" "${tmp}" 2>/dev/null || ! mv -Tf "${tmp}" "${link}" 2>/dev/null; then
-        [[ -n "${tmp}" ]] && rm -f -- "${tmp}" 2>/dev/null
+    # The temporary name is this call's only once `ln -s` created it; a name it found taken is left as it is.
+    if [[ -n "${tmp}" ]] && ln -s "../${target}" "${tmp}" 2>/dev/null; then temporary_link_created=1; fi
+    if (( ! temporary_link_created )) || ! mv -Tf "${tmp}" "${link}" 2>/dev/null; then
+        if (( temporary_link_created )); then rm -f -- "${tmp}" 2>/dev/null || true; fi
         _ai_tools_providers__warn MSG-A3S3 "could not write ${link} -> ../${target} -- leaving the launcher as it was"
         return 1
     fi

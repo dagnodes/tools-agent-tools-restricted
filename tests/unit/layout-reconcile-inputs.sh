@@ -58,8 +58,8 @@ layout_fixture_has_observation "${out}" changed "${ETC}" mode && layout_fixture_
     && [[ "$(stat -c '%a' "${ETC}")" == 755 && "$(stat -c '%a' "${OPDIR}")" == 700 && "$(layout_fixture_status "${out}")" == rc=0 ]] \
     && pass "operator.conf untrusted through its directory and the drift in an operator's config directory converge in one invocation" \
     || fail "/etc/ai-tools then the operator directory: $(layout_fixture_brief "${out}")"
-# operator.conf itself writable by other accounts is refused and left, so the rows it names stay unread (exit 5) until
-# the file is restored by hand; the next run then converges them.
+# operator.conf itself writable by other accounts is refused and left, so the rows it names stay unread (exit 5)
+# until the file is restored by hand; the next run then converges them.
 chmod 0666 "${operator_conf}"; chmod 0755 "${OPDIR}"
 out="$(layout_fixture_reconcile)"
 layout_fixture_has_observation "${out}" refused "${operator_conf}" mode "the mode 0666 grants write beyond the row's 0644; so another account may have written the bytes; review its content, then restore it by hand" && layout_fixture_has_observation "${out}" error "${operator_conf}" operators \

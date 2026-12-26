@@ -4,8 +4,9 @@
 # Shared user-facing message formatter for the ai-tools sandbox components. Sourced (not executed)
 # by the operator-facing scripts (the claude wrapper, the ai-tools CLI), the launch shim (ai-tools-run),
 # and the lifecycle hooks (session-hook.sh), so every refusal, prompt, and NOTICE the user reads is rendered one way:
-# wrapped to its frame class's width (alerts 50 columns, blocks/headlines 80), with line breaks chosen so a line never
-# ends on a preposition, article, or short conjunction (a TeX-style tie), and -- on a real terminal -- inside an ASCII
+# wrapped to its frame class's width (alerts 50 columns, blocks/headlines 80), with line breaks chosen so a line
+# never ends on a preposition, article, or short conjunction (a TeX-style tie), and -- on a real terminal -- inside
+# an ASCII
 # frame.
 #
 # ── Two render modes, chosen per target file descriptor ───────────────────────
@@ -71,11 +72,11 @@
 # ones overflowing the right border). ai_tools_msg__headline opens a self-contained flow block: a wide titled box
 # carrying the block's summary, with details printed plain under it by the caller. ai_tools_msg__pick draws a numbered
 # menu under such a block and echoes the chosen index -- the question companion to a block: with a default index it
-# answers safely when no terminal is present, and with `none` it re-asks and then gives up (non-zero) rather than
-# answering for the user. ai_tools_msg__format_command renders a command for a user to TYPE: the bare name where PATH
-# resolves it to that same absolute path, the absolute path otherwise. ai_tools_msg__confirm is the single yes/no
-# prompt: the standard bracketed hint with the default spelled out -- "[Y/n] (default: Yes): " / "[y/N] (default: No): "
-# -- on /dev/tty, returning the default when no terminal answers, so every yes/no question in the project renders
+# answers safely when no terminal is present, and with `none` it re-asks and then gives up (non-zero) rather
+# than answering for the user. ai_tools_msg__format_command renders a command for a user to TYPE: the bare name
+# where PATH resolves it to that same absolute path, the absolute path otherwise. ai_tools_msg__confirm is the single
+# yes/no prompt: the standard bracketed hint with the default spelled out -- "[Y/n] (default: Yes): " / "[y/N] (default:
+# No): " -- on /dev/tty, returning the default when no terminal answers, so every yes/no question in the project renders
 # and defaults one way. ai_tools_msg__challenge is the third decision point: a typed-name challenge with no default
 # at all, so a mismatch, an empty answer, and an absent terminal are all "no" -- what a confirm cannot express
 # and a destructive verb needs. See each function.
@@ -163,8 +164,8 @@ ai_tools_msg__wrap() {
         local -a words=() units=()
         read -ra words <<<"${para}"
         if (( ${#words[@]} == 0 )); then printf '\n'; continue; fi
-        # Build wrap-units: glue each tie-word forward onto the next word so a unit always ends on a non-tie word (or
-        # the paragraph's last word).
+        # Build wrap-units: glue each tie-word forward onto the next word so a unit always ends on a non-tie word
+        # (or the paragraph's last word).
         local unit="" w
         for w in "${words[@]}"; do
             unit="${unit:+${unit} }${w}"
@@ -269,11 +270,12 @@ ai_tools_msg__info()    { ai_tools_msg__alert INFO    1 "$@"; }
 ai_tools_msg__success() { ai_tools_msg__alert OK      1 "$@"; }
 
 # ai_tools_msg__headline <title> <fd> <line...> -- render a section HEADLINE box to file descriptor <fd>: the wide
-# (80-column) frame class, titled as given (not uppercased -- the caller composes the title, e.g. "Claim project (in
-# place)" or "WARNING: interior permission drift"). It opens a self-contained flow block: the box carries the block's
-# title and summary prose, while details (path lists, per-step results, prompts) print plain UNDER it, so long paths
-# stay copy-pasteable. On a non-tty target (and under PLAIN) the title and lines are emitted plain -- the title is block
-# content, so unlike an alert's severity tag it survives capture for logs and test greps. Write-failure semantics match
+# (80-column) frame class, titled as given (not uppercased -- the caller composes the title, e.g. "Claim project
+# (in place)" or "WARNING: interior permission drift"). It opens a self-contained flow block: the box carries
+# the block's title and summary prose, while details (path lists, per-step results, prompts) print plain UNDER it,
+# so long paths stay copy-pasteable. On a non-tty target (and under PLAIN) the title and lines are emitted plain --
+# the title is block content, so unlike an alert's severity tag it survives capture for logs and test greps.
+# Write-failure semantics match
 # ai_tools_msg__alert.
 ai_tools_msg__headline() {
     local title="$1" fd="$2"; shift 2
@@ -419,9 +421,9 @@ ai_tools_msg__pick() {
                 printf '  %d) %s%s%s\n' "${i}" "${bold}" "${lab}" "${rst}"
             fi
         done
-    # 2>/dev/null BEFORE > /dev/tty (as in ai_tools_msg__confirm): redirections apply left to right, and with no
-    # controlling terminal it is the > /dev/tty open that fails, so stderr must already be silenced or the shell leaks
-    # the ENXIO complaint to the caller.
+    # 2>/dev/null BEFORE > /dev/tty (as in ai_tools_msg__confirm): redirections apply left to right,
+    # and with no controlling terminal it is the > /dev/tty open that fails, so stderr must already be silenced
+    # or the shell leaks the ENXIO complaint to the caller.
     } 2>/dev/null > /dev/tty || {
         if [[ "${def}" == none ]]; then
             _ai_tools_msg__audit "menu: no terminal and no default -- no answer"
@@ -461,8 +463,9 @@ ai_tools_msg__pick() {
 
 # ai_tools_msg__format_command <abs-path> -- echo how a command should be PRINTED to the user: the bare name
 # when `command -v` resolves it to that same absolute path on this PATH, and the absolute path otherwise. A printed
-# command is meant to be typed, so `ai-tools status` reads better than `/usr/local/bin/ai-tools status` -- but only
-# where the short form runs the same program, so a host with an unexpected PATH still gets a command that works.
+# command is meant to be typed, so `ai-tools status` reads better than `/usr/local/bin/ai-tools status` --
+# but only where the short form runs the same program, so a host with an unexpected PATH still gets a command
+# that works.
 ai_tools_msg__format_command() {
     local path="${1:-}" name resolved
     [[ "${path}" == /* ]] || { printf '%s' "${path}"; return 0; }
@@ -511,18 +514,18 @@ ai_tools_msg__confirm() {
 }
 
 # ai_tools_msg__challenge <question> <expected> -- the third decision renderer, beside ai_tools_msg__confirm
-# and ai_tools_msg__pick: a typed-name challenge. It draws <question>, reads one line from /dev/tty, and returns 0 only
-# when that line matches <expected> EXACTLY. Anything else -- a mismatch, empty input, closed input, or no controlling
-# terminal -- returns non-zero.
+# and ai_tools_msg__pick: a typed-name challenge. It draws <question>, reads one line from /dev/tty, and returns 0
+# only when that line matches <expected> EXACTLY. Anything else -- a mismatch, empty input, closed input,
+# or no controlling terminal -- returns non-zero.
 #
 # It has no default, and that is the point rather than an omission. A confirm exists to let Enter mean something, so it
 # must state which way it falls; a challenge exists to make the answer cost something a reflex cannot supply,
-# so an absent answer can only be "no". That also settles the unattended case without a rule of its own: a run with no
-# terminal cannot type a name, so it declines, and a destructive command behind one is unreachable from cron
+# so an absent answer can only be "no". That also settles the unattended case without a rule of its own: a run
+# with no terminal cannot type a name, so it declines, and a destructive command behind one is unreachable from cron
 # by construction.
 #
-# <expected> is echoed in the prompt: this is a deliberateness check, not a secret, and hiding what to type would only
-# make it a guessing game.
+# <expected> is echoed in the prompt: this is a deliberateness check, not a secret, and hiding what to type
+# would only make it a guessing game.
 ai_tools_msg__challenge() {
     local question="$1" expected="${2:?ai_tools_msg__challenge: expected value is required}"
     local resp how result typed
@@ -558,9 +561,9 @@ ai_tools_msg__challenge() {
 # ── Umbrella brand banner ──────────────────────────────────────────────────────
 
 # The AI-TOOLS brand mark (ANSI Shadow figlet) -- the SINGLE source of the umbrella logo for every ai-tools surface:
-# this repo's installer and launch wrapper, and any sibling tool in the suite that sources this lib. Kept pristine (no
-# per-context suffixes like an "(inst.)" tag): a caller distinguishes itself in the subtitle, never by altering the art.
-# UTF-8 box-drawing glyphs, so it is rendered only to a terminal (see ai_tools_msg__banner).
+# this repo's installer and launch wrapper, and any sibling tool in the suite that sources this lib. Kept pristine
+# (no per-context suffixes like an "(inst.)" tag): a caller distinguishes itself in the subtitle, never by altering
+# the art. UTF-8 box-drawing glyphs, so it is rendered only to a terminal (see ai_tools_msg__banner).
 _AI_TOOLS_MSG__BANNER_ART=(
 ' █████╗ ██╗   ████████╗ ██████╗  ██████╗ ██╗     ███████╗'
 '██╔══██╗██║   ╚══██╔══╝██╔═══██╗██╔═══██╗██║     ██╔════╝'
