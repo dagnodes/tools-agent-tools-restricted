@@ -151,20 +151,20 @@ _ai_tools_session_sweep__quote_path() {
 # own errors -- and leaves stdout empty, so it cannot corrupt this function's captured count or the JSON the hook emits.
 # No <project>/.git -> echo 0. Used by the session-end reclaim and the session-start pass.
 _ai_tools_session_sweep__reclaim_git_tree() {
-    local proj="$1" n=0 path
+    local project_directory="$1" confirmed_handbacks=0 path
     # Socket down: no path can be handed back -- report zero, not a count of failed calls.
     [[ -S "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET}" ]] || { printf '0'; return 0; }
-    if [[ -n "${proj}" && -d "${proj}/.git" ]]; then
+    if [[ -n "${project_directory}" && -d "${project_directory}/.git" ]]; then
         while IFS= read -r -d '' path; do
             # Count CONFIRMED handbacks (client exit 0), not attempts, so the reported total reflects what changed
             # owner.
             if "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_CLIENT}" CHOWN "${path}"; then
-                n=$((n + 1))
+                confirmed_handbacks=$((confirmed_handbacks + 1))
             fi
-        done < <(find "${proj}/.git" -xdev -user @SANDBOX_USER@ \
+        done < <(find "${project_directory}/.git" -xdev -user @SANDBOX_USER@ \
                      \( -type f -o -type d \) -print0 2>/dev/null)
     fi
-    printf '%s' "${n}"
+    printf '%s' "${confirmed_handbacks}"
 }
 
 # _ai_tools_session_sweep__read_prior_cwd <marker> -- PRINT the project a prior session recorded, or an empty string.
@@ -189,9 +189,9 @@ _ai_tools_session_sweep__read_prior_cwd() {
 # (0 if there is no such tree). Used only when the socket is down, to tell whether there is stranded git work to warn
 # about.
 _ai_tools_session_sweep__count_git_agent_owned() {
-    local proj="$1"
-    [[ -n "${proj}" && -d "${proj}/.git" ]] || { printf '0'; return 0; }
-    find "${proj}/.git" -xdev -user @SANDBOX_USER@ \( -type f -o -type d \) -printf '.' 2>/dev/null | wc -c
+    local project_directory="$1"
+    [[ -n "${project_directory}" && -d "${project_directory}/.git" ]] || { printf '0'; return 0; }
+    find "${project_directory}/.git" -xdev -user @SANDBOX_USER@ \( -type f -o -type d \) -printf '.' 2>/dev/null | wc -c
 }
 
 # _ai_tools_session_sweep__is_project_git_path <project> <path> -- 0 when <path> is the project's own `.git` directory
@@ -207,13 +207,13 @@ _ai_tools_session_sweep__is_project_git_path() {
     [[ "${path}" == "${project}/.git" && -d "${path}" && ! -L "${path}" ]]
 }
 
-# _ai_tools_session_sweep__sweep_project <project> <marker> <unbounded 0|1> <mode> -- hand every @SANDBOX_USER@-owned
-# path under <project> to ai-tools-chown, bounded by <marker> unless <unbounded> is 1, and print the count of confirmed
+# _ai_tools_session_sweep__sweep_project <project> <marker> <full-sweep 0|1> <mode> -- hand every @SANDBOX_USER@-owned
+# path under <project> to ai-tools-chown, bounded by <marker> unless <full-sweep> is 1, and print the count of confirmed
 # handbacks on stdout. <mode> names the pass in its log lines. Returns 0 after a walk, and 1 when the socket was
 # down and no path was offered.
 _ai_tools_session_sweep__sweep_project() {
-    local dir="$1" marker="$2" unbounded="$3" mode="$4"
-    local bounded=0 swept=0 failed=0 path below quoted
+    local dir="$1" marker="$2" full_sweep="$3" mode="$4"
+    local marker_bound_active=0 confirmed_handbacks=0 failed_handbacks=0 path below quoted
     # The hook's .cwd is the session's input: a trailing slash would have find print `<dir>/.git` where the `.git` check
     # compares `<dir>//.git`, so it is dropped before the walk and the check are built.
     while [[ "${dir}" == ?*/ ]]; do dir="${dir%/}"; done
@@ -232,9 +232,9 @@ _ai_tools_session_sweep__sweep_project() {
     # so its new ctime does not select it again. A directory moved in keeps its descendants' ctimes, so the bound
     # selects the directory alone; each directory a bounded pass selects is walked once more without the bound
     # (descendant_expr), each path is offered once, and a directory an earlier walk reached is not walked again.
-    if [[ "${unbounded}" -eq 0 && -f "${marker}" ]]; then
+    if [[ "${full_sweep}" -eq 0 && -f "${marker}" ]]; then
         expr+=( -cnewer "${marker}" )
-        bounded=1
+        marker_bound_active=1
     fi
     expr+=( '(' -type f -o -type d ')' -print0 ')' )
     local -a descendant_expr=( -mindepth 1 -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" \
@@ -245,12 +245,12 @@ _ai_tools_session_sweep__sweep_project() {
     # reads via process substitution (not a pipe) so the count survives the loop; a find non-zero (an owner-only
     # directory the account cannot enter, which ends every pass over that project at 1) only ends the stream
     # and cannot trip `set -e` / pipefail or skip the marker update.
-    ai_tools_log__debug "${mode} sweep: handing back agent-owned paths under ${dir}$([[ "${unbounded}" -eq 1 ]] && echo ' (unbounded)' || echo ' (since marker)')"
+    ai_tools_log__debug "${mode} sweep: handing back agent-owned paths under ${dir}$([[ "${full_sweep}" -eq 1 ]] && echo ' (unbounded)' || echo ' (since marker)')"
     if [[ ! -S "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET}" ]]; then
         # Socket down: every CHOWN would fail, so skip the walk and record it once. Counting the failed calls would also
         # mis-fire the large-batch skip-list hint.
         ai_tools_log__warn "${mode} sweep skipped: handback socket ${_AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET} is down -- paths under ${dir} stay @SANDBOX_USER@-owned (reclaim with: atr projects handback ${quoted})"
-        printf '%s\n' "${swept}"
+        printf '%s\n' "${confirmed_handbacks}"
         return 1
     fi
 
@@ -262,35 +262,35 @@ _ai_tools_session_sweep__sweep_project() {
         [[ -z "${offered[${path}]+x}" ]] || continue
         offered["${path}"]=1
         if "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_CLIENT}" CHOWN "${path}"; then
-            swept=$((swept + 1))
+            confirmed_handbacks=$((confirmed_handbacks + 1))
         else
-            failed=$((failed + 1))
+            failed_handbacks=$((failed_handbacks + 1))
         fi
-        (( bounded )) && [[ -d "${path}" && ! -L "${path}" ]] || continue
+        (( marker_bound_active )) && [[ -d "${path}" && ! -L "${path}" ]] || continue
         while IFS= read -r -d '' below; do
             _ai_tools_session_sweep__is_project_git_path "${dir}" "${below}" && continue
             [[ -z "${offered[${below}]+x}" ]] || continue
             offered["${below}"]=1
             if "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_CLIENT}" CHOWN "${below}"; then
-                swept=$((swept + 1))
+                confirmed_handbacks=$((confirmed_handbacks + 1))
             else
-                failed=$((failed + 1))
+                failed_handbacks=$((failed_handbacks + 1))
             fi
         done < <(find "${path}" "${descendant_expr[@]}" 2>/dev/null) || true
     done < <(find "${expr[@]}" 2>/dev/null) || true
 
     # A failed call is a helper refusal or a socket lost mid-walk, which the client's exit does not tell apart.
-    if [[ "${failed}" -gt 0 ]]; then
-        ai_tools_log__warn "${mode} sweep: ${failed} path(s) under ${dir} not handed back -- the helper refused them or the socket stopped answering mid-walk; reclaim with: atr projects handback ${quoted}"
+    if [[ "${failed_handbacks}" -gt 0 ]]; then
+        ai_tools_log__warn "${mode} sweep: ${failed_handbacks} path(s) under ${dir} not handed back -- the helper refused them or the socket stopped answering mid-walk; reclaim with: atr projects handback ${quoted}"
     fi
 
     # A large sweep is the skip-list signal: hundreds of agent-owned paths per pass usually means a build or dependency
     # tree is handed back over and over. Journald-only (routine, no action for the operator in-session); the operator
     # tunes the skip categories.
-    if [[ "${swept}" -ge 200 ]]; then
-        ai_tools_log__info "${mode} sweep: handed back ${swept} paths -- a recurring build tree can be skipped via SKIP_ARTIFACT_DIRS in /etc/ai-tools/operator.conf (reference: /usr/local/lib/ai-tools/skip-dirs.lib.sh)"
+    if [[ "${confirmed_handbacks}" -ge 200 ]]; then
+        ai_tools_log__info "${mode} sweep: handed back ${confirmed_handbacks} paths -- a recurring build tree can be skipped via SKIP_ARTIFACT_DIRS in /etc/ai-tools/operator.conf (reference: /usr/local/lib/ai-tools/skip-dirs.lib.sh)"
     fi
-    printf '%s\n' "${swept}"
+    printf '%s\n' "${confirmed_handbacks}"
 }
 
 # ai_tools_session_sweep__run <mode> <state_dir> -- the hook: read the event on stdin once, run the pass <mode> selects
