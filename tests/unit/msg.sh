@@ -280,6 +280,17 @@ else
     fail "headline rendering wrong (top='${hl[1]}', plain='${plain_hl}')"
 fi
 
+# (14c) A headline whose details all print under it has no line of its own: the box is its title and rules,
+# with no blank row between them. The control is the same title with a line.
+mapfile -t hl_empty < <(AI_TOOLS_MSG_BOX=1 ai_tools_msg__headline "Baseline copies" 1)
+mapfile -t hl_line < <(AI_TOOLS_MSG_BOX=1 ai_tools_msg__headline "Baseline copies" 1 "details")
+if [[ "${#hl_empty[@]}" == 3 && "${hl_empty[1]}" == '#-- Baseline copies -'* && "${hl_empty[2]}" =~ ^#-+#$ \
+        && "${#hl_line[@]}" == 4 && "${hl_line[2]}" == '# details '*'#' ]]; then
+    pass "a headline without a line draws its title and rules, and no blank row"
+else
+    fail "a headline without a line drew ${#hl_empty[@]} lines, and one with a line ${#hl_line[@]}: ${hl_empty[*]}"
+fi
+
 # ── ai_tools_msg__confirm: the single yes/no prompt ─────────────────────────────────
 # Each probe runs under setsid (no controlling tty), so the /dev/tty open fails and the confirm answers from its default
 # -- the unattended path every consumer relies on.

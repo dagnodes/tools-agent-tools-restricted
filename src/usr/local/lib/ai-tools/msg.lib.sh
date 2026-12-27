@@ -210,9 +210,12 @@ _ai_tools_msg__render_box() {
     local width="$1" title="$2"; shift 2
     local -a lines=()
     local l
-    while IFS= read -r l || [[ -n "${l}" ]]; do
-        lines+=( "${l}" )
-    done < <(ai_tools_msg__wrap "${width}" "$*")
+    # The wrap prints one empty line for an empty text, which would frame a blank row.
+    if [[ -n "$*" ]]; then
+        while IFS= read -r l || [[ -n "${l}" ]]; do
+            lines+=( "${l}" )
+        done < <(ai_tools_msg__wrap "${width}" "$*")
+    fi
 
     local cw=0
     for l in "${lines[@]}"; do (( ${#l} > cw )) && cw=${#l}; done
@@ -273,10 +276,9 @@ ai_tools_msg__success() { ai_tools_msg__alert OK      1 "$@"; }
 # (80-column) frame class, titled as given (not uppercased -- the caller composes the title, e.g. "Claim project
 # (in place)" or "WARNING: interior permission drift"). It opens a self-contained flow block: the box carries
 # the block's title and summary prose, while details (path lists, per-step results, prompts) print plain UNDER it,
-# so long paths stay copy-pasteable. On a non-tty target (and under PLAIN) the title and lines are emitted plain --
-# the title is block content, so unlike an alert's severity tag it survives capture for logs and test greps.
-# Write-failure semantics match
-# ai_tools_msg__alert.
+# so long paths stay copy-pasteable. Without a line the box is its title and rules. On a non-tty target
+# (and under PLAIN) the title and lines are emitted plain -- the title is block content, so unlike an alert's severity
+# tag it survives capture for logs and test greps. Write-failure semantics match ai_tools_msg__alert.
 ai_tools_msg__headline() {
     local title="$1" fd="$2"; shift 2
     local boxed=0
