@@ -2964,8 +2964,8 @@ _pu_sidecars() {
     done
     (( ${#listed[@]} > 0 )) || return 0
     ai_tools_msg__headline "earlier copies kept beside the config files" 1 \
-        "a .bak is what a file held before a merge replaced it, or a file an install or the layout reconcile set aside," \
-        "which keeps its owner, so review one another account owns before applying any of it;" \
+        "a .bak is what a file held before a merge replaced it, or a file an install or the layout reconcile set aside, \
+which keeps its owner, so review one another account owns before applying any of it;" \
         "a .shipped a baseline an earlier from-source install left, a .retired a managed file or a withdrawn skill set aside"
     for path in "${listed[@]}"; do
         stamp=""
