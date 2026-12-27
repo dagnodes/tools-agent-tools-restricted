@@ -2,6 +2,7 @@
   "prefersReducedMotion": true,
   "showThinkingSummaries": true,
   "spinnerTipsEnabled": false,
+  "idleCompaction": false,
   "tui": "default",
   "verbose": true,
   "env": {

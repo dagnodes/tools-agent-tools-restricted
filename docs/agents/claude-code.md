@@ -65,6 +65,7 @@ and the next session starts from the file.
 | `verbose` | `true` | `settings.json` | Shows Bash and command output in full rather than truncated. |
 | `prefersReducedMotion` | `true` | `settings.json` | Reduces spinner and flash animations. |
 | `spinnerTipsEnabled` | `false` | `settings.json` | Hides the tips shown in the spinner. |
+| `idleCompaction` | `false` | `settings.json` | A session left idle is not compacted. See [Change the effort level or the compaction window](#change-the-effort-level-or-the-compaction-window). |
 | `tui` | `"default"` | `settings.json` | The classic main-screen renderer; `"fullscreen"` is the alternate-screen one. |
 | `DISABLE_AUTOUPDATER` | `1` | `session-env.d/claude-code.pins.env.sh` | The agent's Node tree is read-only to the session; updates run out-of-band via the toolchain updater. |
 | `HOME`, `SHELL`, `PATH` | sandbox paths | `ai-tools-run` `--setenv` | Structural pins coupled to the sandbox layout — do not override. |
@@ -126,6 +127,15 @@ past 400K then carries the larger context and costs more, for every Claude Code
 user on the host. For a window larger than 400K set in `settings.json` instead,
 Claude Code asks at session start whether to lower it to 400K; for one set
 in managed policy it does not ask.
+
+Claude Code's default also compacts a session left idle, once its prompt cache
+has expired. The sandbox turns that off, so a long-lived session keeps its
+context until you run `/compact` or it reaches the compaction window. To turn
+it on, set the key in `/opt/ai-tools/.claude/settings.json`:
+
+```json
+"idleCompaction": true,
+```
 
 ## Choose the permission mode
 
