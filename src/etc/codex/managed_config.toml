@@ -38,15 +38,18 @@ model_reasoning_effort = "xhigh"
 enabled = false
 
 # A session runs under a service account, on a terminal an operator may
-# be reading over ssh or through a multiplexer. Motion and a bell are
-# the two things that cost there rather than inform: animations redraw
-# a line that carries no new state, and a notification reaches the
-# operator's desktop from a session they did not start. Neither is
-# a control -- an operator who wants them back sets either key in their
-# own config.toml, and the managed file decides only the default.
+# be reading over ssh or through a multiplexer. Animations redraw a line
+# that carries no new state, and a notification reaches the operator's
+# desktop from a session they did not start. The fullscreen transcript
+# is drawn on the alternate screen, where many terminals send the mouse
+# wheel as Up and Down and codex steps through earlier prompts; with it
+# off, the wheel scrolls the terminal's own scrollback. None of these is
+# a control -- an operator who wants one back sets its key in their own
+# config.toml, and the managed file decides only the default.
 [tui]
 animations = false
 notifications = false
+fullscreen_transcript = false
 
 [analytics]
 enabled = false

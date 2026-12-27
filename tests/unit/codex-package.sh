@@ -499,6 +499,7 @@ print("\n".join(limit(h["timeout"]) if "timeout" in h else "" for e in json.load
     cfg agents.enabled 'false' "sub-agents off"
     cfg tui.animations 'false' "the TUI does not animate"
     cfg tui.notifications 'false' "a session raises no desktop notification"
+    cfg tui.fullscreen_transcript 'false' "the transcript stays in the terminal's own scrollback"
     cfg analytics.enabled 'false' "analytics off"
     cfg feedback.enabled 'false' "feedback off"
     cfg otel.exporter '"none"' "otel exporter none"
