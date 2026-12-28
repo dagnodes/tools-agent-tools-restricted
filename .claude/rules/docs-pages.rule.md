@@ -155,8 +155,10 @@ whose file or heading is gone. Repair the link graph with the tool rather than b
 Four rules, applied while the page is written:
 
 - **One `H1`, naming the task**, under 60 characters, and a heading tree under it that does not skip a level.
-- **A lead sentence of 120–160 characters** under the `H1` and before any code block, stating what the page answers.
-  The example-first rule still holds: the lead sentence is one line, and the runnable block follows it.
+- **An opening paragraph of 120–160 characters**, directly under the breadcrumb line and before any code block, stating
+  the page's subject and, on a command's page, the command. The example-first rule still holds: the opening is one
+  sentence, and the runnable block follows it. It does not refer to the page itself (`this note`, `this file`)
+  or to a step number, and a count in it (`the three cases`, `both trails`) is a count the page then keeps true.
 - **No orphan pages.** Every page is linked from its category `index.md` and from `docs/index.md`, which lists each
   category's pages under it, and links back through its breadcrumb.
 - **`alt` text on any image.** The ASCII diagrams in fenced blocks need none.
@@ -167,6 +169,25 @@ Prose here wraps at **79** columns, the width configured for `README.md` and `do
 python3 "$(bash tools/lib/assets.sh path core)/skills/ai-tools-technical-writing/scripts/prose-check.py" --all --wrap docs/<page>.md
 bash tools/format.sh docs/<page>.md
 ```
+
+## The shapes the published copy reads
+
+`tools.dagnodes.org` renders `README.md`'s install commands and the pages under `docs/` at a release tag. Its build
+reads these shapes from a page and stops on one it does not find, so a change to a shape is made together
+with the site's repository:
+
+- **The breadcrumb line is the first paragraph after the `H1`** and holds the links, the bold name of the page
+  and the `·` and `—` between them alone. Prose added to that paragraph makes it the page's opening.
+- **The opening paragraph is the page's description.** The site takes the paragraph after the breadcrumb line, or its
+  first sentence where the paragraph is longer, and refuses a text under 50 or over 165 characters.
+- **The `H1` is the page's title**, with ` :: ATR Docs` appended where the two fit 55 characters.
+- **An alert** is written `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, which GitHub and the site
+  each draw as a labelled block.
+- **A `ref-<kind>-<id>` link is of a kind the site's renderer knows**: `section`, `table`, `list`, `diagram`
+  and `definition`. A kind `ref-index.py` gains is reported to the site's repository before a page cites it.
+
+A heading's fragment comes from its text, so renaming a heading breaks every link to it from outside this tree,
+which `ref-index.sh check` does not see.
 
 ## Diagrams
 

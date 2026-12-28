@@ -6,8 +6,9 @@
 [Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md) ·
 [Permissions](permissions.md) — [all docs](../index.md)
 
-How `atr projects clone` makes a shallow clone under the sandbox area, locks
-its secrets before the agent reaches it, and resumes a clone that stopped.
+How `atr projects clone` makes a shallow clone under the sandbox area, scans it
+for secret-named files before the agent reaches it, and resumes a clone
+that stopped.
 
 ```bash
 atr projects clone ~/src/repo

@@ -2,11 +2,15 @@
 
 [All docs](index.md)
 
-This codebase coordinates several distinct identities that a bare "user" would
+Which name denotes which identity in this project: operator, owner, invoker,
+sandbox account and their groups, and the other terms the documentation keeps
+apart.
+
+The project coordinates several distinct identities that a bare "user" would
 conflate: an operator that drives the sandbox, that operator's group or home,
 the operator a given path's ownership resolves to, the unprivileged sandbox
 service account the agent runs as, and the generic POSIX notion of any host
-user. This file is the single source of truth for which name denotes
+user. This page is the single source of truth for which name denotes
 which identity, so a reader can tell from the name alone which one is meant.
 Every functional identifier and every reference in prose MUST use exactly one
 of these.
@@ -145,15 +149,15 @@ per path from the project registry covering it. The CLI sets
 neither of the `PROJECTS_*` globals, and a `--for` run leaves that resolution
 alone — a helper's walk still resolves each path's own owner.
 
-### Sandbox user — the unprivileged service account the agent runs as
+### Sandbox account — the unprivileged service account the agent runs as
 
-The dedicated, no-login system account (`ai-tools`) that Claude Code executes
-as. Owns none of an operator's files; does not hold sudo rights
+The dedicated, no-login system account (`ai-tools`) that an agent executes as.
+Owns none of an operator's files; does not hold sudo rights
 and is not in `ai-ops`.
 
 | Facet | Shell variable | Install-time token | Prose term |
 |-------|----------------|--------------------|------------|
-| account | `SANDBOX_USER` | `@SANDBOX_USER@` | "the sandbox user" |
+| account | `SANDBOX_USER` | `@SANDBOX_USER@` | "the sandbox account" |
 | group | `SANDBOX_GROUP` | `@SANDBOX_GROUP@` | "the sandbox group" |
 
 `@SANDBOX_USER@`/`@SANDBOX_GROUP@` substitute to `ai-tools` at install time,
@@ -178,22 +182,23 @@ Both are built at runtime from the resolved owner (`PROJECTS_USER` = the owner
 of the path being acted on), not from a build-time token:
 
 - `OWNER = PROJECTS_USER:SANDBOX_GROUP` — owner restored on agent-written,
-  non-secret paths (the owner via the owner bits, the sandbox user
+  non-secret paths (the owner via the owner bits, the sandbox account
   via the group bits).
 - `SECRET_OWNER = PROJECTS_USER:PROJECTS_GROUP` — owner a quarantined secret is
-  locked to at mode `600` (owner-only; revokes the sandbox user's read).
+  locked to at mode `600` (owner-only; revokes the sandbox account's read).
 
 ### No cross-group membership
 
-No operator is a member of the sandbox group, and the sandbox user is
+No operator is a member of the sandbox group, and the sandbox account is
 in no operator's group. The `PROJECTS_USER:SANDBOX_GROUP` ownership split is
 what makes that unnecessary: on a restored path the owner accesses it
-through the **owner** bits and the sandbox user through the **group** bits.
+through the **owner** bits and the sandbox account through the **group** bits.
 This keeps each side to one permission tier and avoids granting an operator
 blanket read of the sandbox group's files (e.g. `.claude` session state).
 
-The sandbox user is also **not** in `ai-ops`, so it cannot hold the operators'
-sudoers grant; `ai-tools-run` refuses to launch if that is ever violated.
+The sandbox account is also **not** in `ai-ops`, so it cannot hold
+the operators' sudoers grant; `ai-tools-run` refuses to launch if that is ever
+violated.
 
 ## The project registry, and the registries a claim writes
 
@@ -266,7 +271,7 @@ only when describing where that product loads it from.
 ### Generic host user (`src/usr/local/lib/ai-tools/path-order.sh`)
 "user", "user-tier", "user-writable", and the `~`-relative tiers refer
 to **any** account wired to source the PATH ordering fragment — not the IDE
-user and not the sandbox user. Left as generic "user"; the tiers resolve
+user and not the sandbox account. Left as generic "user"; the tiers resolve
 against the sourcing shell's own `$HOME`.
 
 ### Fixed external identifiers — never renamed

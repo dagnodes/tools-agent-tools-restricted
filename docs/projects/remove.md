@@ -14,9 +14,10 @@ what authorizes it, what it checks first, and what a failure leaves behind.
 atr projects remove ~/src/oldproject
 ```
 
-Does what an unclaim does **and deletes the directory**. There is no undo
-and no trash location, so the command is deliberately hard to reach
-by accident. To release a project and keep the files, use
+Unregisters a project as an unclaim does **and deletes the directory**. It
+does not hand the files back first, as an unclaim does, since it deletes them.
+**There is no undo and no trash location**, so the command is deliberately hard
+to reach by accident. To release a project and keep the files, use
 `atr projects unclaim` ([Unclaim](unclaim.md)).
 
 The directory is always named, never taken from where you typed the command.
@@ -33,9 +34,9 @@ and only that: there is no `--force`, since deleting a tree no entry registers
 is an unclaim plus an `rm` you type yourself. A disabled (`%`) entry counts,
 since it records a project taken out of service and still yours, and adds one
 confirmation naming that state. A directory enclosing claimed projects, a path
-*inside* a project, an unregistered path, and a project that **contains**
-another claimed project are each refused, the last because deleting it would
-take the nested one with it and leave that project registered at a path
+*inside* a project, an unregistered path, and a project that *contains* another
+claimed project are each refused, the last because deleting it would take
+the nested one with it and leave that project registered at a path
 that no longer exists. An excluded path (`!`) is refused too, since no entry
 authorizes deleting it, and the excluded lines under a project you remove stay
 in the file, which `atr projects list` then reports as stale. A sandbox clone

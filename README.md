@@ -17,7 +17,7 @@ under their own locked-down system account."> </p>
 
 Agent Tools Restricted runs autonomous coding agents under a dedicated,
 unprivileged system user (`ai-tools`) with tightly scoped privileges, SELinux
-confinement, ownership hand-back, and automatic toolchain updates. The agent
+confinement, ownership handback, and automatic toolchain updates. The agent
 never runs as you. Claude Code and Codex are the first two supported agents;
 the confinement, ownership-handback, and toolchain machinery are deliberately
 agent-agnostic.
@@ -42,12 +42,11 @@ install](#package-install) · [Why](#why) · [Architecture
 at a glance](#architecture-at-a-glance) · [From source](#from-source) ·
 [Community](#community) · [License](#license)
 
-**Operator documentation** — [all docs](docs/index.md):
-[About](docs/about/index.md) · [Install](docs/install/index.md) ·
-[Operators](docs/operators/index.md) · [Projects](docs/projects/index.md) ·
-[Sessions](docs/sessions/index.md) · [Agents](docs/agents/index.md) ·
-[System](docs/system/index.md) · [Tests](docs/tests/index.md) ·
-[Development](docs/development/index.md)
+**ATR Operator Docs** — [all docs](docs/index.md): [About](docs/about/index.md)
+· [Install](docs/install/index.md) · [Operators](docs/operators/index.md) ·
+[Projects](docs/projects/index.md) · [Sessions](docs/sessions/index.md) ·
+[Agents](docs/agents/index.md) · [System](docs/system/index.md) ·
+[Tests](docs/tests/index.md) · [Development](docs/development/index.md)
 
 ## Requirements
 
@@ -65,7 +64,7 @@ the network for, are in [docs/install/index.md](docs/install/index.md).
 > in the release notes), and upgrades migrate automatically. Review the notes
 > before a minor upgrade.
 
-## Package install
+## Package install <a id="ref-section-j4n5"></a>
 
 Import the org signing key, install the dagnodes release package — which brings
 the signed DNF repository definition and the key with it
@@ -149,9 +148,31 @@ independent of each other and run before the first project:
 atr admin system bootstrap             # Node, nvm, the coding agent you pick, the update timer
 atr admin assets enable --set core     # the core skills, in every enabled coding agent
 atr admin operators add "$(id -un)"    # enrol yourself: operator.conf + ai-ops
+mkdir -p ~/src
 atr projects create ~/src/demo         # a new project, claimed; asks about .git
+```
+
+The enrolment added your account to the `ai-ops` group, and a shell keeps
+the groups it logged in with, so a launch from this shell is refused. Log
+out and in again, or give this shell the group:
+
+```bash
+newgrp ai-ops
+```
+
+`newgrp` starts a shell whose new files take the group `ai-ops`, which is
+why the project is created before it. Then start the coding agent
+in the project:
+
+```bash
 cd ~/src/demo && claude
 ```
+
+Where SELinux enforces with the policy loaded and every enabled coding agent
+carries a pin, the bootstrap also asks, with a default of yes, whether a launch
+requires a pinned agent binary, and records the answer
+as `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY` in `/etc/ai-tools/operator.conf` — see
+[Entrypoint verification](docs/system/entrypoint-verification.md).
 
 `atr --help` lists every command, and `man ai-tools-admin` every host one;
 where bash-completion is installed, Tab after `atr` completes them. To use
@@ -177,7 +198,7 @@ send. The reasoning in full is in [About this project](docs/about/index.md).
   the agent unless the working directory is one your project registry names;
   a `%` line disables a project and a `!` line carves a subdirectory back out —
   see [docs/sessions/index.md](docs/sessions/index.md).
-- **Ownership hand-back and shared access** — files the agent writes come back
+- **Ownership handback and shared access** — files the agent writes come back
   to you as the session goes, and a pair of ACL entries lets you both write one
   tree without joining each other's groups — see
   [docs/projects/permissions.md](docs/projects/permissions.md).
@@ -310,10 +331,10 @@ cd tools-agent-tools-restricted
 sudo ./install.sh install
 ```
 
-`install.sh` is step 4 of four: the PATH fragment, the sandbox account,
-and the Node toolchain come first, and the script stops until they are there.
-All four steps, the source-to-deploy file map,
-and `sudo ./install.sh uninstall` are
+`install.sh` needs the sandbox account, which a source install creates by hand
+first, and stops until it is there. It deploys `atr admin system bootstrap`,
+which provisions the Node toolchain after it. Every step, the command
+that lists the installed files, and `sudo ./install.sh uninstall` are
 in [docs/install/from-source.md](docs/install/from-source.md).
 
 ## Community

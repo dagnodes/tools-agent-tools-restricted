@@ -3,8 +3,8 @@
 [About](index.md) · **Scope** — [all docs](../index.md)
 
 Where the enforced boundary sits, why the project registry
-is not that boundary, what the confinement stops covering, and the three cases
-this project leaves out.
+is not that boundary, what the confinement stops covering, and the cases this
+project leaves out.
 
 The enforced isolation boundary is ordinary file permissions plus
 the `ai_tools_t` SELinux type. Once a session runs as `ai-tools`, those decide
@@ -19,10 +19,10 @@ what a running session may read. The directory you launch in is canonicalized
 before it is matched, so a symlink or a `..` resolves to its real target
 and cannot slip a path past the gate; past the gate, file permissions govern.
 
-That is why every flow granting the agent access locks secret-named files
-down first, and why declining a lockdown stops the claim
-([Lockdown](../projects/lockdown.md)). A per-session `bubblewrap` mount
-namespace, which would make the project registry a read boundary too, is
+That is why every flow granting the agent access to a tree you already have
+locks secret-named files down first, and why declining a lockdown stops
+the claim ([Lockdown](../projects/lockdown.md)). A per-session `bubblewrap`
+mount namespace, which would make the project registry a read boundary too, is
 proposed rather than built: a session is launched under a filter that blocks
 namespace creation for its whole process tree — the lighter control that closes
 the escape route an agent-reachable user namespace opens — and an unprivileged
@@ -79,7 +79,7 @@ from an oversight:
 - **Every agent in the toolchain shares that account too.** A session can start
   another enabled agent's binary at its path inside the sandbox toolchain.
   Taking an agent off `AI_TOOLS_AGENTS` stops it from starting a session,
-  and the next provisioning run — the nightly update,
+  and the next provisioning run — the daily update,
   or `atr admin system bootstrap` — removes its package; until then no session
   of any agent starts, and the launch says so. The child runs inside
   the parent's session with the parent's confinement, and the files it writes

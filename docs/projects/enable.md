@@ -7,9 +7,9 @@
 [Handback](handback.md) · [Permissions](permissions.md) — [all
 docs](../index.md)
 
-How `atr projects enable` turns back the `%` a disable wrote, why it refuses
-an excluded path (`!`), and how a claim offers the same step on a disabled
-entry.
+How `atr projects enable` lets sessions start again in a disabled project,
+why it refuses an excluded path, and how a claim offers the same step
+on a disabled entry.
 
 ```bash
 atr projects enable ~/src/api

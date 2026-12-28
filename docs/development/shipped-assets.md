@@ -3,7 +3,7 @@
 [Development](index.md) · [Release](release.md) · **Shipped assets** — [all
 docs](../index.md)
 
-How to add a skill or a subagent to a package of this repository, change it,
+How to add a skill or a subagent to an `ai-tools` package, change it,
 and withdraw it, so a host seeds it once and links it into every agent.
 
 ```bash

@@ -3,9 +3,11 @@
 [System](index.md) · **Entrypoint verification** · [Reading a record
 stream](record-streams.md) — [all docs](../index.md)
 
-How `ai-tools` proves that the agent binary it is about to run is the one its
-vendor published, what
-you have to do about it (almost always nothing), and what each failure means. <!-- prose-check: ignore: the reader is the actor; "nothing" is the action they take -->
+How `ai-tools` checks an agent binary at each update and against a recorded pin
+at each launch, and what each verification failure means.
+
+Most cases do not need an action from you, and [What you might have
+to do](#what-you-might-have-to-do) lists the ones that do.
 
 ## The short version
 
@@ -13,10 +15,13 @@ Every agent has one **entrypoint** — the executable a session actually starts.
 `ai-tools` checks it two ways:
 
 - **At update time**, against a checksum the vendor **signed**, using a signing
-  key shipped in the `ai-tools` package rather than downloaded.
+  key shipped in the `ai-tools` package rather than downloaded. An agent
+  whose vendor does not publish a signed checksum is recorded as installed
+  instead ([An agent whose vendor does not publish a signed
+  manifest](#an-agent-whose-vendor-does-not-publish-a-signed-manifest)).
 - **At launch time**, against a **pin**: a small root-owned file recording
-  the checksum that was verified. The launch does not perform network I/O
-  and does not read a key — it hashes the binary and compares.
+  the checksum that update-time check left. The launch does not perform network
+  I/O and does not read a key — it hashes the binary and compares.
 
 If the binary changes after it was verified, the next launch refuses. That is
 the whole point: it catches tampering that **persists** — modify the binary
@@ -176,7 +181,7 @@ version 0.154.0 -- leaving the pin as it is, so the next session refuses to star
 A change that arrives with a new declared version reads as an update and is
 recorded again. The version is read from the package as installed
 in the toolchain, and the toolchain is written by the sandbox account, since
-the nightly update runs as it. With SELinux enforcing, a session cannot write
+the daily update runs as it. With SELinux enforcing, a session cannot write
 the toolchain, so the only writer that can bring a new version is the update
 itself. Without SELinux, the session's own account owns the toolchain,
 and `UNCHANGED` then holds against a rewrite that leaves the declared version
@@ -207,20 +212,30 @@ Sigstore trust root kept fresh, since the certificate chain it checks rotates.
 
 ## Strictness <a id="ref-section-z7m9"></a>
 
-By default a **mismatch** always refuses the launch, and an **unpinned**
-entrypoint launches normally. A pinned entrypoint the launch cannot hash,
-and a pin the launch cannot read, refuse at every setting too, since
-the comparison each skips is the one that catches a changed binary. Unpinned
-is not a suspicious state — it is also what you get on an air-gapped host,
-on one whose vendor never published a manifest for the installed release,
-and on one that has not run a reconcile yet. Refusing there would block
-untampered binaries.
+A **mismatch** refuses the launch at every setting. An **unpinned** entrypoint
+launches normally unless `/etc/ai-tools/operator.conf` sets
+`AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes`, and a file without the key reads
+as `no`. A pinned entrypoint the launch cannot hash, and a pin the launch
+cannot read, refuse at every setting too, since the comparison each skips is
+the one that catches a changed binary. Unpinned is not a suspicious state — it
+is also what you get on an air-gapped host, on one whose vendor never published
+a manifest for the installed release, and on one that has not run a reconcile
+yet. Refusing there would block untampered binaries.
 
 To require verification, in `/etc/ai-tools/operator.conf`:
 
 ```
 AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes
 ```
+
+`atr admin system bootstrap` offers that line. Where SELinux enforces
+with the policy loaded, every enabled agent carries a pin, and the file
+does not hold the key, it asks whether to require a pinned entrypoint,
+with a default of yes: a run without a terminal writes `yes`, and a declined
+question writes `no`, so the question is asked once. A line the file already
+holds is not asked about or changed. Unless you declined, a host the bootstrap
+provisioned under those conditions requires verification, and every other host
+launches an unpinned entrypoint until the file holds the line.
 
 Then only a pinned entrypoint starts a session — a pin of either kind, since
 what this refuses is an entrypoint no reconcile has recorded — and the updater

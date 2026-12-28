@@ -2,6 +2,10 @@
 
 [Sessions](index.md) · **Decide** — [all docs](../index.md)
 
+How a session hands a long listing to the TypeSafe classifier and reads back
+the lines that bear on its task: the setup, what a call sends off the host,
+and the key.
+
 ```bash
 sudo dnf install ai-tools-integration-typesafe
 sudoedit /etc/ai-tools/operator.conf             # add integration-typesafe to AI_TOOLS_INTEGRATIONS

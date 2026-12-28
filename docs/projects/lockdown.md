@@ -6,8 +6,8 @@
 **Lockdown** · [Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md)
 · [Permissions](permissions.md) — [all docs](../index.md)
 
-How a secret-named file is kept out of the agent's reach, when the scan
-that finds one runs on its own, and what the pattern set can
+How `atr projects lockdown` keeps secret-named files out of the agent's reach,
+when its scan runs on its own, and what the pattern set can
 and cannot recognize.
 
 ```bash
@@ -127,7 +127,7 @@ Two things to know:
 - A setgid bit set to some third group is taken as deliberate and kept.
   The claim reports it rather than clearing it; `atr projects secrets lock`
   on the directory moves it to your own group and clears the bit.
-- To keep the claim's permission walks and the hand-back out of a subtree
+- To keep the claim's permission walks and the handback out of a subtree
   whatever its mode, add an excluded line, `!` and the path,
   to `~/.config/ai-tools/project-registry`; the label step still types it,
   and `man 5 ai-tools-project-registry` states what the line does not take
@@ -139,8 +139,8 @@ Matching is on **names**, not contents, and the shipped list is a baseline
 of the credential names software writes in general. A secret under a name
 the list does not know is yours to handle first: lock it
 with `atr projects secrets lock`, which a claim then leaves alone, or exclude
-it with a `!` line in your project registry, which the hand-back
-and the claim's permission walks skip whatever its mode.
+it with a `!` line in your project registry, which the handback and the claim's
+permission walks skip whatever its mode.
 
 ## Your own list
 
@@ -185,11 +185,11 @@ writes under `obj/` on every build; its copy in `bin/` takes another name,
 which no shipped pattern matches. A `!` line on a directory exempts everything
 under it.
 
-Exempt a file only after reading it. What the agent reads can reach the model
-provider with its requests, so the file should hold only settings you are
-content to send there; an exemption opens it whatever it holds. Each of these
-holds shared settings or build data by its framework's convention, and each
-fails a build or a run while it is locked:
+**Exempt a file only after reading it.** What the agent reads can reach
+the model provider with its requests, so the file should hold only settings you
+are content to send there; an exemption opens it whatever it holds. Each
+of these holds shared settings or build data by its framework's convention,
+and each fails a build or a run while it is locked:
 
 | File | Its framework's convention | Locked |
 |---|---|---|

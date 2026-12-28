@@ -7,8 +7,8 @@
 [Handback](handback.md) · [Permissions](permissions.md) — [all
 docs](../index.md)
 
-How to make one file or directory of a claimed project yours alone,
-so the agent cannot read it, whether or not its name matches a secret pattern.
+How `atr projects secrets lock` makes one file or directory of a claimed
+project yours alone, so the agent cannot read it, whatever its name.
 
 ```bash
 atr projects secrets lock ~/src/api/.env.local ~/src/api/keys

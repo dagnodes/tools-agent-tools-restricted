@@ -3,9 +3,8 @@
 [Agents](index.md) · [Claude Code](claude-code.md) · [Codex](codex.md) ·
 **Setting names** — [all docs](../index.md)
 
-The settings across the two agents whose names cheerfully announce the opposite
-of what they do here. What each one really means, and the single rule
-that quietly decodes all of them.
+The agent settings whose names read as the opposite of what they do on this
+host, what each one means, and the rule that decodes all of them.
 
 > [!WARNING]
 > What each permission mode does, and which one a session starts in, is

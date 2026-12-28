@@ -7,8 +7,8 @@
 [Handback](handback.md) · [Permissions](permissions.md) — [all
 docs](../index.md)
 
-How to open a locked file or directory of a claimed project to the agent again,
-after you have read it, with the access a claim gives every other path.
+How `atr projects secrets unlock` opens a locked file or directory to the agent
+again, after you have read it, with the access a claim gives every other path.
 
 ```bash
 cat ~/src/api/appsettings.Development.json   # read what the agent would read
@@ -92,8 +92,8 @@ off and the line names the mode it started at.
 ## The question, and the check that is yours
 
 No option answers the question, and a run without a terminal prints the list
-and refuses. Read each file before you answer, with no session running
-in the project. A session can rename a locked file, and put another file
+and refuses. **Read each file before you answer, with no session running
+in the project.** A session can rename a locked file, and put another file
 under its name, without reading either; the command opens what sits at the name
 you type and cannot tell a file moved there from the one you locked
 ([ref-section-c6j8](lockdown.md#ref-section-c6j8)).

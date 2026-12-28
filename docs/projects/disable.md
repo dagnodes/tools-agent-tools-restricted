@@ -52,16 +52,18 @@ or prompts.
 
 **Disabling is not an access boundary.** The registry decides where a session
 starts, not what it reaches ([Sessions](../sessions/index.md));
-`projects unclaim`, once its hand-back has run, is what takes the agent's
-access off a tree ([Unclaim](unclaim.md)).
+`projects unclaim`, once its handback has run, is what takes the agent's access
+off a tree ([Unclaim](unclaim.md)).
 
 What stops with the launches is the handback: while the project is disabled,
-files written under it are **not** restored to you, and `projects lockdown`,
-`projects handback` and `projects unclaim` decline to act on it. A project
-a session is still writing to therefore keeps that session's files owned
-by the sandbox account until you enable it again. Stop the session first,
-or enable the project afterwards and run `atr projects handback`
-([Handback](handback.md)). Why every one of those stops together is
+files written under it are **not** restored to you, and `projects lockdown`
+and `projects handback` decline to act on it. `projects unclaim` offers
+to enable it first; declined, it leaves the line disabled and does not hand
+the files back ([Unclaim](unclaim.md)). A project a session is still writing
+to therefore keeps that session's files owned by the sandbox account until you
+enable it again. Stop the session first, or enable the project afterwards
+and run `atr projects handback` ([Handback](handback.md)). Why every one
+of those stops together is
 [ref-section-v2n3](../../.claude/rules/cli.rule.md#ref-section-v2n3).
 
 ## What it refuses

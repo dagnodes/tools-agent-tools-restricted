@@ -26,7 +26,7 @@ and a system directory or a whole home root is refused whatever the file says
 started in any of your claimed projects reaches every other project you
 claimed, through the permissions those claims granted. What a `!` line keeps
 out, and what it does not take back, is `man 5 ai-tools-project-registry`.
-`atr projects unclaim` takes the access off a tree once its hand-back has run
+`atr projects unclaim` takes the access off a tree once its handback has run
 ([Unclaim](../projects/unclaim.md)).
 
 What starts then runs as the sandbox account rather than as you, in its own

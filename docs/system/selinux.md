@@ -4,9 +4,8 @@
 verification](entrypoint-verification.md) · [Reading a record
 stream](record-streams.md) — [all docs](../index.md)
 
-What the optional policy adds on top of file permissions, the one case
-an operator meets in practice — a stale label after a toolchain update —
-and the command that clears it.
+What the SELinux policy adds on top of file permissions, what a launch requires
+by default, and the command that clears a stale label after a toolchain update.
 
 ```bash
 atr admin system entrypoints relabel   # relabel every enabled agent's entrypoint and config directory
@@ -16,8 +15,10 @@ The confinement layer puts each session in its own SELinux domain,
 `ai_tools_t`, on top of the file permissions that already isolate it. The RPM
 ships the policy **compiled and enforcing**, so a package install loads it
 without a policy toolchain; a source install compiles it instead and needs
-`selinux-policy-devel`. It is a second boundary rather than the only one —
-a host without it is still confined by file permissions.
+`selinux-policy-devel`. It is a second boundary rather than the only one: file
+permissions confine a session on a host without it, and a launch requires both
+unless the host is declared DAC-only ([What a launch
+requires](#what-a-launch-requires)).
 
 ## What a launch requires
 
@@ -55,13 +56,13 @@ sessions then run with file permissions alone. A host that can run SELinux runs
 it enforcing with the policy instead, since the policy is the second boundary.
 
 The supported host runs the **targeted** policy on Enterprise Linux 9 or 10
-with operators logging in unconfined, the EL default. The policy grants
-the operator's access to claimed projects through an attribute,
-`ai_tools_operator_domain`, with `unconfined_t` as its shipped member,
-so a host that confines its operators to a login domain of their own —
-`staff_t`, `user_t`, or a site-written domain — can add that domain
-to the attribute and give it the same file access. Launching a session
-from such a login is not validated yet: the launch path is measured
+or Fedora 44, with operators logging in unconfined, the default there.
+The policy grants the operator's access to claimed projects
+through an attribute, `ai_tools_operator_domain`, with `unconfined_t` as its
+shipped member, so a host that confines its operators to a login domain
+of their own — `staff_t`, `user_t`, or a site-written domain — can add
+that domain to the attribute and give it the same file access. Launching
+a session from such a login is not validated yet: the launch path is measured
 for unconfined logins only, and a read denied there refuses the launch instead
 of running the session unconfined.
 
