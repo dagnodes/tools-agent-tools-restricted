@@ -17,7 +17,7 @@ under their own locked-down system account."> </p>
 
 Agent Tools Restricted runs autonomous coding agents under a dedicated,
 unprivileged system user (`ai-tools`) with tightly scoped privileges, SELinux
-confinement, ownership hand-back, and automatic toolchain updates. The agent
+confinement, ownership handback, and automatic toolchain updates. The agent
 never runs as you. Claude Code and Codex are the first two supported agents;
 the confinement, ownership-handback, and toolchain machinery are deliberately
 agent-agnostic.
@@ -42,12 +42,11 @@ install](#package-install) · [Why](#why) · [Architecture
 at a glance](#architecture-at-a-glance) · [From source](#from-source) ·
 [Community](#community) · [License](#license)
 
-**ATR Operator Docs** — [all docs](docs/index.md):
-[About](docs/about/index.md) · [Install](docs/install/index.md) ·
-[Operators](docs/operators/index.md) · [Projects](docs/projects/index.md) ·
-[Sessions](docs/sessions/index.md) · [Agents](docs/agents/index.md) ·
-[System](docs/system/index.md) · [Tests](docs/tests/index.md) ·
-[Development](docs/development/index.md)
+**ATR Operator Docs** — [all docs](docs/index.md): [About](docs/about/index.md)
+· [Install](docs/install/index.md) · [Operators](docs/operators/index.md) ·
+[Projects](docs/projects/index.md) · [Sessions](docs/sessions/index.md) ·
+[Agents](docs/agents/index.md) · [System](docs/system/index.md) ·
+[Tests](docs/tests/index.md) · [Development](docs/development/index.md)
 
 ## Requirements
 
@@ -199,7 +198,7 @@ send. The reasoning in full is in [About this project](docs/about/index.md).
   the agent unless the working directory is one your project registry names;
   a `%` line disables a project and a `!` line carves a subdirectory back out —
   see [docs/sessions/index.md](docs/sessions/index.md).
-- **Ownership hand-back and shared access** — files the agent writes come back
+- **Ownership handback and shared access** — files the agent writes come back
   to you as the session goes, and a pair of ACL entries lets you both write one
   tree without joining each other's groups — see
   [docs/projects/permissions.md](docs/projects/permissions.md).

@@ -44,10 +44,12 @@ and the scriptlets that load and unload it. It is separate for two reasons
 that coincide: a compiled policy module embeds macro expansions
 from the SELinux reference policy, so it is `GPL-2.0-or-later` while the rest
 of the stack is `AGPL-3.0-only`; and confinement is a second boundary rather
-than the only one, so base only *recommends* it — dropping it leaves
-the documented DAC-only posture rather than a broken install.
-The `ai-tools-integration` umbrella groups the host-toolchain layers the agent
-builds against: `ai-tools-integration-nodejs` adds nvm-managed Node
+than the only one, so base only *recommends* it. A host without it is
+in the DAC-only state, which launches only where `operator.conf` declares
+`AI_TOOLS_REQUIRE_SELINUX=no` and refuses every launch under the shipped
+requirement ([SELinux](system/selinux.md)). The `ai-tools-integration` umbrella
+groups the host-toolchain layers the agent builds
+against: `ai-tools-integration-nodejs` adds nvm-managed Node
 and the auto-update timer, `ai-tools-integration-dotnet` adds the session-env
 glue for a host-managed .NET toolchain (inert without one),
 `ai-tools-integration-typesafe` adds a command a session hands a long listing
@@ -148,9 +150,9 @@ The handback daemon is a verb dispatcher over a helper table; the generic verbs
 (`CHOWN`, `SETGID`, `SETFACL`) and the daemon live in the base, while
 the node/provider-specific verb path (`SYMLINK`, repointing the provider
 binary) lives in `ai-tools-integration-nodejs`. The SELinux core domain
-confines whichever entrypoint the sandbox user execs; the base ships the domain
-and helper types (including `ai_tools_exec_t`) but no entrypoint rule,
-and the provider package declares the file-context for its own entrypoint
+confines whichever entrypoint the sandbox account execs; the base ships
+the domain and helper types (including `ai_tools_exec_t`) but no entrypoint
+rule, and the provider package declares the file-context for its own entrypoint
 in its manifest, which `ai-tools-relabel-agent` registers as a local rule
 on install and drops on erase. A second provider therefore labels its binary
 into the same domain without changing the base policy.
@@ -162,12 +164,12 @@ and helper names. The **operators** — the login users (a human plus rootless
 service accounts) whose projects the sandbox works on — are per-host
 and resolved at runtime, not substituted into file contents at build time.
 
-`/etc/ai-tools/operator.conf` is not a packaged file: `ai-tools-admin` creates
-`/etc/ai-tools/` and writes it at runtime, holding the operators list:
+`ai-tools-base` ships `/etc/ai-tools/operator.conf` as `%config(noreplace)`
+with an empty operators list, and `atr admin operators add|remove` edits
+the list in place:
 
 ```sh
-# /etc/ai-tools/operator.conf — managed by `ai-tools-admin`.
-OPERATORS="alice bob svc-ci"
+OPERATORS=[alice, bob, svc-ci]
 ```
 
 Because rpm does not own the file, an upgrade or reinstall never rewrites
@@ -235,9 +237,10 @@ cleanly and unenrolled and prints the ordered `atr admin system bootstrap` then
 by `ai-tools-integration-nodejs`) creates the `ai-tools` system account and its
 `/opt/ai-tools` home when absent, then installs nvm, Node, and each **enabled**
 agent's npm package under `/opt/ai-tools` as the sandbox account, and points
-`/opt/ai-tools/bin/<launcher>` at each versioned binary. It does not take
-arguments, and is agent-agnostic: the enabled set, each agent's npm package,
-and its launcher come from the manifests
+`/opt/ai-tools/bin/<launcher>` at each versioned binary. It takes
+`--agents agent-<name>` to choose the agents without asking
+([Agents](agents/index.md)), and is agent-agnostic: the enabled set, each
+agent's npm package, and its launcher come from the manifests
 under `/usr/local/lib/ai-tools/agents.d` gated by `operator.conf`
 `AI_TOOLS_AGENTS` (see the [providers](../.claude/rules/providers.rule.md)
 rule). With no manifests deployed it provisions Node alone, and a re-run picks
@@ -270,7 +273,7 @@ the nvm-update timer maintains the tree from then on.
 
 `ai-tools-base`:
 
-- `%pre` creates the `ai-tools` sandbox user (system account, home
+- `%pre` creates the `ai-tools` sandbox account (a system account, home
   `/opt/ai-tools`, shell `/sbin/nologin`, locked password) and the `ai-ops`
   operators group via `systemd-sysusers` from a shipped `sysusers.d` snippet,
   so both exist before any file owned by them is unpacked.
@@ -388,7 +391,7 @@ or runtime data rather than packaged files:
   which the package never owns — `atr admin operators add` seeds the operator's
   config files and they survive erase untouched.
 
-`operator.conf` ships as `%config(noreplace)` with an empty `OPERATORS=""`
+`operator.conf` ships as `%config(noreplace)` with an empty `OPERATORS=[]`
 baseline and is edited in place by `atr admin operators add|remove`.
 `%config(noreplace)` keeps the edited copy across an **upgrade**
 (`dnf upgrade`, or `dnf install ./*.rpm` of a higher version), so the host's
@@ -410,16 +413,17 @@ remain available on demand after install.
 
 ## Platform scope
 
-The package targets Enterprise Linux (RHEL/Rocky/Alma and UEK R8)
-with the **targeted** SELinux policy — where the `ai_tools_t` domain is written
-and compiled. The `rpm-selftest` container runs on Rocky with SELinux absent,
-so a green run validates the RPM, the DAC layer, and the admin→operator→agent
-workflow, but **not** the SELinux confinement (`integration/selinux.sh` skips
-when the module is not loaded); enforcement is verified only on a real
-enforcing EL host. Non-EL SELinux is not a target: an SELinux-enabled Ubuntu
-host defaults to AppArmor and, when SELinux is used at all, runs a different
-base policy the shipped modules will not load against, so the confinement would
-silently not apply; installation is RPM/`dnf`-native regardless.
+The package targets Enterprise Linux 9 and 10 (RHEL/Rocky/Alma and UEK R8)
+and Fedora 44, with the **targeted** SELinux policy — where the `ai_tools_t`
+domain is written and compiled. The `rpm-selftest` container runs on Rocky
+with SELinux absent, so a green run validates the RPM, the DAC layer,
+and the admin→operator→agent workflow, but **not** the SELinux confinement
+(`integration/selinux.sh` skips when the module is not loaded); enforcement is
+verified only on a real enforcing host. SELinux on another distribution
+is not a target: an SELinux-enabled Ubuntu host defaults to AppArmor
+and, when SELinux is used at all, runs a different base policy the shipped
+modules will not load against, so the confinement would silently not apply;
+installation is RPM/`dnf`-native regardless.
 
 ## Build
 
@@ -444,14 +448,13 @@ comparison ranks any snapshot or RC under the final release that follows it,
 and a host that installed an RC upgrades cleanly to the final via ordinary
 `dnf`.
 
-Runtime dependencies: `ai-tools-base` requires `systemd`, `sudo`, `acl`,
-`python3`, `coreutils`, and `policycoreutils`, and weakly recommends
-`ai-tools-selinux` (which itself pulls `policycoreutils`
-for `semodule`/`restorecon` and `libselinux-utils` for `getenforce`
-at scriptlet time); `ai-tools-integration-nodejs` adds `curl`, `tar`,
-and `gzip` for bootstrap. Node is not an RPM dependency — it is nvm-managed
-under `/opt/ai-tools` so the agent can self-update it within the policy
-the SELinux module enforces.
+Runtime dependencies: `ai-tools-base` requires the distribution packages
+[Install](install/index.md) lists, and weakly recommends `ai-tools-selinux`
+(which itself pulls `policycoreutils` for `semodule`/`restorecon`
+and `libselinux-utils` for `getenforce` at scriptlet time);
+`ai-tools-integration-nodejs` adds `curl`, `tar`, and `gzip` for bootstrap.
+Node is not an RPM dependency — it is nvm-managed under `/opt/ai-tools`
+so the agent can self-update it within the policy the SELinux module enforces.
 
 ## Signing and distribution <a id="ref-section-a6s8"></a>
 

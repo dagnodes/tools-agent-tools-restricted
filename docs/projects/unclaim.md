@@ -56,9 +56,9 @@ to close, is
 The codes behind each outcome are
 [ref-table-d9g9](../../.claude/rules/cli.rule.md#ref-table-d9g9).
 
-A **disabled** project is asked about first: the hand-back cannot run while
+A **disabled** project is asked about first: the handback cannot run while
 the `%` line stands, so the command offers to lift it. Declining
-does not abort: the line stays disabled, the hand-back is reported as not run,
+does not abort: the line stays disabled, the handback is reported as not run,
 and the command exits non-zero, printing this unclaim again as the command
 that completes it once you re-enable the project ([An unclaim
 that could not hand the files back says
@@ -134,19 +134,19 @@ atr projects unclaim --force -y --group builders /backup/staging/proj
 
 Normalizing a copy before a backup or a deployment is the case that runs
 without a terminal. `-y` pre-answers the confirm, and only that: it
-does not answer the hand-back question or the skip-listed one. `--group` names
+does not answer the handback question or the skip-listed one. `--group` names
 the target group outright. Give `--group` in any unclaim, forced
 or not: without it the command asks whether to hand back and whose group
 to use, and a run with no terminal takes the invoking user's group.
 
 ## An unclaim that could not hand the files back says so
 
-The hand-back is the step that takes the agent's access off the *files*;
+The handback is the step that takes the agent's access off the *files*;
 the registry steps take away the project's own launch permission and leave
-the files as they were. When the hand-back did not run — a declined password
+the files as they were. When the handback did not run — a declined password
 round, a helper that failed, a disabled project whose `%` you kept, or a line
 covering the project — the command disables the project's line instead
-of deleting it, so no session starts there and the entry the hand-back needs is
+of deleting it, so no session starts there and the entry the handback needs is
 still there. It reports why and exits non-zero; it does not print a clean
 `unclaimed`. It prints this unclaim again, with the options you gave it,
 as the command that completes it:
@@ -157,7 +157,7 @@ as the command that completes it:
 ```
 
 Run it once the cause is cleared, a disabled project re-enabled at its prompt
-included. A hand-back you declined at the group question is a choice,
+included. A handback you declined at the group question is a choice,
 not a failure: the line is dropped as usual. A registry line the command
 could not remove, or could not disable, is reported the same way,
 with the command that finishes the edit, because a session can still start
@@ -179,7 +179,7 @@ so the command has no entry to read an owner from and binds the walk to you.
 ## Exit status
 
 0 when the project is unclaimed; 1 when a step failed, the label
-was not reverted, the hand-back did not run, the path was refused,
+was not reverted, the handback did not run, the path was refused,
 or the registry line could not be removed or disabled; 2 for a rejected command
 line (a missing directory, `--yes` with `--dry-run`); 3 when the path is
 a protected system directory or a home root. `man ai-tools` has the full list.

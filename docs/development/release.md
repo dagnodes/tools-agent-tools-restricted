@@ -287,9 +287,9 @@ number, a newer snapshot sorts as an older package.
 ## Patching a released version
 
 ```bash
-git switch -c fix/ATR-260922-agent-package-repair v0.19.0
+git switch -c fix/atr-260922-agent-package-repair v0.19.0
 # ...fix, commit, prove it...
-git push -u origin fix/ATR-260922-agent-package-repair   # the PR targets main
+git push -u origin fix/atr-260922-agent-package-repair   # the PR targets main
 ```
 
 A fix to something already published is cut from the release **tag** and its PR

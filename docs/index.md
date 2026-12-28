@@ -3,10 +3,10 @@
 What an operator does with `ai-tools`: install the stack, enrol an operator,
 claim a project, run an agent session in it, and reverse any of it.
 
-A new host is set up in four steps, in this order — install the packages, enrol
-the account that drives the sandbox, claim a project for it, and start
-a session inside that project. Every other page here is reference for a host
-that already runs.
+A new host is set up in this order: install the packages, provision
+the toolchain with `atr admin system bootstrap`, enrol the account that drives
+the sandbox, claim a project for it, and start a session inside that project.
+Every other page here is reference for a host that already runs.
 
 - [About](about/index.md) — why an agent runs under its own account.
   - [Scope](about/scope.md) — where the enforced boundary sits, and what this

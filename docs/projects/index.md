@@ -42,7 +42,8 @@ access a claim already granted there (`man 5 ai-tools-project-registry`).
 should stay out of reach. The clone is shallow, so the agent does not read
 the origin's history; it lives under the sandbox area, so no directory
 enclosing it needs a grant; and the agent's commits go to a branch of their
-own, which you push and merge back yourself ([Clone](clone.md)).
+own, which you push and anyone with access to the repository merges back
+([Clone](clone.md)).
 
 Running `claude` in an unregistered directory offers the same choice
 interactively.
@@ -89,7 +90,8 @@ does not decide what a running session may read
 (`%`) or an excluded path (`!`), and a line the file's grammar refuses stops
 every session and every `projects` command until it is fixed
 (`man 5 ai-tools-project-registry`). Once a session runs, the permissions
-on the tree and its files are what confine it, which is why every command here
-that grants access locks secret-named files down first, and why declining
-that lockdown stops the command. [The boundary, and what is
-out of scope](../about/scope.md) states it in full.
+on the tree and its files are what confine it, which is why a command here
+that grants access to a tree you already have locks secret-named files
+down first, and why declining that lockdown stops the command;
+`projects create` makes a new tree, which does not hold a file to scan. [The
+boundary, and what is out of scope](../about/scope.md) states it in full.

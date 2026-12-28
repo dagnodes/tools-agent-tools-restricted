@@ -14,9 +14,10 @@ what authorizes it, what it checks first, and what a failure leaves behind.
 atr projects remove ~/src/oldproject
 ```
 
-Does what an unclaim does **and deletes the directory**. There is no undo
-and no trash location, so the command is deliberately hard to reach
-by accident. To release a project and keep the files, use
+Unregisters a project as an unclaim does **and deletes the directory**. It
+does not hand the files back first, as an unclaim does, since it deletes them.
+There is no undo and no trash location, so the command is deliberately hard
+to reach by accident. To release a project and keep the files, use
 `atr projects unclaim` ([Unclaim](unclaim.md)).
 
 The directory is always named, never taken from where you typed the command.

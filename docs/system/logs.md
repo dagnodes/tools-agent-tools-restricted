@@ -34,7 +34,7 @@ so it needs a general sudo grant as well as membership of `ai-ops`.
 A session can start an agent's binary directly, at its path in the sandbox
 toolchain, and that child runs inside the session it was started from: same
 unit, same confinement, same account. So the launch line and every ownership
-hand-back carry the *parent's* identity, and neither of those two trails tells
+handback carry the *parent's* identity, and neither of those two trails tells
 the child apart. The kernel does:
 
 ```bash
