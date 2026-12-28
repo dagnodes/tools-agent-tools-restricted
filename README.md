@@ -65,7 +65,7 @@ the network for, are in [docs/install/index.md](docs/install/index.md).
 > in the release notes), and upgrades migrate automatically. Review the notes
 > before a minor upgrade.
 
-## Package install
+## Package install <a id="ref-section-j4n5"></a>
 
 Import the org signing key, install the dagnodes release package — which brings
 the signed DNF repository definition and the key with it
@@ -149,9 +149,31 @@ independent of each other and run before the first project:
 atr admin system bootstrap             # Node, nvm, the coding agent you pick, the update timer
 atr admin assets enable --set core     # the core skills, in every enabled coding agent
 atr admin operators add "$(id -un)"    # enrol yourself: operator.conf + ai-ops
+mkdir -p ~/src
 atr projects create ~/src/demo         # a new project, claimed; asks about .git
+```
+
+The enrolment added your account to the `ai-ops` group, and a shell keeps
+the groups it logged in with, so a launch from this shell is refused. Log
+out and in again, or give this shell the group:
+
+```bash
+newgrp ai-ops
+```
+
+`newgrp` starts a shell whose new files take the group `ai-ops`, which is
+why the project is created before it. Then start the coding agent
+in the project:
+
+```bash
 cd ~/src/demo && claude
 ```
+
+Where SELinux enforces with the policy loaded and every enabled coding agent
+carries a pin, the bootstrap also asks, with a default of yes, whether a launch
+requires a pinned agent binary, and records the answer
+as `AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY` in `/etc/ai-tools/operator.conf` — see
+[Entrypoint verification](docs/system/entrypoint-verification.md).
 
 `atr --help` lists every command, and `man ai-tools-admin` every host one;
 where bash-completion is installed, Tab after `atr` completes them. To use
@@ -310,10 +332,10 @@ cd tools-agent-tools-restricted
 sudo ./install.sh install
 ```
 
-`install.sh` is step 4 of four: the PATH fragment, the sandbox account,
-and the Node toolchain come first, and the script stops until they are there.
-All four steps, the source-to-deploy file map,
-and `sudo ./install.sh uninstall` are
+`install.sh` needs the sandbox account, which a source install creates by hand
+first, and stops until it is there. It deploys `atr admin system bootstrap`,
+which provisions the Node toolchain after it. Every step, the command
+that lists the installed files, and `sudo ./install.sh uninstall` are
 in [docs/install/from-source.md](docs/install/from-source.md).
 
 ## Community
