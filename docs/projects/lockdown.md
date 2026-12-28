@@ -185,11 +185,11 @@ writes under `obj/` on every build; its copy in `bin/` takes another name,
 which no shipped pattern matches. A `!` line on a directory exempts everything
 under it.
 
-Exempt a file only after reading it. What the agent reads can reach the model
-provider with its requests, so the file should hold only settings you are
-content to send there; an exemption opens it whatever it holds. Each of these
-holds shared settings or build data by its framework's convention, and each
-fails a build or a run while it is locked:
+**Exempt a file only after reading it.** What the agent reads can reach
+the model provider with its requests, so the file should hold only settings you
+are content to send there; an exemption opens it whatever it holds. Each
+of these holds shared settings or build data by its framework's convention,
+and each fails a build or a run while it is locked:
 
 | File | Its framework's convention | Locked |
 |---|---|---|

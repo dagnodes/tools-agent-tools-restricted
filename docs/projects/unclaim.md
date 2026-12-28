@@ -24,7 +24,7 @@ already running there is not ended ([Stop sessions](../sessions/stop.md)).
 
 ## It normalizes; it does not restore
 
-Back up first: the pre-claim permissions are not recorded, and the claim
+**Back up first**: the pre-claim permissions are not recorded, and the claim
 and the forced unclaim each say so before asking. What comes off each path —
 the group owner, every extended ACL entry, group write, the setgid bit
 on directories and the label — is `man ai-tools`; world access the claim

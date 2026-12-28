@@ -54,8 +54,8 @@ that signature at install time, so the key has to be on the host
 before the release package is installed — the package that would otherwise
 install the key has not run yet. Importing it by hand first satisfies
 the check. One repository serves EL 9, EL 10, and Fedora 44, and both
-the packages and the repository metadata are signature-verified. Verify
-the key's fingerprint out of band before you import it.
+the packages and the repository metadata are signature-verified. **Verify
+the key's fingerprint out of band before you import it.**
 
 `ai-tools` is a metapackage pulling the full stack — the agents,
 the integrations, and the toolchain. Name `ai-tools-selinux` on the same `dnf`
