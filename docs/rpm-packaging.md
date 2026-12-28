@@ -2,10 +2,12 @@
 
 [All docs](index.md)
 
-This note specifies the RPM packaging of the project: the package set,
-the boundary each subpackage owns, the runtime operator-identity contract
-that lets the helpers ship operator-agnostic, and the scriptlet behaviour. It
-is the contract the spec file and the `src/` reorganization satisfy.
+How `ai-tools` is packaged as RPMs: the package set, what each subpackage owns,
+the scriptlets, what an erase keeps, and how the packages are built and signed.
+
+The page also states the runtime operator-identity contract that lets
+the helpers ship operator-agnostic, and is the contract
+`packaging/ai-tools.spec` satisfies.
 
 ## Package set
 

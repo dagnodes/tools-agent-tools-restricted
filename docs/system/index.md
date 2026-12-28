@@ -5,7 +5,7 @@ verification](entrypoint-verification.md) · [Reading a record
 stream](record-streams.md) — [all docs](../index.md)
 
 Whether this host is healthy and what to read when it is not: the status
-commands, the audit over both log trails, confinement, and the entrypoint pin.
+commands, the audit over the log trails, confinement, and the entrypoint pin.
 
 ```bash
 atr status              # as yourself

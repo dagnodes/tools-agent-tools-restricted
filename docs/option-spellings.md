@@ -6,11 +6,14 @@
 
 [All docs](index.md)
 
+The option spellings of earlier releases, and the `atr` command each one is rewritten to.
+
 `atr` spells a command as a bare word: a collection and its verb (`atr projects claim`), or one word for
 the host (`atr status`), with `--` reserved for an option. That is the preferred form, and the option spelling
 each command had in earlier releases is kept for compatibility: it is rewritten to the command ahead of every check,
 prints one notice, [MSG-W3W8](../src/usr/local/bin/ai-tools.sh), naming the preferred form, and exits as that command
-does, so a script written against an earlier release runs unchanged.
+does, so a script written against an earlier release runs unchanged. `atr --relabel` is the one spelling that is
+not rewritten.
 
 | Option spelling              | Preferred form          |
 |------------------------------|-------------------------|

@@ -4,9 +4,8 @@
 verification](entrypoint-verification.md) · [Reading a record
 stream](record-streams.md) — [all docs](../index.md)
 
-What the optional policy adds on top of file permissions, the one case
-an operator meets in practice — a stale label after a toolchain update —
-and the command that clears it.
+What the SELinux policy adds on top of file permissions, what a launch requires
+by default, and the command that clears a stale label after a toolchain update.
 
 ```bash
 atr admin system entrypoints relabel   # relabel every enabled agent's entrypoint and config directory
@@ -16,8 +15,10 @@ The confinement layer puts each session in its own SELinux domain,
 `ai_tools_t`, on top of the file permissions that already isolate it. The RPM
 ships the policy **compiled and enforcing**, so a package install loads it
 without a policy toolchain; a source install compiles it instead and needs
-`selinux-policy-devel`. It is a second boundary rather than the only one —
-a host without it is still confined by file permissions.
+`selinux-policy-devel`. It is a second boundary rather than the only one: file
+permissions confine a session on a host without it, and a launch requires both
+unless the host is declared DAC-only ([What a launch
+requires](#what-a-launch-requires)).
 
 ## What a launch requires
 

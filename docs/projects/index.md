@@ -7,7 +7,7 @@
 [Permissions](permissions.md) — [all docs](../index.md)
 
 How a project enters the agent's reach, which command moves it from one state
-to the next, and where the page for each command takes over from this one.
+to the next, and which command reverses each step.
 
 ```bash
 atr projects create ~/src/newproject   # a new project, claimed

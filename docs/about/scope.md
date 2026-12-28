@@ -3,8 +3,8 @@
 [About](index.md) · **Scope** — [all docs](../index.md)
 
 Where the enforced boundary sits, why the project registry
-is not that boundary, what the confinement stops covering, and the three cases
-this project leaves out.
+is not that boundary, what the confinement stops covering, and the cases this
+project leaves out.
 
 The enforced isolation boundary is ordinary file permissions plus
 the `ai_tools_t` SELinux type. Once a session runs as `ai-tools`, those decide

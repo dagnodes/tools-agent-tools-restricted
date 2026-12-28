@@ -2,11 +2,15 @@
 
 [All docs](index.md)
 
-This codebase coordinates several distinct identities that a bare "user" would
+Which name denotes which identity in this project: operator, owner, invoker,
+sandbox account and their groups, and the other terms the documentation keeps
+apart.
+
+The project coordinates several distinct identities that a bare "user" would
 conflate: an operator that drives the sandbox, that operator's group or home,
 the operator a given path's ownership resolves to, the unprivileged sandbox
 service account the agent runs as, and the generic POSIX notion of any host
-user. This file is the single source of truth for which name denotes
+user. This page is the single source of truth for which name denotes
 which identity, so a reader can tell from the name alone which one is meant.
 Every functional identifier and every reference in prose MUST use exactly one
 of these.

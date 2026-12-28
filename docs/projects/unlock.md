@@ -7,8 +7,8 @@
 [Handback](handback.md) · [Permissions](permissions.md) — [all
 docs](../index.md)
 
-How to open a locked file or directory of a claimed project to the agent again,
-after you have read it, with the access a claim gives every other path.
+How `atr projects secrets unlock` opens a locked file or directory to the agent
+again, after you have read it, with the access a claim gives every other path.
 
 ```bash
 cat ~/src/api/appsettings.Development.json   # read what the agent would read

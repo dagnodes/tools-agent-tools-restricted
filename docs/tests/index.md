@@ -2,15 +2,16 @@
 
 **Tests** — [all docs](../index.md)
 
+What the suite proves, what a host needs before it runs, and which category
+answers which question.
+
 ```bash
 sudo tests/run.sh unit          # hermetic: no deployed system, no live session
 sudo tests/run.sh all           # every category, against this host
 ```
 
-What the suite proves, what a host needs before it runs, and which category
-answers which question. Run it from a repository checkout, through `sudo`:
-the runner refuses a direct `root` invocation, because it resolves your
-projects from `SUDO_USER`.
+Run it from a repository checkout, through `sudo`: the runner refuses a direct
+`root` invocation, because it resolves your projects from `SUDO_USER`.
 
 The categories differ in what they touch. **Unit** tests are hermetic — they
 build their own fixtures, touch no real project, and need no installed stack,

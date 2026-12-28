@@ -6,8 +6,8 @@
 **Lockdown** · [Lock](lock.md) · [Unlock](unlock.md) · [Handback](handback.md)
 · [Permissions](permissions.md) — [all docs](../index.md)
 
-How a secret-named file is kept out of the agent's reach, when the scan
-that finds one runs on its own, and what the pattern set can
+How `atr projects lockdown` keeps secret-named files out of the agent's reach,
+when its scan runs on its own, and what the pattern set can
 and cannot recognize.
 
 ```bash

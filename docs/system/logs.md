@@ -4,8 +4,8 @@
 verification](entrypoint-verification.md) · [Reading a record
 stream](record-streams.md) — [all docs](../index.md)
 
-One command answers "has anything gone wrong lately?", and two sinks answer
-everything after that: journald for every component, root-only files
+What `atr audit` reports as refused, rejected, stranded or flagged,
+and where the detail is: journald for every component, root-only files
 for the privileged helpers.
 
 ```bash
