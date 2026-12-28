@@ -76,21 +76,45 @@ and [docs/install/index.md](docs/install/index.md) for why the key goes
 on first. Releases 0.30.x and earlier stay at `rpm.dagnode.com` and keep
 working as installed.
 
-```bash
-# Repository
-sudo rpm --import https://pkgs.dagnodes.org/RPM-GPG-KEY-dagnodes-org
-sudo dnf install https://pkgs.dagnodes.org/dagnodes-org-release-latest.noarch.rpm         # EL 9, EL 10
-sudo dnf install https://pkgs.dagnodes.org/fedora/dagnodes-org-release-latest.noarch.rpm  # Fedora 44
+On Enterprise Linux 9 or 10:
 
+```bash
+sudo rpm --import https://pkgs.dagnodes.org/RPM-GPG-KEY-dagnodes-org
+sudo dnf install https://pkgs.dagnodes.org/dagnodes-org-release-latest.noarch.rpm
+```
+
+On Fedora 44:
+
+```bash
+sudo rpm --import https://pkgs.dagnodes.org/RPM-GPG-KEY-dagnodes-org
+sudo dnf install https://pkgs.dagnodes.org/fedora/dagnodes-org-release-latest.noarch.rpm
+```
+
+Run the block of your system alone. The two release packages share one name,
+and the Fedora build counts as the newer one, so an Enterprise Linux host
+that installs both is left on the Fedora repository.
+
+Then install the full stack. Every coding agent, integration and asset set it
+brings stays off until you enable it, so a host can take all of it and choose
+afterwards:
+
+```bash
+sudo dnf install 'ai-tools-*'
+```
+
+Or name the parts you need. The sandbox line is the one every host takes,
+and a host runs one coding agent, both, or none:
+
+```bash
 # Sandbox
 sudo dnf install ai-tools-base ai-tools-selinux          # account, CLI, confinement
 
-# Node.js (with automatic updates)
-sudo dnf install ai-tools-integration-nodejs             # nvm, Node, update timer
-
-# Coding agents
+# Coding agents: one, both, or none
 sudo dnf install ai-tools-agents-claude-code-restricted  # Claude Code
 sudo dnf install ai-tools-agents-codex-restricted        # Codex
+
+# Node.js (with automatic updates), which a coding agent package brings with it
+sudo dnf install ai-tools-integration-nodejs             # nvm, Node, update timer
 
 # Integrations
 sudo dnf install ai-tools-integration-dotnet             # .NET projects
@@ -101,9 +125,6 @@ sudo dnf install ai-tools-assets-sets-core               # shared skills and sub
 
 # Assets tooling (optional)
 sudo dnf install ai-tools-assets-tools                   # check, build and sign a set
-
-# Full stack (all above)
-sudo dnf install 'ai-tools-*'
 ```
 
 A coding agent package requires `ai-tools-base`
