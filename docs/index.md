@@ -1,4 +1,4 @@
-# Operator documentation
+# ATR Operator Docs
 
 What an operator does with `ai-tools`: install the stack, enrol an operator,
 claim a project, run an agent session in it, and reverse any of it.

@@ -42,7 +42,7 @@ install](#package-install) · [Why](#why) · [Architecture
 at a glance](#architecture-at-a-glance) · [From source](#from-source) ·
 [Community](#community) · [License](#license)
 
-**Operator documentation** — [all docs](docs/index.md):
+**ATR Operator Docs** — [all docs](docs/index.md):
 [About](docs/about/index.md) · [Install](docs/install/index.md) ·
 [Operators](docs/operators/index.md) · [Projects](docs/projects/index.md) ·
 [Sessions](docs/sessions/index.md) · [Agents](docs/agents/index.md) ·
