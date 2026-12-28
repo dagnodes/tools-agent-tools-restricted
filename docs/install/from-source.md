@@ -3,10 +3,14 @@
 [Install](index.md) · **From source** · [Upgrade](upgrade.md) — [all
 docs](../index.md)
 
-The manual path — four root steps a checkout installs with, no RPM. The package
-install (see the README) automates all of it; `install.sh` automates everything
-from step 4 on, and `atr admin system bootstrap`, which it deploys, provisions
-the toolchain in step 3.
+How to install from a checkout without the RPM: the PATH fragment
+and the sandbox account by hand, then `install.sh`, then the toolchain
+bootstrap.
+
+The package install ([ref-section-j4n5](../../README.md#ref-section-j4n5))
+automates all of it. `install.sh` automates step 3,
+and `atr admin system bootstrap`, which it deploys, provisions the toolchain
+in step 4.
 
 **Use a separate, trusted checkout for installation.**
 
@@ -177,30 +181,17 @@ does not create the account itself, so this step runs ahead of the install.
 from taking effect. `/opt/ai-tools` has no `nosuid` restriction, so the switch
 to `${SANDBOX_USER}` actually takes effect.
 
-## 3. Provision the toolchain with bootstrap (after step 4)
+## 3. Run the install script (root, once)
 
-```bash
-atr admin system bootstrap
-```
-
-`atr admin system bootstrap` installs nvm, Node and each enabled agent
-as `${SANDBOX_USER}`, under the install-script allowlist and the npm signature
-check the daily update applies, seeds the launcher symlinks through the root
-helper, and enables the `nvm-update.timer`. `install.sh` deploys the command,
-so run it once step 4 has finished. It is idempotent, so a re-run provisions
-whatever is missing.
-
-## 4. Run the install script (root, once)
-
-Everything from here on is fully automated by `install.sh`. **Complete step 2
-first** — the account must exist (else the script stops
-with `ai-tools user not found`). The script creates `/opt/ai-tools/bin`
-where it is absent, so a host whose packages were removed does not need a step
-for it. On a fresh host, step 2 is done by hand, and until step 3 runs
-the script reports the toolchain as not found and skips the launcher symlinks.
-The host also needs the `acl` package, which the RPM requires: the script stops
-before it writes anything where `setfacl` or `getfacl` is missing
-(`sudo dnf install acl`). Then run `sudo ./install.sh install`.
+`install.sh` automates this step. **Complete step 2 first** — the account must
+exist (else the script stops with `ai-tools user not found`). The script
+creates `/opt/ai-tools/bin` where it is absent, so a host whose packages were
+removed does not need a step for it. On a fresh host, step 2 is done by hand,
+and the script reports the toolchain as not found and skips the launcher
+symlinks, which step 4 creates. The host also needs the `acl` package,
+which the RPM requires: the script stops before it writes anything
+where `setfacl` or `getfacl` is missing (`sudo dnf install acl`). Then run
+`sudo ./install.sh install`.
 
 The script asks which account to enrol as the operator, offering the invoking
 `SUDO_USER` as the default — answer No to name another. A non-interactive run
@@ -241,7 +232,7 @@ suite still runs as the invoking `SUDO_USER`.
 
 Enrolment writes the two facts that make an operator — `ai-ops` membership
 and a name in `OPERATORS`. **Claiming a project needs a general sudo grant
-as well**, which this project does not writes; the host's own sudoers decides
+as well**, which this project does not write; the host's own sudoers decides
 it. An operator without one launches agent sessions, and another operator
 claims for it with `atr projects claim --for <operator>`. A host needs at least
 one operator holding the grant, so enrol one that does — a service account
@@ -272,6 +263,21 @@ version's hook declarations, and the next `atr admin system post-upgrade`
 compares each kept file with the older version's copy, listing what the newer
 one had added as the file's own. `sudo ./install.sh check-tree` prints both
 verdicts without installing.
+
+## 4. Provision the toolchain with bootstrap
+
+```bash
+atr admin system bootstrap
+```
+
+`atr admin system bootstrap` installs nvm, Node and each enabled agent
+as `${SANDBOX_USER}`, under the install-script allowlist and the npm signature
+check the daily update applies, seeds the launcher symlinks through the root
+helper, and enables the `nvm-update.timer`. `install.sh` deploys the command,
+so it runs after step 3. It is idempotent, so a re-run provisions whatever is
+missing.
+
+## Enrol operators and register projects
 
 Enrol each further login user as an operator (ai-ops membership, project
 registry seed):

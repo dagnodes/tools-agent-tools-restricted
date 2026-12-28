@@ -127,8 +127,8 @@ workflows, starting
 from the [ai-tools-assets-template](https://github.com/dagnodes/ai-tools-assets-template)
 repository.
 
-[From source](from-source.md) is the manual path: the four root steps
-a checkout installs with, for a host that builds rather than consumes the RPM.
+[From source](from-source.md) is the manual path: the root steps a checkout
+installs with, for a host that builds rather than consumes the RPM.
 [Upgrade](upgrade.md) covers moving an installed host to a new release,
 and [ref-section-a3j2](from-source.md#ref-section-a3j2) removing the stack,
 packages or source install alike.
