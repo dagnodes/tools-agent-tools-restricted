@@ -186,7 +186,8 @@ def system_overview():
     # the root helpers read it on your behalf; an edge to them would cross the sudo and handback routes
     s.box(40, 370, 260, 86, "operator", "secret-patterns",
           ["`~/.config/ai-tools` · edited by you", "the root helpers read it to lock", "secret-named files away"])
-    s.box(40, 472, 260, 86, "operator", "$ ai-tools",
+    # atr is the command a reader types; it runs ai-tools, and `atr admin` runs ai-tools-admin as root through sudo
+    s.box(40, 472, 260, 86, "operator", "$ atr",
           ["runs as you: claims projects, edits", "the project registry, reports status;", "root steps go through sudo"],
           mono_title=True)
     s.gear(287, 485, 6, "operator")
@@ -199,8 +200,8 @@ def system_overview():
     s.box(735, 66, 160, 86, "root", "handback daemon",
           ["socket-activated;", "checks the caller's uid", "by kernel credential"])
     s.box(566, 170, 156, 56, "root", "/var/log/ai-tools", ["root-only trail"], mono_title=True)
-    s.box(735, 166, 160, 80, "root", "# ai-tools-admin",
-          ["root only: enrols", "operators, provisions", "toolchain and SELinux"], mono_title=True)
+    s.box(735, 166, 160, 80, "root", "$ atr admin",
+          ["asks for sudo; enrols", "operators, provisions", "toolchain and SELinux"], mono_title=True)
     s.gear(883, 181, 6, "root")
 
     # sandbox

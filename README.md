@@ -281,9 +281,9 @@ and other gates, then calls a sudo rule of the operators group
 in /etc/sudoers.d/ai-tools, which holds two, to launch a session and to stop
 every session. ~/.config/ai-tools holds your project registry, maintained
 with the atr projects CLI, and your secret-patterns file, which you edit
-and the root helpers read to lock secret-named files away. The ai-tools CLI
-runs as you, claims projects, edits the project registry and reports status,
-and takes its root steps through sudo; ai-tools-admin runs as root alone,
+and the root helpers read to lock secret-named files away. The atr command runs
+as you, claims projects, edits the project registry and reports status,
+and takes its root steps through sudo; atr admin asks for sudo, runs as root,
 enrols operators and provisions the toolchain and the SELinux policy. The rule
 starts ai-tools-run as the sandbox account ai-tools, which has no login shell,
 password or sudo rule. ai-tools-run checks the entrypoint pin and starts
