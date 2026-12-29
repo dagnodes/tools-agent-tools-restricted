@@ -43,20 +43,55 @@ sudo dnf install 'ai-tools-*'
 ```
 
 This installs every part. Each agent, integration and asset set stays
-off until you enable it. To install the sandbox and one agent alone, name them:
+off until you enable it, so you can take all of it and choose afterwards.
+`atr providers` lists which agents and integrations are installed,
+and which of them are enabled.
+
+The packages put the sandbox account, the `atr` command and each agent's
+wrapper on the host. The agent itself is downloaded in the next step.
+
+### Install only the parts you need
+
+**The sandbox** is the part every host takes: the account, the `atr` command,
+and the SELinux policy. Name `ai-tools-selinux` yourself: `ai-tools-base`
+only recommends it, and a host without it refuses every launch.
 
 ```bash
-sudo dnf install ai-tools-base ai-tools-selinux          # the sandbox
+sudo dnf install ai-tools-base ai-tools-selinux
+```
+
+**A coding agent** comes as a package with its wrapper, hooks and settings,
+and brings the Node.js package with it. A host takes one agent, several,
+or none.
+
+```bash
 sudo dnf install ai-tools-agents-claude-code-restricted  # Claude Code
 sudo dnf install ai-tools-agents-codex-restricted        # Codex
 ```
 
-Name `ai-tools-selinux` yourself: `ai-tools-base` only recommends it,
-and a host without it refuses every launch. The front page lists the packages
-of the other parts ([ref-section-j4n5](../../README.md#ref-section-j4n5)).
+**Node.js without an agent** goes into the sandbox account, and the daily
+update keeps it current.
 
-The packages put the sandbox account, the `atr` command and each agent's
-wrapper on the host. The agent itself is downloaded in the next step.
+```bash
+sudo dnf install ai-tools-integration-nodejs
+```
+
+**The integrations** are optional. One gives a session the host's .NET SDK,
+and the other a command that hands a long listing to the TypeSafe classifier
+([Decide](../sessions/decide.md)).
+
+```bash
+sudo dnf install ai-tools-integration-dotnet    # .NET
+sudo dnf install ai-tools-integration-typesafe  # TypeSafe
+```
+
+**The skills** are optional too: the asset set `core`, and the tools to check,
+build and sign a set of your own.
+
+```bash
+sudo dnf install ai-tools-assets-sets-core  # shared skills and subagents
+sudo dnf install ai-tools-assets-tools      # for publishers of a set
+```
 
 ## 3. Enable an agent
 

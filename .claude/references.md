@@ -80,7 +80,7 @@ cannot fix -- a message code's name is a runtime string, and rewording one is a 
 | b6z9 | [ref-list-b6z9](../CLAUDE.md#ref-list-b6z9) | The invariants the agent operates under | CLAUDE.md | .claude/rules/cli.rule.md, .claude/rules/tests.rule.md |  |
 | g6c4 | [ref-section-g6c4](../CLAUDE.md#ref-section-g6c4) | What is expected of the agent where a control leaves a choice | CLAUDE.md | .claude/rules/launch.rule.md, README.md |  |
 | x6a9 | [ref-section-x6a9](../CLAUDE.md#ref-section-x6a9) | Boundaries and non-goals | CLAUDE.md | .claude/rules/confinement.rule.md, .claude/rules/dotnet.rule.md, .claude/rules/launch.rule.md, .claude/rules/providers.rule.md, docs/about/scope.md, docs/operators/service-accounts.md |  |
-| j4n5 | [ref-section-j4n5](../README.md#ref-section-j4n5) | Package install | README.md | docs/install/from-packages.md |  |
+| j4n5 | [ref-section-j4n5](../README.md#ref-section-j4n5) | Package install | README.md |  |  |
 | e7g6 | [ref-section-e7g6](../README.md#ref-section-e7g6) | Architecture at a glance | README.md | docs/install/from-source.md |  |
 | z9p7 | [ref-diagram-z9p7](../README.md#ref-diagram-z9p7) | The system overview | README.md |  |  |
 | g6d8 | [ref-section-g6d8](../docs/development/release.md#ref-section-g6d8) | For maintainers: cutting a release | docs/development/release.md | tools/README.md |  |
