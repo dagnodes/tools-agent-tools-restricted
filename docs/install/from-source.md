@@ -1,16 +1,15 @@
 # Install from source
 
-[Install](index.md) · **From source** · [Upgrade](upgrade.md) — [all
-docs](../index.md)
+[Install](index.md) · [From packages](from-packages.md) · **From source** ·
+[Upgrade](upgrade.md) — [all docs](../index.md)
 
 How to install from a checkout without the RPM: the PATH fragment
 and the sandbox account by hand, then `install.sh`, then the toolchain
 bootstrap.
 
-The package install ([ref-section-j4n5](../../README.md#ref-section-j4n5))
-automates all of it. `install.sh` automates step 3,
-and `atr admin system bootstrap`, which it deploys, provisions the toolchain
-in step 4.
+The package install ([From packages](from-packages.md)) automates all of it.
+`install.sh` automates step 3, and `atr admin system bootstrap`, which it
+deploys, provisions the toolchain in step 4.
 
 **Use a separate, trusted checkout for installation.**
 

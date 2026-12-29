@@ -72,8 +72,9 @@ the signed DNF repository definition and the key with it
 the stack. Verify the key fingerprint out of band first: see the [repository
 README](https://github.com/dagnodes/pkgs/blob/main/README.md#signing-key),
 and [docs/install/index.md](docs/install/index.md) for why the key goes
-on first. Releases 0.30.x and earlier stay at `rpm.dagnode.com` and keep
-working as installed.
+on first. [Install from packages](docs/install/from-packages.md) takes the same
+path with each step explained. Releases 0.30.x and earlier stay
+at `rpm.dagnode.com` and keep working as installed.
 
 On Enterprise Linux 9 or 10:
 
@@ -152,6 +153,11 @@ mkdir -p ~/src
 atr projects create ~/src/demo         # a new project, claimed; asks about .git
 ```
 
+Where your home directory is private, the create asks whether the sandbox
+account may pass through it, with a default of no. Answer yes for a project
+in your home, or the coding agent cannot enter it
+([Claim](docs/projects/claim.md)).
+
 The enrolment added your account to the `ai-ops` group, and a shell keeps
 the groups it logged in with, so a launch from this shell is refused. Log
 out and in again, or give this shell the group:
@@ -167,6 +173,11 @@ in the project:
 ```bash
 cd ~/src/demo && claude
 ```
+
+Claude Code asks you to sign in when it starts. Codex needs
+`codex login --device-auth` first, run from the project. [Install
+from packages](docs/install/from-packages.md) covers the sign-in and a check
+that the first session works.
 
 Where SELinux enforces with the policy loaded and every enabled coding agent
 carries a pin, the bootstrap also asks, with a default of yes, whether a launch

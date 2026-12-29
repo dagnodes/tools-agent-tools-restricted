@@ -1,7 +1,7 @@
 # Upgrade the stack
 
-[Install](index.md) · [From source](from-source.md) · **Upgrade** — [all
-docs](../index.md)
+[Install](index.md) · [From packages](from-packages.md) · [From
+source](from-source.md) · **Upgrade** — [all docs](../index.md)
 
 Upgrading the packages with `dnf`, the one package an older host has to add
 by hand, and what the daily toolchain update does to a session already running.

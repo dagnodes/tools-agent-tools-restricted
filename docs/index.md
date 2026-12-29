@@ -6,13 +6,16 @@ claim a project, run an agent session in it, and reverse any of it.
 A new host is set up in this order: install the packages, provision
 the toolchain with `atr admin system bootstrap`, enrol the account that drives
 the sandbox, claim a project for it, and start a session inside that project.
-Every other page here is reference for a host that already runs.
+[Install from packages](install/from-packages.md) has each step with its
+command. Every other page here is reference for a host that already runs.
 
 - [About](about/index.md) — why an agent runs under its own account.
   - [Scope](about/scope.md) — where the enforced boundary sits, and what this
     project does not do.
 - [Install](install/index.md) — requirements, the `dnf` install, and what each
   package puts on a host.
+  - [From packages](install/from-packages.md) — from the signed repository
+    to a first agent session, step by step.
   - [From source](install/from-source.md) — the manual install from a checkout,
     without the RPM.
   - [Upgrade](install/upgrade.md) — upgrading with `dnf`, and what the daily

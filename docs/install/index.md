@@ -1,26 +1,32 @@
 # Install
 
-**Install** · [From source](from-source.md) · [Upgrade](upgrade.md) — [all
-docs](../index.md)
+**Install** · [From packages](from-packages.md) · [From source](from-source.md)
+· [Upgrade](upgrade.md) — [all docs](../index.md)
 
 What a host needs before the stack goes on it, what `dnf install ai-tools` puts
 there, and how to reach the same result from a checkout.
+
+[From packages](from-packages.md) is the way to install a host: it goes
+from the signed repository to a first agent session, one command after another.
+[From source](from-source.md) is the manual path from a checkout, for a host
+that builds rather than consumes the RPM. This page has what holds for each
+of them.
 
 The target is Enterprise Linux 9 or 10 — RHEL and its rebuilds (Rocky,
 AlmaLinux, Oracle Linux/UEK) — or Fedora 44, with systemd, `sudo`,
 and a filesystem carrying POSIX ACLs on the projects you claim. Each one has
 its own package build (`.el9`, `.el10`, `.fc44`), smoke-tested per commit;
 Fedora takes the release package from the `fedora/` path of the repository,
-and the commands for each system are
-in [ref-section-j4n5](../../README.md#ref-section-j4n5). Other distributions
-are untested: the design assumes systemd user instances with lingering, `sudo`,
-and EL filesystem conventions. A host runs SELinux in enforcing mode
-with the targeted policy and `ai-tools-selinux`, which puts each session in its
-own domain; a host without them refuses every launch until SELinux enforces
-and the policy is installed. A container, where SELinux reads `Disabled`,
-declares itself DAC-only instead ([SELinux](../system/selinux.md)). The install
-itself needs the network once, for `atr admin system bootstrap`, which fetches
-the Node toolchain and the agent; after that a systemd timer keeps both current
+and [From packages](from-packages.md) has the commands for each system. Other
+distributions are untested: the design assumes systemd user instances
+with lingering, `sudo`, and EL filesystem conventions. A host runs SELinux
+in enforcing mode with the targeted policy and `ai-tools-selinux`, which puts
+each session in its own domain; a host without them refuses every launch
+until SELinux enforces and the policy is installed. A container, where SELinux
+reads `Disabled`, declares itself DAC-only instead
+([SELinux](../system/selinux.md)). The install itself needs the network once,
+for `atr admin system bootstrap`, which fetches the Node toolchain
+and the agent; after that a systemd timer keeps both current
 ([Upgrade](upgrade.md)). Run without a route to the download hosts,
 that command says so, applies every step that does not need a download,
 and leaves a toolchain that is already installed as it is; it stops where none
@@ -65,46 +71,14 @@ which runs DAC-only.
 
 ## After the packages are on
 
-```bash
-atr admin system bootstrap             # Node, nvm, the agent you pick, the update timer
-atr admin operators add "$(id -un)"    # enrol yourself as an operator
-```
-
 Two root commands finish the setup, and they are independent of each other:
-`atr admin system bootstrap` asks which installed agent this host runs,
-installs the toolchain with that agent's package, and enables the update timer,
-and `atr admin operators add <account>` enrols an account as an operator
-([Operators](../operators/index.md)). No agent is on until you pick one;
-an unattended provision passes the choice as `--agents agent-<name>`
-([Agents](../agents/index.md)). Where SELinux enforces with the policy loaded
-and every enabled agent carries a pin, the bootstrap also asks, with a default
-of yes, whether a launch requires a pinned agent binary, and records the answer
-in `/etc/ai-tools/operator.conf` ([Entrypoint
-verification](../system/entrypoint-verification.md)).
-
-The enrolment adds the account to the `ai-ops` group, and a shell keeps
-the groups it logged in with, so the agent's command is refused in a shell
-that was open before the enrolment. Log out and in again, or give that shell
-the group:
-
-```bash
-newgrp ai-ops
-```
-
-`newgrp` starts a shell whose new files take the group `ai-ops`, so create
-or claim the first project before it and start the agent after it. A claim
-or a create of a directory of your own does not need the group in the shell
-that runs it. `atr projects clone` does, since the sandbox area is opened
-to `ai-ops`, and a clone takes its group from that area.
-
-Only once the account is enrolled does a project get claimed for that operator
-([Projects](../projects/index.md)) — `atr projects create` for a new tree,
-which skips the permission review and the secret scan, since a tree
-that did not exist does not hold any file to review, and asks only about `.git`
-and about a parent directory the agent cannot enter, and `atr projects claim`
-for one you already have, which reviews permissions, secrets and history
-before granting anything. [ref-section-j4n5](../../README.md#ref-section-j4n5)
-has the whole sequence as a quick start.
+`atr admin system bootstrap` enables an agent, installs the toolchain with it
+and enables the update timer, and `atr admin operators add <account>` enrols
+an account as an operator. No agent is on until you pick one; an unattended
+provision passes the choice as `--agents agent-<name>`
+([Agents](../agents/index.md)). An enrolled account then creates or claims
+a project, and starts a session in it. [From packages](from-packages.md) has
+each step with its command and what it asks.
 
 The skills every session loads come from the asset set
 [`core`](https://github.com/dagnodes/ai-tools-assets/tree/develop/sets/core),
@@ -127,8 +101,6 @@ workflows, starting
 from the [ai-tools-assets-template](https://github.com/dagnodes/ai-tools-assets-template)
 repository.
 
-[From source](from-source.md) is the manual path: the root steps a checkout
-installs with, for a host that builds rather than consumes the RPM.
 [Upgrade](upgrade.md) covers moving an installed host to a new release,
 and [ref-section-a3j2](from-source.md#ref-section-a3j2) removing the stack,
 packages or source install alike.
