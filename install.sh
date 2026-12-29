@@ -27,14 +27,15 @@
 #   atr projects clone <dir>          # shallow-clone a repo into the sandbox area
 #   ```
 #
-# Prerequisites (one-time manual steps before running install; `sudo ai-tools-admin system bootstrap` does both in one
-# idempotent command):
-#   - ai-tools OS user created at /opt/ai-tools  (README step 2)
-#   - nvm + Node v22 + claude installed as ai-tools  (README step 3)
-#   - the acl package (setfacl, getfacl), which the RPM requires; the install refuses without it
+# Prerequisites, each a refusal ahead of the first write (docs/install/from-source.md has the steps in their order):
+#   - the ai-tools OS account at /opt/ai-tools, created by hand where no package made it
+#   - the acl package (setfacl, getfacl), which the RPM requires
 #   - no other program answering to `atr` on the default PATH, and no foreign entry at a name `atr` takes (ATR_NAMES):
-#     the install refuses ahead of its first write otherwise (require_no_other_atr_command,
-#     require_atr_entries_replaceable)
+#     require_no_other_atr_command, require_atr_entries_replaceable
+#
+# The toolchain is not one of them: this script deploys `atr admin system bootstrap`, which installs nvm, Node and each
+# enabled agent as the sandbox account afterwards. Until it has run, the script warns and skips the launcher symlinks
+# (bootstrap_launcher_symlinks).
 
 set -euo pipefail
 IFS=$'\n\t'

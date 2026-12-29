@@ -184,12 +184,12 @@ to `${SANDBOX_USER}` actually takes effect.
 ## 3. Run the install script (root, once)
 
 `install.sh` automates this step. **Complete step 2 first** — the account must
-exist (else the script stops with `ai-tools user not found`). The script
-creates `/opt/ai-tools/bin` where it is absent, so a host whose packages were
-removed does not need a step for it. On a fresh host, step 2 is done by hand,
-and the script reports the toolchain as not found and skips the launcher
-symlinks, which step 4 creates. The host also needs the `acl` package,
-which the RPM requires: the script stops before it writes anything
+exist (else the script stops with `sandbox account ai-tools not found`).
+The script creates `/opt/ai-tools/bin` where it is absent, so a host
+whose packages were removed does not need a step for it. On a fresh host, step
+2 is done by hand, and the script reports the toolchain as not found and skips
+the launcher symlinks, which step 4 creates. The host also needs the `acl`
+package, which the RPM requires: the script stops before it writes anything
 where `setfacl` or `getfacl` is missing (`sudo dnf install acl`). Then run
 `sudo ./install.sh install`.
 
