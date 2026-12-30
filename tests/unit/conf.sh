@@ -2728,4 +2728,54 @@ if select_utf8_locale utf8_locale "the registry's line rows"; then
     drive_registry_rows "control, read under C" C
 fi
 
+# ── A KEY=value line after one that ends in an incomplete character ────────────────────────────────────────────────
+# The registry rows' state in a `KEY=value` file: a comment ending so hid the setting on the next line, and a write
+# of the key whose own line ends so deleted it. The entrypoint requirement is read through the predicate the launch
+# asks, from a root-owned file, since an absent key reads as not required.
+section "conf: a KEY=value line after one ending in an incomplete character"
+# print_after_read <file> <key>: the value ai_tools_conf__read sets, at its status. Exported for with_library's shell.
+print_after_read() { local rc=0; ai_tools_conf__read "$1" "$2" || rc=$?; printf '%s' "${ai_tools_conf__value}"; return "${rc}"; }
+# print_mentioned_keys <file>: the keys ai_tools_conf__read_keys lists, on one line. Exported likewise.
+print_mentioned_keys() { local -a mentioned=(); ai_tools_conf__read_keys mentioned "$1" && printf '%s' "${mentioned[*]}"; }
+# is_verify_required <operator-conf>: the entrypoint requirement as the launch reads it. Exported likewise.
+is_verify_required() {
+    # shellcheck source=/dev/null
+    source "${VERIFY_LIB}" || return 9
+    AI_TOOLS_OPERATOR_CONF="$1" ai_tools_entrypoint_verify__is_required
+}
+export -f print_after_read print_mentioned_keys is_verify_required
+export VERIFY_LIB="${LIB%/*}/entrypoint-verify.lib.sh"
+# drive_key_value_rows <label> <locale>: files of their own, their rows named under <label>, each call made
+# under <locale>.
+drive_key_value_rows() {
+    local label="$1" locale="$2" dir="${TESTDIR}/listing-kv-$2" file rc value
+    mkdir -p "${dir}"; file="${dir}/operator.conf"
+    printf '%s\n' "# note${listing_byte}" AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes "K=v  # c${listing_byte}" NEXT=1 > "${file}"
+    chmod 0644 "${file}"
+    rc=0; value="$(with_library "${locale}" print_after_read "${file}" AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY)" || rc=$?
+    [[ "${value}" == yes ]] || rc=1
+    report_row "${label}: the setting under a comment is read" "${rc}" "status ${rc}, '${value}'"
+    rc=0; with_library "${locale}" is_verify_required "${file}" 2>/dev/null || rc=$?
+    report_row "${label}: the entrypoint requirement under a comment is in force" "${rc}" "status ${rc}"
+    rc=0; value="$(with_library "${locale}" print_mentioned_keys "${file}")" || rc=$?
+    [[ "${value}" == "AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY K NEXT" ]] || rc=1
+    report_row "${label}: every key is listed" "${rc}" "${value}"
+
+    rc=0; with_library "${locale}" ai_tools_conf__set_key "${file}" K new >/dev/null 2>&1 || rc=$?
+    value="$(with_library C print_after_read "${file}" K)" || rc=1
+    [[ "${value}" == new ]] || rc=1
+    report_row "${label}: the written key reads back" "${rc}" "'${value}'"
+    rc=0; [[ "$(LC_ALL=C grep -cxF NEXT=1 "${file}")" == 1 ]] || rc=1
+    report_row "${label}: the write keeps the setting after it, on one line" "${rc}" "$(cat "${file}")"
+
+    printf '%s\n' D=a "# c${listing_byte}" D=b > "${file}"
+    rc=0; value="$(with_library "${locale}" print_after_read "${file}" D)" || rc=$?
+    [[ "${value}" == b ]] || rc=1
+    report_row "${label}: of two assignments the later is read" "${rc}" "'${value}'"
+}
+if select_utf8_locale utf8_locale "the KEY=value line rows"; then
+    drive_key_value_rows "read under a UTF-8 locale" "${utf8_locale}"
+    drive_key_value_rows "control, read under C" C
+fi
+
 finish

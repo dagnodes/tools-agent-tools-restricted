@@ -585,6 +585,36 @@ else
     skip "operator.conf readers" "conf.lib.sh beside ${LIB} is not readable, or the library predates the readers"
 fi
 
+# ── A declaration after a line that ends in an incomplete character ────────────────────────────────────────────────
+# Under a UTF-8 locale a bare `read` joins a line ending in an incomplete multibyte character with the next
+# (shellcheck.rule.md, ref-section-c3u9), so a comment saved in a legacy encoding hid the Boolean declaration under it,
+# and the gating set stood in its place. The observed values satisfy that set and not the declaration, so the verdict
+# tells the two apart. The libraries are loaded in a shell started under the locale, with the trust predicate stubbed
+# as the declaration readers' rows stub it; the same file under the C locale is the control.
+listing_conf="${TESTDIR}/operator-listing.conf"
+printf '# note\303\nAI_TOOLS_SELINUX_BOOLEANS=[deny_ptrace=on]\n' > "${listing_conf}"
+# read_declaration_under <locale>: the requirement's state and the attestation's verdict, on one line.
+read_declaration_under() {
+    # shellcheck disable=SC2016  # the inner bash expands these
+    LC_ALL="$1" bash -c 'source "$1/conf.lib.sh" && source "$1/confinement.lib.sh" || exit 9
+        ai_tools_conf__is_trusted() { return 0; }
+        { read -r state; IFS= read -r required; } < <(ai_tools_confinement__read_boolean_requirement "$2")
+        observed="nis_enabled=off domain_can_mmap_files=off domain_can_write_kmsg=off deny_ptrace=off"
+        verdict="$(ai_tools_confinement__evaluate_attestation no "${observed}" "${required}")" || true
+        printf "%s %s" "${state}" "${verdict}"' _ "${LIB%/*}" "${listing_conf}" 2>/dev/null || true
+}
+# drive_declaration_row <label> <locale>: the row named under <label>.
+drive_declaration_row() {
+    local reading status=0
+    reading="$(read_declaration_under "$2")"
+    [[ "${reading}" == "present boolean" ]] || status=1
+    report_row "$1: the declaration under a comment is present and its Boolean refuses" "${status}" "${reading}"
+}
+if select_utf8_locale utf8_locale "the declaration's line row"; then
+    drive_declaration_row "read under a UTF-8 locale" "${utf8_locale}"
+    drive_declaration_row "control, read under C" C
+fi
+
 # The reading a status row renders, over its whole table.
 expect_row_reading() {  # <expected> <state> <required value|-> <opening value|->
     local row_reading; row_reading="$(ai_tools_confinement__classify_boolean_row "$2" "$3" "$4")"

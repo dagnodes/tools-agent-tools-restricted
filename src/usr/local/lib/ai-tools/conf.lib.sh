@@ -234,7 +234,7 @@ ai_tools_conf__read() {
     _ai_tools_conf__value_quoted=0
     [[ -f "${file}" && -r "${file}" ]] || return 2
     content="$(cat -- "${file}" 2>/dev/null)" || return 2
-    while IFS= read -r line; do
+    while IFS= LC_ALL=C read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
         [[ -z "${line}" || "${line}" == '#'* || "${line}" != *=* ]] && continue
         key="${line%%=*}"
@@ -949,7 +949,7 @@ ai_tools_conf__read_keys() {
     local _ai_tools_conf__keys_file="$2" _ai_tools_conf__keys_line _ai_tools_conf__keys_key
     _ai_tools_conf__keys_out=()
     [[ -r "${_ai_tools_conf__keys_file}" ]] || return 1
-    while IFS= read -r _ai_tools_conf__keys_line || [[ -n "${_ai_tools_conf__keys_line}" ]]; do
+    while IFS= LC_ALL=C read -r _ai_tools_conf__keys_line || [[ -n "${_ai_tools_conf__keys_line}" ]]; do
         _ai_tools_conf__keys_line="${_ai_tools_conf__keys_line#"${_ai_tools_conf__keys_line%%[![:space:]]*}"}"  # strip leading whitespace
         if [[ "${_ai_tools_conf__keys_line}" == \#* ]]; then
             _ai_tools_conf__keys_line="${_ai_tools_conf__keys_line#\#}"  # a commented default is still a mention
@@ -1053,7 +1053,7 @@ ai_tools_conf__set_list() {
 _ai_tools_conf__write_line() {
     local file="$1" key="$2" new_line="$3" tmp line number=0 live=0 commented=0 target
     if [[ -f "${file}" ]]; then
-        while IFS= read -r line || [[ -n "${line}" ]]; do
+        while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
             number=$(( number + 1 ))
             if [[ "${line}" =~ ^[[:space:]]*${key}[[:space:]]*= ]]; then
                 live="${number}"
@@ -1072,7 +1072,7 @@ _ai_tools_conf__write_line() {
     tmp="$(mktemp 2>/dev/null)" || return 1
     if [[ -f "${file}" ]]; then
         number=0
-        while IFS= read -r line || [[ -n "${line}" ]]; do
+        while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
             number=$(( number + 1 ))
             if (( number == target )); then printf '%s\n' "${new_line}"; else printf '%s\n' "${line}"; fi
         done < "${file}" > "${tmp}"
