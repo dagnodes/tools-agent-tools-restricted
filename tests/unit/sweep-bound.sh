@@ -271,11 +271,13 @@ drive_listing_rows() {
     status=0; [[ "$(LC_ALL=C grep -cxF -- "${parent}/entry" "${offers}")" == 1 ]] || status=1
     report_row "${label}: the Stop sweep offers the entry after it once" "${status}" "$(cat "${offers}")"
 }
-if [[ ! -S "${SOCKET}" ]]; then
-    skip "the sweep's listing rows" "no socket to answer the sweep's check"
-elif select_utf8_locale utf8_locale "the sweep's listing rows"; then
-    drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
-    drive_listing_rows "control, listed under C" C
+if select_utf8_locale utf8_locale "the sweep's listing rows"; then
+    if [[ -S "${SOCKET}" ]]; then
+        drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
+        drive_listing_rows "control, listed under C" C
+    else
+        skip_required "the sweep's listing rows" "no socket to answer the sweep's check"
+    fi
 fi
 
 # ── A `.git` pointer file ────────────────────────────────────────────────────────────────────────────────────────────
