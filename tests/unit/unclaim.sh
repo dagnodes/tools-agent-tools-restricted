@@ -630,4 +630,52 @@ else
     fi
 fi
 
+# ── A path listed after a name that ends in an incomplete character ───────────────────────────────────────────────
+# Under a UTF-8 locale a bare `read` takes the delimiter after an incomplete multibyte character into the name,
+# and the walk does not see the next entry (shellcheck.rule.md, ref-section-c3u9). A file and a directory, in the main
+# walk and in the `.git` pass, are each the only entry of a parent whose name ends in the byte 0xc3, so find lists each
+# right after that name. Each holds the claim's residue first and is reverted; the file beside the parents shows
+# the walk ran, and the same tree under the C locale is the control.
+section "ai-tools-unclaim: a path listed after a name ending in an incomplete character"
+listing_byte="$(printf '\303')"
+# drive_listing_rows <label> <locale>: one tree of its own, its rows named under <label>, the helper run under <locale>.
+drive_listing_rows() {
+    local label="$1" locale="$2" tree="${TESTDIR}/listing-$2" place path want rc=0 status
+    local -a places=( "the file in the tree" "the directory in the tree" "the file under .git" "the directory under .git" )
+    local -A path_of=(
+        ["the file in the tree"]="${tree}/file-${listing_byte}/entry"
+        ["the directory in the tree"]="${tree}/dir-${listing_byte}/entry"
+        ["the file under .git"]="${tree}/.git/file-${listing_byte}/entry"
+        ["the directory under .git"]="${tree}/.git/dir-${listing_byte}/entry" )
+    for place in "${places[@]}"; do
+        path="${path_of[${place}]}"; mkdir -p "${path%/*}"
+        if [[ "${place}" == *directory* ]]; then mkdir "${path}"; else : > "${path}"; fi
+    done
+    : > "${tree}/plain"
+    chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${tree}"
+    find "${tree}" -type d -exec chmod 2770 {} +; find "${tree}" -type f -exec chmod 0660 {} +
+    setfacl -R -m "g:${SANDBOX_GROUP}:rwX,o::-" "${tree}"
+    for place in "${places[@]}"; do
+        path="${path_of[${place}]}"; want=660; [[ ! -d "${path}" ]] || want=2770
+        status=0; [[ "$(stat -c '%G %a' "${path}")" == "${SANDBOX_GROUP} ${want}" ]] && agentacl "${path}" || status=1
+        report_row "${label}: fixture: ${place} starts in the sandbox group at ${want} with its entry" "${status}" \
+            "$(stat -c '%G %a' "${path}")"
+    done
+    mk_allowlist "@ ${tree}"
+    LC_ALL="${locale}" setsid "${HELPER}" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
+    for place in "${places[@]}"; do
+        path="${path_of[${place}]}"; want=640; [[ ! -d "${path}" ]] || want=750
+        status=0; [[ "$(stat -c '%G %a' "${path}")" == "${PROJECTS_GROUP} ${want}" ]] && ! agentacl "${path}" || status=1
+        report_row "${label}: ${place} is reverted to the target group at ${want} without the entry" "${status}" \
+            "$(stat -c '%G %a' "${path}") $(getfacl -p -c -n "${path}" 2>/dev/null | tr '\n' ' ')"
+    done
+    status=0; (( rc == 0 )) && [[ "$(stat -c '%G %a' "${tree}/plain")" == "${PROJECTS_GROUP} 640" ]] || status=1
+    report_row "${label}: the file beside the parents is reverted and the run exits 0" "${status}" \
+        "exit ${rc}, $(stat -c '%G %a' "${tree}/plain")"
+}
+if select_utf8_locale utf8_locale "ai-tools-unclaim's listing rows"; then
+    drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
+    drive_listing_rows "control, listed under C" C
+fi
+
 finish
