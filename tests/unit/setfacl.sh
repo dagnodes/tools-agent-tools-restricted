@@ -1134,4 +1134,93 @@ else
     skip "the operator-configuration refusal" "${overlap_root}/ai-tools does not exist on this host"
 fi
 
+# ── An entry listed after a name that ends in an incomplete character ─────────────────────────────────────────────
+# The state tests/unit/setgid.sh drives for the group walk (shellcheck.rule.md, ref-section-c3u9): each directory
+# the walk leaves with its subtree is the only entry of a parent whose name ends in the byte 0xc3, so find lists it
+# right after that name. The file and the directory inside it do not take the grant, in the main walk
+# and in the `--with-git` pass, while a plain file beside the parent does. A third project, whose own name ends
+# in the byte, holds `.git` alone with SKIP_VCS_DIRS cleared, where the walk's own guard is what leaves `.git`
+# to `--with-git`. The same trees under the C locale are the control.
+section "ai-tools-setfacl: an entry listed after a name ending in an incomplete character"
+listing_byte="$(printf '\303')"
+# make_inner_pair <dir>: a file and a directory in <dir>, for a grant to show on.
+make_inner_pair() { mkdir -p "$1/inner-dir"; : > "$1/inner-file"; }
+# own_fixture <tree>: the projects user's, in that user's group, directories 0750 and files 0640.
+own_fixture() {
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1"
+    find "$1" -type d -exec chmod g-s {} + -exec chmod 0750 {} +
+    find "$1" -type f -exec chmod 0640 {} +
+}
+# carries_grant <path>: <path> holds a sandbox-group entry, access or default, or is in the sandbox group.
+carries_grant() { g "$1" || dg "$1" || [[ "$(stat -c '%G' "$1")" == "${SANDBOX_GROUP}" ]]; }
+# describe_grants <path...>: each path's group, mode and entries, on one line.
+describe_grants() {
+    local path
+    for path; do
+        printf '%s [%s] ' "$(stat -c '%G %a' "${path}")" "$(getfacl -p -c -n "${path}" 2>/dev/null | tr '\n' ' ')"
+    done
+}
+# report_ungranted <name> <path...>: the row passes where no path carries the grant.
+report_ungranted() {
+    local name="$1" path status=0; shift
+    for path; do ! carries_grant "${path}" || status=1; done
+    report_row "${name}" "${status}" "$(describe_grants "$@")"
+}
+# drive_listing_rows <label> <locale>: three projects of its own, their rows named under <label>, each run
+# under <locale>.
+drive_listing_rows() {
+    local label="$1" locale="$2" kind dir rc status
+    local tree="${TESTDIR}/listing-$2" git_tree="${TESTDIR}/listing-git-$2"
+    local vcs_tree="${TESTDIR}/listing-vcs-$2-${listing_byte}"
+    local -a kinds=( secret-named owner-only left )
+    local -A dir_of=( [secret-named]="${tree}/secret-${listing_byte}/.env" [owner-only]="${tree}/sealed-${listing_byte}/closed"
+                      [left]="${tree}/left-${listing_byte}/shared" )
+    local git_secret="${git_tree}/.git/kept-${listing_byte}/.env"
+    for dir in "${dir_of[@]}" "${git_secret}" "${vcs_tree}/.git"; do make_inner_pair "${dir}"; done
+    : > "${tree}/plain"; : > "${git_tree}/.git/plain"
+    own_fixture "${tree}"; own_fixture "${git_tree}"; own_fixture "${vcs_tree}"
+    chmod 0700 "${dir_of[owner-only]}"
+    setfacl -n -m "user:65533:rwx,mask::r-x" "${dir_of[left]}"
+    status=0
+    [[ "$(stat -c '%a' "${dir_of[owner-only]}")" == 700 ]] || status=1
+    command grep -qE '^user:65533:rwx[[:space:]]+#effective:r-x' <<<"$(getfacl -p -n -- "${dir_of[left]}" 2>/dev/null)" || status=1
+    for dir in "${dir_of[@]}" "${git_secret}" "${vcs_tree}/.git"; do
+        if carries_grant "${dir}/inner-file" || carries_grant "${dir}/inner-dir"; then status=1; fi
+    done
+    report_row "${label}: fixture: no inner path carries the grant, under the directories the walks leave" "${status}" \
+        "$(describe_grants "${dir_of[owner-only]}" "${dir_of[left]}")"
+
+    mk_allowlist "@ ${tree}"
+    rc=0; LC_ALL="${locale}" setsid "${HELPER}" "${tree}" < /dev/null > /dev/null 2>&1 || rc=$?
+    for kind in "${kinds[@]}"; do
+        report_ungranted "${label}: the file and the directory inside the ${kind} directory do not take the grant" \
+            "${dir_of[${kind}]}/inner-file" "${dir_of[${kind}]}/inner-dir"
+    done
+    status=0; (( rc == 0 )) && g "${tree}/plain" && u "${tree}/plain" || status=1
+    report_row "${label}: the file beside the parents takes the grant and the walk exits 0" "${status}" \
+        "exit ${rc}, $(describe_grants "${tree}/plain")"
+
+    mk_allowlist "@ ${git_tree}"
+    rc=0; LC_ALL="${locale}" setsid "${HELPER}" --with-git "${git_tree}" < /dev/null > /dev/null 2>&1 || rc=$?
+    report_ungranted "${label}: --with-git: the file and the directory inside the secret-named directory under .git do not take the grant" \
+        "${git_secret}/inner-file" "${git_secret}/inner-dir"
+    status=0; (( rc == 0 )) && g "${git_tree}/.git/plain" && u "${git_tree}/.git/plain" || status=1
+    report_row "${label}: --with-git: the file under .git beside the parent takes the grant and the run exits 0" "${status}" \
+        "exit ${rc}, $(describe_grants "${git_tree}/.git/plain")"
+
+    # mk_allowlist rewrites operator.conf, so the cleared list goes in after it.
+    mk_allowlist "@ ${vcs_tree}"
+    printf 'SKIP_VCS_DIRS=[]\n' >> "${TESTDIR}/operator.conf"
+    rc=0; LC_ALL="${locale}" setsid "${HELPER}" "${vcs_tree}" < /dev/null > /dev/null 2>&1 || rc=$?
+    report_ungranted "${label}: with SKIP_VCS_DIRS cleared, .git as the only entry of the project keeps its contents without the grant" \
+        "${vcs_tree}/.git/inner-file" "${vcs_tree}/.git/inner-dir"
+    status=0; (( rc == 0 )) && g "${vcs_tree}" || status=1
+    report_row "${label}: with SKIP_VCS_DIRS cleared, the project directory takes the grant and the walk exits 0" "${status}" \
+        "exit ${rc}, $(describe_grants "${vcs_tree}")"
+}
+if select_utf8_locale utf8_locale "ai-tools-setfacl's listing rows"; then
+    drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
+    drive_listing_rows "control, listed under C" C
+fi
+
 finish
