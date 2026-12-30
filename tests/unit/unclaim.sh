@@ -662,7 +662,7 @@ drive_listing_rows() {
             "$(stat -c '%G %a' "${path}")"
     done
     mk_allowlist "@ ${tree}"
-    # LANGUAGE outranks the locale's own language for gettext, and the helper reads stat's type names as printed.
+    # LANGUAGE would translate stat's type names whatever the locale, a case with rows of its own in this file.
     LC_ALL="${locale}" LANGUAGE="" setsid "${HELPER}" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
     for place in "${places[@]}"; do
         path="${path_of[${place}]}"; want=640; [[ ! -d "${path}" ]] || want=750
@@ -678,5 +678,46 @@ if select_utf8_locale utf8_locale "ai-tools-unclaim's listing rows"; then
     drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
     drive_listing_rows "control, listed under C" C
 fi
+
+# ── A caller whose locale translates stat's type names ───────────────────────────────────────────────────────────────
+# The helper decides on the type name stat prints, so it reads the name in the C locale: read in the caller's,
+# a translated name does not match an accepted type, and the run exits 0 with every path as the claim left it. The same
+# copy with the whole run under the C locale is the control.
+section "ai-tools-unclaim: a caller whose locale translates stat's type names"
+# make_translated_copy <file>: the installed helper with a `stat` that prints the type names as a translated locale does
+# unless it runs under LC_ALL=C, inserted after the PATH line, which keeps a stub on PATH from the helper.
+make_translated_copy() {
+    local stub='stat() {
+    if [[ "${LC_ALL:-}" == C ]]; then command stat "$@"; return; fi
+    command stat "$@" | sed -e "s/directory\$/adresář/" -e "s/regular empty file\$/prázdný soubor/" \
+        -e "s/regular file\$/běžný soubor/"
+    return "${PIPESTATUS[0]}"
+}'
+    awk -v stub="${stub//\\/\\\\}" '{ print } /^export PATH$/ && !done { print stub; done = 1 }' "${HELPER}" > "$1"
+}
+# drive_translated_rows <label> <env-argument...>: a claimed tree of its own, its rows named under <label>, the copy run
+# through `env` with the arguments.
+drive_translated_rows() {
+    local label="$1" tree rc=0 status path want kind; shift
+    tree="${TESTDIR}/translated-${label%%[ ,]*}"
+    mkdir -p "${tree}/sub"; : > "${tree}/file"
+    chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${tree}"
+    chmod 2770 "${tree}" "${tree}/sub"; chmod 0660 "${tree}/file"
+    setfacl -R -m "g:${SANDBOX_GROUP}:rwX,o::-" "${tree}"
+    mk_allowlist "@ ${tree}"
+    status=0; agentacl "${tree}/file" && agentacl "${tree}/sub" || status=1
+    report_row "${label}: fixture: the file and the directory carry the claim's entry" "${status}"
+    env "$@" setsid bash -p "${TESTDIR}/unclaim-translated" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
+    for path in "${tree}/file" "${tree}/sub"; do
+        want=640 kind=file; [[ ! -d "${path}" ]] || { want=750; kind=directory; }
+        status=0
+        (( rc == 0 )) && [[ "$(stat -c '%G %a' "${path}")" == "${PROJECTS_GROUP} ${want}" ]] && ! agentacl "${path}" || status=1
+        report_row "${label}: the ${kind} is reverted at ${want} without the entry" "${status}" \
+            "exit ${rc}, $(stat -c '%G %a' "${path}")"
+    done
+}
+make_translated_copy "${TESTDIR}/unclaim-translated"
+drive_translated_rows "translated type names" -u LC_ALL
+drive_translated_rows "control, the run under C" LC_ALL=C
 
 finish

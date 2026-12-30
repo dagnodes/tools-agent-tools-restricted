@@ -316,7 +316,7 @@ _safe_unclaim() {
     { exec {fd}< "${path}"; } 2>/dev/null || return 1
     # %F ("regular empty file") is multi-word, so it must be the last field.
     read -r got_ident got_uid got_gid got_nlink got_ftype \
-        < <(stat -L -c '%d:%i %u %g %h %F' "/proc/self/fd/${fd}" 2>/dev/null) \
+        < <(LC_ALL=C stat -L -c '%d:%i %u %g %h %F' "/proc/self/fd/${fd}" 2>/dev/null) \
         || { exec {fd}<&-; return 1; }
     if [[ "${got_ident}" != "${expect_ident}" ]]; then exec {fd}<&-; return 1; fi
     ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${path}" || { exec {fd}<&-; return 1; }
