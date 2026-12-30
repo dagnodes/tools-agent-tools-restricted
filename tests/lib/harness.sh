@@ -67,30 +67,31 @@ skip_required() {
 
 # select_utf8_locale <var> <what>: assign to <var> an installed UTF-8 locale a row can run its subject under: C.UTF-8
 # where `locale -a` lists it, else the first English one, named on a NOTE line, since a translated locale also changes
-# the type names stat prints. Where neither is installed, SKIP naming <what>, assign the empty string and return 1.
+# the type names stat prints. A candidate counts where `locale charmap` reads UTF-8 under it: en_IN is UTF-8
+# without saying so, en_GB is ISO-8859-1, and a locale that does not load reads as ASCII. Where none qualifies, SKIP
+# naming <what>, assign the empty string and return 1.
 select_utf8_locale() {
     local -n _locale_into="$1"
-    local _locale_name _locale_english=""
+    local _locale_name _locale_names
     _locale_into=""
-    while IFS= read -r _locale_name; do
-        if [[ "${_locale_name}" =~ ^C\.[Uu][Tt][Ff]-?8$ ]]; then _locale_into="C.UTF-8"; return 0; fi
-        if [[ -z "${_locale_english}" && "${_locale_name}" =~ ^en_[A-Z]+\.[Uu][Tt][Ff]-?8$ ]]; then
-            _locale_english="${_locale_name}"
-        fi
-    done <<<"$(locale -a 2>/dev/null || true)"
-    if [[ -n "${_locale_english}" ]]; then
-        _locale_into="${_locale_english}"
-        note "$2" "run under ${_locale_english}, since C.UTF-8 is not installed"
-        return 0
+    _locale_names="$(locale -a 2>/dev/null || true)"
+    if [[ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" == UTF-8 ]] && grep -qiE '^c\.utf-?8$' <<<"${_locale_names}"; then
+        _locale_into="C.UTF-8"; return 0
     fi
+    while IFS= read -r _locale_name; do
+        [[ "${_locale_name}" =~ ^en_[A-Z]+(\..*)?$ ]] || continue
+        [[ "$(LC_ALL="${_locale_name}" locale charmap 2>/dev/null)" == UTF-8 ]] || continue
+        _locale_into="${_locale_name}"
+        note "$2" "run under ${_locale_name}, since C.UTF-8 is not installed"
+        return 0
+    done <<<"${_locale_names}"
     skip "$2" "neither C.UTF-8 nor an English UTF-8 locale is installed"
     return 1
 }
 
 # report_row <name> <status> [<observed>]: PASS where <status> is 0 and FAIL otherwise. The result line holds <name>
 # alone whatever the status, so a reader of a transcript matches one whole line; a failure's <observed> state goes
-# on a NOTE
-# line.
+# on a NOTE line.
 report_row() {
     if (( $2 == 0 )); then pass "$1"; else fail "$1"; note "observed" "${3:-no detail}"; fi
 }

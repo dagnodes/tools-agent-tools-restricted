@@ -271,7 +271,8 @@ drive_listing_rows() {
     report_row "${label}: fixture: the parent and its entry are the sandbox account's" "${status}" \
         "$(own "${parent}") $(own "${parent}/entry")"
     mk_allowlist "@ ${tree}"
-    LC_ALL="${locale}" AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" \
+    # LANGUAGE outranks the locale's own language for gettext, and ai-tools-chown reads stat's type names as printed.
+    LC_ALL="${locale}" LANGUAGE="" AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" \
         setsid "${HELPER}" "${tree}" < /dev/null > /dev/null 2>&1 || rc=$?
     status=0; (( rc == 0 )) && [[ "$(own "${parent}")" == "${PROJECTS_USER}" ]] || status=1
     report_row "${label}: the parent is handed back and the run exits 0" "${status}" "exit ${rc}, $(own "${parent}")"

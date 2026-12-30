@@ -662,7 +662,8 @@ drive_listing_rows() {
             "$(stat -c '%G %a' "${path}")"
     done
     mk_allowlist "@ ${tree}"
-    LC_ALL="${locale}" setsid "${HELPER}" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
+    # LANGUAGE outranks the locale's own language for gettext, and the helper reads stat's type names as printed.
+    LC_ALL="${locale}" LANGUAGE="" setsid "${HELPER}" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
     for place in "${places[@]}"; do
         path="${path_of[${place}]}"; want=640; [[ ! -d "${path}" ]] || want=750
         status=0; [[ "$(stat -c '%G %a' "${path}")" == "${PROJECTS_GROUP} ${want}" ]] && ! agentacl "${path}" || status=1
