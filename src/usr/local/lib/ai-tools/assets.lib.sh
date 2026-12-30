@@ -417,7 +417,7 @@ _ai_tools_assets__walk_tree() {
         _ai_tools_assets__record_finding file.special set-invalid . "the walk did not complete (find exit ${walk_status}): $(_ai_tools_assets__sanitize_for_display "${walk_error%%$'\n'*}")"
         return 1
     fi
-    while IFS= read -r -d '' record; do
+    while IFS= LC_ALL=C read -r -d '' record; do
         type="${record%%$'\t'*}"; record="${record#*$'\t'}"
         links="${record%%$'\t'*}"; record="${record#*$'\t'}"
         size="${record%%$'\t'*}"; record="${record#*$'\t'}"
@@ -1910,7 +1910,7 @@ _ai_tools_assets__enumerate() {
         _AI_TOOLS_ASSETS__LISTING_ERROR="find exit ${status}${error:+: $(_ai_tools_assets__sanitize_for_display "${error}")}"
         return 1
     fi
-    while IFS= read -r -d '' name; do _AI_TOOLS_ASSETS__LISTING+=( "${name}" ); done < "${listing}"
+    while IFS= LC_ALL=C read -r -d '' name; do _AI_TOOLS_ASSETS__LISTING+=( "${name}" ); done < "${listing}"
     rm -f -- "${listing}"
 }
 

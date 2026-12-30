@@ -179,7 +179,7 @@ ai_tools_assets_verify__read_binding() {
         || { _ai_tools_assets_verify__report_unverifiable "binding ${binding} is not a regular file of at most ${AI_TOOLS_ASSETS_VERIFY__SMALL_FILE_MAX_BYTES} bytes"; return 2; }
     # Every live line is one of the three keys: a key this reader does not define decides neither a signer nor a keyring
     # here, and a binding that carries one is read by a reader that defines it, not past by this one.
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         line="${line#"${line%%[![:space:]]*}"}"
         [[ -z "${line}" || "${line}" == '#'* ]] && continue
         key="${line%%=*}"
@@ -286,7 +286,7 @@ _ai_tools_assets_verify__verify_inventory_listing() {
     # Every file of the tree is a listed regular file within the bounds. A name outside the portable set, a link
     # or a special file is a mismatch here, as the file-shape rules refuse it at the resolver; the name is held
     # before the path is joined or printed.
-    while IFS= read -r -d '' record; do
+    while IFS= LC_ALL=C read -r -d '' record; do
         size_bytes="${record%%$'\t'*}"
         path="${record#*$'\t'}"
         [[ "${path}" == "${AI_TOOLS_ASSETS_VERIFY__INVENTORY}" || "${path}" == "${AI_TOOLS_ASSETS_VERIFY__SIGNATURE}" ]] && continue

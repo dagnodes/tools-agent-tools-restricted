@@ -160,7 +160,7 @@ _ai_tools_project_permissions__read_capture() {
     _capture_out=""
     [[ -f "${_file}" && ! -L "${_file}" && -r "${_file}" ]] || return 1
     _size="$(stat -c '%s' -- "${_file}" 2>/dev/null)" || return 1
-    if IFS= read -r -d '' _capture_out 2>/dev/null < "${_file}"; then
+    if IFS= LC_ALL=C read -r -d '' _capture_out 2>/dev/null < "${_file}"; then
         _capture_out=""
         return 1
     fi

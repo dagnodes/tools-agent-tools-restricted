@@ -655,7 +655,7 @@ _ai_tools_relabel__list_entrypoint_name_findings() {
         # One name, the path itself, so no walk: its mapping is read like any other name's.
         records="name ${path}"
     fi
-    while IFS= read -r record; do
+    while IFS= LC_ALL=C read -r record; do
         [[ -n "${record}" ]] || continue
         found_count=$(( found_count + 1 ))
         name="${record#name }"

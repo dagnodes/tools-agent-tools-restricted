@@ -682,7 +682,7 @@ ai_tools_conf__find_first_unheld_directory() {
                     printf '%s' "${next}"; return 0
                 fi
                 (( ++expansions <= 40 )) || return 2
-                IFS= read -r -d '' target < <(readlink -z -- "${next}" 2>/dev/null) || return 2
+                IFS= LC_ALL=C read -r -d '' target < <(readlink -z -- "${next}" 2>/dev/null) || return 2
                 [[ "${target}" != /* ]] || reached=/
                 _ai_tools_conf__split_path_components target_components "${target}"
                 remaining_components=("${target_components[@]+"${target_components[@]}"}"

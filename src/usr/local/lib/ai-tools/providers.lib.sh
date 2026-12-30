@@ -368,7 +368,7 @@ ai_tools_providers__plan_kind_migration() {
     local file="$1" key item new IFS=$' \t\n'
     local -a plan_items=() plan_mapped=() plan_unmapped=()
     local -A planned=()
-    while IFS=$'\t' read -r key _; do
+    while IFS=$'\t' LC_ALL=C read -r key _; do
         [[ -n "${key}" && -z "${planned[${key}]:-}" ]] || continue
         planned["${key}"]=1
         ai_tools_conf__read_list plan_items "${file}" "${key}" 2>/dev/null || continue
@@ -401,7 +401,7 @@ ai_tools_providers__plan_kind_migration() {
 ai_tools_providers__migrate_kinds() {
     local file="$1" verdict key old new backup="" backup_failed=0 rc=0 IFS=$' \t\n'
     local -a new_items=()
-    while IFS=$'\t' read -r verdict key old new; do
+    while IFS=$'\t' LC_ALL=C read -r verdict key old new; do
         case "${verdict}" in
             blocked)
                 printf 'blocked\t%s\t%s\n' "${key}" "${old}"; rc=1 ;;

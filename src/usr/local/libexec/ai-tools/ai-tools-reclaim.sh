@@ -187,7 +187,7 @@ _fold_child_messages() {
     local -a messages=()
     local -A seen=()
     [[ -n "${1-}" ]] || return 0
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         [[ -n "${line}" ]] || continue
         if [[ -z "${pending}" && "${line}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then
             pending="${line}"; continue

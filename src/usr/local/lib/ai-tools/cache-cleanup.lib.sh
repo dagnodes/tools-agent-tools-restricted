@@ -80,7 +80,7 @@ readonly _AI_TOOLS_CACHE_CLEANUP__RESULTS='removed absent partial refused failed
 # A FileNotFoundError during the removal is a concurrent removal and is ignored; any other error leaves the result
 # partial, named by its errno, or `swapped` for the directory rmtree found replaced by a link.
 _AI_TOOLS_CACHE_CLEANUP__WALK_PROGRAM=""
-read -r -d '' _AI_TOOLS_CACHE_CLEANUP__WALK_PROGRAM <<'PYTHON' || true
+LC_ALL=C read -r -d '' _AI_TOOLS_CACHE_CLEANUP__WALK_PROGRAM <<'PYTHON' || true
 import errno, os, shutil, stat, sys
 
 home, relative = sys.argv[1], sys.argv[2]

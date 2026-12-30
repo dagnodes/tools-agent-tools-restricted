@@ -1020,7 +1020,7 @@ require_sandbox_clone_shape() {
     local readings line uid mode name owner_uid
     local -A uid_of=() mode_of=()
     readings="$(run_as_owner stat -c '%u %f %n' -- "${d}" "${d}/.git" "${d}/.git/HEAD" 2>/dev/null)" || true
-    while IFS= read -r line; do
+    while IFS= LC_ALL=C read -r line; do
         [[ "${line}" =~ ^([0-9]+)\ ([0-9a-f]+)\ (.+)$ ]] || continue
         uid="${BASH_REMATCH[1]}" mode="${BASH_REMATCH[2]}" name="${BASH_REMATCH[3]}"
         uid_of["${name}"]="${uid}"; mode_of["${name}"]="${mode}"
@@ -1171,7 +1171,7 @@ read_path_class() {
     CLASS_BLOCKED_KIND=- CLASS_NESTED=0 CLASS_BLOCKED_PATH=-
     [[ -e "${ALLOWLIST}" || -L "${ALLOWLIST}" ]] || return 0
     record="$(ai_tools_conf__read_registry_path_class "${ALLOWLIST}" "$1")" || die_registry_refused
-    IFS=$'\t' read -r CLASS_STATE CLASS_OWN CLASS_ENCLOSING CLASS_ENCLOSING_STATE CLASS_BLOCKED \
+    IFS=$'\t' LC_ALL=C read -r CLASS_STATE CLASS_OWN CLASS_ENCLOSING CLASS_ENCLOSING_STATE CLASS_BLOCKED \
         CLASS_BLOCKED_KIND CLASS_NESTED CLASS_BLOCKED_PATH <<< "${record}"
 }
 
@@ -1228,7 +1228,7 @@ _ai_tools__read_nested_registry_entries() {
 list_lines_naming() {
     local raw entry
     [[ -f "${ALLOWLIST}" ]] || return 0
-    while IFS= read -r raw || [[ -n "${raw}" ]]; do
+    while IFS= LC_ALL=C read -r raw || [[ -n "${raw}" ]]; do
         ai_tools_conf__parse_path_entry "${raw}" || continue
         entry="${ai_tools_conf__value}"
         [[ "$(realpath -e -- "${entry}" 2>/dev/null || printf '%s' "${entry%/}")" == "$1" ]] && printf '%s\n' "${raw}"
@@ -1242,7 +1242,7 @@ list_lines_naming() {
 list_excluded_lines_under() {
     local raw entry
     [[ -f "${ALLOWLIST}" ]] || return 0
-    while IFS= read -r raw || [[ -n "${raw}" ]]; do
+    while IFS= LC_ALL=C read -r raw || [[ -n "${raw}" ]]; do
         ai_tools_conf__parse_path_entry "${raw}" || continue
         [[ "${ai_tools_conf__kind}" == excluded ]] || continue
         entry="${ai_tools_conf__value}"
@@ -2048,7 +2048,7 @@ find_sealed_setgid_directories() {
     find "${dir}" -xdev \( "${skip[@]}" \) -o \
         -type d ! -perm /077 -perm -2000 ! -group "${SANDBOX_GROUP}" \
         -printf '%U\t%G\t%p\0' 2>/dev/null \
-    | while IFS=$'\t' read -r -d '' _uid _group _path; do
+    | while IFS=$'\t' LC_ALL=C read -r -d '' _uid _group _path; do
           [[ "${_group}" == "$(id -gn "${_uid}" 2>/dev/null || true)" ]] && continue
           printf '%s\0' "${_path}"
       done || find_status="${PIPESTATUS[0]}"
@@ -2245,7 +2245,7 @@ _ai_tools__read_traverse_grant() {
     if [[ -e "${ALLOWLIST}" || -L "${ALLOWLIST}" ]]; then
         record="$(ai_tools_conf__read_registry_path_class "${ALLOWLIST}" "${dir}" 2>/dev/null)" \
             || { TRAVERSE_GRANT_ARGV=() TRAVERSE_GRANT_WIDENED=(); return 2; }
-        IFS=$'\t' read -r state own enclosing enclosing_state rest <<< "${record}"
+        IFS=$'\t' LC_ALL=C read -r state own enclosing enclosing_state rest <<< "${record}"
         if [[ "${own}" == project || "${own}" == disabled ]]; then
             project="${dir}"
         elif [[ "${enclosing_state}" == enabled || "${enclosing_state}" == disabled ]]; then
@@ -4027,7 +4027,7 @@ inspect_write_tree_records() {
         2) status=incomplete ;;
         *) status=not-made ;;
     esac
-    while (( sealed_count < 200 )) && IFS= read -r -d '' scanned_path; do
+    while (( sealed_count < 200 )) && IFS= LC_ALL=C read -r -d '' scanned_path; do
         owner_group_mode_before="$(stat -c '%U:%G %a' -- "${scanned_path}" 2>/dev/null)" || owner_group_mode_before='?'
         inspect_write_record sealed-setgid "${scanned_path}" "${owner_group_mode_before}"
         sealed_count=$(( sealed_count + 1 ))
@@ -4078,7 +4078,7 @@ claim_read_owner_inspection() {
     fi
     ${listed} && options+=(--scan-group --scan-label)
     # A subshell, so a field that does not encode ends the write and not the claim.
-    if ! ( while IFS= read -r exclusion; do
+    if ! ( while IFS= LC_ALL=C read -r exclusion; do
                ai_tools_records_tsv__encode_field encoded "${exclusion}" || exit 1
                printf 'exclude\t%s\n' "${encoded}"
            done < <(allowlist_exclusions) ) > "${CLAIM_WORK}/inspect.in" 2>/dev/null; then
@@ -5554,7 +5554,7 @@ SCAN_EXCLUSIONS=()
 allowlist_exclusions() {
     local line
     [[ -f "${ALLOWLIST}" ]] || return 0
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         ai_tools_conf__parse_path_entry "${line}" || continue
         case "${ai_tools_conf__kind}" in
             excluded|disabled) printf '%s\n' "${ai_tools_conf__value}" ;;
@@ -5812,7 +5812,7 @@ residue_scan() {
     local d="$1" hit
     RESIDUE=(); RESIDUE_SKIPPED=()
     ai_tools_skip_dirs__build_find_expression sweep 2>/dev/null || true
-    while IFS= read -r hit; do
+    while IFS= LC_ALL=C read -r hit; do
         [[ -n "${hit}" ]] || continue
         if [[ "${hit}" != "${d}/.git/"* && "${hit}" != "${d}/.git" ]] \
                 && under_skip_listed_name "${d}" "${hit}"; then
@@ -8542,7 +8542,7 @@ cmd_project_list() {
         fi
     }
 
-    while IFS= read -r raw || [[ -n "${raw}" ]]; do
+    while IFS= LC_ALL=C read -r raw || [[ -n "${raw}" ]]; do
         # Same shared grammar the wrapper and the chown helper read this file with; keep the verbatim ${raw} line
         # so a stale/protected remediation deletes exactly what is stored.
         ai_tools_conf__parse_path_entry "${raw}" || continue
@@ -8625,7 +8625,7 @@ cmd_project_list() {
     # shellcheck disable=SC2034  # safedir_entry_blocker is filled through its name by find_invoker_traversal_blocker
     local safedir_entry safedir_entry_blocker safedir_entry_real safedir_entry_owner safedir_entry_form
     local safedir_entry_trusted unattributed=0
-    while IFS= read -r safedir_entry; do
+    while IFS= LC_ALL=C read -r safedir_entry; do
         [[ -n "${safedir_entry}" ]] || continue
         # The forms git reads by its own rules (git-config(1), safe.directory), matched in git's order: `*` before any
         # expansion, then a leading `~` or `%(prefix)/`, then a value ending in `/*` (git 2.46 and later).

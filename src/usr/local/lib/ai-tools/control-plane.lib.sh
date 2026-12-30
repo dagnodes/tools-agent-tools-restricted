@@ -159,7 +159,7 @@ ai_tools_control_plane__find_unexpected_unit_search_path_entries() {
     local home="${1:?}" entry
     local data_dir="${home}/${CP_UNIT_SEARCH_PATH_CHAIN[-1]}"
     [[ -d "${data_dir}" && ! -L "${data_dir}" ]] || return 0
-    while IFS= read -r -d '' entry; do
+    while IFS= LC_ALL=C read -r -d '' entry; do
         [[ "${entry}" == "${home}/${CP_TIMER_STAMP_DIR}" && -d "${entry}" && ! -L "${entry}" ]] && continue
         _ai_tools_control_plane__format_printable "${entry}"; printf '\n'
     done < <(find "${data_dir}" -xdev -mindepth 1 -maxdepth 1 -print0 2>/dev/null)

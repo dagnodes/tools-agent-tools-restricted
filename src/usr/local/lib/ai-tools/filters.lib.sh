@@ -163,7 +163,7 @@ _ai_tools_filters__load_file() {
         return 1
     fi
     local match action blocking payload
-    while IFS=$'\t' read -r match action blocking payload || [[ -n "${match:-}" ]]; do
+    while IFS=$'\t' LC_ALL=C read -r match action blocking payload || [[ -n "${match:-}" ]]; do
         [[ -z "${match}" || "${match}" == '#'* ]] && continue
         [[ -n "${action}" && -n "${blocking}" && -n "${payload}" ]] || continue
         _AI_TOOLS_FILTERS__RULES+=("${match}"$'\t'"${action}"$'\t'"${blocking}"$'\t'"${payload}")
@@ -244,7 +244,7 @@ ai_tools_filters__rewrite() {
     local -a match_words=()
     local IFS=' '
     for record in "${_AI_TOOLS_FILTERS__RULES[@]}"; do
-        IFS=$'\t' read -r match action blocking payload <<< "${record}"
+        IFS=$'\t' LC_ALL=C read -r match action blocking payload <<< "${record}"
         read -ra match_words <<< "${match}"
         # Longest match wins; `>=` hands a tie to the later rule, which is how a provider set overrides the base set it
         # loads after.

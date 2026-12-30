@@ -1593,7 +1593,7 @@ _pu_set_keys() {
     local -n _pu_set_out="$1"
     local line key
     _pu_set_out=()
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         line="${line#"${line%%[![:space:]]*}"}"
         [[ -z "${line}" || "${line}" == '#'* || "${line}" != *=* ]] && continue
         key="${line%%=*}"; key="${key%"${key##*[![:space:]]}"}"
@@ -1633,7 +1633,7 @@ _ai_tools_admin__render_merge_copy() {
     local -A live_spans=() carried_keys=()
     _pu_set_keys set_keys "${deployed}"
     # A value the grammar does not place is held as a line feed, which no line's span holds.
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         trimmed="${line#"${line%%[![:space:]]*}"}"
         [[ -z "${trimmed}" || "${trimmed}" == '#'* || "${trimmed}" != *=* ]] && continue
         key="${trimmed%%=*}"; key="${key%"${key##*[![:space:]]}"}"
@@ -1644,7 +1644,7 @@ _ai_tools_admin__render_merge_copy() {
             live_spans["${key}"]=$'\n'
         fi
     done < "${deployed}" || return 1
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         key=""
         if [[ "${line}" =~ ^([[:space:]]*)#[[:space:]]?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
             key="${BASH_REMATCH[2]}"; head="${BASH_REMATCH[1]}${key}="; raw="${BASH_REMATCH[3]}"; assigned=0
@@ -3409,7 +3409,7 @@ _pu_kind_findings() {
     fi
     _pu_read_collector plan_lines file "${file}" kind-plan ai_tools_providers__plan_kind_migration "${file}"
     for plan_line in "${plan_lines[@]}"; do
-        IFS=$'\t' read -r verdict key old new <<< "${plan_line}"
+        IFS=$'\t' LC_ALL=C read -r verdict key old new <<< "${plan_line}"
         case "${verdict}" in
             migrate) _pu_write_finding list-unmigrated file "${file}" "${key}: [${old// /, }] -> [${new// /, }]" "${key}" ;;
             blocked) _pu_write_finding list-unmigratable file "${file}" "${key}: ${old}" "${key}" "${old}" ;;
@@ -3663,9 +3663,9 @@ _pu_kind_migrate() {
         return 0
     fi
     lines="$(ai_tools_providers__migrate_kinds "${file}")" || status=$?
-    while IFS= read -r line; do
+    while IFS= LC_ALL=C read -r line; do
         [[ -n "${line}" ]] || continue
-        IFS=$'\t' read -r verdict key old new <<< "${line}"
+        IFS=$'\t' LC_ALL=C read -r verdict key old new <<< "${line}"
         _ai_tools_admin__open_kind_block opened "${file}"
         case "${verdict}" in
             backup)    _pu_say info "the file as it was is saved as ${key}" ;;
@@ -3736,7 +3736,7 @@ _pu_registry_migrate() {
         ai_tools_msg__headline "project registry -- ${user}" 1 "${path}" \
             "becomes ${path%/*}/project-registry, format 1.0: the marker, then each entry with its sign, in canonical order"
         notes=0
-        while IFS=$'\t' read -r verdict number raw hint; do
+        while IFS=$'\t' LC_ALL=C read -r verdict number raw hint; do
             case "${verdict}" in
                 marker) _pu_say info "new first line: ${raw}" ;;
                 keep)   _pu_say info "line ${number}: ${raw}" ;;
@@ -4384,7 +4384,7 @@ status_labels() {
         return 0
     fi
     [[ -n "${report}" ]] || return 0
-    while read -r verdict agent what path actual wanted; do
+    while LC_ALL=C read -r verdict agent what path actual wanted; do
         case "${verdict}" in
             ok)   st labelled "${agent}  its ${what} is ${actual} -- ${path}" ;;
             bad)  st "NOT LABELLED" "${agent}  its ${what} is '${actual}', NOT ${wanted} -- ${path}"

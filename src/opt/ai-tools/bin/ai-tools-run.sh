@@ -174,7 +174,7 @@ fi
 # the lists; the wrapper refused under the same code first, which makes this the boundary and the wrapper
 # the diagnostician.
 unmigrated_items=""
-while IFS=$'\t' read -r unmigrated_key unmigrated_item; do
+while IFS=$'\t' LC_ALL=C read -r unmigrated_key unmigrated_item; do
     [[ -n "${unmigrated_key}" ]] && unmigrated_items+="${unmigrated_items:+, }${unmigrated_key} ${unmigrated_item}"
 done < <(ai_tools_conf__find_unmigrated_items "${AI_TOOLS_OPERATOR_CONF}" 2>/dev/null)
 if [[ -n "${unmigrated_items}" ]]; then
@@ -861,7 +861,7 @@ sweep_project_ownership() {
     # an unreadable path (deleted mid-sweep) reads the same way and is not counted as left alone. A non-zero exit is
     # a refusal the helper reports or a mid-sweep socket loss, both surfaced as a failed tally.
     local confirmed=0 untouched=0 failed=0 path
-    while IFS= read -r -d '' path; do
+    while IFS= LC_ALL=C read -r -d '' path; do
         if "${HANDBACK_CLIENT}" CHOWN "${path}" >/dev/null 2>&1; then
             if [[ "$(stat -c '%U' -- "${path}" 2>/dev/null || true)" == '@SANDBOX_USER@' ]]; then
                 untouched=$(( untouched + 1 ))
