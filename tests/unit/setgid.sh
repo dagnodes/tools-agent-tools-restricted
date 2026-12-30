@@ -714,7 +714,7 @@ drive_listing_rows() {
         "${status}" "exit ${rc}, $(stat -c '%G %a' "${tree}/plain")"
 }
 if select_utf8_locale utf8_locale "ai-tools-setgid's listing rows"; then
-    drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
+    drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
     drive_listing_rows "control, listed under C" C
 fi
 

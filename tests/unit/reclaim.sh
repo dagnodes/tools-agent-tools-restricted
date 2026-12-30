@@ -279,7 +279,7 @@ drive_listing_rows() {
     report_row "${label}: the entry after it is handed back" "${status}" "$(own "${parent}/entry")"
 }
 if select_utf8_locale utf8_locale "ai-tools-reclaim's listing rows"; then
-    drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
+    drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
     drive_listing_rows "control, listed under C" C
 fi
 

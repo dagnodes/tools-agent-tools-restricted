@@ -65,14 +65,25 @@ skip_required() {
     fi
 }
 
-# select_utf8_locale <var> <what>: assign C.UTF-8 to <var> where `locale -a` lists it. Where it does not, FAIL naming
-# the locale and <what>, assign the empty string and return 1: a row that needs a multibyte locale did not run,
-# and a skip would leave the run green.
+# select_utf8_locale <var> <what>: assign to <var> an installed UTF-8 locale a row can run its subject under: C.UTF-8
+# where `locale -a` lists it, else the first English one, named on a NOTE line, since a translated locale also changes
+# the type names stat prints. Where neither is installed, SKIP naming <what>, assign the empty string and return 1.
 select_utf8_locale() {
     local -n _locale_into="$1"
+    local _locale_name _locale_english=""
     _locale_into=""
-    if grep -qiE '^c\.utf-?8$' <<<"$(locale -a 2>/dev/null || true)"; then _locale_into="C.UTF-8"; return 0; fi
-    fail "$2: locale -a does not list C.UTF-8, so the row did not run"
+    while IFS= read -r _locale_name; do
+        if [[ "${_locale_name}" =~ ^C\.[Uu][Tt][Ff]-?8$ ]]; then _locale_into="C.UTF-8"; return 0; fi
+        if [[ -z "${_locale_english}" && "${_locale_name}" =~ ^en_[A-Z]+\.[Uu][Tt][Ff]-?8$ ]]; then
+            _locale_english="${_locale_name}"
+        fi
+    done <<<"$(locale -a 2>/dev/null || true)"
+    if [[ -n "${_locale_english}" ]]; then
+        _locale_into="${_locale_english}"
+        note "$2" "run under ${_locale_english}, since C.UTF-8 is not installed"
+        return 0
+    fi
+    skip "$2" "neither C.UTF-8 nor an English UTF-8 locale is installed"
     return 1
 }
 

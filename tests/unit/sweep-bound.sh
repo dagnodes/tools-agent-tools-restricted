@@ -273,7 +273,7 @@ drive_listing_rows() {
 }
 if select_utf8_locale utf8_locale "the sweep's listing rows"; then
     if [[ -S "${SOCKET}" ]]; then
-        drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
+        drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
         drive_listing_rows "control, listed under C" C
     else
         skip_required "the sweep's listing rows" "no socket to answer the sweep's check"

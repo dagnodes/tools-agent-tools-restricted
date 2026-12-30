@@ -1340,7 +1340,7 @@ drive_listing_rows() {
         "exit ${LD_RC}, $(stat -c '%U:%G %a' "${closed}")"
 }
 if select_utf8_locale utf8_locale "ai-tools-lockdown's listing rows"; then
-    drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
+    drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
     drive_listing_rows "control, listed under C" C
 fi
 
