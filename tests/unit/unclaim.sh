@@ -695,10 +695,10 @@ make_translated_copy() {
 }'
     awk -v stub="${stub//\\/\\\\}" '{ print } /^export PATH$/ && !done { print stub; done = 1 }' "${HELPER}" > "$1"
 }
-# drive_translated_rows <label> <env-argument...>: a claimed tree of its own, its rows named under <label>, the copy run
-# through `env` with the arguments.
+# drive_translated_rows <label> <program> <env-argument...>: a claimed tree of its own, its rows named under <label>,
+# <program> run through `env` with the arguments.
 drive_translated_rows() {
-    local label="$1" tree rc=0 status path want kind; shift
+    local label="$1" program="$2" tree rc=0 status path want kind; shift 2
     tree="${TESTDIR}/translated-${label%%[ ,]*}"
     mkdir -p "${tree}/sub"; : > "${tree}/file"
     chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${tree}"
@@ -707,7 +707,7 @@ drive_translated_rows() {
     mk_allowlist "@ ${tree}"
     status=0; agentacl "${tree}/file" && agentacl "${tree}/sub" || status=1
     report_row "${label}: fixture: the file and the directory carry the claim's entry" "${status}"
-    env "$@" setsid bash -p "${TESTDIR}/unclaim-translated" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
+    env "$@" setsid bash -p "${program}" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
     for path in "${tree}/file" "${tree}/sub"; do
         want=640 kind=file; [[ ! -d "${path}" ]] || { want=750; kind=directory; }
         status=0
@@ -717,7 +717,13 @@ drive_translated_rows() {
     done
 }
 make_translated_copy "${TESTDIR}/unclaim-translated"
-drive_translated_rows "translated type names" -u LC_ALL
-drive_translated_rows "control, the run under C" LC_ALL=C
+stub_status=0; grep -qxF 'stat() {' "${TESTDIR}/unclaim-translated" || stub_status=1
+report_row "fixture: the copy holds the translating stat" "${stub_status}" "no line of ${HELPER} reads: export PATH"
+drive_translated_rows "translated type names" "${TESTDIR}/unclaim-translated" -u LC_ALL
+drive_translated_rows "control, the run under C" "${TESTDIR}/unclaim-translated" LC_ALL=C
+# The installed helper with the host's own stat, whose messages LANGUAGE translates under an English locale.
+if select_translated_stat translated_locale translated_language "ai-tools-unclaim under LANGUAGE"; then
+    drive_translated_rows "real stat under LANGUAGE" "${HELPER}" "LC_ALL=${translated_locale}" "LANGUAGE=${translated_language}"
+fi
 
 finish

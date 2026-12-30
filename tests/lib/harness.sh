@@ -89,6 +89,29 @@ select_utf8_locale() {
     return 1
 }
 
+# select_translated_stat <locale-var> <language-var> <what>: assign an English UTF-8 locale and a LANGUAGE value
+# that together make the installed stat print a translated name for a directory, a file and an empty file. C.UTF-8
+# does not qualify, since gettext ignores LANGUAGE under it. Where no pair qualifies, SKIP naming <what>, assign empty
+# strings and return 1.
+select_translated_stat() {
+    local -n _translated_locale_into="$1" _translated_language_into="$2"
+    local _locale_name _language _names _probe
+    _translated_locale_into="" _translated_language_into=""
+    _probe="$(mktemp -d "${TESTDIR}/translated-stat.XXXXXX")"; : > "${_probe}/empty"; printf 'x\n' > "${_probe}/file"
+    while IFS= read -r _locale_name; do
+        [[ "${_locale_name}" =~ ^en_[A-Z]+(\..*)?$ ]] || continue
+        [[ "$(LC_ALL="${_locale_name}" locale charmap 2>/dev/null)" == UTF-8 ]] || continue
+        for _language in cs de fr es pl ja; do
+            _names="$(LC_ALL="${_locale_name}" LANGUAGE="${_language}" stat -c %F -- "${_probe}" "${_probe}/file" "${_probe}/empty")" || continue
+            grep -qxE 'directory|regular file|regular empty file' <<<"${_names}" && continue
+            _translated_locale_into="${_locale_name}" _translated_language_into="${_language}"
+            return 0
+        done
+    done < <(locale -a 2>/dev/null)
+    skip "$3" "no English UTF-8 locale with a translation of stat's type names is installed"
+    return 1
+}
+
 # report_row <name> <status> [<observed>]: PASS where <status> is 0 and FAIL otherwise. The result line holds <name>
 # alone whatever the status, so a reader of a transcript matches one whole line; a failure's <observed> state goes
 # on a NOTE line.

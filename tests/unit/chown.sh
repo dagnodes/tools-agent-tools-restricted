@@ -672,10 +672,10 @@ make_translated_copy() {
 }'
     awk -v stub="${stub//\\/\\\\}" '{ print } /^export PATH$/ && !done { print stub; done = 1 }' "${HELPER}" > "$1"
 }
-# drive_translated_rows <label> <env-argument...>: a project of its own, its rows named under <label>, the copy run
-# over each path through `env` with the arguments.
+# drive_translated_rows <label> <program> <env-argument...>: a project of its own, its rows named under <label>,
+# <program> run over each path through `env` with the arguments.
 drive_translated_rows() {
-    local label="$1" tree status name want; shift
+    local label="$1" program="$2" tree status name want; shift 2
     tree="${TESTDIR}/translated-${label%%[ ,]*}"
     mkdir -p "${tree}/made-directory"; : > "${tree}/empty.txt"; printf 'x\n' > "${tree}/notes.txt"; printf 'x\n' > "${tree}/.env"
     chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${tree}"; chmod 0755 "${tree}"
@@ -690,13 +690,19 @@ drive_translated_rows() {
             *)              want="${PROJECTS_USER}:${SANDBOX_GROUP} 660" ;;
         esac
         env "$@" AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" \
-            setsid bash -p "${TESTDIR}/chown-translated" "${tree}/${name}" < /dev/null > /dev/null 2>&1 || true
+            setsid bash -p "${program}" "${tree}/${name}" < /dev/null > /dev/null 2>&1 || true
         status=0; [[ "$(stat -c '%U:%G %a' "${tree}/${name}")" == "${want}" ]] || status=1
         report_row "${label}: ${name} is handed back at ${want##* } in its owner and group" "${status}" "$(stat -c '%U:%G %a' "${tree}/${name}")"
     done
 }
 make_translated_copy "${TESTDIR}/chown-translated"
-drive_translated_rows "translated type names" -u LC_ALL
-drive_translated_rows "control, the run under C" LC_ALL=C
+stub_status=0; grep -qxF 'stat() {' "${TESTDIR}/chown-translated" || stub_status=1
+report_row "fixture: the copy holds the translating stat" "${stub_status}" "no line of ${HELPER} reads: export PATH"
+drive_translated_rows "translated type names" "${TESTDIR}/chown-translated" -u LC_ALL
+drive_translated_rows "control, the run under C" "${TESTDIR}/chown-translated" LC_ALL=C
+# The installed helper with the host's own stat, whose messages LANGUAGE translates under an English locale.
+if select_translated_stat translated_locale translated_language "ai-tools-chown under LANGUAGE"; then
+    drive_translated_rows "real stat under LANGUAGE" "${HELPER}" "LC_ALL=${translated_locale}" "LANGUAGE=${translated_language}"
+fi
 
 finish
