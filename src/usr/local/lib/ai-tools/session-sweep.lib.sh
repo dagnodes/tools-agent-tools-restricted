@@ -155,7 +155,7 @@ _ai_tools_session_sweep__reclaim_git_tree() {
     # Socket down: no path can be handed back -- report zero, not a count of failed calls.
     [[ -S "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_SOCKET}" ]] || { printf '0'; return 0; }
     if [[ -n "${project_directory}" && -d "${project_directory}/.git" ]]; then
-        while IFS= read -r -d '' path; do
+        while IFS= LC_ALL=C read -r -d '' path; do
             # Count CONFIRMED handbacks (client exit 0), not attempts, so the reported total reflects what changed
             # owner.
             if "${_AI_TOOLS_SESSION_SWEEP__HANDBACK_CLIENT}" CHOWN "${path}"; then
@@ -256,7 +256,7 @@ _ai_tools_session_sweep__sweep_project() {
 
     # Count CONFIRMED handbacks (client exit 0), not attempts, and the calls that failed apart from them.
     local -A offered=()
-    while IFS= read -r -d '' path; do
+    while IFS= LC_ALL=C read -r -d '' path; do
         _ai_tools_session_sweep__is_project_git_path "${dir}" "${path}" && continue
         # A path an earlier walk offered sits under a directory that walk covered whole, so it is not walked again.
         [[ -z "${offered[${path}]+x}" ]] || continue
@@ -267,7 +267,7 @@ _ai_tools_session_sweep__sweep_project() {
             failed_handbacks=$((failed_handbacks + 1))
         fi
         (( marker_bound_active )) && [[ -d "${path}" && ! -L "${path}" ]] || continue
-        while IFS= read -r -d '' below; do
+        while IFS= LC_ALL=C read -r -d '' below; do
             _ai_tools_session_sweep__is_project_git_path "${dir}" "${below}" && continue
             [[ -z "${offered[${below}]+x}" ]] || continue
             offered["${below}"]=1
