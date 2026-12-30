@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""tests/lib/pipefail-readers.py <file>... : report the two shapes in shell source whose exit status the host decides.
+"""tests/lib/pipefail-readers.py <file>... : report the shapes in shell source whose result the host decides.
 
 The first is a stage after a pipe that may exit before its producer does, the rule of
 `.claude/rules/shellcheck.rule.md`'s *A reader that exits early fails its pipeline* (ref-section-d9x2). The second is
 a `wait` that reads the status of a process substitution, which `.claude/rules/records.rule.md` (ref-section-u5t7)
-gives to one helper. `tests/unit/pipefail-readers.sh` runs this over the shell files of a checkout and holds the fixture
+gives to one helper. The third is a NUL-delimited `read` under the caller's locale, which loses an entry of a listing
+(ref-section-c3u9). `tests/unit/pipefail-readers.sh` runs this over the shell files of a checkout and holds the fixture
 that proves each shape on known input.
 
 Prints one line per finding, `<file>:<line>: <reader>: <the stage>`, and exits 1 when it printed any, else 0. A file
@@ -26,6 +27,12 @@ is `name=$!` after a statement holding a process substitution, bare or behind `l
 or a copy of such a variable (`other=$name`), or naming `$!` itself after such a statement, unless `|| true` or `|| :`
 discards its status. `$!` after a `&` job or a `coproc` is a job's PID, whose status bash returns, and is not
 reported. The scanner reports every such `wait`; which of them the rule keeps is the caller's to state.
+
+What it reports under the reader name `nul-read`: a `read` command, in a pipeline or not, whose options hold `-d ''` and
+whose own assignment words do not hold `LC_ALL=C`. The rule is local to the command: an assignment to the shell
+or the function around it, or to another stage of the pipeline, does not count. The scanner reports every such `read`;
+which trees the rule holds is the caller's to state. It does not see a `read` reached through a variable, options held
+in an array or written after a redirection, the delimiter written `$'\0'`, or `eval` text.
 
 What it does not follow, so a clean report is not a proof: a here-document that reaches a shell through another command
 (`cat <<EOF | bash`), a PID handed to a function that waits for its argument,
@@ -55,6 +62,9 @@ SAVED_PID = re.compile(r"""(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)=["']?\$!"""
 ASSIGNMENT = re.compile(r"(?<![A-Za-z0-9_$\{])([A-Za-z_][A-Za-z0-9_]*)\+?=")
 COPIED = re.compile(r"""["']?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))["']?(?=[\s;)&|]|$)""")
 WAIT_WORD = re.compile(r"(?<![A-Za-z0-9_./-])wait(?=[ \t])")
+READ_WORD = re.compile(r"(?<![A-Za-z0-9_./=$-])read(?=[ \t])")
+READ_TAKES_ARGUMENT = "adinNptu"
+GROUP_OPENED = re.compile(r".*(?:^|\s)\{(?=\s)", re.S)
 VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*)|(!))")
 MASKED = "\x00"
 
@@ -549,6 +559,47 @@ def find_process_substitution_waits(text, first_line=1):
     return sorted(set(findings))
 
 
+def is_nul_delimited(words):
+    """Succeed when `words`, the arguments of a `read`, set its delimiter to the empty string."""
+    nul = False
+    while words and words[0].startswith("-") and words[0] not in ("-", "--"):
+        cluster = words.pop(0)[1:]
+        for position, flag in enumerate(cluster):
+            if flag in READ_TAKES_ARGUMENT:     # the rest of the word, or the next word, is its argument
+                argument = cluster[position + 1:] or (words.pop(0) if words else None)
+                if flag == "d":
+                    nul = argument == ""
+                break
+    return nul
+
+
+def find_bare_nul_reads(text, first_line=1):
+    """Return [(line, "nul-read", command)] for each NUL-delimited `read` in `text` without `LC_ALL=C` of its own."""
+    mask, depth, bodies = mask_shell(text)
+    joined = text.replace("\\\n", "  ")        # the mask joins a continued line the same way, at the same offsets
+    findings = []
+    for m in READ_WORD.finditer(mask):
+        level = depth[m.start()]
+        start = statement_start(mask, depth, m.start(), level)
+        opened = GROUP_OPENED.match(mask, start, m.start())
+        start = opened.end() if opened else start
+        end = m.end()
+        while end < len(mask) and not (depth[end] < level or (depth[end] == level and mask[end] in ";&\n|<>")):
+            end += 1
+        try:
+            ahead, arguments = shlex.split(joined[start:m.start()]), shlex.split(joined[m.end():end])
+        except ValueError as error:
+            raise Unparsed(f"the read on line {text.count(chr(10), 0, m.start()) + 1}: {error}") from error
+        assignments = [word for word in ahead if re.match(r"[A-Za-z_][A-Za-z0-9_]*=", word)]
+        others = [word for word in ahead if word not in assignments
+                  and word not in COMMAND_OPENERS | {"command", "builtin"}]
+        if not others and is_nul_delimited(arguments) and "LC_ALL=C" not in assignments:
+            findings.append((first_line + text.count("\n", 0, m.start()), "nul-read", " ".join(text[start:end].split())))
+    for offset, body in bodies:
+        findings.extend(find_bare_nul_reads(body, first_line + text.count("\n", 0, offset)))
+    return sorted(set(findings))
+
+
 def workflow_shell(text):
     """Return `text` with every line outside a workflow's `run:` blocks blanked, so line numbers hold."""
     out = []
@@ -578,7 +629,8 @@ def main(paths):
                 text = handle.read()
             if path.endswith((".yml", ".yaml")):
                 text = workflow_shell(text)
-            for line, reader, stage in sorted(find_early_exit_readers(text) + find_process_substitution_waits(text)):
+            for line, reader, stage in sorted(find_early_exit_readers(text) + find_process_substitution_waits(text)
+                                              + find_bare_nul_reads(text)):
                 found = True
                 print(f"{path}:{line}: {reader}: {stage}")
         except (OSError, Unparsed) as error:

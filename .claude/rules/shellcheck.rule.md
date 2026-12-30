@@ -111,6 +111,17 @@ the exit status) and a suspected line is tried alone in `bash -c 'set -euo pipef
   and `read -ra list` leave a space-separated line whole in the first field. A library's splitting `read` names its
   separator on the command (`IFS=' ' read -ra …`), or the function its reads run beneath declares `local IFS`
   (`sessions.lib.sh`'s reader entry, `ai_tools_msg__wrap`).
+- **A `read` under a UTF-8 locale loses the entry after a name that ends in an incomplete character.** Bash takes
+  the delimiter that follows an incomplete multibyte sequence into the value, so a NUL-delimited loop does not see
+  the next name and a line loop joins the next line to this one, without a status or a message. The sandbox account can
+  create such a name, and a file saved in a legacy 8-bit encoding holds such lines. Every NUL-delimited `read`,
+  and every line `read` of a listing, of an operator's file or of the host's configuration, puts `LC_ALL=C` among its
+  own assignments: `IFS= LC_ALL=C read -r -d '' path`. The prefix ends with the `read`; `local LC_ALL=C` in the function
+  also changes how the code around it classifies a non-ASCII name (`[[:space:]]`, `?`, `nocasematch`), so it
+  is not the form. `mapfile` reads every entry. A type name `stat` prints for `%F` is translated, so a comparison
+  with one runs `LC_ALL=C stat`. `tests/unit/pipefail-readers.sh` holds the NUL-delimited reads under `src/`,
+  `selinux/`, `packaging/` and `install.sh` to the prefix; which line reads hold names, source text does not say,
+  so review does.
 - **`!` does not invert a compound command whose own redirection failed.** `if ! { :; } > /dev/tty; then` skips its
   `then` where there is no terminal, as it does where there is one, since bash 5.2 leaves the status of the failed
   redirection as it is. `if { :; } > /dev/tty; then … else … fi` tells the two apart, and so does `!` over a simple
