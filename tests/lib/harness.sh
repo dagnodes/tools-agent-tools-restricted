@@ -65,6 +65,25 @@ skip_required() {
     fi
 }
 
+# select_utf8_locale <var> <what>: assign C.UTF-8 to <var> where `locale -a` lists it. Where it does not, FAIL naming
+# the locale and <what>, assign the empty string and return 1: a row that needs a multibyte locale did not run,
+# and a skip would leave the run green.
+select_utf8_locale() {
+    local -n _locale_into="$1"
+    _locale_into=""
+    if grep -qiE '^c\.utf-?8$' <<<"$(locale -a 2>/dev/null || true)"; then _locale_into="C.UTF-8"; return 0; fi
+    fail "$2: locale -a does not list C.UTF-8, so the row did not run"
+    return 1
+}
+
+# report_row <name> <status> [<observed>]: PASS where <status> is 0 and FAIL otherwise. The result line holds <name>
+# alone whatever the status, so a reader of a transcript matches one whole line; a failure's <observed> state goes
+# on a NOTE
+# line.
+report_row() {
+    if (( $2 == 0 )); then pass "$1"; else fail "$1"; note "observed" "${3:-no detail}"; fi
+}
+
 # assert_msg <code> <output> [<what>]: PASS when <output> carries the message code <code> on a line of its own --
 # where every emitter and local die()/warn() puts a leading code in plain mode -- and FAIL otherwise, quoting
 # the output's head. A test asserts a code for the identity of a refusal or a warning and greps prose only for content,

@@ -425,11 +425,11 @@ declare -i walk_status=0
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
         declare -i sealed=0 foreign=0 thirdparty=0 rc=0 left_entry=0 left_unread=0 failed=0
         declare root_thirdparty=false root_left_status=0 listing_end="" listing_error=""
-        while IFS= read -r -d '' d; do
+        while IFS= LC_ALL=C read -r -d '' d; do
             if [[ "${d}" != /* ]]; then
                 if [[ "${d}" == end ]]; then
-                    IFS= read -r -d '' listing_end || listing_end=""
-                    IFS= read -r -d '' listing_error || listing_error=""
+                    IFS= LC_ALL=C read -r -d '' listing_end || listing_end=""
+                    IFS= LC_ALL=C read -r -d '' listing_error || listing_error=""
                 fi
                 break
             fi

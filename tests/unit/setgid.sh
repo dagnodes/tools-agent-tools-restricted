@@ -671,4 +671,51 @@ else
     skip "the operator-configuration refusal" "${overlap_root}/ai-tools does not exist on this host"
 fi
 
+# ── A directory the walk leaves, listed after a name that ends in an incomplete character ─────────────────────────
+# Under a UTF-8 locale a bare `read` takes the delimiter after an incomplete multibyte character into the name,
+# and the walk does not see the next entry (shellcheck.rule.md, ref-section-c3u9). find lists a directory immediately
+# ahead of its only entry, so each directory the walk leaves with its subtree is the only entry of a parent whose name
+# ends in the byte 0xc3: a secret-named one, an owner-only one, and one holding another account's masked entry.
+# The directory inside each is out of order and keeps its state. The directory beside the parents is normalized,
+# which shows the walk ran, and the same tree under the C locale is the control.
+section "ai-tools-setgid: a directory the walk leaves, listed after a name ending in an incomplete character"
+listing_byte="$(printf '\303')"
+# drive_listing_rows <label> <locale>: one tree of its own, its rows named under <label>, the helper run under <locale>.
+drive_listing_rows() {
+    local label="$1" locale="$2" tree="${TESTDIR}/listing-$2" kind inner rc=0 status
+    local sealed="${tree}/sealed-${listing_byte}/closed" left="${tree}/left-${listing_byte}/shared"
+    local -a kinds=( secret-named owner-only left )
+    local -A inner_of=( [secret-named]="${tree}/secret-${listing_byte}/.env/inner" [owner-only]="${sealed}/inner"
+                        [left]="${left}/inner" )
+    mkdir -p "${inner_of[@]}" "${tree}/plain"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${tree}"
+    find "${tree}" -type d -exec chmod g-s {} + -exec chmod 0750 {} +
+    chmod 0700 "${sealed}"
+    setfacl -n -m "user:65533:rwx,mask::r-x" "${left}"
+    status=0
+    [[ "$(stat -c '%a' "${sealed}")" == 700 ]] || status=1
+    command grep -qE '^user:65533:rwx[[:space:]]+#effective:r-x' <<<"$(getfacl -p -n -- "${left}" 2>/dev/null)" || status=1
+    for kind in "${kinds[@]}"; do
+        [[ "$(stat -c '%G %a' "${inner_of[${kind}]}")" == "${PROJECTS_GROUP} 750" ]] || status=1
+    done
+    report_row "${label}: fixture: each inner directory starts in the operator's group at 750, under its left parent" \
+        "${status}" "$(stat -c '%n %G %a' "${sealed}" "${left}" "${inner_of[@]}" | tr '\n' ' ')"
+    mk_allowlist "@ ${tree}"
+    LC_ALL="${locale}" setsid "${HELPER}" "${tree}" < /dev/null > /dev/null 2>&1 || rc=$?
+    for kind in "${kinds[@]}"; do
+        inner="${inner_of[${kind}]}"; status=0
+        [[ "$(stat -c '%G %a' "${inner}")" == "${PROJECTS_GROUP} 750" ]] || status=1
+        report_row "${label}: the directory inside the ${kind} one keeps its group and does not take the setgid bit" \
+            "${status}" "$(stat -c '%G %a' "${inner}")"
+    done
+    status=0
+    (( rc == 0 )) && [[ "$(stat -c '%G %a' "${tree}/plain")" == "${SANDBOX_GROUP} 2750" ]] || status=1
+    report_row "${label}: the directory beside the parents is normalized and the walk exits 0" \
+        "${status}" "exit ${rc}, $(stat -c '%G %a' "${tree}/plain")"
+}
+if select_utf8_locale utf8_locale "ai-tools-setgid's listing rows"; then
+    drive_listing_rows "listed under C.UTF-8" "${utf8_locale}"
+    drive_listing_rows "control, listed under C" C
+fi
+
 finish
