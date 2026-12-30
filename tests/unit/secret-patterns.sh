@@ -580,4 +580,31 @@ fi
 
 unset AI_TOOLS_SECRET_PATTERNS_FILE
 
+# ── A pattern after a line that ends in an incomplete character ────────────────────────────────────────────────────
+# Under a UTF-8 locale a bare `read` joins a line ending in an incomplete multibyte character with the next
+# (shellcheck.rule.md, ref-section-c3u9), so a comment saved in a legacy encoding hid the pattern under it. The library
+# is loaded in a shell started under the locale; the same file under the C locale is the control. The first pattern,
+# which no line hides, shows the operator's file is the set in force.
+listing_patterns="${TESTDIR}/listing-patterns"
+printf '*.private\n# note\303\n.env\n' > "${listing_patterns}"
+# is_secret_under <locale> <name>: <name> under a project is secret-named by the fixture's set.
+is_secret_under() {
+    # shellcheck disable=SC2016  # the inner bash expands these
+    LC_ALL="$1" AI_TOOLS_SECRET_PATTERNS_FILE="${listing_patterns}" bash -c 'source "$1" && source "$2" || exit 9
+        ai_tools_secret_patterns__load || exit 8
+        ai_tools_secret_patterns__is_secret_path "/srv/project/$3"' _ "${CONF_LIB}" "${LIB}" "$2" 2>/dev/null
+}
+# drive_pattern_rows <label> <locale>: the rows named under <label>.
+drive_pattern_rows() {
+    local rc=0
+    is_secret_under "$2" x.private || rc=$?
+    report_row "$1: the pattern ahead of the comment matches" "${rc}" "status ${rc}"
+    rc=0; is_secret_under "$2" .env || rc=$?
+    report_row "$1: the pattern under the comment matches" "${rc}" "status ${rc}"
+}
+if select_utf8_locale utf8_locale "the pattern file's line rows"; then
+    drive_pattern_rows "read under a UTF-8 locale" "${utf8_locale}"
+    drive_pattern_rows "control, read under C" C
+fi
+
 finish

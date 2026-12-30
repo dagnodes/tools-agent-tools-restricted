@@ -141,14 +141,14 @@ ai_tools_secret_patterns__load() {
         if [[ -f "${file}" && -r "${file}" ]] && { exec {fd}< "${file}"; } 2>/dev/null; then
             read_path="/proc/self/fd/${fd}"
             # `read` drops a NUL byte, so `!/a<NUL>b` would read as `!/ab`; a read to the first NUL finds one first.
-            if IFS= read -r -d '' nul_prefix < "${read_path}"; then
+            if IFS= LC_ALL=C read -r -d '' nul_prefix < "${read_path}"; then
                 newlines="${nul_prefix//[!$'\n']/}"
                 number=$(( ${#newlines} + 1 )) line_fault="a NUL byte" line="(the line holding it)"
             fi
             # SC2094: stat reads the open file's owner and does not write it. SC2154: ai_tools_conf__fault
             # and ai_tools_conf__value are set by ai_tools_conf__parse_exclusion_line (conf.lib.sh).
             # shellcheck disable=SC2094,SC2154
-            while [[ -z "${line_fault}${link_fault}" ]] && { IFS= read -r line || [[ -n "${line}" ]]; }; do
+            while [[ -z "${line_fault}${link_fault}" ]] && { IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; }; do
                 number+=1
                 line="${line#"${line%%[![:space:]]*}"}"   # trim leading whitespace
                 line="${line%"${line##*[![:space:]]}"}"   # trim trailing whitespace
