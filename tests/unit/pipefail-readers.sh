@@ -273,6 +273,8 @@ if ! IFS=$'\t' \
     read -r -u "${fd}" -d '' first second; then :; fi
 bash -c 'IFS= read -r -d "" first'
 answer="$(IFS= read -r -p "$(prompt "${name}")" -d '' first; printf '%s' "${first}")"
+IFS= read -r -d '' first # the operator's file
+IFS= LC_ALL=C read -r -d '' first # the operator's file
 IFS= LC_ALL=C read -r -d '' first
 IFS= LC_ALL=C read -r -d '' first < "${listing}"
 find . -print0 | while IFS= LC_ALL=C read -r -d '' path; do :; done
@@ -299,11 +301,12 @@ expected="2 nul-read
 8 nul-read
 10 nul-read
 11 nul-read
-12 nul-read"
+12 nul-read
+13 nul-read"
 rc=0; report="$(python3 "${SCANNER}" "${nul_reads}")" || rc=$?
 got="$(sed -n 's/^[^:]*:\([0-9]*\): \([^:]*\):.*/\1 \2/p' <<<"${report}")"
 if (( rc == 1 )) && [[ "${got}" == "${expected}" ]]; then
-    pass "the scanner reports a NUL-delimited read without the C locale of its own: alone, from a redirection, in a loop fed by a pipe or a process substitution, under a function's own LC_ALL, in another spelling, under another locale, continued, in a bash -c body, in a substitution"
+    pass "the scanner reports a NUL-delimited read without the C locale of its own: alone, from a redirection, in a loop fed by a pipe or a process substitution, under a function's own LC_ALL, in another spelling, under another locale, continued, in a bash -c body, in a substitution, ahead of a comment holding a quote"
     pass "and leaves alone each of those with LC_ALL=C on the read, an end-record read, a here-document's text, a line read, another delimiter, quoted text, mapfile"
 else
     fail "the scanner's report over the NUL-read fixture (rc=${rc}) is not the expected one: $(tr '\n' '|' <<<"${report}")"

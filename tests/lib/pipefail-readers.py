@@ -32,7 +32,7 @@ What it reports under the reader name `nul-read`: a `read` command, in a pipelin
 whose own assignment words do not hold `LC_ALL=C`. The rule is local to the command: an assignment to the shell
 or the function around it, or to another stage of the pipeline, does not count. The scanner reports every such `read`;
 which trees the rule holds is the caller's to state. It does not see a `read` reached through a variable, options held
-in an array or written after a redirection, the delimiter written `$'\0'`, or `eval` text.
+in an array, a redirection ahead of the command or its options, the delimiter written `$'\0'`, or `eval` text.
 
 What it does not follow, so a clean report is not a proof: a here-document that reaches a shell through another command
 (`cat <<EOF | bash`), a PID handed to a function that waits for its argument,
@@ -587,7 +587,7 @@ def find_bare_nul_reads(text, first_line=1):
         while end < len(mask) and not (depth[end] < level or (depth[end] == level and mask[end] in ";&\n|<>")):
             end += 1
         try:
-            ahead, arguments = shlex.split(joined[start:m.start()]), shlex.split(joined[m.end():end])
+            ahead, arguments = shlex.split(joined[start:m.start()]), shlex.split(joined[m.end():end], comments=True)
         except ValueError as error:
             raise Unparsed(f"the read on line {text.count(chr(10), 0, m.start()) + 1}: {error}") from error
         assignments = [word for word in ahead if re.match(r"[A-Za-z_][A-Za-z0-9_]*=", word)]
