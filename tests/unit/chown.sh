@@ -655,4 +655,48 @@ else
     fail "control: the file stayed $(stat -c '%U' "${ir}/note.txt") -- the refusal above is not evidence"
 fi
 
+# ── A caller whose locale translates stat's type names ───────────────────────────────────────────────────────────────
+# The helper decides on the type name stat prints, ahead of its pin and on the pinned descriptor, so it reads the name
+# in the C locale: read in the caller's, a translated name does not match an accepted type, and the run exits 0
+# with the path the sandbox account's, a secret-named one unquarantined among them. The same copy with the whole run
+# under the C locale is the control.
+section "ai-tools-chown: a caller whose locale translates stat's type names"
+# make_translated_copy <file>: the installed helper with a `stat` that prints the type names as a translated locale does
+# unless it runs under LC_ALL=C, inserted after the PATH line, which keeps a stub on PATH from the helper.
+make_translated_copy() {
+    local stub='stat() {
+    if [[ "${LC_ALL:-}" == C ]]; then command stat "$@"; return; fi
+    command stat "$@" | sed -e "s/directory\$/adresář/" -e "s/regular empty file\$/prázdný soubor/" \
+        -e "s/regular file\$/běžný soubor/"
+    return "${PIPESTATUS[0]}"
+}'
+    awk -v stub="${stub//\\/\\\\}" '{ print } /^export PATH$/ && !done { print stub; done = 1 }' "${HELPER}" > "$1"
+}
+# drive_translated_rows <label> <env-argument...>: a project of its own, its rows named under <label>, the copy run
+# over each path through `env` with the arguments.
+drive_translated_rows() {
+    local label="$1" tree status name want; shift
+    tree="${TESTDIR}/translated-${label%%[ ,]*}"
+    mkdir -p "${tree}/made-directory"; : > "${tree}/empty.txt"; printf 'x\n' > "${tree}/notes.txt"; printf 'x\n' > "${tree}/.env"
+    chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${tree}"; chmod 0755 "${tree}"
+    chown -R "${SANDBOX_USER}:${SANDBOX_GROUP}" "${tree}/made-directory" "${tree}/empty.txt" "${tree}/notes.txt" "${tree}/.env"
+    chmod g-s "${tree}/made-directory"; chmod 0755 "${tree}/made-directory"
+    chmod 0664 "${tree}/empty.txt" "${tree}/notes.txt" "${tree}/.env"
+    mk_allowlist "@ ${tree}"
+    for name in made-directory empty.txt notes.txt .env; do
+        case "${name}" in
+            made-directory) want="${PROJECTS_USER}:${SANDBOX_GROUP} 770" ;;
+            .env)           want="${PROJECTS_USER}:${PROJECTS_GROUP} 600" ;;
+            *)              want="${PROJECTS_USER}:${SANDBOX_GROUP} 660" ;;
+        esac
+        env "$@" AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" \
+            setsid bash -p "${TESTDIR}/chown-translated" "${tree}/${name}" < /dev/null > /dev/null 2>&1 || true
+        status=0; [[ "$(stat -c '%U:%G %a' "${tree}/${name}")" == "${want}" ]] || status=1
+        report_row "${label}: ${name} is handed back at ${want##* } in its owner and group" "${status}" "$(stat -c '%U:%G %a' "${tree}/${name}")"
+    done
+}
+make_translated_copy "${TESTDIR}/chown-translated"
+drive_translated_rows "translated type names" -u LC_ALL
+drive_translated_rows "control, the run under C" LC_ALL=C
+
 finish

@@ -271,7 +271,7 @@ drive_listing_rows() {
     report_row "${label}: fixture: the parent and its entry are the sandbox account's" "${status}" \
         "$(own "${parent}") $(own "${parent}/entry")"
     mk_allowlist "@ ${tree}"
-    # LANGUAGE outranks the locale's own language for gettext, and ai-tools-chown reads stat's type names as printed.
+    # LANGUAGE would translate stat's type names whatever the locale, a case with rows of its own in chown.sh.
     LC_ALL="${locale}" LANGUAGE="" AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" \
         setsid "${HELPER}" "${tree}" < /dev/null > /dev/null 2>&1 || rc=$?
     status=0; (( rc == 0 )) && [[ "$(own "${parent}")" == "${PROJECTS_USER}" ]] || status=1
