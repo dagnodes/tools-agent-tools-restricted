@@ -2668,4 +2668,64 @@ else
     skip "exclusion line" "the installed conf.lib.sh predates ai_tools_conf__format_exclusion_line"
 fi
 
+# ── A registry line after one that ends in an incomplete character ─────────────────────────────────────────────────
+# Under a UTF-8 locale a bare `read` joins a line ending in an incomplete multibyte character with the next
+# (shellcheck.rule.md, ref-section-c3u9), so a comment saved in a legacy encoding hid the line under it. Each row loads
+# the library in a shell started under the locale, over a registry of its own; the same registry under the C locale is
+# the control.
+section "conf: a registry line after one ending in an incomplete character"
+listing_byte="$(printf '\303')"
+# with_library <locale> <function> <arg...>: one function of the installed library, called in a shell started
+# under <locale>.
+with_library() {
+    # shellcheck disable=SC2016  # the inner bash expands these
+    LC_ALL="$1" bash -c 'source "$1"; shift; "$@"' _ "${LIB}" "${@:2}"
+}
+# is_registry_excluded <registry> <path>: load the registry and ask whether an exclusion covers the path; 9
+# where the registry does not load. Exported, so with_library's shell has it.
+is_registry_excluded() {
+    # shellcheck disable=SC2034  # filled and read through their names
+    local -a listed=() excluded=()
+    ai_tools_conf__load_allowlist "$1" listed excluded || return 9
+    ai_tools_conf__is_path_excluded "$2" excluded
+}
+export -f is_registry_excluded
+# write_registry <file> <line...>: the format marker and the lines.
+write_registry() { printf '%s\n' "# ai-tools-project-registry-format: 1.0" "${@:2}" > "$1"; }
+# drive_registry_rows <label> <locale>: four registries of their own, their rows named under <label>, each call made
+# under <locale>.
+drive_registry_rows() {
+    local label="$1" locale="$2" dir="${TESTDIR}/listing-registry-$2" project reg rc
+    project="${dir}/project"; reg="${dir}/registry"
+    mkdir -p "${project}/private" "${project}/other" "${dir}/a-${listing_byte}" "${dir}/z"
+
+    write_registry "${reg}" "@ ${project} # note${listing_byte}" "! ${project}/private"
+    rc=0; with_library "${locale}" is_registry_excluded "${reg}" "${project}/private" 2>/dev/null || rc=$?
+    report_row "${label}: the exclusion under a comment is loaded and covers its path" "${rc}" "status ${rc}"
+
+    cp "${reg}" "${reg}.before"
+    rc=0; with_library "${locale}" ai_tools_conf__allowlist_add "${reg}" "${project}/private" >/dev/null 2>&1 || rc=$?
+    report_row "${label}: an add of the excluded path returns 2" "$(( rc != 2 ))" "status ${rc}"
+    rc=0; cmp -s "${reg}" "${reg}.before" || rc=$?
+    report_row "${label}: the refused add leaves the registry byte for byte" "${rc}" "$(cat "${reg}")"
+
+    write_registry "${reg}" "@ ${dir}/z"
+    rc=0; with_library "${locale}" ai_tools_conf__allowlist_add "${reg}" "${dir}/a-${listing_byte}" >/dev/null 2>&1 || rc=$?
+    report_row "${label}: an add of a path ending in the byte, ahead of another entry, returns 0" "${rc}" "status ${rc}"
+    rc=0; with_library "${locale}" is_registry_excluded "${reg}" "${dir}/z" 2>/dev/null || rc=$?
+    report_row "${label}: the registry the add wrote loads" "$(( rc != 1 ))" "status ${rc}, want 1, loaded and not excluded"
+
+    write_registry "${reg}" "@ ${project}" "@ ${project}/other # note${listing_byte}" "! ${project}/private"
+    rc=0; with_library "${locale}" ai_tools_conf__allowlist_remove "${reg}" "${project}/other" >/dev/null 2>&1 || rc=$?
+    report_row "${label}: a remove of the entry whose comment ends in the byte returns 0" "${rc}" "status ${rc}"
+    rc=0; LC_ALL=C sed 's/^ *//' "${reg}" > "${reg}.lines"; LC_ALL=C grep -qxF -- "! ${project}/private" "${reg}.lines" || rc=$?
+    report_row "${label}: the remove keeps the exclusion's line in the file" "${rc}" "$(cat "${reg}")"
+    rc=0; with_library "${locale}" is_registry_excluded "${reg}" "${project}/private" 2>/dev/null || rc=$?
+    report_row "${label}: after the remove the exclusion covers its path" "${rc}" "status ${rc}"
+}
+if select_utf8_locale utf8_locale "the registry's line rows"; then
+    drive_registry_rows "read under a UTF-8 locale" "${utf8_locale}"
+    drive_registry_rows "control, read under C" C
+fi
+
 finish
