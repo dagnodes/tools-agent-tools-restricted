@@ -396,7 +396,7 @@ _ai_tools_lockdown__record_exempted_path() {
 
 declare -a hits=()
 _scan "${SCAN_DIR}/hits" "${expr[@]}"
-while IFS= read -r -d '' path; do
+while IFS= LC_ALL=C read -r -d '' path; do
     _is_excluded "${path}" && continue
     if _ai_tools_lockdown__is_secret_path "${path}"; then
         hits+=("${path}")
@@ -429,7 +429,7 @@ done < "${SCAN_DIR}/hits"
 declare -a sealed=()
 _scan "${SCAN_DIR}/sealed" "${target}" -xdev "${git_prune[@]}" \
     '(' -type d ! -perm /077 -print0 -prune ')' -o '(' -type f ! -perm /077 -print0 ')'
-while IFS= read -r -d '' path; do
+while IFS= LC_ALL=C read -r -d '' path; do
     if [[ "${path}" == "${target}" ]]; then _AI_TOOLS_LOCKDOWN__ROOT_SEALED=true; continue; fi
     _is_excluded "${path}" && continue
     _ai_tools_lockdown__is_secret_path "${path}" && continue
