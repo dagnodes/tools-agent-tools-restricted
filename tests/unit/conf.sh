@@ -2692,10 +2692,13 @@ is_registry_excluded() {
 export -f is_registry_excluded
 # write_registry <file> <line...>: the format marker and the lines.
 write_registry() { printf '%s\n' "# ai-tools-project-registry-format: 1.0" "${@:2}" > "$1"; }
+# holds_registry_line <file> <line>: the file holds <line>, whatever its indent, read apart from the library.
+holds_registry_line() { LC_ALL=C sed 's/^ *//' "$1" > "$1.lines"; LC_ALL=C grep -qxF -- "$2" "$1.lines"; }
 # drive_registry_rows <label> <locale>: four registries of their own, their rows named under <label>, each call made
-# under <locale>.
+# under <locale>. A row on what a write leaves also asserts the write's own change, so a write that did not run fails
+# it.
 drive_registry_rows() {
-    local label="$1" locale="$2" dir="${TESTDIR}/listing-registry-$2" project reg rc
+    local label="$1" locale="$2" dir="${TESTDIR}/listing-registry-$2" project reg rc written
     project="${dir}/project"; reg="${dir}/registry"
     mkdir -p "${project}/private" "${project}/other" "${dir}/a-${listing_byte}" "${dir}/z"
 
@@ -2706,22 +2709,26 @@ drive_registry_rows() {
     cp "${reg}" "${reg}.before"
     rc=0; with_library "${locale}" ai_tools_conf__allowlist_add "${reg}" "${project}/private" >/dev/null 2>&1 || rc=$?
     report_row "${label}: an add of the excluded path returns 2" "$(( rc != 2 ))" "status ${rc}"
-    rc=0; cmp -s "${reg}" "${reg}.before" || rc=$?
+    (( rc == 2 )) && rc=0 || rc=1
+    cmp -s "${reg}" "${reg}.before" || rc=1
     report_row "${label}: the refused add leaves the registry byte for byte" "${rc}" "$(cat "${reg}")"
 
     write_registry "${reg}" "@ ${dir}/z"
     rc=0; with_library "${locale}" ai_tools_conf__allowlist_add "${reg}" "${dir}/a-${listing_byte}" >/dev/null 2>&1 || rc=$?
     report_row "${label}: an add of a path ending in the byte, ahead of another entry, returns 0" "${rc}" "status ${rc}"
     rc=0; with_library "${locale}" is_registry_excluded "${reg}" "${dir}/z" 2>/dev/null || rc=$?
-    report_row "${label}: the registry the add wrote loads" "$(( rc != 1 ))" "status ${rc}, want 1, loaded and not excluded"
+    written=0; holds_registry_line "${reg}" "@ ${dir}/a-${listing_byte}" || written=1
+    report_row "${label}: the registry the add wrote loads" "$(( rc != 1 || written ))" \
+        "status ${rc}, want 1, loaded and not excluded; $(cat "${reg}")"
 
     write_registry "${reg}" "@ ${project}" "@ ${project}/other # note${listing_byte}" "! ${project}/private"
     rc=0; with_library "${locale}" ai_tools_conf__allowlist_remove "${reg}" "${project}/other" >/dev/null 2>&1 || rc=$?
     report_row "${label}: a remove of the entry whose comment ends in the byte returns 0" "${rc}" "status ${rc}"
-    rc=0; LC_ALL=C sed 's/^ *//' "${reg}" > "${reg}.lines"; LC_ALL=C grep -qxF -- "! ${project}/private" "${reg}.lines" || rc=$?
+    written=0; ! LC_ALL=C grep -qF -- "${project}/other" "${reg}" || written=1
+    rc="${written}"; holds_registry_line "${reg}" "! ${project}/private" || rc=1
     report_row "${label}: the remove keeps the exclusion's line in the file" "${rc}" "$(cat "${reg}")"
     rc=0; with_library "${locale}" is_registry_excluded "${reg}" "${project}/private" 2>/dev/null || rc=$?
-    report_row "${label}: after the remove the exclusion covers its path" "${rc}" "status ${rc}"
+    report_row "${label}: after the remove the exclusion covers its path" "$(( rc != 0 || written ))" "status ${rc}; $(cat "${reg}")"
 }
 if select_utf8_locale utf8_locale "the registry's line rows"; then
     drive_registry_rows "read under a UTF-8 locale" "${utf8_locale}"
@@ -2748,7 +2755,7 @@ export VERIFY_LIB="${LIB%/*}/entrypoint-verify.lib.sh"
 # drive_key_value_rows <label> <locale>: files of their own, their rows named under <label>, each call made
 # under <locale>.
 drive_key_value_rows() {
-    local label="$1" locale="$2" dir="${TESTDIR}/listing-kv-$2" file rc value
+    local label="$1" locale="$2" dir="${TESTDIR}/listing-kv-$2" file rc value written
     mkdir -p "${dir}"; file="${dir}/operator.conf"
     printf '%s\n' "# note${listing_byte}" AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes "K=v  # c${listing_byte}" NEXT=1 > "${file}"
     chmod 0644 "${file}"
@@ -2764,8 +2771,9 @@ drive_key_value_rows() {
     rc=0; with_library "${locale}" ai_tools_conf__set_key "${file}" K new >/dev/null 2>&1 || rc=$?
     value="$(with_library C print_after_read "${file}" K)" || rc=1
     [[ "${value}" == new ]] || rc=1
+    written="${rc}"
     report_row "${label}: the written key reads back" "${rc}" "'${value}'"
-    rc=0; [[ "$(LC_ALL=C grep -cxF NEXT=1 "${file}")" == 1 ]] || rc=1
+    rc="${written}"; [[ "$(LC_ALL=C grep -cxF NEXT=1 "${file}")" == 1 ]] || rc=1
     report_row "${label}: the write keeps the setting after it, on one line" "${rc}" "$(cat "${file}")"
 
     printf '%s\n' D=a "# c${listing_byte}" D=b > "${file}"
