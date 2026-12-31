@@ -1257,7 +1257,7 @@ section "project-permissions: the reader that answers for one directory at a tim
 # ai_tools_project_permissions__read_directory_acl_records over real directories: one record of seven fields for each
 # path asked, in the order asked, with a path it does not read answered `unread` in its place. Each ACL text is compared
 # with what getfacl prints for the directory and with the claim's reader's text, which one renderer writes, and its
-# owner, group and mode with `stat`. A read that fails, which a fixture cannot produce, is driven with os.getxattr
+# owner, group and mode with `stat`. A fixture does not make a read fail, so that case is driven with os.getxattr
 # replaced, beside the same program with the real call.
 read_directory_answers() {  # read_directory_answers <file>: its fields in answers; 1 where its last byte is not a NUL
     mapfile -d '' -t answers < "$1"
