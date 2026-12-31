@@ -28,7 +28,11 @@
 # counts as one write. The walk finishes, and the count and a listing find did not complete each close it under a coded
 # warning and exit 1.
 #
-# Idempotent: applies only the dirs that need it, safe to run every session start.
+# Idempotent: applies only the dirs that need it, safe to run every session start. One reader process answers the walk
+# about each directory at its turn, and a directory it shows already in order is left without starting a program for it.
+# Every other directory, and each one after a reader that failed, takes _safe_setgid, whose pinned reads alone decide
+# a write, a skipped subtree or a count. The log holds the number of directories left so, and a warning where the reader
+# stopped.
 #
 # Installed 750 root:root, so only root runs it. Its domain rule is ownership-and-hooks.rule.md.
 

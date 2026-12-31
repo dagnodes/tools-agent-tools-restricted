@@ -9,6 +9,11 @@
 # mask and each reader predicting one decides from, passing the masks the write proposes, so two components
 # cannot decide one ACL two ways.
 #
+# The ACLs of a tree are read in Python, over a whole list for the claim and for a clone's opening, and for one
+# directory at a time for a walk that decides each at its turn
+# (ai_tools_project_permissions__read_directory_acl_records, which ai-tools-setgid runs as a coprocess). One renderer
+# writes the ACL text of each.
+#
 # Sourcing the library defines functions and does not touch the filesystem or resolve a name. The specification is
 # a pure function over the identities its caller passes: the helper passes names, the checks pass numeric ids, which is
 # the form `getfacl --numeric` prints them in. The checks read -- `restorecon -n`, `getfacl`, `stat`, `lstat` --
