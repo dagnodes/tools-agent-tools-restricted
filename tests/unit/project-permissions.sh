@@ -1434,13 +1434,14 @@ os.getxattr = _replacing_getxattr
                 fail "directory reader: the root ${root##*/}: status ${answer_status} [${answers[*]:-}]"
             fi
         done
-        # As a coprocess, the form a walk runs it in: an answer follows its request and none comes ahead of it, a root
-        # renamed since the reader started is not answered for, and the reader ends at 0 once its stdin is closed.
-        read_answer() {  # read_answer: one record from the coprocess into answers, 5 seconds a field
+        # As a coprocess, the form a walk runs it in: an answer follows its request and none comes ahead of it,
+        # which the next request's answer shows too, since it would be read in that one's place; a root renamed since
+        # the reader started is not answered for, and the reader ends at 0 once its stdin is closed.
+        read_answer() {  # read_answer: one record from the coprocess into answers, a minute a field at most
             local field
             answers=()
             while (( ${#answers[@]} < 7 )); do
-                IFS= LC_ALL=C read -r -d '' -t 5 -u "${answers_fd}" field || return 1
+                IFS= LC_ALL=C read -r -d '' -t 60 -u "${answers_fd}" field || return 1
                 answers+=("${field}")
             done
         }

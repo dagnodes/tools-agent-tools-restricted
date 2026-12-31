@@ -745,6 +745,13 @@ make_helper_copy() {
     if cmp -s "$1" "$2"; then fail "the copy $2 does not carry its change -- the rows that run it are not evidence"; fi
 }
 without_reader='unset -f ai_tools_project_permissions__read_directory_acl_records'
+# The stubbed copies give a record a minute, so a loaded host does not end the reader's use where a row is about another
+# thing. The rows on a reader that does not answer run a copy with the helper's own time.
+record_time_line="$(command grep -x 'readonly _AI_TOOLS_SETGID__RECORD_TIME=[0-9]*' "${HELPER}" || true)"
+sed -i 's/^readonly _AI_TOOLS_SETGID__RECORD_TIME=.*/readonly _AI_TOOLS_SETGID__RECORD_TIME=6000/' "${TESTDIR}/setgid-stubbed"
+status=0
+[[ "${record_time_line}" == *=500 ]] && command grep -qx 'readonly _AI_TOOLS_SETGID__RECORD_TIME=6000' "${TESTDIR}/setgid-stubbed" || status=1
+report_row "control: a record has 5 seconds in the helper and a minute in the stubbed copy" "${status}" "[${record_time_line}]"
 make_helper_copy "${HELPER}" "${TESTDIR}/setgid-without-reader" "${without_reader}"
 make_helper_copy "${TESTDIR}/setgid-stubbed" "${TESTDIR}/setgid-stubbed-without-reader" "${without_reader}"
 walk_logs="${TESTDIR}/walk-logs"
@@ -920,6 +927,7 @@ ai_tools_project_permissions__read_directory_acl_records() {
     printf "%s\\n" "${BASHPID}" > "${STANDIN_PID_FILE}"
     exec /usr/bin/python3 -I "${STANDIN_PROGRAM}"
 }'
+sed "s/^readonly _AI_TOOLS_SETGID__RECORD_TIME=.*/${record_time_line}/" "${TESTDIR}/setgid-stand-in" > "${TESTDIR}/setgid-stand-in-own-time"
 cat > "${TESTDIR}/stand-in.py" <<'STANDIN'
 import os, signal, time
 mode, requests_file = os.environ["STANDIN_MODE"], os.environ["STANDIN_REQUESTS"]
@@ -976,7 +984,9 @@ if [[ -x /usr/bin/python3 ]]; then
             "over-length|a record whose ACL text is over its length|its answer is over its length" \
             "silent|a reader that stops answering|${late}" "deaf|a reader that does not read its requests|${late}"; do
         IFS='|' read -r STANDIN_MODE mode_name want_reason <<< "${mode_row}"
-        compare_walks "${mode_name}" build_reader_tree "${TESTDIR}/setgid-stand-in" "${TESTDIR}/setgid-stubbed-without-reader"
+        stand_in_copy="${TESTDIR}/setgid-stand-in"
+        [[ "${want_reason}" != "${late}" ]] || stand_in_copy+="-own-time"
+        compare_walks "${mode_name}" build_reader_tree "${stand_in_copy}" "${TESTDIR}/setgid-stubbed-without-reader"
         want_pinned="first second third " want_count=1 want_stop="${walk_tree}/first"
         if [[ "${STANDIN_MODE}" == deaf ]]; then
             want_pinned=". first second third " want_count=0 want_stop="${walk_tree}"
@@ -989,8 +999,10 @@ if [[ -x /usr/bin/python3 ]]; then
         report_row "${mode_name}: its directory and each later one are pinned, under one warning naming it and why" "${status}" \
             "pinned [${WALK_PINNED}], counted [${WALK_PASSED_OVER}], ${WALK_RECORDS}"
         status=1 reader_pid="$(cat "${STANDIN_PID_FILE}")"
-        for (( attempt = 0; attempt < 50; attempt++ )); do
-            if [[ ! -d "/proc/${reader_pid}" ]]; then status=0; break; fi
+        # A process that ended and is not reaped yet has no command line, and one that took its PID has another.
+        for (( attempt = 0; attempt < 300; attempt++ )); do
+            reader_command="$(tr '\0' ' ' 2>/dev/null < "/proc/${reader_pid}/cmdline" || true)"
+            if [[ "${reader_command}" != *"${STANDIN_PROGRAM}"* ]]; then status=0; break; fi
             sleep 0.1
         done
         report_row "${mode_name}: its process is gone after the walk" "${status}" "PID ${reader_pid}"
