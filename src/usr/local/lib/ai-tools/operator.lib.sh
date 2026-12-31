@@ -188,7 +188,7 @@ ai_tools_operator__is_covered_by_allowlist() {
     local _ai_tools_operator__cover_excluded_name="${4:-_ai_tools_operator__cover_own_excluded}"
     local -n _ai_tools_operator__cover_allowed="${_ai_tools_operator__cover_allowed_name}"
     local -n _ai_tools_operator__cover_excluded="${_ai_tools_operator__cover_excluded_name}"
-    local -i _ai_tools_operator__cover_excluded_rc=0
+    local -i _ai_tools_operator__cover_excluded_status=0
     _ai_tools_operator__cover_allowed=(); _ai_tools_operator__cover_excluded=()
     declare -F ai_tools_conf__load_allowlist >/dev/null 2>&1 || return 1
     # The loader leaves both arrays empty where it refuses the file.
@@ -197,8 +197,8 @@ ai_tools_operator__is_covered_by_allowlist() {
     # Covered only when the matcher answered "not excluded" (1): an excluded path (0) and a match the library
     # could not make (any other status, MSG-V9S2) each leave the path uncovered.
     ai_tools_conf__is_path_excluded "${_ai_tools_operator__cover_path}" "${_ai_tools_operator__cover_excluded_name}" \
-        || _ai_tools_operator__cover_excluded_rc=$?
-    if (( _ai_tools_operator__cover_excluded_rc == 1 )); then
+        || _ai_tools_operator__cover_excluded_status=$?
+    if (( _ai_tools_operator__cover_excluded_status == 1 )); then
         for _ai_tools_operator__cover_directory in "${_ai_tools_operator__cover_allowed[@]}"; do
             [[ "${_ai_tools_operator__cover_path}" == "${_ai_tools_operator__cover_directory}" \
                 || "${_ai_tools_operator__cover_path}" == "${_ai_tools_operator__cover_directory}/"* ]] && return 0
