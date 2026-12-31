@@ -1046,8 +1046,6 @@ def read_directory_fields(path, opened):
         opened.append(fd)
     else:
         fd = open_under_root(project_root_fd, root, path, opened, READ_DIRECTORY)
-    if os.readlink(b"/proc/self/fd/%d" % fd) != path:
-        raise ValueError("the kernel names another path for the directory opened")
     st = os.fstat(fd)
     access_value = read_acl_value(fd, "system.posix_acl_access")
     default_value = read_acl_value(fd, "system.posix_acl_default")
@@ -1056,6 +1054,8 @@ def read_directory_fields(path, opened):
     text = format_acl_text(access, default)
     if len(text) > ACL_TEXT_LIMIT:
         raise ValueError("the ACL text is longer than %d characters" % ACL_TEXT_LIMIT)
+    if os.readlink(b"/proc/self/fd/%d" % fd) != path:
+        raise ValueError("the kernel names another path for the directory opened")
     return [b"d", b"%o" % stat.S_IMODE(st.st_mode), b"%d" % st.st_uid, b"%d" % st.st_gid, text.encode()]
 
 def answer(path):
@@ -1096,10 +1096,11 @@ while True:
 # The directory is reached as _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER reaches a path and then opened
 # for reading, since an `O_PATH` open succeeds on a directory the caller's own pin could not open, and every fact is
 # read from that one descriptor. The kernel's name for it is held equal to the path, the test
-# ai_tools_safe_paths__is_pinned_fd_at_path makes, so a root or an ancestor renamed since the reader started
-# is not answered for under its former path. The reader does not keep a request, a record or a descriptor past its
-# answer. It ends non-zero ahead of its first answer where <root> does not open or python3 does not run, and at the end
-# of stdin it exits 0, a request without its NUL left without an answer. `-I` as for the lstat reader.
+# ai_tools_safe_paths__is_pinned_fd_at_path makes, once those facts are read, so a directory, an ancestor or a root
+# renamed before then is not answered for under its former path. The reader closes each request's descriptors ahead
+# of its answer and releases a path at its next read of stdin. It ends non-zero ahead of its first answer where <root>
+# does not open or python3 does not run, and at the end of stdin it exits 0, a request without its NUL left
+# without an answer. `-I` as for the lstat reader.
 ai_tools_project_permissions__read_directory_acl_records() {
     exec /usr/bin/python3 -I -c \
         "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_DIRECTORY_ANSWERS}" "$1"
