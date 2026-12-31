@@ -12,8 +12,8 @@
 # (session-hook.sh session-start) sends a SETGID request over the handback socket. The handback path runs
 # IN ai_tools_handback_t (inherited from the daemon, no domain transition); the claim path runs as root
 # in the operator's sudo context. The agent that triggers it cannot read the registry, so the project path it passes is
-# UNTRUSTED: re-validated here against the same allow/exclude rules, and refused where it would start the walk inside
-# a directory the walk skips (ownership-and-hooks.rule.md, ref-section-y9z4).
+# UNTRUSTED: re-validated here against the allow/exclude rules the owner resolution read, and refused where it would
+# start the walk inside a directory the walk skips (ownership-and-hooks.rule.md, ref-section-y9z4).
 #
 # Owner-only directories are the exception: the operator sealed them, so they are left out of the agent's group,
 # the sandbox residue they carry is stripped, and their subtree is skipped with them -- see owner-only.lib.sh,
@@ -149,13 +149,12 @@ ai_tools_safe_paths__assert_outside_operator_config "${canonical}" "setgid norma
 # Resolve the operator that owns this project (operator.lib.sh); no owner -> exit without acting. The owner guard then
 # acts only on dirs the resolved operator or the sandbox account hold.
 ai_tools_operator__resolve_owner "${canonical}" || exit 0
-readonly ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}" PROJECTS_UID
+readonly PROJECTS_UID
 
-# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), the ONE parser the allowlist is read with --
-# end-of-line comments, and quotes for a path carrying a space or a literal '#'. REQUIRED like safe-paths.lib.sh:
-# the bare source under `set -e` aborts if it is missing, rather than leaving a bare filter that would mis-read an entry
-# ai-tools-chown reads correctly, so a path this walk skips is one the handback still acts on. Include-guarded. Loaded
-# ahead of the secret-name matcher, whose loader reads a '!' line with it.
+# Shared config library (conf.lib.sh), whose ai_tools_conf__is_path_excluded matches each directory of the walk
+# against the registry's exclusions, the match ai-tools-chown makes. REQUIRED like safe-paths.lib.sh: the bare source
+# under `set -e` aborts if it is missing, ahead of the first write. Include-guarded. Loaded ahead of the secret-name
+# matcher, whose loader reads a '!' line with it.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
 source /usr/local/lib/ai-tools/conf.lib.sh
 
@@ -192,13 +191,14 @@ _ai_tools_setgid__is_secret_path() {
 AI_TOOLS_LOG_OPERATOR="${PROJECTS_USER}"
 AI_TOOLS_LOG_PROJECT="${canonical}"
 
-declare -a allowed_directories=()
-# shellcheck disable=SC2034  # filled and read through its name by the conf.lib.sh loader and matcher
-declare -a exclusion_patterns=()
-# The one read every reader of the registry makes (ai_tools_conf__load_allowlist, conf.lib.sh). A file that cannot be
-# read, one whose exclusion the loader refuses (status 2), and one holding a line the grammar refuses (status 3) each
-# leave both arrays empty, so the project is not allowed.
-ai_tools_conf__load_allowlist "${ALLOWLIST}" allowed_directories exclusion_patterns || true
+# The registry as the owner resolution read it (ai_tools_operator__resolve_owner), which the whole walk decides from.
+# The arrays are copied and the published names are not counted or handed to the matcher: an operator.lib.sh
+# that does not publish them, which an install leaves beside this helper for a moment, copies as two empty arrays,
+# where a count of an unset name would end the helper under `set -u`. The project is then not allowed, and the run ends
+# without a walk.
+declare -a allowed_directories=("${AI_TOOLS_OPERATOR__RESOLVED_DIRECTORIES[@]}")
+# shellcheck disable=SC2034  # read through its name by the conf.lib.sh matcher
+declare -a exclusion_patterns=("${AI_TOOLS_OPERATOR__RESOLVED_EXCLUSIONS[@]}")
 
 # _is_excluded <abs-path>: 0 if covered by a '!' or '%' line (ai_tools_conf__is_path_excluded, conf.lib.sh -- the match
 # every reader of the registry makes).
