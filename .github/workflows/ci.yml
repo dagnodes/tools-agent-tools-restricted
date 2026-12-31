@@ -243,8 +243,8 @@ jobs:
     # podman emits an OCI spec an older crun rejects with "unknown version specified" at container create. The runc
     # drop-in in the step below answers that.
     runs-on: ubuntu-26.04
-    # Per leg.
-    timeout-minutes: 15
+    # Per leg. A leg takes from 9 to 15 minutes, by the runner it is given.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
