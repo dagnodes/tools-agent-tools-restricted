@@ -40,7 +40,7 @@ _dedup_path() {
     # so every new shell starts clean). `|| [[ -n ... ]]` keeps the last entry: tr leaves off the trailing newline.
     if [[ "${PATH_DEDUP_WARN-}" == "1" ]]; then
         local entry
-        while IFS= read -r entry || [[ -n "${entry}" ]]; do
+        while IFS= LC_ALL=C read -r entry || [[ -n "${entry}" ]]; do
             [[ -z "${entry}" || -d "${entry}" ]] && continue
             case ":${_PATH_DEDUP_WARNED-}:" in
                 *":${entry}:"*) continue ;;

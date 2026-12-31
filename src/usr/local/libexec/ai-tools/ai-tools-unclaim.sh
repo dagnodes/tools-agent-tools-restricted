@@ -316,7 +316,7 @@ _safe_unclaim() {
     { exec {fd}< "${path}"; } 2>/dev/null || return 1
     # %F ("regular empty file") is multi-word, so it must be the last field.
     read -r got_ident got_uid got_gid got_nlink got_ftype \
-        < <(stat -L -c '%d:%i %u %g %h %F' "/proc/self/fd/${fd}" 2>/dev/null) \
+        < <(LC_ALL=C stat -L -c '%d:%i %u %g %h %F' "/proc/self/fd/${fd}" 2>/dev/null) \
         || { exec {fd}<&-; return 1; }
     if [[ "${got_ident}" != "${expect_ident}" ]]; then exec {fd}<&-; return 1; fi
     ai_tools_safe_paths__is_pinned_fd_at_path "${fd}" "${path}" || { exec {fd}<&-; return 1; }
@@ -396,7 +396,7 @@ find "${expr[@]}" 2>/dev/null \
         declare -i hardlinked=0 rc=0
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
-        while IFS= read -r -d '' p; do
+        while IFS= LC_ALL=C read -r -d '' p; do
             _under_skip "${p}" && continue
             if _is_excluded "${p}" || _ai_tools_unclaim__is_secret_path "${p}"; then
                 [[ -d "${p}" ]] && skip+=("${p}")
@@ -438,7 +438,7 @@ if [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
     declare -a gskip=()
     _under_gskip() { local q; for q in "${gskip[@]:-}"; do
         [[ -n "${q}" && ( "$1" == "${q}" || "$1" == "${q}/"* ) ]] && return 0; done; return 1; }
-    while IFS= read -r -d '' p; do
+    while IFS= LC_ALL=C read -r -d '' p; do
         _under_gskip "${p}" && continue
         if _is_excluded "${p}" || _ai_tools_unclaim__is_secret_path "${p}"; then
             [[ -d "${p}" ]] && gskip+=("${p}")

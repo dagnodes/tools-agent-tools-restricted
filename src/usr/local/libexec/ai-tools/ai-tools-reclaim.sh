@@ -133,7 +133,7 @@ declare -a expr=( "${canonical}" -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]
 # confirms ONCE for the whole set -- ai-tools-chown --yes then applies each path without re-asking (one question,
 # not one per .git object). The sample carries owner/group/mode columns so what is about to change is visible up front.
 declare -a paths=()
-while IFS= read -r -d '' path; do
+while IFS= LC_ALL=C read -r -d '' path; do
     paths+=("${path}")
 done < <(find "${expr[@]}" 2>/dev/null)
 
@@ -187,7 +187,7 @@ _fold_child_messages() {
     local -a messages=()
     local -A seen=()
     [[ -n "${1-}" ]] || return 0
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         [[ -n "${line}" ]] || continue
         if [[ -z "${pending}" && "${line}" =~ ^MSG-[A-Z][0-9][A-Z][0-9]$ ]]; then
             pending="${line}"; continue

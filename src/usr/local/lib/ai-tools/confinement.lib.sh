@@ -309,7 +309,7 @@ ai_tools_confinement__read_session_context() {
         exec {create_descriptor}>&-
         printf 'write-failed\n' >&2; return 1
     fi
-    IFS= read -r -d '' kernel_answer <&"${create_descriptor}" 2>/dev/null || kernel_answer=""
+    IFS= LC_ALL=C read -r -d '' kernel_answer <&"${create_descriptor}" 2>/dev/null || kernel_answer=""
     exec {create_descriptor}>&-
     [[ -n "${kernel_answer}" ]] || { printf 'read-failed\n' >&2; return 1; }
     printf '%s\n' "${kernel_answer}"

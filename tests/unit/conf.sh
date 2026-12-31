@@ -2668,4 +2668,122 @@ else
     skip "exclusion line" "the installed conf.lib.sh predates ai_tools_conf__format_exclusion_line"
 fi
 
+# ── A registry line after one that ends in an incomplete character ─────────────────────────────────────────────────
+# Under a UTF-8 locale a bare `read` joins a line ending in an incomplete multibyte character with the next
+# (shellcheck.rule.md, ref-section-c3u9), so a comment saved in a legacy encoding hid the line under it. Each row loads
+# the library in a shell started under the locale, over a registry of its own; the same registry under the C locale is
+# the control.
+section "conf: a registry line after one ending in an incomplete character"
+listing_byte="$(printf '\303')"
+# with_library <locale> <function> <arg...>: one function of the installed library, called in a shell started
+# under <locale>.
+with_library() {
+    # shellcheck disable=SC2016  # the inner bash expands these
+    LC_ALL="$1" bash -c 'source "$1"; shift; "$@"' _ "${LIB}" "${@:2}"
+}
+# is_registry_excluded <registry> <path>: load the registry and ask whether an exclusion covers the path; 9
+# where the registry does not load. Exported, so with_library's shell has it.
+is_registry_excluded() {
+    # shellcheck disable=SC2034  # filled and read through their names
+    local -a listed=() excluded=()
+    ai_tools_conf__load_allowlist "$1" listed excluded || return 9
+    ai_tools_conf__is_path_excluded "$2" excluded
+}
+export -f is_registry_excluded
+# write_registry <file> <line...>: the format marker and the lines.
+write_registry() { printf '%s\n' "# ai-tools-project-registry-format: 1.0" "${@:2}" > "$1"; }
+# holds_registry_line <file> <line>: the file holds <line>, whatever its indent, read apart from the library.
+holds_registry_line() { LC_ALL=C sed 's/^ *//' "$1" > "$1.lines"; LC_ALL=C grep -qxF -- "$2" "$1.lines"; }
+# drive_registry_rows <label> <locale>: four registries of their own, their rows named under <label>, each call made
+# under <locale>. A row on what a write leaves also asserts the write's own change, so a write that did not run fails
+# it.
+drive_registry_rows() {
+    local label="$1" locale="$2" dir="${TESTDIR}/listing-registry-$2" project reg rc written
+    project="${dir}/project"; reg="${dir}/registry"
+    mkdir -p "${project}/private" "${project}/other" "${dir}/a-${listing_byte}" "${dir}/z"
+
+    write_registry "${reg}" "@ ${project} # note${listing_byte}" "! ${project}/private"
+    rc=0; with_library "${locale}" is_registry_excluded "${reg}" "${project}/private" 2>/dev/null || rc=$?
+    report_row "${label}: the exclusion under a comment is loaded and covers its path" "${rc}" "status ${rc}"
+
+    cp "${reg}" "${reg}.before"
+    rc=0; with_library "${locale}" ai_tools_conf__allowlist_add "${reg}" "${project}/private" >/dev/null 2>&1 || rc=$?
+    report_row "${label}: an add of the excluded path returns 2" "$(( rc != 2 ))" "status ${rc}"
+    (( rc == 2 )) && rc=0 || rc=1
+    cmp -s "${reg}" "${reg}.before" || rc=1
+    report_row "${label}: the refused add leaves the registry byte for byte" "${rc}" "$(cat "${reg}")"
+
+    write_registry "${reg}" "@ ${dir}/z"
+    rc=0; with_library "${locale}" ai_tools_conf__allowlist_add "${reg}" "${dir}/a-${listing_byte}" >/dev/null 2>&1 || rc=$?
+    report_row "${label}: an add of a path ending in the byte, ahead of another entry, returns 0" "${rc}" "status ${rc}"
+    rc=0; with_library "${locale}" is_registry_excluded "${reg}" "${dir}/z" 2>/dev/null || rc=$?
+    written=0; holds_registry_line "${reg}" "@ ${dir}/a-${listing_byte}" || written=1
+    report_row "${label}: the registry the add wrote loads" "$(( rc != 1 || written ))" \
+        "status ${rc}, want 1, loaded and not excluded; $(cat "${reg}")"
+
+    write_registry "${reg}" "@ ${project}" "@ ${project}/other # note${listing_byte}" "! ${project}/private"
+    rc=0; with_library "${locale}" ai_tools_conf__allowlist_remove "${reg}" "${project}/other" >/dev/null 2>&1 || rc=$?
+    report_row "${label}: a remove of the entry whose comment ends in the byte returns 0" "${rc}" "status ${rc}"
+    written=0; ! LC_ALL=C grep -qF -- "${project}/other" "${reg}" || written=1
+    rc="${written}"; holds_registry_line "${reg}" "! ${project}/private" || rc=1
+    report_row "${label}: the remove keeps the exclusion's line in the file" "${rc}" "$(cat "${reg}")"
+    rc=0; with_library "${locale}" is_registry_excluded "${reg}" "${project}/private" 2>/dev/null || rc=$?
+    report_row "${label}: after the remove the exclusion covers its path" "$(( rc != 0 || written ))" "status ${rc}; $(cat "${reg}")"
+}
+if select_utf8_locale utf8_locale "the registry's line rows"; then
+    drive_registry_rows "read under a UTF-8 locale" "${utf8_locale}"
+    drive_registry_rows "control, read under C" C
+fi
+
+# ── A KEY=value line after one that ends in an incomplete character ────────────────────────────────────────────────
+# The registry rows' state in a `KEY=value` file: a comment ending so hid the setting on the next line, and a write
+# of the key whose own line ends so deleted it. The entrypoint requirement is read through the predicate the launch
+# asks, from a root-owned file, since an absent key reads as not required.
+section "conf: a KEY=value line after one ending in an incomplete character"
+# print_after_read <file> <key>: the value ai_tools_conf__read sets, at its status. Exported for with_library's shell.
+print_after_read() { local rc=0; ai_tools_conf__read "$1" "$2" || rc=$?; printf '%s' "${ai_tools_conf__value}"; return "${rc}"; }
+# print_mentioned_keys <file>: the keys ai_tools_conf__read_keys lists, on one line. Exported likewise.
+print_mentioned_keys() { local -a mentioned=(); ai_tools_conf__read_keys mentioned "$1" && printf '%s' "${mentioned[*]}"; }
+# is_verify_required <operator-conf>: the entrypoint requirement as the launch reads it. Exported likewise.
+is_verify_required() {
+    # shellcheck source=/dev/null
+    source "${VERIFY_LIB}" || return 9
+    AI_TOOLS_OPERATOR_CONF="$1" ai_tools_entrypoint_verify__is_required
+}
+export -f print_after_read print_mentioned_keys is_verify_required
+export VERIFY_LIB="${LIB%/*}/entrypoint-verify.lib.sh"
+# drive_key_value_rows <label> <locale>: files of their own, their rows named under <label>, each call made
+# under <locale>.
+drive_key_value_rows() {
+    local label="$1" locale="$2" dir="${TESTDIR}/listing-kv-$2" file rc value written
+    mkdir -p "${dir}"; file="${dir}/operator.conf"
+    printf '%s\n' "# note${listing_byte}" AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY=yes "K=v  # c${listing_byte}" NEXT=1 > "${file}"
+    chmod 0644 "${file}"
+    rc=0; value="$(with_library "${locale}" print_after_read "${file}" AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY)" || rc=$?
+    [[ "${value}" == yes ]] || rc=1
+    report_row "${label}: the setting under a comment is read" "${rc}" "status ${rc}, '${value}'"
+    rc=0; with_library "${locale}" is_verify_required "${file}" 2>/dev/null || rc=$?
+    report_row "${label}: the entrypoint requirement under a comment is in force" "${rc}" "status ${rc}"
+    rc=0; value="$(with_library "${locale}" print_mentioned_keys "${file}")" || rc=$?
+    [[ "${value}" == "AI_TOOLS_REQUIRE_ENTRYPOINT_VERIFY K NEXT" ]] || rc=1
+    report_row "${label}: every key is listed" "${rc}" "${value}"
+
+    rc=0; with_library "${locale}" ai_tools_conf__set_key "${file}" K new >/dev/null 2>&1 || rc=$?
+    value="$(with_library C print_after_read "${file}" K)" || rc=1
+    [[ "${value}" == new ]] || rc=1
+    written="${rc}"
+    report_row "${label}: the written key reads back" "${rc}" "'${value}'"
+    rc="${written}"; [[ "$(LC_ALL=C grep -cxF NEXT=1 "${file}")" == 1 ]] || rc=1
+    report_row "${label}: the write keeps the setting after it, on one line" "${rc}" "$(cat "${file}")"
+
+    printf '%s\n' D=a "# c${listing_byte}" D=b > "${file}"
+    rc=0; value="$(with_library "${locale}" print_after_read "${file}" D)" || rc=$?
+    [[ "${value}" == b ]] || rc=1
+    report_row "${label}: of two assignments the later is read" "${rc}" "'${value}'"
+}
+if select_utf8_locale utf8_locale "the KEY=value line rows"; then
+    drive_key_value_rows "read under a UTF-8 locale" "${utf8_locale}"
+    drive_key_value_rows "control, read under C" C
+fi
+
 finish

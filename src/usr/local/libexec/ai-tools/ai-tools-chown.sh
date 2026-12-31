@@ -235,7 +235,7 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
             # file outside the tree. A directory legitimately has nlink >= 2 (its own '.' plus each child's '..'),
             # so that guard is for files.
             read -r expect_ident nlink ftype \
-                < <(stat -c '%d:%i %h %F' "${canonical}" 2>/dev/null) || exit 0
+                < <(LC_ALL=C stat -c '%d:%i %h %F' "${canonical}" 2>/dev/null) || exit 0
             is_dir=false
             case "${ftype}" in
                 "regular file"|"regular empty file") [[ "${nlink}" -eq 1 ]] || exit 0 ;;
@@ -324,7 +324,7 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
             # One stat of the pinned inode supplies every fact the decision rests on. The type goes last because `%F`
             # can span several words ("regular empty file"), which `read` gathers into its final variable.
             read -r got_ident got_nlink got_owner got_mode got_ftype \
-                < <(stat -L -c '%d:%i %h %U:%G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
+                < <(LC_ALL=C stat -L -c '%d:%i %h %U:%G %a %F' "/proc/self/fd/${fd}" 2>/dev/null) \
                 || { exec {fd}<&-; exit 0; }
             case "${got_ftype}" in
                 "regular file"|"regular empty file") ${is_dir} && { exec {fd}<&-; exit 0; } ;;

@@ -485,7 +485,7 @@ render_label_report() {
     labelled=0 stale=0 incomplete=0 copied=0
     declare -gA agent_label_outcome=() agent_label_reason=() agent_label_names_reason=()
     [[ -n "$1" ]] || return 0
-    while read -r verdict subject detail wanted; do
+    while LC_ALL=C read -r verdict subject detail wanted; do
         case "${verdict}" in
             ok)    labelled=$(( labelled + 1 ))
                    say "labelled: ${subject}"

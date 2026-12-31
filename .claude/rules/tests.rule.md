@@ -155,6 +155,16 @@ assertion that no refusal of some kind fired, or a skip that steps aside for an 
 closed by construction, the grep names each code instead — `wrapper.sh`'s `gate_refused` names each code the launch gate
 can raise.
 
+## How a test selects a locale
+
+A row whose subject depends on a UTF-8 locale takes it from `select_utf8_locale` (`lib/harness.sh`), which assigns
+`C.UTF-8` or an installed English UTF-8 locale and skips the row where the host has neither, under strict as well. A row
+about a program's translated output takes `select_translated_stat`, which assigns an English locale and a `LANGUAGE`
+value under which the installed `stat` prints translated type names, since gettext ignores `LANGUAGE` under `C.UTF-8`;
+it skips where no translation is installed. A skipped row leaves the run green, so the evidence that it ran is its
+`PASS` line. Each such row runs the same fixture under `LC_ALL=C` as its control, and `report_row` prints
+the assertion's name alone on the result line, so a reader of a transcript matches it whole.
+
 ## How a test names a command
 
 A test names an `ai-tools` command by a **key** that `lib/cli-spelling.sh` turns into the tokens the deployed CLI
@@ -1734,14 +1744,16 @@ that on any host, and a control asserts the reader matched a rule before the two
 
 `pipefail-readers.sh` holds the shipped scripts and the test tree to the early-exit reader rule
 [ref-section-d9x2](shellcheck.rule.md#ref-section-d9x2) and to the collector reader rule
-[ref-section-u5t7](records.rule.md#ref-section-u5t7) through `tests/lib/pipefail-readers.py`, which reads shell source
-for an early-exit reader after a pipe and for a `wait` that reads a process substitution's exit status. A fixture
-for each proves the scanner on every shape it reports and every one it leaves alone: a `wait` whose status `|| true`
-discards, one for a `&` job and one for a `coproc` are not reported. The scanner reads text and not control flow,
-and its header lists what it does not follow, a PID handed to a function among them, so a clean report bounds the shapes
-it names and is not a proof. Over the tree the scanner must report the `wait` in `ai_tools_records_base__read_collector`
-and the one in `system layout reconcile`'s deadline loop, once each, which is the control that it read the tree
-for the shape, and no other. A walk or a scan that did not complete fails the file.
+[ref-section-u5t7](records.rule.md#ref-section-u5t7), and the shipped scripts alone to the NUL-delimited read's locale
+[ref-section-c3u9](shellcheck.rule.md#ref-section-c3u9), through `tests/lib/pipefail-readers.py`, which reads shell
+source for an early-exit reader after a pipe, for a `wait` that reads a process substitution's exit status,
+and for a `read` with `-d ''` and no `LC_ALL=C` among its own assignments. A fixture for each proves the scanner
+on every shape it reports and every one it leaves alone: a `wait` whose status `|| true` discards, one for a `&` job
+and one for a `coproc` are not reported. The scanner reads text and not control flow, and its header lists what it
+does not follow, a PID handed to a function among them, so a clean report bounds the shapes it names and is not a proof.
+Over the tree the scanner must report the `wait` in `ai_tools_records_base__read_collector` and the one
+in `system layout reconcile`'s deadline loop, once each, which is the control that it read the tree for the shape,
+and no other. A walk or a scan that did not complete fails the file.
 
 **`integration`** — checks that need a completed install and the running system (`perms.sh`, `wrapper.sh`, `hooks.sh`,
 `symlink-helper.sh`, `entrypoint-pin.sh`, `handback.sh`, `cli.sh`, `cli-flags.sh`, `cli-state-machine.sh`,

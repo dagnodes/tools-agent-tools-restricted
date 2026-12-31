@@ -362,7 +362,7 @@ migrate_provider_lists() {
     local verdict key old new
     (( _providers_loaded )) && declare -F ai_tools_providers__migrate_kinds >/dev/null 2>&1 || return 0
     [[ -f "${AI_TOOLS_OPERATOR_CONF}" ]] || return 0
-    while IFS=$'\t' read -r verdict key old new; do
+    while IFS=$'\t' LC_ALL=C read -r verdict key old new; do
         case "${verdict}" in
             backup)    log "provider names: the file as it was is saved as ${key}" ;;
             rewritten) log "provider names: ${key} [${old// /, }] -> [${new// /, }] in ${AI_TOOLS_OPERATOR_CONF}" ;;

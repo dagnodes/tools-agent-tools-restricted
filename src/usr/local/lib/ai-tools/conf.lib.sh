@@ -234,7 +234,7 @@ ai_tools_conf__read() {
     _ai_tools_conf__value_quoted=0
     [[ -f "${file}" && -r "${file}" ]] || return 2
     content="$(cat -- "${file}" 2>/dev/null)" || return 2
-    while IFS= read -r line; do
+    while IFS= LC_ALL=C read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
         [[ -z "${line}" || "${line}" == '#'* || "${line}" != *=* ]] && continue
         key="${line%%=*}"
@@ -682,7 +682,7 @@ ai_tools_conf__find_first_unheld_directory() {
                     printf '%s' "${next}"; return 0
                 fi
                 (( ++expansions <= 40 )) || return 2
-                IFS= read -r -d '' target < <(readlink -z -- "${next}" 2>/dev/null) || return 2
+                IFS= LC_ALL=C read -r -d '' target < <(readlink -z -- "${next}" 2>/dev/null) || return 2
                 [[ "${target}" != /* ]] || reached=/
                 _ai_tools_conf__split_path_components target_components "${target}"
                 remaining_components=("${target_components[@]+"${target_components[@]}"}"
@@ -949,7 +949,7 @@ ai_tools_conf__read_keys() {
     local _ai_tools_conf__keys_file="$2" _ai_tools_conf__keys_line _ai_tools_conf__keys_key
     _ai_tools_conf__keys_out=()
     [[ -r "${_ai_tools_conf__keys_file}" ]] || return 1
-    while IFS= read -r _ai_tools_conf__keys_line || [[ -n "${_ai_tools_conf__keys_line}" ]]; do
+    while IFS= LC_ALL=C read -r _ai_tools_conf__keys_line || [[ -n "${_ai_tools_conf__keys_line}" ]]; do
         _ai_tools_conf__keys_line="${_ai_tools_conf__keys_line#"${_ai_tools_conf__keys_line%%[![:space:]]*}"}"  # strip leading whitespace
         if [[ "${_ai_tools_conf__keys_line}" == \#* ]]; then
             _ai_tools_conf__keys_line="${_ai_tools_conf__keys_line#\#}"  # a commented default is still a mention
@@ -1053,7 +1053,7 @@ ai_tools_conf__set_list() {
 _ai_tools_conf__write_line() {
     local file="$1" key="$2" new_line="$3" tmp line number=0 live=0 commented=0 target
     if [[ -f "${file}" ]]; then
-        while IFS= read -r line || [[ -n "${line}" ]]; do
+        while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
             number=$(( number + 1 ))
             if [[ "${line}" =~ ^[[:space:]]*${key}[[:space:]]*= ]]; then
                 live="${number}"
@@ -1072,7 +1072,7 @@ _ai_tools_conf__write_line() {
     tmp="$(mktemp 2>/dev/null)" || return 1
     if [[ -f "${file}" ]]; then
         number=0
-        while IFS= read -r line || [[ -n "${line}" ]]; do
+        while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
             number=$(( number + 1 ))
             if (( number == target )); then printf '%s\n' "${new_line}"; else printf '%s\n' "${line}"; fi
         done < "${file}" > "${tmp}"
@@ -1146,7 +1146,7 @@ _ai_tools_conf__parse_registry_marker() {
 ai_tools_conf__read_registry_format() {
     local file="$1" line
     [[ -f "${file}" && -r "${file}" ]] || return 1
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         if _ai_tools_conf__parse_registry_marker "${line}"; then
             printf '%s' "${ai_tools_conf__value}"
             return 0
@@ -1387,7 +1387,7 @@ ai_tools_conf__validate_registry() {
             ai_tools_conf__warn MSG-C6P5 "registry scan incomplete -- ${file}: the control-byte scan exited with statuses ${nul_status:-unknown} (tr, grep); no entry in this file allows a path until it can be read"
             return 1 ;;
     esac
-    while [[ -z "${fault}" ]] && { IFS= read -r line || [[ -n "${line}" ]]; }; do
+    while [[ -z "${fault}" ]] && { IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; }; do
         number=$(( number + 1 ))
         _ai_tools_conf__classify_registry_line "${line}" "${grammar}"
         fault="${_ai_tools_conf__line_fault}"
@@ -1591,7 +1591,7 @@ ai_tools_conf__load_allowlist() {
     ai_tools_conf__validate_registry "${_ai_tools_conf__load_file}" "${_ai_tools_conf__load_grammar}" \
         "${_ai_tools_conf__load_read_path}" || _ai_tools_conf__load_status=$?
     while (( _ai_tools_conf__load_status == 0 )) \
-            && { IFS= read -r _ai_tools_conf__load_line || [[ -n "${_ai_tools_conf__load_line}" ]]; }; do
+            && { IFS= LC_ALL=C read -r _ai_tools_conf__load_line || [[ -n "${_ai_tools_conf__load_line}" ]]; }; do
         ai_tools_conf__parse_path_entry "${_ai_tools_conf__load_line}" || continue
         _ai_tools_conf__load_entry="${ai_tools_conf__value}"
         _ai_tools_conf__load_kind="${ai_tools_conf__kind}"
@@ -1745,7 +1745,7 @@ _ai_tools_conf__read_lines_naming() {
         return 1
     fi
     _ai_tools_conf__naming_want="$(_ai_tools_conf__normalize_allowlist_path "$2")"
-    while IFS= read -r _ai_tools_conf__naming_line || [[ -n "${_ai_tools_conf__naming_line}" ]]; do
+    while IFS= LC_ALL=C read -r _ai_tools_conf__naming_line || [[ -n "${_ai_tools_conf__naming_line}" ]]; do
         ai_tools_conf__parse_path_entry "${_ai_tools_conf__naming_line}" || continue
         _ai_tools_conf__naming_entry="${ai_tools_conf__value}"
         [[ "$(_ai_tools_conf__normalize_allowlist_path "${_ai_tools_conf__naming_entry}")" == "${_ai_tools_conf__naming_want}" ]] || continue
@@ -2233,7 +2233,7 @@ _ai_tools_conf__read_registry_lines() {
     local _ai_tools_conf__lines_file="$1" _ai_tools_conf__lines_line _ai_tools_conf__lines_entry _ai_tools_conf__lines_kind
     _ai_tools_conf__lines_kinds=(); _ai_tools_conf__lines_paths=(); _ai_tools_conf__lines_raws=()
     _ai_tools_conf__lines_written=(); _ai_tools_conf__lines_comments=()
-    while IFS= read -r _ai_tools_conf__lines_line || [[ -n "${_ai_tools_conf__lines_line}" ]]; do
+    while IFS= LC_ALL=C read -r _ai_tools_conf__lines_line || [[ -n "${_ai_tools_conf__lines_line}" ]]; do
         ai_tools_conf__parse_path_entry "${_ai_tools_conf__lines_line}" || continue
         _ai_tools_conf__lines_entry="${ai_tools_conf__value}"
         _ai_tools_conf__lines_written+=("${_ai_tools_conf__lines_entry}"); _ai_tools_conf__lines_comments+=("${_ai_tools_conf__entry_comment}")
@@ -2442,7 +2442,7 @@ ai_tools_conf__plan_registry_migration() {
     done
     printf 'marker\t0\t%s\n' "$(ai_tools_conf__get_registry_marker)"
     number=0
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= LC_ALL=C read -r line || [[ -n "${line}" ]]; do
         number=$(( number + 1 ))
         if ! ai_tools_conf__parse_path_entry "${line}"; then
             [[ "${line}" == *[![:space:]]* ]] && printf 'drop\t%s\t%s\n' "${number}" "${line}"

@@ -557,11 +557,11 @@ declare -i applied=0 walk_status=0
         declare root_thirdparty=false root_left_status=0 listing_end="" listing_error=""
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
-        while IFS= read -r -d '' p; do
+        while IFS= LC_ALL=C read -r -d '' p; do
             if [[ "${p}" != /* ]]; then
                 if [[ "${p}" == end ]]; then
-                    IFS= read -r -d '' listing_end || listing_end=""
-                    IFS= read -r -d '' listing_error || listing_error=""
+                    IFS= LC_ALL=C read -r -d '' listing_end || listing_end=""
+                    IFS= LC_ALL=C read -r -d '' listing_error || listing_error=""
                 fi
                 break
             fi
@@ -692,11 +692,11 @@ elif ${WITH_GIT} && [[ -d "${gitdir}" ]] && ! _is_excluded "${gitdir}"; then
     declare -i git_owneronly=0 git_thirdparty=0 grc=0 git_left_entry=0 git_left_unread=0 git_kept_entry=0 git_kept_unread=0
     declare -i git_failed=0
     git_listing_end="" git_listing_error=""
-    while IFS= read -r -d '' p; do
+    while IFS= LC_ALL=C read -r -d '' p; do
         if [[ "${p}" != /* ]]; then
             if [[ "${p}" == end ]]; then
-                IFS= read -r -d '' git_listing_end || git_listing_end=""
-                IFS= read -r -d '' git_listing_error || git_listing_error=""
+                IFS= LC_ALL=C read -r -d '' git_listing_end || git_listing_end=""
+                IFS= LC_ALL=C read -r -d '' git_listing_error || git_listing_error=""
             fi
             break
         fi

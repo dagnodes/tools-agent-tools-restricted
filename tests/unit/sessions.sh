@@ -367,4 +367,44 @@ for populated in 0 1; do
 done
 rm -rf "${unit}"
 
+# ── A cgroup listed after a name that ends in an incomplete character ───────────────────────────────────────────────
+# Under a UTF-8 locale a bare `read` joins a line ending in an incomplete multibyte character with the next
+# (shellcheck.rule.md, ref-section-c3u9). The account names the cgroups in its own slice, so one whose name ends
+# in the byte 0xc3 and holds a task, listed ahead of a live unit, joins the two into a path that does not exist,
+# and the reading was `none` with both live. The rows read the checkout's library, in a shell started under the locale,
+# over a slice of their own; the same slice under the C locale is the control.
+section "a cgroup listed after a name ending in an incomplete character"
+listing_lib="${ROOT}/src/usr/local/lib/ai-tools/sessions.lib.sh"
+[[ -r "${listing_lib}" ]] || listing_lib="${LIB}"
+listing_mount="${TESTDIR}/listing-cgroup2"; listing_slice="${listing_mount}/user.slice/user-4242.slice"
+listing_first="${listing_slice}/a-$(printf '\303')"
+mk_cgroup "${listing_mount}/user.slice"; mk_cgroup "${listing_slice}"
+mk_cgroup "${listing_first}" 201; mk_cgroup "${listing_slice}/b.scope" 202
+chmod -R a+rX "${listing_mount}"
+# read_listing <locale> <function> <arg...>: one function of the library, its mount reader aimed at the fixture.
+read_listing() {
+    # shellcheck disable=SC2016  # the inner bash expands these
+    LC_ALL="$1" bash -c 'source "$1"; listing_mount="$2"; shift 2
+        ai_tools_sessions__read_cgroup2_mount() { printf "%s" "${listing_mount}"; }
+        shopt -s dotglob nullglob; "$@"' _ "${listing_lib}" "${listing_mount}" "${@:2}"
+}
+# drive_listing_rows <label> <locale>: the rows named under <label>, each read made under <locale>.
+drive_listing_rows() {
+    local label="$1" locale="$2" status
+    status=0
+    cmp -s <(read_listing "${locale}" _ai_tools_sessions__list_session_cgroups "${listing_slice}" "${listing_slice}/none") \
+        <(printf '%s\n' "${listing_first}" "${listing_slice}/b.scope") || status=1
+    report_row "${label}: fixture: the walk prints the byte-ending cgroup and then b.scope" "${status}"
+    read_listing "${locale}" ai_tools_sessions__list_live_cgroups 4242 > "${TESTDIR}/listing.live" || true
+    status=0; LC_ALL=C grep -qxF -- "${listing_slice}/b.scope" "${TESTDIR}/listing.live" || status=1
+    report_row "${label}: the live b.scope is listed" "${status}" "$(cat "${TESTDIR}/listing.live")"
+    status=0; [[ "$(read_listing "${locale}" _ai_tools_sessions__read_live_session_state_for_uid 4242)" == live ]] || status=1
+    report_row "${label}: the session state reads live" "${status}" \
+        "$(read_listing "${locale}" _ai_tools_sessions__read_live_session_state_for_uid 4242)"
+}
+if select_utf8_locale utf8_locale "the session reader's listing rows"; then
+    drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
+    drive_listing_rows "control, listed under C" C
+fi
+
 finish

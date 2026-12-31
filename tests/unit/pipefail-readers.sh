@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # tests/unit/pipefail-readers.sh
-# Hermetic check that no script pipes a producer into a reader that exits early (ref-section-d9x2), and that no script
-# but the two the records rule names reads a process substitution's exit status with `wait` (ref-section-u5t7).
+# Hermetic check that no script pipes a producer into a reader that exits early (ref-section-d9x2), that no script
+# but the two the records rule names reads a process substitution's exit status with `wait` (ref-section-u5t7),
+# and that no shipped script reads a NUL-delimited listing under the caller's locale (ref-section-c3u9).
 #
 # The gap this closes: under `pipefail` such a pipeline returns non-zero on input that matched, and bash returns -1
 # or 127 from such a `wait` for a collector that exited 0, each on a schedule the host decides, so either shape passes
-# review, ShellCheck and a quiet test run. tests/lib/pipefail-readers.py reads shell source for both, and this file
-# holds the scripts under src/, selinux/, packaging/, tools/ and tests/, install.sh and the workflows' `run:` blocks
-# to its report.
+# review, ShellCheck and a quiet test run. The third loses an entry of a listing without a status, on a name a test tree
+# does not hold. tests/lib/pipefail-readers.py reads shell source for each, and this file holds the scripts under src/,
+# selinux/, packaging/, tools/ and tests/, install.sh and the workflows' `run:` blocks to its report.
 #
 # Three sections. The first pins the mechanism the reader rule rests on, with a producer that prints more than a pipe
 # holds, so the result does not depend on the host's load; the lost status has no such row, since losing one takes
@@ -255,6 +256,62 @@ else
     fail "the scanner's report over the here-document fixture (rc=${rc}) is not the expected one: $(tr '\n' '|' <<<"${report}")"
 fi
 
+# A NUL-delimited `read` without LC_ALL=C among its own assignments. The first four are the forms a walk takes;
+# the prefix elsewhere, on the producer or in the function around the read, does not hold it. No line has a `read`
+# as a pipe's stage, which the early-exit rule reports.
+nul_reads="${TESTDIR}/nul-reads.sh"
+cat > "${nul_reads}" <<'FIXTURE'
+#!/usr/bin/env bash
+IFS= read -r -d '' first
+IFS= read -r -d '' first < "${listing}"
+LC_ALL=C find . -print0 | while IFS= read -r -d '' path; do :; done
+while IFS= read -r -d '' path; do :; done < <(find . -print0)
+walk() { local LC_ALL=C; IFS= read -r -d '' first; }
+walk() { IFS= read -rd "" first; }
+IFS= LC_ALL=C.UTF-8 read -r -d '' first
+if ! IFS=$'\t' \
+    read -r -u "${fd}" -d '' first second; then :; fi
+bash -c 'IFS= read -r -d "" first'
+answer="$(IFS= read -r -p "$(prompt "${name}")" -d '' first; printf '%s' "${first}")"
+IFS= read -r -d '' first # the operator's file
+IFS= LC_ALL=C read -r -d '' first # the operator's file
+IFS= LC_ALL=C read -r -d '' first
+IFS= LC_ALL=C read -r -d '' first < "${listing}"
+find . -print0 | while IFS= LC_ALL=C read -r -d '' path; do :; done
+while IFS= LC_ALL=C read -r -d '' path; do :; done < <(find . -print0)
+{ IFS= LC_ALL=C read -r -d '' status && IFS= LC_ALL=C read -r -d '' message; } < "${listing}"
+LC_ALL=C read -r -d '' program <<'TEXT' || true
+IFS= read -r -d '' first
+TEXT
+IFS= read -r line
+IFS= read -r -d , field
+read -r -p "-d ''" answer
+printf '%s\n' read -d '' first
+expect_trace "$(name 1)" read "kill $(name 2)" read
+printf '%s\n' "IFS= read -r -d '' first"
+# IFS= read -r -d '' first
+mapfile -d '' -t paths < "${listing}"
+FIXTURE
+expected="2 nul-read
+3 nul-read
+4 nul-read
+5 nul-read
+6 nul-read
+7 nul-read
+8 nul-read
+10 nul-read
+11 nul-read
+12 nul-read
+13 nul-read"
+rc=0; report="$(python3 "${SCANNER}" "${nul_reads}")" || rc=$?
+got="$(sed -n 's/^[^:]*:\([0-9]*\): \([^:]*\):.*/\1 \2/p' <<<"${report}")"
+if (( rc == 1 )) && [[ "${got}" == "${expected}" ]]; then
+    pass "the scanner reports a NUL-delimited read without the C locale of its own: alone, from a redirection, in a loop fed by a pipe or a process substitution, under a function's own LC_ALL, in another spelling, under another locale, continued, in a bash -c body, in a substitution, ahead of a comment holding a quote"
+    pass "and leaves alone each of those with LC_ALL=C on the read, an end-record read, a here-document's text, a line read, another delimiter, quoted text, mapfile"
+else
+    fail "the scanner's report over the NUL-read fixture (rc=${rc}) is not the expected one: $(tr '\n' '|' <<<"${report}")"
+fi
+
 clean="${TESTDIR}/clean.sh"
 # shellcheck disable=SC2016  # the fixture's own expansions, written as text
 printf '%s\n' '#!/usr/bin/env bash' 'out="$(producer)" || out=""' 'grep -q needle <<<"${out}"' > "${clean}"
@@ -336,7 +393,7 @@ if (( rc != 0 )); then
     finish; exit 1
 fi
 files=()
-while IFS= read -r -d '' path; do
+while IFS= LC_ALL=C read -r -d '' path; do
     if [[ "${path}" != *.sh && "${path}" != *.yml ]]; then
         IFS= read -r first_line < "${ROOT}/${path}" 2>/dev/null || first_line=""
         [[ "${first_line}" =~ ^'#!'.*[/[:space:]](ba)?sh([[:space:]]|$) ]] || continue
@@ -362,7 +419,7 @@ readonly -a KEPT_WAITS=(
 )
 rc=0; report="$(cd "${ROOT}" && python3 "${SCANNER}" "${files[@]}" 2>"${TESTDIR}/scanner.err")" || rc=$?
 if (( rc == 1 )) && [[ -n "${report}" ]]; then
-    reader_findings=0
+    reader_findings=0 nul_read_findings=0
     vanished=()
     declare -A wait_counts=()
     while IFS= read -r finding; do
@@ -379,6 +436,11 @@ if (( rc == 1 )) && [[ -n "${report}" ]]; then
             if [[ " ${KEPT_WAITS[*]} " != *" ${wait_file} "* || "${wait_counts["${wait_file}"]}" -gt 1 ]]; then
                 fail "${finding} -- read the collector through ai_tools_records_base__read_collector"
             fi
+        elif [[ "${finding}" =~ ^([^:]+):[0-9]+:\ nul-read:\  ]]; then
+            # The rule holds the shipped trees. A test's or a tool's own listing holds names this repository chose.
+            case "${BASH_REMATCH[1]}" in src/*|selinux/*|packaging/*|install.sh) ;; *) continue ;; esac
+            nul_read_findings=$(( nul_read_findings + 1 ))
+            fail "${finding} -- put LC_ALL=C among the read's own assignments: IFS= LC_ALL=C read -r -d ''"
         else
             reader_findings=$(( reader_findings + 1 ))
             fail "${finding} -- capture the producer's output and search the capture"
@@ -387,6 +449,8 @@ if (( rc == 1 )) && [[ -n "${report}" ]]; then
     (( ${#vanished[@]} == 0 )) || note "left the tree between the walk and the scan" "${vanished[*]}"
     (( reader_findings > 0 )) \
         || pass "${#files[@]} shell files and workflows: no stage after a pipe is an early-exit reader"
+    (( nul_read_findings > 0 )) \
+        || pass "src/, selinux/, packaging/ and install.sh: every NUL-delimited read runs under LC_ALL=C of its own"
     kept_reported=0
     for wait_file in "${KEPT_WAITS[@]}"; do
         if [[ "${wait_counts["${wait_file}"]:-0}" == 1 ]]; then

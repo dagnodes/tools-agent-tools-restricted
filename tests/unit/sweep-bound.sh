@@ -246,6 +246,40 @@ else
     fi
 fi
 
+# ── A path listed after a name that ends in an incomplete character ───────────────────────────────────────────────
+# Under a UTF-8 locale a bare `read` takes the delimiter after an incomplete multibyte character into the name,
+# and the sweep does not offer the next entry (shellcheck.rule.md, ref-section-c3u9). A file is the only entry
+# of a directory whose name ends in the byte 0xc3, so find lists the two one after the other. The run is a Stop sweep
+# without a marker: with one, the walk of a selected directory's descendants would offer the lost path again. Both paths
+# are the walked owner's, since the listing selects by owner. The same tree under the C locale is the control.
+section "sweep bound: a path listed after a name ending in an incomplete character is offered"
+listing_byte="$(printf '\303')"
+# drive_listing_rows <label> <locale>: one project of its own, its rows named under <label>, swept under <locale>.
+drive_listing_rows() {
+    local label="$1" locale="$2" project="${TESTDIR}/listing-$2" offers="${TESTDIR}/offered-listing-$2" status path
+    local parent="holds-${listing_byte}"
+    mkdir -p "${project}/${parent}"; : > "${project}/${parent}/entry"
+    status=0
+    for path in "${project}/${parent}" "${project}/${parent}/entry"; do
+        [[ "$(stat -c '%U' "${path}")" == "${walk_owner}" ]] || status=1
+    done
+    report_row "${label}: fixture: the parent and its entry are the walked owner's" "${status}" \
+        "$(stat -c '%U' "${project}/${parent}" "${project}/${parent}/entry" | tr '\n' ' ')"
+    LC_ALL="${locale}" sweep_with_skip_list vcs "${project}" "" 0 "${offers}"
+    status=0; [[ "$(LC_ALL=C grep -cxF -- "${parent}" "${offers}")" == 1 ]] || status=1
+    report_row "${label}: the Stop sweep offers the parent once" "${status}" "$(cat "${offers}")"
+    status=0; [[ "$(LC_ALL=C grep -cxF -- "${parent}/entry" "${offers}")" == 1 ]] || status=1
+    report_row "${label}: the Stop sweep offers the entry after it once" "${status}" "$(cat "${offers}")"
+}
+if select_utf8_locale utf8_locale "the sweep's listing rows"; then
+    if [[ -S "${SOCKET}" ]]; then
+        drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
+        drive_listing_rows "control, listed under C" C
+    else
+        skip_required "the sweep's listing rows" "no socket to answer the sweep's check"
+    fi
+fi
+
 # ── A `.git` pointer file ────────────────────────────────────────────────────────────────────────────────────────────
 # A worktree's or a submodule's `.git` is a regular file, which the boundary reclaim does not walk, so the sweep hands
 # it back like any other file under the default VCS list and under an empty one, from the unbounded walk

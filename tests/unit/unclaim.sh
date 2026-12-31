@@ -630,4 +630,100 @@ else
     fi
 fi
 
+# ── A path listed after a name that ends in an incomplete character ───────────────────────────────────────────────
+# Under a UTF-8 locale a bare `read` takes the delimiter after an incomplete multibyte character into the name,
+# and the walk does not see the next entry (shellcheck.rule.md, ref-section-c3u9). A file and a directory, in the main
+# walk and in the `.git` pass, are each the only entry of a parent whose name ends in the byte 0xc3, so find lists each
+# right after that name. Each holds the claim's residue first and is reverted; the file beside the parents shows
+# the walk ran, and the same tree under the C locale is the control.
+section "ai-tools-unclaim: a path listed after a name ending in an incomplete character"
+listing_byte="$(printf '\303')"
+# drive_listing_rows <label> <locale>: one tree of its own, its rows named under <label>, the helper run under <locale>.
+drive_listing_rows() {
+    local label="$1" locale="$2" tree="${TESTDIR}/listing-$2" place path want rc=0 status
+    local -a places=( "the file in the tree" "the directory in the tree" "the file under .git" "the directory under .git" )
+    local -A path_of=(
+        ["the file in the tree"]="${tree}/file-${listing_byte}/entry"
+        ["the directory in the tree"]="${tree}/dir-${listing_byte}/entry"
+        ["the file under .git"]="${tree}/.git/file-${listing_byte}/entry"
+        ["the directory under .git"]="${tree}/.git/dir-${listing_byte}/entry" )
+    for place in "${places[@]}"; do
+        path="${path_of[${place}]}"; mkdir -p "${path%/*}"
+        if [[ "${place}" == *directory* ]]; then mkdir "${path}"; else : > "${path}"; fi
+    done
+    : > "${tree}/plain"
+    chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${tree}"
+    find "${tree}" -type d -exec chmod 2770 {} +; find "${tree}" -type f -exec chmod 0660 {} +
+    setfacl -R -m "g:${SANDBOX_GROUP}:rwX,o::-" "${tree}"
+    for place in "${places[@]}"; do
+        path="${path_of[${place}]}"; want=660; [[ ! -d "${path}" ]] || want=2770
+        status=0; [[ "$(stat -c '%G %a' "${path}")" == "${SANDBOX_GROUP} ${want}" ]] && agentacl "${path}" || status=1
+        report_row "${label}: fixture: ${place} starts in the sandbox group at ${want} with its entry" "${status}" \
+            "$(stat -c '%G %a' "${path}")"
+    done
+    mk_allowlist "@ ${tree}"
+    # LANGUAGE would translate stat's type names whatever the locale, a case with rows of its own in this file.
+    LC_ALL="${locale}" LANGUAGE="" setsid "${HELPER}" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
+    for place in "${places[@]}"; do
+        path="${path_of[${place}]}"; want=640; [[ ! -d "${path}" ]] || want=750
+        status=0; [[ "$(stat -c '%G %a' "${path}")" == "${PROJECTS_GROUP} ${want}" ]] && ! agentacl "${path}" || status=1
+        report_row "${label}: ${place} is reverted to the target group at ${want} without the entry" "${status}" \
+            "$(stat -c '%G %a' "${path}") $(getfacl -p -c -n "${path}" 2>/dev/null | tr '\n' ' ')"
+    done
+    status=0; (( rc == 0 )) && [[ "$(stat -c '%G %a' "${tree}/plain")" == "${PROJECTS_GROUP} 640" ]] || status=1
+    report_row "${label}: the file beside the parents is reverted and the run exits 0" "${status}" \
+        "exit ${rc}, $(stat -c '%G %a' "${tree}/plain")"
+}
+if select_utf8_locale utf8_locale "ai-tools-unclaim's listing rows"; then
+    drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
+    drive_listing_rows "control, listed under C" C
+fi
+
+# ── A caller whose locale translates stat's type names ───────────────────────────────────────────────────────────────
+# The helper decides on the type name stat prints, so it reads the name in the C locale: read in the caller's,
+# a translated name does not match an accepted type, and the run exits 0 with every path as the claim left it. The same
+# copy with the whole run under the C locale is the control.
+section "ai-tools-unclaim: a caller whose locale translates stat's type names"
+# make_translated_copy <file>: the installed helper with a `stat` that prints the type names as a translated locale does
+# unless it runs under LC_ALL=C, inserted after the PATH line, which keeps a stub on PATH from the helper.
+make_translated_copy() {
+    local stub='stat() {
+    if [[ "${LC_ALL:-}" == C ]]; then command stat "$@"; return; fi
+    command stat "$@" | sed -e "s/directory\$/adresář/" -e "s/regular empty file\$/prázdný soubor/" \
+        -e "s/regular file\$/běžný soubor/"
+    return "${PIPESTATUS[0]}"
+}'
+    awk -v stub="${stub//\\/\\\\}" '{ print } /^export PATH$/ && !done { print stub; done = 1 }' "${HELPER}" > "$1"
+}
+# drive_translated_rows <label> <program> <env-argument...>: a claimed tree of its own, its rows named under <label>,
+# <program> run through `env` with the arguments.
+drive_translated_rows() {
+    local label="$1" program="$2" tree rc=0 status path want kind; shift 2
+    tree="${TESTDIR}/translated-${label%%[ ,]*}"
+    mkdir -p "${tree}/sub"; : > "${tree}/file"
+    chown -R "${PROJECTS_USER}:${SANDBOX_GROUP}" "${tree}"
+    chmod 2770 "${tree}" "${tree}/sub"; chmod 0660 "${tree}/file"
+    setfacl -R -m "g:${SANDBOX_GROUP}:rwX,o::-" "${tree}"
+    mk_allowlist "@ ${tree}"
+    status=0; agentacl "${tree}/file" && agentacl "${tree}/sub" || status=1
+    report_row "${label}: fixture: the file and the directory carry the claim's entry" "${status}"
+    env "$@" setsid bash -p "${program}" "${tree}" "${PROJECTS_GROUP}" < /dev/null > /dev/null 2>&1 || rc=$?
+    for path in "${tree}/file" "${tree}/sub"; do
+        want=640 kind=file; [[ ! -d "${path}" ]] || { want=750; kind=directory; }
+        status=0
+        (( rc == 0 )) && [[ "$(stat -c '%G %a' "${path}")" == "${PROJECTS_GROUP} ${want}" ]] && ! agentacl "${path}" || status=1
+        report_row "${label}: the ${kind} is reverted at ${want} without the entry" "${status}" \
+            "exit ${rc}, $(stat -c '%G %a' "${path}")"
+    done
+}
+make_translated_copy "${TESTDIR}/unclaim-translated"
+stub_status=0; grep -qxF 'stat() {' "${TESTDIR}/unclaim-translated" || stub_status=1
+report_row "fixture: the copy holds the translating stat" "${stub_status}" "no line of ${HELPER} reads: export PATH"
+drive_translated_rows "translated type names" "${TESTDIR}/unclaim-translated" -u LC_ALL
+drive_translated_rows "control, the run under C" "${TESTDIR}/unclaim-translated" LC_ALL=C
+# The installed helper with the host's own stat, whose messages LANGUAGE translates under an English locale.
+if select_translated_stat translated_locale translated_language "ai-tools-unclaim under LANGUAGE"; then
+    drive_translated_rows "real stat under LANGUAGE" "${HELPER}" "LC_ALL=${translated_locale}" "LANGUAGE=${translated_language}"
+fi
+
 finish

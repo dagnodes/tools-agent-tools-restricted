@@ -191,7 +191,7 @@ patch_written_paths() {
 hand_back_patch_paths() {
     local hook_event_json="$1" written_file_path="" parent_directory=""
 
-    while IFS= read -r written_file_path; do
+    while IFS= LC_ALL=C read -r written_file_path; do
         [[ -n "${written_file_path}" ]] || continue
         if [[ "$(stat -c '%U' "${written_file_path}" 2>/dev/null || true)" == "@SANDBOX_USER@" ]]; then
             ai_tools_log__debug "PostToolUse handing back ${written_file_path}"

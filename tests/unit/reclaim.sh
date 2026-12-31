@@ -254,4 +254,34 @@ else
     fi
 fi
 
+# (F) A path listed after a name that ends in an incomplete character. Under a UTF-8 locale a bare `read` takes
+# the delimiter after an incomplete multibyte character into the name, and the collect phase does not see the next entry
+# (shellcheck.rule.md, ref-section-c3u9). A file is the only entry of a directory whose name ends in the byte 0xc3, both
+# the sandbox account's since the listing selects by owner, so find lists the two one after the other. The same tree
+# under the C locale is the control.
+listing_byte="$(printf '\303')"
+# drive_listing_rows <label> <locale>: one project of its own, its rows named under <label>, reclaimed under <locale>.
+drive_listing_rows() {
+    local label="$1" locale="$2" tree="${TESTDIR}/listing-$2" rc=0 status
+    local parent="${tree}/holds-${listing_byte}"
+    mkdir -p "${parent}"; : > "${parent}/entry"
+    chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${tree}"; chmod 0750 "${tree}"
+    chown -R "${SANDBOX_USER}:${SANDBOX_GROUP}" "${parent}"; chmod 0750 "${parent}"; chmod 0640 "${parent}/entry"
+    status=0; [[ "$(own "${parent}") $(own "${parent}/entry")" == "${SANDBOX_USER} ${SANDBOX_USER}" ]] || status=1
+    report_row "${label}: fixture: the parent and its entry are the sandbox account's" "${status}" \
+        "$(own "${parent}") $(own "${parent}/entry")"
+    mk_allowlist "@ ${tree}"
+    # LANGUAGE would translate stat's type names whatever the locale, a case with rows of its own in chown.sh.
+    LC_ALL="${locale}" LANGUAGE="" AI_TOOLS_SECRET_PATTERNS_FILE="${TESTDIR}/no-secret-patterns" \
+        setsid "${HELPER}" "${tree}" < /dev/null > /dev/null 2>&1 || rc=$?
+    status=0; (( rc == 0 )) && [[ "$(own "${parent}")" == "${PROJECTS_USER}" ]] || status=1
+    report_row "${label}: the parent is handed back and the run exits 0" "${status}" "exit ${rc}, $(own "${parent}")"
+    status=0; [[ "$(own "${parent}/entry")" == "${PROJECTS_USER}" ]] || status=1
+    report_row "${label}: the entry after it is handed back" "${status}" "$(own "${parent}/entry")"
+}
+if select_utf8_locale utf8_locale "ai-tools-reclaim's listing rows"; then
+    drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
+    drive_listing_rows "control, listed under C" C
+fi
+
 finish

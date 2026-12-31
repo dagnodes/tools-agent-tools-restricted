@@ -308,7 +308,7 @@ ai_tools_launch_wrapper__gate_launcher() {
 # gate is the diagnostician that answers before sudo, naming each item and the command or the form that repairs it.
 ai_tools_launch_wrapper__gate_lists() {
     local conf="${AI_TOOLS_OPERATOR_CONF:-/etc/ai-tools/operator.conf}" key item joined=""
-    while IFS=$'\t' read -r key item; do
+    while IFS=$'\t' LC_ALL=C read -r key item; do
         [[ -n "${key}" ]] && joined+="${joined:+, }${key} ${item}"
     done < <(ai_tools_conf__find_unmigrated_items "${conf}")
     if [[ -n "${joined}" ]]; then

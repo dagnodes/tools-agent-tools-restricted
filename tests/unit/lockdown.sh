@@ -1302,4 +1302,46 @@ printf '%s\n' "ai-tools-lockdown: ${cl_bare} is itself owner-only, so the owner-
 same_text "an owner-only project directory with no other path is named ahead of the line the run ends on" \
     "${TESTDIR}/cl-bare.out" "${TESTDIR}/cmp-want"
 
+# ── A path listed after, or under, a name that ends in an incomplete character ────────────────────────────────────
+# Under a UTF-8 locale a bare `read` takes the delimiter after an incomplete multibyte character into the name
+# (shellcheck.rule.md, ref-section-c3u9). The lock scan loses the entry after such a name: a secret-named file is
+# the only entry of a directory whose name ends in the byte 0xc3, so find lists the two one after the other. The seal
+# scan lists owner-only paths alone, so there the owner-only directory carries the byte itself and is the listing's one
+# record, which the read loses at the end of its input. The same fixtures under the C locale are the control.
+section "ai-tools-lockdown: a path listed after a name ending in an incomplete character"
+listing_byte="$(printf '\303')"
+# drive_listing_rows <label> <locale>: a project for each scan, their rows named under <label>, each run under <locale>.
+drive_listing_rows() {
+    local label="$1" locale="$2" status
+    local lock_tree="${TESTDIR}/listing-lock-$2" seal_tree="${TESTDIR}/listing-seal-$2"
+    local secret="${lock_tree}/holds-${listing_byte}/.env" closed="${seal_tree}/closed-${listing_byte}"
+    mkdir -p "${secret%/*}" "${closed}"; : > "${secret}"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${lock_tree}" "${seal_tree}"
+    chmod 0755 "${lock_tree}" "${secret%/*}" "${seal_tree}"; chmod 0644 "${secret}"
+    chgrp "${SANDBOX_GROUP}" "${closed}"; chmod 2700 "${closed}"
+    mk_allowlist "@ ${lock_tree}" "@ ${seal_tree}"
+
+    status=0; [[ "$(stat -c '%U:%G %a' "${secret}")" == "${PROJECTS_USER}:${PROJECTS_GROUP} 644" ]] || status=1
+    report_row "${label}: fixture: the secret-named file starts at 644" "${status}" "$(stat -c '%U:%G %a' "${secret}")"
+    LC_ALL="${locale}" run_gate "${lock_tree}"
+    status=0; (( LD_RC == 0 )) && cmp -s "${TESTDIR}/gate.out" <(printf '%s\0' "${secret}") || status=1
+    report_row "${label}: --gate exits 0 and its stdout is the secret-named path and a NUL" "${status}" \
+        "exit ${LD_RC}, $(od -An -c "${TESTDIR}/gate.out" | tr -s ' \n' ' ')"
+    status=0; [[ "$(stat -c '%U:%G %a' "${secret}")" == "${PROJECTS_USER}:${PROJECTS_GROUP} 600" ]] || status=1
+    report_row "${label}: the secret-named file is locked at 600" "${status}" "$(stat -c '%U:%G %a' "${secret}")"
+
+    status=0; [[ "$(stat -c '%U:%G %a' "${closed}")" == "${PROJECTS_USER}:${SANDBOX_GROUP} 2700" ]] || status=1
+    report_row "${label}: fixture: the owner-only directory starts in the sandbox group with the setgid bit" "${status}" \
+        "$(stat -c '%U:%G %a' "${closed}")"
+    LC_ALL="${locale}" run_ld "${seal_tree}" "${TESTDIR}/listing-seal.out" --yes
+    status=0
+    (( LD_RC == 0 )) && [[ "$(stat -c '%U:%G %a' "${closed}")" == "${PROJECTS_USER}:${PROJECTS_GROUP} 700" ]] || status=1
+    report_row "${label}: the owner-only directory loses the sandbox group and the setgid bit and stays at 700" "${status}" \
+        "exit ${LD_RC}, $(stat -c '%U:%G %a' "${closed}")"
+}
+if select_utf8_locale utf8_locale "ai-tools-lockdown's listing rows"; then
+    drive_listing_rows "listed under a UTF-8 locale" "${utf8_locale}"
+    drive_listing_rows "control, listed under C" C
+fi
+
 finish

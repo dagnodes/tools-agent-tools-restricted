@@ -190,7 +190,7 @@ ai_tools_sessions__list_live_cgroups() {
     (
         shopt -s dotglob nullglob
         _ai_tools_sessions__is_slice_listable "${slice}" || exit 1
-        while IFS= read -r cgroup; do
+        while IFS= LC_ALL=C read -r cgroup; do
             [[ -n "${cgroup}" ]] || continue
             _ai_tools_sessions__is_plumbing "${cgroup}" "${manager}" && continue
             _ai_tools_sessions__is_cgroup_live "${cgroup}" && printf '%s\n' "${cgroup}"

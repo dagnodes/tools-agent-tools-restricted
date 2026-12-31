@@ -786,7 +786,7 @@ verify_agent_labels() {
         # SPACE-separated, so an inherited IFS puts the whole line in ${verdict} and every case arm misses -- including
         # `bad`, which is what sets the flag that aborts the install when an entrypoint did not take ai_tools_exec_t.
         # The guard against launching unconfined depends on this splitting correctly.
-        while IFS=$' \t\n' read -r verdict subject detail wanted; do
+        while IFS=$' \t\n' LC_ALL=C read -r verdict subject detail wanted; do
             case "${verdict}" in
                 ok)   labelled=$(( labelled + 1 ))
                       ok "labelled: ${subject}" ;;
@@ -890,7 +890,7 @@ for_each_project() {
         return 0
     fi
     # shellcheck disable=SC2154  # ai_tools_conf__kind and __value are set by ai_tools_conf__parse_path_entry (conf.lib.sh)
-    while IFS= read -r entry || [[ -n "${entry}" ]]; do
+    while IFS= LC_ALL=C read -r entry || [[ -n "${entry}" ]]; do
         ai_tools_conf__parse_path_entry "${entry}" || continue
         # The kind is named rather than the sign skipped, so a kind the grammar adds later is not labelled.
         case "${ai_tools_conf__kind}" in project|disabled) ;; *) continue ;; esac
