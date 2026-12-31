@@ -645,25 +645,30 @@ _ai_tools_project_permissions__evaluate_group() {
 
 # _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER  -- the Python each reader of a tree's ACLs runs ahead of its own
 # body (ai_tools_project_permissions__find_paths_with_narrow_acl_entries,
-# ai_tools_project_permissions__read_project_acl_records): `open_under_root` reaches a listed path from the project root
-# one component at a time, each opened `O_PATH | O_NOFOLLOW` relative to the one before and every component but the last
-# as a directory, so a directory on the way swapped for a symlink after the caller listed the path is not followed;
-# `decode_acl` decodes the kernel's `system.posix_acl_*` value (a version-2 header, then 8-byte tag, permission and id
-# entries, acl(5)), so a path is read as bytes and no tool's escaping of a name is parsed. The ACL is read
-# through `/proc/self/fd`, and an `O_PATH` descriptor does not need read permission. `decode_acl` raises ValueError
-# for a value that is not a whole valid ACL, ahead of any reader's filter: a tag outside acl(5)'s six, a permission
-# field outside `rwx`, a qualifier on an entry that takes none or none on one that does, an identity twice, a base entry
-# missing, a named entry without a mask, and the header alone. The kernel writes every value it returns in that form,
-# so a value outside it is not read as an ACL with or without another account's entry. `read_path_list` reads
-# the NUL-separated list on stdin and exits 3 for one whose last path does not end in a NUL, since a list cut inside
-# a path names a path that was not listed.
+# ai_tools_project_permissions__read_project_acl_records, ai_tools_project_permissions__read_tree_acl_records,
+# ai_tools_project_permissions__read_directory_acl_records): `open_under_root` reaches a path from the project root one
+# component at a time, each opened `O_PATH | O_NOFOLLOW` relative to the one before and every component but the last
+# as a directory, so a directory on the way swapped for a symlink after the caller listed the path is not followed.
+# A body that opens the last component for reading passes its own access flags, and that open does not follow a link
+# either. `decode_acl` decodes the kernel's `system.posix_acl_*` value (a version-2 header, then 8-byte tag, permission
+# and id entries, acl(5)), so a path is read as bytes and no tool's escaping of a name is parsed. A body that holds
+# the path by an `O_PATH` descriptor, which does not need read permission, reads its ACL through `/proc/self/fd`.
+# `decode_acl` raises ValueError for a value that is not a whole valid ACL, ahead of any reader's filter: a tag outside
+# acl(5)'s six, a permission field outside `rwx`, a qualifier on an entry that takes none or none on one that does,
+# an identity twice, a base entry missing, a named entry without a mask, and the header alone. The kernel writes every
+# value it returns in that form, so a value outside it is not read as an ACL with or without another account's entry.
+# `read_path_list` reads the NUL-separated list on stdin and exits 3 for one whose last path does not end in a NUL,
+# since a list cut inside a path names a path that was not listed. `format_acl_text` renders the decoded access
+# and default entries as `getfacl --omit-header --numeric --no-effective` prints them, the one rendering behind every
+# ACL text a body writes, and `get_mode_entries` gives the three entries a path without an access ACL takes from its
+# mode.
 readonly _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER='
 import errno, os, stat, struct, sys
 
 ACL_UNDEFINED_ID = 0xFFFFFFFF
 ACL_TAG_NAMES = {0x01: "user", 0x02: "user", 0x04: "group", 0x08: "group", 0x10: "mask", 0x20: "other"}
 
-def open_under_root(project_root_fd, root, path, opened):
+def open_under_root(project_root_fd, root, path, opened, last_component_flags=os.O_PATH):
     if not path.startswith(root + b"/"):
         raise ValueError("not under the project root")
     path_components = path[len(root) + 1:].split(b"/")
@@ -673,7 +678,7 @@ def open_under_root(project_root_fd, root, path, opened):
     for part in path_components[:-1]:
         fd = os.open(part, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
         opened.append(fd)
-    fd = os.open(path_components[-1], os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+    fd = os.open(path_components[-1], last_component_flags | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
     opened.append(fd)
     return fd
 
@@ -706,6 +711,21 @@ def decode_acl(data):
     if any(tag in (0x02, 0x08) for tag, perm, ident in entries) and (0x10, None) not in seen:
         raise ValueError("the ACL holds a named entry without a mask")
     return entries
+
+def get_mode_entries(mode):
+    return [(0x01, (mode >> 6) & 7, ACL_UNDEFINED_ID), (0x04, (mode >> 3) & 7, ACL_UNDEFINED_ID),
+            (0x20, mode & 7, ACL_UNDEFINED_ID)]
+
+def format_permissions(bits):
+    return "".join(letter if bits & bit else "-" for letter, bit in (("r", 4), ("w", 2), ("x", 1)))
+
+def format_acl_text(access, default):
+    text = []
+    for entries, prefix in ((access, ""), (default, "default:")):
+        for tag, perm, ident in entries:
+            qualifier = str(ident) if tag in (0x02, 0x08) else ""
+            text.append("%s%s:%s:%s" % (prefix, ACL_TAG_NAMES[tag], qualifier, format_permissions(perm)))
+    return "\n".join(text)
 '
 
 # ai_tools_project_permissions__find_paths_with_narrow_acl_entries <list-file> <work-dir> <root> <operator-uid>
@@ -858,16 +878,6 @@ records = 0
 class DescriptorReadError(Exception):
     pass
 
-def permissions(bits):
-    return "".join(letter if bits & bit else "-" for letter, bit in (("r", 4), ("w", 2), ("x", 1)))
-
-def lines(entries, prefix):
-    text = []
-    for tag, perm, ident in entries:
-        qualifier = str(ident) if tag in (0x02, 0x08) else ""
-        text.append("%s%s:%s:%s" % (prefix, ACL_TAG_NAMES[tag], qualifier, permissions(perm)))
-    return text
-
 def names_other_account(entries):
     return any((tag == 0x02 and ident not in (uid, sandbox_uid)) or (tag == 0x08 and ident != gid)
                for tag, perm, ident in entries)
@@ -914,14 +924,13 @@ for path in paths:
         access_value = read_value(fd, "system.posix_acl_access")
         default_value = read_value(fd, "system.posix_acl_default") if path_type == b"d" else None
         if access_value is None:
-            access = [(0x01, (st.st_mode >> 6) & 7, ACL_UNDEFINED_ID), (0x04, (st.st_mode >> 3) & 7, ACL_UNDEFINED_ID),
-                      (0x20, st.st_mode & 7, ACL_UNDEFINED_ID)]
+            access = get_mode_entries(st.st_mode)
         else:
             access = decode_acl(access_value)
         default = decode_acl(default_value) if default_value is not None else []
         if not select_every and path != root and not names_other_account(access) and not names_other_account(default):
             continue
-        text = "\n".join(lines(access, "") + lines(default, "default:"))
+        text = format_acl_text(access, default)
     except (ValueError, DescriptorReadError) as error:
         unread = unread or "%s: %s" % (os.fsdecode(path), error)
         emit(b"unread", path, path_type, b"", group, str(error).encode())
@@ -1012,6 +1021,88 @@ _ai_tools_project_permissions__read_acl_records() {
         _acl_records_detail="the ACL reader exited ${_status}${_first:+: ${_first}}"
     fi
     return 1
+}
+
+# _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_DIRECTORY_ANSWERS  -- the body
+# ai_tools_project_permissions__read_directory_acl_records runs after _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER,
+# with the root as its argument, the requests on stdin and the answers on stdout. A program of its own, so a test runs
+# it with a call replaced.
+readonly _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_DIRECTORY_ANSWERS='
+ACL_TEXT_LIMIT = 4096
+READ_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY
+root = os.fsencode(sys.argv[1]).rstrip(b"/")
+
+def read_acl_value(fd, name):
+    try:
+        return os.getxattr(fd, name)
+    except OSError as error:
+        if error.errno in (errno.ENODATA, errno.EOPNOTSUPP):
+            return None
+        raise
+
+def read_directory_fields(path, opened):
+    if path == root:
+        fd = os.open(root, READ_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        opened.append(fd)
+    else:
+        fd = open_under_root(project_root_fd, root, path, opened, READ_DIRECTORY)
+    if os.readlink(b"/proc/self/fd/%d" % fd) != path:
+        raise ValueError("the kernel names another path for the directory opened")
+    st = os.fstat(fd)
+    access_value = read_acl_value(fd, "system.posix_acl_access")
+    default_value = read_acl_value(fd, "system.posix_acl_default")
+    access = decode_acl(access_value) if access_value is not None else get_mode_entries(st.st_mode)
+    default = decode_acl(default_value) if default_value is not None else []
+    text = format_acl_text(access, default)
+    if len(text) > ACL_TEXT_LIMIT:
+        raise ValueError("the ACL text is longer than %d characters" % ACL_TEXT_LIMIT)
+    return [b"d", b"%o" % stat.S_IMODE(st.st_mode), b"%d" % st.st_uid, b"%d" % st.st_gid, text.encode()]
+
+def answer(path):
+    opened = []
+    try:
+        fields = [b"acl", path] + read_directory_fields(path, opened)
+    except (ValueError, OSError) as error:
+        reason = errno.errorcode.get(error.errno, str(error.errno)) if isinstance(error, OSError) else str(error)
+        fields = [b"unread", path, b"", b"", b"", b"", reason.encode()]
+    finally:
+        for fd in opened:
+            os.close(fd)
+    sys.stdout.buffer.write(b"".join(field + b"\0" for field in fields))
+    sys.stdout.buffer.flush()
+
+project_root_fd = os.open(root, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+pending = b""
+while True:
+    data = os.read(0, 65536)
+    if not data:
+        break
+    *requests, pending = (pending + data).split(b"\0")
+    for request in requests:
+        answer(request)
+'
+
+# ai_tools_project_permissions__read_directory_acl_records <root>  -- replace the calling shell with a reader
+# that answers for one directory at a time: it reads NUL-terminated absolute paths on stdin, <root> itself or a path
+# under it, and writes exactly one record on stdout for each, flushed ahead of its read of the next, until stdin ends.
+# A caller runs it in a coprocess or a subshell, and that process is then the reader. A record is seven NUL-terminated
+# fields:
+#   * `acl`, the path as asked, `d`, its octal mode as `stat -c %a` prints it, its owner's id, its owning group's id,
+#     and its ACL as `getfacl --omit-header --numeric --no-effective` prints it, the default entries among them,
+#     where a directory without an access ACL takes the three entries its mode holds;
+#   * `unread`, the path as asked, four empty fields, and why: a path that is gone, one outside <root> or not plain,
+#     one through or at a link, an object that is not a directory, an open or a read that failed, a directory the kernel
+#     names otherwise than the path asked, an ACL that does not decode, an ACL text longer than 4096 characters.
+# The directory is reached as _AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER reaches a path and then opened
+# for reading, since an `O_PATH` open succeeds on a directory the caller's own pin could not open, and every fact is
+# read from that one descriptor. The kernel's name for it is held equal to the path, the test
+# ai_tools_safe_paths__is_pinned_fd_at_path makes, so a root or an ancestor renamed since the reader started
+# is not answered for under its former path. The reader does not keep a request, a record or a descriptor past its
+# answer. It ends non-zero ahead of its first answer where <root> does not open or python3 does not run, and at the end
+# of stdin it exits 0, a request without its NUL left without an answer. `-I` as for the lstat reader.
+ai_tools_project_permissions__read_directory_acl_records() {
+    exec /usr/bin/python3 -I -c \
+        "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_DIRECTORY_ANSWERS}" "$1"
 }
 
 # _ai_tools_project_permissions__read_terminated_fields <capture-file> <fields-array> <detail-var>  -- fill
