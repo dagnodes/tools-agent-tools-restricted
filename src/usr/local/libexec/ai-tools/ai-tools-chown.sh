@@ -21,11 +21,11 @@
 #
 # Exit status: 0 for a path handed back, a directory whose mask it kept among them, and for one left as it was -- gone,
 # owned by no operator, excluded, hardlinked, neither a regular file nor a directory, not sandbox-owned, declined
-# at the prompt, or changed between the checks and the apply; 1 for a path under none of the directories the owner
-# resolution published, every path beside an operator.lib.sh that does not publish them, for a write whose owner, group
-# or mode did not take, and for a refusal that names its cause; 2 for a usage error; 3 for a protected path,
-# or a required library that loads without the function this helper calls; 4 for a path the kernel refused to open
-# for the pin, which stays sandbox-owned.
+# at the prompt, or changed between the checks and the apply; 1 for a path whose owner resolved and that none
+# of the published directories covers, which takes an operator.lib.sh that does not publish them, for a write
+# whose owner, group or mode did not take, and for a refusal that names its cause; 2 for a usage error; 3
+# for a protected path, or a required library that loads without the function this helper calls; 4 for a path the kernel
+# refused to open for the pin, which stays sandbox-owned.
 #
 # Installed 750 root:root, so only root runs it. Its domain rule is ownership-and-hooks.rule.md.
 
