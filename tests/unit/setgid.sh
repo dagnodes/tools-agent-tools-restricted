@@ -528,7 +528,8 @@ setfacl() {
 # Under WALK_STUB_TRANSLATE=1 stat prints the type names as a translated locale does, unless it runs under LC_ALL=C.
 stat() {
     local a; for a; do [[ "${a}" != */vanish ]] || rm -rf -- "${a}"; done
-    [[ "$*" != */proc/self/fd/* ]] || printf 'pin %s\n' "$(readlink -- "${a}")" >> "${WALK_STUB_LOG}"
+    if [[ "$*" == */proc/self/fd/* ]]; then printf 'pin %s\n' "$(readlink -- "${a}")" >> "${WALK_STUB_LOG}"
+    else printf 'stat %s\n' "${a}" >> "${WALK_STUB_LOG}"; fi
     if [[ "${WALK_STUB_TRANSLATE:-0}" == 1 && "${LC_ALL:-}" != C ]]; then
         command stat "$@" | sed -e 's/directory$/adresář/'
         return "${PIPESTATUS[0]}"
@@ -620,6 +621,8 @@ if (( WALK_RC == 0 )) && ! command grep -qx MSG-N4Y8 <<< "${WALK_ERR}" && has_se
 else
     fail "a walk over a directory removed at the pin: rc=${WALK_RC}, $(_san "${WALK_ERR}")"
 fi
+status=0; [[ ! -e "${wv}/vanish" ]] && command grep -qx "stat ${wv}/vanish" "${walk_log}" || status=1
+report_row "control: that directory was looked at and removed ahead of its pin" "${status}" "$(cat "${walk_log}")"
 wl="${TESTDIR}/walk-listing"
 mkdir -p "${wl}/plain"; chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${wl}"; chmod 0770 "${wl}" "${wl}/plain"
 chmod g-s "${wl}/plain"
@@ -802,7 +805,8 @@ list_paths() { printf '%s\0' "$@" > "${walk_listing}"; }  # the listing a builde
 
 pr="${TESTDIR}/passed-over"
 mkdir -p "${pr}/first/inner" "${pr}/second"
-chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${pr}"; set_out_of_order "${pr}" "${pr}/first" "${pr}/first/inner" "${pr}/second"
+chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "${pr}"; chmod -R 0750 "${pr}"
+set_out_of_order "${pr}" "${pr}/first" "${pr}/first/inner" "${pr}/second"
 mk_allowlist "@ ${pr}"
 drive_walk "${TESTDIR}/setgid-stubbed" "${pr}"
 status=0; [[ "$(wc -w <<< "${WALK_PINNED}")" == 4 && "${WALK_PASSED_OVER}" == 0 && "${WALK_RC}" == 0 ]] || status=1
@@ -837,12 +841,14 @@ report_row "the owner-only directory is counted in that walk's log" "${status}" 
 
 build_unread_acl_tree() {
     mkdir -p "$1/fail-getfacl/inner"; settle_as_claimed "$1"; set_out_of_order "$1/fail-getfacl" "$1/fail-getfacl/inner"
+    inner_before="$(describe_inner "$1/fail-getfacl/inner")"
 }
+describe_inner() { stat -c '%U %G %a' "$1"; getfacl -c -p -n "$1" 2>/dev/null; }  # its owner, group, mode and ACL
 compare_walks "a directory out of order whose pinned ACL read fails" build_unread_acl_tree \
     "${TESTDIR}/setgid-stubbed" "${TESTDIR}/setgid-stubbed-without-reader"
 status=0
 command grep -qx MSG-E2V9 <<< "${WALK_ERR}" && command grep -q 'changes on 1 directory ' <<< "${WALK_ERR}" \
-    && ! has_setgid_in_group "${walk_tree}/fail-getfacl/inner" || status=1
+    && [[ "${inner_before}" == "$(describe_inner "${walk_tree}/fail-getfacl/inner")" ]] || status=1
 report_row "that directory is counted once as unverified and the one under it is left" "${status}" "${WALK_ERR}"
 
 # A directory in order whose default ACL alone holds another account's entry. The directory under it is made ahead
@@ -851,11 +857,13 @@ for default_entry in "" "user:65533:rwx,mask::r-x"; do
     rm -rf "${walk_tree}"; mkdir -p "${walk_tree}/outer/inner"; settle_as_claimed "${walk_tree}"
     set_out_of_order "${walk_tree}/outer/inner"
     [[ -z "${default_entry}" ]] || setfacl -n -d -m "${default_entry}" "${walk_tree}/outer"
+    inner_before="$(describe_inner "${walk_tree}/outer/inner")"
     mk_allowlist "@ ${walk_tree}"; drive_walk "${TESTDIR}/setgid-stubbed" "${walk_tree}"
     status=0
     if [[ -n "${default_entry}" ]]; then
         command grep -qx MSG-R9N6 <<< "${WALK_ERR}" && command grep -q 'changes on 1 directory ' <<< "${WALK_ERR}" \
-            && ! has_setgid_in_group "${walk_tree}/outer/inner" && [[ "${WALK_PINNED}" == "outer " ]] || status=1
+            && [[ "${inner_before}" == "$(describe_inner "${walk_tree}/outer/inner")" && "${WALK_PINNED}" == "outer " ]] \
+            || status=1
         report_row "a directory whose default ACL alone holds another account's masked entry is left with the one under it" \
             "${status}" "pinned [${WALK_PINNED}], ${WALK_ERR}"
     else
@@ -877,8 +885,12 @@ expect_not_passed_over() {
 }
 build_listed_tree() { mkdir -p "$1/turn/inner" "$1/last"; settle_as_claimed "$1"; }
 build_absent() { build_listed_tree "$@"; rm -r "$1/turn"; list_paths "$1" "$1/turn" "$1/last"; }
-build_file() { build_absent "$@"; : > "$1/turn"; }
-build_symlink() { build_absent "$@"; settle_as_claimed "$2"; ln -s "$2/inner" "$1/turn"; }
+# The operator holds each replacement, since _safe_setgid leaves another account's ahead of its pin.
+build_file() { build_absent "$@"; : > "$1/turn"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1/turn"; }
+build_symlink() {
+    build_absent "$@"; settle_as_claimed "$2"; ln -s "$2/inner" "$1/turn"
+    chown -h "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1/turn"
+}
 build_out_of_order() {
     build_absent "$@"; mkdir "$1/turn"; setfacl -b "$1/turn"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1/turn"
     chmod 0750 "$1/turn"; chmod g-s "$1/turn"
@@ -887,10 +899,14 @@ build_renamed_ancestor() { build_listed_tree "$@"; mv "$1/turn" "$1/renamed"; li
 build_symlinked_ancestor() { build_renamed_ancestor "$@"; settle_as_claimed "$2"; ln -s "$2" "$1/turn"; }
 build_line_feed() { mkdir -p "$1/turn"$'\n' "$1/last"; settle_as_claimed "$1"; }
 expect_not_passed_over "a directory gone at its turn" build_absent ""
+status=0; command grep -qx "stat ${walk_tree}/turn" "${walk_log}" || status=1
+report_row "a directory gone at its turn is looked at by the pinned path" "${status}" "$(cat "${walk_log}")"
 expect_not_passed_over "a directory replaced by a file" build_file "turn "
 expect_not_passed_over "a directory replaced by a symlink to one in order" build_symlink "outside/inner "
 expect_not_passed_over "a directory replaced by one out of order" build_out_of_order "turn "
 expect_not_passed_over "a directory whose ancestor was renamed" build_renamed_ancestor ""
+status=0; command grep -qx "stat ${walk_tree}/turn/inner" "${walk_log}" || status=1
+report_row "a directory whose ancestor was renamed is looked at by the pinned path" "${status}" "$(cat "${walk_log}")"
 expect_not_passed_over "a directory whose ancestor is a symlink out of the project" build_symlinked_ancestor "outside/inner "
 expect_not_passed_over "a name ending in a line feed" build_line_feed "turn "
 
@@ -952,18 +968,25 @@ build_reader_tree() {  # three directories in order and one out of order, listed
     list_paths "$1" "$1/first" "$1/second" "$1/third"; : > "${STANDIN_REQUESTS}"
 }
 if [[ -x /usr/bin/python3 ]]; then
-    for mode_row in "exit:a reader that exits part-way" "killed:a reader ended by SIGKILL" \
-            "part:a reader that exits inside a record" "other-path:a reader that answers for another path" \
-            "closed:a reader that closed its requests" "over-length:a record whose ACL text is over its length" "silent:a reader that stops answering" \
-            "deaf:a reader that does not read its requests"; do
-        STANDIN_MODE="${mode_row%%:*}" mode_name="${mode_row#*:}"
+    ended="it ended ahead of a whole answer" late="its answer did not come in time"
+    for mode_row in "exit|a reader that exits part-way|${ended}" "killed|a reader ended by SIGKILL|${ended}" \
+            "part|a reader that exits inside a record|${ended}" \
+            "other-path|a reader that answers for another path|it answered for another path" \
+            "closed|a reader that closed its requests|it did not take the request" \
+            "over-length|a record whose ACL text is over its length|its answer is over its length" \
+            "silent|a reader that stops answering|${late}" "deaf|a reader that does not read its requests|${late}"; do
+        IFS='|' read -r STANDIN_MODE mode_name want_reason <<< "${mode_row}"
         compare_walks "${mode_name}" build_reader_tree "${TESTDIR}/setgid-stand-in" "${TESTDIR}/setgid-stubbed-without-reader"
-        want_pinned="first second third " want_count=1
-        if [[ "${STANDIN_MODE}" == deaf ]]; then want_pinned=". first second third " want_count=0; fi
+        want_pinned="first second third " want_count=1 want_stop="${walk_tree}/first"
+        if [[ "${STANDIN_MODE}" == deaf ]]; then
+            want_pinned=". first second third " want_count=0 want_stop="${walk_tree}"
+        fi
         status=0
         [[ "${WALK_PINNED}" == "${want_pinned}" && "${WALK_PASSED_OVER}" == "${want_count}" ]] || status=1
-        [[ "$(command grep -c '^WARNING the directory reader stopped at ' <<< "${WALK_RECORDS}")" == 1 ]] || status=1
-        report_row "${mode_name}: its directory and each later one are pinned, under one warning record" "${status}" \
+        [[ "$(command grep '^WARNING the directory reader stopped' <<< "${WALK_RECORDS}")" \
+            == "WARNING the directory reader stopped at ${want_stop} (${want_reason}): this directory and each later one were read without it" ]] \
+            || status=1
+        report_row "${mode_name}: its directory and each later one are pinned, under one warning naming it and why" "${status}" \
             "pinned [${WALK_PINNED}], counted [${WALK_PASSED_OVER}], ${WALK_RECORDS}"
         status=1 reader_pid="$(cat "${STANDIN_PID_FILE}")"
         for (( attempt = 0; attempt < 50; attempt++ )); do
@@ -978,13 +1001,18 @@ if [[ -x /usr/bin/python3 ]]; then
     { printf 'mask::rwx\n'; for (( index = 0; index < 210; index++ )); do printf 'user:%d:rwx\n' "$(( 4000000001 + index ))"; done
     } > "${TESTDIR}/long.acl"
     if setfacl -n -M "${TESTDIR}/long.acl" "${walk_tree}/long-acl" 2>/dev/null; then
-        mk_allowlist "@ ${walk_tree}"; drive_walk "${TESTDIR}/setgid-stubbed" "${walk_tree}"
+        long_acl_text="$(getfacl -c -p -n -E "${walk_tree}/long-acl")"
+        status=0; (( ${#long_acl_text} > 4096 )) || status=1
+        report_row "control: that directory's ACL text is over 4096 characters" "${status}" "${#long_acl_text} characters"
+        list_paths "${walk_tree}" "${walk_tree}/long-acl" "${walk_tree}/plain"  # one more request follows its answer
+        mk_allowlist "@ ${walk_tree}"
+        WALK_STUB_LISTING="${walk_listing}" drive_walk "${TESTDIR}/setgid-stubbed" "${walk_tree}"
         status=0
         [[ "${WALK_PINNED}" == "long-acl " && "${WALK_PASSED_OVER}" == 2 && "${WALK_RECORDS}" != *"reader stopped"* ]] || status=1
         report_row "a directory whose ACL text is over the reader's length is pinned and the reader stays in use" \
             "${status}" "pinned [${WALK_PINNED}], counted [${WALK_PASSED_OVER}], ${WALK_RECORDS}"
     else
-        skip "a directory whose ACL text is over the reader's length" "${TESTDIR} does not hold an ACL of 210 named entries"
+        skip_required "a directory whose ACL text is over the reader's length" "${TESTDIR} does not hold an ACL of 210 named entries"
     fi
 
     # A record whose path ends in an incomplete multibyte character is read whole under each locale.
@@ -1006,8 +1034,8 @@ if [[ -x /usr/bin/python3 ]]; then
     fi
     drive_record_locale "control, under C" C
 
-    # A path longer than a request may be is not written to the reader. It fails its pin as the kernel refuses its
-    # length.
+    # A path longer than a request may be is not written to the reader and takes _safe_setgid. The kernel refuses a name
+    # of that length whether or not a directory is there, so the fixture does not make one.
     build_long_path_tree() {
         local segment long_path="$1"
         mkdir -p "$1/plain"; settle_as_claimed "$1"
@@ -1021,8 +1049,11 @@ if [[ -x /usr/bin/python3 ]]; then
     [[ "$(cat "${STANDIN_REQUESTS}")" == "${walk_tree}"$'\n'"${walk_tree}/plain" && "${WALK_PASSED_OVER}" == 2 ]] || status=1
     report_row "a path over 4096 bytes is not written to the reader, which stays in use" "${status}" \
         "counted [${WALK_PASSED_OVER}], requests of $(awk '{ print length($0) }' "${STANDIN_REQUESTS}" | tr '\n' ' ')bytes"
+    status=0
+    [[ "$(awk '/^stat / && length($0) > 4101' "${walk_log}")" == "stat ${walk_tree}/0"* ]] && command grep -qx MSG-N4Y8 <<< "${WALK_ERR}" || status=1
+    report_row "a path over 4096 bytes takes the pinned path, which counts it as failed" "${status}" "${WALK_ERR}"
 else
-    skip "a directory reader that fails" "/usr/bin/python3 not installed"
+    skip_required "a directory reader that fails" "/usr/bin/python3 not installed"
 fi
 
 section "ai-tools-setgid: the record that reads as a directory in order"
