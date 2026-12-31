@@ -28,7 +28,11 @@
 # counts as one write. The walk finishes, and the count and a listing find did not complete each close it under a coded
 # warning and exit 1.
 #
-# Idempotent: applies only the dirs that need it, safe to run every session start.
+# Idempotent: applies only the dirs that need it, safe to run every session start. One reader process answers the walk
+# about each directory at its turn, and a directory it shows already in order is left without starting a program for it.
+# Every other directory, and each one after a reader that failed, takes _safe_setgid, whose pinned reads alone decide
+# a write, a skipped subtree or a count. The log holds the number of directories left so, and a warning where the reader
+# stopped.
 #
 # Installed 750 root:root, so only root runs it. Its domain rule is ownership-and-hooks.rule.md.
 
@@ -406,6 +410,171 @@ _ai_tools_setgid__record_failed_directory() {
         "AI_TOOLS_PATH=$1" "AI_TOOLS_RESULT=failed"
 }
 
+# _ai_tools_setgid__is_directory_in_order <dir> <kind> <path> <type> <mode> <uid> <gid> <acl-text>: 0 where the record
+# the directory reader answered for <dir>, its fields in the order it writes them, shows the one state _safe_setgid
+# returns 0 for without a write: a directory held by the operator or the sandbox account, in the sandbox group
+# with the setgid bit, not owner-only, whose ACL does not hold an entry the claim's masks would bring into effect. 1
+# for every other record, an `unread` one and an ACL text that does not parse among them. The status
+# of ai_tools_project_permissions__find_entry_gaining_permissions is kept for the first distinct inputs, since
+# the directories of a claimed tree share one ACL.
+declare -A _AI_TOOLS_SETGID__ACL_STATUSES=()
+readonly _AI_TOOLS_SETGID__ACL_STATUS_LIMIT=64
+_ai_tools_setgid__is_directory_in_order() {
+    local dir="$1" kind="$2" path="$3" type="$4" mode="$5" uid="$6" gid="$7" acl_text="$8"
+    local owner_mask="" exempt_group_id="" entry="" inputs
+    local -i entry_search_status=0
+    [[ "${kind}" == acl && "${path}" == "${dir}" && "${type}" == d ]] || return 1
+    [[ "${uid}" == "${PROJECTS_UID}" || "${uid}" == "${SANDBOX_UID}" ]] || return 1
+    [[ "${gid}" == "${_AI_TOOLS_SETGID__SANDBOX_GID}" ]] || return 1
+    ai_tools_project_permissions__get_owner_permissions owner_mask "${mode}" || return 1
+    (( (8#${mode} & 02000) != 0 )) || return 1
+    ! ai_tools_owner_only__is_owner_only "${mode}" || return 1
+    ai_tools_project_permissions__get_exempt_group_id exempt_group_id "${dir}" \
+        "${_AI_TOOLS_SETGID__OPERATORS_GROUP_ID}" || return 1
+    inputs="${owner_mask}:${exempt_group_id}:${acl_text}"
+    if [[ -n "${_AI_TOOLS_SETGID__ACL_STATUSES[${inputs}]+set}" ]]; then
+        entry_search_status="${_AI_TOOLS_SETGID__ACL_STATUSES[${inputs}]}"
+    else
+        ai_tools_project_permissions__find_entry_gaining_permissions entry "${acl_text}" "${owner_mask}" rwx \
+            "${PROJECTS_UID}" "${SANDBOX_UID}" "${_AI_TOOLS_SETGID__SANDBOX_GID}" "${exempt_group_id}" \
+            || entry_search_status=$?
+        if (( ${#_AI_TOOLS_SETGID__ACL_STATUSES[@]} < _AI_TOOLS_SETGID__ACL_STATUS_LIMIT )); then
+            _AI_TOOLS_SETGID__ACL_STATUSES["${inputs}"]="${entry_search_status}"
+        fi
+    fi
+    (( entry_search_status == 1 ))
+}
+
+# ── The directory reader ─────────────────────────────────────────────────────────────────────────────────────────────
+# One process for the run (ai_tools_project_permissions__read_directory_acl_records) answers the walk about each
+# directory at its turn, over the two pipes of a coprocess, so a directory already in order is left without starting
+# a program. The walk asks for one record and reads it whole before the next, and every way the reader can fail ends its
+# use for the run: that directory and each later one takes _safe_setgid.
+#
+# The descriptors are the walk's own, both empty while no reader is in use.
+_AI_TOOLS_SETGID__REQUEST_FD="" _AI_TOOLS_SETGID__ANSWER_FD=""
+_AI_TOOLS_SETGID__READER_FAILURE=""
+declare -a _AI_TOOLS_SETGID__RECORD=()
+# The longest path asked about, and the bound of each field of a record in bytes: one past the longest value the reader
+# writes there. A request within this length fits the pipe, which holds one request at a time, so the write
+# does not block on a reader that has stopped reading.
+readonly _AI_TOOLS_SETGID__PATH_LIMIT=4096
+readonly -a _AI_TOOLS_SETGID__FIELD_BOUNDS=( 7 4097 2 5 11 11 4097 )
+# How long one record may take, in hundredths of a second.
+readonly _AI_TOOLS_SETGID__RECORD_TIME=500
+# The control bytes, listed rather than written as a range or a class, whose members the caller's locale decides.
+readonly _AI_TOOLS_SETGID__CONTROL_BYTES=$'\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177'
+
+# _ai_tools_setgid__read_uptime <output-variable>: set <output-variable> to the hundredths of a second since boot
+# and return 0, or return 1 where /proc/uptime does not read. A change of the host's clock does not move it.
+_ai_tools_setgid__read_uptime() {
+    local -n _uptime_out="$1"
+    local _uptime_text=""
+    _uptime_out=0
+    { IFS=' ' LC_ALL=C read -r _uptime_text _ < /proc/uptime; } 2>/dev/null || return 1
+    [[ "${_uptime_text}" =~ ^[0-9]+\.[0-9][0-9]$ ]] || return 1
+    _uptime_out=$(( 10#${_uptime_text/./} ))
+}
+
+# _ai_tools_setgid__start_directory_reader: start the reader for this run's project and return 0. Returns 1
+# with no reader in use where the library does not define it, /proc/uptime does not read or the coprocess did not start.
+# Called in the subshell that walks, since bash does not hand a coprocess's descriptors to a subshell. The two are
+# duplicated and the coprocess's own closed at once: bash unsets the array when the coprocess exits, and a request
+# descriptor left open keeps the reader from its end of input. The reader's stderr is discarded and its job disowned,
+# since the handback daemon relays this helper's stderr to the session, bash's report of a killed job included.
+_ai_tools_setgid__start_directory_reader() {
+    local answer_source request_source
+    local -i now
+    declare -F ai_tools_project_permissions__read_directory_acl_records >/dev/null 2>&1 || return 1
+    _ai_tools_setgid__read_uptime now || return 1
+    { coproc _AI_TOOLS_SETGID__READER {
+        ai_tools_project_permissions__read_directory_acl_records "${canonical}"; } 2>/dev/null
+    } 2>/dev/null || return 1
+    answer_source="${_AI_TOOLS_SETGID__READER[0]-}" request_source="${_AI_TOOLS_SETGID__READER[1]-}"
+    disown "${_AI_TOOLS_SETGID__READER_PID-}" 2>/dev/null || true
+    [[ -n "${answer_source}" && -n "${request_source}" ]] || return 1
+    { exec {_AI_TOOLS_SETGID__ANSWER_FD}<&"${answer_source}"; } 2>/dev/null || _AI_TOOLS_SETGID__ANSWER_FD=""
+    { exec {_AI_TOOLS_SETGID__REQUEST_FD}>&"${request_source}"; } 2>/dev/null || _AI_TOOLS_SETGID__REQUEST_FD=""
+    { exec {answer_source}<&- {request_source}>&-; } 2>/dev/null || true
+    [[ -z "${_AI_TOOLS_SETGID__ANSWER_FD}" || -z "${_AI_TOOLS_SETGID__REQUEST_FD}" ]] || return 0
+    _ai_tools_setgid__close_directory_reader
+    return 1
+}
+
+# _ai_tools_setgid__close_directory_reader: close the walk's two descriptors, which gives the reader its end of input.
+_ai_tools_setgid__close_directory_reader() {
+    [[ -z "${_AI_TOOLS_SETGID__REQUEST_FD}" ]] || exec {_AI_TOOLS_SETGID__REQUEST_FD}>&-
+    [[ -z "${_AI_TOOLS_SETGID__ANSWER_FD}" ]] || exec {_AI_TOOLS_SETGID__ANSWER_FD}<&-
+    _AI_TOOLS_SETGID__REQUEST_FD="" _AI_TOOLS_SETGID__ANSWER_FD=""
+}
+
+# _ai_tools_setgid__stop_directory_reader <dir>: end the reader's use for the run, at the directory whose record
+# did not come, and log why (_AI_TOOLS_SETGID__READER_FAILURE). SIGTERM is the signal the handback domain's policy
+# grants on itself, and it is sent only while bash holds the reader's PID, so a PID the kernel gave to another process
+# is not signalled. The walk does not wait for the reader.
+_ai_tools_setgid__stop_directory_reader() {
+    _ai_tools_setgid__close_directory_reader
+    if [[ -n "${_AI_TOOLS_SETGID__READER_PID-}" ]]; then
+        { kill -TERM "${_AI_TOOLS_SETGID__READER_PID-}"; } 2>/dev/null || true
+    fi
+    ai_tools_log__structured warning \
+        "the directory reader stopped at $1 (${_AI_TOOLS_SETGID__READER_FAILURE}): this directory and each later one were read without it" \
+        "AI_TOOLS_PATH=$1"
+}
+
+# _ai_tools_setgid__can_ask_directory_reader <dir>: 0 where a reader is in use and <dir> is a path it is asked
+# about: within _AI_TOOLS_SETGID__PATH_LIMIT bytes and without a control byte.
+_ai_tools_setgid__can_ask_directory_reader() {
+    local -i byte_count=0
+    [[ -n "${_AI_TOOLS_SETGID__REQUEST_FD}" ]] || return 1
+    [[ "$1" != *["${_AI_TOOLS_SETGID__CONTROL_BYTES}"]* ]] || return 1
+    printf -v _ '%s%n' "$1" byte_count
+    (( byte_count <= _AI_TOOLS_SETGID__PATH_LIMIT ))
+}
+
+# _ai_tools_setgid__read_directory_record <dir>: ask the reader about <dir> and set _AI_TOOLS_SETGID__RECORD
+# to the fields of its record. Returns 1 with _AI_TOOLS_SETGID__READER_FAILURE naming why where the request
+# was not written, the record did not come whole within _AI_TOOLS_SETGID__RECORD_TIME, or it is for another path.
+# SIGPIPE is ignored for the write alone, so a reader that exited fails it with a status and no program the walk starts
+# inherits the ignore. A field that fills its bound has its rest still in the pipe, so the record is not whole.
+_ai_tools_setgid__read_directory_record() {
+    local field bound timeout
+    local -i now deadline remaining byte_count read_status write_status=0
+    _AI_TOOLS_SETGID__RECORD=() _AI_TOOLS_SETGID__READER_FAILURE="the time since boot did not read"
+    _ai_tools_setgid__read_uptime now || return 1
+    deadline=$(( now + _AI_TOOLS_SETGID__RECORD_TIME ))
+    trap '' PIPE
+    { printf '%s\0' "$1" >&"${_AI_TOOLS_SETGID__REQUEST_FD}"; } 2>/dev/null || write_status=$?
+    trap - PIPE
+    if (( write_status != 0 )); then
+        _AI_TOOLS_SETGID__READER_FAILURE="it did not take the request"; return 1
+    fi
+    for bound in "${_AI_TOOLS_SETGID__FIELD_BOUNDS[@]}"; do
+        remaining=$(( deadline - now ))
+        if (( remaining <= 0 )); then _AI_TOOLS_SETGID__READER_FAILURE="its answer did not come in time"; return 1; fi
+        printf -v timeout '%d.%02d' "$(( remaining / 100 ))" "$(( remaining % 100 ))"
+        field="" read_status=0
+        IFS= LC_ALL=C read -r -d '' -n "${bound}" -t "${timeout}" -u "${_AI_TOOLS_SETGID__ANSWER_FD}" field \
+            2>/dev/null || read_status=$?
+        if (( read_status > 128 )); then
+            _AI_TOOLS_SETGID__READER_FAILURE="its answer did not come in time"; return 1
+        elif (( read_status != 0 )); then
+            _AI_TOOLS_SETGID__READER_FAILURE="it ended ahead of a whole answer"; return 1
+        fi
+        printf -v _ '%s%n' "${field}" byte_count
+        if (( byte_count >= bound )); then
+            _AI_TOOLS_SETGID__READER_FAILURE="its answer is over its length"; return 1
+        fi
+        _AI_TOOLS_SETGID__RECORD+=( "${field}" )
+        _AI_TOOLS_SETGID__READER_FAILURE="the time since boot did not read"
+        _ai_tools_setgid__read_uptime now || return 1
+    done
+    if [[ "${_AI_TOOLS_SETGID__RECORD[1]}" != "$1" ]]; then
+        _AI_TOOLS_SETGID__READER_FAILURE="it answered for another path"; return 1
+    fi
+    _AI_TOOLS_SETGID__READER_FAILURE=""
+}
+
 # Walk the project's directories (skipping heavy trees, one filesystem) and normalize each. find emits a dir before its
 # contents (pre-order), so when a dir is '!'-excluded or secret-named we record it as a skip-prefix and skip its whole
 # subtree -- never flipping the group anywhere under a private/secret dir. The listing closes its stream with an end
@@ -413,6 +582,10 @@ _ai_tools_setgid__record_failed_directory() {
 # `-ignore_readdir_race` keeps a directory removed between the directory read and its stat from failing the listing,
 # and any other non-zero status is a listing that did not complete. Every path is absolute, so the first field
 # that is not one is the record.
+#
+# A directory each of those tests passed on is asked about first, and left where its record shows it already in order.
+# Every other one takes _safe_setgid, whose own reads of the pinned directory decide each write, skipped subtree
+# and count, so a record leaves a directory alone and does not select a change.
 ai_tools_skip_dirs__build_find_expression setgid '' "${canonical}"
 declare -a expr=( "${canonical}" -ignore_readdir_race -xdev "${AI_TOOLS_SKIP_DIRS__FIND_EXPRESSION[@]}" -type d -print0 )
 declare -i walk_status=0
@@ -423,8 +596,9 @@ declare -i walk_status=0
     | { declare -a skip=()
         _under_skip() { local p; for p in "${skip[@]:-}"; do
             [[ -n "${p}" && ( "$1" == "${p}" || "$1" == "${p}/"* ) ]] && return 0; done; return 1; }
-        declare -i sealed=0 foreign=0 thirdparty=0 rc=0 left_entry=0 left_unread=0 failed=0
+        declare -i sealed=0 foreign=0 thirdparty=0 rc=0 left_entry=0 left_unread=0 failed=0 passed_over=0
         declare root_thirdparty=false root_left_status=0 listing_end="" listing_error=""
+        _ai_tools_setgid__start_directory_reader || true
         while IFS= LC_ALL=C read -r -d '' d; do
             if [[ "${d}" != /* ]]; then
                 if [[ "${d}" == end ]]; then
@@ -440,6 +614,13 @@ declare -i walk_status=0
             if [[ "${d}" == "${canonical}/.git" ]]; then skip+=("${d}"); continue; fi
             if _is_excluded "${d}" || _ai_tools_setgid__is_secret_path "${d}"; then
                 skip+=("${d}"); continue
+            fi
+            if _ai_tools_setgid__can_ask_directory_reader "${d}"; then
+                if ! _ai_tools_setgid__read_directory_record "${d}"; then
+                    _ai_tools_setgid__stop_directory_reader "${d}"
+                elif _ai_tools_setgid__is_directory_in_order "${d}" "${_AI_TOOLS_SETGID__RECORD[@]}"; then
+                    passed_over=$(( passed_over + 1 )); continue
+                fi
             fi
             rc=0; _safe_setgid "${d}" || rc=$?
             if (( rc == 1 )); then
@@ -470,7 +651,10 @@ declare -i walk_status=0
                 fi
             fi
         done
+        _ai_tools_setgid__close_directory_reader
         # The counts are local to this subshell (pipe); report them here.
+        ai_tools_log__structured info "directories already in order under ${canonical}: ${passed_over}" \
+            "AI_TOOLS_PATH=${canonical}"
         if (( sealed )); then
             ai_tools_log__structured info \
                 "left ${sealed} owner-only path(s) under ${canonical} out of the agent's reach"

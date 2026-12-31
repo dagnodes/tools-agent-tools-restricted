@@ -273,22 +273,26 @@ the contract. The operators group `ai-ops` is passed over on a path strictly und
 (`ai_tools_project_permissions__get_exempt_group_id`), since the layout grants it there and its members are
 the operators; elsewhere, and where the group does not resolve to an id, its entries are read like any other,
 which leaves more paths. `ai-tools-setfacl` and `ai-tools-setgid` read each pinned path's ACL after the owner
-and owner-only guards, `ai-tools-setgid` ahead of its return for a directory already in order, with the masks
-the claim's walk writes, the reading the claim's scan makes too. A path the reading names, or whose ACL did not read,
-keeps its owner, group, named entries and mask: `ai-tools-setfacl` removes its permissions for others through the pinned
-descriptor with `chmod`, which does not recalculate the mask, and writes nothing else on it, and a directory takes its
-subtree out of both walks, as an owner-only one does. A project root left so takes the `--with-git` pass with it, since
-`.git` sits under it, and either helper exits 4 for an entry and 5 for an ACL that did not read, which the claim reports
-as the step not applied ([cli](cli.rule.md)). Each helper counts what it skipped by reason, under a code of its own.
-The claim does not add a grant to such a path, and existing agent access may remain, through what an earlier claim wrote
-on it. `ai-tools-setfacl --remove-other-bits` makes the same walk and reading and writes the permissions for others
-alone, for a re-claim whose ACL walk does not run. A path left this way and owner-only once those bits are gone is
-counted with the owner-only paths from the next walk on. The handback holds to the same reading: `ai-tools-chown` keeps
-the mask of a sandbox-owned directory whose ACL holds such an entry or did not read, and removes its permissions
-for others alone, which its header states with the report it prints. The steps that do not grant keep their behaviour:
-the secret gate seals a secret-named path under a left directory as anywhere else
-([secret-handling](secret-handling.rule.md)), and the claim's `core.filemode` write is git's, which writes `.git/config`
-anew without an entry the old file held.
+and owner-only guards, with the masks the claim's walk writes, the reading the claim's scan makes too. `ai-tools-setgid`
+makes it ahead of its return for a directory already in order, and it passes a directory over without a pin where one
+reader process, asked at that directory's turn, shows the same state under the same calculation
+(`_ai_tools_setgid__is_directory_in_order`). The reader's answer does not select a write, a skipped subtree or a count,
+and one that fails sends its directory and each later one to the pinned read, so a failure makes the walk slower
+and does not change a decision; its warning in `setgid.log` is a finding of `atr audit`. A path the reading names,
+or whose ACL did not read, keeps its owner, group, named entries and mask: `ai-tools-setfacl` removes its permissions
+for others through the pinned descriptor with `chmod`, which does not recalculate the mask, and writes nothing else
+on it, and a directory takes its subtree out of both walks, as an owner-only one does. A project root left so takes
+the `--with-git` pass with it, since `.git` sits under it, and either helper exits 4 for an entry and 5 for an ACL
+that did not read, which the claim reports as the step not applied ([cli](cli.rule.md)). Each helper counts what it
+skipped by reason, under a code of its own. The claim does not add a grant to such a path, and existing agent access may
+remain, through what an earlier claim wrote on it. `ai-tools-setfacl --remove-other-bits` makes the same walk
+and reading and writes the permissions for others alone, for a re-claim whose ACL walk does not run. A path left this
+way and owner-only once those bits are gone is counted with the owner-only paths from the next walk on. The handback
+holds to the same reading: `ai-tools-chown` keeps the mask of a sandbox-owned directory whose ACL holds such an entry
+or did not read, and removes its permissions for others alone, which its header states with the report it prints.
+The steps that do not grant keep their behaviour: the secret gate seals a secret-named path under a left directory
+as anywhere else ([secret-handling](secret-handling.rule.md)), and the claim's `core.filemode` write is git's,
+which writes `.git/config` anew without an entry the old file held.
 
 **A walk that could not write a path exits 1.** `ai-tools-setfacl` and `ai-tools-setgid` stop writing a path at its
 first write that did not take, a pin that failed for a reason other than the path's absence among them, count it once,

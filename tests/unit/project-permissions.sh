@@ -21,7 +21,9 @@
 #     entry with the expected result computed apart from the library, with the walk's own write applied by setfacl
 #     as the live control that the calculation names an entry where the write adds a bit to what it grants;
 #   * the two tree readers over real ACLs: the entries an earlier claim wrote narrower than rwx, and the ACLs
-#     the claim's scan reads, each refusing a path it could not reach and keeping the records read before it.
+#     the claim's scan reads, each refusing a path it could not reach and keeping the records read before it;
+#   * the reader that answers for one directory at a time: one whole record for each path asked and none ahead of it,
+#     its text the claim's reader's, and a path it does not read answered as unread in its place.
 #
 # It loads the CHECKOUT's library by path and prints it first, so a change in the checkout is what runs; the installed
 # copy is covered by tests/integration/perms.sh and by tests/unit/setfacl.sh. Runs unprivileged; as root the EACCES
@@ -1249,6 +1251,248 @@ os.getxattr = _failing_getxattr
     fi
 else
     skip "scan reader" "setfacl or /usr/bin/python3 not installed"
+fi
+
+section "project-permissions: the reader that answers for one directory at a time (unit, live)"
+# ai_tools_project_permissions__read_directory_acl_records over real directories: one record of seven fields for each
+# path asked, in the order asked, with a path it does not read answered `unread` in its place. Each ACL text is compared
+# with what getfacl prints for the directory and with the claim's reader's text, which one renderer writes, and its
+# owner, group and mode with `stat`. A fixture does not make a read fail, so that case is driven with os.getxattr
+# replaced, beside the same program with the real call.
+read_directory_answers() {  # read_directory_answers <file>: its fields in answers; 1 where its last byte is not a NUL
+    mapfile -d '' -t answers < "$1"
+    [[ ! -s "$1" || "$(tail -c 1 -- "$1" | od -An -tx1)" == *00* ]]
+}
+ask_directories() {  # ask_directories <root> <prelude> <path...>: the records in answers, the reader's status in answer_status
+    local root="$1" prelude="$2"
+    shift 2
+    printf '%s\0' "$@" > "${work}/directories.list"
+    answers=() answer_status=0
+    if [[ -z "${prelude}" ]]; then
+        ( ai_tools_project_permissions__read_directory_acl_records "${root}" ) \
+            < "${work}/directories.list" > "${work}/directories.out" 2>/dev/null || answer_status=$?
+    else
+        /usr/bin/python3 -I -c "${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_TREE_READER}${prelude}${_AI_TOOLS_PROJECT_PERMISSIONS__PYTHON_DIRECTORY_ANSWERS}" \
+            "${root}" < "${work}/directories.list" > "${work}/directories.out" 2>/dev/null || answer_status=$?
+    fi
+    read_directory_answers "${work}/directories.out" || answer_status=125
+}
+assert_directory_read() {  # assert_directory_read <what> <path>: an `acl` record holding what stat, getfacl and the claim's reader give
+    local what="$1" path="$2" detail="" text="" expected=""
+    local -a claim_records=()
+    printf '%s\0' "${path}" > "${work}/claim.list"
+    ai_tools_project_permissions__read_tree_acl_records "${work}/claim.list" "${work}" "${da}" claim_records detail || true
+    text="$(getfacl --absolute-names --omit-header --numeric --no-effective -- "${path}" 2>/dev/null)" \
+        || text="getfacl did not read it"
+    expected="$(printf '%q ' acl "${path}" d "$(stat -c '%a' -- "${path}")" "$(stat -c '%u' -- "${path}")" \
+        "$(stat -c '%g' -- "${path}")" "${text}")"
+    ask_directories "${da}" "" "${path}"
+    if (( answer_status == 0 && ${#answers[@]} == 7 )) && [[ "$(printf '%q ' "${answers[@]}")" == "${expected}" \
+            && "${claim_records[5]:-}" == "${text}" ]]; then
+        pass "directory reader: ${what} -> its mode, owner, group and ACL, as stat, getfacl and the claim's reader give them"
+    else
+        fail "directory reader: ${what} -> status ${answer_status} [$(printf '%q ' "${answers[@]:-}")], want [${expected}]; the claim's reader: [$(printf '%q' "${claim_records[5]:-}")] ${detail}"
+    fi
+}
+assert_directory_unread() {  # assert_directory_unread <what> <reason> <root> <prelude> <path>
+    ask_directories "$3" "$4" "$5"
+    if (( answer_status == 0 && ${#answers[@]} == 7 )) && [[ "${answers[0]}" == unread && "${answers[1]}" == "$5" \
+            && -z "${answers[2]}${answers[3]}${answers[4]}${answers[5]}" && "${answers[6]}" == "$2" ]]; then
+        pass "directory reader: $1 -> unread ($2)"
+    else
+        fail "directory reader: $1 -> status ${answer_status} [$(printf '%q ' "${answers[@]:-}")], want unread ($2)"
+    fi
+}
+if command -v setfacl >/dev/null 2>&1 && [[ -x /usr/bin/python3 ]]; then
+    da="${TESTDIR}/directory-answers"
+    mkdir -p "${da}/plain" "${da}/moved" "${da}/named" "${da}/defaults" "${da}/real/inside" "${da}/"$'\xff\xc3' \
+        "${da}/longest" "${da}/too-long"
+    : > "${da}/file"; ln -s plain "${da}/link"; ln -s real "${da}/linked"
+    ln -s directory-answers "${TESTDIR}/directory-answers-link"
+    chmod 2770 "${da}" "${da}/plain"; chmod 0750 "${da}/moved"
+    # The texts at the limit and one character past it: 202 entries of 20 characters, one of 15 or of 16, and the 41
+    # characters of the base entries and the mask.
+    { printf 'user::rwx\ngroup::rwx\nmask::rwx\nother::---\n'
+      for (( index = 0; index < 202; index++ )); do printf 'user:%d:rwx\n' "$(( 4000000001 + index ))"; done
+    } > "${work}/long.acl"
+    long_acls=false
+    if { cat "${work}/long.acl"; printf 'user:12345:rwx\n'; } | setfacl -n -M - "${da}/longest" 2>/dev/null \
+            && { cat "${work}/long.acl"; printf 'user:123456:rwx\n'; } | setfacl -n -M - "${da}/too-long" 2>/dev/null; then
+        long_acls=true
+    fi
+    if setfacl -n -m "d:u:65533:rwx,d:m::r-x" "${da}/defaults" 2>/dev/null; then
+        printf '%s\0' unread "${da}/plain" "" "" "" "" > "${work}/cut.out"; printf 'EIO' >> "${work}/cut.out"
+        if ! read_directory_answers "${work}/cut.out" && (( ${#answers[@]} == 7 )); then
+            pass "directory reader: control: a record of seven fields whose last has no NUL is not read as whole"
+        else
+            fail "directory reader: control: a cut record reads as whole, ${#answers[@]} fields -- the rows below are not evidence"
+        fi
+        setfacl -n -m "u:65533:rwx,g:65533:r-x,m::r-x" "${da}/named"
+        assert_directory_read "the root itself" "${da}"
+        assert_directory_read "a directory without an ACL" "${da}/plain"
+        assert_directory_read "a directory at another mode" "${da}/moved"
+        assert_directory_read "an access ACL with named entries under a narrower mask" "${da}/named"
+        assert_directory_read "a default ACL with a named entry, where the access ACL has none" "${da}/defaults"
+        if [[ "${answers[6]:-}" == *$'\n'"default:user:65533:rwx"* && "${answers[6]:-}" == *$'\n'"default:mask::r-x"* ]]; then
+            pass "directory reader: the default entry and its narrower mask are in the text"
+        else
+            fail "directory reader: the default entries are not in the text: $(printf '%q' "${answers[6]:-}")"
+        fi
+        assert_directory_read "a name that is not UTF-8" "${da}/"$'\xff\xc3'
+        if ${long_acls}; then
+            assert_directory_read "an ACL text at the length limit" "${da}/longest"
+            if (( ${#answers[6]} == 4096 )); then
+                pass "directory reader: control: that text is 4096 characters"
+            else
+                fail "directory reader: control: the text is ${#answers[6]} characters, not 4096 -- the limit rows are not evidence"
+            fi
+            assert_directory_unread "an ACL text one character past the limit" \
+                "the ACL text is longer than 4096 characters" "${da}" "" "${da}/too-long"
+        else
+            skip "directory reader: the ACL text's length limit" "${TESTDIR} does not hold an ACL of 203 named entries"
+        fi
+        assert_directory_unread "an absent path" ENOENT "${da}" "" "${da}/gone"
+        assert_directory_unread "a file" ENOTDIR "${da}" "" "${da}/file"
+        assert_directory_unread "a symlink to a directory" ENOTDIR "${da}" "" "${da}/link"
+        assert_directory_unread "a path through a symlinked ancestor" ENOTDIR "${da}" "" "${da}/linked/inside"
+        assert_directory_read "control: the same directory through its real ancestor" "${da}/real/inside"
+        assert_directory_unread "a path outside the root" "not under the project root" "${da}" "" "${TESTDIR}/outside"
+        assert_directory_unread "a path that leaves the root through .." "not a plain path under the project root" \
+            "${da}" "" "${da}/../directory-answers/plain"
+        assert_directory_unread "a root whose ancestor is a symlink" "the kernel names another path for the directory opened" \
+            "${TESTDIR}/directory-answers-link/plain" "" "${TESTDIR}/directory-answers-link/plain"
+        if (( EUID != 0 )); then
+            mkdir -p "${da}/no-read"; chmod 0300 "${da}/no-read"
+            assert_directory_unread "a directory the caller may search and not read" EACCES "${da}" "" "${da}/no-read"
+            chmod 0700 "${da}/no-read"
+        else
+            skip "directory reader: a directory the caller may not read" "root reads any directory"
+        fi
+        # Each ACL value whose read fails, and each that does not decode, with the call replaced for that value alone.
+        for value in access default; do
+            replaced_call='
+_real_getxattr = os.getxattr
+def _replaced_getxattr(target, name, *arguments, **keywords):
+    if name == "system.posix_acl_'"${value}"'":
+        REPLACEMENT
+    return _real_getxattr(target, name, *arguments, **keywords)
+os.getxattr = _replaced_getxattr
+'
+            assert_directory_unread "the ${value} ACL's read fails" EIO "${da}" \
+                "${replaced_call/REPLACEMENT/raise OSError(errno.EIO, \"a read that failed\")}" "${da}/defaults"
+            assert_directory_unread "the ${value} ACL does not decode" "the ACL does not decode" "${da}" \
+                "${replaced_call/REPLACEMENT/return b\"\\x03\\x00\\x00\\x00\"}" "${da}/defaults"
+        done
+        ask_directories "${da}" $'\n' "${da}/defaults"
+        if [[ "${answer_status}:${answers[0]:-}" == 0:acl ]]; then
+            pass "directory reader: control: the same program with the real call reads the directory"
+        else
+            fail "directory reader: control: status ${answer_status} [${answers[*]:-}] -- the replaced calls are not evidence"
+        fi
+        # A directory renamed, with another put at its path, while its ACL is read: the facts read are the first one's.
+        mkdir "${da}/replaced"
+        assert_directory_unread "a directory replaced during the read of its ACL" \
+            "the kernel names another path for the directory opened" "${da}" '
+_real_getxattr = os.getxattr
+def _replacing_getxattr(target, name, *arguments, **keywords):
+    path = root + b"/replaced"
+    if not os.path.exists(path + b".aside"):
+        os.rename(path, path + b".aside")
+        os.mkdir(path, 0o700)
+    return _real_getxattr(target, name, *arguments, **keywords)
+os.getxattr = _replacing_getxattr
+' "${da}/replaced"
+        if [[ -d "${da}/replaced.aside" && "$(stat -c '%a' "${da}/replaced")" == *700 ]]; then
+            pass "directory reader: control: the replacement took place during that read"
+        else
+            fail "directory reader: control: the directory was not replaced -- the case above is not evidence"
+        fi
+        assert_directory_read "control: the directory at that path, once it is not replaced during the read" "${da}/replaced"
+        # Several requests: each takes one record, in order, and a request cut before its NUL takes none.
+        ask_directories "${da}" "" "${da}/plain" "${da}/gone" "${da}/named" "${da}/plain"
+        if (( answer_status == 0 && ${#answers[@]} == 28 )) && [[ "${answers[0]} ${answers[7]} ${answers[14]} ${answers[21]}" \
+                == "acl unread acl acl" && "${answers[8]}" == "${da}/gone" && "${answers[15]}" == "${da}/named" ]]; then
+            pass "directory reader: four requests take four records in the order asked, one path asked twice among them"
+        else
+            fail "directory reader: four requests: status ${answer_status}, ${#answers[@]} fields [${answers[*]:-}]"
+        fi
+        cut_status=0
+        printf '%s\0%s' "${da}/plain" "${da}/named" \
+            | ( ai_tools_project_permissions__read_directory_acl_records "${da}" ) > "${work}/directories.out" 2>/dev/null \
+            || cut_status=$?
+        read_directory_answers "${work}/directories.out" || cut_status=125
+        if (( cut_status == 0 && ${#answers[@]} == 7 )) && [[ "${answers[1]}" == "${da}/plain" ]]; then
+            pass "directory reader: a request cut before its NUL is not answered, the one ahead of it is"
+        else
+            fail "directory reader: a cut request: status ${cut_status} [${answers[*]:-}]"
+        fi
+        for root in "${da}/gone" "${da}/file" "${TESTDIR}/directory-answers-link"; do
+            ask_directories "${root}" "" "${root}"
+            if (( answer_status != 0 && ${#answers[@]} == 0 )); then
+                pass "directory reader: a root that does not open (${root##*/}) ends it at ${answer_status} without an answer"
+            else
+                fail "directory reader: the root ${root##*/}: status ${answer_status} [${answers[*]:-}]"
+            fi
+        done
+        # As a coprocess, the form a walk runs it in: an answer follows its request and none comes ahead of it,
+        # which the next request's answer shows too, since it would be read in that one's place; a root renamed since
+        # the reader started is not answered for, and the reader ends at 0 once its stdin is closed.
+        read_answer() {  # read_answer: one record from the coprocess into answers, a minute a field at most
+            local field
+            answers=()
+            while (( ${#answers[@]} < 7 )); do
+                IFS= LC_ALL=C read -r -d '' -t 60 -u "${answers_fd}" field || return 1
+                answers+=("${field}")
+            done
+        }
+        is_answer_pipe_quiet() {  # is_answer_pipe_quiet: no byte arrives within 0.3 seconds
+            local byte quiet_status=0
+            IFS= LC_ALL=C read -r -d '' -n 1 -t 0.3 -u "${answers_fd}" byte || quiet_status=$?
+            (( quiet_status > 128 ))
+        }
+        coproc DIRECTORY_READER { ai_tools_project_permissions__read_directory_acl_records "${da}"; }
+        reader_pid="${DIRECTORY_READER_PID}" reader_stdout="${DIRECTORY_READER[0]}" reader_stdin="${DIRECTORY_READER[1]}"
+        exec {answers_fd}<&"${reader_stdout}" {requests_fd}>&"${reader_stdin}"
+        exec {reader_stdout}<&- {reader_stdin}>&-
+        exchange=""
+        ! is_answer_pipe_quiet || exchange+="quiet "
+        for request in "${da}/plain" "${da}/named"; do
+            printf '%s\0' "${request}" >&"${requests_fd}"
+            read_answer && exchange+="${answers[0]}:${answers[1]##*/} " || exchange+="none "
+            ! is_answer_pipe_quiet || exchange+="quiet "
+        done
+        if [[ "${exchange}" == "quiet acl:plain quiet acl:named quiet " ]]; then
+            pass "directory reader: as a coprocess, each request takes its answer and no answer comes ahead of one"
+        else
+            fail "directory reader: as a coprocess: [${exchange}]"
+        fi
+        mv "${da}" "${da}.aside"; mkdir -p "${da}/plain"
+        printf '%s\0' "${da}/plain" >&"${requests_fd}"
+        if read_answer && [[ "${answers[0]}:${answers[6]}" == "unread:the kernel names another path for the directory opened" ]]; then
+            pass "directory reader: a directory under a root renamed since the start is not answered for at its former path"
+        else
+            fail "directory reader: under a renamed root: [${answers[*]:-}]"
+        fi
+        rm -rf "${da}"; mv "${da}.aside" "${da}"
+        printf '%s\0' "${da}/plain" >&"${requests_fd}"
+        if read_answer && [[ "${answers[0]}" == acl ]]; then
+            pass "directory reader: control: the same request once the root has its name again"
+        else
+            fail "directory reader: control: the root back at its name: [${answers[*]:-}] -- the case above is not evidence"
+        fi
+        exec {requests_fd}>&-
+        reader_status=0; wait "${reader_pid}" || reader_status=$?
+        exec {answers_fd}<&-
+        if (( reader_status == 0 )); then
+            pass "directory reader: it ends at 0 once its stdin is closed"
+        else
+            fail "directory reader: it ended at ${reader_status} once its stdin was closed"
+        fi
+    else
+        skip "directory reader" "setfacl refused an ACL on ${TESTDIR}"
+    fi
+else
+    skip "directory reader" "setfacl or /usr/bin/python3 not installed"
 fi
 
 section "project-permissions: the records stream's end, and a decoded ACL's validation (unit)"
