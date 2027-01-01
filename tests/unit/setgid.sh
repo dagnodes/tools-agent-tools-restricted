@@ -1119,4 +1119,69 @@ while IFS=$'\t' read -r status name; do
     [[ -z "${name}" ]] || report_row "${name}" "${status}"
 done <<< "${in_order_rows}"
 
+# ── One registry read, the owner resolution's ────────────────────────────────
+# The walk decides from the arrays its owner resolution published.
+section "ai-tools-setgid: the walk reads the published registry arrays"
+# build_registry_tree <tree>: three directories beside the root, one inside another, in the projects user's group
+# and without the setgid bit, so a directory the walk left and one it normalized read apart.
+build_registry_tree() {
+    mkdir -p "$1/beside" "$1/excluded/inside"
+    chown -R "${PROJECTS_USER}:${PROJECTS_GROUP}" "$1"
+    chmod 0770 "$1" "$1/beside" "$1/excluded" "$1/excluded/inside"
+    chmod g-s "$1" "$1/beside" "$1/excluded" "$1/excluded/inside"
+}
+# read_registry_tree <tree>: the group and mode of each of its directories on one line, the root first.
+read_registry_tree() { stat -c '%G:%a' "$1" "$1/beside" "$1/excluded" "$1/excluded/inside" | tr '\n' ' '; }
+# walk_registry_tree <helper> <tree> <registry-line>...: build the tree, write the registry and run <helper> over it.
+# Sets walk_before and walk_after to the tree's state, walk_rc to the status and walk_err to the stderr.
+walk_registry_tree() {
+    local helper="$1" tree="$2"; shift 2
+    build_registry_tree "${tree}"; mk_allowlist "$@"
+    walk_before="$(read_registry_tree "${tree}")" walk_rc=0
+    walk_err="$(setsid bash -p "${helper}" "${tree}" < /dev/null 2>&1 >/dev/null)" || walk_rc=$?
+    walk_after="$(read_registry_tree "${tree}")"
+    walk_state="rc=${walk_rc} before=${walk_before}after=${walk_after}stderr=${walk_err}"
+}
+left="${PROJECTS_GROUP}:770 " normalized="${SANDBOX_GROUP}:2770 "
+all_left="${left}${left}${left}${left}" all_normalized="${normalized}${normalized}${normalized}${normalized}"
+
+export REGISTRY_READS="${TESTDIR}/registry-reads"
+: > "${REGISTRY_READS}"
+make_helper_copy "${HELPER}" "${TESTDIR}/setgid-counting" 'eval "counted_$(declare -f ai_tools_conf__load_allowlist)"
+ai_tools_conf__load_allowlist() { echo read >> "${REGISTRY_READS}"; counted_ai_tools_conf__load_allowlist "$@"; }'
+walk_registry_tree "${TESTDIR}/setgid-counting" "${TESTDIR}/registry-counted" "@ ${TESTDIR}/registry-counted"
+registry_reads="$(command grep -c '' "${REGISTRY_READS}" || true)"
+status=0; [[ "${walk_state}" == "rc=0 before=${all_left}after=${all_normalized}stderr=" && "${registry_reads}" == 1 ]] || status=1
+report_row "a walk over several directories reads the registry once" "${status}" "${registry_reads} read(s), ${walk_state}"
+
+# A directory under a `!` line keeps its group and mode with the directory inside it, and the same tree without the line
+# is normalized whole.
+walk_registry_tree "${HELPER}" "${TESTDIR}/registry-excluded" "@ ${TESTDIR}/registry-excluded" "! ${TESTDIR}/registry-excluded/excluded"
+status=0; [[ "${walk_state}" == "rc=0 before=${all_left}after=${normalized}${normalized}${left}${left}stderr=" ]] || status=1
+report_row "a directory under a registry exclusion and the one inside it are left, and the one beside them is normalized" \
+    "${status}" "${walk_state}"
+walk_registry_tree "${HELPER}" "${TESTDIR}/registry-included" "@ ${TESTDIR}/registry-included"
+status=0; [[ "${walk_state}" == "rc=0 before=${all_left}after=${all_normalized}stderr=" ]] || status=1
+report_row "control: the same tree without the exclusion is normalized whole" "${status}" "${walk_state}"
+
+# Beside an operator.lib.sh that does not publish the arrays, the state an install passes through: exit 0 and no walk.
+# An array counted while unset would end the helper at 1 with bash's own message. Each copy takes one line after its
+# owner resolution, the control's a no-op.
+for inserted in ':' 'unset AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS'; do
+    if [[ "${inserted}" == ':' ]]; then
+        copy_name=setgid-published want_after="${all_normalized}"
+        row="control: the copy with the published arrays normalizes the tree"
+    else
+        copy_name=setgid-unpublished want_after="${all_left}"
+        row="a library that does not publish the registry's arrays leaves the tree as it was at exit 0"
+    fi
+    awk -v text="${inserted}" '{ print } /^ai_tools_operator__resolve_owner "/ && !done { print text; done = 1 }' \
+        "${HELPER}" > "${TESTDIR}/${copy_name}"
+    status=0; ! cmp -s "${HELPER}" "${TESTDIR}/${copy_name}" || status=1
+    report_row "fixture: ${copy_name} carries its inserted line" "${status}" "no line of ${HELPER} resolves the owner where this reads it"
+    walk_registry_tree "${TESTDIR}/${copy_name}" "${TESTDIR}/tree-${copy_name}" "@ ${TESTDIR}/tree-${copy_name}"
+    status=0; [[ "${walk_state}" == "rc=0 before=${all_left}after=${want_after}stderr=" ]] || status=1
+    report_row "${row}" "${status}" "${walk_state}"
+done
+
 finish

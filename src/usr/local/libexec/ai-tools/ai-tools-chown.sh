@@ -9,11 +9,11 @@
 # (ownership-and-hooks.rule.md). An interactive invocation confirms per path; `--yes` skips that for a batch caller
 # (ai-tools-reclaim) that already confirmed its whole set.
 #
-# Reads the operator's project registry for its `@`, `!` and `%` lines (its path is derived from the operator identity
-# in /etc/ai-tools/operator.conf: `~/.config/ai-tools/project-registry`, or `~/.config/ai-tools/allowed-projects`
-# until it is migrated). That file is owned by the operator 600 -- root reads it here on ai-tools' behalf. A registry
-# the loader refuses, a line the grammar refuses among the reasons, does not cover any path, so the path is left
-# sandbox-owned.
+# Matches the path against the `@`, `!` and `%` lines of the project registry its owner resolution read
+# (ai_tools_operator__resolve_owner, operator.lib.sh), and does not read the file a second time. The registry is
+# the operator's own 600 file, `~/.config/ai-tools/project-registry`, or `~/.config/ai-tools/allowed-projects` until it
+# is migrated -- root reads it on ai-tools' behalf. A registry the loader refuses, a line the grammar refuses
+# among the reasons, does not cover any path, so the path is left sandbox-owned.
 #
 # Invocation: the handback socket's CHOWN verb (ai-tools-handback daemon, root).
 #   Not a sudo target -- ai-tools has no sudo rights (the session runs under NNP,
@@ -21,7 +21,8 @@
 #
 # Exit status: 0 for a path handed back, a directory whose mask it kept among them, and for one left as it was -- gone,
 # owned by no operator, excluded, hardlinked, neither a regular file nor a directory, not sandbox-owned, declined
-# at the prompt, or changed between the checks and the apply; 1 for a path under no allowed project, for a write
+# at the prompt, or changed between the checks and the apply; 1 for a path whose owner resolved and that none
+# of the published directories covers, which takes an operator.lib.sh that does not publish them, for a write
 # whose owner, group or mode did not take, and for a refusal that names its cause; 2 for a usage error; 3
 # for a protected path, or a required library that loads without the function this helper calls; 4 for a path the kernel
 # refused to open for the pin, which stays sandbox-owned.
@@ -133,10 +134,9 @@ readonly SAFE_PATHS_LIB="/usr/local/lib/ai-tools/safe-paths.lib.sh"
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/safe-paths.lib.sh
 source "${SAFE_PATHS_LIB}"
 
-# Shared config grammar (ai_tools_conf__parse_path_entry; see conf.lib.sh), which reads the allowlist this helper gates
-# every path on. REQUIRED like safe-paths.lib.sh: the bare source under `set -e` aborts if it is missing, rather
-# than leaving a parser that does not match any name and silently declines every hand-back. Include-guarded, so a second
-# source is a no-op.
+# Shared config library (conf.lib.sh), whose ai_tools_conf__is_path_excluded matches the path against the registry's
+# exclusions. REQUIRED like safe-paths.lib.sh: the bare source under `set -e` aborts if it is missing, ahead of any
+# match. Include-guarded, so it is a no-op once operator.lib.sh has loaded it.
 # shellcheck source=SCRIPTDIR/../../lib/ai-tools/conf.lib.sh
 source /usr/local/lib/ai-tools/conf.lib.sh
 
@@ -175,7 +175,6 @@ ai_tools_safe_paths__assert_safe_target "${canonical}" "ownership handback" || e
 # private group a quarantined secret goes to. What each one grants and what it deliberately leaves the agent is
 # in secret-handling.rule.md.
 ai_tools_operator__resolve_owner "${canonical}" || exit 0
-readonly ALLOWLIST="${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}"
 readonly OWNER="${PROJECTS_USER}:@SANDBOX_GROUP@"
 readonly SECRET_OWNER="${PROJECTS_USER}:${PROJECTS_GROUP}"
 # The identities the calculation passes over on a directory's ACL: the operator, the sandbox account and its group,
@@ -207,14 +206,14 @@ case "${secret_rc}" in
     *) die "the secret match failed (status ${secret_rc}) -- ${canonical} stays sandbox-owned until the config library is reinstalled" ;;
 esac
 
-declare -a allowed_directories=()
-# shellcheck disable=SC2034  # filled and read through its name by the conf.lib.sh loader and matcher
-declare -a exclusion_patterns=()
-# The one read every reader of the registry makes (ai_tools_conf__load_allowlist, conf.lib.sh). A file that cannot be
-# read, one whose exclusion the loader refuses (status 2), and one holding a line the grammar refuses (status 3) each
-# leave both arrays empty, so the path is not in-project and is left as it
-# is.
-ai_tools_conf__load_allowlist "${ALLOWLIST}" allowed_directories exclusion_patterns || true
+# The registry as the owner resolution read it (ai_tools_operator__resolve_owner), so the match and the owner rest
+# on one read. The arrays are copied and the published names are not counted or handed to the matcher:
+# an operator.lib.sh that does not publish them, which an install leaves beside this helper for a moment, copies as two
+# empty arrays, where a count of an unset name would end the helper under `set -u`. The path is then under no allowed
+# directory.
+declare -a allowed_directories=("${AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES[@]}")
+# shellcheck disable=SC2034  # read through its name by the conf.lib.sh matcher
+declare -a exclusion_patterns=("${AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS[@]}")
 
 # Exclusions are checked first and override allows (ai_tools_conf__is_path_excluded, conf.lib.sh). A match the library
 # could not make (a status other than 0 or 1, MSG-V9S2 on stderr) refuses the path: read as "not excluded" it would hand
@@ -445,5 +444,5 @@ if [[ "${#allowed_directories[@]}" -gt 0 ]]; then
     done
 fi
 
-# Not under any allowed directory, or not matched after exclusion check
+# Under none of the published directories
 exit 1

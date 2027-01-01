@@ -705,4 +705,50 @@ if select_translated_stat translated_locale translated_language "ai-tools-chown 
     drive_translated_rows "real stat under LANGUAGE" "${HELPER}" "LC_ALL=${translated_locale}" "LANGUAGE=${translated_language}"
 fi
 
+# ── One registry read, the owner resolution's ────────────────────────────────
+# The helper matches the path against the arrays its owner resolution published. Each copy of the installed helper takes
+# one inserted line, and its program text is compared with the installed one, so a copy an anchor no longer reaches
+# fails here and not as a result of the row. insert_after <line-pattern> <text> <file>: the installed helper with <text>
+# after the first line the pattern matches.
+insert_after() {
+    awk -v pattern="$1" -v text="$2" '{ print } $0 ~ pattern && !done { print text; done = 1 }' "${HELPER}" > "$3"
+    status=0; ! cmp -s "${HELPER}" "$3" || status=1
+    report_row "fixture: ${3##*/} carries its inserted line" "${status}" "no line of ${HELPER} matches ${1}"
+}
+# hand_back_copy <copy> <name>: make <name> as the sandbox account's file in the project, run the copy over it, and set
+# copy_state to its owner ahead of the run, the copy's status, the owner after it and the copy's stderr.
+hand_back_copy() {
+    local path="${registry_tree}/$2" before rc=0 err
+    printf 'x\n' > "${path}"; chown "${SANDBOX_USER}:${SANDBOX_GROUP}" "${path}"; chmod 0660 "${path}"
+    before="$(stat -c '%U' "${path}")"
+    err="$(setsid bash -p "$1" "${path}" < /dev/null 2>&1 >/dev/null)" || rc=$?
+    copy_state="${before}|${rc}|$(stat -c '%U' "${path}")|${err}"
+}
+registry_tree="${TESTDIR}/registry-read"
+mkdir -p "${registry_tree}"; chown "${PROJECTS_USER}:${PROJECTS_GROUP}" "${registry_tree}"; chmod 0755 "${registry_tree}"
+mk_allowlist "@ ${registry_tree}" "! ${registry_tree}/excluded"
+export REGISTRY_READS="${TESTDIR}/registry-reads"
+
+insert_after '^source "[$][{]OPERATOR_LIB[}]"' \
+    'eval "counted_$(declare -f ai_tools_conf__load_allowlist)"; ai_tools_conf__load_allowlist() { echo read >> "${REGISTRY_READS}"; counted_ai_tools_conf__load_allowlist "$@"; }' \
+    "${TESTDIR}/chown-counting"
+: > "${REGISTRY_READS}"
+hand_back_copy "${TESTDIR}/chown-counting" counted.txt
+registry_reads="$(grep -c '' "${REGISTRY_READS}" || true)"
+status=0; [[ "${copy_state}" == "${SANDBOX_USER}|0|${PROJECTS_USER}|" && "${registry_reads}" == 1 ]] || status=1
+report_row "a handback reads the registry once" "${status}" "${registry_reads} read(s), ${copy_state}"
+
+# Beside an operator.lib.sh that does not publish the arrays, the state an install passes through: the path stays
+# the sandbox account's at exit 1. An empty stderr is part of the row, since an array counted while unset ends
+# the helper at the same status under `set -u`, with bash's own message.
+insert_after '^ai_tools_operator__resolve_owner "' ':' "${TESTDIR}/chown-published"
+insert_after '^ai_tools_operator__resolve_owner "' \
+    'unset AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS' "${TESTDIR}/chown-unpublished"
+hand_back_copy "${TESTDIR}/chown-published" published.txt
+status=0; [[ "${copy_state}" == "${SANDBOX_USER}|0|${PROJECTS_USER}|" ]] || status=1
+report_row "control: the copy with the published arrays hands the file back" "${status}" "${copy_state}"
+hand_back_copy "${TESTDIR}/chown-unpublished" unpublished.txt
+status=0; [[ "${copy_state}" == "${SANDBOX_USER}|1|${SANDBOX_USER}|" ]] || status=1
+report_row "a library that does not publish the registry's arrays leaves the file sandbox-owned at exit 1" "${status}" "${copy_state}"
+
 finish

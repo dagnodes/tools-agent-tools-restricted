@@ -23,8 +23,9 @@
 #                                 "an operator" (the launch path, the CLI, the symlink/relabel
 #                                 helpers), not a per-path owner.
 #   - ai_tools_operator__resolve_owner   -> the operator who owns a given path (their registry covers it,
-#                                 nearest-ancestor-owner tie-break); for the handback helpers that
-#                                 restore ownership of agent-written project files.
+#                                 nearest-ancestor-owner tie-break), with the registry arrays that
+#                                 decided it; for the handback helpers that restore ownership
+#                                 of agent-written project files.
 #
 # Enrolment reads one more decision here, ai_tools_operator__read_enrolment_group_refusal, whose contract states
 # which group relationships between an account and the sandbox account refuse it.
@@ -170,48 +171,70 @@ ai_tools_operator__list_unmigrated_registries() {
     return 0
 }
 
-# ai_tools_operator__is_covered_by_allowlist <allowlist-file> <canonical-path>: succeed when the allowlist allows
-# the path and no '!' exclusion overrides it. The file is read and the exclusions matched by the one loader and matcher
-# every reader shares (ai_tools_conf__load_allowlist / ai_tools_conf__is_path_excluded, conf.lib.sh), so a line denotes
+# ai_tools_operator__is_covered_by_allowlist <allowlist-file> <canonical-path> [<allowed-array> <excluded-array>]:
+# succeed when the allowlist allows the path and no '!' exclusion overrides it. The named arrays hold the allowed
+# directories and the exclusions the answer was made from, as ai_tools_conf__load_allowlist fills them, on status 0,
+# and are empty on every other status. The file is read and the exclusions matched by the one loader and matcher every
+# reader shares (ai_tools_conf__load_allowlist / ai_tools_conf__is_path_excluded, conf.lib.sh), so a line denotes
 # the same paths here as in the launch gate and in the helpers' own walks; without the library no path is covered,
 # and a read the loader refuses covers none either. Exclusions are checked first and win, and a match the library
 # does not make (MSG-V9S2, the finder's own status) leaves the path uncovered too; a plain (non-glob) allow path also
 # covers its contents.
 ai_tools_operator__is_covered_by_allowlist() {
-    local file="$1" path="$2" dir
+    local _ai_tools_operator__cover_file="$1" _ai_tools_operator__cover_path="$2" _ai_tools_operator__cover_directory
+    # shellcheck disable=SC2034  # the arrays of a call that names none, reached through the namerefs
+    local -a _ai_tools_operator__cover_own_allowed=() _ai_tools_operator__cover_own_excluded=()
+    local _ai_tools_operator__cover_allowed_name="${3:-_ai_tools_operator__cover_own_allowed}"
+    local _ai_tools_operator__cover_excluded_name="${4:-_ai_tools_operator__cover_own_excluded}"
+    local -n _ai_tools_operator__cover_allowed="${_ai_tools_operator__cover_allowed_name}"
+    local -n _ai_tools_operator__cover_excluded="${_ai_tools_operator__cover_excluded_name}"
+    local -i _ai_tools_operator__cover_excluded_status=0
+    _ai_tools_operator__cover_allowed=(); _ai_tools_operator__cover_excluded=()
     declare -F ai_tools_conf__load_allowlist >/dev/null 2>&1 || return 1
-    # shellcheck disable=SC2034  # exclusion_patterns is filled and read through its name by the conf.lib.sh loader and matcher
-    local -a allowed_directories=() exclusion_patterns=()
-    ai_tools_conf__load_allowlist "${file}" allowed_directories exclusion_patterns || return 1
+    # The loader leaves both arrays empty where it refuses the file.
+    ai_tools_conf__load_allowlist "${_ai_tools_operator__cover_file}" "${_ai_tools_operator__cover_allowed_name}" \
+        "${_ai_tools_operator__cover_excluded_name}" || return 1
     # Covered only when the matcher answered "not excluded" (1): an excluded path (0) and a match the library
     # could not make (any other status, MSG-V9S2) each leave the path uncovered.
-    local -i excluded_rc=0
-    ai_tools_conf__is_path_excluded "${path}" exclusion_patterns || excluded_rc=$?
-    (( excluded_rc == 1 )) || return 1
-    for dir in "${allowed_directories[@]}"; do
-        [[ "${path}" == "${dir}" || "${path}" == "${dir}/"* ]] && return 0
-    done
+    ai_tools_conf__is_path_excluded "${_ai_tools_operator__cover_path}" "${_ai_tools_operator__cover_excluded_name}" \
+        || _ai_tools_operator__cover_excluded_status=$?
+    if (( _ai_tools_operator__cover_excluded_status == 1 )); then
+        for _ai_tools_operator__cover_directory in "${_ai_tools_operator__cover_allowed[@]}"; do
+            [[ "${_ai_tools_operator__cover_path}" == "${_ai_tools_operator__cover_directory}" \
+                || "${_ai_tools_operator__cover_path}" == "${_ai_tools_operator__cover_directory}/"* ]] && return 0
+        done
+    fi
+    _ai_tools_operator__cover_allowed=(); _ai_tools_operator__cover_excluded=()
     return 1
 }
 
 # ai_tools_operator__resolve_owner <canonical-path>: resolve which operator owns a path and load that operator
 # into the same globals ai_tools_operator__load_operator sets (PROJECTS_USER/HOME/GROUP/UID), plus
-# AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST (the owner's allowlist, for the caller's per-subpath walk). The owner is
-# the operator whose allowlist covers the path. When several operators list the same path, the tie-break is the nearest
-# ancestor directory whose on-disk owner is one of those operators (the project's owner on disk wins); failing any such
-# ancestor, the first matching operator, so the result is deterministic. Returns 1 when no operator covers the path --
-# the caller treats that as "not an allowed project for anyone" and leaves the path untouched (fail-closed).
-# shellcheck disable=SC2034  # PROJECTS_*/AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST are this resolver's globals, read by callers and the test suite
+# AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST (the owner's allowlist file) and the arrays that file gave when the owner was
+# decided, AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES (its allowed directories)
+# and AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS (its exclusions), so a caller matches further paths without reading
+# the file again. The owner is the operator whose allowlist covers the path. When several operators list the same path,
+# the tie-break is the nearest ancestor directory whose on-disk owner is one of those operators (the project's owner
+# on disk wins); failing any such ancestor, the first matching operator, so the result is deterministic. Returns 1
+# when no operator covers the path, with PROJECTS_UID at -1 and each other global named here empty -- the caller treats
+# that as "not an allowed project for anyone" and leaves the path untouched (fail-closed). The allowlist of each
+# operator OPERATORS names is read once per call.
+# shellcheck disable=SC2034  # PROJECTS_*/AI_TOOLS_OPERATOR__RESOLVED_* are this resolver's globals, read by callers and the test suite
 ai_tools_operator__resolve_owner() {
     local path="$1" op home tag idx=0 p owner i
     PROJECTS_USER=''; PROJECTS_HOME=''; PROJECTS_GROUP=''; PROJECTS_UID=-1
     AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST=''
+    AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES=(); AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS=()
     ai_tools_operator__load_operators || return 1
     local -a cand=() cand_home=() cand_allow=()
     for op in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do
         [[ "${op}" == "${AI_TOOLS_OPERATOR__OPERATORS[0]}" ]] && tag=primary || tag=secondary
         local allowfile; allowfile="$(ai_tools_operator__get_allowlist_path "${op}" "${tag}")"
-        if ai_tools_operator__is_covered_by_allowlist "${allowfile}" "${path}"; then
+        # Each candidate's arrays carry its index in cand, so the tie-break selects them with its name. An operator
+        # whose allowlist does not cover the path leaves the pair empty for the next one.
+        local -a "_ai_tools_operator__resolve_directories_${#cand[@]}" "_ai_tools_operator__resolve_exclusions_${#cand[@]}"
+        if ai_tools_operator__is_covered_by_allowlist "${allowfile}" "${path}" \
+                "_ai_tools_operator__resolve_directories_${#cand[@]}" "_ai_tools_operator__resolve_exclusions_${#cand[@]}"; then
             home="$(getent passwd "${op}" 2>/dev/null | cut -d: -f6)" || home=""
             cand+=("${op}"); cand_home+=("${home}"); cand_allow+=("${allowfile}")
         fi
@@ -234,5 +257,9 @@ ai_tools_operator__resolve_owner() {
     PROJECTS_GROUP="$(id -gn "${PROJECTS_USER}" 2>/dev/null || true)"
     PROJECTS_UID="$(id -u "${PROJECTS_USER}" 2>/dev/null || echo -1)"
     AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST="${cand_allow[idx]}"
+    local -n _ai_tools_operator__resolve_winner_directories="_ai_tools_operator__resolve_directories_${idx}"
+    local -n _ai_tools_operator__resolve_winner_exclusions="_ai_tools_operator__resolve_exclusions_${idx}"
+    AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES=("${_ai_tools_operator__resolve_winner_directories[@]}")
+    AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS=("${_ai_tools_operator__resolve_winner_exclusions[@]}")
     [[ -n "${PROJECTS_USER}" ]]
 }
