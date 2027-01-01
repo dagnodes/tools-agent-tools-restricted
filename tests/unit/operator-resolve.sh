@@ -132,11 +132,11 @@ read -r rc _ _ <<< "$(resolve_out "${TESTDIR}/proj/vendor/file")"
 [[ "${rc}" == 1 ]] && pass "resolve_owner: a path under a commented exclusion resolves to no owner" \
                    || fail "resolve_owner: commented exclusion was ignored (rc=${rc})"
 
-# ── The arrays resolve_owner publishes. ── published_state <path>...: resolve each path in one child shell under strict
-# mode and print a line for each, `<rc>|<user>|<registry>|<directories>|<exclusions>`. With SECOND_ALLOW set,
-# the registry path of every operator is a fixture's, the projects user's or the other name's, since AI_TOOLS_ALLOWLIST
-# moves the first operator's alone.
-published_state() {
+# ── The arrays resolve_owner publishes. ── list_resolved_owner_states <path>...: resolve each path in one child shell
+# under strict mode and print a line for each, `<rc>|<user>|<registry>|<directories>|<exclusions>`. With SECOND_ALLOW
+# set, the registry path of every operator is a fixture's, the projects user's or the other name's, since
+# AI_TOOLS_ALLOWLIST moves the first operator's alone.
+list_resolved_owner_states() {
     LIBP="${LIB}" FIRST_USER="${PROJECTS_USER}" FIRST_ALLOW="${allow}" bash -c '
         set -euo pipefail
         source "${LIBP}"
@@ -149,15 +149,15 @@ published_state() {
         for path in "$@"; do
             rc=0; ai_tools_operator__resolve_owner "${path}" || rc=$?
             printf "%s|%s|%s|%s|%s\n" "${rc}" "${PROJECTS_USER}" "${AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST}" \
-                "$(list_items "${AI_TOOLS_OPERATOR__RESOLVED_DIRECTORIES[@]}")" \
-                "$(list_items "${AI_TOOLS_OPERATOR__RESOLVED_EXCLUSIONS[@]}")"
+                "$(list_items "${AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES[@]}")" \
+                "$(list_items "${AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS[@]}")"
         done' _ "$@" 2>&1
 }
 
 # One shell, four resolves: a covered path before and after an excluded one, so an array left from an earlier resolve,
 # or appended to, is read as such.
 covered_line="0|${PROJECTS_USER}|${allow}|${expected_directories}|${expected_exclusions}"
-observed="$(published_state "${TESTDIR}/proj/sub" "${TESTDIR}/proj/secret" "${TESTDIR}/proj/sub" "${TESTDIR}/other")" || true
+observed="$(list_resolved_owner_states "${TESTDIR}/proj/sub" "${TESTDIR}/proj/secret" "${TESTDIR}/proj/sub" "${TESTDIR}/other")" || true
 expected="${covered_line}"$'\n1||||\n'"${covered_line}"$'\n1||||'
 rc=0; [[ "${observed}" == "${expected}" ]] || rc=1
 report_row "resolve_owner: a covered path publishes its registry's arrays, and a path without an owner leaves both empty" \
@@ -185,7 +185,7 @@ else
     for order in "${PROJECTS_USER} ${other_operator}" "${other_operator} ${PROJECTS_USER}"; do
         [[ "${order}" == "${PROJECTS_USER} "* ]] && where="listed first" || where="listed second"
         printf 'OPERATORS="%s"\n' "${order}" > "${conf}"
-        observed="$(allow="${first_allow}"; export SECOND_ALLOW="${other_allow}"; published_state "${TESTDIR}/shared/sub")" || true
+        observed="$(allow="${first_allow}"; export SECOND_ALLOW="${other_allow}"; list_resolved_owner_states "${TESTDIR}/shared/sub")" || true
         rc=0; [[ "${observed}" == "${first_line}" ]] || rc=1
         report_row "resolve_owner: the arrays are the winning operator's where another registry covers the path, the winner ${where}" \
             "${rc}" "${observed}"

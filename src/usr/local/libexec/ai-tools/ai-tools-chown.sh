@@ -211,9 +211,9 @@ esac
 # an operator.lib.sh that does not publish them, which an install leaves beside this helper for a moment, copies as two
 # empty arrays, where a count of an unset name would end the helper under `set -u`. The path is then under no allowed
 # directory.
-declare -a allowed_directories=("${AI_TOOLS_OPERATOR__RESOLVED_DIRECTORIES[@]}")
+declare -a allowed_directories=("${AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES[@]}")
 # shellcheck disable=SC2034  # read through its name by the conf.lib.sh matcher
-declare -a exclusion_patterns=("${AI_TOOLS_OPERATOR__RESOLVED_EXCLUSIONS[@]}")
+declare -a exclusion_patterns=("${AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS[@]}")
 
 # Exclusions are checked first and override allows (ai_tools_conf__is_path_excluded, conf.lib.sh). A match the library
 # could not make (a status other than 0 or 1, MSG-V9S2 on stderr) refuses the path: read as "not excluded" it would hand

@@ -211,20 +211,20 @@ ai_tools_operator__is_covered_by_allowlist() {
 # ai_tools_operator__resolve_owner <canonical-path>: resolve which operator owns a path and load that operator
 # into the same globals ai_tools_operator__load_operator sets (PROJECTS_USER/HOME/GROUP/UID), plus
 # AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST (the owner's allowlist file) and the arrays that file gave when the owner was
-# decided, AI_TOOLS_OPERATOR__RESOLVED_DIRECTORIES (its allowed directories) and AI_TOOLS_OPERATOR__RESOLVED_EXCLUSIONS
-# (its exclusions), so a caller matches further paths without reading the file again. The owner is the operator
-# whose allowlist covers the path. When several operators list the same path, the tie-break is the nearest ancestor
-# directory whose on-disk owner is one of those operators (the project's owner on disk wins); failing any such ancestor,
-# the first matching operator, so the result is deterministic. Returns 1 when no operator covers the path,
-# with PROJECTS_UID at -1 and each other global named here empty -- the caller treats that as "not an allowed project
-# for anyone" and leaves the path untouched (fail-closed). The allowlist of each operator OPERATORS names is read once
-# per call.
+# decided, AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES (its allowed directories)
+# and AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS (its exclusions), so a caller matches further paths without reading
+# the file again. The owner is the operator whose allowlist covers the path. When several operators list the same path,
+# the tie-break is the nearest ancestor directory whose on-disk owner is one of those operators (the project's owner
+# on disk wins); failing any such ancestor, the first matching operator, so the result is deterministic. Returns 1
+# when no operator covers the path, with PROJECTS_UID at -1 and each other global named here empty -- the caller treats
+# that as "not an allowed project for anyone" and leaves the path untouched (fail-closed). The allowlist of each
+# operator OPERATORS names is read once per call.
 # shellcheck disable=SC2034  # PROJECTS_*/AI_TOOLS_OPERATOR__RESOLVED_* are this resolver's globals, read by callers and the test suite
 ai_tools_operator__resolve_owner() {
     local path="$1" op home tag idx=0 p owner i
     PROJECTS_USER=''; PROJECTS_HOME=''; PROJECTS_GROUP=''; PROJECTS_UID=-1
     AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST=''
-    AI_TOOLS_OPERATOR__RESOLVED_DIRECTORIES=(); AI_TOOLS_OPERATOR__RESOLVED_EXCLUSIONS=()
+    AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES=(); AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS=()
     ai_tools_operator__load_operators || return 1
     local -a cand=() cand_home=() cand_allow=()
     for op in "${AI_TOOLS_OPERATOR__OPERATORS[@]}"; do
@@ -259,7 +259,7 @@ ai_tools_operator__resolve_owner() {
     AI_TOOLS_OPERATOR__RESOLVED_ALLOWLIST="${cand_allow[idx]}"
     local -n _ai_tools_operator__resolve_winner_directories="_ai_tools_operator__resolve_directories_${idx}"
     local -n _ai_tools_operator__resolve_winner_exclusions="_ai_tools_operator__resolve_exclusions_${idx}"
-    AI_TOOLS_OPERATOR__RESOLVED_DIRECTORIES=("${_ai_tools_operator__resolve_winner_directories[@]}")
-    AI_TOOLS_OPERATOR__RESOLVED_EXCLUSIONS=("${_ai_tools_operator__resolve_winner_exclusions[@]}")
+    AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES=("${_ai_tools_operator__resolve_winner_directories[@]}")
+    AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS=("${_ai_tools_operator__resolve_winner_exclusions[@]}")
     [[ -n "${PROJECTS_USER}" ]]
 }

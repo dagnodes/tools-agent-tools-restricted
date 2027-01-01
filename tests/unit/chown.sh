@@ -743,7 +743,7 @@ report_row "a handback reads the registry once" "${status}" "${registry_reads} r
 # the helper at the same status under `set -u`, with bash's own message.
 insert_after '^ai_tools_operator__resolve_owner "' ':' "${TESTDIR}/chown-published"
 insert_after '^ai_tools_operator__resolve_owner "' \
-    'unset AI_TOOLS_OPERATOR__RESOLVED_DIRECTORIES AI_TOOLS_OPERATOR__RESOLVED_EXCLUSIONS' "${TESTDIR}/chown-unpublished"
+    'unset AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS' "${TESTDIR}/chown-unpublished"
 hand_back_copy "${TESTDIR}/chown-published" published.txt
 status=0; [[ "${copy_state}" == "${SANDBOX_USER}|0|${PROJECTS_USER}|" ]] || status=1
 report_row "control: the copy with the published arrays hands the file back" "${status}" "${copy_state}"

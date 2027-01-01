@@ -1167,7 +1167,7 @@ report_row "control: the same tree without the exclusion is normalized whole" "$
 # Beside an operator.lib.sh that does not publish the arrays, the state an install passes through: exit 0 and no walk.
 # An array counted while unset would end the helper at 1 with bash's own message. Each copy takes one line after its
 # owner resolution, the control's a no-op.
-for inserted in ':' 'unset AI_TOOLS_OPERATOR__RESOLVED_DIRECTORIES AI_TOOLS_OPERATOR__RESOLVED_EXCLUSIONS'; do
+for inserted in ':' 'unset AI_TOOLS_OPERATOR__RESOLVED_ALLOWED_DIRECTORIES AI_TOOLS_OPERATOR__RESOLVED_EXCLUSION_PATTERNS'; do
     if [[ "${inserted}" == ':' ]]; then
         copy_name=setgid-published want_after="${all_normalized}"
         row="control: the copy with the published arrays normalizes the tree"
